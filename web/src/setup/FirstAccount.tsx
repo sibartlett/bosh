@@ -360,7 +360,7 @@ function WhereToFind() {
 }
 
 /** Password rules, checked as they're typed; "common" only the server can say. */
-function Rules(props: { id: string; password: string; name: string; turnedDown: string | null }) {
+export function Rules(props: { id: string; password: string; name: string; turnedDown: string | null }) {
   const { t } = useTranslation("setup");
   const chars = [...props.password].length;
   const length: Mark = !chars ? "" : chars > 256 ? "failed" : chars >= 8 ? "met" : "";

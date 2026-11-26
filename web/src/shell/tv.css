@@ -1,0 +1,52 @@
+/* TV browsers (Samsung's and LG's), as html.tv (shell/tv.ts): seen from the
+   sofa, with larger text and a focus that can be found from across the
+   room. mockups/web/tv.css; DESIGN.md#breakpoints, "TV browsers". */
+
+/* Text a step up from the desk sizes, the page's titles unchanged. */
+html.tv {
+  --text-2xs: 13px;
+  --text-xs: 15px;
+  --text-sm: 16px;
+  --text-base: 17px;
+  --text-md: 18px;
+  --text-lg: 20px;
+}
+/* A 1920-wide TV browser lays out as 1280: the same page, half as large again. */
+@media (min-width: 1600px) {
+  html.tv {
+    zoom: 1.5;
+  }
+}
+
+/* Focus: thicker, and on cards it lifts the card as well as ringing it. */
+html.tv :focus-visible {
+  outline-width: 4px;
+  outline-offset: 4px;
+}
+html.tv .entry:focus-visible {
+  outline: 0;
+}
+html.tv .entry .cover {
+  transition:
+    transform 0.2s ease-out,
+    box-shadow 0.2s ease-out;
+}
+html.tv .entry:focus-visible .cover {
+  transform: scale(1.06);
+  box-shadow:
+    0 0 0 4px var(--color-paper),
+    0 0 0 8px var(--color-focus),
+    var(--shadow-lg);
+}
+html.tv .entry:focus-visible strong {
+  color: var(--color-primary-strong);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.tv .entry .cover {
+    transition: none;
+  }
+  html.tv .entry:focus-visible .cover {
+    transform: none;
+  }
+}

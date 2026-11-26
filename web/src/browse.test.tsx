@@ -210,10 +210,20 @@ test("a work's page says how it will play, and plays it as chosen", async () => 
   expect(play).toMatchObject({ work: "w1", copy: "c1", audio: 2, subtitles: 4, start_ms: null });
 });
 
-test("a work that isn't there says so", async () => {
+test("a work that isn't there, or that the profile doesn't see, says Nothing here, and marks nowhere in the sidebar", async () => {
   signedIn();
   start("/works/gone");
-  expect(await screen.findByRole("heading", { level: 1, name: "There's nothing here" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { level: 1, name: "Nothing here" })).toBeTruthy();
+  expect(screen.getByText("This address doesn't lead to anything in your libraries. Search for what you were after, or go back Home.")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Go to Home" }).getAttribute("href")).toBe("/");
+  expect(document.querySelector("nav [aria-current]")).toBeNull();
+});
+
+test("a library the profile doesn't see says Nothing here, as one that doesn't exist", async () => {
+  signedIn();
+  start("/libraries/hidden");
+  expect(await screen.findByRole("heading", { level: 1, name: "Nothing here" })).toBeTruthy();
+  expect(document.querySelector("nav [aria-current]")).toBeNull();
 });
 
 test("search finds titles as the person types, and keeps what was sent", async () => {

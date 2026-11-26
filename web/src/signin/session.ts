@@ -2,6 +2,7 @@
 // behind them share.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, call, Failure, type Me } from "../api";
+import { closePlayer, lastPosition } from "../player/store";
 
 export const setupQuery = {
   queryKey: ["setup"],
@@ -49,4 +50,36 @@ export function useSignIn<T>(send: (fields: T) => Promise<Me>, done: (me: Me) =>
 export function endedState(me: { data?: unknown; error: unknown }): SignedOutState | undefined {
   if (!me.data) return undefined;
   return { signedOut: (me.error instanceof Failure && me.error.reason) || true };
+}
+
+/** The account's profiles, for "Who's watching?" and the user menu: each with whether switching to it asks for its PIN. */
+export const picksQuery = {
+  queryKey: ["account", "picks"],
+  queryFn: () => call(api.GET("/api/v1/account/profiles")),
+};
+
+export type Pick = Awaited<ReturnType<typeof picksQuery.queryFn>>[number];
+
+/** What stays known across a switch of profile: who's signed in, and the server. */
+const kept = new Set(["me", "setup", "server"]);
+
+/**
+ * Switches this session to another profile of the account, with its PIN
+ * where it asks for one (accounts.md#switching-profile). What the player
+ * plays stops, its place kept for the profile that watched; everything
+ * asked as the old profile is forgotten, so nothing it saw shows as the
+ * new one.
+ */
+export function useSwitchProfile(done?: (me: Me) => void) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ profile, pin }: { profile: string; pin?: string }) =>
+      call(api.POST("/api/v1/auth/switch", { body: { profile, pin: pin || null, playback: lastPosition() } })),
+    onSuccess: (me) => {
+      closePlayer();
+      client.setQueryData(meQuery.queryKey, me);
+      void client.resetQueries({ predicate: (query) => !kept.has(String(query.queryKey[0])) });
+      done?.(me);
+    },
+  });
 }

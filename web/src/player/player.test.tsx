@@ -1117,3 +1117,39 @@ test("the same work opened again plays on, unless something else was chosen", ()
   act(() => closePlayer());
   expect(result.current).toBeNull();
 });
+
+test("a hidden work's player link answers Nothing here, without its title, and goes Home", async () => {
+  // The profile doesn't see it: the server answers as for one that doesn't exist.
+  signedIn({}, { ...me, profile: { ...me.profile, role: "member" } });
+  const user = userEvent.setup();
+  start("/play/hidden");
+  const card = await screen.findByRole("alert");
+  expect(within(card).getByRole("heading", { name: "Nothing here" })).toBeTruthy();
+  expect(within(card).getByText("This address doesn't lead to anything in your libraries.")).toBeTruthy();
+  // Neutral, not a failure.
+  expect(card.querySelector(".p-error-mark.is-trouble")).toBeTruthy();
+  expect(within(card).queryByRole("button", { name: "Try again" })).toBeNull();
+  await user.click(within(card).getByRole("link", { name: "Go to Home" }));
+  expect(at.current).toBe("/");
+  await vi.waitFor(() => expect(document.querySelector("section.player")).toBeNull());
+});
+
+test("an unavailable work's card is neutral, with the offline icon, and tells a watcher who can bring it back", async () => {
+  const routes = {
+    "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
+    "POST /api/v1/play": () => ({ status: 503, body: { code: "unavailable", message: "This can't play now.", details: { why: "offline" } } }),
+  };
+  signedIn(routes, { ...me, profile: { ...me.profile, role: "member" } });
+  start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
+  const card = await screen.findByRole("alert");
+  expect(within(card).getByRole("heading", { name: "Heat is unavailable" })).toBeTruthy();
+  expect(within(card).getByText(/the person who runs this server can bring it back/)).toBeTruthy();
+  expect(card.querySelector(".p-error-mark.is-trouble")).toBeTruthy();
+  cleanup();
+
+  // An administrator is the one who can: not told to ask.
+  signedIn(routes);
+  start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
+  const own = await screen.findByRole("alert");
+  expect(within(own).queryByText(/who runs this server/)).toBeNull();
+});

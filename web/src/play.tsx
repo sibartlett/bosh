@@ -6,7 +6,8 @@
 // browser, or another player of the account, named on the button. A work
 // none of whose copies can be reached says so beneath, and that nothing has
 // been removed, with Try again (mockups/web/states.js, the unavailable
-// notice).
+// notice): trouble, not a problem, with the offline icon, and who can
+// bring it back.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -245,7 +246,8 @@ function Unavailable({ work }: { work: string }) {
   };
   return (
     <Notice
-      tone="problem"
+      tone="trouble"
+      icon="offline"
       live={false}
       className="mt-3 max-w-[40rem]"
       title={t("unavailable.title")}
@@ -276,6 +278,8 @@ function Unavailable({ work }: { work: string }) {
             .
           </>
         )}{" "}
+        {/* Who can bring it back: an administrator is shown where, above. */}
+        {!admin && `${t("unavailable.whoBrings")} `}
         {offline.length > 1 ? t("unavailable.nothingRemovedFolders") : t("unavailable.nothingRemovedFolder")}
       </p>
       <p role="status" className="text-sm">

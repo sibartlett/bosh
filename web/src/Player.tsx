@@ -34,7 +34,7 @@ import { useMedia, type Handle } from "./player/media";
 import { loadStyle, loadVolume, saveStyle, saveVolume, SPEEDS, speedLabel, type SubtitleStyle, type Volume } from "./player/prefs";
 import { askToPlay, problemOf } from "./player/problems";
 import { SeekBar } from "./player/SeekBar";
-import { notePlaying, type Opened } from "./player/store";
+import { notePlaying, notePosition, type Opened } from "./player/store";
 import { obey, reportState, type PlayerCommand, type TargetState } from "./remote/socket";
 import { deviceId, deviceProfile } from "./profile";
 import { qualityLabel, type QualityName } from "./quality";
@@ -1512,6 +1512,8 @@ function Playing(props: {
     video.addEventListener("timeupdate", timeupdate);
     if (native) video.addEventListener("error", failed);
     globalThis.addEventListener("pagehide", leaving);
+    // Where it is, for switching profile, which takes its stop report.
+    notePosition(() => (gone || !on.current.active ? null : { id: decision.session, position_ms: Math.round(position()) }));
     let pausedFor = 0;
     const every = setInterval(() => {
       // Ended: the stop was reported, and the session is over.
@@ -1557,6 +1559,7 @@ function Playing(props: {
       video.removeEventListener("timeupdate", timeupdate);
       video.removeEventListener("error", failed);
       globalThis.removeEventListener("pagehide", leaving);
+      notePosition(null);
       leaving();
       gone = true;
       destroy();

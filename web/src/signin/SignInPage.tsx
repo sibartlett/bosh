@@ -8,13 +8,13 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { Navigate, useLocation, useNavigate } from "react-router";
+import { Link, Navigate, useLocation, useNavigate } from "react-router";
 import { api, call, Failure, tryAgainIn } from "../api";
 import { t } from "../i18n";
 import { Button, Field, Notice, type NoticeTone } from "../ui";
 import { forgetRestored, madeAt, restoredFrom } from "../settings/backups";
 import { Door, Panel, Title } from "./Door";
-import { serverQuery, setupQuery, useSignIn, type SignedOutState } from "./session";
+import { picksQuery, serverQuery, setupQuery, useSignIn, type SignedOutState } from "./session";
 
 /** Why a session in use ended, by the reason the server gives. */
 function endedBecause(reason: unknown): [string, string] {
@@ -62,11 +62,16 @@ export function SignInPage() {
   const passwordField = useRef<HTMLDivElement>(null);
   // After too many tries, Sign in waits until the server will listen again.
   const [lockedUntil, setLockedUntil] = useState<number | null>(null);
+  const client = useQueryClient();
   const signIn = useSignIn(
     (fields: { name: string; password: string }) => call(api.POST("/api/v1/auth/sign-in", { body: fields })),
+    // With more than one profile on the account, "Who's watching?" first.
     () => {
       forgetRestored();
-      navigate("/", { replace: true });
+      return client
+        .fetchQuery(picksQuery)
+        .catch(() => [])
+        .then((picks) => navigate(picks.length > 1 ? "/profiles" : "/", { replace: true }));
     },
   );
   const failure = signIn.error instanceof Failure ? signIn.error : null;
@@ -189,6 +194,9 @@ export function SignInPage() {
         <div className="mt-6 flex flex-col gap-1 text-sm text-muted [text-wrap:pretty]">
           <p>
             <Trans t={t} i18nKey="forgot" components={{ strong: <strong className="font-semibold text-ink" /> }} />
+          </p>
+          <p className="mt-4">
+            <Trans t={t} i18nKey="haveInvitation" components={{ code: <Link to="/invite" className="font-medium text-primary-strong" /> }} />
           </p>
           <p className="mt-4 text-xs">{t("staySignedIn")}</p>
         </div>

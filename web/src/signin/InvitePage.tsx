@@ -1,0 +1,322 @@
+// Accepting an invitation (accounts.md#invitations; mockups/web/signin.html,
+// screens.invite): its link (`/invite/XXXX-XXXX-XXXX-XXXX`), or its code
+// typed at `/invite`; then who invited them and until when, a sign-in name
+// and a password, and in to the new account's main profile. A used or
+// expired invitation says so, and makes nothing; so does a wrong code,
+// which counts against the address's tries like a setup code.
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { Link, useNavigate, useParams } from "react-router";
+import { api, call, Failure, tryAgainIn } from "../api";
+import { date } from "../format";
+import type { components } from "../schema";
+import { focusFirst, Rules } from "../setup/FirstAccount";
+import { Button, Field, Icon, Notice, Problem, Spinner } from "../ui";
+import { Door, Lede, Panel, Title } from "./Door";
+import { serverQuery, useSignIn } from "./session";
+import "./profiles.css";
+
+/** 16 letters and digits. */
+const CODE_LENGTH = 16;
+
+/**
+ * The code as the link carries it (XXXX-XXXX-XXXX-XXXX), whatever was
+ * typed or pasted: a pasted link carries it so, and the last one is taken.
+ */
+export function formatInvitation(typed: string): string {
+  const up = typed.toUpperCase();
+  const found = up.match(/[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}/g);
+  const raw = (found ? found.at(-1)! : up).replace(/[^A-Z0-9]/g, "").slice(0, CODE_LENGTH);
+  return raw.match(/.{1,4}/g)?.join("-") ?? "";
+}
+
+export default function InvitePage() {
+  const { code } = useParams();
+  // Each code starts afresh.
+  return code ? <Invitation key={code} code={code} /> : <EnterCode />;
+}
+
+/** The page's title in the browser's tab. */
+function PageTitle() {
+  const { t } = useTranslation("signin");
+  const server = useQuery(serverQuery);
+  return <title>{t("invite.pageTitle", { server: server.data?.name || "Bosh" })}</title>;
+}
+
+/** The code, typed: then the invitation it opens. */
+function EnterCode() {
+  const { t } = useTranslation("signin");
+  const navigate = useNavigate();
+  const [code, setCode] = useState("");
+  const [problem, setProblem] = useState<string | undefined>();
+  const field = useRef<HTMLDivElement>(null);
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (code.replace(/-/g, "").length !== CODE_LENGTH) {
+      setProblem(t("invite.enterCode"));
+      return field.current?.querySelector("input")?.focus();
+    }
+    navigate(`/invite/${encodeURIComponent(code)}`);
+  };
+  return (
+    <Door screen="invite-code">
+      <PageTitle />
+      <Panel>
+        <Title>{t("invite.codeTitle")}</Title>
+        <Lede>{t("invite.codeLede")}</Lede>
+        <form onSubmit={submit} noValidate className="mt-8">
+          <div ref={field}>
+            <Field
+              label={t("invite.code")}
+              name="code"
+              className="setup-code invite-code"
+              autoComplete="off"
+              autoCapitalize="characters"
+              autoCorrect="off"
+              spellCheck={false}
+              value={code}
+              error={problem}
+              hint={t("invite.codeHint")}
+              onChange={(event) => {
+                setCode(formatInvitation(event.target.value));
+                setProblem(undefined);
+              }}
+            />
+          </div>
+          <div className="mt-8">
+            <Button type="submit" kind="primary" className="min-h-12 px-6 text-base max-wide:w-full">
+              {t("invite.continue")}
+            </Button>
+          </div>
+        </form>
+        <BackToSignIn />
+      </Panel>
+    </Door>
+  );
+}
+
+function BackToSignIn() {
+  const { t } = useTranslation("signin");
+  return (
+    <Link to="/sign-in" className="mt-8 inline-flex items-center gap-1.5 text-base font-medium text-primary-strong no-underline hover:underline">
+      <Icon name="left" className="size-5" />
+      {t("invite.backToSignIn")}
+    </Link>
+  );
+}
+
+/** Why an invitation can't be used, as its screen: wrong, used, expired or withdrawn. */
+function Unusable({ error }: { error: Failure }) {
+  const { t } = useTranslation("signin");
+  const [title, body] =
+    error.status === 404
+      ? [t("invite.wrongTitle"), t("invite.wrong")]
+      : error.reason === "used"
+        ? [t("invite.usedTitle"), `${t("invite.used")} ${t("invite.askNew")}`]
+        : error.reason === "expired"
+          ? [t("invite.expiredTitle"), `${t("invite.expired")} ${t("invite.askNew")}`]
+          : error.reason === "withdrawn"
+            ? [t("invite.withdrawnTitle"), `${t("invite.withdrawn")} ${t("invite.askNew")}`]
+            : [t("invite.goneTitle"), `${t("invite.gone")} ${t("invite.askNew")}`];
+  return (
+    <Door screen="invite-unusable">
+      <PageTitle />
+      <Panel>
+        <Title>{title}</Title>
+        <Lede>{body}</Lede>
+        <div className="mt-8 flex flex-wrap items-center gap-4">
+          <Link
+            to="/sign-in"
+            className="inline-flex min-h-12 items-center rounded-full border border-line-control bg-raised px-6 text-base font-semibold text-ink no-underline hover:bg-well max-wide:w-full max-wide:justify-center"
+          >
+            {t("invite.toSignIn")}
+          </Link>
+          {error.status === 404 && (
+            <Link to="/invite" className="text-base font-medium text-primary-strong">
+              {t("invite.codeTitle")}
+            </Link>
+          )}
+        </div>
+      </Panel>
+    </Door>
+  );
+}
+
+/** Whether the server refused the invitation itself: a wrong code, or one used, withdrawn or expired. */
+function unusable(error: unknown): error is Failure {
+  return error instanceof Failure && (error.status === 404 || error.status === 409);
+}
+
+function Invitation({ code }: { code: string }) {
+  const { t } = useTranslation("signin");
+  const preview = useQuery({
+    queryKey: ["invitation", code],
+    queryFn: () => call(api.GET("/api/v1/auth/invitations/{code}", { params: { path: { code } } })),
+    // Each look counts against the address's tries: asked once.
+    retry: false,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+  });
+  if (unusable(preview.error)) return <Unusable error={preview.error} />;
+  const wait = preview.error instanceof Failure && preview.error.status === 429 && preview.error.retryAfter;
+  if (preview.error) {
+    return (
+      <Door screen="invite-failed">
+        <PageTitle />
+        <Panel>
+          <Title>{t("invite.title")}</Title>
+          <div className="mt-6">
+            {wait ? (
+              <Notice tone="problem" title={t("invite.tooMany")} alert>
+                {tryAgainIn(wait)}
+              </Notice>
+            ) : (
+              <Problem error={preview.error} retry={() => void preview.refetch()} />
+            )}
+          </div>
+          <BackToSignIn />
+        </Panel>
+      </Door>
+    );
+  }
+  if (!preview.data) {
+    return (
+      <Door screen="invite-loading">
+        <PageTitle />
+        <p className="flex justify-center" aria-busy="true">
+          <Spinner />
+        </p>
+      </Door>
+    );
+  }
+  return <Accept code={code} preview={preview.data} />;
+}
+
+type Preview = components["schemas"]["InvitationPreviewView"];
+
+function Accept({ code, preview }: { code: string; preview: Preview }) {
+  const { t } = useTranslation(["signin", "setup"]);
+  const navigate = useNavigate();
+  const [name, setName] = useState("");
+  const [password, setPassword] = useState("");
+  const [problems, setProblems] = useState<{ name?: string; password?: string }>({});
+  const [turnedDown, setTurnedDown] = useState<string | null>(null);
+  const rulesId = useId();
+  const form = useRef<HTMLFormElement>(null);
+  const accept = useSignIn(
+    (fields: { name: string; password: string }) => call(api.POST("/api/v1/auth/invitations/accept", { body: { code, ...fields } })),
+    // In to the new account's main profile: its only one.
+    () => navigate("/", { replace: true }),
+  );
+  const failure = accept.error instanceof Failure ? accept.error : null;
+  const [waitUntil, setWaitUntil] = useState<number | null>(null);
+  useEffect(() => {
+    if (waitUntil === null) return;
+    const wait = setTimeout(() => {
+      setWaitUntil(null);
+      accept.reset();
+    }, Math.max(0, waitUntil - Date.now()));
+    return () => clearTimeout(wait);
+    // The mutation's reset is stable.
+  }, [waitUntil]);
+  useEffect(() => {
+    if (!failure) return;
+    if (failure.status === 429 && failure.retryAfter !== undefined) return setWaitUntil(Date.now() + failure.retryAfter * 1000);
+    const fields = failure.fields;
+    if (Object.keys(fields).length === 0) return;
+    setProblems({ name: fields.name, password: fields.password });
+    // The rules the page checks passed: what the server refused is a common password.
+    if (fields.password && [...password].length >= 8 && password.trim().toLowerCase() !== name.trim().toLowerCase()) setTurnedDown(password);
+    requestAnimationFrame(() => focusFirst(form.current));
+    // Once for each answer.
+  }, [failure]);
+  // Used up or withdrawn while the form was open: said as the link would.
+  if (unusable(accept.error)) return <Unusable error={accept.error} />;
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (accept.isPending || waitUntil !== null) return;
+    const n = name.trim();
+    const chars = [...password].length;
+    const now = {
+      name: n ? undefined : t("setup:account.chooseName"),
+      password: !password
+        ? t("setup:account.choosePassword")
+        : chars < 8
+          ? t("setup:account.useAtLeast")
+          : chars > 256
+            ? t("setup:account.useAtMost")
+            : n && password.trim().toLowerCase() === n.toLowerCase()
+              ? t("setup:account.notYourName")
+              : password === turnedDown
+                ? t("setup:account.common")
+                : undefined,
+    };
+    setProblems(now);
+    if (now.name || now.password) return requestAnimationFrame(() => focusFirst(form.current));
+    accept.mutate({ name: n, password });
+  };
+  const until = date(new Date(preview.expires), { month: "long", day: "numeric" });
+  const other = accept.error && !(failure && (Object.keys(failure.fields).length > 0 || failure.status === 429));
+  const said: ReactNode =
+    waitUntil !== null && failure?.retryAfter ? t("setup:account.tooMany", { wait: tryAgainIn(failure.retryAfter) }) : other ? accept.error?.message : undefined;
+  return (
+    <Door screen="invite">
+      <PageTitle />
+      <Panel>
+        <Title>{preview.server ? t("invite.titleTo", { server: preview.server }) : t("invite.title")}</Title>
+        <Lede>{preview.made_by ? t("invite.ledeBy", { name: preview.made_by, date: until }) : t("invite.lede", { date: until })}</Lede>
+        <div role="alert" className={said ? "mt-6" : undefined}>
+          {said && <Notice tone="problem" title={said} live={false} />}
+        </div>
+        <form ref={form} onSubmit={submit} noValidate aria-busy={accept.isPending || undefined} className="mt-8 flex flex-col gap-5">
+          <Field
+            label={t("setup:account.name")}
+            name="name"
+            autoComplete="username"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            value={name}
+            readOnly={accept.isPending}
+            error={problems.name}
+            hint={t("setup:account.nameHint")}
+            onChange={(event) => {
+              setName(event.target.value);
+              setProblems((was) => ({ ...was, name: undefined }));
+            }}
+          />
+          <div>
+            <Field
+              label={t("setup:account.password")}
+              name="password"
+              type="password"
+              autoComplete="new-password"
+              value={password}
+              readOnly={accept.isPending}
+              error={problems.password}
+              describedBy={rulesId}
+              onChange={(event) => {
+                setPassword(event.target.value);
+                setProblems((was) => ({ ...was, password: undefined }));
+              }}
+            />
+            <Rules id={rulesId} password={password} name={name} turnedDown={turnedDown} />
+          </div>
+          <div className="mt-3">
+            <Button
+              type="submit"
+              kind="primary"
+              busy={accept.isPending && t("invite.creating")}
+              aria-disabled={waitUntil !== null || undefined}
+              className="min-h-12 px-6 text-base max-wide:w-full"
+            >
+              {t("invite.create")}
+            </Button>
+          </div>
+        </form>
+      </Panel>
+    </Door>
+  );
+}

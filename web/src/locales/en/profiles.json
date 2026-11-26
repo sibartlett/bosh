@@ -1,0 +1,41 @@
+{
+  "who": {
+    "title": "Who's watching?",
+    "on": "On {{server}}",
+    "pageTitle": "Who's watching? · {{server}}",
+    "asksPin": ", asks for a PIN",
+    "signOut": "Sign out",
+    "signingOut": "Signing out…"
+  },
+  "pin": {
+    "pageTitle": "Enter PIN · {{server}}",
+    "title": "Enter {{name}}'s PIN",
+    "label": "PIN",
+    "hint": "4 to 6 digits.",
+    "enter": "Enter the PIN: 4 to 6 digits.",
+    "wrong": "That PIN didn't work. Try again.",
+    "continue": "Continue",
+    "checking": "Checking…",
+    "pad": "Number pad",
+    "erase": "Delete",
+    "back": "Choose another profile",
+    "restingTitle": "{{name}}'s PIN is resting",
+    "resting": "Too many wrong PINs.",
+    "orAnother": "Or choose another profile.",
+    "stoppedTitle": "{{name}}'s PIN has stopped working",
+    "stopped": "Too many wrong PINs in a row, so it stays off until it's set again.",
+    "stoppedWho": "{{main}} can set it again in Account.",
+    "gone": "That profile isn't on this account anymore."
+  },
+  "switcher": {
+    "label": "Switch profile",
+    "more": "More",
+    "moreAll": "More: all {{count, number}} profiles",
+    "pinOf": "{{name}}'s PIN",
+    "back": "Back",
+    "go": "Switch to {{name}}",
+    "switching": "Switching…",
+    "switched": "Switched to {{name}}.",
+    "goLocked": "Switch to {{name}}, asks for a PIN"
+  }
+}

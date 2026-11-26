@@ -66,7 +66,8 @@ export function useLocationScansEnded(location: string): number {
   return useContext(Ended).get(location) ?? 0;
 }
 
-export function Events({ children }: { children: ReactNode }) {
+/** The events of `profile`: a switch of profile opens the stream afresh, as the new one. */
+export function Events({ profile, children }: { profile: string; children: ReactNode }) {
   const client = useQueryClient();
   // The scans running: each location's library, by the location.
   const [scans, setScans] = useState<ReadonlyMap<string, string>>(() => new Map());
@@ -217,7 +218,7 @@ export function Events({ children }: { children: ReactNode }) {
       close();
       watched.stop();
     };
-  }, [client]);
+  }, [client, profile]);
   const libraries = useMemo(() => new Set(scans.values()), [scans]);
   return (
     <Scanning.Provider value={libraries}>

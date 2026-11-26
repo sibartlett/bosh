@@ -1,0 +1,362 @@
+/* Profiles' faces, "Who's watching?" and the PIN (DESIGN.md#the-shell,
+   #menus-and-dialogs): what Tailwind's utilities don't say well, from
+   mockups/web/signin.html and index.html's switcher. */
+
+/* A face's lock: where switching to it asks for its PIN. */
+.face-lock {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  display: grid;
+  place-items: center;
+  width: 28%;
+  min-width: 16px;
+  max-width: 28px;
+  aspect-ratio: 1;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--color-line-strong);
+  background: var(--color-raised);
+  color: var(--color-ink);
+  box-shadow: 0 0 0 2px var(--color-raised);
+}
+.face-lock .icon {
+  width: 60%;
+  height: 60%;
+}
+
+/* Who's watching?: the warmest screen, under a soft sand light. */
+#content:has(> .who) {
+  background: radial-gradient(
+    ellipse 55% 50% at 50% 46%,
+    color-mix(in srgb, var(--color-profile-sand) 55%, transparent),
+    transparent 72%
+  );
+}
+.who-faces {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 32px 24px;
+  margin-top: 40px;
+}
+/* The faces rise in one after another. */
+.who-faces > li {
+  animation: who-rise 0.5s var(--ease-out) both;
+  animation-delay: calc(var(--i) * 60ms + 100ms);
+}
+@keyframes who-rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+.who-choice {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  width: 128px;
+  padding: 8px 4px;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  text-align: center;
+}
+.who-choice:focus-visible {
+  outline: 0;
+}
+.who-face {
+  width: clamp(88px, 24vw, 112px);
+  height: clamp(88px, 24vw, 112px);
+  font-size: clamp(38px, 10vw, 48px);
+  transition:
+    transform 0.25s var(--ease-out),
+    box-shadow 0.2s;
+}
+/* The ring goes round the face, and it lifts under the pointer or focus. */
+.who-choice:focus-visible .who-face {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 3px;
+}
+.who-choice:hover .who-face {
+  box-shadow:
+    0 0 0 3px var(--color-paper),
+    0 0 0 5px var(--color-line-strong);
+}
+.who-choice:hover .who-face,
+.who-choice:focus-visible .who-face {
+  transform: translateY(-4px);
+}
+.who-name {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-size: var(--text-md);
+  font-weight: 500;
+  color: var(--color-ink);
+}
+.who-choice:hover .who-name {
+  color: var(--color-primary-strong);
+}
+.who-choice[aria-disabled="true"] {
+  cursor: default;
+}
+
+/* A PIN: the face beside the title, the field, and the number pad. */
+.pin-face {
+  width: 56px;
+  height: 56px;
+  font-size: 24px;
+}
+.pin-input {
+  display: block;
+  width: min(100%, 14rem);
+  height: 56px;
+  padding: 0 12px;
+  border: 1px solid var(--color-line-control);
+  border-radius: var(--radius-sm);
+  background: var(--color-raised);
+  color: var(--color-ink);
+  font: 600 24px/1 var(--font-sans);
+  letter-spacing: 0.4em;
+  text-align: center;
+}
+.pin-input:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+.pin-input[aria-invalid="true"] {
+  border-color: var(--color-danger);
+  box-shadow: inset 0 0 0 1px var(--color-danger);
+}
+.pin-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+.pin-note.pin-error {
+  color: var(--color-danger);
+  font-weight: 500;
+}
+.pin-note .icon {
+  margin-top: 2px;
+}
+.pin-keys {
+  display: grid;
+  grid-template-columns: repeat(3, 64px);
+  gap: 12px;
+  margin-top: 24px;
+}
+.pin-key {
+  display: grid;
+  place-items: center;
+  height: 64px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-full);
+  background: var(--color-raised);
+  color: var(--color-ink);
+  font: 500 22px/1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.pin-key:hover {
+  background: var(--color-well);
+}
+.pin-key:active {
+  background: var(--color-tint);
+}
+.pin-key:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+.pin-key.pin-erase {
+  border-color: transparent;
+  background: transparent;
+}
+.pin-key .icon {
+  width: 24px;
+  height: 24px;
+}
+/* In the user menu: smaller, centered in place of the profiles. */
+.pin-menu {
+  display: grid;
+  justify-items: center;
+}
+.pin-menu .pin-input {
+  width: 160px;
+  height: 44px;
+  margin-top: 4px;
+  font-size: 22px;
+  font-weight: 500;
+  letter-spacing: 0.3em;
+}
+.pin-menu .pin-note {
+  margin-top: 6px;
+  font-size: var(--text-xs);
+}
+.pin-menu .pin-keys {
+  grid-template-columns: repeat(3, 52px);
+  gap: 8px;
+  margin-top: 8px;
+}
+.pin-menu .pin-key {
+  height: 52px;
+  font-size: 19px;
+}
+.pin-menu .pin-key .icon {
+  width: 20px;
+  height: 20px;
+}
+
+/* Phones: larger keys, for thumbs. */
+@media (max-width: 680px) {
+  .pin-page .pin-keys {
+    grid-template-columns: repeat(3, 72px);
+  }
+  .pin-page .pin-key {
+    height: 72px;
+  }
+}
+
+/* A TV: the faces large enough to pick from across the room, and the
+   screen the whole window's (no logo beside it). */
+html.tv div:has(> #content > .who) {
+  grid-template-columns: minmax(0, 1fr);
+}
+html.tv div:has(> #content > .who) > aside {
+  display: none;
+}
+html.tv #content:has(> .who) {
+  grid-column: 1 / -1;
+}
+html.tv .who-faces {
+  gap: 32px;
+}
+html.tv .who-choice {
+  width: 160px;
+}
+html.tv .who-face {
+  width: 120px;
+  height: 120px;
+  font-size: 52px;
+}
+html.tv .who-name {
+  font-size: var(--text-lg);
+}
+html.tv .who-choice:focus-visible .who-face {
+  outline-width: 4px;
+  outline-offset: 4px;
+}
+html.tv .pin-page .pin-keys {
+  grid-template-columns: repeat(3, 80px);
+  gap: 16px;
+}
+html.tv .pin-page .pin-key {
+  height: 80px;
+  font-size: 26px;
+}
+html.tv .pin-key:focus-visible,
+html.tv .pin-input:focus-visible {
+  outline-width: 4px;
+  outline-offset: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .who-faces > li {
+    animation: none;
+  }
+  .who-face {
+    transition: none;
+  }
+  .who-choice:hover .who-face,
+  .who-choice:focus-visible .who-face {
+    transform: none;
+  }
+}
+
+/* An invitation's code, as the link carries it: wider than setup's. */
+.invite-code input {
+  max-width: 25rem;
+}
+
+/* The user menu's other profiles: 30px faces with their names, up to
+   four in a row; More, a quiet circle, opens "Who's watching?". */
+.sw-choice {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  width: 56px;
+  padding: 6px 0 4px;
+  border-radius: var(--radius-sm);
+  color: inherit;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+.sw-choice:hover {
+  background: var(--color-well);
+}
+.sw-choice[aria-disabled="true"] {
+  cursor: default;
+}
+.sw-face {
+  width: 30px;
+  height: 30px;
+  font-size: 15px;
+}
+.sw-face .face-lock {
+  right: -5px;
+  bottom: -5px;
+  width: 16px;
+  min-width: 16px;
+}
+.sw-more {
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-full);
+  background: var(--color-well);
+  color: var(--color-ink-soft);
+  font: 500 var(--text-xs) / 1 var(--font-sans);
+  box-shadow: inset 0 0 0 1px var(--color-line);
+}
+.sw-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-xs);
+  color: var(--color-ink-soft);
+}
+.sw-choice:hover .sw-name,
+.sw-choice:hover .sw-more {
+  color: var(--color-ink);
+}
+.sw-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  justify-self: start;
+  min-height: 32px;
+  padding: 4px 10px 4px 4px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+  color: var(--color-ink-soft);
+  cursor: pointer;
+}
+.sw-back:hover {
+  background: var(--color-well);
+  color: var(--color-ink);
+}
+.sw-go {
+  min-height: 44px;
+  margin-top: 4px;
+  padding: 10px 20px;
+  border-radius: var(--radius-full);
+  background: var(--color-primary);
+  color: var(--color-on-night);
+  font-weight: 500;
+  cursor: pointer;
+}
+.sw-go:hover {
+  background: var(--color-primary-hover);
+}

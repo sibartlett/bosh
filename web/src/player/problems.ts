@@ -10,10 +10,10 @@ export class Refusal extends Failure {
   constructor(
     status: number,
     message: string,
-    readonly code: string | null,
+    code: string | null,
     readonly details: Record<string, unknown>,
   ) {
-    super(status, message);
+    super(status, message, {}, undefined, undefined, code ?? undefined);
   }
 }
 
@@ -51,10 +51,14 @@ export type Problem =
   | { kind: "no-transcoder" }
   /** A limit on streams or conversions, in the server's words. */
   | { kind: "limit"; message: string }
+  /** Nothing the profile sees: a work it can't see, as one that doesn't exist. */
+  | { kind: "nothing-here" }
   /** Anything else, in the server's words. */
   | { kind: "other"; message: string };
 
 export function problemOf(error: Error): Problem {
+  // Hidden or gone, alike: neither says which.
+  if (error instanceof Failure && error.status === 404) return { kind: "nothing-here" };
   if (!(error instanceof Refusal)) return { kind: "other", message: error.message };
   if (error.code === "not_playable") {
     const reasons = Array.isArray(error.details.reasons) ? error.details.reasons.filter((r): r is string => typeof r === "string") : [];

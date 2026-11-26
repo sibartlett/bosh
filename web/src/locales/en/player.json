@@ -54,7 +54,8 @@
     "nothingRemovedFolders": "Nothing has been removed: it plays again when the folders are back.",
     "nothingRemovedFolder": "Nothing has been removed: it plays again when the folder is back.",
     "stillFolders": "Still can't play: the folders are still out of reach.",
-    "stillFolder": "Still can't play: the folder is still out of reach."
+    "stillFolder": "Still can't play: the folder is still out of reach.",
+    "whoBrings": "The person who runs this server can bring it back."
   },
   "andLast": " and ",
   "cards": {
@@ -91,7 +92,11 @@
     "stopped": "Playback stopped",
     "endedOnServer": "This playback ended on the server. It may have restarted.",
     "keepsFailing": "The stream keeps failing.",
-    "playAgainFrom": "Play again from {{at}}"
+    "playAgainFrom": "Play again from {{at}}",
+    "unavailableWatcher": "Its folder can't be reached right now. It plays again when the folder is back: the person who runs this server can bring it back.",
+    "nothingHere": "Nothing here",
+    "nothingHereBody": "This address doesn't lead to anything in your libraries.",
+    "home": "Go to Home"
   },
   "help": {
     "keys": {

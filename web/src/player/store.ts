@@ -86,3 +86,25 @@ export function usePlaying(): Playing | null {
     () => null,
   );
 }
+
+/** Where the player is: its playback session and position, while one plays. */
+export interface Position {
+  id: string;
+  position_ms: number;
+}
+
+let position: (() => Position | null) | null = null;
+
+/** The player says how to ask where it is, while it plays; null once it stops. */
+export function notePosition(source: (() => Position | null) | null) {
+  position = source;
+}
+
+/**
+ * Where the player is now, for a request that ends what it plays
+ * (switching profile): its stop report, which after the request would be
+ * refused.
+ */
+export function lastPosition(): Position | null {
+  return position?.() ?? null;
+}

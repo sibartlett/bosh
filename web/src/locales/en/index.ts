@@ -11,6 +11,7 @@ import home from "./home.json";
 import library from "./library.json";
 import person from "./person.json";
 import player from "./player.json";
+import profiles from "./profiles.json";
 import remote from "./remote.json";
 import search from "./search.json";
 import settings from "./settings.json";
@@ -20,4 +21,4 @@ import signin from "./signin.json";
 import ui from "./ui.json";
 import work from "./work.json";
 
-export const en = { common, ui, shell, browse, home, library, search, person, work, player, remote, settings, backups, setup, signin, confirm, account };
+export const en = { common, ui, shell, browse, home, library, search, person, work, player, remote, settings, backups, setup, signin, profiles, confirm, account };

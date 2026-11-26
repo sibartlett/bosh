@@ -1,9 +1,4 @@
 {
-  "notFound": {
-    "title": "There's nothing here",
-    "home": "Go to Home",
-    "body": "It may have been merged with another, or its files removed."
-  },
   "namedFromFolder": "Named from its folder",
   "namedFromFile": "Named from its file",
   "released": "Released",
