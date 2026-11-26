@@ -10,6 +10,1213 @@
     "version": "0.0.0"
   },
   "paths": {
+    "/api/v1/account": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "The account signed in, with its profiles: for its main profile.",
+        "operationId": "get_account",
+        "responses": {
+          "200": {
+            "description": "The account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the account's main profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/account/password": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Changes the account's password, with the current one, from its main\nprofile (accounts.md#passwords). This session stays signed in.",
+        "operationId": "change_password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Changed"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the account's main profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`wrong_password`, or the new one can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts; `Retry-After` says when to try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/account/profiles": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "The account's profiles, for \"Who's watching?\": with whether switching\nto each asks for its PIN. Any profile of the account.",
+        "operationId": "list_account_profiles",
+        "responses": {
+          "200": {
+            "description": "The account's profiles, the main profile first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PickView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Adds a profile to the account, from its main profile. It's a member,\nand starts at the main profile's limits.",
+        "operationId": "add_account_profile",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewProfile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the account's main profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`too_many_profiles`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The name can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/account/sessions": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "The account's sessions, most recently used first: for its main profile.",
+        "operationId": "list_account_sessions",
+        "responses": {
+          "200": {
+            "description": "The sessions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SessionView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the account's main profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/account/sessions/{id}": {
+      "delete": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Signs one of the account's sessions out: from its main profile.",
+        "operationId": "end_account_session",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The session",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Signed out"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the account's main profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such session of the account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/account/sign-out-everywhere": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Signs out everywhere else: the account's other sessions and its\nJellyfin apps. This session stays.",
+        "operationId": "sign_out_everywhere",
+        "responses": {
+          "204": {
+            "description": "Signed out everywhere else"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the account's main profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/accounts": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Every account, with its profiles: for administrators.",
+        "operationId": "list_accounts",
+        "responses": {
+          "200": {
+            "description": "The accounts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AccountView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      },
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Makes an account directly, for administrators: a member with every\nlibrary and no age limit, who chooses their own password at their first\nsign-in.",
+        "operationId": "make_account",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewAccount"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Made",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A name or the password can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/accounts/{id}": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "One account, with its profiles: for administrators, or its own main\nprofile.",
+        "operationId": "get_account_by_id",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The account",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      },
+      "delete": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Deletes an account, its profiles and their data: for administrators\n(the owner, for an account with an administrator). Never the owner's,\nnor one's own.",
+        "operationId": "delete_account",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The account",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed: `details.reason` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      },
+      "patch": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Changes an account's sign-in name, home, or whether it's disabled: for\nadministrators (the owner, for an account with an administrator). The\nowner's account is always home and never disabled.",
+        "operationId": "change_account",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The account",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountChangeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed: `details.reason` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The name can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/accounts/{id}/password": {
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Sets a new password for someone else's account: for administrators (the\nowner, for an account with an administrator). It signs the account out\neverywhere.",
+        "operationId": "set_account_password",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The account",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordSet"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Set, and signed out everywhere"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed: `details.reason` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The password can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/accounts/{id}/profiles": {
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Adds a profile to an account: for administrators, or its main profile.\nIt's a member, and starts at the main profile's limits.",
+        "operationId": "add_profile",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The account",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewProfile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`too_many_profiles`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The name can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/accounts/{id}/sessions": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "An account's sessions: for administrators, or its own main profile.",
+        "operationId": "list_account_sessions_by_id",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The account",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The sessions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SessionView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/accounts/{id}/sessions/{session}": {
+      "delete": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Signs one of an account's sessions out: for administrators (the owner,\nfor an account with an administrator).",
+        "operationId": "end_account_session_by_id",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The account",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "session",
+            "in": "path",
+            "description": "The session",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Signed out"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such account or session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/accounts/{id}/sign-out-everywhere": {
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Signs an account out everywhere: its sessions and Jellyfin apps (but\nthis session, when it's the account's own). For administrators (the\nowner, for an account with an administrator).",
+        "operationId": "sign_account_out_everywhere",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The account",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Signed out everywhere"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/auth/confirm": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Confirms administration in this session with the account's password,\nfor 4 hours from administration's last use\n(accounts.md#confirming-for-administration). Wrong passwords count\ntoward the account's sign-in limits.",
+        "operationId": "confirm",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Confirmed"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`wrong_password`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts; `Retry-After` says when to try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/auth/invitations/accept": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Accepts an invitation: makes its account, with the role, home and\nlimits it carries, and signs in to its main profile.",
+        "operationId": "accept_invitation",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The account is made, and signed in; the session cookie is set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The code is wrong",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`invitation_gone`: used, withdrawn or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A name or the password can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many wrong codes; `Retry-After` says when to try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "public"
+      }
+    },
+    "/api/v1/auth/invitations/{code}": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "What an invitation shows the person opening its link: the server, who\ninvited them, until when. Wrong codes count against the address's\nattempts.",
+        "operationId": "get_invitation",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "description": "The invitation's code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "It's waiting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationPreviewView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The code is wrong",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`invitation_gone`: used, withdrawn or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many wrong codes; `Retry-After` says when to try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "public"
+      }
+    },
     "/api/v1/auth/setup": {
       "get": {
         "tags": [
@@ -457,26 +1664,53 @@
         ],
         "summary": "Ends this session, and clears its cookie.",
         "operationId": "sign_out",
+        "requestBody": {
+          "description": "Optional: what was playing, and where it stopped",
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/SignOutRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "204": {
             "description": "Signed out"
+          },
+          "400": {
+            "description": "The body isn't a sign-out",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "x-access": "session"
       }
     },
-    "/api/v1/cast": {
+    "/api/v1/auth/switch": {
       "post": {
         "tags": [
-          "cast"
+          "auth"
         ],
-        "summary": "Casts a work to a device, as the caller's profile: playback's decision\nwith the device's profile, from the resume point unless told. Answers\nonce the device plays, within 3 minutes; a cast before on the device\nends then.",
-        "operationId": "cast",
+        "summary": "Switches this session to another profile of the account\n(accounts.md#switching-profile): with its PIN when it sees or does more\nthan this one, never from the main profile. Administration confirmed in\nthe session ends.",
+        "operationId": "switch_profile",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CastBody"
+                "$ref": "#/components/schemas/SwitchRequest"
               }
             }
           },
@@ -484,21 +1718,11 @@
         },
         "responses": {
           "200": {
-            "description": "It plays",
+            "description": "Switched: who is watching now",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CastStarted"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The body isn't a cast",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
+                  "$ref": "#/components/schemas/MeInfo"
                 }
               }
             }
@@ -514,7 +1738,7 @@
             }
           },
           "403": {
-            "description": "Not the household's account",
+            "description": "`pin_needed`, or `pin_locked`",
             "content": {
               "application/json": {
                 "schema": {
@@ -524,17 +1748,7 @@
             }
           },
           "404": {
-            "description": "No such device or work",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "`pairing_needed`: the AirPlay device wants a PIN",
+            "description": "Not a profile of the account",
             "content": {
               "application/json": {
                 "schema": {
@@ -544,7 +1758,7 @@
             }
           },
           "422": {
-            "description": "`not_castable`: the device doesn't play it",
+            "description": "`wrong_pin`",
             "content": {
               "application/json": {
                 "schema": {
@@ -554,17 +1768,7 @@
             }
           },
           "429": {
-            "description": "Too many casts to the device",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "`cast_unreachable`: the server listens on no address the device can reach; `cast_failed`: it didn't play",
+            "description": "Too many wrong PINs; `Retry-After` says when to try again",
             "content": {
               "application/json": {
                 "schema": {
@@ -575,282 +1779,6 @@
           }
         },
         "x-access": "session"
-      }
-    },
-    "/api/v1/cast/devices": {
-      "get": {
-        "tags": [
-          "cast"
-        ],
-        "summary": "The devices to cast to, and whether casting works: the server looks\nagain when its last look is over 30 seconds old. None while casting is\noff or no device can reach the server.",
-        "operationId": "list_cast_devices",
-        "responses": {
-          "200": {
-            "description": "The devices",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CastDevices"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not signed in",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not the household's account",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "x-access": "session"
-      }
-    },
-    "/api/v1/cast/devices/{id}/pairing": {
-      "post": {
-        "tags": [
-          "cast"
-        ],
-        "summary": "Pairs with an AirPlay device, with the PIN it shows: the pairing is the\nserver's, for every cast, until forgotten. 5 wrong PINs in 15 minutes\nat most.",
-        "operationId": "pair_cast_device",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The device's id, or its id as a target of the device menu",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PairingBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "204": {
-            "description": "Paired"
-          },
-          "400": {
-            "description": "The body isn't a PIN",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not signed in",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not the household's account",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No such AirPlay device",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "`wrong_pin`, or `invalid`: not a PIN",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too many wrong PINs",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "`cast_failed`: pairing didn't finish",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "x-access": "session"
-      }
-    },
-    "/api/v1/cast/devices/{id}/pin": {
-      "post": {
-        "tags": [
-          "cast"
-        ],
-        "summary": "Has an AirPlay device show a PIN, to pair with: at most every 3\nseconds.",
-        "operationId": "show_cast_pin",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The device's id, or its id as a target of the device menu",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "It shows one"
-          },
-          "401": {
-            "description": "Not signed in",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not the household's account",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No such AirPlay device",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Asked less than 3 seconds ago",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "`cast_failed`: it didn't show one",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "x-access": "session"
-      }
-    },
-    "/api/v1/cast/streams/{key}/{file}": {
-      "get": {
-        "tags": [
-          "cast"
-        ],
-        "summary": "An AirPlay cast's playlists (casting.md#subtitles): `subtitled.m3u8`,\nthe stream's playlist naming its text subtitles, and `subtitles.m3u8`,\ntheirs. Keyed by the cast's stream key, as its stream is; they answer\nonly while the cast starts or plays.",
-        "operationId": "get_cast_stream",
-        "parameters": [
-          {
-            "name": "key",
-            "in": "path",
-            "description": "The cast's stream key",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "file",
-            "in": "path",
-            "description": "`subtitled.m3u8` or `subtitles.m3u8`",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The playlist",
-            "content": {
-              "application/vnd.apple.mpegurl": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No such cast or file",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "x-access": "key"
       }
     },
     "/api/v1/connections": {
@@ -1331,12 +2259,191 @@
         "x-access": "session"
       }
     },
+    "/api/v1/invitations": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Every invitation, newest first: waiting, used, expired and withdrawn.\nFor administrators.",
+        "operationId": "list_invitations",
+        "responses": {
+          "200": {
+            "description": "The invitations",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/InvitationView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      },
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Makes an invitation, for administrators; only the owner invites an\nadministrator. Its code is in this answer only.",
+        "operationId": "make_invitation",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvitationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Made: its code, shown once",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MadeInvitation"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/invitations/{id}": {
+      "delete": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Withdraws a waiting invitation: its link stops working at once. It\nstays listed, as withdrawn. For administrators.",
+        "operationId": "withdraw_invitation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The invitation",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Withdrawn",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such invitation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`invitation_gone`: it was used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
     "/api/v1/libraries": {
       "get": {
         "tags": [
           "libraries"
         ],
-        "summary": "The libraries the profile sees, in its order. Until profiles' limits\n(phase 1b), every profile sees every library, in the shared order.",
+        "summary": "The libraries the profile sees, in its own order (or the shared one),\neach saying whether the profile hides it from Home and navigation.",
         "operationId": "list_libraries",
         "responses": {
           "200": {
@@ -2686,381 +3793,6 @@
         "x-access": "session"
       }
     },
-    "/api/v1/network/airplay-pairings": {
-      "get": {
-        "tags": [
-          "cast"
-        ],
-        "summary": "The server's AirPlay pairings.",
-        "operationId": "list_airplay_pairings",
-        "responses": {
-          "200": {
-            "description": "The pairings",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/AirPlayPairing"
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not signed in",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not an administrator",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "x-access": "session"
-      }
-    },
-    "/api/v1/network/airplay-pairings/{device_id}": {
-      "delete": {
-        "tags": [
-          "cast"
-        ],
-        "summary": "Forgets an AirPlay pairing: the device wants a PIN again, unless it's\nopen to everyone on its network.",
-        "operationId": "forget_airplay_pairing",
-        "parameters": [
-          {
-            "name": "device_id",
-            "in": "path",
-            "description": "The id the device announces",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Forgotten"
-          },
-          "401": {
-            "description": "Not signed in",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not an administrator",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No such pairing",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "x-access": "session"
-      }
-    },
-    "/api/v1/network/devices": {
-      "get": {
-        "tags": [
-          "cast"
-        ],
-        "summary": "The devices added by address.",
-        "operationId": "list_added_devices",
-        "responses": {
-          "200": {
-            "description": "The devices",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/AddedDevice"
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not signed in",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not an administrator",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "x-access": "session"
-      },
-      "post": {
-        "tags": [
-          "cast"
-        ],
-        "summary": "Adds a device by address, for networks mDNS doesn't cross (VLANs, a\nDocker bridge network): it's kept once it answers as a Google Cast or\nAirPlay device that shows video.",
-        "operationId": "add_device",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AddDevice"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Added",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AddedDevice"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The body isn't a device",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not signed in",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not an administrator",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Not an address of the local network, or no device answers there",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "x-access": "session"
-      }
-    },
-    "/api/v1/network/devices/{id}": {
-      "delete": {
-        "tags": [
-          "cast"
-        ],
-        "summary": "Forgets a device added by address.",
-        "operationId": "forget_added_device",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The added device's id",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Forgotten"
-          },
-          "401": {
-            "description": "Not signed in",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not an administrator",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No such device",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "x-access": "session"
-      }
-    },
-    "/api/v1/network/settings": {
-      "get": {
-        "tags": [
-          "cast"
-        ],
-        "summary": "Whether casting is on, and whether devices can reach the server.",
-        "operationId": "get_network_settings",
-        "responses": {
-          "200": {
-            "description": "The settings",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/NetworkStatus"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not signed in",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not an administrator",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "x-access": "session"
-      },
-      "patch": {
-        "tags": [
-          "cast"
-        ],
-        "summary": "Turns casting on or off. Off, the devices found are forgotten and casts\nplaying stop; devices added by address and pairings stay.",
-        "operationId": "change_network_settings",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/NetworkChange"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Saved",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/NetworkStatus"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The body isn't settings",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not signed in",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not an administrator",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "x-access": "session"
-      }
-    },
     "/api/v1/openapi.json": {
       "get": {
         "tags": [
@@ -3509,6 +4241,809 @@
           }
         },
         "x-access": "session"
+      }
+    },
+    "/api/v1/profiles/{id}": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "A profile: for itself, its account's main profile, or an administrator.",
+        "operationId": "get_profile",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The profile",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Another profile of the account, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not there, or another account's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "delete": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Deletes a profile and its data: by its account's main profile, or an\nadministrator (the owner, for an administrator's profile). The main\nprofile goes only with its account.",
+        "operationId": "delete_profile",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The profile",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed: `details.reason` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not there, or another account's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "patch": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Changes a profile's name and languages: by itself, its account's main\nprofile or an administrator.",
+        "operationId": "change_profile",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The profile",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileChangeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed: `details.reason` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not there, or another account's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/profiles/{id}/libraries": {
+      "put": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Sets a profile's own order of the libraries, and those it hides from its\nHome and navigation (catalog.md#peoples-data): by the profile itself or\nits account's main profile. `GET /libraries` lists them so.",
+        "operationId": "set_profile_libraries",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The profile",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileLibrariesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Set"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the profile or its account's main profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not there, or another account's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not a library, or one twice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/profiles/{id}/ownership": {
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Hands ownership to this profile: another account's main profile that's\nan administrator. The owner's alone, with their password; they stay an\nadministrator.",
+        "operationId": "hand_over_ownership",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The new owner's profile",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnershipRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Handed over"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the owner, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`not_an_administrator`, or `disabled`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`wrong_password`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts; `Retry-After` says when to try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/profiles/{id}/picture": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "A profile's picture: for its account's profiles and administrators.",
+        "operationId": "get_profile_picture",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The profile",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The picture",
+            "content": {
+              "image/*": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No picture, or not the asker's to see",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "put": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Sets a profile's picture, as the request's body (a PNG, JPEG or WebP of\nat most 1 MiB): by the profile itself or its account's main profile.",
+        "operationId": "set_profile_picture",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The profile",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The picture",
+          "content": {
+            "image/*": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the profile or its account's main profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not there, or another account's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Over 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not a PNG, JPEG or WebP",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "delete": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Removes a profile's picture: by the profile itself, its account's main\nprofile, or an administrator.",
+        "operationId": "remove_profile_picture",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The profile",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Another profile of the account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not there, or another account's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/profiles/{id}/pin": {
+      "put": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Sets or changes a profile's PIN: by the profile itself or its account's\nmain profile, who is never asked for it.",
+        "operationId": "set_pin",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The profile",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PinRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Set"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the profile or its account's main profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not there, or another account's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not 4 to 6 digits",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "delete": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Removes a profile's PIN: by the profile itself, its account's main\nprofile, or an administrator.",
+        "operationId": "remove_pin",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The profile",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Another profile of the account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not there, or another account's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/profiles/{id}/role": {
+      "put": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Makes a profile an administrator or a member: the owner's alone\n(accounts.md#roles). A profile is an administrator only while its\naccount's main profile is one; a main profile made a member takes its\naccount's other administrators with it.",
+        "operationId": "set_role",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The profile",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed: `details.reason` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not administrator or member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
       }
     },
     "/api/v1/remote": {
@@ -5215,11 +6750,68 @@
   },
   "components": {
     "schemas": {
+      "AcceptRequest": {
+        "type": "object",
+        "required": [
+          "code",
+          "name",
+          "password"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The invitation's code."
+          },
+          "name": {
+            "type": "string",
+            "description": "The sign-in name they choose."
+          },
+          "password": {
+            "type": "string"
+          },
+          "profile_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The main profile's name; the sign-in name if left out."
+          }
+        },
+        "additionalProperties": false
+      },
+      "AccountChangeRequest": {
+        "type": "object",
+        "properties": {
+          "disabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Disabled: signed out everywhere at once, and kept out until enabled."
+          },
+          "home": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Lives here: its profiles cast to the home network's devices."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The sign-in name."
+          }
+        },
+        "additionalProperties": false
+      },
       "AccountInfo": {
         "type": "object",
         "required": [
           "id",
-          "name"
+          "name",
+          "password_change_needed"
         ],
         "properties": {
           "id": {
@@ -5229,22 +6821,71 @@
           "name": {
             "type": "string",
             "description": "The sign-in name."
+          },
+          "password_change_needed": {
+            "type": "boolean",
+            "description": "An administrator set the password: the person chooses their own\n(`POST /account/password`) before anything else."
           }
         }
       },
-      "AddDevice": {
+      "AccountView": {
         "type": "object",
-        "description": "A device to add.",
+        "description": "An account, as administrators and its own main profile see it.",
         "required": [
-          "address"
+          "id",
+          "name",
+          "home",
+          "password_change_needed",
+          "two_step",
+          "created",
+          "profiles"
         ],
         "properties": {
-          "address": {
+          "created": {
+            "type": "string"
+          },
+          "disabled": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it was disabled; none while it isn't."
+          },
+          "home": {
+            "type": "boolean",
+            "description": "The household living with the server: its profiles cast to the\nhome network's devices. The owner's always is."
+          },
+          "id": {
             "type": "string",
-            "description": "Its IP address on the local network, with a port or not (Google\nCast's 8009, then AirPlay's 7000, are tried)."
+            "format": "uuid"
+          },
+          "last_seen": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When a session or app of it was last used."
+          },
+          "name": {
+            "type": "string",
+            "description": "The sign-in name."
+          },
+          "password_change_needed": {
+            "type": "boolean",
+            "description": "An administrator set its password, which the person changes at\ntheir next sign-in."
+          },
+          "profiles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProfileView"
+            },
+            "description": "Its profiles, the main profile first."
+          },
+          "two_step": {
+            "type": "boolean",
+            "description": "Two-step sign-in is on (phase 1d: never yet)."
           }
-        },
-        "additionalProperties": false
+        }
       },
       "AddedConnection": {
         "type": "object",
@@ -5266,68 +6907,54 @@
           }
         }
       },
-      "AddedDevice": {
-        "type": "object",
-        "description": "A device added by address.",
-        "required": [
-          "id",
-          "device",
-          "name",
-          "protocol",
-          "address"
-        ],
-        "properties": {
-          "address": {
-            "type": "string",
-            "description": "The address and port it answers on."
+      "AgeLimitView": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "A rating as its system writes it (\"12A\"), and the system's country\n(ISO 3166-1 alpha-2, \"GB\").",
+            "required": [
+              "country",
+              "rating",
+              "kind"
+            ],
+            "properties": {
+              "country": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "rating"
+                ]
+              },
+              "rating": {
+                "type": "string"
+              }
+            }
           },
-          "device": {
-            "type": "string",
-            "description": "Its id among the devices to cast to."
-          },
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "description": "The row's id, to forget it by."
-          },
-          "model": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "name": {
-            "type": "string"
-          },
-          "protocol": {
-            "type": "string",
-            "description": "`cast` or `airplay`."
+          {
+            "type": "object",
+            "description": "0 to 21.",
+            "required": [
+              "age",
+              "kind"
+            ],
+            "properties": {
+              "age": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "age"
+                ]
+              }
+            }
           }
-        }
-      },
-      "AirPlayPairing": {
-        "type": "object",
-        "description": "An AirPlay pairing.",
-        "required": [
-          "device_id",
-          "name",
-          "paired"
         ],
-        "properties": {
-          "device_id": {
-            "type": "string",
-            "description": "The id the device announces."
-          },
-          "name": {
-            "type": "string",
-            "description": "Its name when it was paired."
-          },
-          "paired": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Milliseconds since 1970."
-          }
-        }
+        "description": "A fixed age limit: a rating in a country's system, or a plain age."
       },
       "ArtworkChoice": {
         "type": "object",
@@ -5863,154 +7490,6 @@
           "volume"
         ]
       },
-      "CastBody": {
-        "type": "object",
-        "description": "What to cast, and where.",
-        "required": [
-          "device",
-          "work"
-        ],
-        "properties": {
-          "audio": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "description": "The audio track, by stream index; left out, the profile's choice."
-          },
-          "copy": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid",
-            "description": "The copy chosen on the work's page; left out, the server chooses."
-          },
-          "device": {
-            "type": "string",
-            "description": "The device's id, as the device list gives it."
-          },
-          "start_ms": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "description": "Where it starts, in milliseconds; left out, the resume point."
-          },
-          "subtitles": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "description": "The subtitle track, by stream index, or null for none; left out,\nthe profile's choice."
-          },
-          "work": {
-            "type": "string",
-            "format": "uuid",
-            "description": "A movie, episode or home video."
-          }
-        },
-        "additionalProperties": false
-      },
-      "CastDevice": {
-        "type": "object",
-        "description": "A device to cast to.",
-        "required": [
-          "id",
-          "name",
-          "protocol",
-          "added"
-        ],
-        "properties": {
-          "added": {
-            "type": "boolean",
-            "description": "Added by address by an administrator."
-          },
-          "id": {
-            "type": "string",
-            "description": "Its id: its protocol, a colon, and the id it announces."
-          },
-          "model": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "name": {
-            "type": "string",
-            "description": "The name its owner gave it."
-          },
-          "paired": {
-            "type": [
-              "boolean",
-              "null"
-            ],
-            "description": "An AirPlay device the server may play on without a PIN: paired, or\nopen to everyone on the network. False until it's known; null for\na Google Cast device."
-          },
-          "pin_digits": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32",
-            "description": "The digits of the PIN an AirPlay device shows, where known.",
-            "minimum": 0
-          },
-          "protocol": {
-            "type": "string",
-            "description": "`cast` or `airplay`."
-          }
-        }
-      },
-      "CastDevices": {
-        "type": "object",
-        "required": [
-          "status",
-          "devices"
-        ],
-        "properties": {
-          "devices": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CastDevice"
-            }
-          },
-          "status": {
-            "$ref": "#/components/schemas/NetworkStatus"
-          }
-        }
-      },
-      "CastStarted": {
-        "type": "object",
-        "description": "A cast that plays.",
-        "required": [
-          "session",
-          "device",
-          "method",
-          "subtitles_left_out"
-        ],
-        "properties": {
-          "device": {
-            "type": "string"
-          },
-          "method": {
-            "type": "string",
-            "description": "`direct`, `remux`, `audio` or `transcode`."
-          },
-          "session": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Its playback session."
-          },
-          "subtitles_left_out": {
-            "type": "boolean",
-            "description": "An AirPlay device plays without the subtitles asked for: no stream\nnaming them could start."
-          }
-        }
-      },
       "Command": {
         "oneOf": [
           {
@@ -6208,6 +7687,19 @@
           }
         ],
         "description": "A command a target is sent. Each needs its [`Capability`]\n([`Command::needs`])."
+      },
+      "ConfirmRequest": {
+        "type": "object",
+        "required": [
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string",
+            "description": "The account's password."
+          }
+        },
+        "additionalProperties": false
       },
       "ConnectionChangeRequest": {
         "type": "object",
@@ -6627,11 +8119,10 @@
           "unavailable",
           "other_profile",
           "not_supported",
-          "not_castable",
-          "pairing_needed",
-          "cast_unreachable",
-          "cast_failed",
-          "wrong_pin"
+          "wrong_password",
+          "pin_needed",
+          "wrong_pin",
+          "pin_locked"
         ]
       },
       "EventType": {
@@ -6983,6 +8474,196 @@
           }
         }
       },
+      "InvitationLimitsView": {
+        "type": "object",
+        "description": "A member's limits, as an invitation carries them: they become the new\naccount's main profile's.",
+        "properties": {
+          "age_limit": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AgeLimitView",
+                "description": "Null for no age limit."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "labels_hidden": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Works with these labels are hidden."
+          },
+          "labels_shown": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Works with these labels are shown."
+          },
+          "libraries": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The libraries it sees; null for every library, and new ones."
+          },
+          "show_mode": {
+            "$ref": "#/components/schemas/ShowModeView"
+          }
+        },
+        "additionalProperties": false
+      },
+      "InvitationPreviewView": {
+        "type": "object",
+        "description": "An invitation as the person opening it sees it.",
+        "required": [
+          "expires"
+        ],
+        "properties": {
+          "expires": {
+            "type": "string"
+          },
+          "made_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who invited them."
+          },
+          "server": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The server's name, once it has one."
+          }
+        }
+      },
+      "InvitationRequest": {
+        "type": "object",
+        "required": [
+          "role"
+        ],
+        "properties": {
+          "days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many days it lasts: 1 to 30, 7 if left out.",
+            "minimum": 0
+          },
+          "home": {
+            "type": "boolean",
+            "description": "The new account lives here."
+          },
+          "limits": {
+            "$ref": "#/components/schemas/InvitationLimitsView",
+            "description": "A member's limits; an administrator's are none."
+          },
+          "note": {
+            "type": "string",
+            "description": "Who it's for, for administrators; at most 64 characters."
+          },
+          "role": {
+            "$ref": "#/components/schemas/RoleName",
+            "description": "Member, or administrator when the owner makes it."
+          }
+        },
+        "additionalProperties": false
+      },
+      "InvitationStateView": {
+        "type": "string",
+        "description": "Where an invitation is.",
+        "enum": [
+          "waiting",
+          "used",
+          "expired",
+          "withdrawn"
+        ]
+      },
+      "InvitationView": {
+        "type": "object",
+        "description": "An invitation, for administrators.",
+        "required": [
+          "id",
+          "note",
+          "role",
+          "home",
+          "limits",
+          "created",
+          "expires",
+          "state"
+        ],
+        "properties": {
+          "account": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The account it made, while it's here."
+          },
+          "created": {
+            "type": "string"
+          },
+          "expires": {
+            "type": "string"
+          },
+          "home": {
+            "type": "boolean",
+            "description": "The new account lives here."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/InvitationLimitsView"
+          },
+          "made_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The profile that made it, while it's here."
+          },
+          "note": {
+            "type": "string",
+            "description": "Who it's for, for administrators."
+          },
+          "role": {
+            "$ref": "#/components/schemas/RoleName"
+          },
+          "state": {
+            "$ref": "#/components/schemas/InvitationStateView"
+          },
+          "used": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "used_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The sign-in name of the account it made."
+          },
+          "withdrawn": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "KeysRequest": {
         "type": "object",
         "description": "The answer to the wait.",
@@ -7029,6 +8710,27 @@
             "type": "boolean"
           }
         }
+      },
+      "LastPosition": {
+        "type": "object",
+        "description": "A player's last position, sent with a request that ends what it plays\nfor (signing out, switching profile): its stop report, which after the\nrequest would be refused.",
+        "required": [
+          "id",
+          "position_ms"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The playback session."
+          },
+          "position_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Where it stopped."
+          }
+        },
+        "additionalProperties": false
       },
       "LibraryChangeRequest": {
         "type": "object",
@@ -7119,6 +8821,10 @@
           "kind"
         ],
         "properties": {
+          "hidden": {
+            "type": "boolean",
+            "description": "The profile hides it from its Home and navigation; it's still open\nto search and links."
+          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -7290,6 +8996,28 @@
           "device"
         ]
       },
+      "MadeInvitation": {
+        "type": "object",
+        "description": "An invitation just made, with its code: shown this once.",
+        "required": [
+          "invitation",
+          "code",
+          "path"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The code, `XXXX-XXXX-XXXX-XXXX`: never shown again."
+          },
+          "invitation": {
+            "$ref": "#/components/schemas/InvitationView"
+          },
+          "path": {
+            "type": "string",
+            "description": "The web client's page that accepts it, on this server: put the\nserver's address in front for the link."
+          }
+        }
+      },
       "MatchRequest": {
         "type": "object",
         "description": "Which work a work is, by a provider's id.",
@@ -7353,42 +9081,30 @@
           }
         }
       },
-      "NetworkChange": {
+      "NewAccount": {
         "type": "object",
-        "description": "What changes; a field not sent stays.",
+        "required": [
+          "name",
+          "password"
+        ],
         "properties": {
-          "casting": {
+          "name": {
+            "type": "string",
+            "description": "The sign-in name."
+          },
+          "password": {
+            "type": "string",
+            "description": "The password to give them: they choose their own when they first\nsign in."
+          },
+          "profile_name": {
             "type": [
-              "boolean",
+              "string",
               "null"
             ],
-            "description": "Casting to the network's devices: off, the server neither looks for\nthem nor lists, casts to or pairs with one."
+            "description": "The main profile's name; the sign-in name if left out."
           }
         },
         "additionalProperties": false
-      },
-      "NetworkStatus": {
-        "type": "object",
-        "description": "Whether devices can be cast to, and why not.",
-        "required": [
-          "casting",
-          "reachable",
-          "docker_bridge"
-        ],
-        "properties": {
-          "casting": {
-            "type": "boolean",
-            "description": "Casting is turned on (Settings → Network)."
-          },
-          "docker_bridge": {
-            "type": "boolean",
-            "description": "The server runs in Docker without the host's network, which\ndiscovery doesn't cross: use the host network, or add devices by\naddress."
-          },
-          "reachable": {
-            "type": "boolean",
-            "description": "The server listens on an address devices may reach: not while it\nlistens only on its own computer."
-          }
-        }
       },
       "NewConnectionRequest": {
         "type": "object",
@@ -7478,6 +9194,19 @@
           }
         }
       },
+      "NewProfile": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "1 to 64 characters."
+          }
+        },
+        "additionalProperties": false
+      },
       "OfferedQuality": {
         "type": "object",
         "description": "A quality a copy offers.",
@@ -7506,16 +9235,15 @@
           }
         }
       },
-      "PairingBody": {
+      "OwnershipRequest": {
         "type": "object",
-        "description": "A PIN typed.",
         "required": [
-          "pin"
+          "password"
         ],
         "properties": {
-          "pin": {
+          "password": {
             "type": "string",
-            "description": "The PIN the device shows (an Apple TV's has 4 digits), or the\npassword set in a TV's settings."
+            "description": "The owner's password."
           }
         },
         "additionalProperties": false
@@ -7625,6 +9353,39 @@
           "passphrase": {
             "type": "string",
             "description": "12 characters at least. Never kept, never shown again."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PasswordChange": {
+        "type": "object",
+        "required": [
+          "current",
+          "new"
+        ],
+        "properties": {
+          "current": {
+            "type": "string"
+          },
+          "new": {
+            "type": "string"
+          },
+          "sign_out_elsewhere": {
+            "type": "boolean",
+            "description": "Sign out everywhere else: other sessions and Jellyfin apps. True\nunless sent false."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PasswordSet": {
+        "type": "object",
+        "required": [
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string",
+            "description": "The password to give them: they choose their own at their next\nsign-in."
           }
         },
         "additionalProperties": false
@@ -7765,6 +9526,47 @@
           }
         }
       },
+      "PickView": {
+        "type": "object",
+        "description": "A profile on \"Who's watching?\".",
+        "required": [
+          "id",
+          "name",
+          "role",
+          "main",
+          "current",
+          "pin_needed"
+        ],
+        "properties": {
+          "current": {
+            "type": "boolean",
+            "description": "It's the profile this session is on."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "main": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "picture": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pin_needed": {
+            "type": "boolean",
+            "description": "Switching to it from this session's profile asks for its PIN."
+          },
+          "role": {
+            "$ref": "#/components/schemas/RoleName"
+          }
+        }
+      },
       "PictureBytes": {
         "type": "string",
         "format": "binary",
@@ -7801,6 +9603,19 @@
             "format": "int64"
           }
         }
+      },
+      "PinRequest": {
+        "type": "object",
+        "required": [
+          "pin"
+        ],
+        "properties": {
+          "pin": {
+            "type": "string",
+            "description": "4 to 6 digits."
+          }
+        },
+        "additionalProperties": false
       },
       "PlayBody": {
         "type": "object",
@@ -8166,23 +9981,168 @@
           }
         }
       },
+      "ProfileChangeRequest": {
+        "type": "object",
+        "properties": {
+          "audio_language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Audio's language; null for a work's original."
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Titles and summaries' BCP 47 language; null for the server's."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "1 to 64 characters."
+          },
+          "subtitle_language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Subtitles' language; null for the profile's own."
+          },
+          "subtitles": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubtitlesName"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "ProfileInfo": {
         "type": "object",
         "required": [
           "id",
           "name",
-          "role"
+          "role",
+          "main"
         ],
         "properties": {
           "id": {
             "type": "string",
             "format": "uuid"
           },
+          "main": {
+            "type": "boolean",
+            "description": "The account's main profile: it looks after the account and its\nother profiles."
+          },
           "name": {
             "type": "string"
           },
           "role": {
             "$ref": "#/components/schemas/RoleName"
+          }
+        }
+      },
+      "ProfileLibrariesRequest": {
+        "type": "object",
+        "properties": {
+          "hidden": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The libraries it hides from its Home and navigation."
+          },
+          "order": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The profile's own order of the libraries, each once; those left out\ngo after, in the shared order. Null follows the shared order."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ProfileView": {
+        "type": "object",
+        "description": "A profile: who is watching. Never its limits.",
+        "required": [
+          "id",
+          "account",
+          "name",
+          "role",
+          "main",
+          "has_pin",
+          "subtitles",
+          "created"
+        ],
+        "properties": {
+          "account": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "audio_language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Audio's language; none for a work's original."
+          },
+          "created": {
+            "type": "string"
+          },
+          "has_pin": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Titles and summaries' language; none for the server's."
+          },
+          "main": {
+            "type": "boolean",
+            "description": "The account's main profile."
+          },
+          "name": {
+            "type": "string"
+          },
+          "picture": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its picture's address; none without one."
+          },
+          "role": {
+            "$ref": "#/components/schemas/RoleName"
+          },
+          "subtitle_language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Subtitles' language; none for the profile's own."
+          },
+          "subtitles": {
+            "$ref": "#/components/schemas/SubtitlesName"
           }
         }
       },
@@ -8843,6 +10803,19 @@
           "member"
         ]
       },
+      "RoleRequest": {
+        "type": "object",
+        "required": [
+          "role"
+        ],
+        "properties": {
+          "role": {
+            "$ref": "#/components/schemas/RoleName",
+            "description": "Administrator or member."
+          }
+        },
+        "additionalProperties": false
+      },
       "RowKind": {
         "type": "string",
         "description": "The kinds of Home's rows.",
@@ -9071,6 +11044,63 @@
           }
         }
       },
+      "SessionProfile": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "SessionView": {
+        "type": "object",
+        "description": "A browser signed in to the account.",
+        "required": [
+          "id",
+          "profile",
+          "user_agent",
+          "address",
+          "created",
+          "last_used",
+          "current"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "Where it signed in from."
+          },
+          "created": {
+            "type": "string"
+          },
+          "current": {
+            "type": "boolean",
+            "description": "It's this session."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "last_used": {
+            "type": "string"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/SessionProfile",
+            "description": "The profile it's on now."
+          },
+          "user_agent": {
+            "type": "string",
+            "description": "Its browser and system, as it says."
+          }
+        }
+      },
       "SetupRequest": {
         "type": "object",
         "required": [
@@ -9145,6 +11175,14 @@
           }
         }
       },
+      "ShowModeView": {
+        "type": "string",
+        "description": "What shown labels do.",
+        "enum": [
+          "as_well",
+          "instead"
+        ]
+      },
       "SignInRequest": {
         "type": "object",
         "required": [
@@ -9159,6 +11197,24 @@
             "type": "string"
           }
         }
+      },
+      "SignOutRequest": {
+        "type": "object",
+        "description": "What a sign-out may carry.",
+        "properties": {
+          "playback": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LastPosition",
+                "description": "What the player was playing, and where it stopped: its stop report,\nwhich after signing out would be refused."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "SubtitleDelivery": {
         "type": "string",
@@ -9251,6 +11307,47 @@
           }
         }
       },
+      "SubtitlesName": {
+        "type": "string",
+        "description": "When subtitles show.",
+        "enum": [
+          "off",
+          "foreign",
+          "always"
+        ]
+      },
+      "SwitchRequest": {
+        "type": "object",
+        "required": [
+          "profile"
+        ],
+        "properties": {
+          "pin": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its PIN, where the switch asks for it (`pin_needed`)."
+          },
+          "playback": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LastPosition",
+                "description": "What the player was playing, and where it stopped: its stop report,\nwhich after switching would be refused. Taken once switched."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "profile": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The profile to switch to: one of the account's."
+          }
+        },
+        "additionalProperties": false
+      },
       "TargetInfo": {
         "type": "object",
         "description": "A target as a remote sees it.",
@@ -9287,13 +11384,6 @@
           },
           "name": {
             "type": "string"
-          },
-          "problem": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Why the last thing it was asked to play didn't play, for people: a\ncast device that failed after it took the command."
           },
           "reachable": {
             "type": "boolean",
@@ -10141,7 +12231,15 @@
     },
     {
       "name": "auth",
-      "description": "Setting up, signing in and out, and who is signed in"
+      "description": "Setting up, signing in and out, who is signed in, switching profile, confirming for administration, and accepting invitations"
+    },
+    {
+      "name": "account",
+      "description": "The account's own pages, and its profiles"
+    },
+    {
+      "name": "users",
+      "description": "Administrators' accounts, roles and invitations"
     },
     {
       "name": "libraries",
@@ -10158,10 +12256,6 @@
     {
       "name": "remote",
       "description": "Remote control: the account's players, and commands to them"
-    },
-    {
-      "name": "cast",
-      "description": "Casting to the network's Google Cast and AirPlay devices, and Settings → Network"
     }
   ],
   "x-websockets": {

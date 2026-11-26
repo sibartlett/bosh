@@ -1,0 +1,184 @@
+//! The household as the other parts meet it: the limits' part gives new
+//! profiles their limits and says whether a switch widens what's seen, and
+//! a profile's data elsewhere goes with it.
+
+#![allow(clippy::unwrap_used)]
+
+use std::net::IpAddr;
+use std::sync::{Arc, Mutex};
+
+use accounts::invitations::NewInvitation;
+use accounts::{
+    Accounts, AccountsError, AgeLimit, Device, InvitationLimits, LimitsFuture, ProfileLimitsSink, Role, SessionViewer,
+    ShowMode,
+};
+use context::{Context, ManualClock, SeededRandom};
+use sqlx::SqliteConnection;
+use uuid::Uuid;
+
+const PASSWORD: &str = "correct horse battery";
+
+/// What the accounts asked of the limits' part.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Asked {
+    Invitation(Uuid, InvitationLimits),
+    Copy(Uuid, Uuid),
+}
+
+#[derive(Default)]
+struct Recorder {
+    asked: Mutex<Vec<Asked>>,
+    /// What `sees_more` answers.
+    more: Mutex<bool>,
+}
+
+impl ProfileLimitsSink for Recorder {
+    fn apply_invitation<'a>(
+        &'a self,
+        _: &'a mut SqliteConnection,
+        profile: Uuid,
+        limits: &'a InvitationLimits,
+    ) -> LimitsFuture<'a, ()> {
+        self.asked.lock().unwrap().push(Asked::Invitation(profile, limits.clone()));
+        Box::pin(std::future::ready(Ok(())))
+    }
+
+    fn copy<'a>(&'a self, _: &'a mut SqliteConnection, from: Uuid, to: Uuid) -> LimitsFuture<'a, ()> {
+        self.asked.lock().unwrap().push(Asked::Copy(from, to));
+        Box::pin(std::future::ready(Ok(())))
+    }
+
+    fn sees_more<'a>(&'a self, _: &'a mut SqliteConnection, _: Uuid, _: Uuid) -> LimitsFuture<'a, bool> {
+        Box::pin(std::future::ready(Ok(*self.more.lock().unwrap())))
+    }
+}
+
+struct Setup {
+    _dir: tempfile::TempDir,
+    db: db::Db,
+    accounts: Accounts,
+    limits: Arc<Recorder>,
+}
+
+async fn setup() -> Setup {
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(5)));
+    let limits = Arc::new(Recorder::default());
+    let accounts = Accounts::new(context, db.clone()).with_limits(limits.clone());
+    Setup { _dir: dir, db, accounts, limits }
+}
+
+fn device() -> Device {
+    Device { user_agent: "Firefox".into(), address: Some("192.168.1.2".parse::<IpAddr>().unwrap()) }
+}
+
+async fn owner(s: &Setup) -> SessionViewer {
+    let code = s.accounts.setup_code().await.unwrap().unwrap();
+    let signed_in = s.accounts.setup(&code, "Sam", PASSWORD, None, &device()).await.unwrap();
+    s.accounts.session(signed_in.token.expose()).await.unwrap().unwrap()
+}
+
+#[tokio::test]
+async fn an_invitations_limits_become_the_new_main_profiles() {
+    let s = setup().await;
+    let sam = owner(&s).await;
+    let limits = InvitationLimits {
+        libraries: Some(vec![Uuid::from_u128(9)]),
+        age_limit: Some(AgeLimit::Age { age: 12 }),
+        labels_hidden: vec!["Scary".into()],
+        labels_shown: vec!["School".into()],
+        show_mode: ShowMode::AsWell,
+    };
+    let member =
+        NewInvitation { note: String::new(), role: Role::Member, home: false, limits: limits.clone(), days: 7 };
+    let (_, code) = s.accounts.make_invitation(&sam, member).await.unwrap();
+    let joined = s.accounts.accept_invitation(code.expose(), "priya", PASSWORD, None, &device()).await.unwrap();
+    assert_eq!(*s.limits.asked.lock().unwrap(), [Asked::Invitation(joined.me.profile, limits.clone())]);
+
+    // An administrator's invitation carries none, and none are given.
+    let admin = NewInvitation { role: Role::Administrator, limits, ..member_like() };
+    let (made, code) = s.accounts.make_invitation(&sam, admin).await.unwrap();
+    assert_eq!(made.limits, InvitationLimits::default());
+    s.accounts.accept_invitation(code.expose(), "alex", PASSWORD, None, &device()).await.unwrap();
+    assert_eq!(s.limits.asked.lock().unwrap().len(), 1);
+}
+
+fn member_like() -> NewInvitation {
+    NewInvitation { note: String::new(), role: Role::Member, home: false, limits: InvitationLimits::default(), days: 7 }
+}
+
+#[tokio::test]
+async fn a_new_profile_starts_at_its_main_profiles_limits() {
+    let s = setup().await;
+    let sam = owner(&s).await;
+    let kid = s.accounts.add_profile(&sam, sam.account, "Kid").await.unwrap();
+    assert_eq!(*s.limits.asked.lock().unwrap(), [Asked::Copy(sam.profile, kid.id)]);
+}
+
+#[tokio::test]
+async fn a_pin_is_asked_only_when_the_profile_sees_more() {
+    let s = setup().await;
+    let sam = owner(&s).await;
+    let kid = s.accounts.add_profile(&sam, sam.account, "Kid").await.unwrap();
+    let teen = s.accounts.add_profile(&sam, sam.account, "Teen").await.unwrap();
+    s.accounts.set_pin(&sam, teen.id, "5678").await.unwrap();
+    s.accounts.switch_profile(&sam, kid.id, None).await.unwrap();
+    let as_kid = SessionViewer { profile: kid.id, role: Role::Member, main: false, confirmed: false, ..sam };
+
+    *s.limits.more.lock().unwrap() = false;
+    let picks = s.accounts.profiles_to_switch_to(&as_kid).await.unwrap();
+    assert!(picks.iter().all(|(_, asks)| !asks), "Teen sees no more than Kid");
+    s.accounts.switch_profile(&as_kid, teen.id, None).await.unwrap();
+
+    *s.limits.more.lock().unwrap() = true;
+    let refused = s.accounts.switch_profile(&as_kid, teen.id, None).await;
+    assert!(matches!(refused, Err(AccountsError::PinNeeded)), "{refused:?}");
+}
+
+#[tokio::test]
+async fn a_hundred_wrong_pins_in_a_row_stop_it() {
+    let s = setup().await;
+    let sam = owner(&s).await;
+    let kid = s.accounts.add_profile(&sam, sam.account, "Kid").await.unwrap();
+    s.accounts.set_pin(&sam, sam.profile, "1234").await.unwrap();
+    let as_kid = SessionViewer { profile: kid.id, role: Role::Member, main: false, confirmed: false, ..sam };
+    let mut conn = s.db.write().await.unwrap();
+    sqlx::query("UPDATE profiles SET pin_wrong = 100 WHERE id = ?1")
+        .bind(sam.profile)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    conn.commit().await.unwrap();
+    let locked = s.accounts.switch_profile(&as_kid, sam.profile, Some("1234")).await;
+    assert!(matches!(locked, Err(AccountsError::PinLocked)), "{locked:?}");
+    // From the main profile it's never asked; set again, it works.
+    s.accounts.set_pin(&sam, sam.profile, "1234").await.unwrap();
+    s.accounts.switch_profile(&as_kid, sam.profile, Some("1234")).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_profiles_data_goes_with_it() {
+    let s = setup().await;
+    let sam = owner(&s).await;
+    let kid = s.accounts.add_profile(&sam, sam.account, "Kid").await.unwrap();
+    let mut conn = s.db.write().await.unwrap();
+    for insert in [
+        "INSERT INTO profile_seq (profile_id, value) VALUES (?1, 1)",
+        "INSERT INTO playback_qualities (profile_id, device_id, quality, chosen) VALUES (?1, x'00', 'auto', 1)",
+        "INSERT INTO playlists (id, profile_id, title, created, seq) VALUES (x'01', ?1, 'Mine', 1, 1)",
+    ] {
+        sqlx::query(insert).bind(kid.id).execute(&mut *conn).await.unwrap();
+    }
+    conn.commit().await.unwrap();
+    s.accounts.delete_profile(&sam, kid.id).await.unwrap();
+    for count in [
+        "SELECT COUNT(*) FROM profile_seq",
+        "SELECT COUNT(*) FROM playback_qualities",
+        "SELECT COUNT(*) FROM playlists",
+    ] {
+        let left: i64 = sqlx::query_scalar(count).fetch_one(s.db.read()).await.unwrap();
+        assert_eq!(left, 0, "{count}");
+    }
+}

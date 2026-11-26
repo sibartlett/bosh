@@ -5,8 +5,12 @@
 use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
-use accounts::{Accounts, AccountsError, Device, HashError, Me, Refused, Role, SignedIn, WeakPassword, passwords};
+use accounts::{
+    Accounts, AccountsError, Clash, Device, Forbid, HashError, Me, Refused, Role, SessionViewer, SignedIn,
+    WeakPassword, passwords,
+};
 use axum::Json;
+use axum::body::Bytes;
 use axum::extract::connect_info::ConnectInfo;
 use axum::extract::{FromRequestParts, State};
 use axum::http::request::Parts;
@@ -18,6 +22,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::error::{ApiError, ErrorCode};
+use crate::play::LastPosition;
 use crate::{AppState, Auth, Viewer};
 
 /// The web client's session cookie.
@@ -79,6 +84,19 @@ impl Auth for SessionAuth {
         })
     }
 
+    fn confirmed<'a>(
+        &'a self,
+        headers: &'a HeaderMap,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send + 'a>> {
+        Box::pin(async move {
+            let Some(token) = session_token(headers) else { return false };
+            self.0.administration_by_token(token).await.unwrap_or_else(|err| {
+                tracing::error!("can't read a session's confirmation: {err}");
+                false
+            })
+        })
+    }
+
     fn check<'a>(
         &'a self,
         headers: &'a HeaderMap,
@@ -132,12 +150,22 @@ fn session_cookie(headers: &HeaderMap, token: &str, max_age: u64) -> HeaderValue
 }
 
 /// A profile's role.
-#[derive(Serialize, ToSchema, Debug, Clone, Copy)]
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum RoleName {
     Owner,
     Administrator,
     Member,
+}
+
+impl From<RoleName> for Role {
+    fn from(role: RoleName) -> Self {
+        match role {
+            RoleName::Owner => Self::Owner,
+            RoleName::Administrator => Self::Administrator,
+            RoleName::Member => Self::Member,
+        }
+    }
 }
 
 impl From<Role> for RoleName {
@@ -155,6 +183,9 @@ pub(crate) struct AccountInfo {
     id: Uuid,
     /// The sign-in name.
     name: String,
+    /// An administrator set the password: the person chooses their own
+    /// (`POST /account/password`) before anything else.
+    password_change_needed: bool,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -162,6 +193,9 @@ pub(crate) struct ProfileInfo {
     id: Uuid,
     name: String,
     role: RoleName,
+    /// The account's main profile: it looks after the account and its
+    /// other profiles.
+    main: bool,
 }
 
 /// Who is signed in: the account, and the profile watching.
@@ -174,12 +208,17 @@ pub(crate) struct MeInfo {
 impl From<Me> for MeInfo {
     fn from(me: Me) -> Self {
         Self {
-            account: AccountInfo { id: me.account, name: me.account_name },
-            profile: ProfileInfo { id: me.profile, name: me.profile_name, role: me.role.into() },
+            account: AccountInfo {
+                id: me.account,
+                name: me.account_name,
+                password_change_needed: me.password_change_needed,
+            },
+            profile: ProfileInfo { id: me.profile, name: me.profile_name, role: me.role.into(), main: me.main },
         }
     }
 }
 
+/// The answer for an accounts error.
 pub(crate) fn error(err: AccountsError) -> Response {
     let retry = |error: ApiError, after: Duration| {
         let mut response = error.into_response();
@@ -203,8 +242,33 @@ pub(crate) fn error(err: AccountsError) -> Response {
         AccountsError::Hash(HashError::Busy) => {
             retry(ApiError::new(ErrorCode::Unavailable, "auth.busy"), Duration::from_secs(5))
         }
+        AccountsError::NotFound => ApiError::new(ErrorCode::NotFound, "household.notFound").into_response(),
+        AccountsError::Forbidden(why) => ApiError::new(ErrorCode::Forbidden, forbidden(why))
+            .with_details(serde_json::json!({ "reason": forbid_reason(why) }))
+            .into_response(),
+        AccountsError::ConfirmationRequired => {
+            ApiError::new(ErrorCode::ConfirmationRequired, "auth.confirmationRequired").into_response()
+        }
+        AccountsError::WrongPassword => ApiError::new(ErrorCode::WrongPassword, "auth.wrongPassword").into_response(),
+        AccountsError::PinNeeded => ApiError::new(ErrorCode::PinNeeded, "auth.pinNeeded").into_response(),
+        AccountsError::WrongPin => ApiError::new(ErrorCode::WrongPin, "auth.wrongPin").into_response(),
+        AccountsError::PinLocked => ApiError::new(ErrorCode::PinLocked, "auth.pinLocked").into_response(),
+        AccountsError::Conflict(clash) => {
+            let (reason, words) = match clash {
+                Clash::TooManyProfiles => (
+                    "too_many_profiles",
+                    Text::new("household.tooManyProfiles").with("most", accounts::PROFILES_AT_MOST),
+                ),
+                Clash::InvitationGone => ("invitation_gone", Text::new("invitations.gone")),
+                Clash::NotAnAdministrator => ("not_an_administrator", Text::new("household.notAnAdministrator")),
+                Clash::Disabled => ("disabled", Text::new("household.disabled")),
+            };
+            ApiError::new(ErrorCode::Conflict, words)
+                .with_details(serde_json::json!({ "reason": reason }))
+                .into_response()
+        }
         err @ (AccountsError::Hash(HashError::Failed) | AccountsError::Db(_)) => {
-            tracing::error!("signing in failed: {err}");
+            tracing::error!("the accounts failed: {err}");
             ApiError::new(ErrorCode::Internal, "errors.internal").into_response()
         }
     }
@@ -222,11 +286,70 @@ fn refused(why: Refused) -> Text {
         }
         Refused::Password(WeakPassword::IsTheName) => Text::new("auth.passwordIsTheName"),
         Refused::Password(WeakPassword::Common) => Text::new("auth.passwordCommon"),
+        Refused::Taken => Text::new("auth.nameTaken"),
+        Refused::Pin => Text::new("auth.pinDigits"),
+        Refused::Language => Text::new("household.language"),
+        Refused::Subtitles => Text::new("household.subtitles"),
+        Refused::Picture => Text::new("household.picture"),
+        Refused::Role => Text::new("household.role"),
+        Refused::Expiry => Text::new("invitations.days").with("most", accounts::invitations::DAYS_AT_MOST),
+        Refused::Note => Text::new("invitations.note").with("most", accounts::NAME_AT_MOST),
+        Refused::Limits => Text::new("invitations.limits"),
+        Refused::Age => Text::new("invitations.age").with("most", accounts::AGE_AT_MOST),
+        Refused::Rating => Text::new("invitations.rating"),
+        Refused::Label => {
+            Text::new("invitations.label").with("most", accounts::NAME_AT_MOST).with("labels", accounts::LABELS_AT_MOST)
+        }
+    }
+}
+
+/// Why something isn't allowed, for people.
+fn forbidden(why: Forbid) -> Text {
+    Text::new(match why {
+        Forbid::AdminsOnly => "household.adminsOnly",
+        Forbid::OwnerOnly => "household.ownerOnly",
+        Forbid::MainProfileOnly => "household.mainProfileOnly",
+        Forbid::NotYours => "household.notYours",
+        Forbid::TheOwner => "household.theOwner",
+        Forbid::Yourself => "household.yourself",
+        Forbid::MainProfile => "household.mainProfile",
+        Forbid::AdminUnderMember => "household.adminUnderMember",
+        Forbid::PinNotYours => "household.pinNotYours",
+    })
+}
+
+/// Why something isn't allowed, for clients to decide by
+/// (`details.reason`).
+fn forbid_reason(why: Forbid) -> &'static str {
+    match why {
+        Forbid::AdminsOnly => "admins_only",
+        Forbid::OwnerOnly => "owner_only",
+        Forbid::MainProfileOnly => "main_profile_only",
+        Forbid::NotYours => "not_yours",
+        Forbid::TheOwner => "the_owner",
+        Forbid::Yourself => "yourself",
+        Forbid::MainProfile => "main_profile",
+        Forbid::AdminUnderMember => "admin_under_member",
+        Forbid::PinNotYours => "pin_not_yours",
+    }
+}
+
+/// The session the request carries, as the household's rules take who
+/// asks: the household's routes are the web client's session's only,
+/// never a token's (accounts.md#scopes).
+pub(crate) async fn session(state: &AppState, headers: &HeaderMap) -> Result<SessionViewer, Box<Response>> {
+    let Some(token) = session_token(headers) else {
+        return Err(Box::new(ApiError::unauthorized().into_response()));
+    };
+    match state.accounts.session(token).await {
+        Ok(Some(viewer)) => Ok(viewer),
+        Ok(None) => Err(Box::new(ApiError::unauthorized().into_response())),
+        Err(err) => Err(Box::new(error(err))),
     }
 }
 
 /// A sign-in's answer: who, with the session's cookie.
-fn signed_in(headers: &HeaderMap, signed_in: SignedIn) -> Response {
+pub(crate) fn signed_in(headers: &HeaderMap, signed_in: SignedIn) -> Response {
     let cookie = session_cookie(headers, signed_in.token.expose(), COOKIE_MAX_AGE.as_secs());
     let mut response = Json(MeInfo::from(signed_in.me)).into_response();
     response.headers_mut().insert(header::SET_COOKIE, cookie);
@@ -338,16 +461,41 @@ pub(crate) async fn sign_in(
     }
 }
 
+/// What a sign-out may carry.
+#[derive(Deserialize, ToSchema, Default)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SignOutRequest {
+    /// What the player was playing, and where it stopped: its stop report,
+    /// which after signing out would be refused.
+    #[serde(default)]
+    playback: Option<LastPosition>,
+}
+
 /// Ends this session, and clears its cookie.
 #[utoipa::path(
     post,
     path = "/auth/sign-out",
     operation_id = "sign_out",
     tag = "auth",
-    responses((status = 204, description = "Signed out")),
+    request_body(content = Option<SignOutRequest>, description = "Optional: what was playing, and where it stopped"),
+    responses(
+        (status = 204, description = "Signed out"),
+        (status = 400, description = "The body isn't a sign-out", body = ApiError),
+    ),
     extensions(("x-access" = json!("session"))),
 )]
-pub(crate) async fn sign_out(State(state): State<AppState>, headers: HeaderMap) -> Response {
+pub(crate) async fn sign_out(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {
+    let request = if body.iter().all(u8::is_ascii_whitespace) {
+        SignOutRequest::default()
+    } else {
+        match serde_json::from_slice::<SignOutRequest>(&body) {
+            Ok(request) => request,
+            Err(_) => return ApiError::new(ErrorCode::BadRequest, "auth.notASignOut").into_response(),
+        }
+    };
+    if let Some(viewer) = state.auth.viewer(&headers).await {
+        crate::play::stop_at(&state, viewer.profile, request.playback).await;
+    }
     if let Some(token) = session_token(&headers)
         && let Err(err) = state.accounts.sign_out(token).await
     {
@@ -377,6 +525,98 @@ pub(crate) async fn me(State(state): State<AppState>, headers: HeaderMap) -> Res
     match state.accounts.me(viewer.account, viewer.profile).await {
         Ok(Some(me)) => Json(MeInfo::from(me)).into_response(),
         Ok(None) => ApiError::unauthorized().into_response(),
+        Err(err) => error(err),
+    }
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ConfirmRequest {
+    /// The account's password.
+    password: String,
+}
+
+/// Confirms administration in this session with the account's password,
+/// for 4 hours from administration's last use
+/// (accounts.md#confirming-for-administration). Wrong passwords count
+/// toward the account's sign-in limits.
+#[utoipa::path(
+    post,
+    path = "/auth/confirm",
+    operation_id = "confirm",
+    tag = "auth",
+    request_body = ConfirmRequest,
+    responses(
+        (status = 204, description = "Confirmed"),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 422, description = "`wrong_password`", body = ApiError),
+        (status = 429, description = "Too many attempts; `Retry-After` says when to try again", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn confirm(
+    State(state): State<AppState>,
+    address: PeerAddress,
+    headers: HeaderMap,
+    Json(request): Json<ConfirmRequest>,
+) -> Response {
+    let viewer = match session(&state, &headers).await {
+        Ok(viewer) => viewer,
+        Err(response) => return *response,
+    };
+    match state.accounts.confirm(&viewer, &request.password, &device(&headers, address)).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(err) => error(err),
+    }
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SwitchRequest {
+    /// The profile to switch to: one of the account's.
+    profile: Uuid,
+    /// Its PIN, where the switch asks for it (`pin_needed`).
+    pin: Option<String>,
+    /// What the player was playing, and where it stopped: its stop report,
+    /// which after switching would be refused. Taken once switched.
+    #[serde(default)]
+    playback: Option<LastPosition>,
+}
+
+/// Switches this session to another profile of the account
+/// (accounts.md#switching-profile): with its PIN when it sees or does more
+/// than this one, never from the main profile. Administration confirmed in
+/// the session ends.
+#[utoipa::path(
+    post,
+    path = "/auth/switch",
+    operation_id = "switch_profile",
+    tag = "auth",
+    request_body = SwitchRequest,
+    responses(
+        (status = 200, description = "Switched: who is watching now", body = MeInfo),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "`pin_needed`, or `pin_locked`", body = ApiError),
+        (status = 404, description = "Not a profile of the account", body = ApiError),
+        (status = 422, description = "`wrong_pin`", body = ApiError),
+        (status = 429, description = "Too many wrong PINs; `Retry-After` says when to try again", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn switch(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<SwitchRequest>,
+) -> Response {
+    let viewer = match session(&state, &headers).await {
+        Ok(viewer) => viewer,
+        Err(response) => return *response,
+    };
+    match state.accounts.switch_profile(&viewer, request.profile, request.pin.as_deref()).await {
+        Ok(me) => {
+            crate::play::stop_at(&state, viewer.profile, request.playback).await;
+            Json(MeInfo::from(me)).into_response()
+        }
         Err(err) => error(err),
     }
 }

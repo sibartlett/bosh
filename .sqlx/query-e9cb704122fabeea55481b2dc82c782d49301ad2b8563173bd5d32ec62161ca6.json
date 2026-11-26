@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT a.name AS account_name, p.name AS profile_name, p.role, p.main AS \"main: bool\",\n                      a.password_change_needed AS \"password_change_needed: bool\"\n               FROM profiles p JOIN accounts a ON a.id = p.account_id WHERE p.id = ?1 AND a.id = ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "account_name",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "profile_name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "role",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "role"
+          }
+        }
+      },
+      {
+        "name": "main: bool",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "main"
+          }
+        }
+      },
+      {
+        "name": "password_change_needed: bool",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "password_change_needed"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "e9cb704122fabeea55481b2dc82c782d49301ad2b8563173bd5d32ec62161ca6"
+}

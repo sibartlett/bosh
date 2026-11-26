@@ -3,17 +3,24 @@
 //!
 //! So far: the first account, made with the setup code printed in the log
 //! (its main profile is the owner); signing in with a name and password;
-//! and the web client's sessions. Invitations, more profiles, roles and
-//! limits, PINs, two-step sign-in, single sign-on and apps' tokens come in
-//! phases 1b and 1d.
+//! the web client's sessions, their list, and confirming for
+//! administration; the household (accounts, profiles, roles, home,
+//! disabling and deleting, [`household`]); invitations
+//! ([`invitations`]); PINs and switching profile ([`pins`]). Profiles'
+//! limits are the catalog's, reached through [`ProfileLimitsSink`].
+//! Two-step sign-in, single sign-on and apps' tokens come in phase 1d.
 
+pub mod household;
+pub mod invitations;
 mod jellyfin;
 mod limits;
 pub mod passwords;
+pub mod pins;
+mod profile_limits;
 mod server_name;
 
 use std::net::IpAddr;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, UNIX_EPOCH};
 
 use context::Context;
@@ -24,13 +31,18 @@ use uuid::Uuid;
 pub use jellyfin::{AppDevice, JELLYFIN_IDLE, JELLYFIN_TOKENS_AT_MOST, JellyfinSignedIn, JellyfinToken, TokenViewer};
 use limits::Window;
 pub use passwords::{HashError, Passwords, WeakPassword, check_password};
+pub use profile_limits::{
+    AGE_AT_MOST, AgeLimit, InvitationLimits, LABELS_AT_MOST, LimitsFuture, NoLimits, ProfileLimitsSink, ShowMode,
+};
 
 /// A session ends this long after it was last used...
 pub const SESSION_IDLE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 /// ...and this long after it began, however it's used.
 pub const SESSION_AT_MOST: Duration = Duration::from_secs(365 * 24 * 60 * 60);
-/// How long signing in counts as confirming for administration.
-pub const CONFIRMED_FOR: Duration = Duration::from_secs(30 * 60);
+/// How long confirming for administration lasts from administration's
+/// last use in the session (accounts.md#confirming-for-administration).
+/// Signing in with the password counts as confirming.
+pub const CONFIRMED_FOR: Duration = Duration::from_secs(4 * 60 * 60);
 /// A session's last use is written no more often than this.
 const TOUCH_EVERY: Duration = Duration::from_secs(60);
 /// Sign-in failures counted for each name, from each address and from all.
@@ -43,6 +55,8 @@ const SETUP_FROM_AN_ADDRESS: usize = 5;
 const SETUP_IN_ALL: usize = 1000;
 /// The longest sign-in or profile name, in characters.
 pub const NAME_AT_MOST: usize = 64;
+/// The most profiles an account has, a bound only so input stays bounded.
+pub const PROFILES_AT_MOST: i64 = 50;
 /// What setup codes are written with: no 0, O, 1 or I to misread.
 const CODE_ALPHABET: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const CODE_LEN: usize = 12;
@@ -57,7 +71,11 @@ pub enum Role {
 }
 
 impl Role {
-    fn from_number(n: i64) -> Self {
+    pub(crate) fn number(self) -> i64 {
+        self as i64
+    }
+
+    pub(crate) fn from_number(n: i64) -> Self {
         match n {
             1 => Self::Owner,
             2 => Self::Administrator,
@@ -112,6 +130,11 @@ pub struct Me {
     pub profile: Uuid,
     pub profile_name: String,
     pub role: Role,
+    /// The profile is the account's main profile.
+    pub main: bool,
+    /// An administrator set the account's password: the person chooses
+    /// their own before anything else.
+    pub password_change_needed: bool,
 }
 
 /// A sign-in that worked: the session's token, and who it's for.
@@ -121,13 +144,17 @@ pub struct SignedIn {
     pub me: Me,
 }
 
-/// Who a session is for, as each request finds it.
+/// Who a session is for, as each request finds it: read afresh each
+/// time, so a change of role applies at once. The household's rules take
+/// it as who asks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SessionViewer {
     pub session: Uuid,
     pub account: Uuid,
     pub profile: Uuid,
     pub role: Role,
+    /// The profile is the account's main profile.
+    pub main: bool,
     /// Administration was confirmed recently.
     pub confirmed: bool,
 }
@@ -147,6 +174,28 @@ pub enum AccountsError {
     SetupLocked,
     #[error("too many attempts: try again in {} s", .retry_after.as_secs())]
     TooManyAttempts { retry_after: Duration },
+    /// Not there, or not the asker's to see.
+    #[error("not found")]
+    NotFound,
+    #[error("not allowed: {0:?}")]
+    Forbidden(Forbid),
+    /// Administration needs the account's password again.
+    #[error("administration needs the password again")]
+    ConfirmationRequired,
+    /// The account's own password, asked again, is wrong.
+    #[error("the password is wrong")]
+    WrongPassword,
+    /// Switching to the profile needs its PIN.
+    #[error("the profile's PIN is needed")]
+    PinNeeded,
+    #[error("the PIN is wrong")]
+    WrongPin,
+    /// 100 wrong PINs in a row: it works again once it's set again.
+    #[error("the PIN stopped working after too many wrong tries")]
+    PinLocked,
+    /// The action can't happen as things are.
+    #[error("can't now: {0:?}")]
+    Conflict(Clash),
     #[error(transparent)]
     Hash(#[from] HashError),
     #[error(transparent)]
@@ -166,6 +215,70 @@ pub enum Refused {
     Name,
     #[error(transparent)]
     Password(#[from] WeakPassword),
+    #[error("that sign-in name is taken")]
+    Taken,
+    #[error("a PIN is 4 to 6 digits")]
+    Pin,
+    #[error("not a language tag")]
+    Language,
+    #[error("subtitles are off, foreign or always")]
+    Subtitles,
+    #[error("a picture is a PNG, JPEG or WebP of at most 1 MiB")]
+    Picture,
+    #[error("a role is administrator or member")]
+    Role,
+    #[error("an invitation lasts 1 to 30 days")]
+    Expiry,
+    #[error("a note has at most {NAME_AT_MOST} characters")]
+    Note,
+    #[error("the limits can't be read")]
+    Limits,
+    #[error("an age limit is 0 to 21")]
+    Age,
+    #[error("a rating needs its country and its name")]
+    Rating,
+    #[error("a label has 1 to {NAME_AT_MOST} characters, and a list at most 100")]
+    Label,
+}
+
+/// Why something isn't allowed, for the API to say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Forbid {
+    /// Administrators only.
+    AdminsOnly,
+    /// Only the owner makes administrators, hands ownership over, and
+    /// manages accounts with an administrator.
+    OwnerOnly,
+    /// The account's own pages are its main profile's.
+    MainProfileOnly,
+    /// Another profile of the account: its main profile looks after it.
+    NotYours,
+    /// The owner's account can't be disabled or deleted, nor its owner
+    /// changed but by handing over.
+    TheOwner,
+    /// Done to one's own account from Settings: Account is the place.
+    Yourself,
+    /// The main profile goes only with its account.
+    MainProfile,
+    /// A profile can't be an administrator while its account's main
+    /// profile is a member.
+    AdminUnderMember,
+    /// Only the profile itself or its account's main profile sets its PIN.
+    PinNotYours,
+}
+
+/// Why an action can't happen now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Clash {
+    /// An account has at most [`PROFILES_AT_MOST`] profiles.
+    TooManyProfiles,
+    /// The invitation was used, withdrawn, or it expired.
+    InvitationGone,
+    /// Ownership goes to another account's main profile that's an
+    /// administrator.
+    NotAnAdministrator,
+    /// The account is disabled.
+    Disabled,
 }
 
 impl From<WeakPassword> for AccountsError {
@@ -178,6 +291,7 @@ impl From<WeakPassword> for AccountsError {
 struct Checked {
     id: Uuid,
     name: String,
+    password_change_needed: bool,
 }
 
 /// The main profile of a [`Checked`] account.
@@ -196,6 +310,10 @@ struct Setup {
 struct Attempts {
     from_an_address: Window<(String, Option<IpAddr>)>,
     from_all: Window<String>,
+    /// Wrong PINs for each profile (accounts.md#pins).
+    pins: Window<Uuid>,
+    /// Wrong invitation codes from each address.
+    invitations: Window<Option<IpAddr>>,
 }
 
 struct Inner {
@@ -204,6 +322,8 @@ struct Inner {
     passwords: Passwords,
     setup: Mutex<Setup>,
     attempts: Mutex<Attempts>,
+    /// The limits' part, once it's given ([`Accounts::with_limits`]).
+    limits: OnceLock<Arc<dyn ProfileLimitsSink>>,
 }
 
 /// The accounts. Cheap to clone.
@@ -250,6 +370,8 @@ impl Accounts {
         let attempts = Attempts {
             from_an_address: Window::new(ATTEMPTS_WINDOW, FAILURES_FROM_AN_ADDRESS),
             from_all: Window::new(ATTEMPTS_WINDOW, FAILURES_FROM_ALL),
+            pins: Window::new(ATTEMPTS_WINDOW, pins::WRONG_PINS),
+            invitations: Window::new(ATTEMPTS_WINDOW, invitations::WRONG_CODES),
         };
         Self {
             inner: Arc::new(Inner {
@@ -258,7 +380,25 @@ impl Accounts {
                 passwords: Passwords::new(),
                 setup: Mutex::new(setup),
                 attempts: Mutex::new(attempts),
+                limits: OnceLock::new(),
             }),
+        }
+    }
+
+    /// Gives new profiles their limits through `sink`, the limits' part;
+    /// without it, a new profile has none ([`NoLimits`]). Set once, as the
+    /// server starts.
+    pub fn with_limits(self, sink: Arc<dyn ProfileLimitsSink>) -> Self {
+        if self.inner.limits.set(sink).is_err() {
+            tracing::error!("the limits' part was given twice: the first stays");
+        }
+        self
+    }
+
+    fn limits(&self) -> &dyn ProfileLimitsSink {
+        match self.inner.limits.get() {
+            Some(sink) => sink.as_ref(),
+            None => &NoLimits,
         }
     }
 
@@ -366,8 +506,9 @@ impl Accounts {
         if any {
             return Err(AccountsError::SetupDone);
         }
+        // The owner's account is always home.
         sqlx::query!(
-            "INSERT INTO accounts (id, name, password_hash, created) VALUES (?1, ?2, ?3, ?4)",
+            "INSERT INTO accounts (id, name, password_hash, created, home) VALUES (?1, ?2, ?3, ?4, 1)",
             account,
             name,
             hash,
@@ -389,7 +530,15 @@ impl Accounts {
         tx.commit().await?;
         self.setup_state().code = None;
         tracing::info!(account = %account, "the first account was made; its main profile is the owner");
-        let me = Me { account, account_name: name, profile, profile_name, role: Role::Owner };
+        let me = Me {
+            account,
+            account_name: name,
+            profile,
+            profile_name,
+            role: Role::Owner,
+            main: true,
+            password_change_needed: false,
+        };
         Ok(SignedIn { token, me })
     }
 
@@ -411,6 +560,8 @@ impl Accounts {
             profile: profile.id,
             profile_name: profile.name,
             role: profile.role,
+            main: true,
+            password_change_needed: account.password_change_needed,
         };
         Ok(SignedIn { token, me })
     }
@@ -446,7 +597,9 @@ impl Accounts {
         };
         let trimmed = name.trim();
         let row = sqlx::query!(
-            r#"SELECT id AS "id: Uuid", name, password_hash, disabled AS "disabled: bool" FROM accounts WHERE name = ?1"#,
+            r#"SELECT id AS "id: Uuid", name, password_hash, disabled AS "disabled: bool",
+                      password_change_needed AS "password_change_needed: bool"
+               FROM accounts WHERE name = ?1"#,
             trimmed
         )
         .fetch_optional(self.inner.db.read())
@@ -483,7 +636,7 @@ impl Accounts {
         .await?
         .ok_or(AccountsError::WrongNameOrPassword)?;
         Ok((
-            Checked { id: account.id, name: account.name },
+            Checked { id: account.id, name: account.name, password_change_needed: account.password_change_needed },
             CheckedProfile { id: profile.id, name: profile.name, role: Role::from_number(profile.role) },
         ))
     }
@@ -539,7 +692,8 @@ impl Accounts {
         let hash = hash_token(token);
         let row = sqlx::query!(
             r#"SELECT s.id AS "id: Uuid", s.account_id AS "account: Uuid", s.profile_id AS "profile: Uuid",
-                      s.created, s.last_used, s.confirmed_until, p.role, a.disabled AS "disabled: bool"
+                      s.created, s.last_used, s.confirmed_until, p.role, p.main AS "main: bool",
+                      a.disabled AS "disabled: bool"
                FROM sessions s JOIN accounts a ON a.id = s.account_id JOIN profiles p ON p.id = s.profile_id
                WHERE s.token_hash = ?1"#,
             hash
@@ -568,8 +722,81 @@ impl Accounts {
             account: row.account,
             profile: row.profile,
             role: Role::from_number(row.role),
+            main: row.main,
             confirmed: row.confirmed_until > now,
         }))
+    }
+
+    /// Checks `viewer` may use administration now: an administrator's
+    /// profile, with administration confirmed in the last
+    /// [`CONFIRMED_FOR`]. Using it keeps it confirmed that long again.
+    pub async fn administration(&self, viewer: &SessionViewer) -> Result<(), AccountsError> {
+        if !viewer.role.is_admin() {
+            return Err(AccountsError::Forbidden(Forbid::AdminsOnly));
+        }
+        if !viewer.confirmed {
+            return Err(AccountsError::ConfirmationRequired);
+        }
+        let now = self.now();
+        let until = now + ms(CONFIRMED_FOR);
+        // Written at most once a minute, and only ever later.
+        let mut tx = self.inner.db.write().await?;
+        sqlx::query!(
+            "UPDATE sessions SET confirmed_until = ?2 WHERE id = ?1 AND confirmed_until > ?3 AND confirmed_until < ?4",
+            viewer.session,
+            until,
+            now,
+            until - ms(TOUCH_EVERY)
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// [`Accounts::administration`] for the session with `token`: whether
+    /// it may use administration now, for routes that know only who's
+    /// asking. `false` for a token that opens no session.
+    pub async fn administration_by_token(&self, token: &str) -> Result<bool, AccountsError> {
+        let Some(viewer) = self.session(token).await? else { return Ok(false) };
+        match self.administration(&viewer).await {
+            Ok(()) => Ok(true),
+            Err(AccountsError::Forbidden(_) | AccountsError::ConfirmationRequired) => Ok(false),
+            Err(err) => Err(err),
+        }
+    }
+
+    /// Confirms administration in `viewer`'s session with the account's
+    /// password (accounts.md#confirming-for-administration). Wrong ones
+    /// count toward the account's sign-in limits.
+    pub async fn confirm(&self, viewer: &SessionViewer, password: &str, device: &Device) -> Result<(), AccountsError> {
+        self.own_password(viewer.account, password, device).await?;
+        let until = self.now() + ms(CONFIRMED_FOR);
+        let mut tx = self.inner.db.write().await?;
+        sqlx::query!("UPDATE sessions SET confirmed_until = ?2 WHERE id = ?1", viewer.session, until)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Checks the password of `account`, asked again of someone signed in
+    /// to it, by the sign-in limits.
+    pub(crate) async fn own_password(
+        &self,
+        account: Uuid,
+        password: &str,
+        device: &Device,
+    ) -> Result<(), AccountsError> {
+        let name = sqlx::query_scalar!("SELECT name FROM accounts WHERE id = ?1", account)
+            .fetch_optional(self.inner.db.read())
+            .await?
+            .ok_or(AccountsError::NotFound)?;
+        match self.right_password(&name, password, device).await {
+            Ok(_) => Ok(()),
+            Err(AccountsError::WrongNameOrPassword) => Err(AccountsError::WrongPassword),
+            Err(err) => Err(err),
+        }
     }
 
     async fn remove_session(&self, id: Uuid) -> Result<(), AccountsError> {
@@ -611,7 +838,8 @@ impl Accounts {
     /// Who `profile` of `account` is.
     pub async fn me(&self, account: Uuid, profile: Uuid) -> Result<Option<Me>, AccountsError> {
         let row = sqlx::query!(
-            r#"SELECT a.name AS account_name, p.name AS profile_name, p.role
+            r#"SELECT a.name AS account_name, p.name AS profile_name, p.role, p.main AS "main: bool",
+                      a.password_change_needed AS "password_change_needed: bool"
                FROM profiles p JOIN accounts a ON a.id = p.account_id WHERE p.id = ?1 AND a.id = ?2"#,
             profile,
             account
@@ -624,6 +852,8 @@ impl Accounts {
             profile,
             profile_name: row.profile_name,
             role: Role::from_number(row.role),
+            main: row.main,
+            password_change_needed: row.password_change_needed,
         }))
     }
 }

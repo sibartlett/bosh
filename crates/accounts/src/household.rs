@@ -1,0 +1,933 @@
+//! The household ([accounts.md](../../../specs/accounts.md)): accounts and
+//! their profiles, roles, home, disabling and deleting, handing over
+//! ownership, sessions' lists and passwords.
+//!
+//! Every call takes who asks (a [`SessionViewer`], read afresh for the
+//! request) and checks the rules itself, so no route can forget one:
+//!
+//! - **administrators**, with administration confirmed, manage every
+//!   account but those holding an administrator, which only the owner
+//!   manages; nobody disables or deletes the owner's;
+//! - **only the owner** makes and unmakes administrators and hands
+//!   ownership over;
+//! - **an account's main profile** looks after its account (sessions,
+//!   password) and its other profiles (adding, naming, removing, their
+//!   PINs);
+//! - **a profile** looks after itself (name, picture, languages, PIN).
+//!
+//! What another account holds answers as not there; what another profile
+//! of the same account holds answers as not allowed.
+
+use uuid::Uuid;
+
+use crate::{
+    Accounts, AccountsError, Clash, Device, Forbid, PROFILES_AT_MOST, Refused, Role, SessionViewer, check_name,
+    check_password, ms,
+};
+
+/// The most bytes a profile's picture has.
+pub const PICTURE_AT_MOST: usize = 1024 * 1024;
+
+/// A profile, as the household lists it. Never its limits: those are the
+/// limits' part's, and only administrators and its main profile read them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Profile {
+    pub id: Uuid,
+    pub account: Uuid,
+    pub name: String,
+    pub role: Role,
+    pub main: bool,
+    pub has_pin: bool,
+    /// When its picture was set; none without one.
+    pub picture: Option<i64>,
+    /// Titles and summaries' language; none for the server's.
+    pub language: Option<String>,
+    /// Audio's language; none for a work's original.
+    pub audio_language: Option<String>,
+    pub subtitles: Subtitles,
+    /// Subtitles' language; none for the profile's own.
+    pub subtitle_language: Option<String>,
+    pub created: i64,
+}
+
+/// When subtitles show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Subtitles {
+    Off,
+    /// When the audio isn't in the profile's language.
+    #[default]
+    Foreign,
+    Always,
+}
+
+impl Subtitles {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Foreign => "foreign",
+            Self::Always => "always",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "off" => Some(Self::Off),
+            "foreign" => Some(Self::Foreign),
+            "always" => Some(Self::Always),
+            _ => None,
+        }
+    }
+}
+
+/// An account, as administrators list it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Account {
+    pub id: Uuid,
+    /// The sign-in name.
+    pub name: String,
+    pub home: bool,
+    /// When it was disabled; none while it isn't.
+    pub disabled: Option<i64>,
+    pub password_change_needed: bool,
+    pub created: i64,
+    /// When a session or token of it was last used.
+    pub last_seen: Option<i64>,
+    /// Its profiles, the main profile first, then by when they were added.
+    pub profiles: Vec<Profile>,
+}
+
+impl Account {
+    pub fn main(&self) -> Option<&Profile> {
+        self.profiles.iter().find(|p| p.main)
+    }
+
+    fn has_owner(&self) -> bool {
+        self.profiles.iter().any(|p| p.role == Role::Owner)
+    }
+
+    fn has_administrator(&self) -> bool {
+        self.profiles.iter().any(|p| p.role.is_admin())
+    }
+}
+
+/// A session, as its account's list shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Session {
+    pub id: Uuid,
+    /// The profile it's on now.
+    pub profile: Uuid,
+    pub profile_name: String,
+    pub user_agent: String,
+    /// Where it signed in from.
+    pub address: String,
+    pub created: i64,
+    pub last_used: i64,
+}
+
+/// A change to an account, by an administrator.
+#[derive(Debug, Clone, Default)]
+pub struct AccountChange {
+    pub name: Option<String>,
+    pub home: Option<bool>,
+    pub disabled: Option<bool>,
+}
+
+/// A change to a profile's own settings. `Some(None)` clears a language.
+#[derive(Debug, Clone, Default)]
+pub struct ProfileChange {
+    pub name: Option<String>,
+    pub language: Option<Option<String>>,
+    pub audio_language: Option<Option<String>>,
+    pub subtitles: Option<Subtitles>,
+    pub subtitle_language: Option<Option<String>>,
+}
+
+/// A picture to keep for a profile.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Picture {
+    pub bytes: Vec<u8>,
+    pub content_type: &'static str,
+    pub updated: i64,
+}
+
+/// What a picture is, by its first bytes: PNG, JPEG or WebP. SVG and the
+/// rest aren't taken, whatever they say they are.
+pub fn picture_type(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some("image/jpeg")
+    } else if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        Some("image/webp")
+    } else {
+        None
+    }
+}
+
+/// A BCP 47 language tag as people pick them: `en`, `pt-BR`, `zh-Hant`.
+fn check_language(tag: Option<String>) -> Result<Option<String>, AccountsError> {
+    let Some(tag) = tag else { return Ok(None) };
+    let tag = tag.trim();
+    let mut parts = tag.split('-');
+    let first = parts.next().unwrap_or_default();
+    let first_ok = (2..=3).contains(&first.len()) && first.bytes().all(|b| b.is_ascii_alphabetic());
+    let rest_ok = parts.all(|p| (1..=8).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_alphanumeric()));
+    if !first_ok || !rest_ok || tag.len() > 35 {
+        return Err(AccountsError::Invalid { field: "language", why: Refused::Language });
+    }
+    Ok(Some(tag.to_owned()))
+}
+
+type Tx = sqlx::Transaction<'static, sqlx::Sqlite>;
+
+impl Accounts {
+    // Reading -------------------------------------------------------------
+
+    async fn profiles_where(&self, account: Option<Uuid>) -> Result<Vec<Profile>, AccountsError> {
+        let rows = sqlx::query!(
+            r#"SELECT p.id AS "id: Uuid", p.account_id AS "account: Uuid", p.name, p.role, p.main AS "main: bool",
+                      p.pin_hash IS NOT NULL AS "has_pin!: bool", pp.updated AS picture,
+                      p.language, p.audio_language, p.subtitles, p.subtitle_language, p.created
+               FROM profiles p LEFT JOIN profile_pictures pp ON pp.profile_id = p.id
+               WHERE ?1 IS NULL OR p.account_id = ?1
+               ORDER BY p.main DESC, p.created, p.id"#,
+            account
+        )
+        .fetch_all(self.inner.db.read())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|row| Profile {
+                id: row.id,
+                account: row.account,
+                name: row.name,
+                role: Role::from_number(row.role),
+                main: row.main,
+                has_pin: row.has_pin,
+                picture: row.picture,
+                language: row.language,
+                audio_language: row.audio_language,
+                subtitles: Subtitles::from_name(&row.subtitles).unwrap_or_default(),
+                subtitle_language: row.subtitle_language,
+                created: row.created,
+            })
+            .collect())
+    }
+
+    /// The profile `id`, if there is one.
+    pub(crate) async fn profile_row(&self, id: Uuid) -> Result<Option<Profile>, AccountsError> {
+        let account = sqlx::query_scalar!(r#"SELECT account_id AS "a: Uuid" FROM profiles WHERE id = ?1"#, id)
+            .fetch_optional(self.inner.db.read())
+            .await?;
+        let Some(account) = account else { return Ok(None) };
+        Ok(self.profiles_where(Some(account)).await?.into_iter().find(|p| p.id == id))
+    }
+
+    async fn accounts_where(&self, id: Option<Uuid>) -> Result<Vec<Account>, AccountsError> {
+        let rows = sqlx::query!(
+            r#"SELECT a.id AS "id: Uuid", a.name, a.home AS "home: bool", a.disabled AS "disabled: bool",
+                      a.disabled_at, a.password_change_needed AS "password_change_needed: bool", a.created,
+                      MAX(COALESCE((SELECT MAX(last_used) FROM sessions WHERE account_id = a.id), 0),
+                          COALESCE((SELECT MAX(last_used) FROM jellyfin_tokens WHERE account_id = a.id), 0))
+                          AS "last_seen!: i64"
+               FROM accounts a WHERE ?1 IS NULL OR a.id = ?1 ORDER BY a.created, a.id"#,
+            id
+        )
+        .fetch_all(self.inner.db.read())
+        .await?;
+        let mut profiles = self.profiles_where(id).await?;
+        Ok(rows
+            .into_iter()
+            .map(|row| {
+                let (theirs, rest) = profiles.drain(..).partition(|p| p.account == row.id);
+                profiles = rest;
+                Account {
+                    id: row.id,
+                    name: row.name,
+                    home: row.home,
+                    disabled: row.disabled.then_some(row.disabled_at.unwrap_or_default()),
+                    password_change_needed: row.password_change_needed,
+                    created: row.created,
+                    last_seen: (row.last_seen > 0).then_some(row.last_seen),
+                    profiles: theirs,
+                }
+            })
+            .collect())
+    }
+
+    async fn account_row(&self, id: Uuid) -> Result<Account, AccountsError> {
+        self.accounts_where(Some(id)).await?.into_iter().next().ok_or(AccountsError::NotFound)
+    }
+
+    // Who may ---------------------------------------------------------------
+
+    /// Checks `viewer` may manage `account` as an administrator: accounts
+    /// holding an administrator are the owner's to manage.
+    async fn manage(&self, viewer: &SessionViewer, account: &Account) -> Result<(), AccountsError> {
+        self.administration(viewer).await?;
+        if account.has_administrator() && viewer.role != Role::Owner {
+            return Err(AccountsError::Forbidden(Forbid::OwnerOnly));
+        }
+        Ok(())
+    }
+
+    /// How `viewer` reaches `profile`: as itself, as its account's main
+    /// profile, or as an administrator (which checks administration).
+    /// Another account's profile is not there for anyone else.
+    async fn reach(&self, viewer: &SessionViewer, profile: &Profile) -> Result<Reach, AccountsError> {
+        if viewer.profile == profile.id {
+            return Ok(Reach::Itself);
+        }
+        if viewer.account == profile.account && viewer.main {
+            return Ok(Reach::Main);
+        }
+        if viewer.role.is_admin() {
+            self.administration(viewer).await?;
+            return Ok(Reach::Administrator);
+        }
+        if viewer.account == profile.account {
+            return Err(AccountsError::Forbidden(Forbid::NotYours));
+        }
+        Err(AccountsError::NotFound)
+    }
+
+    /// The profile `id` and how `viewer` reaches it.
+    pub(crate) async fn reached(&self, viewer: &SessionViewer, id: Uuid) -> Result<(Profile, Reach), AccountsError> {
+        let profile = self.profile_row(id).await?.ok_or(AccountsError::NotFound)?;
+        let reach = self.reach(viewer, &profile).await?;
+        Ok((profile, reach))
+    }
+
+    // Accounts --------------------------------------------------------------
+
+    /// Every account, for administrators.
+    pub async fn accounts(&self, viewer: &SessionViewer) -> Result<Vec<Account>, AccountsError> {
+        self.administration(viewer).await?;
+        self.accounts_where(None).await
+    }
+
+    /// One account, for administrators, or its own main profile.
+    pub async fn account(&self, viewer: &SessionViewer, id: Uuid) -> Result<Account, AccountsError> {
+        self.own_or_administered(viewer, id).await?;
+        self.account_row(id).await
+    }
+
+    /// Checks `viewer` may read `account`: it's their own and they're its
+    /// main profile, or they're an administrator.
+    async fn own_or_administered(&self, viewer: &SessionViewer, account: Uuid) -> Result<(), AccountsError> {
+        if viewer.account == account {
+            return if viewer.main { Ok(()) } else { Err(AccountsError::Forbidden(Forbid::MainProfileOnly)) };
+        }
+        if !viewer.role.is_admin() {
+            return Err(AccountsError::NotFound);
+        }
+        self.administration(viewer).await
+    }
+
+    /// Makes an account directly (accounts.md#invitations): a member with
+    /// every library and no age limit, whose password the person changes
+    /// when they first sign in.
+    pub async fn make_account(
+        &self,
+        viewer: &SessionViewer,
+        name: &str,
+        password: &str,
+        profile_name: Option<&str>,
+    ) -> Result<Account, AccountsError> {
+        self.administration(viewer).await?;
+        let name = check_name("name", name)?;
+        let profile_name = check_name("profile_name", profile_name.unwrap_or(&name))?;
+        check_password(password, &name)?;
+        let hash = self.inner.passwords.hash(password, self.random()).await?;
+        let mut tx = self.inner.db.write().await?;
+        let (account, _) = self.insert_account(&mut tx, &name, &hash, &profile_name, Role::Member, false, true).await?;
+        tx.commit().await?;
+        tracing::info!(account = %account, by = %viewer.account, "an administrator made an account");
+        self.account_row(account).await
+    }
+
+    /// Adds an account and its main profile in `tx`.
+    #[expect(clippy::too_many_arguments, reason = "an account's columns")]
+    pub(crate) async fn insert_account(
+        &self,
+        tx: &mut Tx,
+        name: &str,
+        hash: &str,
+        profile_name: &str,
+        role: Role,
+        home: bool,
+        password_change_needed: bool,
+    ) -> Result<(Uuid, Uuid), AccountsError> {
+        let taken =
+            sqlx::query_scalar!(r#"SELECT EXISTS (SELECT 1 FROM accounts WHERE name = ?1) AS "taken: bool""#, name)
+                .fetch_one(&mut **tx)
+                .await?;
+        if taken {
+            return Err(AccountsError::Invalid { field: "name", why: Refused::Taken });
+        }
+        let (account, profile, now) = (self.inner.context.new_id(), self.inner.context.new_id(), self.now());
+        let role = role.number();
+        sqlx::query!(
+            "INSERT INTO accounts (id, name, password_hash, created, home, password_change_needed)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            account,
+            name,
+            hash,
+            now,
+            home,
+            password_change_needed
+        )
+        .execute(&mut **tx)
+        .await?;
+        sqlx::query!(
+            "INSERT INTO profiles (id, account_id, name, role, main, created) VALUES (?1, ?2, ?3, ?4, 1, ?5)",
+            profile,
+            account,
+            profile_name,
+            role,
+            now
+        )
+        .execute(&mut **tx)
+        .await?;
+        Ok((account, profile))
+    }
+
+    /// Changes an account's sign-in name, home or whether it's disabled.
+    /// Disabling ends its sessions and tokens at once; the owner's account
+    /// is never disabled, and is always home.
+    pub async fn change_account(
+        &self,
+        viewer: &SessionViewer,
+        id: Uuid,
+        change: AccountChange,
+    ) -> Result<Account, AccountsError> {
+        let account = self.account_row(id).await.map_err(|_| AccountsError::NotFound)?;
+        self.manage(viewer, &account).await?;
+        let name = change.name.as_deref().map(|n| check_name("name", n)).transpose()?;
+        if account.has_owner() && (change.home == Some(false) || change.disabled == Some(true)) {
+            return Err(AccountsError::Forbidden(Forbid::TheOwner));
+        }
+        if id == viewer.account && change.disabled == Some(true) {
+            return Err(AccountsError::Forbidden(Forbid::Yourself));
+        }
+        let now = self.now();
+        let mut tx = self.inner.db.write().await?;
+        if let Some(name) = &name {
+            let taken = sqlx::query_scalar!(
+                r#"SELECT EXISTS (SELECT 1 FROM accounts WHERE name = ?1 AND id != ?2) AS "taken: bool""#,
+                name,
+                id
+            )
+            .fetch_one(&mut *tx)
+            .await?;
+            if taken {
+                return Err(AccountsError::Invalid { field: "name", why: Refused::Taken });
+            }
+            sqlx::query!("UPDATE accounts SET name = ?2 WHERE id = ?1", id, name).execute(&mut *tx).await?;
+        }
+        if let Some(home) = change.home {
+            sqlx::query!("UPDATE accounts SET home = ?2 WHERE id = ?1", id, home).execute(&mut *tx).await?;
+        }
+        match change.disabled {
+            Some(true) if account.disabled.is_none() => {
+                sqlx::query!("UPDATE accounts SET disabled = 1, disabled_at = ?2 WHERE id = ?1", id, now)
+                    .execute(&mut *tx)
+                    .await?;
+                end_everything(&mut tx, id, None).await?;
+            }
+            Some(false) => {
+                sqlx::query!("UPDATE accounts SET disabled = 0, disabled_at = NULL WHERE id = ?1", id)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+            _ => {}
+        }
+        tx.commit().await?;
+        self.account_row(id).await
+    }
+
+    /// Deletes an account, its profiles and their data
+    /// (accounts.md#disabling-and-deleting). Never the owner's, nor the
+    /// asker's own.
+    pub async fn delete_account(&self, viewer: &SessionViewer, id: Uuid) -> Result<(), AccountsError> {
+        let account = self.account_row(id).await.map_err(|_| AccountsError::NotFound)?;
+        self.manage(viewer, &account).await?;
+        if account.has_owner() {
+            return Err(AccountsError::Forbidden(Forbid::TheOwner));
+        }
+        if id == viewer.account {
+            return Err(AccountsError::Forbidden(Forbid::Yourself));
+        }
+        let mut tx = self.inner.db.write().await?;
+        // Its profiles, sessions, tokens and pictures go with it; their data
+        // in the other parts goes by the database's trigger.
+        sqlx::query!("DELETE FROM accounts WHERE id = ?1", id).execute(&mut *tx).await?;
+        tx.commit().await?;
+        tracing::info!(account = %id, by = %viewer.account, "an account was deleted");
+        Ok(())
+    }
+
+    /// Sets a password for someone else's account (accounts.md#passwords):
+    /// it signs the account out everywhere, and the person chooses their
+    /// own at their next sign-in.
+    pub async fn set_password(&self, viewer: &SessionViewer, id: Uuid, password: &str) -> Result<(), AccountsError> {
+        let account = self.account_row(id).await.map_err(|_| AccountsError::NotFound)?;
+        self.manage(viewer, &account).await?;
+        if id == viewer.account {
+            return Err(AccountsError::Forbidden(Forbid::Yourself));
+        }
+        check_password(password, &account.name)?;
+        let hash = self.inner.passwords.hash(password, self.random()).await?;
+        let mut tx = self.inner.db.write().await?;
+        sqlx::query!("UPDATE accounts SET password_hash = ?2, password_change_needed = 1 WHERE id = ?1", id, hash)
+            .execute(&mut *tx)
+            .await?;
+        end_everything(&mut tx, id, None).await?;
+        tx.commit().await?;
+        tracing::info!(account = %id, by = %viewer.account, "an administrator set an account's password");
+        Ok(())
+    }
+
+    /// Hands ownership from the owner to `to`, another account's main
+    /// profile that's an administrator, with the owner's password. The old
+    /// owner stays an administrator; the new owner's account is home.
+    pub async fn hand_over(
+        &self,
+        viewer: &SessionViewer,
+        to: Uuid,
+        password: &str,
+        device: &Device,
+    ) -> Result<(), AccountsError> {
+        if viewer.role != Role::Owner {
+            return Err(AccountsError::Forbidden(Forbid::OwnerOnly));
+        }
+        self.administration(viewer).await?;
+        let target = self.profile_row(to).await?.ok_or(AccountsError::NotFound)?;
+        if target.role != Role::Administrator || !target.main || target.account == viewer.account {
+            return Err(AccountsError::Conflict(Clash::NotAnAdministrator));
+        }
+        if self.account_row(target.account).await?.disabled.is_some() {
+            return Err(AccountsError::Conflict(Clash::Disabled));
+        }
+        self.own_password(viewer.account, password, device).await?;
+        let (owner, admin) = (Role::Owner.number(), Role::Administrator.number());
+        let mut tx = self.inner.db.write().await?;
+        sqlx::query!("UPDATE profiles SET role = ?2 WHERE id = ?1", viewer.profile, admin).execute(&mut *tx).await?;
+        let moved =
+            sqlx::query!("UPDATE profiles SET role = ?2 WHERE id = ?1 AND role = ?3 AND main = 1", to, owner, admin)
+                .execute(&mut *tx)
+                .await?;
+        if moved.rows_affected() != 1 {
+            return Err(AccountsError::Conflict(Clash::NotAnAdministrator));
+        }
+        sqlx::query!("UPDATE accounts SET home = 1 WHERE id = ?1", target.account).execute(&mut *tx).await?;
+        tx.commit().await?;
+        tracing::info!(from = %viewer.profile, to = %to, "ownership was handed over");
+        Ok(())
+    }
+
+    // Profiles ----------------------------------------------------------------
+
+    /// The profiles of `viewer`'s account, for "Who's watching?": with
+    /// whether switching to each asks for its PIN.
+    pub async fn profiles_to_switch_to(&self, viewer: &SessionViewer) -> Result<Vec<(Profile, bool)>, AccountsError> {
+        let profiles = self.profiles_where(Some(viewer.account)).await?;
+        let mut out = Vec::with_capacity(profiles.len());
+        for profile in profiles {
+            let asks = self.asks_pin(viewer, &profile).await?;
+            out.push((profile, asks));
+        }
+        Ok(out)
+    }
+
+    /// One profile: for itself, its account's main profile, or an
+    /// administrator.
+    pub async fn profile(&self, viewer: &SessionViewer, id: Uuid) -> Result<Profile, AccountsError> {
+        Ok(self.reached(viewer, id).await?.0)
+    }
+
+    /// Adds a profile to `account`, by its main profile or an
+    /// administrator. It's a member, and starts at the main profile's
+    /// limits.
+    pub async fn add_profile(
+        &self,
+        viewer: &SessionViewer,
+        account: Uuid,
+        name: &str,
+    ) -> Result<Profile, AccountsError> {
+        if !(viewer.account == account && viewer.main) {
+            if viewer.account == account {
+                return Err(AccountsError::Forbidden(Forbid::MainProfileOnly));
+            }
+            if !viewer.role.is_admin() {
+                return Err(AccountsError::NotFound);
+            }
+            self.administration(viewer).await?;
+        }
+        let name = check_name("name", name)?;
+        let (id, now, member) = (self.inner.context.new_id(), self.now(), Role::Member.number());
+        let mut tx = self.inner.db.write().await?;
+        let main =
+            sqlx::query_scalar!(r#"SELECT id AS "id: Uuid" FROM profiles WHERE account_id = ?1 AND main = 1"#, account)
+                .fetch_optional(&mut *tx)
+                .await?
+                .ok_or(AccountsError::NotFound)?;
+        let count = sqlx::query_scalar!("SELECT COUNT(*) FROM profiles WHERE account_id = ?1", account)
+            .fetch_one(&mut *tx)
+            .await?;
+        if count >= PROFILES_AT_MOST {
+            return Err(AccountsError::Conflict(Clash::TooManyProfiles));
+        }
+        sqlx::query!(
+            "INSERT INTO profiles (id, account_id, name, role, main, created) VALUES (?1, ?2, ?3, ?4, 0, ?5)",
+            id,
+            account,
+            name,
+            member,
+            now
+        )
+        .execute(&mut *tx)
+        .await?;
+        self.limits().copy(&mut tx, main, id).await?;
+        tx.commit().await?;
+        self.profile_row(id).await?.ok_or(AccountsError::NotFound)
+    }
+
+    /// Changes a profile's own settings: by itself, its account's main
+    /// profile, or an administrator.
+    pub async fn change_profile(
+        &self,
+        viewer: &SessionViewer,
+        id: Uuid,
+        change: ProfileChange,
+    ) -> Result<Profile, AccountsError> {
+        self.reached(viewer, id).await?;
+        let name = change.name.as_deref().map(|n| check_name("name", n)).transpose()?;
+        let language = change.language.map(check_language).transpose()?;
+        let audio = change.audio_language.map(check_language).transpose()?;
+        let subtitle = change.subtitle_language.map(check_language).transpose()?;
+        let subtitles = change.subtitles.map(Subtitles::name);
+        let mut tx = self.inner.db.write().await?;
+        if let Some(name) = name {
+            sqlx::query!("UPDATE profiles SET name = ?2 WHERE id = ?1", id, name).execute(&mut *tx).await?;
+        }
+        if let Some(language) = language {
+            sqlx::query!("UPDATE profiles SET language = ?2 WHERE id = ?1", id, language).execute(&mut *tx).await?;
+        }
+        if let Some(audio) = audio {
+            sqlx::query!("UPDATE profiles SET audio_language = ?2 WHERE id = ?1", id, audio).execute(&mut *tx).await?;
+        }
+        if let Some(subtitle) = subtitle {
+            sqlx::query!("UPDATE profiles SET subtitle_language = ?2 WHERE id = ?1", id, subtitle)
+                .execute(&mut *tx)
+                .await?;
+        }
+        if let Some(subtitles) = subtitles {
+            sqlx::query!("UPDATE profiles SET subtitles = ?2 WHERE id = ?1", id, subtitles).execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+        self.profile_row(id).await?.ok_or(AccountsError::NotFound)
+    }
+
+    /// Makes a profile an administrator or a member: the owner's alone
+    /// (accounts.md#roles). A profile is an administrator only while its
+    /// account's main profile is one; a main profile made a member takes
+    /// its account's other administrators with it.
+    pub async fn set_role(&self, viewer: &SessionViewer, id: Uuid, role: Role) -> Result<Profile, AccountsError> {
+        if viewer.role != Role::Owner {
+            return Err(if viewer.role.is_admin() {
+                AccountsError::Forbidden(Forbid::OwnerOnly)
+            } else {
+                AccountsError::Forbidden(Forbid::AdminsOnly)
+            });
+        }
+        self.administration(viewer).await?;
+        let profile = self.profile_row(id).await?.ok_or(AccountsError::NotFound)?;
+        if role == Role::Owner {
+            return Err(AccountsError::Invalid { field: "role", why: Refused::Role });
+        }
+        if profile.role == Role::Owner {
+            return Err(AccountsError::Forbidden(Forbid::TheOwner));
+        }
+        let mut tx = self.inner.db.write().await?;
+        if role == Role::Administrator && !profile.main {
+            let main_role =
+                sqlx::query_scalar!("SELECT role FROM profiles WHERE account_id = ?1 AND main = 1", profile.account)
+                    .fetch_one(&mut *tx)
+                    .await?;
+            if !Role::from_number(main_role).is_admin() {
+                return Err(AccountsError::Forbidden(Forbid::AdminUnderMember));
+            }
+        }
+        let number = role.number();
+        if role == Role::Member && profile.main {
+            let (member, admin) = (Role::Member.number(), Role::Administrator.number());
+            sqlx::query!(
+                "UPDATE profiles SET role = ?2 WHERE account_id = ?1 AND role = ?3",
+                profile.account,
+                member,
+                admin
+            )
+            .execute(&mut *tx)
+            .await?;
+        } else {
+            sqlx::query!("UPDATE profiles SET role = ?2 WHERE id = ?1", id, number).execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+        tracing::info!(profile = %id, role = role.name(), "the owner changed a profile's role");
+        self.profile_row(id).await?.ok_or(AccountsError::NotFound)
+    }
+
+    /// Deletes a profile and its data: by its account's main profile or an
+    /// administrator (the owner, for an administrator's profile). The main
+    /// profile goes only with its account. Sessions on it go back to the
+    /// main profile.
+    pub async fn delete_profile(&self, viewer: &SessionViewer, id: Uuid) -> Result<(), AccountsError> {
+        let (profile, reach) = self.reached(viewer, id).await?;
+        if profile.main {
+            return Err(AccountsError::Forbidden(Forbid::MainProfile));
+        }
+        match reach {
+            Reach::Itself => return Err(AccountsError::Forbidden(Forbid::NotYours)),
+            Reach::Administrator if profile.role.is_admin() && viewer.role != Role::Owner => {
+                return Err(AccountsError::Forbidden(Forbid::OwnerOnly));
+            }
+            _ => {}
+        }
+        let mut tx = self.inner.db.write().await?;
+        sqlx::query!(
+            "UPDATE sessions SET confirmed_until = 0,
+                 profile_id = (SELECT id FROM profiles WHERE account_id = ?2 AND main = 1)
+             WHERE profile_id = ?1",
+            id,
+            profile.account
+        )
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query!("DELETE FROM profiles WHERE id = ?1", id).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Checks `viewer` may change `id`'s own settings that other parts keep
+    /// (its order of the libraries): the profile itself or its account's
+    /// main profile.
+    pub async fn may_set_for(&self, viewer: &SessionViewer, id: Uuid) -> Result<(), AccountsError> {
+        let (_, reach) = self.reached(viewer, id).await?;
+        if reach == Reach::Administrator {
+            return Err(AccountsError::Forbidden(Forbid::NotYours));
+        }
+        Ok(())
+    }
+
+    /// Sets a profile's picture: by itself or its account's main profile.
+    pub async fn set_picture(&self, viewer: &SessionViewer, id: Uuid, bytes: Vec<u8>) -> Result<i64, AccountsError> {
+        self.may_set_for(viewer, id).await?;
+        let content_type = picture_type(&bytes)
+            .filter(|_| bytes.len() <= PICTURE_AT_MOST)
+            .ok_or(AccountsError::Invalid { field: "picture", why: Refused::Picture })?;
+        let now = self.now();
+        let mut tx = self.inner.db.write().await?;
+        sqlx::query!(
+            "INSERT INTO profile_pictures (profile_id, bytes, content_type, updated) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (profile_id) DO UPDATE SET bytes = ?2, content_type = ?3, updated = ?4",
+            id,
+            bytes,
+            content_type,
+            now
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(now)
+    }
+
+    /// Removes a profile's picture: by itself, its account's main profile
+    /// or an administrator.
+    pub async fn remove_picture(&self, viewer: &SessionViewer, id: Uuid) -> Result<(), AccountsError> {
+        self.reached(viewer, id).await?;
+        let mut tx = self.inner.db.write().await?;
+        sqlx::query!("DELETE FROM profile_pictures WHERE profile_id = ?1", id).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// A profile's picture: for any profile of its account, and
+    /// administrators.
+    pub async fn picture(&self, viewer: &SessionViewer, id: Uuid) -> Result<Picture, AccountsError> {
+        let profile = self.profile_row(id).await?.ok_or(AccountsError::NotFound)?;
+        if profile.account != viewer.account {
+            if !viewer.role.is_admin() {
+                return Err(AccountsError::NotFound);
+            }
+            self.administration(viewer).await?;
+        }
+        let row = sqlx::query!("SELECT bytes, updated FROM profile_pictures WHERE profile_id = ?1", id)
+            .fetch_optional(self.inner.db.read())
+            .await?
+            .ok_or(AccountsError::NotFound)?;
+        // Known again from its bytes, which were checked as it was set.
+        let content_type = picture_type(&row.bytes).ok_or(AccountsError::NotFound)?;
+        Ok(Picture { bytes: row.bytes, content_type, updated: row.updated })
+    }
+
+    // Sessions and passwords --------------------------------------------------
+
+    /// An account's sessions, most recently used first: for its main
+    /// profile, or an administrator.
+    pub async fn sessions(&self, viewer: &SessionViewer, account: Uuid) -> Result<Vec<Session>, AccountsError> {
+        self.own_or_administered(viewer, account).await?;
+        let (idle_since, began_after) = (self.now() - ms(crate::SESSION_IDLE), self.now() - ms(crate::SESSION_AT_MOST));
+        let rows = sqlx::query!(
+            r#"SELECT s.id AS "id: Uuid", s.profile_id AS "profile: Uuid", p.name AS profile_name, s.user_agent,
+                      s.address, s.created, s.last_used
+               FROM sessions s JOIN profiles p ON p.id = s.profile_id
+               WHERE s.account_id = ?1 AND s.last_used >= ?2 AND s.created >= ?3
+               ORDER BY s.last_used DESC, s.id"#,
+            account,
+            idle_since,
+            began_after
+        )
+        .fetch_all(self.inner.db.read())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|row| Session {
+                id: row.id,
+                profile: row.profile,
+                profile_name: row.profile_name,
+                user_agent: row.user_agent,
+                address: row.address,
+                created: row.created,
+                last_used: row.last_used,
+            })
+            .collect())
+    }
+
+    /// Ends one of an account's sessions: by its main profile, or an
+    /// administrator (the owner, for an account with an administrator).
+    pub async fn end_session(&self, viewer: &SessionViewer, account: Uuid, session: Uuid) -> Result<(), AccountsError> {
+        self.may_sign_out(viewer, account).await?;
+        let mut tx = self.inner.db.write().await?;
+        let ended = sqlx::query!("DELETE FROM sessions WHERE id = ?1 AND account_id = ?2", session, account)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        if ended.rows_affected() == 0 {
+            return Err(AccountsError::NotFound);
+        }
+        Ok(())
+    }
+
+    /// Signs an account out everywhere (accounts.md#apps-and-tools): its
+    /// sessions and Jellyfin tokens, but `viewer`'s own session when it's
+    /// the account's.
+    pub async fn sign_out_everywhere(&self, viewer: &SessionViewer, account: Uuid) -> Result<(), AccountsError> {
+        self.may_sign_out(viewer, account).await?;
+        let keep = (viewer.account == account).then_some(viewer.session);
+        let mut tx = self.inner.db.write().await?;
+        end_everything(&mut tx, account, keep).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn may_sign_out(&self, viewer: &SessionViewer, account: Uuid) -> Result<(), AccountsError> {
+        if viewer.account == account {
+            return self.own_or_administered(viewer, account).await;
+        }
+        let target = self.account_row(account).await.map_err(|_| AccountsError::NotFound)?;
+        if !viewer.role.is_admin() {
+            return Err(AccountsError::NotFound);
+        }
+        self.manage(viewer, &target).await
+    }
+
+    /// Changes the account's own password, with the current one, from its
+    /// main profile (accounts.md#passwords). With `sign_out_elsewhere`, its
+    /// other sessions and its Jellyfin tokens end; this session stays
+    /// either way, and administration confirmed elsewhere ends.
+    pub async fn change_password(
+        &self,
+        viewer: &SessionViewer,
+        current: &str,
+        new: &str,
+        sign_out_elsewhere: bool,
+        device: &Device,
+    ) -> Result<(), AccountsError> {
+        if !viewer.main {
+            return Err(AccountsError::Forbidden(Forbid::MainProfileOnly));
+        }
+        let name = sqlx::query_scalar!("SELECT name FROM accounts WHERE id = ?1", viewer.account)
+            .fetch_optional(self.inner.db.read())
+            .await?
+            .ok_or(AccountsError::NotFound)?;
+        check_password(new, &name)?;
+        self.own_password(viewer.account, current, device).await?;
+        let hash = self.inner.passwords.hash(new, self.random()).await?;
+        let mut tx = self.inner.db.write().await?;
+        sqlx::query!(
+            "UPDATE accounts SET password_hash = ?2, password_change_needed = 0 WHERE id = ?1",
+            viewer.account,
+            hash
+        )
+        .execute(&mut *tx)
+        .await?;
+        if sign_out_elsewhere {
+            end_everything(&mut tx, viewer.account, Some(viewer.session)).await?;
+        } else {
+            sqlx::query!(
+                "UPDATE sessions SET confirmed_until = 0 WHERE account_id = ?1 AND id != ?2",
+                viewer.account,
+                viewer.session
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+}
+
+/// How who asks reaches a profile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Reach {
+    Itself,
+    /// As its account's main profile.
+    Main,
+    /// As an administrator, with administration confirmed.
+    Administrator,
+}
+
+/// Ends `account`'s sessions (but `keep`) and its Jellyfin tokens. Tool
+/// tokens, when they come, are never ended here.
+async fn end_everything(tx: &mut Tx, account: Uuid, keep: Option<Uuid>) -> Result<(), AccountsError> {
+    sqlx::query!("DELETE FROM sessions WHERE account_id = ?1 AND (?2 IS NULL OR id != ?2)", account, keep)
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query!("DELETE FROM jellyfin_tokens WHERE account_id = ?1", account).execute(&mut **tx).await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pictures_are_known_by_their_first_bytes() {
+        assert_eq!(picture_type(b"\x89PNG\r\n\x1a\n...."), Some("image/png"));
+        assert_eq!(picture_type(&[0xFF, 0xD8, 0xFF, 0xE0]), Some("image/jpeg"));
+        assert_eq!(picture_type(b"RIFF\0\0\0\0WEBPVP8 "), Some("image/webp"));
+        assert_eq!(picture_type(b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>"), None);
+        assert_eq!(picture_type(b"RIFF"), None);
+    }
+
+    #[test]
+    fn languages_are_tags() {
+        assert_eq!(check_language(Some(" pt-BR ".into())).unwrap().as_deref(), Some("pt-BR"));
+        assert_eq!(check_language(Some("zh-Hant".into())).unwrap().as_deref(), Some("zh-Hant"));
+        assert_eq!(check_language(None).unwrap(), None);
+        assert!(check_language(Some("english".into())).is_err());
+        assert!(check_language(Some("en-".into())).is_err());
+        assert!(check_language(Some("e".into())).is_err());
+    }
+}

@@ -16,6 +16,8 @@ mod connections;
 mod error;
 pub mod events;
 pub mod gate;
+mod household;
+mod invitations;
 mod language;
 mod layers;
 mod libraries;
@@ -97,6 +99,16 @@ pub trait Auth: Send + Sync + 'static {
     /// (the client asked for something), else not, so an idle connection
     /// doesn't keep it alive. `Err` when it can't be told now (the database
     /// didn't answer), which isn't a sign-in that ended.
+    /// Whether the request's sign-in may use administration now: an
+    /// administrator's session with administration confirmed recently
+    /// (accounts.md#confirming-for-administration), which this use keeps
+    /// confirmed. Asked once [`Auth::viewer`] found an administrator; a
+    /// stand-in that confirms nothing says yes.
+    fn confirmed<'a>(&'a self, headers: &'a HeaderMap) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
+        let _ = headers;
+        Box::pin(std::future::ready(true))
+    }
+
     fn check<'a>(
         &'a self,
         headers: &'a HeaderMap,
@@ -407,7 +419,9 @@ async fn keep_search(search: catalog::Search, mut stopping: watch::Receiver<bool
     tags(
         (name = "server", description = "The server itself: health, what it is, this document"),
         (name = "events", description = "The event stream"),
-        (name = "auth", description = "Setting up, signing in and out, and who is signed in"),
+        (name = "auth", description = "Setting up, signing in and out, who is signed in, switching profile, confirming for administration, and accepting invitations"),
+        (name = "account", description = "The account's own pages, and its profiles"),
+        (name = "users", description = "Administrators' accounts, roles and invitations"),
         (name = "libraries", description = "Libraries, and the folders to make them from"),
         (name = "connections", description = "Connections to what's outside the server"),
         (name = "playback", description = "Playing works: decisions, sessions and their streams"),
@@ -429,6 +443,31 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(auth::sign_in))
         .routes(routes!(auth::sign_out))
         .routes(routes!(auth::me))
+        .routes(routes!(auth::confirm))
+        .routes(routes!(auth::switch))
+        .routes(routes!(invitations::preview))
+        .routes(routes!(invitations::accept))
+        .routes(routes!(invitations::list, invitations::make))
+        .routes(routes!(invitations::withdraw))
+        .routes(routes!(household::own_account))
+        .routes(routes!(household::own_profiles, household::add_own_profile))
+        .routes(routes!(household::own_sessions))
+        .routes(routes!(household::end_own_session))
+        .routes(routes!(household::own_sign_out_everywhere))
+        .routes(routes!(household::change_password))
+        .routes(routes!(household::get_profile, household::change_profile, household::delete_profile))
+        .routes(routes!(household::set_role))
+        .routes(routes!(household::set_libraries))
+        .routes(routes!(household::set_pin, household::remove_pin))
+        .routes(routes!(household::get_picture, household::set_picture, household::remove_picture))
+        .routes(routes!(household::hand_over))
+        .routes(routes!(household::list_accounts, household::make_account))
+        .routes(routes!(household::get_account, household::change_account, household::delete_account))
+        .routes(routes!(household::set_account_password))
+        .routes(routes!(household::add_profile))
+        .routes(routes!(household::account_sessions))
+        .routes(routes!(household::end_account_session))
+        .routes(routes!(household::account_sign_out_everywhere))
         .routes(routes!(libraries::list, libraries::add))
         .routes(routes!(libraries::get, libraries::change, libraries::remove))
         .routes(routes!(libraries::order))

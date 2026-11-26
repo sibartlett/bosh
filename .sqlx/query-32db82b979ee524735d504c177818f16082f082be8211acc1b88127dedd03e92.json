@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT used, withdrawn FROM invitations WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "used",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "invitations",
+            "name": "used"
+          }
+        }
+      },
+      {
+        "name": "withdrawn",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "invitations",
+            "name": "withdrawn"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "32db82b979ee524735d504c177818f16082f082be8211acc1b88127dedd03e92"
+}

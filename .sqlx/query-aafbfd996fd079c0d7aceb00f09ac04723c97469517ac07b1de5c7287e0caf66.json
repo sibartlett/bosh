@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE sessions SET confirmed_until = 0,\n                 profile_id = (SELECT id FROM profiles WHERE account_id = ?2 AND main = 1)\n             WHERE profile_id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "aafbfd996fd079c0d7aceb00f09ac04723c97469517ac07b1de5c7287e0caf66"
+}

@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT account_id AS \"a: Uuid\" FROM profiles WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "a: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "account_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ccb1ca8ef5c326109efffb1fe10342b6a8d7e211fd089fbf6d88109fc5fd1780"
+}

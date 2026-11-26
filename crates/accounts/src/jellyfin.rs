@@ -137,6 +137,8 @@ impl Accounts {
             profile: profile.id,
             profile_name: profile.name,
             role: profile.role,
+            main: true,
+            password_change_needed: account.password_change_needed,
         };
         Ok(JellyfinSignedIn { token: JellyfinToken(token), id, me })
     }

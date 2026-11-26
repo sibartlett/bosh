@@ -1,9 +1,12 @@
 # Accounts
 
 Status: **draft**. Expect changes. Built so far, in `crates/accounts`: the
-first account with the setup code, passwords, signing in with them, and
-sessions (without their list, or switching profile). The rest comes in
-phases 1b and 1d.
+first account with the setup code, passwords, signing in with them,
+sessions, their list and ending them, accounts and profiles, roles,
+invitations, PINs, switching profile, disabling and deleting, and
+confirming for administration (phase 1b's server side). The limits are the
+catalog's ([Limits](#limits)). The data download, two-step sign-in, single
+sign-on, passkeys, apps and Quick Connect come later (phase 1d).
 Meets ACC-1 to ACC-5 in the [overview](overview.md#accounts-acc), and the
 accounts' side of API-1 and JF-3. Starts from Pley's accounts, sign-in and
 apps (its SECURITY.md and the sign-in parts of its API doc), simplified
@@ -72,7 +75,17 @@ Each profile has one role:
   `server` scope from the server's own native apps later
   ([Scopes](#scopes)); never through the Jellyfin-compatible API.
 - The owner can hand ownership to another administrator, from their own
-  session, with their password (and code).
+  session, with their password (and code). It goes to the main profile of
+  another account, not disabled; the owner's profile becomes an
+  administrator, and the new owner's account is home.
+- Only the owner makes or unmakes administrators. A profile is an
+  administrator only where its account's main profile is one, so a
+  member's household can't hold one; making a main profile a member makes
+  its account's other administrators members too.
+- An account holding an administrator is managed (renamed, disabled,
+  deleted, its password set, its sessions ended) only by the owner; other
+  administrators manage members' accounts. Nobody disables or deletes
+  their own account, or the owner's.
 
 ## Limits
 
@@ -176,6 +189,16 @@ so every rule that reads it compares ages.
   administrator passes the link on however they like.
 - An administrator can also make an account directly, with a password the
   person changes when they first sign in.
+- The link holds a 16-character code (`/invite/XXXX-XXXX-XXXX-XXXX`),
+  shown once when the invitation is made and kept only hashed. It lasts 1
+  to 30 days; it can carry a note, and whether the account is home.
+- The list shows each invitation as waiting, used, expired or withdrawn,
+  with who made it and who it made. Withdrawing one keeps it in the list.
+- Opening one is limited like setup codes: 5 wrong codes in 15 minutes per
+  address. A used, withdrawn or expired code says so, and makes nothing.
+- An invitation's limits are kept with it, and given to the new main
+  profile in the same step that makes the account. An administrator's
+  invitation carries none.
 
 ## Passwords
 
@@ -200,7 +223,8 @@ As Pley's:
 - **A password set for someone else** (an administrator resetting it,
   `reset-password`) always signs out the account's other sessions, app
   grants, Jellyfin tokens and app passwords, since the person may have lost
-  control of it.
+  control of it. The account is marked to change it (`password_change_needed`
+  in who is signed in), for the web client to ask at the next sign-in.
 - **Tool tokens are never touched by a password change**, whatever API
   they're for: they don't come from the password, and ending them would
   break the tools that hold them. The password dialog lists the account's
@@ -494,7 +518,8 @@ there.
   ratings, lists, history, playlists, tokens. Requests it made stay, without
   its name.
 - **Deleting a profile** deletes its data; the main profile can't be deleted
-  without the account.
+  without the account. Sessions on it move to the main profile, with
+  administration unconfirmed; a profile doesn't delete itself.
 - The person can download their profiles' data (history, ratings, lists) as
   JSON before deleting.
 

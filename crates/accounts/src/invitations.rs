@@ -1,0 +1,326 @@
+//! Invitations ([accounts.md](../../../specs/accounts.md#invitations)): an
+//! administrator makes one, with the new account's role, home and limits;
+//! its code is shown once, as a link the administrator passes on however
+//! they like; the person opens it, chooses a sign-in name and password,
+//! and lands in their main profile. Each makes one account, within 1 to
+//! 30 days (7 by default), and can be withdrawn until it's used.
+
+use std::net::IpAddr;
+use std::time::Duration;
+
+use uuid::Uuid;
+
+use crate::{
+    Accounts, AccountsError, CODE_ALPHABET, Clash, Device, Forbid, InvitationLimits, NAME_AT_MOST, Refused, Role,
+    SessionViewer, SignedIn, check_name, check_password, hash_token, ms, normalize_code,
+};
+
+/// Wrong invitation codes allowed from each address in 15 minutes.
+pub const WRONG_CODES: usize = 5;
+/// How long an invitation lasts unless it's given another time.
+pub const DAYS_BY_DEFAULT: u32 = 7;
+/// The longest an invitation lasts.
+pub const DAYS_AT_MOST: u32 = 30;
+/// An invitation's code: 16 characters of 32, 80 bits.
+const CODE_LEN: usize = 16;
+const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// An invitation's code, as the link carries it (`XXXX-XXXX-XXXX-XXXX`).
+/// Given once, never stored, never printed.
+#[derive(Clone, PartialEq, Eq)]
+pub struct InvitationCode(String);
+
+impl InvitationCode {
+    /// The code, for the one place it goes: the answer that shows it once.
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for InvitationCode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("InvitationCode(…)")
+    }
+}
+
+/// What an administrator asks of a new invitation.
+#[derive(Debug, Clone)]
+pub struct NewInvitation {
+    /// Who it's for, for administrators only; may be empty.
+    pub note: String,
+    /// Member, or Administrator when the owner makes it.
+    pub role: Role,
+    /// The new account lives here.
+    pub home: bool,
+    /// A member's limits; an administrator's are none.
+    pub limits: InvitationLimits,
+    /// How many days it lasts, 1 to 30.
+    pub days: u32,
+}
+
+/// Where an invitation is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InvitationState {
+    Waiting,
+    Used,
+    Expired,
+    Withdrawn,
+}
+
+/// An invitation, as administrators list it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Invitation {
+    pub id: Uuid,
+    pub note: String,
+    pub role: Role,
+    pub home: bool,
+    pub limits: InvitationLimits,
+    /// The profile that made it, if it's still here.
+    pub made_by: Option<String>,
+    pub created: i64,
+    pub expires: i64,
+    pub state: InvitationState,
+    pub used: Option<i64>,
+    /// The sign-in name of the account it made.
+    pub used_by: Option<String>,
+    /// The account it made, while it's still here.
+    pub account: Option<Uuid>,
+    pub withdrawn: Option<i64>,
+}
+
+/// An invitation as the person opening it sees it: who made it and until
+/// when. Never its note or limits.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InvitationPreview {
+    pub made_by: Option<String>,
+    pub expires: i64,
+}
+
+impl Accounts {
+    /// Makes an invitation, for administrators; only the owner invites an
+    /// administrator. Its code is in the answer, and nowhere else ever.
+    pub async fn make_invitation(
+        &self,
+        viewer: &SessionViewer,
+        new: NewInvitation,
+    ) -> Result<(Invitation, InvitationCode), AccountsError> {
+        self.administration(viewer).await?;
+        match new.role {
+            Role::Member => {}
+            Role::Administrator if viewer.role == Role::Owner => {}
+            Role::Administrator => return Err(AccountsError::Forbidden(Forbid::OwnerOnly)),
+            Role::Owner => return Err(AccountsError::Invalid { field: "role", why: Refused::Role }),
+        }
+        let note = new.note.trim().to_owned();
+        if note.chars().count() > NAME_AT_MOST || note.chars().any(char::is_control) {
+            return Err(AccountsError::Invalid { field: "note", why: Refused::Note });
+        }
+        if !(1..=DAYS_AT_MOST).contains(&new.days) {
+            return Err(AccountsError::Invalid { field: "days", why: Refused::Expiry });
+        }
+        let limits = if new.role == Role::Member {
+            new.limits.checked().map_err(|why| AccountsError::Invalid { field: "limits", why })?
+        } else {
+            InvitationLimits::default()
+        };
+        let json = serde_json::to_string(&limits)
+            .map_err(|_| AccountsError::Invalid { field: "limits", why: Refused::Limits })?;
+        let bytes: [u8; CODE_LEN] = self.random();
+        let plain: String = bytes.iter().map(|b| char::from(CODE_ALPHABET[usize::from(b % 32)])).collect();
+        let code = InvitationCode(format!("{}-{}-{}-{}", &plain[..4], &plain[4..8], &plain[8..12], &plain[12..]));
+        let (id, hash, now) = (self.inner.context.new_id(), hash_token(&plain), self.now());
+        let expires = now + ms(DAY * new.days);
+        let role = new.role.number();
+        let mut tx = self.inner.db.write().await?;
+        sqlx::query!(
+            "INSERT INTO invitations (id, code_hash, made_by, note, role, home, limits, created, expires)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            id,
+            hash,
+            viewer.profile,
+            note,
+            role,
+            new.home,
+            json,
+            now,
+            expires
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        tracing::info!(invitation = %id, by = %viewer.profile, "an invitation was made");
+        let made = self.invitations_where(Some(id)).await?.into_iter().next().ok_or(AccountsError::NotFound)?;
+        Ok((made, code))
+    }
+
+    /// Every invitation, newest first, for administrators.
+    pub async fn invitations(&self, viewer: &SessionViewer) -> Result<Vec<Invitation>, AccountsError> {
+        self.administration(viewer).await?;
+        self.invitations_where(None).await
+    }
+
+    async fn invitations_where(&self, id: Option<Uuid>) -> Result<Vec<Invitation>, AccountsError> {
+        let now = self.now();
+        let rows = sqlx::query!(
+            r#"SELECT i.id AS "id: Uuid", i.note, i.role, i.home AS "home: bool", i.limits, p.name AS "made_by?",
+                      i.created, i.expires, i.used, i.used_by, i.account_id AS "account: Uuid", i.withdrawn
+               FROM invitations i LEFT JOIN profiles p ON p.id = i.made_by
+               WHERE ?1 IS NULL OR i.id = ?1 ORDER BY i.created DESC, i.id DESC"#,
+            id
+        )
+        .fetch_all(self.inner.db.read())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|row| {
+                let state = match (row.used, row.withdrawn) {
+                    (Some(_), _) => InvitationState::Used,
+                    (None, Some(_)) => InvitationState::Withdrawn,
+                    (None, None) if row.expires <= now => InvitationState::Expired,
+                    (None, None) => InvitationState::Waiting,
+                };
+                Invitation {
+                    id: row.id,
+                    note: row.note,
+                    role: Role::from_number(row.role),
+                    home: row.home,
+                    // Written by this crate from the same type: never unreadable.
+                    limits: serde_json::from_str(&row.limits).unwrap_or_default(),
+                    made_by: row.made_by,
+                    created: row.created,
+                    expires: row.expires,
+                    state,
+                    used: row.used,
+                    used_by: row.used_by,
+                    account: row.account,
+                    withdrawn: row.withdrawn,
+                }
+            })
+            .collect())
+    }
+
+    /// Withdraws a waiting invitation, for administrators: its link stops
+    /// working at once. It stays listed, as withdrawn.
+    pub async fn withdraw_invitation(&self, viewer: &SessionViewer, id: Uuid) -> Result<Invitation, AccountsError> {
+        self.administration(viewer).await?;
+        let now = self.now();
+        let mut tx = self.inner.db.write().await?;
+        let row = sqlx::query!("SELECT used, withdrawn FROM invitations WHERE id = ?1", id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(AccountsError::NotFound)?;
+        if row.used.is_some() {
+            return Err(AccountsError::Conflict(Clash::InvitationGone));
+        }
+        if row.withdrawn.is_none() {
+            sqlx::query!("UPDATE invitations SET withdrawn = ?2 WHERE id = ?1", id, now).execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+        self.invitations_where(Some(id)).await?.into_iter().next().ok_or(AccountsError::NotFound)
+    }
+
+    /// The waiting invitation with `code`, by the attempt limits: wrong
+    /// codes from an address count, so codes can't be guessed.
+    async fn waiting_invitation(&self, code: &str, device: &Device) -> Result<Waiting, AccountsError> {
+        let address: Option<IpAddr> = device.address;
+        let at = self.elapsed();
+        if let Some(retry_after) = self.attempts().invitations.wait(&address, at) {
+            return Err(AccountsError::TooManyAttempts { retry_after });
+        }
+        let plain = normalize_code(code);
+        let hash = hash_token(&plain);
+        let row = sqlx::query!(
+            r#"SELECT i.id AS "id: Uuid", i.role, i.home AS "home: bool", i.limits, p.name AS "made_by?",
+                      i.expires, i.used, i.withdrawn
+               FROM invitations i LEFT JOIN profiles p ON p.id = i.made_by WHERE i.code_hash = ?1"#,
+            hash
+        )
+        .fetch_optional(self.inner.db.read())
+        .await?;
+        let Some(row) = row.filter(|_| plain.len() == CODE_LEN) else {
+            self.attempts().invitations.count(address, at);
+            return Err(AccountsError::NotFound);
+        };
+        if row.used.is_some() || row.withdrawn.is_some() || row.expires <= self.now() {
+            return Err(AccountsError::Conflict(Clash::InvitationGone));
+        }
+        Ok(Waiting {
+            id: row.id,
+            role: Role::from_number(row.role),
+            home: row.home,
+            limits: serde_json::from_str(&row.limits).unwrap_or_default(),
+            made_by: row.made_by,
+            expires: row.expires,
+        })
+    }
+
+    /// What the invitation with `code` shows the person opening it.
+    pub async fn invitation_preview(&self, code: &str, device: &Device) -> Result<InvitationPreview, AccountsError> {
+        let waiting = self.waiting_invitation(code, device).await?;
+        Ok(InvitationPreview { made_by: waiting.made_by, expires: waiting.expires })
+    }
+
+    /// Accepts the invitation with `code`: makes its account, with `name`
+    /// and `password`, its role, home and limits, and signs in to its main
+    /// profile on `device`.
+    pub async fn accept_invitation(
+        &self,
+        code: &str,
+        name: &str,
+        password: &str,
+        profile_name: Option<&str>,
+        device: &Device,
+    ) -> Result<SignedIn, AccountsError> {
+        let waiting = self.waiting_invitation(code, device).await?;
+        let name = check_name("name", name)?;
+        let profile_name = check_name("profile_name", profile_name.unwrap_or(&name))?;
+        check_password(password, &name)?;
+        let hash = self.inner.passwords.hash(password, self.random()).await?;
+        let now = self.now();
+        let mut tx = self.inner.db.write().await?;
+        // Taken here, in the transaction, so a code used twice at once makes
+        // one account.
+        let taken = sqlx::query!(
+            "UPDATE invitations SET used = ?2, used_by = ?3
+             WHERE id = ?1 AND used IS NULL AND withdrawn IS NULL AND expires > ?2",
+            waiting.id,
+            now,
+            name
+        )
+        .execute(&mut *tx)
+        .await?;
+        if taken.rows_affected() != 1 {
+            return Err(AccountsError::Conflict(Clash::InvitationGone));
+        }
+        let (account, profile) =
+            self.insert_account(&mut tx, &name, &hash, &profile_name, waiting.role, waiting.home, false).await?;
+        sqlx::query!("UPDATE invitations SET account_id = ?2 WHERE id = ?1", waiting.id, account)
+            .execute(&mut *tx)
+            .await?;
+        if waiting.role == Role::Member {
+            self.limits().apply_invitation(&mut tx, profile, &waiting.limits).await?;
+        }
+        let token = self.insert_session(&mut tx, account, profile, device).await?;
+        tx.commit().await?;
+        tracing::info!(account = %account, invitation = %waiting.id, "an invitation made an account");
+        let me = crate::Me {
+            account,
+            account_name: name,
+            profile,
+            profile_name,
+            role: waiting.role,
+            main: true,
+            password_change_needed: false,
+        };
+        Ok(SignedIn { token, me })
+    }
+}
+
+struct Waiting {
+    id: Uuid,
+    role: Role,
+    home: bool,
+    limits: InvitationLimits,
+    made_by: Option<String>,
+    expires: i64,
+}

@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT bytes, updated FROM profile_pictures WHERE profile_id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "bytes",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "profile_pictures",
+            "name": "bytes"
+          }
+        }
+      },
+      {
+        "name": "updated",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "profile_pictures",
+            "name": "updated"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "8a2da71c61a2291af2e71c9f4a376aeae5328b0114e94cc28520f095f1fa474a"
+}

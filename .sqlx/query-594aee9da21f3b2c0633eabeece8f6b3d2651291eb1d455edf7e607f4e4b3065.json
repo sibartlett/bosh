@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM sessions WHERE account_id = ?1 AND (?2 IS NULL OR id != ?2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "594aee9da21f3b2c0633eabeece8f6b3d2651291eb1d455edf7e607f4e4b3065"
+}

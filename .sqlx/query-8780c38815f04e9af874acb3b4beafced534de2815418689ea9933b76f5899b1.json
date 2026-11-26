@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO profile_pictures (profile_id, bytes, content_type, updated) VALUES (?1, ?2, ?3, ?4)\n             ON CONFLICT (profile_id) DO UPDATE SET bytes = ?2, content_type = ?3, updated = ?4",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "8780c38815f04e9af874acb3b4beafced534de2815418689ea9933b76f5899b1"
+}

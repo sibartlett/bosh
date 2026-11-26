@@ -19,13 +19,21 @@
     "wrongSetupCode": "The setup code is wrong. It's in the server's log, printed when it started.",
     "alreadySetUp": "The server is already set up. Sign in.",
     "setupLocked": "Too many wrong setup codes. Restart the server for a new one.",
+    "notASignOut": "The body isn't a sign-out.",
     "tooManyAttempts": "Too many attempts. Wait a while, then try again.",
     "busy": "The server is busy signing people in. Try again in a moment.",
     "nameLength": "A name needs 1 to {{most}} characters, none of them unprintable.",
     "passwordTooShort": "A password needs at least {{least}} characters.",
     "passwordTooLong": "A password can have at most {{most}} characters.",
     "passwordIsTheName": "A password can't be the sign-in name.",
-    "passwordCommon": "That password is one of the most common. Choose another."
+    "passwordCommon": "That password is one of the most common. Choose another.",
+    "nameTaken": "That sign-in name is taken. Choose another.",
+    "confirmationRequired": "Enter your password again to use Settings.",
+    "wrongPassword": "That password is wrong.",
+    "pinNeeded": "Enter this profile's PIN to switch to it.",
+    "wrongPin": "That PIN is wrong.",
+    "pinLocked": "This profile's PIN stopped working after too many wrong tries. Its account's main profile can set it again.",
+    "pinDigits": "A PIN is 4 to 6 digits."
   },
   "play": {
     "notARequest": "The body isn't a play request.",
@@ -119,7 +127,9 @@
       "genresList": "Genres are a list.",
       "tooManyGenres": "There are too many genres.",
       "date": "A date is YYYY-MM-DD.",
-      "titleEmpty": "A title can't be empty."
+      "titleEmpty": "A title can't be empty.",
+      "notALibrary": "That isn't one of the libraries.",
+      "libraryTwice": "A library can be in the order only once."
     }
   },
   "settings": {
@@ -317,5 +327,35 @@
       "notADevice": "The body isn't a device.",
       "tooLong": "It's too long."
     }
+  },
+  "household": {
+    "notFound": "That account or profile isn't here. It may have been deleted.",
+    "pictureNotFound": "This profile has no picture.",
+    "adminsOnly": "Only administrators can do that.",
+    "ownerOnly": "Only the owner can do that.",
+    "mainProfileOnly": "Only the account's main profile can do that.",
+    "notYours": "The account's main profile looks after that.",
+    "theOwner": "The owner's account can't be disabled or deleted, and is always home.",
+    "yourself": "Do that from your own Account, not from Settings.",
+    "mainProfile": "The main profile goes only with its account.",
+    "adminUnderMember": "A profile can't be an administrator while its account's main profile is a member.",
+    "pinNotYours": "Only the profile itself or its account's main profile sets its PIN.",
+    "tooManyProfiles": "An account can have at most {{most}} profiles.",
+    "notAnAdministrator": "Ownership goes to another account's main profile that's an administrator.",
+    "disabled": "That account is disabled. Enable it first.",
+    "language": "A language is a tag such as “en” or “pt-BR”.",
+    "subtitles": "Subtitles are off, foreign or always.",
+    "picture": "A picture is a PNG, JPEG or WebP of at most 1 MB.",
+    "role": "A role is administrator or member."
+  },
+  "invitations": {
+    "notFound": "That invitation code is wrong. Check the link you were sent.",
+    "gone": "This invitation was used, withdrawn or has expired. Ask for another.",
+    "days": "An invitation lasts 1 to {{most}} days.",
+    "note": "A note has at most {{most}} characters.",
+    "limits": "The limits can't be read.",
+    "age": "An age limit is 0 to {{most}}.",
+    "rating": "A rating needs its country, as two letters, and its name.",
+    "label": "A label has 1 to {{most}} characters, and each list at most {{labels}}."
   }
 }

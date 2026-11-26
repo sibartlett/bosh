@@ -1,0 +1,217 @@
+//! Where the household meets profiles' limits
+//! ([accounts.md](../../../specs/accounts.md#limits)). The limits are the
+//! catalog's to keep and apply; the accounts give a new profile its
+//! starting limits, and ask whether switching to a profile widens what's
+//! seen, through [`ProfileLimitsSink`]. Until the limits' part gives one
+//! ([`crate::Accounts::with_limits`]), [`NoLimits`] stands in.
+
+use std::future::Future;
+use std::pin::Pin;
+
+use db::DbError;
+use serde::{Deserialize, Serialize};
+use sqlx::SqliteConnection;
+use uuid::Uuid;
+
+use crate::{NAME_AT_MOST, Refused};
+
+/// The most labels in each of an invitation's lists.
+pub const LABELS_AT_MOST: usize = 100;
+/// The oldest age a limit can be: past it, there's no limit.
+pub const AGE_AT_MOST: u8 = 21;
+
+/// What [`ProfileLimitsSink`]'s calls give back.
+pub type LimitsFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, DbError>> + Send + 'a>>;
+
+/// The limits' part, as the accounts reach it.
+pub trait ProfileLimitsSink: Send + Sync + 'static {
+    /// Gives `profile`, the main profile of an account an invitation just
+    /// made, the limits the invitation carried, in the transaction that
+    /// makes it (`conn`). Called only for a member's invitation.
+    fn apply_invitation<'a>(
+        &'a self,
+        conn: &'a mut SqliteConnection,
+        profile: Uuid,
+        limits: &'a InvitationLimits,
+    ) -> LimitsFuture<'a, ()>;
+
+    /// Gives `to`, a profile just added to an account, the limits of
+    /// `from`, the account's main profile, in the transaction that adds it
+    /// (accounts.md#limits: a new profile starts at its main profile's).
+    fn copy<'a>(&'a self, conn: &'a mut SqliteConnection, from: Uuid, to: Uuid) -> LimitsFuture<'a, ()>;
+
+    /// Whether `to` sees more than `from` (other libraries, a higher age
+    /// limit, fewer hidden labels; accounts.md#switching-profile), so
+    /// switching from `from` asks for `to`'s PIN. Roles are the accounts'
+    /// own to compare. `true` when it can't be told.
+    fn sees_more<'a>(&'a self, conn: &'a mut SqliteConnection, from: Uuid, to: Uuid) -> LimitsFuture<'a, bool>;
+}
+
+/// No limits' part: new profiles start with none, and every switch to a
+/// profile with a PIN asks for it.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoLimits;
+
+impl ProfileLimitsSink for NoLimits {
+    fn apply_invitation<'a>(
+        &'a self,
+        _: &'a mut SqliteConnection,
+        _: Uuid,
+        _: &'a InvitationLimits,
+    ) -> LimitsFuture<'a, ()> {
+        Box::pin(std::future::ready(Ok(())))
+    }
+
+    fn copy<'a>(&'a self, _: &'a mut SqliteConnection, _: Uuid, _: Uuid) -> LimitsFuture<'a, ()> {
+        Box::pin(std::future::ready(Ok(())))
+    }
+
+    fn sees_more<'a>(&'a self, _: &'a mut SqliteConnection, _: Uuid, _: Uuid) -> LimitsFuture<'a, bool> {
+        Box::pin(std::future::ready(Ok(true)))
+    }
+}
+
+/// The limits an invitation gives the account it makes
+/// (accounts.md#invitations), kept with it as JSON until it's accepted.
+/// A birthday is set once the person has joined, so the age limit is
+/// fixed.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InvitationLimits {
+    /// The libraries it sees; none for every library, and new ones as
+    /// they're added.
+    #[serde(default)]
+    pub libraries: Option<Vec<Uuid>>,
+    /// None for no age limit.
+    #[serde(default)]
+    pub age_limit: Option<AgeLimit>,
+    /// Works with these labels are hidden, whatever else applies.
+    #[serde(default)]
+    pub labels_hidden: Vec<String>,
+    /// Works with these labels are shown: past the age limit as well as
+    /// the rest, or, with no age limit, instead of the rest.
+    #[serde(default)]
+    pub labels_shown: Vec<String>,
+    #[serde(default)]
+    pub show_mode: ShowMode,
+}
+
+/// A fixed age limit, picked as a rating or as an age.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum AgeLimit {
+    /// A rating in a country's system ("12A" in GB): its ISO 3166-1
+    /// alpha-2 country, and the rating as that system writes it.
+    Rating { country: String, rating: String },
+    /// A plain age, 0 to 21.
+    Age { age: u8 },
+}
+
+/// What shown labels do.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ShowMode {
+    /// Works with the labels shown as well as the rest (past the age
+    /// limit).
+    #[default]
+    AsWell,
+    /// Only works with the labels shown.
+    Instead,
+}
+
+impl InvitationLimits {
+    /// The limits, tidied (labels trimmed, each once), if they can be kept.
+    pub fn checked(mut self) -> Result<Self, Refused> {
+        if let Some(libraries) = &mut self.libraries {
+            libraries.sort_unstable();
+            libraries.dedup();
+        }
+        match &mut self.age_limit {
+            Some(AgeLimit::Age { age }) if *age > AGE_AT_MOST => return Err(Refused::Age),
+            Some(AgeLimit::Rating { country, rating }) => {
+                let c = country.trim().to_ascii_uppercase();
+                let r = rating.trim().to_owned();
+                let country_ok = c.len() == 2 && c.bytes().all(|b| b.is_ascii_uppercase());
+                let rating_ok = !r.is_empty() && r.chars().count() <= 16 && !r.chars().any(char::is_control);
+                if !country_ok || !rating_ok {
+                    return Err(Refused::Rating);
+                }
+                (*country, *rating) = (c, r);
+            }
+            _ => {}
+        }
+        self.labels_hidden = labels(self.labels_hidden)?;
+        self.labels_shown = labels(self.labels_shown)?;
+        Ok(self)
+    }
+}
+
+fn labels(list: Vec<String>) -> Result<Vec<String>, Refused> {
+    if list.len() > LABELS_AT_MOST {
+        return Err(Refused::Label);
+    }
+    let mut out: Vec<String> = Vec::with_capacity(list.len());
+    for label in list {
+        let label = label.trim();
+        let chars = label.chars().count();
+        if chars == 0 || chars > NAME_AT_MOST || label.chars().any(char::is_control) {
+            return Err(Refused::Label);
+        }
+        if !out.iter().any(|seen| seen.to_lowercase() == label.to_lowercase()) {
+            out.push(label.to_owned());
+        }
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn limits_are_tidied_and_bounded() {
+        let limits = InvitationLimits {
+            libraries: Some(vec![Uuid::from_u128(2), Uuid::from_u128(1), Uuid::from_u128(2)]),
+            age_limit: Some(AgeLimit::Rating { country: " gb".into(), rating: " 12A ".into() }),
+            labels_hidden: vec![" Scary ".into(), "scary".into()],
+            labels_shown: vec![],
+            show_mode: ShowMode::AsWell,
+        }
+        .checked()
+        .unwrap();
+        assert_eq!(limits.libraries.as_deref(), Some(&[Uuid::from_u128(1), Uuid::from_u128(2)][..]));
+        assert_eq!(limits.age_limit, Some(AgeLimit::Rating { country: "GB".into(), rating: "12A".into() }));
+        assert_eq!(limits.labels_hidden, ["Scary"]);
+
+        let old = InvitationLimits { age_limit: Some(AgeLimit::Age { age: 22 }), ..Default::default() };
+        assert_eq!(old.checked(), Err(Refused::Age));
+        let nowhere = AgeLimit::Rating { country: "Britain".into(), rating: "12".into() };
+        assert_eq!(InvitationLimits { age_limit: Some(nowhere), ..Default::default() }.checked(), Err(Refused::Rating));
+        let blank = InvitationLimits { labels_shown: vec!["  ".into()], ..Default::default() };
+        assert_eq!(blank.checked(), Err(Refused::Label));
+    }
+
+    #[test]
+    fn limits_are_kept_as_the_specs_name_them() {
+        let limits = InvitationLimits {
+            libraries: None,
+            age_limit: Some(AgeLimit::Age { age: 12 }),
+            labels_hidden: vec!["Scary".into()],
+            labels_shown: vec!["School".into()],
+            show_mode: ShowMode::Instead,
+        };
+        let json = serde_json::to_value(&limits).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "libraries": null,
+                "age_limit": { "kind": "age", "age": 12 },
+                "labels_hidden": ["Scary"],
+                "labels_shown": ["School"],
+                "show_mode": "instead",
+            })
+        );
+        assert_eq!(serde_json::from_value::<InvitationLimits>(json).unwrap(), limits);
+        assert_eq!(serde_json::from_str::<InvitationLimits>("{}").unwrap(), InvitationLimits::default());
+    }
+}

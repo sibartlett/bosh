@@ -139,6 +139,11 @@ questions](#open-questions)
 - A token is for one profile of one account. Switching profile in the web
   client changes the session's profile; an app's token is for the profile
   that approved it.
+- Signing out (`POST /api/v1/auth/sign-out`) and switching profile
+  (`POST /api/v1/auth/switch`) take what the player was playing and where
+  it stopped (`"playback": { "id", "position_ms" }`), and write it as a
+  stop report would: after either, the player's own stop report is
+  refused.
 - Accounts, profiles, PINs, two-step sign-in, sessions, app tokens and
   their lifetimes are specified in [accounts.md](accounts.md).
 
@@ -193,8 +198,12 @@ Every answer that isn't a success carries:
 | `invalid` | 422 | Fields failed their checks; `details.fields` says which |
 | `unauthorized` | 401 | No token, or it ended |
 | `two_step` | 401 | Two-step sign-in needs a code |
-| `forbidden` | 403 | Signed in, but not allowed |
+| `forbidden` | 403 | Signed in, but not allowed; `details.reason` may say why (`owner_only`, `main_profile_only`, …) |
 | `insufficient_scope` | 403 | The token's scopes don't open the route |
+| `wrong_password` | 422 | The account's password, asked again (confirming, handing over ownership, changing it), is wrong |
+| `pin_needed` | 403 | Switching to the profile asks for its PIN ([accounts.md](accounts.md#switching-profile)) |
+| `wrong_pin` | 422 | The PIN is wrong |
+| `pin_locked` | 403 | 100 wrong PINs in a row: it works again once it's set again |
 | `confirmation_required` | 403 | Administration needs the account's password, a passkey or a single sign-on sign-in again ([accounts.md](accounts.md#confirming-for-administration)); `POST /api/v1/auth/confirm` confirms |
 | `not_found` | 404 | Not there, or not the profile's to see |
 | `method_not_allowed` | 405 | The route doesn't take that method |
@@ -531,6 +540,7 @@ Where each family is specified. Every route is in the OpenAPI document.
 |---|---|---|
 | Server | `/server`, `/server/settings`, `/server/health`, `/server/backups`, `/server/logs`, `/server/tasks` | This page; settings with each part; health, backups and logs in [ops.md](ops.md); tasks in [overview.md](overview.md#work-and-the-scheduler) |
 | Signing in, account, profiles, sessions, apps | `/auth/…`, `/account/…`, `/profiles/…`, `/apps/…` | [accounts.md](accounts.md) |
+| Everyone's accounts, invitations | `/accounts/…`, `/invitations/…` | [accounts.md](accounts.md) |
 | Quick Connect approval | `/quick-connect/…` | [jellyfin.md](jellyfin.md#quick-connect), [accounts.md](accounts.md) |
 | Libraries, works, people, search | `/libraries/…`, `/works/…`, `/people/…`, `/search` | [catalog.md](catalog.md) |
 | Matching by hand | `/metadata/candidates`, `/metadata/posters/…`, `/works/{id}/match`, `/libraries/needs-match/…` | [scanning.md](scanning.md#needs-a-match), [web.md](web.md#a-works-page) |

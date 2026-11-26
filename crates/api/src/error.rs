@@ -74,8 +74,16 @@ pub enum ErrorCode {
     CastUnreachable,
     /// The device didn't play the cast, or not in time.
     CastFailed,
-    /// The PIN typed isn't the one the device shows.
+    /// The PIN is wrong: a profile's (accounts.md#pins), or not the one a
+    /// casting device shows.
     WrongPin,
+    /// The account's own password, asked again, is wrong.
+    WrongPassword,
+    /// Switching to the profile needs its PIN (accounts.md#switching-profile).
+    PinNeeded,
+    /// The PIN stopped working after 100 wrong in a row, until it's set
+    /// again (accounts.md#pins).
+    PinLocked,
 }
 
 impl ErrorCode {
@@ -90,11 +98,15 @@ impl ErrorCode {
             | Self::BackupDamaged
             | Self::BackupNewer
             | Self::PassphraseNeeded
-            | Self::WrongPassphrase => StatusCode::UNPROCESSABLE_ENTITY,
+            | Self::WrongPassphrase
+            | Self::WrongPassword => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Unauthorized | Self::TwoStep => StatusCode::UNAUTHORIZED,
-            Self::Forbidden | Self::InsufficientScope | Self::ConfirmationRequired | Self::OtherProfile => {
-                StatusCode::FORBIDDEN
-            }
+            Self::Forbidden
+            | Self::InsufficientScope
+            | Self::ConfirmationRequired
+            | Self::OtherProfile
+            | Self::PinNeeded
+            | Self::PinLocked => StatusCode::FORBIDDEN,
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
             Self::Conflict | Self::PairingNeeded => StatusCode::CONFLICT,

@@ -1,0 +1,815 @@
+//! The household through the API, as the web client uses it: who may do
+//! what, for the owner, an administrator, a member, an account's main
+//! profile and its other profiles, another account, and no one signed in.
+
+#![allow(clippy::unwrap_used)]
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use accounts::Accounts;
+use api::{Api, SessionAuth};
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode, header};
+use axum::response::Response;
+use context::{Context, ManualClock, SeededRandom};
+use http_body_util::BodyExt;
+use serde_json::{Value, json};
+use tower::ServiceExt;
+use uuid::Uuid;
+
+const PASSWORD: &str = "correct horse battery";
+const OTHER: &str = "another fine password";
+
+struct Server {
+    _dir: tempfile::TempDir,
+    api: Api,
+    accounts: Accounts,
+    clock: Arc<ManualClock>,
+}
+
+async fn server() -> Server {
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
+    let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(7)));
+    let accounts = Accounts::new(context.clone(), db.clone());
+    let mut registry = integrations::Registry::new();
+    registry.register(Arc::new(sources_local::Local)).unwrap();
+    let connections = integrations::Connections::new(
+        context.clone(),
+        db.clone(),
+        registry,
+        integrations::SecretKey::derive(&[1; 32]),
+        dir.path().join("cache/connections"),
+    );
+    let jobs = jobs::Jobs::builder(context.clone(), db.clone()).build();
+    let api = Api::new(
+        context.clone(),
+        db.clone(),
+        accounts.clone(),
+        catalog::Catalog::new(context, db),
+        connections,
+        jobs,
+        Arc::new(SessionAuth::new(accounts.clone())),
+    );
+    Server { _dir: dir, api, accounts, clock }
+}
+
+/// A request as the web client sends it: JSON, with `X-Requested-With`.
+async fn send(s: &Server, method: Method, uri: &str, cookie: Option<&str>, body: Option<Value>) -> Response {
+    let mut request = Request::builder().method(method).uri(uri).header("x-requested-with", "web");
+    if let Some(cookie) = cookie {
+        request = request.header(header::COOKIE, cookie);
+    }
+    let body = match body {
+        Some(body) => {
+            request = request.header(header::CONTENT_TYPE, "application/json");
+            Body::from(body.to_string())
+        }
+        None => Body::empty(),
+    };
+    s.api.router().oneshot(request.body(body).unwrap()).await.unwrap()
+}
+
+async fn json(response: Response) -> Value {
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    serde_json::from_slice(&body).unwrap_or(Value::Null)
+}
+
+/// The status and body of a request.
+async fn call(s: &Server, method: Method, uri: &str, cookie: Option<&str>, body: Option<Value>) -> (StatusCode, Value) {
+    let response = send(s, method, uri, cookie, body).await;
+    (response.status(), json(response).await)
+}
+
+fn cookie(response: &Response) -> String {
+    let set = response.headers().get(header::SET_COOKIE).unwrap().to_str().unwrap();
+    set.split(';').next().unwrap().to_owned()
+}
+
+/// Sets the server up: Sam is the owner. Sam's cookie, and Sam's profile.
+async fn owner(s: &Server) -> (String, String) {
+    let code = s.accounts.setup_code().await.unwrap().unwrap();
+    let body = json!({ "code": code, "name": "Sam", "password": PASSWORD });
+    let response = send(s, Method::POST, "/api/v1/auth/setup", None, Some(body)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let cookie = cookie(&response);
+    let me = json(response).await;
+    (cookie, me["profile"]["id"].as_str().unwrap().to_owned())
+}
+
+/// Someone joins by an invitation `by` makes: their cookie, and who they
+/// are.
+async fn join(s: &Server, by: &str, name: &str, role: &str) -> (String, Value) {
+    let (status, made) =
+        call(s, Method::POST, "/api/v1/invitations", Some(by), Some(json!({ "role": role, "note": name }))).await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    let code = made["code"].as_str().unwrap();
+    let body = json!({ "code": code, "name": name, "password": PASSWORD });
+    let response = send(s, Method::POST, "/api/v1/auth/invitations/accept", None, Some(body)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let cookie = cookie(&response);
+    (cookie, json(response).await)
+}
+
+fn id(v: &Value) -> String {
+    v["id"].as_str().unwrap().to_owned()
+}
+
+async fn sign_in(s: &Server, name: &str, password: &str) -> String {
+    let body = json!({ "name": name, "password": password });
+    let response = send(s, Method::POST, "/api/v1/auth/sign-in", None, Some(body)).await;
+    assert_eq!(response.status(), StatusCode::OK, "{name} signs in");
+    cookie(&response)
+}
+
+#[tokio::test]
+async fn signed_out_nothing_opens() {
+    let s = server().await;
+    let (_, sam) = owner(&s).await;
+    for (method, uri) in [
+        (Method::GET, "/api/v1/account".to_owned()),
+        (Method::GET, "/api/v1/account/profiles".to_owned()),
+        (Method::GET, "/api/v1/account/sessions".to_owned()),
+        (Method::GET, "/api/v1/accounts".to_owned()),
+        (Method::GET, "/api/v1/invitations".to_owned()),
+        (Method::GET, format!("/api/v1/profiles/{sam}")),
+        (Method::GET, format!("/api/v1/profiles/{sam}/picture")),
+        (Method::DELETE, format!("/api/v1/profiles/{sam}/pin")),
+        (Method::POST, "/api/v1/auth/confirm".to_owned()),
+        (Method::POST, "/api/v1/auth/switch".to_owned()),
+    ] {
+        let body = match uri.as_str() {
+            "/api/v1/auth/confirm" => Some(json!({ "password": PASSWORD })),
+            "/api/v1/auth/switch" => Some(json!({ "profile": sam })),
+            _ => None,
+        };
+        let (status, body) = call(&s, method.clone(), &uri, None, body).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{method} {uri}: {body}");
+    }
+}
+
+#[tokio::test]
+async fn administration_asks_for_the_password_again_after_four_hours() {
+    let s = server().await;
+    let (sam, _) = owner(&s).await;
+    // Signing in counts as confirming.
+    assert_eq!(call(&s, Method::GET, "/api/v1/accounts", Some(&sam), None).await.0, StatusCode::OK);
+    // Each use keeps it 4 hours more.
+    s.clock.advance(Duration::from_secs(3 * 3600));
+    assert_eq!(call(&s, Method::GET, "/api/v1/accounts", Some(&sam), None).await.0, StatusCode::OK);
+    s.clock.advance(Duration::from_secs(3 * 3600));
+    assert_eq!(call(&s, Method::GET, "/api/v1/server/settings", Some(&sam), None).await.0, StatusCode::OK);
+
+    s.clock.advance(Duration::from_secs(4 * 3600 + 1));
+    let (status, body) = call(&s, Method::GET, "/api/v1/accounts", Some(&sam), None).await;
+    assert_eq!((status, body["code"].as_str()), (StatusCode::FORBIDDEN, Some("confirmation_required")));
+    // Settings' other routes ask too; a work's tools and the account's own
+    // pages don't.
+    let (status, body) = call(&s, Method::GET, "/api/v1/server/settings", Some(&sam), None).await;
+    assert_eq!((status, body["code"].as_str()), (StatusCode::FORBIDDEN, Some("confirmation_required")));
+    assert_eq!(call(&s, Method::GET, "/api/v1/libraries/problems", Some(&sam), None).await.0, StatusCode::OK);
+    assert_eq!(call(&s, Method::GET, "/api/v1/account", Some(&sam), None).await.0, StatusCode::OK);
+
+    let wrong = json!({ "password": "not the password" });
+    let (status, body) = call(&s, Method::POST, "/api/v1/auth/confirm", Some(&sam), Some(wrong)).await;
+    assert_eq!((status, body["code"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("wrong_password")));
+    let right = json!({ "password": PASSWORD });
+    assert_eq!(call(&s, Method::POST, "/api/v1/auth/confirm", Some(&sam), Some(right)).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(call(&s, Method::GET, "/api/v1/accounts", Some(&sam), None).await.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn invitations_make_accounts_once() {
+    let s = server().await;
+    let (sam, _) = owner(&s).await;
+    let limits = json!({
+        "libraries": null,
+        "age_limit": { "kind": "rating", "country": "gb", "rating": "12A" },
+        "labels_hidden": ["Scary"],
+        "labels_shown": [],
+        "show_mode": "as_well",
+    });
+    let body = json!({ "note": "Priya", "role": "member", "home": true, "limits": limits, "days": 7 });
+    let (status, made) = call(&s, Method::POST, "/api/v1/invitations", Some(&sam), Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    let code = made["code"].as_str().unwrap().to_owned();
+    assert_eq!(code.len(), 19);
+    assert_eq!(made["path"], format!("/invite/{code}"));
+    assert_eq!(made["invitation"]["state"], "waiting");
+    assert_eq!(made["invitation"]["limits"]["age_limit"]["country"], "GB", "tidied as it's kept");
+
+    let (status, list) = call(&s, Method::GET, "/api/v1/invitations", Some(&sam), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(!list.to_string().contains(&code), "the code is shown once: {list}");
+
+    let (status, preview) = call(&s, Method::GET, &format!("/api/v1/auth/invitations/{code}"), None, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(preview["made_by"], "Sam");
+    assert!(preview.get("note").is_none() && preview.get("limits").is_none(), "{preview}");
+    // Typed in another case, without dashes.
+    let typed = code.replace('-', "").to_lowercase();
+    assert_eq!(call(&s, Method::GET, &format!("/api/v1/auth/invitations/{typed}"), None, None).await.0, StatusCode::OK);
+
+    let accept = json!({ "code": code, "name": "Sam", "password": OTHER });
+    let (status, body) = call(&s, Method::POST, "/api/v1/auth/invitations/accept", None, Some(accept)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "the name is taken: {body}");
+    let accept = json!({ "code": code, "name": "priya", "password": OTHER, "profile_name": "Priya" });
+    let response = send(&s, Method::POST, "/api/v1/auth/invitations/accept", None, Some(accept.clone())).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let priya = cookie(&response);
+    let me = json(response).await;
+    assert_eq!(me["profile"]["role"], "member");
+    assert_eq!(me["profile"]["name"], "Priya");
+    assert_eq!(me["profile"]["main"], true);
+    let (_, account) = call(&s, Method::GET, "/api/v1/account", Some(&priya), None).await;
+    assert_eq!(account["home"], true);
+
+    let again = json!({ "code": code, "name": "priya2", "password": OTHER });
+    let (status, body) = call(&s, Method::POST, "/api/v1/auth/invitations/accept", None, Some(again)).await;
+    assert_eq!((status, body["details"]["reason"].as_str()), (StatusCode::CONFLICT, Some("invitation_gone")));
+    let (_, list) = call(&s, Method::GET, "/api/v1/invitations", Some(&sam), None).await;
+    assert_eq!(list[0]["state"], "used");
+    assert_eq!(list[0]["used_by"], "priya");
+
+    // A member can't make, list or withdraw them.
+    assert_eq!(call(&s, Method::GET, "/api/v1/invitations", Some(&priya), None).await.0, StatusCode::FORBIDDEN);
+    let member = json!({ "role": "member" });
+    assert_eq!(
+        call(&s, Method::POST, "/api/v1/invitations", Some(&priya), Some(member)).await.0,
+        StatusCode::FORBIDDEN
+    );
+}
+
+#[tokio::test]
+async fn invitations_are_withdrawn_expire_and_resist_guessing() {
+    let s = server().await;
+    let (sam, _) = owner(&s).await;
+    let make = |days: u32| {
+        call(&s, Method::POST, "/api/v1/invitations", Some(&sam), Some(json!({ "role": "member", "days": days })))
+    };
+    let (_, one) = make(1).await;
+    let (_, two) = make(7).await;
+    let (status, body) = make(31).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+
+    let withdrawn = format!("/api/v1/invitations/{}", id(&two["invitation"]));
+    let (status, body) = call(&s, Method::DELETE, &withdrawn, Some(&sam), None).await;
+    assert_eq!((status, body["state"].as_str()), (StatusCode::OK, Some("withdrawn")));
+    let code = two["code"].as_str().unwrap();
+    let (status, body) = call(&s, Method::GET, &format!("/api/v1/auth/invitations/{code}"), None, None).await;
+    assert_eq!((status, body["details"]["reason"].as_str()), (StatusCode::CONFLICT, Some("invitation_gone")));
+
+    s.clock.advance(Duration::from_secs(25 * 3600));
+    let code = one["code"].as_str().unwrap();
+    assert_eq!(
+        call(&s, Method::GET, &format!("/api/v1/auth/invitations/{code}"), None, None).await.0,
+        StatusCode::CONFLICT
+    );
+    let confirm = json!({ "password": PASSWORD });
+    assert_eq!(
+        call(&s, Method::POST, "/api/v1/auth/confirm", Some(&sam), Some(confirm)).await.0,
+        StatusCode::NO_CONTENT
+    );
+    let (_, list) = call(&s, Method::GET, "/api/v1/invitations", Some(&sam), None).await;
+    let states: Vec<&str> = list.as_array().unwrap().iter().map(|i| i["state"].as_str().unwrap()).collect();
+    assert_eq!(states, ["withdrawn", "expired"]);
+
+    for _ in 0..5 {
+        let (status, _) = call(&s, Method::GET, "/api/v1/auth/invitations/AAAA-BBBB-CCCC-DDDD", None, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+    let held = send(&s, Method::GET, "/api/v1/auth/invitations/AAAA-BBBB-CCCC-DDDD", None, None).await;
+    assert_eq!(held.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert!(held.headers().contains_key(header::RETRY_AFTER));
+}
+
+#[tokio::test]
+async fn only_the_owner_makes_administrators() {
+    let s = server().await;
+    let (sam, _) = owner(&s).await;
+    let (alex, alex_me) = join(&s, &sam, "alex", "administrator").await;
+    assert_eq!(alex_me["profile"]["role"], "administrator");
+    let (jo, jo_me) = join(&s, &sam, "jo", "member").await;
+    let jo_profile = id(&jo_me["profile"]);
+
+    // An administrator invites members, not administrators, and makes no
+    // one an administrator.
+    let admin = json!({ "role": "administrator" });
+    let (status, body) = call(&s, Method::POST, "/api/v1/invitations", Some(&alex), Some(admin)).await;
+    assert_eq!((status, body["details"]["reason"].as_str()), (StatusCode::FORBIDDEN, Some("owner_only")));
+    let to_admin = json!({ "role": "administrator" });
+    let role = format!("/api/v1/profiles/{jo_profile}/role");
+    let (status, body) = call(&s, Method::PUT, &role, Some(&alex), Some(to_admin.clone())).await;
+    assert_eq!((status, body["details"]["reason"].as_str()), (StatusCode::FORBIDDEN, Some("owner_only")));
+    // A member isn't told more than that it's for administrators.
+    let (status, body) = call(&s, Method::PUT, &role, Some(&jo), Some(to_admin.clone())).await;
+    assert_eq!((status, body["details"]["reason"].as_str()), (StatusCode::FORBIDDEN, Some("admins_only")));
+
+    // The owner does; Jo's other profile can be one only while Jo is.
+    let (_, kid) = call(&s, Method::POST, "/api/v1/account/profiles", Some(&jo), Some(json!({ "name": "Kid" }))).await;
+    let kid_role = format!("/api/v1/profiles/{}/role", id(&kid));
+    let (status, body) = call(&s, Method::PUT, &kid_role, Some(&sam), Some(to_admin.clone())).await;
+    assert_eq!((status, body["details"]["reason"].as_str()), (StatusCode::FORBIDDEN, Some("admin_under_member")));
+    let (status, body) = call(&s, Method::PUT, &role, Some(&sam), Some(to_admin.clone())).await;
+    assert_eq!((status, body["role"].as_str()), (StatusCode::OK, Some("administrator")));
+    assert_eq!(call(&s, Method::PUT, &kid_role, Some(&sam), Some(to_admin)).await.0, StatusCode::OK);
+    // Jo made a member again takes Kid with them.
+    let member = json!({ "role": "member" });
+    assert_eq!(call(&s, Method::PUT, &role, Some(&sam), Some(member)).await.0, StatusCode::OK);
+    let (_, kid_now) = call(&s, Method::GET, &format!("/api/v1/profiles/{}", id(&kid)), Some(&jo), None).await;
+    assert_eq!(kid_now["role"], "member");
+
+    // Nobody changes the owner's role.
+    let (_, sam_me) = call(&s, Method::GET, "/api/v1/me", Some(&sam), None).await;
+    let owner_role = format!("/api/v1/profiles/{}/role", id(&sam_me["profile"]));
+    let (status, body) = call(&s, Method::PUT, &owner_role, Some(&sam), Some(json!({ "role": "member" }))).await;
+    assert_eq!((status, body["details"]["reason"].as_str()), (StatusCode::FORBIDDEN, Some("the_owner")));
+}
+
+#[tokio::test]
+async fn ownership_is_handed_over_with_the_password() {
+    let s = server().await;
+    let (sam, sam_profile) = owner(&s).await;
+    let (alex, alex_me) = join(&s, &sam, "alex", "administrator").await;
+    let (_, jo_me) = join(&s, &sam, "jo", "member").await;
+    let to_alex = format!("/api/v1/profiles/{}/ownership", id(&alex_me["profile"]));
+    let to_jo = format!("/api/v1/profiles/{}/ownership", id(&jo_me["profile"]));
+
+    let (status, _) = call(&s, Method::POST, &to_alex, Some(&alex), Some(json!({ "password": PASSWORD }))).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "only the owner");
+    let (status, body) = call(&s, Method::POST, &to_jo, Some(&sam), Some(json!({ "password": PASSWORD }))).await;
+    assert_eq!((status, body["details"]["reason"].as_str()), (StatusCode::CONFLICT, Some("not_an_administrator")));
+    let (status, body) = call(&s, Method::POST, &to_alex, Some(&sam), Some(json!({ "password": "wrong one!" }))).await;
+    assert_eq!((status, body["code"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("wrong_password")));
+
+    let (status, _) = call(&s, Method::POST, &to_alex, Some(&sam), Some(json!({ "password": PASSWORD }))).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, me) = call(&s, Method::GET, "/api/v1/me", Some(&sam), None).await;
+    assert_eq!(me["profile"]["role"], "administrator");
+    let (_, me) = call(&s, Method::GET, "/api/v1/me", Some(&alex), None).await;
+    assert_eq!(me["profile"]["role"], "owner");
+    let (_, account) = call(&s, Method::GET, "/api/v1/account", Some(&alex), None).await;
+    assert_eq!(account["home"], true, "the owner's account is always home");
+    // Sam's account now holds an administrator: the new owner's to manage.
+    let (_, sam_account) = call(&s, Method::GET, "/api/v1/account", Some(&sam), None).await;
+    let disable = format!("/api/v1/accounts/{}", id(&sam_account));
+    let (status, _) = call(&s, Method::PATCH, &disable, Some(&alex), Some(json!({ "disabled": true }))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(call(&s, Method::GET, "/api/v1/me", Some(&sam), None).await.0, StatusCode::UNAUTHORIZED);
+    let _ = sam_profile;
+}
+
+#[tokio::test]
+async fn the_owners_account_stays_and_administrators_manage_members() {
+    let s = server().await;
+    let (sam, _) = owner(&s).await;
+    let (alex, _) = join(&s, &sam, "alex", "administrator").await;
+    let (jo, _) = join(&s, &sam, "jo", "member").await;
+    let (_, accounts) = call(&s, Method::GET, "/api/v1/accounts", Some(&sam), None).await;
+    let account_of = |name: &str| {
+        let a = accounts.as_array().unwrap().iter().find(|a| a["name"] == name).unwrap();
+        format!("/api/v1/accounts/{}", id(a))
+    };
+    let (sams, alexs, jos) = (account_of("Sam"), account_of("alex"), account_of("jo"));
+    assert_eq!(accounts[0]["home"], true);
+    assert_eq!(accounts[0]["profiles"][0]["role"], "owner");
+    assert!(!accounts.to_string().contains("limits"), "{accounts}");
+
+    // The owner's account is never disabled, deleted or away from home.
+    for (method, body) in [
+        (Method::PATCH, Some(json!({ "disabled": true }))),
+        (Method::PATCH, Some(json!({ "home": false }))),
+        (Method::DELETE, None),
+    ] {
+        let (status, body) = call(&s, method, &sams, Some(&alex), body).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    }
+    // An account with an administrator is the owner's to manage.
+    let (status, body) = call(&s, Method::PATCH, &alexs, Some(&alex), Some(json!({ "home": true }))).await;
+    assert_eq!((status, body["details"]["reason"].as_str()), (StatusCode::FORBIDDEN, Some("owner_only")));
+    let new = json!({ "password": "a brand new password" });
+    let (status, _) = call(&s, Method::POST, &format!("{alexs}/password"), Some(&alex), Some(new)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    // A member manages nothing, and another account isn't there for them.
+    assert_eq!(call(&s, Method::GET, "/api/v1/accounts", Some(&jo), None).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(call(&s, Method::GET, &alexs, Some(&jo), None).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(call(&s, Method::GET, &format!("{alexs}/sessions"), Some(&jo), None).await.0, StatusCode::NOT_FOUND);
+
+    // An administrator sets a member's password: signed out everywhere,
+    // and asked to choose their own.
+    let new = json!({ "password": "a brand new password" });
+    assert_eq!(
+        call(&s, Method::POST, &format!("{jos}/password"), Some(&alex), Some(new)).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(call(&s, Method::GET, "/api/v1/me", Some(&jo), None).await.0, StatusCode::UNAUTHORIZED);
+    let jo = sign_in(&s, "jo", "a brand new password").await;
+    let (_, me) = call(&s, Method::GET, "/api/v1/me", Some(&jo), None).await;
+    assert_eq!(me["account"]["password_change_needed"], true);
+    let change = json!({ "current": "a brand new password", "new": OTHER });
+    assert_eq!(
+        call(&s, Method::POST, "/api/v1/account/password", Some(&jo), Some(change)).await.0,
+        StatusCode::NO_CONTENT
+    );
+    let (_, me) = call(&s, Method::GET, "/api/v1/me", Some(&jo), None).await;
+    assert_eq!(me["account"]["password_change_needed"], false);
+
+    // Disabling signs out at once; enabling lets them back in.
+    let (status, body) = call(&s, Method::PATCH, &jos, Some(&alex), Some(json!({ "disabled": true }))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body["disabled"].is_string());
+    assert_eq!(call(&s, Method::GET, "/api/v1/me", Some(&jo), None).await.0, StatusCode::UNAUTHORIZED);
+    let refused =
+        send(&s, Method::POST, "/api/v1/auth/sign-in", None, Some(json!({ "name": "jo", "password": OTHER }))).await;
+    assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(call(&s, Method::PATCH, &jos, Some(&alex), Some(json!({ "disabled": false }))).await.0, StatusCode::OK);
+    sign_in(&s, "jo", OTHER).await;
+
+    // Renaming to a name that's taken is refused; deleting goes for good.
+    let (status, body) = call(&s, Method::PATCH, &jos, Some(&alex), Some(json!({ "name": "SAM" }))).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(call(&s, Method::DELETE, &jos, Some(&alex), None).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(call(&s, Method::GET, &jos, Some(&alex), None).await.0, StatusCode::NOT_FOUND);
+    let gone =
+        send(&s, Method::POST, "/api/v1/auth/sign-in", None, Some(json!({ "name": "jo", "password": OTHER }))).await;
+    assert_eq!(gone.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn an_administrator_makes_an_account_directly() {
+    let s = server().await;
+    let (sam, _) = owner(&s).await;
+    let body = json!({ "name": "grandad", "password": "cedar-pebble-73-harbor", "profile_name": "Grandad" });
+    let (status, account) = call(&s, Method::POST, "/api/v1/accounts", Some(&sam), Some(body.clone())).await;
+    assert_eq!(status, StatusCode::CREATED, "{account}");
+    assert_eq!(account["password_change_needed"], true);
+    assert_eq!(account["profiles"][0]["name"], "Grandad");
+    assert_eq!(account["profiles"][0]["role"], "member");
+    assert_eq!(
+        call(&s, Method::POST, "/api/v1/accounts", Some(&sam), Some(body)).await.0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let grandad = sign_in(&s, "grandad", "cedar-pebble-73-harbor").await;
+    let (_, me) = call(&s, Method::GET, "/api/v1/me", Some(&grandad), None).await;
+    assert_eq!(me["account"]["password_change_needed"], true);
+}
+
+#[tokio::test]
+async fn a_main_profile_looks_after_its_accounts_profiles() {
+    let s = server().await;
+    let (sam, _) = owner(&s).await;
+    let (jo, jo_me) = join(&s, &sam, "jo", "member").await;
+    let (alex, _) = join(&s, &sam, "alex", "member").await;
+    let jo_profile = id(&jo_me["profile"]);
+
+    let (status, kid) =
+        call(&s, Method::POST, "/api/v1/account/profiles", Some(&jo), Some(json!({ "name": "Kid" }))).await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!((kid["role"].as_str(), kid["main"].as_bool()), (Some("member"), Some(false)));
+    let kid_id = id(&kid);
+    let kid_uri = format!("/api/v1/profiles/{kid_id}");
+
+    // Jo names and sets Kid's PIN; another account doesn't see Kid.
+    let (status, renamed) =
+        call(&s, Method::PATCH, &kid_uri, Some(&jo), Some(json!({ "name": "Mila", "subtitles": "always" }))).await;
+    assert_eq!(
+        (status, renamed["name"].as_str(), renamed["subtitles"].as_str()),
+        (StatusCode::OK, Some("Mila"), Some("always"))
+    );
+    assert_eq!(
+        call(&s, Method::PUT, &format!("{kid_uri}/pin"), Some(&jo), Some(json!({ "pin": "1234" }))).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(call(&s, Method::GET, &kid_uri, Some(&alex), None).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(
+        call(&s, Method::PATCH, &kid_uri, Some(&alex), Some(json!({ "name": "X" }))).await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(call(&s, Method::DELETE, &kid_uri, Some(&alex), None).await.0, StatusCode::NOT_FOUND);
+
+    // Switched to Kid (no PIN from the main profile), Kid looks after
+    // only itself.
+    let (status, me) =
+        call(&s, Method::POST, "/api/v1/auth/switch", Some(&jo), Some(json!({ "profile": kid_id }))).await;
+    assert_eq!((status, me["profile"]["name"].as_str()), (StatusCode::OK, Some("Mila")));
+    let jo_uri = format!("/api/v1/profiles/{jo_profile}");
+    let (status, body) = call(&s, Method::GET, &jo_uri, Some(&jo), None).await;
+    assert_eq!((status, body["details"]["reason"].as_str()), (StatusCode::FORBIDDEN, Some("not_yours")));
+    assert_eq!(call(&s, Method::GET, "/api/v1/account", Some(&jo), None).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(call(&s, Method::GET, "/api/v1/account/sessions", Some(&jo), None).await.0, StatusCode::FORBIDDEN);
+    let (status, body) =
+        call(&s, Method::POST, "/api/v1/account/profiles", Some(&jo), Some(json!({ "name": "Another" }))).await;
+    assert_eq!((status, body["details"]["reason"].as_str()), (StatusCode::FORBIDDEN, Some("main_profile_only")));
+    let change = json!({ "current": PASSWORD, "new": OTHER });
+    assert_eq!(
+        call(&s, Method::POST, "/api/v1/account/password", Some(&jo), Some(change)).await.0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(call(&s, Method::PATCH, &kid_uri, Some(&jo), Some(json!({ "language": "fr" }))).await.0, StatusCode::OK);
+    assert_eq!(
+        call(&s, Method::PUT, &format!("{kid_uri}/pin"), Some(&jo), Some(json!({ "pin": "4321" }))).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(call(&s, Method::DELETE, &kid_uri, Some(&jo), None).await.0, StatusCode::FORBIDDEN, "not itself");
+    // Kid sees the account's profiles to switch to, never limits.
+    let (status, picks) = call(&s, Method::GET, "/api/v1/account/profiles", Some(&jo), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(picks.as_array().unwrap().len(), 2);
+    let text = picks.to_string();
+    assert!(!text.contains("limit") && !text.contains("label") && !text.contains("birth"), "{text}");
+    assert_eq!(picks[1]["current"], true);
+
+    // Back to Jo: Jo has no PIN, so nothing's asked. With one, it is.
+    let back = json!({ "profile": jo_profile });
+    assert_eq!(call(&s, Method::POST, "/api/v1/auth/switch", Some(&jo), Some(back.clone())).await.0, StatusCode::OK);
+    assert_eq!(
+        call(&s, Method::PUT, &format!("{jo_uri}/pin"), Some(&jo), Some(json!({ "pin": "9876" }))).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        call(&s, Method::POST, "/api/v1/auth/switch", Some(&jo), Some(json!({ "profile": kid_id }))).await.0,
+        StatusCode::OK
+    );
+    let (_, picks) = call(&s, Method::GET, "/api/v1/account/profiles", Some(&jo), None).await;
+    assert_eq!(picks[0]["pin_needed"], true, "{picks}");
+    let (status, body) = call(&s, Method::POST, "/api/v1/auth/switch", Some(&jo), Some(back.clone())).await;
+    assert_eq!((status, body["code"].as_str()), (StatusCode::FORBIDDEN, Some("pin_needed")));
+    let wrong = json!({ "profile": jo_profile, "pin": "0000" });
+    let (status, body) = call(&s, Method::POST, "/api/v1/auth/switch", Some(&jo), Some(wrong)).await;
+    assert_eq!((status, body["code"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("wrong_pin")));
+    let right = json!({ "profile": jo_profile, "pin": "9876" });
+    let (status, me) = call(&s, Method::POST, "/api/v1/auth/switch", Some(&jo), Some(right)).await;
+    assert_eq!((status, me["profile"]["main"].as_bool()), (StatusCode::OK, Some(true)));
+    // Another account's profile is never switched to.
+    let (_, alex_me) = call(&s, Method::GET, "/api/v1/me", Some(&alex), None).await;
+    let theirs = json!({ "profile": id(&alex_me["profile"]) });
+    assert_eq!(call(&s, Method::POST, "/api/v1/auth/switch", Some(&jo), Some(theirs)).await.0, StatusCode::NOT_FOUND);
+
+    // Jo deletes Kid; the main profile goes only with the account.
+    assert_eq!(call(&s, Method::DELETE, &kid_uri, Some(&jo), None).await.0, StatusCode::NO_CONTENT);
+    let (status, body) = call(&s, Method::DELETE, &jo_uri, Some(&jo), None).await;
+    assert_eq!((status, body["details"]["reason"].as_str()), (StatusCode::FORBIDDEN, Some("main_profile")));
+}
+
+#[tokio::test]
+async fn pins_are_the_profiles_and_its_main_profiles() {
+    let s = server().await;
+    let (sam, _) = owner(&s).await;
+    let (jo, _) = join(&s, &sam, "jo", "member").await;
+    let (_, kid) = call(&s, Method::POST, "/api/v1/account/profiles", Some(&jo), Some(json!({ "name": "Kid" }))).await;
+    let (_, teen) =
+        call(&s, Method::POST, "/api/v1/account/profiles", Some(&jo), Some(json!({ "name": "Teen" }))).await;
+    let pin = |p: &Value| format!("/api/v1/profiles/{}/pin", id(p));
+
+    // An administrator removes a PIN, but never sets one.
+    let (status, body) = call(&s, Method::PUT, &pin(&kid), Some(&sam), Some(json!({ "pin": "1234" }))).await;
+    assert_eq!((status, body["details"]["reason"].as_str()), (StatusCode::FORBIDDEN, Some("pin_not_yours")));
+    let (status, _) = call(&s, Method::PUT, &pin(&kid), Some(&jo), Some(json!({ "pin": "12a4" }))).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        call(&s, Method::PUT, &pin(&kid), Some(&jo), Some(json!({ "pin": "1234" }))).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        call(&s, Method::PUT, &pin(&teen), Some(&jo), Some(json!({ "pin": "5678" }))).await.0,
+        StatusCode::NO_CONTENT
+    );
+
+    // A sibling doesn't set or remove another's PIN.
+    assert_eq!(
+        call(&s, Method::POST, "/api/v1/auth/switch", Some(&jo), Some(json!({ "profile": id(&kid) }))).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(call(&s, Method::DELETE, &pin(&teen), Some(&jo), None).await.0, StatusCode::FORBIDDEN);
+    // Switching to a sibling with a PIN asks for it: 5 wrong in 15
+    // minutes, then a wait.
+    for _ in 0..5 {
+        let wrong = json!({ "profile": id(&teen), "pin": "0000" });
+        assert_eq!(
+            call(&s, Method::POST, "/api/v1/auth/switch", Some(&jo), Some(wrong)).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+    }
+    let right = json!({ "profile": id(&teen), "pin": "5678" });
+    assert_eq!(
+        call(&s, Method::POST, "/api/v1/auth/switch", Some(&jo), Some(right.clone())).await.0,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    s.clock.advance(Duration::from_secs(15 * 60));
+    assert_eq!(call(&s, Method::POST, "/api/v1/auth/switch", Some(&jo), Some(right)).await.0, StatusCode::OK);
+
+    let admin_removes = call(&s, Method::DELETE, &pin(&kid), Some(&sam), None).await;
+    assert_eq!(admin_removes.0, StatusCode::NO_CONTENT);
+    let (_, picks) = call(&s, Method::GET, "/api/v1/account/profiles", Some(&jo), None).await;
+    let kid_pick = picks.as_array().unwrap().iter().find(|p| p["id"] == kid["id"]).unwrap();
+    assert_eq!(kid_pick["pin_needed"], false);
+}
+
+#[tokio::test]
+async fn switching_ends_confirmed_administration() {
+    let s = server().await;
+    let (sam, sam_profile) = owner(&s).await;
+    let (_, kid) = call(&s, Method::POST, "/api/v1/account/profiles", Some(&sam), Some(json!({ "name": "Kid" }))).await;
+    assert_eq!(call(&s, Method::GET, "/api/v1/accounts", Some(&sam), None).await.0, StatusCode::OK);
+    assert_eq!(
+        call(&s, Method::POST, "/api/v1/auth/switch", Some(&sam), Some(json!({ "profile": id(&kid) }))).await.0,
+        StatusCode::OK
+    );
+    let (status, body) = call(&s, Method::GET, "/api/v1/accounts", Some(&sam), None).await;
+    assert_eq!((status, body["details"]["reason"].as_str()), (StatusCode::FORBIDDEN, Some("admins_only")));
+    assert_eq!(call(&s, Method::GET, "/api/v1/server/settings", Some(&sam), None).await.0, StatusCode::FORBIDDEN);
+    // An administrator's profile with no PIN opens from the account's
+    // others; its administration asks for the password again.
+    let back = json!({ "profile": sam_profile });
+    assert_eq!(call(&s, Method::POST, "/api/v1/auth/switch", Some(&sam), Some(back)).await.0, StatusCode::OK);
+    let (status, body) = call(&s, Method::GET, "/api/v1/accounts", Some(&sam), None).await;
+    assert_eq!((status, body["code"].as_str()), (StatusCode::FORBIDDEN, Some("confirmation_required")));
+}
+
+#[tokio::test]
+async fn sessions_are_listed_and_signed_out() {
+    let s = server().await;
+    let (sam, _) = owner(&s).await;
+    let laptop = sign_in(&s, "Sam", PASSWORD).await;
+    let phone = sign_in(&s, "Sam", PASSWORD).await;
+    let (status, list) = call(&s, Method::GET, "/api/v1/account/sessions", Some(&sam), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let list = list.as_array().unwrap().clone();
+    assert_eq!(list.len(), 3);
+    assert_eq!(list.iter().filter(|s| s["current"] == true).count(), 1);
+    assert!(!Value::Array(list.clone()).to_string().contains(&laptop[13..]), "no token in the list");
+
+    // Sign out one: the laptop.
+    let (_, laptop_list) = call(&s, Method::GET, "/api/v1/account/sessions", Some(&laptop), None).await;
+    let laptop_id = id(laptop_list.as_array().unwrap().iter().find(|s| s["current"] == true).unwrap());
+    let end = format!("/api/v1/account/sessions/{laptop_id}");
+    assert_eq!(call(&s, Method::DELETE, &end, Some(&sam), None).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(call(&s, Method::GET, "/api/v1/me", Some(&laptop), None).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(call(&s, Method::DELETE, &end, Some(&sam), None).await.0, StatusCode::NOT_FOUND);
+
+    // A password changed without signing out keeps the phone in, but its
+    // administration is asked again.
+    let keep = json!({ "current": PASSWORD, "new": OTHER, "sign_out_elsewhere": false });
+    assert_eq!(
+        call(&s, Method::POST, "/api/v1/account/password", Some(&sam), Some(keep)).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(call(&s, Method::GET, "/api/v1/me", Some(&phone), None).await.0, StatusCode::OK);
+    let (status, body) = call(&s, Method::GET, "/api/v1/accounts", Some(&phone), None).await;
+    assert_eq!((status, body["code"].as_str()), (StatusCode::FORBIDDEN, Some("confirmation_required")));
+    assert_eq!(
+        call(&s, Method::GET, "/api/v1/accounts", Some(&sam), None).await.0,
+        StatusCode::OK,
+        "this session stays"
+    );
+    // By default it signs out everywhere else.
+    let wrong = json!({ "current": PASSWORD, "new": PASSWORD });
+    let (status, body) = call(&s, Method::POST, "/api/v1/account/password", Some(&sam), Some(wrong)).await;
+    assert_eq!((status, body["code"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("wrong_password")));
+    let out = json!({ "current": OTHER, "new": PASSWORD });
+    assert_eq!(
+        call(&s, Method::POST, "/api/v1/account/password", Some(&sam), Some(out)).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(call(&s, Method::GET, "/api/v1/me", Some(&phone), None).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(call(&s, Method::GET, "/api/v1/me", Some(&sam), None).await.0, StatusCode::OK);
+
+    // Signing out everywhere else keeps this session.
+    let phone = sign_in(&s, "Sam", PASSWORD).await;
+    assert_eq!(
+        call(&s, Method::POST, "/api/v1/account/sign-out-everywhere", Some(&sam), None).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(call(&s, Method::GET, "/api/v1/me", Some(&phone), None).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(call(&s, Method::GET, "/api/v1/me", Some(&sam), None).await.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn an_administrator_sees_and_ends_a_members_sessions() {
+    let s = server().await;
+    let (sam, _) = owner(&s).await;
+    let (jo, jo_me) = join(&s, &sam, "jo", "member").await;
+    let jos = format!("/api/v1/accounts/{}", id(&jo_me["account"]));
+    let (status, list) = call(&s, Method::GET, &format!("{jos}/sessions"), Some(&sam), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(list.as_array().unwrap().len(), 1);
+    assert_eq!(list[0]["current"], false);
+    assert_eq!(
+        call(&s, Method::POST, &format!("{jos}/sign-out-everywhere"), Some(&sam), None).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(call(&s, Method::GET, "/api/v1/me", Some(&jo), None).await.0, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn a_deleted_profiles_sessions_go_back_to_the_main_profile() {
+    let s = server().await;
+    let (sam, _) = owner(&s).await;
+    let (jo, jo_me) = join(&s, &sam, "jo", "member").await;
+    let (_, kid) = call(&s, Method::POST, "/api/v1/account/profiles", Some(&jo), Some(json!({ "name": "Kid" }))).await;
+    let tv = sign_in(&s, "jo", PASSWORD).await;
+    assert_eq!(
+        call(&s, Method::POST, "/api/v1/auth/switch", Some(&tv), Some(json!({ "profile": id(&kid) }))).await.0,
+        StatusCode::OK
+    );
+    // An administrator deletes it.
+    assert_eq!(
+        call(&s, Method::DELETE, &format!("/api/v1/profiles/{}", id(&kid)), Some(&sam), None).await.0,
+        StatusCode::NO_CONTENT
+    );
+    let (status, me) = call(&s, Method::GET, "/api/v1/me", Some(&tv), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(me["profile"]["id"], jo_me["profile"]["id"]);
+}
+
+#[tokio::test]
+async fn an_account_has_at_most_fifty_profiles() {
+    let s = server().await;
+    let (sam, _) = owner(&s).await;
+    for n in 1..50 {
+        let (status, _) =
+            call(&s, Method::POST, "/api/v1/account/profiles", Some(&sam), Some(json!({ "name": format!("P{n}") })))
+                .await;
+        assert_eq!(status, StatusCode::CREATED);
+    }
+    let (status, body) =
+        call(&s, Method::POST, "/api/v1/account/profiles", Some(&sam), Some(json!({ "name": "One more" }))).await;
+    assert_eq!((status, body["details"]["reason"].as_str()), (StatusCode::CONFLICT, Some("too_many_profiles")));
+}
+
+#[tokio::test]
+async fn a_picture_is_an_image_and_its_accounts() {
+    let s = server().await;
+    let (sam, sam_profile) = owner(&s).await;
+    let (jo, _) = join(&s, &sam, "jo", "member").await;
+    let uri = format!("/api/v1/profiles/{sam_profile}/picture");
+    let put = |cookie: &str, bytes: &'static [u8]| {
+        let request = Request::put(&uri)
+            .header("x-requested-with", "web")
+            .header(header::COOKIE, cookie)
+            .header(header::CONTENT_TYPE, "image/png")
+            .body(Body::from(bytes))
+            .unwrap();
+        s.api.router().oneshot(request)
+    };
+    let svg = put(&sam, b"<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>").await.unwrap();
+    assert_eq!(svg.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(put(&jo, b"\x89PNG\r\n\x1a\n0000").await.unwrap().status(), StatusCode::NOT_FOUND);
+    let set = put(&sam, b"\x89PNG\r\n\x1a\n0000").await.unwrap();
+    assert_eq!(set.status(), StatusCode::OK);
+    let profile = json(set).await;
+    assert!(profile["picture"].as_str().unwrap().starts_with(&uri));
+
+    let got = send(&s, Method::GET, &uri, Some(&sam), None).await;
+    assert_eq!(got.status(), StatusCode::OK);
+    assert_eq!(got.headers()[header::CONTENT_TYPE], "image/png");
+    assert_eq!(send(&s, Method::GET, &uri, Some(&jo), None).await.status(), StatusCode::NOT_FOUND, "another account's");
+    assert_eq!(send(&s, Method::DELETE, &uri, Some(&sam), None).await.status(), StatusCode::NO_CONTENT);
+    assert_eq!(send(&s, Method::GET, &uri, Some(&sam), None).await.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_profiles_language_is_a_tag() {
+    let s = server().await;
+    let (sam, sam_profile) = owner(&s).await;
+    let uri = format!("/api/v1/profiles/{sam_profile}");
+    let (status, body) = call(&s, Method::PATCH, &uri, Some(&sam), Some(json!({ "language": "english" }))).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let (status, body) =
+        call(&s, Method::PATCH, &uri, Some(&sam), Some(json!({ "language": "pt-BR", "audio_language": "ja" }))).await;
+    assert_eq!(
+        (status, body["language"].as_str(), body["audio_language"].as_str()),
+        (StatusCode::OK, Some("pt-BR"), Some("ja"))
+    );
+    let (_, body) = call(&s, Method::PATCH, &uri, Some(&sam), Some(json!({ "language": null }))).await;
+    assert_eq!(
+        (body["language"].clone(), body["audio_language"].as_str()),
+        (Value::Null, Some("ja")),
+        "null clears one"
+    );
+}
+
+#[tokio::test]
+async fn a_profiles_library_order_is_its_own_and_its_main_profiles() {
+    let s = server().await;
+    let (sam, _) = owner(&s).await;
+    let (jo, jo_me) = join(&s, &sam, "jo", "member").await;
+    let (_, kid) = call(&s, Method::POST, "/api/v1/account/profiles", Some(&jo), Some(json!({ "name": "Kid" }))).await;
+    let kids = format!("/api/v1/profiles/{}/libraries", id(&kid));
+    let jos = format!("/api/v1/profiles/{}/libraries", id(&jo_me["profile"]));
+    let shared = json!({ "order": null, "hidden": [] });
+    assert_eq!(call(&s, Method::PUT, &kids, Some(&jo), Some(shared.clone())).await.0, StatusCode::NO_CONTENT);
+    let (status, body) = call(&s, Method::PUT, &kids, Some(&sam), Some(shared.clone())).await;
+    assert_eq!((status, body["details"]["reason"].as_str()), (StatusCode::FORBIDDEN, Some("not_yours")));
+    let unknown = json!({ "hidden": [Uuid::from_u128(5)] });
+    assert_eq!(call(&s, Method::PUT, &kids, Some(&jo), Some(unknown)).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        call(&s, Method::POST, "/api/v1/auth/switch", Some(&jo), Some(json!({ "profile": id(&kid) }))).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(call(&s, Method::PUT, &kids, Some(&jo), Some(shared.clone())).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(call(&s, Method::PUT, &jos, Some(&jo), Some(shared)).await.0, StatusCode::FORBIDDEN);
+}
