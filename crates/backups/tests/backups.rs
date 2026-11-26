@@ -591,7 +591,7 @@ async fn a_restore_tells_each_stage_it_reaches() {
     // Another that fails meanwhile: the one ready still happens, and says so.
     let wrong = Some(Passphrase::new("not the passphrase".into()));
     assert!(s.backups.check_and_prepare_restore(&made, wrong, false, true).await.is_err());
-    assert_eq!(restore_stages(&mut changes), ["checking", "unlocking", "failed"]);
+    assert_eq!(restore_stages(&mut changes), ["checking", "unlocking", "failed", "ready"]);
     assert_eq!(s.backups.restore_stage(), Some(backups::RestoreStage::Ready));
 
     // Without keys to open, and without backing up first (a new server's).

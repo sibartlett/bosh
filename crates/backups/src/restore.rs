@@ -213,6 +213,17 @@ async fn stage_pending(data: &Path, from: &Path, keys: KeysChoice) -> Result<(),
     Ok(())
 }
 
+impl Backups {
+    /// A restore stopped part-way: `failed` is told, then `ready` again when
+    /// a restore prepared before it is still there, as it still happens.
+    pub(crate) fn restore_failed(&self, before: Option<RestoreStage>) {
+        self.set_restore_stage(RestoreStage::Failed);
+        if before == Some(RestoreStage::Ready) && self.data().join(READY).is_dir() {
+            self.set_restore_stage(RestoreStage::Ready);
+        }
+    }
+}
+
 async fn make_ready(data: &Path) -> Result<(), RestoreError> {
     let (pending, ready) = (data.join(PENDING), data.join(READY));
     let fail = |err| RestoreError::Write(pending.clone(), err);

@@ -196,13 +196,12 @@ Two places, each for its own kind of setting:
   next backup removes a partial whose lock no one holds, which a crash
   left; on a share that can't lock files, a crash's partial stays for the
   owner to remove). Backups are 0600 in a 0700 folder. On Windows, each
-  backup has an access list of its own, taking nothing from the folder
-  it's in: full control for the server's account and the folder's owner
-  (so a `bosh backup` from an administrator's console, or a folder an
-  administrator set up, stays readable by both), and nothing for anyone
-  else; no one else can open it before that's set. A share that can't keep
-  an access list takes the backup all the same, with a warning in the log.
-  The data folder's own files keep its permissions, inherited. One backup a day is kept for
+  backup is made with an access list of its own, taking nothing from the
+  folder it's in: full control for the account that made it (the
+  server's, or whoever ran `bosh backup`, as on Unix), and nothing for
+  anyone else. A file system without access lists (FAT, a share that
+  ignores them) takes the backup all the same. The data folder's own
+  files keep its permissions, inherited. One backup a day is kept for
   the last 7 days that have one, then one a week for 4 weeks (both
   settable); a day's backup is its daily one, or the newest asked-for one
   on a day with none. An asked-for backup (Back up now, `bosh backup`)
@@ -289,7 +288,8 @@ Two places, each for its own kind of setting:
   screen follows the restore as it goes: checking the backup, unlocking
   its keys, copying it into place, backing up first, then ready as the
   server restarts (`backups_changed` events, and the list's `restoring`);
-  one that stops part-way says so, with nothing changed.
+  one that stops part-way says so, with nothing changed (a restore ready
+  before it still happens, and says `ready` again).
 - **On a new server's first start**, with the setup code from its log, as
   setting up: upload the backup, check it, give its passphrase (or go on
   without the keys, and new ones are made), and it restarts on it.

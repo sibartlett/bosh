@@ -39,21 +39,12 @@ pub fn private_file(path: &Path) -> io::Result<File> {
 
 /// A new backup file, replacing a partial one left by a crash: as
 /// [`private_file`], and on Windows, where it may be in a folder others
-/// read (a share, or a disk's own), the server's account's alone (and the
-/// folder owner's: [`acl`]). No one else can open it until it is, so no
-/// one holds it open to read it as it's written.
+/// read (a share, or a disk's own), made the server's account's alone from
+/// the start ([`acl`]).
 #[cfg(windows)]
 pub fn backup_file(path: &Path) -> io::Result<File> {
-    use std::os::windows::fs::OpenOptionsExt;
     let _ = std::fs::remove_file(path);
-    let file = OpenOptions::new().write(true).create_new(true).access_mode(acl::ACCESS).share_mode(0).open(path)?;
-    let folder = path.parent().unwrap_or_else(|| Path::new("."));
-    // A share that can't keep an access list still takes the backup, as one
-    // that ignores 0600 does on Unix, and the log says so.
-    if let Err(err) = acl::owner_only(&file, folder) {
-        tracing::warn!("the backup {} can't be made the server's account's alone: {err}", path.display());
-    }
-    Ok(file)
+    acl::create(path)
 }
 
 #[cfg(not(windows))]

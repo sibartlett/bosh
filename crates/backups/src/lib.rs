@@ -378,15 +378,6 @@ impl Backups {
         *self.inner.restore_stage.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// A restore stopped part-way: `failed` is told, and the stage goes
-    /// back to `before`, a restore ready before it, which still happens.
-    pub(crate) fn restore_failed(&self, before: Option<RestoreStage>) {
-        self.set_restore_stage(RestoreStage::Failed);
-        if before == Some(RestoreStage::Ready) {
-            *self.inner.restore_stage.lock().unwrap_or_else(PoisonError::into_inner) = before;
-        }
-    }
-
     pub(crate) fn set_restore_stage(&self, stage: RestoreStage) {
         let kept = (stage != RestoreStage::Failed).then_some(stage);
         *self.inner.restore_stage.lock().unwrap_or_else(PoisonError::into_inner) = kept;
@@ -558,15 +549,13 @@ impl Backups {
         let _ = self.read_folder(&made.folder, true).await;
         let running = self.lock().await;
         let newest = self.inner.made.load(Ordering::SeqCst) == made.number;
-        if newest {
-            self.rotate_locked(&made).await;
-        }
-        drop(running);
-        // A newer one's rotation may have taken it: then that one's is the
-        // last word.
-        if !newest && !made.path.exists() {
+        if !newest {
+            // A newer one was made meanwhile: its rotation and its
+            // announcement are the last word (and may have taken this one).
             return Ok(made.path);
         }
+        self.rotate_locked(&made).await;
+        drop(running);
         Ok(self.announce(made))
     }
 
