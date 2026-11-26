@@ -3,23 +3,25 @@
 // sheet (its title, facts, Play or Resume with the place, the playback
 // line, the story and who directed it), then Cast & crew. The playback
 // line says what will play here and opens How it plays: the copy, the
-// audio and the subtitles, chosen before playing. Administrators find
-// their tools in More (fix the match, edit details, choose artwork, scan
-// its folder) and each copy's files folded at the foot. Ratings, My List,
-// marks and seasons come with their parts of the server.
+// audio and the subtitles, chosen before playing. More marks it watched or
+// unwatched, for everyone, said under the actions with Undo;
+// administrators find their tools there too (fix the match, edit details,
+// choose artwork, scan its folder) and each copy's files folded at the
+// foot. Ratings, My List and seasons come with their parts of the server.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useOutletContext, useParams } from "react-router";
 import { api, call, Failure, workQuery, type CopyInfo, type Me, type WorkDetail } from "./api";
 import type { components } from "./schema";
-import { audioLabel, duration, isHdr, resolution } from "./format";
 import { folderOf, useFolders, type Folder } from "./folders";
 import { useWaiting } from "./waiting";
+import { audioLabel, duration, isHdr, resolution, timeLeft } from "./format";
 import { PlayButton } from "./play";
 import { isAdmin, useSetCurrentLibrary } from "./shell";
 import { languageName, subtitleLabel } from "./subtitles";
 import { Picture } from "./browse";
 import { Button, controlClass, Dialog, EmptyState, Field, fieldsOf, Icon, kindIcon, Menu, Notice, Problem, Skeleton, Spinner, Stale, type NoticeTone } from "./ui";
+import { markWatched, refreshWatchState, type WatchedChange, type WatchedState } from "./watchState";
 import "./work.css";
 
 type Credit = components["schemas"]["CreditInfo"];
@@ -78,6 +80,8 @@ function Loaded({ work }: { work: WorkDetail }) {
   const unidentified = work.origin === "unidentified";
   const known = useWaiting(admin)(work.id);
   const waiting = unidentified && known === true;
+  // What the last mark did, said under the actions, with Undo.
+  const [note, setNote] = useState<Note | null>(null);
   const facts = [
     work.year,
     work.duration_ms ? duration(work.duration_ms) : null,
@@ -146,7 +150,7 @@ function Loaded({ work }: { work: WorkDetail }) {
           {flash && <Notice tone={flash.tone} alert={flash.tone === "problem"} title={flash.title} className="page-flash" />}
           <div className="sheet-actions">
             <PlayButton work={work.id} title={work.title} resume={work.resume} available={work.available} choice={choice} />
-            {admin && <MoreMenu work={work} onDone={setFlash} />}
+            <MoreMenu work={work} admin={admin} onDone={setFlash} onMarked={setNote} />
             {work.copies.length > 0 && (
               <PlaybackLine
                 work={work}
@@ -157,6 +161,18 @@ function Loaded({ work }: { work: WorkDetail }) {
                 folders={folders}
               />
             )}
+            <p className="work-note" role="status">
+              {note && (
+                <>
+                  {note.message}
+                  {note.undo && (
+                    <button type="button" className="link-button" onClick={note.undo}>
+                      Undo
+                    </button>
+                  )}
+                </>
+              )}
+            </p>
           </div>
           {unidentified && known !== undefined && <Unmatched work={work} waiting={waiting} />}
           {(work.summary || directors.length > 0) && (
@@ -531,6 +547,12 @@ interface Flash {
   title: string;
 }
 
+/** What a mark did, said under the actions, and how to undo it. */
+interface Note {
+  message: string;
+  undo?: () => void;
+}
+
 /** The back link a person's page offers, to this work. */
 function fromWork(work: WorkDetail) {
   return { from: { href: `/works/${work.id}`, label: work.title } };
@@ -799,7 +821,7 @@ function CopiesAndFiles({ copies }: { copies: CopyInfo[] }) {
   );
 }
 
-/* ---- More, for administrators ---- */
+/* ---- More ---- */
 
 /** A provider's name as people know it. */
 function providerName(provider?: string | null): string {
@@ -818,10 +840,56 @@ function sourceName(source: string, provider?: string | null): string {
   return source === "provider" ? providerName(provider) : (names[source] ?? source);
 }
 
-function MoreMenu({ work, onDone }: { work: WorkDetail; onDone: (flash: Flash) => void }) {
+/** The work as a mark left it: watched or not, and its place, resumed or held. */
+function withMark(work: WorkDetail, state: WatchedState): WorkDetail {
+  // Its places weren't read back: what's shown stays until it's asked again.
+  if (state.partial) return { ...work, watched: state.watched };
+  const { resume: _resume, held: _held, ...rest } = work;
+  return {
+    ...rest,
+    watched: state.watched,
+    ...(state.resume ? { resume: state.resume } : {}),
+    ...(state.held ? { held: state.held } : {}),
+  };
+}
+
+/** What marking it does, under More's item. */
+function markNote(work: WorkDetail): string {
+  if (!work.watched) return work.resume ? "Takes it off Continue Watching" : "Shows it as seen";
+  const held = work.held;
+  const length = held?.duration_ms ?? work.duration_ms;
+  if (held && length) return `Back to Resume, ${timeLeft(held.position_ms, length)}`;
+  return "It shows as not seen again";
+}
+
+function MoreMenu(props: { work: WorkDetail; admin: boolean; onDone: (flash: Flash) => void; onMarked: (note: Note | null) => void }) {
+  const { work, onDone, onMarked } = props;
   const [open, setOpen] = useState(false);
   const [dialog, setDialog] = useState<"fix" | "edit" | "art" | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const client = useQueryClient();
+  const mark = useMutation({
+    mutationFn: ({ body }: { body: WatchedChange; undoing: boolean }) => markWatched(work.id, body),
+    onSuccess: (state: WatchedState, { undoing }) => {
+      client.setQueryData<WorkDetail>(["work", work.id], (was) => was && withMark(was, state));
+      void refreshWatchState(client, work.id);
+      if (undoing) {
+        onMarked({ message: "Undone." });
+        // The Undo pressed has gone: back to More.
+        trigger.current?.focus();
+        return;
+      }
+      const undo = { watched: state.was_watched, restore: state.undo };
+      onMarked({
+        message: state.watched ? "Marked as watched." : "Marked as unwatched.",
+        undo: () => mark.mutate({ body: undo, undoing: true }),
+      });
+    },
+    onError: (error) => {
+      onMarked(null);
+      onDone({ tone: "problem", title: error.message });
+    },
+  });
   const tmdb = work.ids.find((id) => id.provider === "tmdb")?.value;
   const scan = useMutation({
     mutationFn: () => call(api.POST("/api/v1/works/{id}/scan", { params: { path: { id: work.id } } })),
@@ -845,8 +913,25 @@ function MoreMenu({ work, onDone }: { work: WorkDetail; onDone: (flash: Flash) =
         More
       </button>
       <Menu label={`More for ${work.title}`} title="More" open={open} onClose={() => setOpen(false)} trigger={trigger} className="more-menu">
-        <p className="menu-head">For administrators</p>
-        <button type="button" onClick={() => openDialog("fix")}>
+        <button
+          type="button"
+          disabled={mark.isPending}
+          onClick={() => {
+            setOpen(false);
+            trigger.current?.focus();
+            mark.mutate({ body: { watched: !work.watched }, undoing: false });
+          }}
+        >
+          <Icon name={work.watched ? "minus" : "check"} />
+          <span>
+            {work.watched ? "Mark as unwatched" : "Mark as watched"}
+            <small>{markNote(work)}</small>
+          </span>
+        </button>
+        {props.admin && (
+          <>
+            <p className="menu-head">For administrators</p>
+            <button type="button" onClick={() => openDialog("fix")}>
           <Icon name="match" />
           <span>
             {matchWord}
@@ -879,6 +964,8 @@ function MoreMenu({ work, onDone }: { work: WorkDetail; onDone: (flash: Flash) =
             Scan its folder<small>Look for changed or new files now</small>
           </span>
         </button>
+          </>
+        )}
       </Menu>
       <Dialog
         open={dialog === "fix"}

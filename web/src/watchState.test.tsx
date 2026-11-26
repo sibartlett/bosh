@@ -1,0 +1,240 @@
+import { cleanup, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { events, me, serve, start, type Handler } from "./testing";
+
+// The player isn't tested here.
+vi.mock("hls.js", () => ({ default: class {} }));
+
+beforeEach(() => {
+  localStorage.clear();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+const movies = { id: "l1", name: "Movies", kind: "movies" };
+const member = { ...me, profile: { ...me.profile, role: "member" } };
+
+function work(id: string, title: string, year: number | null, more: Record<string, unknown> = {}) {
+  return { id, kind: "movie", title, year, copies: [], available: true, origin: "provider", ids: [], genres: [], credits: [], watched: false, ...more };
+}
+
+const work_ = (id: string) => work(id, "Tenet", 2020, { library: movies, duration_ms: 9_000_000 });
+
+function signedIn(routes: Record<string, Handler>, who: unknown = me) {
+  return serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: who }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [movies] } }),
+    "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
+    ...routes,
+  });
+}
+
+/** Tenet, 40 minutes into its 2½ hours, as the server keeps it: marks change it. */
+function tenetServer(who: unknown = me) {
+  const place = { position_ms: 2_400_000, duration_ms: 9_000_000 };
+  let watched = false;
+  const tenet = () => ({ ...work("w1", "Tenet", 2020, { duration_ms: 9_000_000, library: movies }), watched, ...(watched ? { held: place } : { resume: place }) });
+  const sent = signedIn(
+    {
+      "GET /api/v1/works/w1": () => ({ status: 200, body: tenet() }),
+      "PUT /api/v1/works/w1/watched": (body) => {
+        const was = watched;
+        watched = (body as { watched: boolean }).watched;
+        return {
+          status: 200,
+          body: { watched, ...(watched ? { held: place } : { resume: place }), was_watched: was, undo: was ? "w1.1.5" : "w0.0.-" },
+        };
+      },
+    },
+    who,
+  );
+  return sent;
+}
+
+test("More marks a work watched for anyone, says so, and Undo puts it back", async () => {
+  const sent = tenetServer(member);
+  const user = userEvent.setup();
+  start("/works/w1");
+  await user.click(await screen.findByRole("button", { name: "More" }));
+  // A member has the marks, not the administrators' tools.
+  expect(screen.queryByText("For administrators")).toBeNull();
+  expect(screen.queryByRole("button", { name: /Scan its folder/ })).toBeNull();
+  await user.click(screen.getByRole("button", { name: /Mark as watched.*Takes it off Continue Watching/ }));
+
+  expect(await screen.findByText("Marked as watched.")).toBeTruthy();
+  expect(sent.find((s) => s.route === "PUT /api/v1/works/w1/watched")?.body).toEqual({ watched: true });
+  expect(screen.getByText("Watched")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
+  // Unmarking would bring its place back.
+  await user.click(screen.getByRole("button", { name: "More" }));
+  expect(screen.getByRole("button", { name: /Mark as unwatched.*Back to Resume, 1 hr 50 min left/ })).toBeTruthy();
+  await user.keyboard("{Escape}");
+
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  expect(await screen.findByText("Undone.")).toBeTruthy();
+  const marks = sent.filter((s) => s.route === "PUT /api/v1/works/w1/watched");
+  expect(marks.at(-1)?.body).toEqual({ watched: false, restore: "w0.0.-" });
+  expect(screen.queryByText("Watched")).toBeNull();
+  expect(screen.getByRole("button", { name: "Resume" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+});
+
+test("an administrator's More has the marks, then their tools", async () => {
+  tenetServer();
+  const user = userEvent.setup();
+  start("/works/w1");
+  await user.click(await screen.findByRole("button", { name: "More" }));
+  const menu = screen.getByRole("dialog", { name: "More for Tenet" });
+  // After phones' Done.
+  const items = within(menu)
+    .getAllByRole("button")
+    .map((b) => b.textContent)
+    .filter((text) => text !== "Done");
+  expect(items[0]).toMatch(/^Mark as watched/);
+  expect(within(menu).getByText("For administrators")).toBeTruthy();
+  expect(within(menu).getByRole("button", { name: /Scan its folder/ })).toBeTruthy();
+});
+
+test("a mark refused says why, and offers no Undo", async () => {
+  signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: work("w1", "Tenet", 2020) }),
+    "PUT /api/v1/works/w1/watched": () => ({ status: 500, body: { code: "internal", message: "The mark couldn't be kept." } }),
+  });
+  const user = userEvent.setup();
+  start("/works/w1");
+  await user.click(await screen.findByRole("button", { name: "More" }));
+  await user.click(screen.getByRole("button", { name: /Mark as watched.*Shows it as seen/ }));
+  expect(await screen.findByText("The mark couldn't be kept.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+});
+
+test("Continue Watching's × takes a work off, and Undo puts it back", async () => {
+  const resume = { position_ms: 120_000, duration_ms: 600_000 };
+  const heat = work("w1", "Heat", 1995, { resume });
+  const ronin = work("w2", "Ronin", 1998, { resume });
+  const tenet = work("w3", "Tenet", 2020, { resume });
+  let hidden = false;
+  const sent = signedIn({
+    "GET /api/v1/home": () => ({
+      status: 200,
+      body: { rows: [{ kind: "continue_watching", title: "Continue Watching", items: hidden ? [heat, tenet] : [heat, ronin, tenet] }] },
+    }),
+    "PUT /api/v1/works/w2/hidden": (body) => {
+      const was = hidden;
+      hidden = (body as { hidden: boolean }).hidden;
+      return { status: 200, body: { hidden, was_hidden: was } };
+    },
+  });
+  const user = userEvent.setup();
+  start();
+
+  const row = await screen.findByRole("region", { name: "Continue Watching" });
+  // The hero has none.
+  expect(within(row).queryByRole("button", { name: "Remove Heat from Continue Watching" })).toBeNull();
+  await user.click(within(row).getByRole("button", { name: "Remove Ronin from Continue Watching" }));
+  expect(within(row).queryByRole("link", { name: /Ronin/ })).toBeNull();
+  expect(within(row).getByText(/Removed/).textContent).toMatch(/Removed Ronin\./);
+  // Focus goes on to the next work.
+  expect(document.activeElement).toBe(within(row).getByRole("link", { name: "Tenet, 2020" }));
+  expect(sent.find((s) => s.route === "PUT /api/v1/works/w2/hidden")?.body).toEqual({ hidden: true });
+
+  await user.click(within(row).getByRole("button", { name: "Undo" }));
+  expect(await within(row).findByText("Put back.")).toBeTruthy();
+  expect(await within(row).findByRole("link", { name: "Ronin, 1998" })).toBeTruthy();
+  expect(sent.filter((s) => s.route === "PUT /api/v1/works/w2/hidden").at(-1)?.body).toEqual({ hidden: false });
+  await vi.waitFor(() => expect(document.activeElement).toBe(within(row).getByRole("link", { name: "Ronin, 1998" })));
+});
+
+test("the last work taken off leaves its Undo, which focus goes to", async () => {
+  const resume = { position_ms: 120_000, duration_ms: 600_000 };
+  let hidden = false;
+  signedIn({
+    "GET /api/v1/home": () => ({
+      status: 200,
+      body: {
+        rows: [
+          {
+            kind: "continue_watching",
+            title: "Continue Watching",
+            items: [work("w1", "Heat", 1995, { resume }), ...(hidden ? [] : [work("w2", "Ronin", 1998, { resume })])],
+          },
+        ],
+      },
+    }),
+    "PUT /api/v1/works/w2/hidden": () => {
+      hidden = true;
+      return { status: 200, body: { hidden: true, was_hidden: false } };
+    },
+  });
+  const user = userEvent.setup();
+  start();
+  const row = await screen.findByRole("region", { name: "Continue Watching" });
+  await user.click(within(row).getByRole("button", { name: "Remove Ronin from Continue Watching" }));
+  const undo = await screen.findByRole("button", { name: "Undo" });
+  expect(document.activeElement).toBe(undo);
+});
+
+test("a mark made elsewhere updates the badge and the place without a reload", async () => {
+  const stream = events();
+  let watched = false;
+  signedIn({
+    "GET /api/v1/libraries/l1/works": () => ({ status: 200, body: { total: 1, items: [work("w3", "Tenet", 2020, { watched })] } }),
+  });
+  start("/libraries/l1");
+  expect(await screen.findByRole("link", { name: "Tenet, 2020" })).toBeTruthy();
+  watched = true;
+  stream.send("work_changed", { work: "w3", fields: ["watched", "progress"], profile_seq: 7 });
+  expect(await screen.findByRole("link", { name: "Tenet, 2020, Watched" })).toBeTruthy();
+});
+
+test("a place moving on asks for the work and Home at most every half minute, and the lists once it stops", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const stream = events();
+  let work = 0;
+  let lists = 0;
+  signedIn({
+    "GET /api/v1/works/w3": () => {
+      work += 1;
+      return { status: 200, body: work_("w3") };
+    },
+    "GET /api/v1/libraries/l1/works": () => {
+      lists += 1;
+      return { status: 200, body: { total: 1, items: [work_("w3")] } };
+    },
+  });
+  start("/works/w3");
+  expect(await screen.findByRole("heading", { level: 1, name: "Tenet" })).toBeTruthy();
+  stream.send("work_changed", { work: "w3", fields: ["progress"], profile_seq: 8 });
+  await vi.waitFor(() => expect(work).toBe(2));
+  stream.send("work_changed", { work: "w3", fields: ["progress"], profile_seq: 9 });
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(work).toBe(2);
+  await vi.advanceTimersByTimeAsync(25_000);
+  await vi.waitFor(() => expect(work).toBe(3));
+  // No list is shown here, so none is asked for; still, none was asked while it moved.
+  expect(lists).toBe(0);
+});
+
+test("a × refused says why and brings Home back as the server has it", async () => {
+  const resume = { position_ms: 120_000, duration_ms: 600_000 };
+  signedIn({
+    "GET /api/v1/home": () => ({
+      status: 200,
+      body: { rows: [{ kind: "continue_watching", title: "Continue Watching", items: [work("w1", "Heat", 1995, { resume }), work("w2", "Ronin", 1998, { resume })] }] },
+    }),
+    "PUT /api/v1/works/w2/hidden": () => ({ status: 500, body: { code: "internal", message: "The mark couldn't be kept." } }),
+  });
+  const user = userEvent.setup();
+  start();
+  const row = await screen.findByRole("region", { name: "Continue Watching" });
+  await user.click(within(row).getByRole("button", { name: "Remove Ronin from Continue Watching" }));
+  expect(await within(row).findByText("The mark couldn't be kept.")).toBeTruthy();
+  expect(await within(row).findByRole("link", { name: "Ronin, 1998" })).toBeTruthy();
+});

@@ -1,7 +1,8 @@
 // The event stream (specs/api.md#events, specs/web.md#shape): one per
 // signed-in page, held by the shell. What it says refreshes what changed:
 // a library added, changed or removed; a scan's end, which brings what it
-// found. While a library is scanned its pages ask again every few seconds,
+// found; the profile's own marks and place on a work, from another tab, a
+// play or a Jellyfin app. While a library is scanned its pages ask again every few seconds,
 // as what it finds arrives as it goes; once it ends they stop.
 //
 // The client opens the stream again itself whenever it drops, from the
@@ -16,6 +17,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { components } from "../schema";
+import { watchChanges } from "../watchState";
 
 /** How long after the stream drops it's opened again, at first. */
 export const reopenAfter = 5000;
@@ -32,6 +34,7 @@ const names: Record<EventName, true> = {
   library_changed: true,
   scan_started: true,
   scan_finished: true,
+  work_changed: true,
 };
 
 /** The libraries being scanned now, by their ids. */
@@ -76,6 +79,7 @@ export function Events({ children }: { children: ReactNode }) {
     let wait = reopenAfter;
     // When the next try is due, while one waits.
     let due: number | null = null;
+    const watched = watchChanges(client);
     const handle = (name: EventName, data: Record<string, unknown>) => {
       const { library, location } = data;
       switch (name) {
@@ -88,6 +92,12 @@ export function Events({ children }: { children: ReactNode }) {
           void client.invalidateQueries({ queryKey: ["libraries"] });
           void client.invalidateQueries({ queryKey: ["home"] });
           if (typeof library === "string") void client.invalidateQueries({ queryKey: ["works", library], exact: true });
+          return;
+        case "work_changed":
+          if (typeof data.work === "string") {
+            const fields = Array.isArray(data.fields) ? data.fields.filter((f): f is string => typeof f === "string") : undefined;
+            watched.changed(data.work, fields);
+          }
           return;
         case "scan_started":
           if (typeof library !== "string" || typeof location !== "string") return;
@@ -200,6 +210,7 @@ export function Events({ children }: { children: ReactNode }) {
       document.removeEventListener("visibilitychange", shown);
       globalThis.removeEventListener("online", back);
       close();
+      watched.stop();
     };
   }, [client]);
   const libraries = useMemo(() => new Set(scans.values()), [scans]);

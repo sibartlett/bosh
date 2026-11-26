@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT p.position, p.copy_id AS \"copy?: Uuid\", p.duration FROM progress p\n               LEFT JOIN work_states s ON s.profile_id = p.profile_id AND s.work_id = p.work_id\n               WHERE p.profile_id = ?1 AND p.work_id = ?2 AND p.edition_key = ?3\n                 AND NOT (COALESCE(s.watched, 0) = 1 AND p.updated <= COALESCE(s.last_watched, p.updated))",
+  "describe": {
+    "columns": [
+      {
+        "name": "position",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "progress",
+            "name": "position"
+          }
+        }
+      },
+      {
+        "name": "copy?: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "progress",
+            "name": "copy_id"
+          }
+        }
+      },
+      {
+        "name": "duration",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "progress",
+            "name": "duration"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "2c22b70d34f8a98b5c2cf476fd180a7606d4abf3dec834b420999c1680875522"
+}

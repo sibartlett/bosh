@@ -142,11 +142,15 @@ test("a long list of credits can be searched by name or role", async () => {
   expect(within(credits).getByText("35 credits")).toBeTruthy();
 });
 
-test("members have no administrators' More, nor the copies' files", async () => {
+test("members have no administrators' tools in More, nor the copies' files", async () => {
   signedIn({ "GET /api/v1/works/w1": () => ({ status: 200, body: { ...tenet, copies: [{ ...tenet.copies[0], files: [] }] } }) }, member);
+  const user = userEvent.setup();
   start("/works/w1");
   expect(await screen.findByRole("heading", { level: 1, name: "Tenet" })).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "More" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "More" }));
+  expect(screen.getByRole("button", { name: /Mark as watched/ })).toBeTruthy();
+  expect(screen.queryByText("For administrators")).toBeNull();
+  expect(screen.queryByRole("button", { name: /Edit details/ })).toBeNull();
   expect(screen.queryByText("Copies and files")).toBeNull();
 });
 

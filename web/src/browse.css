@@ -1002,3 +1002,69 @@ progress.scan-bar::-moz-progress-bar {
   color: var(--color-caution);
   box-shadow: var(--shadow-xs);
 }
+
+/* ---- Continue Watching's ×, and its Undo under the heading ---- */
+.resume-item {
+  position: relative;
+  min-width: 0;
+  scroll-snap-align: start;
+}
+/* Top right, with the watched and unavailable badges moved down under
+   it; Not matched keeps the top left. */
+.resume-hide {
+  position: absolute;
+  z-index: 2;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--color-night) 72%, transparent);
+  color: var(--color-on-night);
+  opacity: 0;
+  transition: opacity 0.15s;
+  cursor: pointer;
+}
+.resume-item .badges {
+  top: 48px;
+}
+.resume-hide .icon {
+  width: 16px;
+  height: 16px;
+}
+.resume-item:hover .resume-hide,
+.resume-hide:focus-visible {
+  opacity: 1;
+}
+@media (hover: none) {
+  .resume-hide {
+    opacity: 1;
+  }
+}
+.resume-hide:hover {
+  background: var(--color-night);
+}
+.row-note {
+  margin: -4px 0 12px;
+  font-size: var(--text-sm);
+  color: var(--color-ink-soft);
+}
+.row-note:empty {
+  margin: 0;
+}
+.row-note .link-button {
+  padding: 6px 2px;
+  margin-left: 4px;
+  border: 0;
+  background: none;
+  color: var(--color-accent);
+  font: 500 var(--text-sm) var(--font-sans);
+  cursor: pointer;
+}
+.row-note .link-button:hover {
+  text-decoration: underline;
+}

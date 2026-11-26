@@ -3293,6 +3293,80 @@
         "x-access": "session"
       }
     },
+    "/api/v1/works/{id}/hidden": {
+      "put": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Takes a work off the signed-in profile's Continue Watching, without\nmarking it watched: it stays off until it's played again. Its progress\nand watched mark stay. `hidden: false` puts it back, for Undo.",
+        "operationId": "hide_work_from_continue_watching",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The work's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HiddenChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HiddenState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/works/{id}/match": {
       "post": {
         "tags": [
@@ -3452,6 +3526,80 @@
           },
           "404": {
             "description": "There's no such work, or it has no files",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/works/{id}/watched": {
+      "put": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Marks a work watched or unwatched for the signed-in profile, or puts\nits mark back for Undo. A work marked watched part way through keeps\nits place, held: off Continue Watching until it's marked unwatched or\nplayed again. Marking isn't a play: history is untouched.",
+        "operationId": "mark_work_watched",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The work's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WatchedChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Marked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchedState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a mark, or its `restore` can't be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such work",
             "content": {
               "application/json": {
                 "schema": {
@@ -4209,7 +4357,8 @@
           "connection_health",
           "library_changed",
           "scan_started",
-          "scan_finished"
+          "scan_finished",
+          "work_changed"
         ]
       },
       "FieldInfo": {
@@ -4404,6 +4553,36 @@
           "state": {
             "type": "string",
             "description": "`online`, `degraded` or `offline`."
+          }
+        }
+      },
+      "HiddenChange": {
+        "type": "object",
+        "description": "Whether to take a work off Continue Watching.",
+        "required": [
+          "hidden"
+        ],
+        "properties": {
+          "hidden": {
+            "type": "boolean",
+            "description": "Off Continue Watching until it's played again; false puts it back\n(Undo)."
+          }
+        }
+      },
+      "HiddenState": {
+        "type": "object",
+        "description": "Whether a work is off the profile's Continue Watching, after a change.",
+        "required": [
+          "hidden",
+          "was_hidden"
+        ],
+        "properties": {
+          "hidden": {
+            "type": "boolean"
+          },
+          "was_hidden": {
+            "type": "boolean",
+            "description": "As it was before: what Undo sends."
           }
         }
       },
@@ -6548,6 +6727,74 @@
           }
         }
       },
+      "WatchedChange": {
+        "type": "object",
+        "description": "What to make a work's watched mark.",
+        "required": [
+          "watched"
+        ],
+        "properties": {
+          "restore": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Undo: an earlier answer's `undo`, sent back to put the mark exactly\nas it was before that change. `watched` must be what it was. It's\nrefused once the mark has changed since (another mark, a play that\nfinished it), so Undo never takes back what happened after."
+          },
+          "watched": {
+            "type": "boolean",
+            "description": "Watched, or not seen. Marking a work watched that already is\nchanges nothing."
+          }
+        }
+      },
+      "WatchedState": {
+        "type": "object",
+        "description": "A work's watched state for the profile, after a mark.",
+        "required": [
+          "watched",
+          "undo",
+          "was_watched"
+        ],
+        "properties": {
+          "held": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ResumeInfo",
+                "description": "Its place from before it was marked watched, held: marking it\nunwatched makes it `resume` again."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "partial": {
+            "type": "boolean",
+            "description": "The mark is kept, but its places couldn't be read back: `resume`\nand `held` say nothing, so keep what was shown and ask again."
+          },
+          "resume": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ResumeInfo",
+                "description": "Where the profile may resume it now, if anywhere."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "undo": {
+            "type": "string",
+            "description": "The mark before this change, to send back as `restore` with its\n`watched` for Undo. Opaque."
+          },
+          "was_watched": {
+            "type": "boolean",
+            "description": "`watched` as it was before this change: what Undo sends."
+          },
+          "watched": {
+            "type": "boolean"
+          }
+        }
+      },
       "WorkDetail": {
         "type": "object",
         "description": "A work, as its page shows it.",
@@ -6620,6 +6867,17 @@
               "type": "string"
             },
             "description": "Its genres, in the provider's order."
+          },
+          "held": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ResumeInfo",
+                "description": "Its place from before it was marked watched, held: marking it\nunwatched makes it `resume` again."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "id": {
             "type": "string",

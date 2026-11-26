@@ -155,6 +155,10 @@ pub(crate) struct WorkDetail {
     /// Where the profile may resume it, if anywhere.
     #[serde(skip_serializing_if = "Option::is_none")]
     resume: Option<ResumeInfo>,
+    /// Its place from before it was marked watched, held: marking it
+    /// unwatched makes it `resume` again.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    held: Option<ResumeInfo>,
     /// How long it runs: its newest copy's duration that's known.
     #[serde(skip_serializing_if = "Option::is_none")]
     duration_ms: Option<i64>,
@@ -342,6 +346,7 @@ async fn detail(state: &AppState, profile: Uuid, admin: bool, id: Uuid) -> Resul
         library: library.map(|l| WorkLibrary { id: l.id, name: l.name, kind: l.kind }),
         watched: data.watched,
         resume: data.resume.map(ResumeInfo::from),
+        held: data.held.map(ResumeInfo::from),
         duration_ms: work.copies.iter().find_map(|c| c.duration),
         copies,
     }))

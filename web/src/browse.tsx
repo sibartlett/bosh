@@ -119,10 +119,11 @@ export function PosterCard({ work, arriving = false }: { work: WorkSummary; arri
 
 /**
  * A shelf (DESIGN.md#shelf-and-grid): its title, an optional link to its
- * whole list, and a row that scrolls sideways, with arrows on wide screens
- * when it overflows.
+ * whole list, an optional line under the heading (Continue Watching's
+ * Undo), and a row that scrolls sideways, with arrows on wide screens when
+ * it overflows.
  */
-export function Shelf(props: { title: string; more?: { to: string; label: string }; children: ReactNode }) {
+export function Shelf(props: { title: string; more?: { to: string; label: string }; note?: ReactNode; children: ReactNode }) {
   const id = useId();
   const row = useRef<HTMLDivElement>(null);
   const [can, setCan] = useState({ back: false, on: false });
@@ -159,6 +160,7 @@ export function Shelf(props: { title: string; more?: { to: string; label: string
           </span>
         )}
       </div>
+      {props.note}
       <div className="poster-row" ref={row}>
         {props.children}
       </div>

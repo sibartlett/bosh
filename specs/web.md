@@ -12,7 +12,8 @@ menu with Appearance and Sign out, Settings (Libraries and Playback
 whole, and of Server and Connections what setup lets you skip; the other
 areas' entries say they come later), Skip to content, `/` to search and the server bar; Home's rows from
 `/api/v1/home` (the hero from Continue Watching, the rest of it, each
-library's Recently Added), unknown row kinds skipped, and filling while
+work but the hero with a × that takes it off with Undo under the
+heading, each library's Recently Added), unknown row kinds skipped, and filling while
 a library is scanned, with a library's first scan above the rows (the
 files ready, the time left once known, Details to Settings for
 administrators, and Dismiss once it's finished) and the works it finds
@@ -24,7 +25,10 @@ Released beside the poster), story, "Directed by", Play or Resume split
 with From the start, the place, the playback line opening How it plays
 (copy, audio, subtitles, sent with the play request), and Cast & crew
 (round portraits or initials, a person's jobs as one credit, searchable
-past 24, each opening the person's page); for administrators, More with
+past 24, each opening the person's page); More, for everyone, with Mark
+as watched or unwatched (said under the actions with Undo; a film marked
+watched part way through keeps its place, and Mark as unwatched says
+"Back to Resume" with the time left), and for administrators also
 Fix the match (the candidates with their scores and why, searching again,
 or an id from TMDB or IMDb), Edit details (each field saved as it's left,
 with the value it replaced and a way back), Choose artwork (poster and
@@ -34,8 +38,11 @@ page (photo or initials, what they're known for, born, a biography
 clamped to three lines, and their works here with their part, narrowed
 by job with counts in the address); and search as it's typed, titles
 and people, with the recent searches (kept in the browser for now) and
-the libraries to browse; the event stream, for libraries changed and
-scans' starts and ends (a page asks again every few seconds while a
+the libraries to browse; the event stream, for libraries changed,
+the profile's own marks and place on a work (`work_changed`, from
+another tab, a play or a Jellyfin app: its watched badge and place are
+asked for again wherever they show, a place moving on at most every half
+minute), and scans' starts and ends (a page asks again every few seconds while a
 library it shows is scanned, a library its first page only, and the end
 refreshes it once; the client opens the stream again itself from the
 last event seen, waiting longer each time it's refused, and a hidden page
@@ -62,8 +69,8 @@ the same browser only), a Docker server with nothing mounted told apart
 (the Libraries step's note follows the way of running chosen on the
 code step), and the transcoder's address in its error; the event stream's
 other live updates (matching's and fetching's changes to works after a
-scan among them: they show on the next refresh); Continue Watching's remove; My List, ratings, marks,
-seasons and episodes, collections, playlists; "Starring" and the best
+scan among them: they show on the next refresh); My List, ratings,
+a show's and a season's marks, seasons and episodes, collections, playlists; "Starring" and the best
 match's works under People in search; candidates' posters (the page's
 policy loads pictures only from the server); uploading artwork;
 splitting copies, merging works and editions; sorts,
