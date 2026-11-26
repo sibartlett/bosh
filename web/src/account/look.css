@@ -5,8 +5,16 @@
 .look {
   container-type: inline-size;
 }
+/* The mockup's Appearance spans Account's column (its .settings-body, at
+   most 880px), wider than the other parts (Section's 44rem), so the five
+   themes sit in one row beside the preview on a desktop. */
 section:has(> .look) {
+  max-width: 880px;
   scroll-margin-top: 80px;
+}
+/* Its opening line keeps a reading measure in the wider section. */
+.look > p:first-child {
+  max-width: 44rem;
 }
 .look-layout {
   display: grid;
