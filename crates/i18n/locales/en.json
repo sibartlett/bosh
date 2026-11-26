@@ -199,7 +199,8 @@
   "needsMatch": {
     "badLibrary": "`library` must be a library's id.",
     "notWaiting": "That isn't waiting for a match: it may have been matched meanwhile.",
-    "changedMeanwhile": "It changed meanwhile: a scan or a match may have reached it first."
+    "changedMeanwhile": "It changed meanwhile: a scan or a match may have reached it first.",
+    "noCloseCall": "That work isn't a close call: its match may have been fixed or checked meanwhile."
   },
   "search": {
     "badQuery": "`q` is what to find, up to 200 characters, and `limit` 1 to 200.",

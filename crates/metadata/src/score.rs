@@ -1,9 +1,21 @@
 //! Telling which of a search's candidates a work is
 //! ([scanning.md](../../../specs/scanning.md#identifying)): titles compared
 //! after folding case, accents, punctuation and articles, and years the
-//! same or one off. A candidate is taken only when it scores high and well
-//! ahead of the next; otherwise the work waits in Needs a match. A guess is
-//! never made for the person to undo.
+//! same or one off.
+//!
+//! Matches are taken as Plex's are: whenever the best candidate has the
+//! same title and a year at most one off ([`TAKE_AT`]), even when another
+//! scores as well. A candidate [`AHEAD_BY`] ahead of the next is a sure
+//! match; otherwise it's a close call, taken and listed for the owner to
+//! check ([`Decision::Close`]), with what settled it and the runners-up.
+//! Candidates with the same top score are told apart, in order, by the
+//! copy's runtime (within 10 % of the candidate's, where both are known),
+//! then TMDB's vote count, then its popularity, then its own order.
+//!
+//! Without a year, remakes and namesakes ("Dune" 1984 and 2021) can't be
+//! told apart by the name: the only one with the same title is taken, and
+//! namesakes wait in Needs a match unless the runtime singles one out, or
+//! one has a clear lead in votes ([`CLEAR_LEAD`]).
 
 use metadata_api::MovieCandidate;
 use unicode_normalization::UnicodeNormalization;
@@ -20,8 +32,16 @@ const OTHER_YEAR: i64 = -40;
 /// What a candidate must score to be taken: the same title and a year at
 /// most one off.
 pub const TAKE_AT: i64 = SAME_TITLE + YEAR_OFF_BY_ONE;
-/// How far ahead of the next it must be.
+/// How far ahead of the next it must be to be a sure match; nearer, it's
+/// taken as a close call.
 pub const AHEAD_BY: i64 = 15;
+/// How near the copy's duration must be to a candidate's runtime, as a
+/// share of the runtime, for the runtime to count.
+pub const RUNTIME_WITHIN: f64 = 0.10;
+/// Without a year, how many times the next one's votes a namesake must
+/// have to be taken by them, and at least [`CLEAR_LEAD_VOTES`].
+pub const CLEAR_LEAD: u32 = 10;
+pub const CLEAR_LEAD_VOTES: u32 = 100;
 /// The most a candidate scores: the same title and year.
 pub const BEST: i64 = SAME_TITLE + SAME_YEAR;
 
@@ -91,33 +111,190 @@ pub fn explain(title: &str, year: Option<i32>, candidate: &MovieCandidate) -> (i
     score(&fold(title), year, candidate)
 }
 
+/// What settled a close call (scanning.md#needs-a-match).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Settled {
+    /// It scored best, but not [`AHEAD_BY`] ahead of the next.
+    Score,
+    /// Of those that scored best, only its runtime is near the copy's.
+    Runtime,
+    /// Of those, it has the most votes on the provider.
+    Votes,
+    /// Of those, it's the most popular on the provider.
+    Popularity,
+    /// Of those, the provider put it first.
+    Order,
+}
+
+impl Settled {
+    /// Its name in the catalog and the API: `score`, `runtime`, `votes`,
+    /// `popularity` or `order`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Score => "score",
+            Self::Runtime => "runtime",
+            Self::Votes => "votes",
+            Self::Popularity => "popularity",
+            Self::Order => "order",
+        }
+    }
+}
+
+/// A match taken without a clear lead: what settled it, and the others
+/// that came near.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CloseCall<'a> {
+    pub settled: Settled,
+    /// Those within [`AHEAD_BY`] of the one taken, best first.
+    pub runners_up: Vec<Scored<'a>>,
+}
+
+/// `candidate` scored for a work titled `title`, of `year`, with why.
+pub fn explained<'a>(title: &str, year: Option<i32>, candidate: &'a MovieCandidate) -> Scored<'a> {
+    let (score, reasons) = explain(title, year, candidate);
+    Scored { candidate, score, reasons }
+}
+
 /// What the candidates say.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Decision<'a> {
     /// This one, without doubt.
     Take(&'a MovieCandidate),
-    /// None stands out: the candidates, best first.
+    /// This one, but others came near: taken, and listed to check.
+    Close(&'a MovieCandidate, CloseCall<'a>),
+    /// None can be taken: the candidates, best first.
     Unsure(Vec<Scored<'a>>),
 }
 
-/// Which of `candidates` a work titled `title`, of `year`, is.
+/// What's known of the copy besides its name, for telling candidates that
+/// score alike apart.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Copy<'a> {
+    /// Its copies' durations, in milliseconds, where they've been probed.
+    pub durations: &'a [i64],
+}
+
+/// Which of `candidates` a work titled `title`, of `year`, is; `runtime`
+/// gives a candidate's runtime in minutes, by its id, where it's known.
 ///
-/// With a year, the best must have the same title and a year at most one
-/// off, and be [`AHEAD_BY`] ahead of the next. Without one, remakes and
-/// namesakes ("Dune" 1984 and 2021) can't be told apart: a candidate is
-/// taken only when it's the only one with the same title.
-pub fn decide<'a>(title: &str, year: Option<i32>, candidates: &'a [MovieCandidate]) -> Decision<'a> {
+/// With a year, the best is taken when it has the same title and a year at
+/// most one off; without one, when it's the only one with the same title,
+/// or the runtime or a clear lead in votes singles it out among those that
+/// have it. Taken [`AHEAD_BY`] ahead of the next it's sure; otherwise a
+/// close call.
+pub fn decide<'a>(
+    title: &str,
+    year: Option<i32>,
+    candidates: &'a [MovieCandidate],
+    copy: Copy<'_>,
+    runtime: &dyn Fn(&str) -> Option<u32>,
+) -> Decision<'a> {
     let scored = scored(title, year, candidates);
     let best = scored.first().map_or(i64::MIN, |s| s.score);
     let next = scored.get(1).map_or(i64::MIN, |s| s.score);
-    let take = match year {
-        Some(_) => best >= TAKE_AT && best.saturating_sub(next) >= AHEAD_BY,
-        None => best >= SAME_TITLE && next < SAME_TITLE && best.saturating_sub(next) >= AHEAD_BY,
+    let can_take = match year {
+        Some(_) => best >= TAKE_AT,
+        None => best >= SAME_TITLE,
     };
-    match scored.first() {
-        Some(first) if take => Decision::Take(first.candidate),
-        _ => Decision::Unsure(scored),
+    let Some(first) = scored.first().filter(|_| can_take) else {
+        return Decision::Unsure(scored);
+    };
+    if best.saturating_sub(next) >= AHEAD_BY {
+        return Decision::Take(first.candidate);
     }
+    let tied: Vec<&Scored<'a>> = scored.iter().filter(|s| s.score == best).collect();
+    let settled = match tied.as_slice() {
+        [only] => Some((only.candidate, Settled::Score)),
+        _ => break_tie(&tied, year.is_some(), copy, runtime),
+    };
+    match settled {
+        Some((taken, settled)) => {
+            let runners_up = scored
+                .iter()
+                .filter(|s| s.candidate.id != taken.id && best.saturating_sub(s.score) < AHEAD_BY)
+                .cloned()
+                .collect();
+            Decision::Close(taken, CloseCall { settled, runners_up })
+        }
+        None => Decision::Unsure(scored),
+    }
+}
+
+/// The candidates whose runtimes would tell apart those that score best
+/// for a work titled `title`, of `year`: none when there's no tie to break.
+pub fn tied<'a>(title: &str, year: Option<i32>, candidates: &'a [MovieCandidate]) -> Vec<&'a MovieCandidate> {
+    let scored = scored(title, year, candidates);
+    let best = scored.first().map_or(i64::MIN, |s| s.score);
+    let can_take = match year {
+        Some(_) => best >= TAKE_AT,
+        None => best >= SAME_TITLE,
+    };
+    let tied: Vec<&'a MovieCandidate> = scored.iter().filter(|s| s.score == best).map(|s| s.candidate).collect();
+    if can_take && tied.len() > 1 { tied } else { Vec::new() }
+}
+
+/// Which of `tied` (best first, in the provider's order) to take: by the
+/// runtime, then votes, then popularity, then the provider's order.
+/// Without a year (`sure_enough` false), only the runtime or a clear lead
+/// in votes settles it.
+fn break_tie<'a>(
+    tied: &[&Scored<'a>],
+    sure_enough: bool,
+    copy: Copy<'_>,
+    runtime: &dyn Fn(&str) -> Option<u32>,
+) -> Option<(&'a MovieCandidate, Settled)> {
+    let mut pool: Vec<&'a MovieCandidate> = tied.iter().map(|s| s.candidate).collect();
+    if !copy.durations.is_empty() {
+        // Near, far, or not known: one near and none unknown settles it;
+        // those near (and unknown) go on to the votes.
+        let near = |c: &MovieCandidate| {
+            runtime(&c.id).map(|minutes| copy.durations.iter().any(|ms| runtime_near(*ms, minutes)))
+        };
+        if pool.iter().any(|c| near(c) == Some(true)) {
+            pool.retain(|c| near(c) != Some(false));
+            if let [only] = pool.as_slice() {
+                return Some((only, Settled::Runtime));
+            }
+        }
+    }
+    let votes = |c: &MovieCandidate| c.votes;
+    let mut by_votes = pool.clone();
+    by_votes.sort_by_key(|c| std::cmp::Reverse(votes(c)));
+    if let [most, then, ..] = by_votes.as_slice() {
+        let lead = if sure_enough {
+            votes(most) > votes(then)
+        } else {
+            votes(most) >= CLEAR_LEAD_VOTES && votes(most) >= votes(then).saturating_mul(CLEAR_LEAD)
+        };
+        if lead {
+            return Some((most, Settled::Votes));
+        }
+    }
+    if !sure_enough {
+        return None;
+    }
+    // Those with the most votes go on.
+    let most = by_votes.first().map_or(0, |c| votes(c));
+    pool.retain(|c| votes(c) == most);
+    let mut by_popularity = pool.clone();
+    by_popularity.sort_by(|a, b| b.popularity.total_cmp(&a.popularity));
+    if let [first, then, ..] = by_popularity.as_slice()
+        && first.popularity > then.popularity
+    {
+        return Some((first, Settled::Popularity));
+    }
+    pool.first().map(|first| (*first, if pool.len() > 1 { Settled::Order } else { Settled::Votes }))
+}
+
+/// Whether a copy `ms` long is within [`RUNTIME_WITHIN`] of a runtime of
+/// `minutes`.
+pub fn runtime_near(ms: i64, minutes: u32) -> bool {
+    if minutes == 0 || ms <= 0 {
+        return false;
+    }
+    #[allow(clippy::cast_precision_loss, reason = "durations are far below 2^52")]
+    let (copy, runtime) = (ms as f64 / 60_000.0, f64::from(minutes));
+    (copy - runtime).abs() <= runtime * RUNTIME_WITHIN
 }
 
 /// `candidates` scored for a work titled `title`, of `year`, with why:
@@ -204,13 +381,39 @@ mod tests {
     use super::*;
 
     fn movie(id: &str, title: &str, year: Option<i32>) -> MovieCandidate {
-        MovieCandidate { id: id.into(), title: title.into(), original_title: None, year, popularity: 0.0, poster: None }
+        MovieCandidate {
+            id: id.into(),
+            title: title.into(),
+            original_title: None,
+            year,
+            popularity: 0.0,
+            votes: 0,
+            poster: None,
+        }
+    }
+
+    fn rated(id: &str, title: &str, year: Option<i32>, votes: u32, popularity: f64) -> MovieCandidate {
+        MovieCandidate { votes, popularity, ..movie(id, title, year) }
+    }
+
+    fn decide<'a>(title: &str, year: Option<i32>, candidates: &'a [MovieCandidate]) -> Decision<'a> {
+        super::decide(title, year, candidates, Copy::default(), &|_| None)
     }
 
     fn taken<'a>(decision: &Decision<'a>) -> Option<&'a str> {
         match decision {
-            Decision::Take(c) => Some(c.id.as_str()),
+            Decision::Take(c) | Decision::Close(c, _) => Some(c.id.as_str()),
             Decision::Unsure(_) => None,
+        }
+    }
+
+    /// What settled a close call, and its runners-up' ids.
+    fn close<'a>(decision: &Decision<'a>) -> Option<(Settled, Vec<&'a str>)> {
+        match decision {
+            Decision::Close(_, call) => {
+                Some((call.settled, call.runners_up.iter().map(|s| s.candidate.id.as_str()).collect()))
+            }
+            _ => None,
         }
     }
 
@@ -237,12 +440,12 @@ mod tests {
     }
 
     #[test]
-    fn only_a_clear_winner_is_taken() {
+    fn a_clear_lead_is_sure() {
         let heat = [movie("949", "Heat", Some(1995)), movie("1", "Heat Wave", Some(1995))];
-        assert_eq!(taken(&decide("Heat", Some(1995), &heat)), Some("949"));
-        assert_eq!(taken(&decide("heat", None, &heat)), Some("949"), "the only one of that title");
-        let twins = [movie("1", "Twins", Some(1988)), movie("2", "Twins", Some(1988))];
-        assert_eq!(taken(&decide("Twins", Some(1988), &twins)), None, "two alike");
+        let decision = decide("Heat", Some(1995), &heat);
+        assert_eq!(taken(&decision), Some("949"));
+        assert!(matches!(decision, Decision::Take(_)), "not a close call");
+        assert!(matches!(decide("heat", None, &heat), Decision::Take(_)), "the only one of that title");
         assert_eq!(taken(&decide("Heat", Some(1995), &[])), None);
         let tora = [movie("4", "Tora", Some(1970))];
         assert_eq!(
@@ -252,6 +455,85 @@ mod tests {
         );
         let unlike = [movie("3", "Something Else", Some(1995))];
         assert_eq!(taken(&decide("Heat", Some(1995), &unlike)), None, "a year alone isn't enough");
+    }
+
+    #[test]
+    fn namesakes_of_the_same_year_are_taken_by_votes_as_a_close_call() {
+        // Wish (2023): Disney's, and smaller films of the same title and year.
+        let wish = [
+            rated("1136496", "Wish", Some(2023), 3, 2.0),
+            rated("1022796", "Wish", Some(2023), 2400, 90.0),
+            rated("1257708", "Wish", Some(2023), 1, 0.6),
+        ];
+        let decision = decide("Wish", Some(2023), &wish);
+        assert_eq!(taken(&decision), Some("1022796"));
+        assert_eq!(close(&decision), Some((Settled::Votes, vec!["1136496", "1257708"])));
+    }
+
+    #[test]
+    fn ties_go_on_to_popularity_then_the_providers_order() {
+        let alike = [rated("1", "Twins", Some(1988), 5, 1.0), rated("2", "Twins", Some(1988), 5, 3.0)];
+        let decision = decide("Twins", Some(1988), &alike);
+        assert_eq!((taken(&decision), close(&decision).map(|c| c.0)), (Some("2"), Some(Settled::Popularity)));
+        let twins = [movie("1", "Twins", Some(1988)), movie("2", "Twins", Some(1988))];
+        let decision = decide("Twins", Some(1988), &twins);
+        assert_eq!((taken(&decision), close(&decision)), (Some("1"), Some((Settled::Order, vec!["2"]))));
+    }
+
+    #[test]
+    fn the_runtime_breaks_a_tie_where_its_known() {
+        let wish = [rated("1", "Wish", Some(2023), 2400, 90.0), rated("2", "Wish", Some(2023), 3, 1.0)];
+        let runtimes = |id: &str| match id {
+            "1" => Some(95),
+            "2" => Some(42),
+            _ => None,
+        };
+        // A 43-minute copy is the short one, whatever the votes say.
+        let durations = [43 * 60_000];
+        let decision = super::decide("Wish", Some(2023), &wish, Copy { durations: &durations }, &runtimes);
+        assert_eq!((taken(&decision), close(&decision).map(|c| c.0)), (Some("2"), Some(Settled::Runtime)));
+        // Without the copy's duration, or the candidates', the votes say.
+        let decision = super::decide("Wish", Some(2023), &wish, Copy::default(), &runtimes);
+        assert_eq!(close(&decision).map(|c| c.0), Some(Settled::Votes));
+        let decision = super::decide("Wish", Some(2023), &wish, Copy { durations: &durations }, &|_| None);
+        assert_eq!(close(&decision).map(|c| c.0), Some(Settled::Votes));
+        // One near and one not known isn't settled by the runtime.
+        let partly = |id: &str| (id == "2").then_some(42);
+        let decision = super::decide("Wish", Some(2023), &wish, Copy { durations: &durations }, &partly);
+        assert_eq!(close(&decision).map(|c| c.0), Some(Settled::Votes));
+        // Without a year, the runtime settles namesakes too.
+        let decision = super::decide("Wish", None, &wish, Copy { durations: &durations }, &runtimes);
+        assert_eq!((taken(&decision), close(&decision).map(|c| c.0)), (Some("2"), Some(Settled::Runtime)));
+        assert!(runtime_near(100 * 60_000, 95) && !runtime_near(120 * 60_000, 95) && !runtime_near(0, 95));
+    }
+
+    #[test]
+    fn a_namesake_without_a_year_waits_without_a_clear_lead() {
+        let dune = [rated("841", "Dune", Some(1984), 3000, 20.0), rated("438631", "Dune", Some(2021), 12000, 80.0)];
+        assert_eq!(taken(&decide("Dune", None, &dune)), None, "four times the votes isn't clear");
+        let wish = [rated("1", "Wish", Some(2023), 2400, 90.0), rated("2", "Wish", Some(2019), 3, 1.0)];
+        let decision = decide("Wish", None, &wish);
+        assert_eq!((taken(&decision), close(&decision).map(|c| c.0)), (Some("1"), Some(Settled::Votes)));
+        let few = [rated("1", "Wish", Some(2023), 50, 90.0), rated("2", "Wish", Some(2019), 0, 1.0)];
+        assert_eq!(taken(&decide("Wish", None, &few)), None, "too few votes to be clear");
+    }
+
+    #[test]
+    fn the_best_a_little_ahead_is_a_close_call() {
+        // The same year, and a namesake a year off: 90 to 80.
+        let near = [movie("1", "Wish", Some(2023)), movie("2", "Wish", Some(2022)), movie("3", "Wash", Some(2023))];
+        let decision = decide("Wish", Some(2023), &near);
+        assert_eq!((taken(&decision), close(&decision)), (Some("1"), Some((Settled::Score, vec!["2"]))));
+        assert_eq!(Settled::Votes.name(), "votes");
+    }
+
+    #[test]
+    fn ties_are_found_only_where_one_may_be_taken() {
+        let wish = [movie("1", "Wish", Some(2023)), movie("2", "Wish", Some(2023)), movie("3", "Wish", Some(2000))];
+        let ids = |found: Vec<&MovieCandidate>| found.into_iter().map(|c| c.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids(tied("Wish", Some(2023), &wish)), ["1", "2"]);
+        assert!(tied("Wish", Some(2010), &wish).is_empty(), "none can be taken");
+        assert!(tied("Wish", Some(2000), &wish).is_empty(), "one alone");
     }
 
     #[test]

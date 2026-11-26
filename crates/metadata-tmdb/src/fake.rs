@@ -29,6 +29,8 @@ pub struct FakeMovie {
     pub runtime: u32,
     pub genres: &'static [&'static str],
     pub popularity: f64,
+    /// How many have rated it, as search results say.
+    pub votes: u32,
     /// Its cast, in order: (person id, name, character).
     pub cast: &'static [(u64, &'static str, &'static str)],
     /// Its crew: (person id, name, job).
@@ -65,6 +67,7 @@ impl FakeMovie {
             runtime: 100,
             genres: &[],
             popularity: 1.0,
+            votes: 0,
             cast: &[],
             crew: &[],
             rating: "",
@@ -259,6 +262,7 @@ fn result(movie: &FakeMovie) -> Value {
         "original_title": movie.original_title,
         "release_date": movie.date,
         "popularity": movie.popularity,
+        "vote_count": movie.votes,
         "overview": movie.overview,
         "poster_path": format!("/poster{}.jpg", movie.id),
         "adult": false,

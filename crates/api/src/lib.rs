@@ -506,6 +506,8 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(libraries::forget_location))
         .routes(routes!(needs_match::list))
         .routes(routes!(needs_match::own))
+        .routes(routes!(needs_match::close_calls))
+        .routes(routes!(needs_match::close_call_right))
         .routes(routes!(problems::list))
         .routes(routes!(problems::retry))
         .routes(routes!(libraries::works))

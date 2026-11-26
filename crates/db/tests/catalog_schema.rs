@@ -374,3 +374,41 @@ async fn locations_walked_before_have_had_their_first_scan() {
     assert_eq!(scanned, [Some(1_795_000_000_000), None, None]);
     db.close().await;
 }
+
+#[tokio::test]
+async fn works_waiting_before_close_calls_are_decided_again() {
+    // As an older server's database meets the step that takes matches as
+    // close calls: what waited under the old rules is tried at once.
+    const STEP: i64 = 20_270_104_000_000;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bosh.db");
+    let mut before =
+        sqlx::migrate::Migrator::new(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/migrations")))
+            .await
+            .unwrap();
+    assert!(before.migrations.iter().any(|m| m.version == STEP));
+    before.migrations = before.migrations.iter().filter(|m| m.version < STEP).cloned().collect::<Vec<_>>().into();
+    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(&path).create_if_missing(true);
+    let pool = sqlx::SqlitePool::connect_with(options).await.unwrap();
+    before.run(&pool).await.unwrap();
+    sqlx::query(
+        "INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, seq)
+         VALUES (?1, 'movie', ?1, 'en', 'Wish', 'wish', 'unidentified', 1)",
+    )
+    .bind(id(1))
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO match_attempts (work_id, tried, provider) VALUES (?1, 1795000000000, 'tmdb')")
+        .bind(id(1))
+        .execute(&pool)
+        .await
+        .unwrap();
+    pool.close().await;
+
+    let db = Db::open(&path).await.unwrap();
+    db.migrate().await.unwrap();
+    let tried: Vec<i64> = sqlx::query_scalar("SELECT tried FROM match_attempts").fetch_all(db.read()).await.unwrap();
+    assert_eq!(tried, [0], "tried again at the matcher's next run");
+    db.close().await;
+}

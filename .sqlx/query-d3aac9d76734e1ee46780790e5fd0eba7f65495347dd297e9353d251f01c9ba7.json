@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT l.root, f.path FROM copies c JOIN copy_parts p ON p.copy_id = c.id\n                   JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id\n                   WHERE c.work_id = ?1 AND l.library_id = ?2\n                   ORDER BY c.added, c.id, p.position LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "root",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "root"
+          }
+        }
+      },
+      {
+        "name": "path",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "path"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "d3aac9d76734e1ee46780790e5fd0eba7f65495347dd297e9353d251f01c9ba7"
+}

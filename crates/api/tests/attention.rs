@@ -53,15 +53,17 @@ struct Server {
 
 fn movies() -> Vec<FakeMovie> {
     vec![
-        FakeMovie { runtime: 93, ..FakeMovie::new(829402, "Beast", "2022-08-11") },
-        FakeMovie { runtime: 118, ..FakeMovie::new(1094473, "The Beast", "2026-02-01") },
-        FakeMovie { runtime: 131, popularity: 0.5, ..FakeMovie::new(1180221, "Beast", "2026-05-01") },
+        FakeMovie { runtime: 93, popularity: 0.2, ..FakeMovie::new(829402, "Beast", "2022-08-11") },
+        FakeMovie { runtime: 118, ..FakeMovie::new(1094473, "The Beast", "2024-02-01") },
+        FakeMovie { runtime: 131, popularity: 0.5, ..FakeMovie::new(1180221, "Beast", "2024-05-01") },
         FakeMovie { imdb: Some("tt0113277"), ..FakeMovie::new(949, "Heat", "1995-12-15") },
+        FakeMovie { votes: 3, ..FakeMovie::new(1136496, "Wish", "2023-03-01") },
+        FakeMovie { votes: 2400, runtime: 95, ..FakeMovie::new(1022796, "Wish", "2023-11-13") },
     ]
 }
 
-/// A movie library with Beast (2026) in it, which TMDB has two of, and a
-/// TMDB connection.
+/// A movie library with Beast (2026) in it, which TMDB has none of (two
+/// from 2024, one from 2022), and a TMDB connection.
 async fn server(viewer: Viewer) -> Server {
     let dir = tempfile::tempdir().unwrap();
     let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
@@ -164,6 +166,7 @@ async fn members_are_refused_all_but_the_scan() {
     let posts = [
         (format!("/api/v1/works/{beast}/match"), Some(json!({ "provider": "tmdb", "id": "1094473", "alike": true }))),
         (format!("/api/v1/libraries/needs-match/{beast}/own"), None),
+        (format!("/api/v1/libraries/close-calls/{beast}/right"), None),
         (format!("/api/v1/libraries/problems/{file}/retry"), None),
         (format!("/api/v1/libraries/{library}/locations/{location}/forget"), None),
         (format!("/api/v1/libraries/{library}/locations/{location}/scan"), None),
@@ -173,6 +176,7 @@ async fn members_are_refused_all_but_the_scan() {
     }
     for uri in [
         "/api/v1/libraries/needs-match".to_owned(),
+        "/api/v1/libraries/close-calls".to_owned(),
         "/api/v1/metadata/candidates?title=Beast".to_owned(),
         "/api/v1/metadata/posters/tmdb/poster1094473.jpg".to_owned(),
         "/api/v1/libraries/problems".to_owned(),
@@ -203,21 +207,21 @@ async fn a_work_waiting_shows_its_path_what_its_name_says_and_why_each_candidate
     assert_eq!(item["tried"], "2026-11-18T11:06:40Z");
     let candidates = item["candidates"].as_array().unwrap();
     assert!(candidates.len() >= 2, "{candidates:?}");
-    // "The Beast" (2026) and "Beast" (2026) score alike: the same title
-    // once an article is left out, and the same year.
+    // "The Beast" (2024) and "Beast" (2024) score alike: the same title
+    // once an article is left out, and a year two off: neither is taken.
     let best = &candidates[0];
     assert_eq!(best["provider"], "tmdb");
     assert!(matches!(best["id"].as_str(), Some("1094473" | "1180221")), "{best}");
     assert_eq!(best["score"], candidates[1]["score"]);
-    assert_eq!(best["year"], 2026);
-    assert_eq!((best["same_title"].as_bool(), best["years_off"].as_u64()), (Some(true), Some(0)));
+    assert_eq!(best["year"], 2024);
+    assert_eq!((best["same_title"].as_bool(), best["years_off"].as_u64()), (Some(true), Some(2)));
     let reasons: Vec<(&str, bool)> = best["reasons"]
         .as_array()
         .unwrap()
         .iter()
         .map(|r| (r["kind"].as_str().unwrap(), r["good"].as_bool().unwrap()))
         .collect();
-    assert_eq!(reasons, vec![("title_same", true), ("year_same", true)]);
+    assert_eq!(reasons, vec![("title_same", true), ("year_off", false)]);
     // Served through Bosh, as the candidate search's are.
     let poster = best["poster"].as_str().unwrap();
     assert_eq!(poster, format!("/api/v1/metadata/posters/tmdb/poster{}.jpg", best["id"].as_str().unwrap()));
@@ -229,6 +233,48 @@ async fn a_work_waiting_shows_its_path_what_its_name_says_and_why_each_candidate
     assert_eq!(only["total"], 1);
     let other = s.get(&format!("/api/v1/libraries/needs-match?library={}", Uuid::from_u128(77))).await;
     assert_eq!(other["total"], 0);
+}
+
+#[tokio::test]
+async fn a_close_call_is_listed_with_what_settled_it_until_its_said_right() {
+    let s = server(OWNER).await;
+    let part = NewPart {
+        file: FileFacts {
+            path: "Wish (2023)/Wish (2023) Remux-1080p.mkv".into(),
+            size: 20,
+            modified: None,
+            version: None,
+            fingerprint: Some(vec![2; 8]),
+        },
+        position: 0,
+    };
+    let guess = Guess { kind: "movie", title: "Wish".into(), year: Some(2023), ids: Vec::new(), edition: None };
+    let wish = s.catalog.add_copy(s.location, vec![part], &guess).await.unwrap();
+    assert_eq!(s.matcher.match_library(s.library, || false).await.unwrap().matched, 1);
+    assert_eq!(s.get("/api/v1/libraries/needs-match").await["total"], 1, "only Beast waits");
+
+    let list = s.get("/api/v1/libraries/close-calls").await;
+    assert_eq!(list["total"], 1, "{list}");
+    let item = &list["items"][0];
+    assert_eq!(item["id"], wish.to_string());
+    assert_eq!((item["title"].as_str(), item["year"].as_i64()), (Some("Wish"), Some(2023)));
+    assert_eq!(item["path"], "/movies/Wish (2023)/Wish (2023) Remux-1080p.mkv");
+    assert_eq!(item["parsed"]["year"], 2023);
+    assert_eq!(item["settled"], "votes");
+    assert_eq!(item["matched"], "2026-11-18T11:06:40Z");
+    assert_eq!((item["chosen"]["id"].as_str(), item["chosen"]["votes"].as_u64()), (Some("1022796"), Some(2400)));
+    assert_eq!(item["chosen"]["poster"], "/api/v1/metadata/posters/tmdb/poster1022796.jpg");
+    assert_eq!(item["runners_up"][0]["id"], "1136496");
+    assert_eq!(item["runners_up"][0]["votes"], 3);
+    let other = s.get(&format!("/api/v1/libraries/close-calls?library={}", Uuid::from_u128(77))).await;
+    assert_eq!(other["total"], 0);
+
+    let uri = format!("/api/v1/libraries/close-calls/{wish}/right");
+    assert_eq!(s.send(Method::POST, &uri, None).await.status(), StatusCode::NO_CONTENT);
+    assert_eq!(s.get("/api/v1/libraries/close-calls").await["total"], 0);
+    let again = s.send(Method::POST, &uri, None).await;
+    assert_eq!(again.status(), StatusCode::NOT_FOUND);
+    assert_eq!(s.origin(wish).await, "provider", "still matched");
 }
 
 #[tokio::test]

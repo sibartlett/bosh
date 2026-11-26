@@ -2,7 +2,9 @@
 //! for administrators: the copies a search couldn't match on its own, each
 //! with its path, what its name says, and its best candidates with their
 //! posters, years and why they scored as they did; and making one the
-//! owner's own.
+//! owner's own. Beside them, the close calls: works matched without a
+//! clear lead, with what settled each and the runners-up, until the owner
+//! fixes the match (a work page's Fix the match) or says it's right.
 //!
 //! Searching again, entering an id and choosing are shared with a work
 //! page's Fix the match: `/metadata/candidates` and `/works/{id}/match`
@@ -16,7 +18,7 @@ use axum::extract::rejection::{PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use catalog::Waiting;
+use catalog::{Closed, Waiting};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -165,6 +167,139 @@ pub(crate) async fn list(
             Json(WaitingList { total: list.total, items: list.items.into_iter().map(|w| info(&state, w)).collect() })
                 .into_response()
         }
+        Err(err) => internal(&err.to_string()),
+    }
+}
+
+/// A work matched by a close call (scanning.md#needs-a-match).
+#[derive(Serialize, ToSchema)]
+pub(crate) struct CloseCallInfo {
+    /// The work's id: it plays and browses as matched.
+    id: Uuid,
+    library: LibraryName,
+    /// Its title and year, as matched.
+    title: String,
+    year: Option<i64>,
+    /// Its first file, by its whole path, when it has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    path: Option<String>,
+    /// What that file's name says.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    parsed: Option<ParsedName>,
+    /// When it was matched.
+    matched: String,
+    /// What settled it: `score` (it scored best, but not by much),
+    /// `runtime` (only its runtime is near the copy's), `votes`,
+    /// `popularity` or `order` (the provider's). More may come.
+    settled: String,
+    /// The candidate taken.
+    chosen: CandidateInfo,
+    /// The others that came near, best first.
+    runners_up: Vec<CandidateInfo>,
+}
+
+/// The close calls, the latest first.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct CloseCallList {
+    items: Vec<CloseCallInfo>,
+    /// Every close call: more than are listed when there are over 100.
+    total: usize,
+}
+
+fn close_info(state: &AppState, closed: Closed) -> CloseCallInfo {
+    let provider = closed.provider.clone();
+    let parsed = closed.path.as_deref().map(|path| {
+        let name = scan::names::parse_movie(path, max_year(state));
+        ParsedName {
+            title: name.title,
+            year: name.year,
+            edition: name.edition,
+            part: name.part,
+            tmdb_id: name.tmdb_id,
+            imdb_id: name.imdb_id,
+        }
+    });
+    CloseCallInfo {
+        id: closed.work,
+        library: LibraryName { id: closed.library, name: closed.library_name },
+        title: closed.title,
+        year: closed.year,
+        path: closed.root.as_deref().zip(closed.path.as_deref()).map(|(root, path)| whole_path(root, path)),
+        parsed,
+        matched: rfc3339(closed.decided),
+        settled: closed.call.settled,
+        chosen: CandidateInfo::kept(&provider, closed.call.chosen),
+        runners_up: closed.call.runners_up.into_iter().map(|c| CandidateInfo::kept(&provider, c)).collect(),
+    }
+}
+
+/// The works matched by a close call, in every library or one, the latest
+/// first, at most 100: matched, and listed for the owner to check.
+#[utoipa::path(
+    get,
+    path = "/libraries/close-calls",
+    operation_id = "list_close_calls",
+    tag = "libraries",
+    params(WaitingQuery),
+    responses(
+        (status = 200, description = "The close calls", body = CloseCallList),
+        (status = 400, description = "`library` isn't an id", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn close_calls(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    query: Result<Query<WaitingQuery>, QueryRejection>,
+) -> Response {
+    if let Err(response) = manager(&state, &headers).await {
+        return *response;
+    }
+    let Ok(Query(query)) = query else {
+        return ApiError::new(ErrorCode::BadRequest, "needsMatch.badLibrary").into_response();
+    };
+    match state.catalog.close_calls(query.library).await {
+        Ok(list) => Json(CloseCallList {
+            total: list.total,
+            items: list.items.into_iter().map(|c| close_info(&state, c)).collect(),
+        })
+        .into_response(),
+        Err(err) => internal(&err.to_string()),
+    }
+}
+
+/// Says a close call is right: it leaves the list, and the work keeps its
+/// match. Fixing the match from the work's page takes it off too.
+#[utoipa::path(
+    post,
+    path = "/libraries/close-calls/{work}/right",
+    operation_id = "close_call_right",
+    tag = "libraries",
+    params(("work" = Uuid, Path, description = "The work matched by a close call")),
+    responses(
+        (status = 204, description = "It's off the list"),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "The work has no close call", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn close_call_right(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    work: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    if let Err(response) = manager(&state, &headers).await {
+        return *response;
+    }
+    let Ok(Path(work)) = work else {
+        return ApiError::not_found().into_response();
+    };
+    match state.catalog.close_call_right(work).await {
+        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(false) => ApiError::new(ErrorCode::NotFound, "needsMatch.noCloseCall").into_response(),
         Err(err) => internal(&err.to_string()),
     }
 }

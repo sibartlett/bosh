@@ -89,6 +89,13 @@ pub(crate) struct CandidateInfo {
     poster: Option<String>,
     /// Why it scored as it did, signal by signal.
     reasons: Vec<ReasonInfo>,
+    /// How many have rated it on the provider, where matching kept it: what
+    /// tells namesakes apart.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    votes: Option<u32>,
+    /// Its runtime in minutes, where matching asked for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    runtime: Option<u32>,
 }
 
 /// Why a candidate scored as it did.
@@ -127,10 +134,12 @@ impl CandidateInfo {
             same_title: c.same_title,
             years_off: c.years_off,
             reasons,
+            votes: None,
+            runtime: None,
         }
     }
 
-    /// One kept for a work waiting in Needs a match.
+    /// One kept for a work waiting in Needs a match, or for a close call.
     pub(crate) fn kept(provider: &str, c: MatchCandidate) -> Self {
         let years_off = c.reasons.iter().find_map(|r| match r.kind.as_str() {
             "year_same" => Some(0),
@@ -157,6 +166,8 @@ impl CandidateInfo {
             original_title: None,
             year: c.year.and_then(|y| i32::try_from(y).ok()),
             score: u8::try_from(c.score.clamp(0, 100)).unwrap_or(0),
+            votes: c.votes.and_then(|v| u32::try_from(v).ok()),
+            runtime: c.runtime.and_then(|r| u32::try_from(r).ok()),
         }
     }
 }

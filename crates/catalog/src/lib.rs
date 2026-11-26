@@ -10,6 +10,7 @@ mod access;
 mod artwork;
 mod attention;
 mod browse;
+mod close_calls;
 mod editions;
 mod edits;
 mod labels;
@@ -35,11 +36,14 @@ pub use attention::{
     LibraryCounts, LocationFacts, PROBLEMS_AT_MOST, ProblemFile, ProblemList, RetryProbe, WAITING_AT_MOST, Waiting,
     WaitingList,
 };
+pub use close_calls::{CLOSE_CALLS_AT_MOST, CloseCallList, Closed};
 pub use edits::{ArtworkOption, EDITABLE, Edit, FieldValue, Replaced};
 pub use labels::{LABEL_AT_MOST, LABELS_AT_MOST, WorkChecked, clean_labels};
 pub use libraries::{Defaults, DefaultsChanged, Follows, LibraryChange};
 pub use local::{ArtworkSidecar, LocalFields, NameOf, Named, NfoSidecar, SubtitleSidecar};
-pub use matched::{MatchCandidate, MatchReason, MatchedWork, Metadata, NewArtwork, Unmatched, WorkFacts, Written};
+pub use matched::{
+    CloseCall, MatchCandidate, MatchReason, MatchedWork, Metadata, NewArtwork, Unmatched, WorkFacts, Written,
+};
 pub use people::{
     Credit, NewCredit, PersonDetail, PersonFacts, PersonFound, PersonToFetch, PersonWork, PhotoToFetch, WithoutCredits,
 };
