@@ -2,7 +2,7 @@
 //! them, and for administrators adding and removing them, with the folders
 //! on the server's computer to choose from.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use axum::Json;
@@ -19,7 +19,7 @@ use uuid::Uuid;
 
 use crate::artwork::PictureInfo;
 use crate::error::{ApiError, ErrorCode};
-use crate::events::{Audience, Event, EventType};
+use crate::events::Event;
 use crate::settings::present;
 use crate::time::rfc3339;
 use crate::{AppState, Viewer};
@@ -88,11 +88,19 @@ pub(crate) struct LocationInfo {
     /// How often it's walked whole: daily when watched, as a safety net,
     /// else every 6 hours.
     walk_every_hours: u64,
+    /// Whether it's being scanned now.
+    scanning: bool,
+    /// Whether a scan of it is queued or under way: asked for, or due, and
+    /// not ended. A scan waiting for its time, as a walk on a schedule
+    /// does, isn't. It may be queued and not yet `scanning`.
+    scan_queued: bool,
 }
 
 impl LocationInfo {
-    fn new(state: &AppState, location: catalog::Location, facts: Option<&LocationFacts>) -> Self {
+    fn new(state: &AppState, location: catalog::Location, facts: Option<&LocationFacts>, scan_queued: bool) -> Self {
         let watched = state.scans.get().is_some_and(|(_, watcher)| watcher.is_watched(location.id));
+        let scanning =
+            state.scans.get().is_some_and(|(scanner, _)| scanner.progress().iter().any(|p| p.location == location.id));
         let walk = if watched { scan::watch::WALK_WATCHED } else { scan::watch::WALK_UNWATCHED };
         Self {
             id: location.id,
@@ -104,6 +112,23 @@ impl LocationInfo {
             last_scanned: facts.and_then(|f| f.scanned_at).map(rfc3339),
             watched,
             walk_every_hours: walk.as_secs() / 3600,
+            scanning,
+            // Read apart: a scan may have begun between the two.
+            scan_queued: scan_queued || scanning,
+        }
+    }
+}
+
+/// Of `locations`, those with a scan queued or under way
+/// ([`LocationInfo`]'s `scan_queued`). None, when the queue can't be read:
+/// it's a hint, not worth failing what's asked for.
+async fn scans_queued(state: &AppState, locations: &[Uuid]) -> HashSet<Uuid> {
+    let subjects: Vec<String> = locations.iter().map(Uuid::to_string).collect();
+    match state.jobs.due(scan::SCAN_LOCATION, &subjects).await {
+        Ok(due) => due.iter().filter_map(|subject| subject.parse().ok()).collect(),
+        Err(err) => {
+            tracing::warn!("the scans queued can't be read: {err}");
+            HashSet::new()
         }
     }
 }
@@ -114,13 +139,16 @@ impl LibraryDetailInfo {
     async fn read(state: &AppState, detail: LibraryDetail, viewer: Viewer) -> Result<Self, CatalogError> {
         let locations = if viewer.admin {
             let facts = state.catalog.location_facts(detail.library.id).await?;
+            let ids: Vec<Uuid> = detail.locations.iter().map(|l| l.id).collect();
+            let queued = scans_queued(state, &ids).await;
             Some(
                 detail
                     .locations
                     .into_iter()
                     .map(|l| {
                         let of = facts.iter().find(|f| f.id == l.id);
-                        LocationInfo::new(state, l, of)
+                        let queued = queued.contains(&l.id);
+                        LocationInfo::new(state, l, of, queued)
                     })
                     .collect(),
             )
@@ -465,11 +493,13 @@ pub(crate) async fn add_location(
     match state.catalog.add_location(id, location).await {
         Ok(Some(location)) => {
             publish(&state, id);
-            if let Err(err) = scan::queue(&state.jobs, &[location.id], jobs::Class::Waiting).await {
+            let queued = scan::queue(&state.jobs, &[location.id], jobs::Class::Waiting).await;
+            if let Err(err) = &queued {
                 tracing::error!(library = %id, "a new folder's first scan can't be queued: {err}");
             }
             let facts = LocationFacts { id: location.id, files: 0, scanned_at: None, offline_since: None };
-            (StatusCode::CREATED, Json(LocationInfo::new(&state, location, Some(&facts)))).into_response()
+            let info = LocationInfo::new(&state, location, Some(&facts), queued.is_ok());
+            (StatusCode::CREATED, Json(info)).into_response()
         }
         Ok(None) => ApiError::not_found().into_response(),
         Err(CatalogError::Invalid { why, .. }) => invalid("locations", why),
@@ -672,6 +702,10 @@ const PACE_AFTER_MS: i64 = 10_000;
 pub(crate) struct ScanStatus {
     /// Whether one of its locations is being scanned now.
     scanning: bool,
+    /// Whether a scan of one of its locations is queued or under way:
+    /// asked for, or due, and not ended. A library scanned now is queued
+    /// until every location's scan has ended, however many there are.
+    queued: bool,
     /// When the earliest scan running began.
     #[serde(skip_serializing_if = "Option::is_none")]
     started: Option<String>,
@@ -726,11 +760,12 @@ pub(crate) async fn scan_status(
     let Ok(Path(id)) = id else {
         return ApiError::not_found().into_response();
     };
-    match state.catalog.library(id).await {
-        Ok(Some(_)) => {}
+    let locations: Vec<Uuid> = match state.catalog.library(id).await {
+        Ok(Some(detail)) => detail.locations.iter().map(|l| l.id).collect(),
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return internal(&err),
-    }
+    };
+    let queued = !scans_queued(&state, &locations).await.is_empty();
     let counts = match state.catalog.library_counts(id).await {
         Ok(counts) => counts,
         Err(err) => return internal(&err),
@@ -742,7 +777,9 @@ pub(crate) async fn scan_status(
         .unwrap_or_default();
     let now = state.context.clock().now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
     let now = i64::try_from(now.as_millis()).unwrap_or(i64::MAX);
-    Json(status_of(&running, now, counts)).into_response()
+    // Read apart: a scan may have begun between the two.
+    let queued = queued || !running.is_empty();
+    Json(ScanStatus { queued, ..status_of(&running, now, counts) }).into_response()
 }
 
 /// The status `running` scans make at `now`, with the library's `counts`.
@@ -767,6 +804,7 @@ fn status_of(running: &[scan::ScanProgress], now: i64, counts: catalog::LibraryC
     }
     ScanStatus {
         scanning: !running.is_empty(),
+        queued: false,
         started: running.iter().map(|p| p.started).min().map(rfc3339),
         first: running.iter().any(|p| p.first),
         listed: running.iter().all(|p| p.listed),
@@ -1220,9 +1258,7 @@ fn internal(err: &CatalogError) -> Response {
 
 /// Tells clients a library was added, changed or removed.
 pub(crate) fn publish(state: &AppState, library: Uuid) {
-    let mut data = serde_json::Map::new();
-    data.insert("library".into(), library.to_string().into());
-    state.hub.publish(Event::new(EventType::LibraryChanged, Audience::Everyone, data));
+    state.hub.publish(Event::library_changed(library));
 }
 
 #[cfg(test)]

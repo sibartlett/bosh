@@ -35,7 +35,8 @@ pub mod picture;
 pub mod refresh;
 pub mod score;
 
-use std::sync::Arc;
+use std::collections::BTreeSet;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, UNIX_EPOCH};
 
 use catalog::{Catalog, CatalogError, MatchCandidate, Metadata, NewArtwork, NewCredit, Unmatched, Written};
@@ -76,6 +77,34 @@ pub enum MatchError {
     Provider(#[from] ProviderError),
 }
 
+/// What matching or fetching changed in works after their scan, which
+/// pages showing them refresh for (the scan's own end came before).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorksChange {
+    /// Works in this library were matched, merged, credited, or left in
+    /// Needs a match.
+    Library(Uuid),
+    /// Pictures were fetched, for works in any library.
+    Pictures,
+}
+
+/// Who's told of works' changes. Each listener has its own queue without
+/// a limit; one that's gone is let go.
+#[derive(Default)]
+pub(crate) struct Announcer(Mutex<Vec<tokio::sync::mpsc::UnboundedSender<WorksChange>>>);
+
+impl Announcer {
+    pub(crate) fn listen(&self) -> tokio::sync::mpsc::UnboundedReceiver<WorksChange> {
+        let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).push(sender);
+        receiver
+    }
+
+    pub(crate) fn send(&self, change: WorksChange) {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).retain(|listener| listener.send(change).is_ok());
+    }
+}
+
 /// What a run did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Matched {
@@ -93,6 +122,15 @@ pub struct Matched {
     pub no_provider: bool,
     /// It stopped early, as asked.
     pub stopped: bool,
+    /// The libraries whose works it changed.
+    pub libraries: BTreeSet<Uuid>,
+}
+
+impl Matched {
+    /// Works it changed, in any way.
+    fn changes(&self) -> usize {
+        self.matched + self.merged + self.waiting + self.credited
+    }
 }
 
 /// Matches works, and runs [`MATCH`] jobs.
@@ -100,6 +138,7 @@ pub struct Matcher {
     context: Context,
     catalog: Catalog,
     connections: Connections,
+    announcer: Announcer,
 }
 
 /// What the provider said of one work.
@@ -112,7 +151,30 @@ enum Outcome {
 
 impl Matcher {
     pub fn new(context: Context, catalog: Catalog, connections: Connections) -> Arc<Self> {
-        Arc::new(Self { context, catalog, connections })
+        Arc::new(Self { context, catalog, connections, announcer: Announcer::default() })
+    }
+
+    /// Each library whose works a run changed, from now on.
+    pub fn changes(&self) -> tokio::sync::mpsc::UnboundedReceiver<WorksChange> {
+        self.announcer.listen()
+    }
+
+    /// Matches what's waiting in `library`, and says so if its works
+    /// changed: also when the run ends early, as what it wrote stays.
+    async fn match_one(
+        &self,
+        provider: &dyn MetadataProvider,
+        library: Uuid,
+        stop: &impl Fn() -> bool,
+        matched: &mut Matched,
+    ) -> Result<(), MatchError> {
+        let before = matched.changes();
+        let result = self.match_in(provider, library, stop, matched).await;
+        if matched.changes() > before {
+            matched.libraries.insert(library);
+            self.announcer.send(WorksChange::Library(library));
+        }
+        result
     }
 
     /// The schedule that looks at every library.
@@ -139,7 +201,7 @@ impl Matcher {
         };
         for library in self.catalog.libraries().await? {
             if library.kind == "movies" {
-                self.match_in(provider.as_ref(), library.id, &stop, &mut matched).await?;
+                self.match_one(provider.as_ref(), library.id, &stop, &mut matched).await?;
             }
             if matched.stopped {
                 break;
@@ -155,7 +217,7 @@ impl Matcher {
             matched.no_provider = true;
             return Ok(matched);
         };
-        self.match_in(provider.as_ref(), library, &stop, &mut matched).await?;
+        self.match_one(provider.as_ref(), library, &stop, &mut matched).await?;
         Ok(matched)
     }
 

@@ -76,9 +76,10 @@ pub trait Source: Send + Sync {
     /// What changed since `cursor` ([Finding changes](#finding-changes)).
     fn changes(&self, cursor: Option<Cursor>) -> BoxFuture<'_, Result<Changes>>;
     /// Wakes the caller when changes are waiting, for backends that can push:
-    /// once as soon as it's watching, then on each change but to what
-    /// `ignore` names; it ends when no more will come, and the location is
-    /// walked instead.
+    /// once as soon as it's watching (with everything changed, since what
+    /// changed before isn't known), then on each change but to what
+    /// `ignore` names, saying where ([Finding changes](#finding-changes));
+    /// it ends when no more will come, and the location is walked instead.
     fn watch(&self, ignore: Ignore) -> Option<BoxStream<'static, Nudge>> { None }
 
     /// Reads bytes: the whole file or a range.
@@ -156,10 +157,27 @@ pub struct Changes {
 }
 ```
 
-- **Push** backends also send nudges from `watch`, and the scanner calls
-  `changes` when nudged and on a schedule, in case a nudge was lost. The
-  `local` backend has no record of what changed: its `changes` is a full
-  listing, so a nudge means a walk.
+- **Push** backends also send nudges from `watch`, and each nudge carries
+  where things changed, since the `local` backend keeps no record to ask
+  later: its `changes` is a full listing, read on a schedule in case events
+  were lost. A nudge is the paths that changed, or everything (the watch
+  began, the system lost events, or too many changed at once):
+
+  ```rust
+  pub enum Nudge {
+      Paths(BTreeSet<SourcePath>),  // these changed: a file or folder made, changed, removed or renamed (both names)
+      Everything,                   // what changed isn't known: walk the location
+  }
+  ```
+
+  The backend gathers what changes while a nudge waits to be taken into
+  that nudge, so none is lost when the scanner is busy: paths join the
+  waiting set, and past 256 of them, or with events lost, it becomes
+  `Everything`. The scanner scans what a nudge names
+  ([scanning.md](scanning.md#scanning-what-changed)), and walks the
+  location for `Everything`. Planned, not built yet: `Nudge` is a bare
+  wake-up for now, and each settled burst of nudges queues a walk of the
+  whole location, until scanning what changed is built.
 - **Cursor** backends answer `changes` from their own record of what
   changed (the federation change feed, a debrid service's list by time
   added).

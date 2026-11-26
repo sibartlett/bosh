@@ -9,13 +9,17 @@
 //  - `jellyfin`, the Jellyfin-compatible API, sits beside the server's own
 //    API and never depends on it: both are made of the same parts;
 //  - `cast`, casting to the network's devices, is one of those parts: it
-//    depends on neither API, which call it.
+//    depends on neither API, which call it;
+//  - `scan` copies the workspace's lints rather than taking them, so its
+//    test build's counting allocator may use `unsafe`: its copy is the
+//    workspace's, but for `unsafe_code` denied rather than forbidden.
 //
 // Licenses are cargo deny's (deny.toml). Development dependencies don't
 // count: tests may reach across.
 //
 //   bun scripts/check-boundaries.mjs     lists what it finds, and fails if anything
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 
 const meta = JSON.parse(
   execFileSync("cargo", ["metadata", "--format-version", "1", "--locked"], {
@@ -60,6 +64,49 @@ if (reaches(idOf("jellyfin")).includes("api"))
 for (const api of ["api", "jellyfin"])
   if (reaches(idOf("cast")).includes(api)) found.push(`cast depends on ${api}: the APIs call casting, not the other way`);
 for (const dep of reaches(idOf("transcoder-api"))) found.push(`transcoder-api depends on ${dep}: it holds only the protocol's types`);
+
+/** The lints in a Cargo.toml's tables named `prefix.<tool>`, as `tool.lint = level`. */
+function lints(path, prefix) {
+  const found = new Map();
+  let tool = null;
+  // Under `[prefix]` itself, a lint is named with its tool: `clippy.x = …`.
+  let dotted = false;
+  for (const raw of readFileSync(new URL(`../${path}`, import.meta.url), "utf8").split("\n")) {
+    const line = raw.replace(/#.*/, "").trim();
+    if (line.startsWith("[")) {
+      // An array of tables (`[[bin]]`) is no lints' table.
+      const table = line.match(/^\[([^\[\]]+)\]$/);
+      const name = table?.[1].trim();
+      tool = name?.startsWith(`${prefix}.`) ? name.slice(prefix.length + 1) : null;
+      dotted = name === prefix;
+      continue;
+    }
+    // `lint = "level"`, or `lint = { level = "level", priority = n }`.
+    const lint = line.match(/^([\w.-]+)\s*=\s*(?:"(\w+)"|\{(.*)\})$/);
+    if (!lint || !(tool || dotted)) continue;
+    const key = dotted ? lint[1] : `${tool}.${lint[1]}`;
+    if (!/^[\w-]+\.[\w-]+$/.test(key)) continue;
+    const level = lint[2] ?? lint[3].match(/level\s*=\s*"(\w+)"/)?.[1] ?? "unreadable";
+    const priority = Number(lint[3]?.match(/priority\s*=\s*(-?\d+)/)?.[1] ?? 0);
+    found.set(key, { level, priority });
+  }
+  return found;
+}
+
+const workspaceLints = lints("Cargo.toml", "workspace.lints");
+const scanLints = lints("crates/scan/Cargo.toml", "lints");
+const scanShould = new Map(workspaceLints);
+const unsafe = scanShould.get("rust.unsafe_code");
+if (unsafe?.level === "forbid") scanShould.set("rust.unsafe_code", { ...unsafe, level: "deny" });
+const shown = (lint) => (lint ? `${lint.level}${lint.priority ? ` (priority ${lint.priority})` : ""}` : "missing");
+if (!workspaceLints.size) found.push("the workspace's lints weren't found in Cargo.toml: update scripts/check-boundaries.mjs");
+for (const [lint, should] of scanShould) {
+  const is = scanLints.get(lint);
+  if (is?.level !== should.level || is?.priority !== should.priority)
+    found.push(`scan's ${lint} is ${shown(is)}, not ${shown(should)}: keep crates/scan/Cargo.toml's lints the workspace's`);
+}
+for (const lint of scanLints.keys())
+  if (!scanShould.has(lint)) found.push(`scan has ${lint}, which the workspace's lints don't: keep them the same`);
 
 if (found.length) {
   console.error(found.join("\n"));

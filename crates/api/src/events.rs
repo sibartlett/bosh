@@ -80,7 +80,9 @@ pub enum EventType {
     /// A connection's health changed: its `connection` id and `health`
     /// (administrators only).
     ConnectionHealth,
-    /// A library was added, changed or removed: its `library` id.
+    /// A library was added, changed or removed, or its works changed
+    /// after their scan (matched, or their pictures fetched): its
+    /// `library` id.
     LibraryChanged,
     /// A scan of one of a library's locations began: its `library` and
     /// `location` ids. A stream that starts afresh, or after `reset`,
@@ -157,6 +159,15 @@ impl Event {
         data.insert("location".to_owned(), Value::from(change.location.to_string()));
         let kind = if change.running { EventType::ScanStarted } else { EventType::ScanFinished };
         Self::new(kind, Audience::Everyone, data)
+    }
+
+    /// A library added, changed or removed, or its works changed after
+    /// their scan (matched, their pictures fetched): `library_changed`, for
+    /// everyone.
+    pub fn library_changed(library: Uuid) -> Self {
+        let mut data = Map::new();
+        data.insert("library".to_owned(), Value::from(library.to_string()));
+        Self::new(EventType::LibraryChanged, Audience::Everyone, data)
     }
 
     /// A change to a profile's data on a work: `work_changed`, to that
