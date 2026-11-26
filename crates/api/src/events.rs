@@ -337,7 +337,7 @@ pub(crate) async fn stream(
         return ApiError::unauthorized().into_response();
     };
     let Ok(Query(query)) = query else {
-        return ApiError::new(ErrorCode::BadRequest, "`after` must be an event's id.").into_response();
+        return ApiError::new(ErrorCode::BadRequest, "events.badAfter").into_response();
     };
     let after = query.after.or_else(|| {
         let header = headers.get("last-event-id")?;

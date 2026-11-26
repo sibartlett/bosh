@@ -140,7 +140,7 @@ notices and saying where it came from.
 | `apps/server/src/providers`, `metadata.rs`, `images.rs` | Metadata providers and the blob store |
 | `auth/`, `oauth/`, `two_step.rs` | Sign-in, scopes, two-step |
 | `livetv/` | Live TV: IPTV, guides, failover |
-| `backup.rs`, `store.rs`, `i18n.rs` | Backups, storage clean-up, translations |
+| `backup.rs`, `store.rs`, `i18n.rs` | Backups, storage clean-up, translations (`i18n.rs` and its English catalog are brought: the `i18n` crate) |
 | `deploy/` | The Docker image, Windows installers, Synology package, Unraid template and service files, renamed ([ops.md](specs/ops.md#where-it-runs)) |
 | `cast/`, `airplay/` | Casting to AirPlay devices from phase 1c, Google Cast from 1e |
 | Requests and the Radarr and Sonarr connections | Radarr and Sonarr connections in phase 7, requests in phase 8 |

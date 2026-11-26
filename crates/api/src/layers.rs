@@ -10,7 +10,7 @@ use axum::response::{IntoResponse, Response};
 use tracing::Instrument;
 
 use crate::error::{ApiError, ErrorCode};
-use crate::{AppState, PLAY_TIME_LIMIT, REQUEST_TIME_LIMIT};
+use crate::{AppState, PLAY_TIME_LIMIT, REQUEST_TIME_LIMIT, language};
 
 pub(crate) const HEADERS: [(HeaderName, &str); 4] = [
     (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
@@ -39,14 +39,19 @@ async fn every_answer(State(state): State<AppState>, mut request: Request, next:
     let span = tracing::info_span!("request", %id, method = %request.method(), route = tracing::field::Empty);
     let started = state.context.clock().elapsed();
     let path = request.uri().path().to_owned();
+    // Only the API writes words; the web client's files have none.
+    let language = if is_api(&path) { Some(language::choose(&state, request.headers()).await) } else { None };
     let mut response = if is_api(&path) && *state.stopping.borrow() {
         ApiError::unavailable_stopping().into_response()
     } else {
         request.extensions_mut().insert(id);
+        if let Some(language) = language {
+            request.extensions_mut().insert(language);
+        }
         next.run(request).instrument(span.clone()).await
     };
-    if is_api(&path) {
-        response = in_the_error_shape(response);
+    if let Some(language) = language {
+        response = language::localized(in_the_error_shape(response), language);
     }
     // Until the answer's headers: a stream's body goes on after.
     let took = state.context.clock().elapsed().saturating_sub(started);
@@ -79,11 +84,7 @@ pub(crate) fn from_this_site(request: &Request) -> bool {
 /// Refuses an API change that isn't the web client's own.
 async fn only_from_this_site(request: Request, next: Next) -> Response {
     if is_api(request.uri().path()) && !from_this_site(&request) {
-        return ApiError::new(
-            ErrorCode::Forbidden,
-            "A change from the web client needs the `X-Requested-With: web` header.",
-        )
-        .into_response();
+        return ApiError::new(ErrorCode::Forbidden, "errors.notFromThisSite").into_response();
     }
     next.run(request).await
 }
@@ -103,7 +104,7 @@ async fn not_found(request: Request) -> Response {
 
 async fn method_not_allowed(uri: Uri) -> Response {
     if is_api(uri.path()) {
-        ApiError::new(ErrorCode::MethodNotAllowed, "That route doesn't take this method.").into_response()
+        ApiError::new(ErrorCode::MethodNotAllowed, "errors.methodNotAllowed").into_response()
     } else {
         StatusCode::METHOD_NOT_ALLOWED.into_response()
     }
@@ -120,13 +121,13 @@ pub(crate) fn in_the_error_shape(response: Response) -> Response {
         return response;
     }
     let (code, message) = match status {
-        StatusCode::PAYLOAD_TOO_LARGE => (ErrorCode::TooLarge, "The request is too large."),
-        StatusCode::UNPROCESSABLE_ENTITY => (ErrorCode::Invalid, "The request's fields failed their checks."),
-        StatusCode::NOT_FOUND => (ErrorCode::NotFound, "There's nothing here."),
-        StatusCode::METHOD_NOT_ALLOWED => (ErrorCode::MethodNotAllowed, "That route doesn't take this method."),
-        StatusCode::SERVICE_UNAVAILABLE => (ErrorCode::Unavailable, "The server can't answer that now. Try again."),
-        status if status.is_client_error() => (ErrorCode::BadRequest, "The server couldn't read the request."),
-        _ => (ErrorCode::Internal, "Something went wrong in the server."),
+        StatusCode::PAYLOAD_TOO_LARGE => (ErrorCode::TooLarge, "errors.tooLarge"),
+        StatusCode::UNPROCESSABLE_ENTITY => (ErrorCode::Invalid, "errors.fieldsFailed"),
+        StatusCode::NOT_FOUND => (ErrorCode::NotFound, "errors.notFound"),
+        StatusCode::METHOD_NOT_ALLOWED => (ErrorCode::MethodNotAllowed, "errors.methodNotAllowed"),
+        StatusCode::SERVICE_UNAVAILABLE => (ErrorCode::Unavailable, "errors.cantAnswerNow"),
+        status if status.is_client_error() => (ErrorCode::BadRequest, "errors.unreadableRequest"),
+        _ => (ErrorCode::Internal, "errors.internal"),
     };
     // The status stays what it was, and headers such as `Allow` and
     // `Retry-After` stay too; the body and its type are the shape's.
@@ -134,6 +135,8 @@ pub(crate) fn in_the_error_shape(response: Response) -> Response {
     let (shaped, body) = ApiError::new(code, message).into_response().into_parts();
     parts.headers.remove(header::CONTENT_LENGTH);
     parts.headers.extend(shaped.headers);
+    // The error, for its words in the request's language.
+    parts.extensions.extend(shaped.extensions);
     Response::from_parts(parts, body)
 }
 
@@ -150,7 +153,7 @@ pub(crate) async fn play_time_limit(request: Request, next: Next) -> Response {
 async fn limited(limit: std::time::Duration, request: Request, next: Next) -> Response {
     match tokio::time::timeout(limit, next.run(request)).await {
         Ok(response) => response,
-        Err(_) => ApiError::new(ErrorCode::Unavailable, "That took too long. Try again.").into_response(),
+        Err(_) => ApiError::new(ErrorCode::Unavailable, "errors.tookTooLong").into_response(),
     }
 }
 

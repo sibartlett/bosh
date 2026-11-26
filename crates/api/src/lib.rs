@@ -15,6 +15,7 @@ mod connections;
 mod error;
 pub mod events;
 pub mod gate;
+mod language;
 mod layers;
 mod libraries;
 mod manage;
@@ -160,6 +161,9 @@ pub(crate) struct Inner {
     pub(crate) restart: OnceLock<watch::Sender<bool>>,
     /// Held while a backup to restore from is uploaded: one at a time.
     pub(crate) receiving: tokio::sync::Mutex<()>,
+    /// The server's language as the catalogs have it, once read
+    /// ([`language`]).
+    server_language: std::sync::RwLock<Option<&'static str>>,
     pub(crate) stopping: watch::Sender<bool>,
     stop_called: AtomicBool,
     openapi: String,
@@ -228,6 +232,7 @@ impl Api {
             backups: OnceLock::new(),
             restart: OnceLock::new(),
             receiving: tokio::sync::Mutex::new(()),
+            server_language: std::sync::RwLock::new(None),
             stopping: watch::Sender::new(false),
             stop_called: AtomicBool::new(false),
             openapi: openapi_json(),

@@ -434,7 +434,7 @@ impl Catalog {
         .await?;
         match reachable {
             None => return Ok(None),
-            Some(true) => return Err(crate::invalid("location", "only an offline folder's files can be forgotten")),
+            Some(true) => return Err(crate::invalid("location", "catalog.invalid.onlineFolder")),
             Some(false) => {}
         }
         let forgotten = forget_files(&mut tx, &self.context, location, now).await?;

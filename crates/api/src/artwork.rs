@@ -107,7 +107,7 @@ pub(crate) async fn get(
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => {
             tracing::error!(%work, "can't read a work's picture: {err}");
-            return ApiError::new(ErrorCode::Internal, "Something went wrong in the server.").into_response();
+            return ApiError::new(ErrorCode::Internal, "errors.internal").into_response();
         }
     };
     serve_blob(&state, &headers, &picture.hash, asked).await
@@ -141,7 +141,7 @@ pub(crate) async fn serve_blob(state: &AppState, headers: &HeaderMap, hash: &str
         }
         Err(err) => {
             tracing::error!(hash, "can't read a picture from the blob store: {err}");
-            return ApiError::new(ErrorCode::Internal, "Something went wrong in the server.").into_response();
+            return ApiError::new(ErrorCode::Internal, "errors.internal").into_response();
         }
     };
     // Only what its own bytes say it is: never what a server once said. One

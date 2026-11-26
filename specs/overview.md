@@ -419,6 +419,7 @@ interfaces settle before they're split.
 | `automation` | Wanted works, calendar; later requests, indexers, download clients, release choice, import, sending wants to Radarr and Sonarr | `catalog`, `scan`, outside services |
 | `jobs` | The queue, its scheduler, retries, resource claims and the bounded CPU pool ([Work and the scheduler](#work-and-the-scheduler)) | `db`; every part queues jobs through it |
 | `context` | What every part is given: the clock, the source of random numbers, request ids ([practices.md](practices.md#rust)) | Nothing: every part depends on it |
+| `i18n` | The server's catalogs of words (`crates/i18n/locales/<language>.json`), matching a request's language, looking words up ([api.md](api.md#languages)) | Nothing; `api` and `jellyfin` write their words with it |
 | `integrations` | The registry of integrations, connections, settings and secrets, health, budgets, outside requests, locators, the read proxy | Every part that uses an outside service |
 | role crates | `sources-api`, `live-api`, `automation-api`, `metadata-api`, `notify-api`: each role's traits, no logic | Integrations, and the parts with the rules |
 | `sources` | Change cursors for every location, the read cache, reads per source | `scan`, `playback`, `automation`, `transcoder` |

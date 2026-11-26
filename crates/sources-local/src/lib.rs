@@ -103,7 +103,8 @@ impl Connection for LocalConnection {
     }
 }
 
-/// The local connection's name, as administrators see it.
+/// The local connection's name as it's saved: the API says it in the
+/// request's language (`connections.thisComputer`).
 pub const THIS_COMPUTER: &str = "This computer";
 
 #[derive(Debug, thiserror::Error)]

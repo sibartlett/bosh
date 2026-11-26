@@ -102,10 +102,7 @@ pub(crate) async fn search(
     let Some(viewer) = state.auth.viewer(&headers).await else {
         return ApiError::unauthorized().into_response();
     };
-    let bad = || {
-        ApiError::new(ErrorCode::BadRequest, "`q` is what to find, up to 200 characters, and `limit` 1 to 200.")
-            .into_response()
-    };
+    let bad = || ApiError::new(ErrorCode::BadRequest, "search.badQuery").into_response();
     let Ok(Query(query)) = query else {
         return bad();
     };
@@ -153,5 +150,5 @@ pub(crate) async fn search(
 
 fn internal(err: &catalog::CatalogError) -> Response {
     tracing::error!("the catalog can't be searched: {err}");
-    ApiError::new(ErrorCode::Internal, "The search couldn't be done.").into_response()
+    ApiError::new(ErrorCode::Internal, "search.failed").into_response()
 }

@@ -76,10 +76,10 @@ impl Catalog {
         country: Option<&str>,
     ) -> Result<DefaultsChanged, CatalogError> {
         if language.is_some_and(|l| !is_language(l)) {
-            return Err(invalid("language", "it isn't a language tag"));
+            return Err(invalid("language", "catalog.invalid.notALanguage"));
         }
         if country.is_some_and(|c| !is_country(c)) {
-            return Err(invalid("country", "it isn't a two-letter country code"));
+            return Err(invalid("country", "catalog.invalid.notACountry"));
         }
         let old =
             sqlx::query!("SELECT language, country FROM catalog_defaults WHERE id = 1").fetch_one(&mut **tx).await?;
@@ -128,15 +128,17 @@ impl Catalog {
     /// no such library.
     pub async fn change_library(&self, id: Uuid, change: LibraryChange) -> Result<Option<LibraryDetail>, CatalogError> {
         let name = match change.name.as_deref().map(str::trim) {
-            Some("") => return Err(invalid("name", "it's empty")),
-            Some(name) if name.chars().count() > NAME_AT_MOST => return Err(invalid("name", "it's too long")),
+            Some("") => return Err(invalid("name", "catalog.invalid.nameEmpty")),
+            Some(name) if name.chars().count() > NAME_AT_MOST => {
+                return Err(invalid("name", "catalog.invalid.tooLong"));
+            }
             name => name,
         };
         if change.language.as_ref().and_then(Option::as_deref).is_some_and(|l| !is_language(l)) {
-            return Err(invalid("language", "it isn't a language tag"));
+            return Err(invalid("language", "catalog.invalid.notALanguage"));
         }
         if change.country.as_ref().and_then(Option::as_deref).is_some_and(|c| !is_country(c)) {
-            return Err(invalid("country", "it isn't a two-letter country code"));
+            return Err(invalid("country", "catalog.invalid.notACountry"));
         }
         let mut tx = self.db.write().await?;
         let Some(before) = sqlx::query!(
@@ -194,7 +196,7 @@ impl Catalog {
     /// caller first. `None` when there's no such library.
     pub async fn add_location(&self, library: Uuid, location: NewLocation) -> Result<Option<Location>, CatalogError> {
         if location.root.is_empty() || location.root.len() > ROOT_AT_MOST || location.root.contains('\0') {
-            return Err(invalid("root", "it's empty, too long, or has a NUL"));
+            return Err(invalid("root", "catalog.invalid.badRoot"));
         }
         let mut tx = self.db.write().await?;
         let there = sqlx::query_scalar!(r#"SELECT COUNT(*) AS "n!: i64" FROM libraries WHERE id = ?1"#, library)
@@ -210,10 +212,10 @@ impl Catalog {
         .fetch_all(&mut *tx)
         .await?;
         if rows.len() >= LOCATIONS_AT_MOST {
-            return Err(invalid("root", "the library has as many folders as it can"));
+            return Err(invalid("root", "catalog.invalid.tooManyFolders"));
         }
         if rows.iter().any(|r| r.connection == location.connection && r.root == location.root) {
-            return Err(invalid("root", "the library has that folder already"));
+            return Err(invalid("root", "catalog.invalid.folderAlready"));
         }
         let position = rows.iter().map(|r| r.position).max().map_or(0, |p| p.saturating_add(1));
         let id = self.context.new_id();
@@ -254,7 +256,7 @@ impl Catalog {
             return Ok(false);
         }
         if count <= 1 {
-            return Err(invalid("location", "a library keeps at least one folder"));
+            return Err(invalid("location", "catalog.invalid.keepsOneFolder"));
         }
         let works = sqlx::query_scalar!(
             r#"SELECT DISTINCT c.work_id AS "work!: Uuid" FROM files f
@@ -286,7 +288,7 @@ impl Catalog {
         known.sort_unstable();
         sent.sort_unstable();
         if known != sent {
-            return Err(invalid("libraries", "they aren't every library, each once"));
+            return Err(invalid("libraries", "catalog.invalid.notEveryLibrary"));
         }
         let seq = next_seq(&mut tx).await?;
         for (position, id) in ids.iter().enumerate() {

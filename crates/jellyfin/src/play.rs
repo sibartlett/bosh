@@ -26,7 +26,10 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use futures_util::TryStreamExt;
-use playback::{Asked, Limit, PlayError, PlayRequest, PlayState, Played, Report, StreamAnswer, StreamError, Who};
+use i18n::Text;
+use playback::{
+    Asked, Limit, PlayError, PlayRequest, PlayState, Played, Report, StreamAnswer, StreamError, Unplayable, Who,
+};
 use serde::Serialize;
 use sources_api::{Source, SourceError, SourcePath};
 use uuid::Uuid;
@@ -362,7 +365,7 @@ fn play_info_error(err: PlayError) -> JfResult<Response> {
             "NoCompatibleStream"
         }
         PlayError::LimitReached { .. } | PlayError::TooMany => "RateLimitExceeded",
-        PlayError::Unavailable(why) => return Err(JfError::Unavailable(format!("This can't play now: {why}."))),
+        PlayError::Unavailable(why) => return Err(JfError::Unavailable(can_t_play_now(why))),
         PlayError::Gone => return Err(JfError::NotFound),
         PlayError::Catalog(err) => return Err(err.into()),
     };
@@ -463,7 +466,7 @@ async fn direct_file(
         Ok(answer) => serve(answer, method, headers).await,
         Err(StreamError::Unavailable(why)) => {
             tracing::warn!("a stream can't be made: {why}");
-            Err(JfError::Unavailable("The stream can't be made now. Try again.".into()))
+            Err(JfError::Unavailable("play.streamNotMade".into()))
         }
         Err(_) => Err(JfError::NotFound),
     }
@@ -496,20 +499,25 @@ async fn alive_stream(
         Err(StreamError::Gone | StreamError::NotFound) => None,
         Err(StreamError::Unavailable(why)) => {
             tracing::warn!("a stream can't be made: {why}");
-            Some(Err(JfError::Unavailable("The stream can't be made now. Try again.".into())))
+            Some(Err(JfError::Unavailable("play.streamNotMade".into())))
         }
     }
+}
+
+/// "This can't play now", and why.
+fn can_t_play_now(why: Unplayable) -> Text {
+    Text::new("play.unavailable").with_words("why", Text::new(why.words()))
 }
 
 fn stream_error(err: PlayError) -> JfError {
     match err {
         PlayError::NotFound | PlayError::Gone => JfError::NotFound,
-        PlayError::NotPlayable(_) => JfError::Unavailable("No copy of this plays now.".into()),
-        PlayError::Unavailable(why) => JfError::Unavailable(format!("This can't play now: {why}.")),
+        PlayError::NotPlayable(_) => JfError::Unavailable("jellyfin.notPlayable".into()),
+        PlayError::Unavailable(why) => JfError::Unavailable(can_t_play_now(why)),
         PlayError::LimitReached { limit: Limit::NoVideoConversion, .. } => {
-            JfError::Unavailable("This server doesn't convert video, and no copy plays as it is.".into())
+            JfError::Unavailable("jellyfin.noVideoConversion".into())
         }
-        PlayError::LimitReached { .. } => JfError::Unavailable("Too many streams play at once.".into()),
+        PlayError::LimitReached { .. } => JfError::Unavailable("jellyfin.tooManyStreams".into()),
         PlayError::TooMany => JfError::TooMany(1),
         PlayError::Catalog(err) => err.into(),
     }
@@ -532,7 +540,7 @@ async fn hls(
         | Err(StreamError::NotFound | StreamError::Gone) => Err(JfError::NotFound),
         Err(StreamError::Unavailable(why)) => {
             tracing::warn!("a stream can't be made: {why}");
-            Err(JfError::Unavailable("The stream can't be made now. Try again.".into()))
+            Err(JfError::Unavailable("play.streamNotMade".into()))
         }
     }
 }
@@ -592,7 +600,7 @@ async fn file(
             Err(SourceError::NotFound) => return Err(JfError::NotFound),
             Err(err) => {
                 tracing::warn!("a stream's file can't be read: {err}");
-                return Err(JfError::Unavailable("The file can't be read now. Try again.".into()));
+                return Err(JfError::Unavailable("play.fileUnreadable".into()));
             }
         }
     };
@@ -862,7 +870,7 @@ mod tests {
         let body = axum::body::to_bytes(play_info_error(busy).unwrap().into_body(), 4096).await.unwrap();
         assert_eq!(serde_json::from_slice::<serde_json::Value>(&body).unwrap()["ErrorCode"], "RateLimitExceeded");
         let JfError::Unavailable(said) = stream_error(off()) else { panic!("unavailable") };
-        assert!(said.contains("doesn't convert video"), "{said}");
+        assert!(said.to_string().contains("doesn't convert video"), "{said}");
     }
 
     #[test]

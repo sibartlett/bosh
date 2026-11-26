@@ -15,6 +15,7 @@ catalog.workspace = true
 context.workspace = true
 db.workspace = true
 futures-util.workspace = true
+i18n.workspace = true
 integrations.workspace = true
 jobs.workspace = true
 metadata.workspace = true

@@ -87,7 +87,7 @@ pub(crate) async fn mark(
         return ApiError::not_found().into_response();
     };
     let Ok(Json(request)) = request else {
-        return ApiError::new(ErrorCode::BadRequest, "The body isn't a watched mark.").into_response();
+        return ApiError::new(ErrorCode::BadRequest, "watched.notAMark").into_response();
     };
     let mark = match request.restore.as_deref() {
         None if request.watched => Mark::Watched,
@@ -95,8 +95,7 @@ pub(crate) async fn mark(
         Some(token) => match from_undo(token) {
             Some((mark, after)) if mark.watched == request.watched => Mark::Restore { mark, after },
             _ => {
-                return ApiError::new(ErrorCode::BadRequest, "That Undo can't be read: mark it again instead.")
-                    .into_response();
+                return ApiError::new(ErrorCode::BadRequest, "catalog.invalid.undoUnreadable").into_response();
             }
         },
     };
@@ -172,7 +171,7 @@ pub(crate) async fn hide(
         return ApiError::not_found().into_response();
     };
     let Ok(Json(request)) = request else {
-        return ApiError::new(ErrorCode::BadRequest, "The body isn't a change to Continue Watching.").into_response();
+        return ApiError::new(ErrorCode::BadRequest, "watched.notAChange").into_response();
     };
     match state.catalog.hide_from_continue(viewer.profile, work, request.hidden).await {
         Ok(Some(was)) => Json(HiddenState { hidden: request.hidden, was_hidden: was }).into_response(),
@@ -218,10 +217,10 @@ fn from_undo(token: &str) -> Option<(WatchedMark, WatchedMark)> {
 
 fn failed(err: &CatalogError) -> Response {
     if let CatalogError::Invalid { why, .. } = err {
-        return ApiError::new(ErrorCode::BadRequest, why.to_string()).into_response();
+        return ApiError::new(ErrorCode::BadRequest, *why).into_response();
     }
     tracing::error!("a mark can't be kept: {err}");
-    ApiError::new(ErrorCode::Internal, "The mark couldn't be kept.").into_response()
+    ApiError::new(ErrorCode::Internal, "watched.notKept").into_response()
 }
 
 #[cfg(test)]

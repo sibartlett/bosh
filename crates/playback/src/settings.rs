@@ -59,7 +59,8 @@ impl Default for Settings {
 
 #[derive(Debug, thiserror::Error)]
 pub enum SettingsError {
-    /// A field that can't be used: which, and why.
+    /// A field that can't be used: which, and why, for people (a key of
+    /// the server's catalogs, `crates/i18n/locales`).
     #[error("{field} can't be used: {why}")]
     Invalid { field: &'static str, why: &'static str },
     #[error(transparent)]
@@ -76,10 +77,10 @@ impl Settings {
     /// Whether they can be kept.
     pub fn check(&self) -> Result<(), SettingsError> {
         if self.video_conversions.is_some_and(|n| n == 0 || n > VIDEO_CONVERSIONS_AT_MOST) {
-            return Err(SettingsError::Invalid { field: "video_conversions", why: "it's 1 to 32" });
+            return Err(SettingsError::Invalid { field: "video_conversions", why: "settings.videoConversions" });
         }
         if self.streams.is_some_and(|n| n == 0 || n > STREAMS_AT_MOST) {
-            return Err(SettingsError::Invalid { field: "streams", why: "it's 1 to 64" });
+            return Err(SettingsError::Invalid { field: "streams", why: "settings.streams" });
         }
         Ok(())
     }

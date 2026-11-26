@@ -167,10 +167,10 @@ impl<S: Send + Sync> FromRequestParts<S> for Q {
 
     async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
         let pairs = axum::extract::Query::<Vec<(String, String)>>::try_from_uri(&parts.uri)
-            .map_err(|_| JfError::BadRequest("The query can't be read."))?
+            .map_err(|_| JfError::BadRequest("jellyfin.unreadableQuery"))?
             .0;
         if pairs.len() > PARAMS_AT_MOST || pairs.iter().any(|(k, v)| k.len() + v.len() > PARAM_AT_MOST) {
-            return Err(JfError::BadRequest("Too many or too long parameters."));
+            return Err(JfError::BadRequest("jellyfin.tooManyParameters"));
         }
         Ok(Self(pairs))
     }
@@ -211,7 +211,7 @@ impl<S: Send + Sync> FromRequest<S> for Body {
     async fn from_request(request: Request, state: &S) -> Result<Self, Self::Rejection> {
         let bytes = axum::body::Bytes::from_request(request, state)
             .await
-            .map_err(|_| JfError::BadRequest("The body is too large."))?;
+            .map_err(|_| JfError::BadRequest("jellyfin.bodyTooLarge"))?;
         Ok(Self(serde_json::from_slice(&bytes).unwrap_or_else(|_| Value::Object(serde_json::Map::new()))))
     }
 }
