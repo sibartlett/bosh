@@ -11,6 +11,8 @@ import { forgetProgress, type Progress } from "./progress";
 let kept: Progress | null = null;
 /** Whether the server says it runs in Docker. */
 let docker = false;
+/** The zone the mock server's host says it's in. */
+let hostZone = "Europe/London";
 
 /** What the server keeps of setup. */
 function readProgress(_account: string): Progress | null {
@@ -25,6 +27,7 @@ function writeProgress(_account: string, progress: Progress) {
 beforeEach(() => {
   kept = null;
   docker = false;
+  hostZone = "Europe/London";
   localStorage.clear();
   sessionStorage.clear();
   forgetProgress();
@@ -57,7 +60,7 @@ const hardware = {
 function newServer(routes: Record<string, Handler> = {}) {
   let made = false;
   let libraries: { id: string; name: string; kind: string }[] = [];
-  let settings = { name: null as string | null, language: "en", country: "US", time_zone: "Europe/London", time_zone_set: false, host_time_zone: "Europe/London" };
+  let settings = { name: null as string | null, language: "en", country: "US", time_zone: hostZone, time_zone_set: false, host_time_zone: hostZone };
   const sent = serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: !made, keys_needed: false, docker: !made && docker } }),
     "POST /api/v1/auth/setup/code": (body) => {
@@ -332,6 +335,23 @@ test("Your server: the name, and the language and country from the browser, then
   expect(sentTo(sent, "PATCH /api/v1/server/settings")[0]?.body).toEqual({ name: "Den", language: "fr", country: "GB", time_zone: null });
   // Where setup resumes follows the step shown, which may come a render after the step was done.
   await vi.waitFor(() => expect(readProgress(me.account.id)).toMatchObject({ at: "libraries", done: ["server"] }));
+});
+
+test("Your server: a host that says UTC suggests the browser's time zone, which is set", async () => {
+  hostZone = "UTC";
+  const resolved = Intl.DateTimeFormat.prototype.resolvedOptions;
+  vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockImplementation(function (this: Intl.DateTimeFormat) {
+    return { ...resolved.call(this), timeZone: "Asia/Tokyo" };
+  });
+  const { sent } = midway({});
+  const user = userEvent.setup();
+  start("/setup/server");
+  const zone = (await screen.findByLabelText("Time zone")) as HTMLSelectElement;
+  expect(zone.value).toBe("Asia/Tokyo");
+  expect(screen.getByText(/^From this browser: the computer Bosh runs on says UTC\./)).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  expect(await screen.findByRole("heading", { name: "Add a library" })).toBeTruthy();
+  expect(sentTo(sent, "PATCH /api/v1/server/settings")[0]?.body).toMatchObject({ time_zone: "Asia/Tokyo" });
 });
 
 test("a build without TMDB's key asks for the owner's, and says when TMDB refuses it", async () => {

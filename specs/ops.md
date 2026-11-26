@@ -288,8 +288,9 @@ Two places, each for its own kind of setting:
 ## The server's time zone
 
 - An IANA name (`Europe/London`), set in setup's Your server step or
-  Settings → Server. Until one is set, the host's: `TZ` (as Docker is given
-  it), else the system's (`/etc/localtime`, Windows' own zone), else UTC;
+  Settings → Server (setup suggests the browser's when the host says UTC,
+  [web.md](web.md#first-run-setup)). Until one is set, the host's: `TZ`
+  (as Docker is given it), else the system's (`/etc/localtime`, Windows' own zone), else UTC;
   a `TZ` that isn't an IANA name is UTC. The time zone database is bundled
   with the server, so a name is known whatever the host has.
 - The daily backup's time ([Backups](#backups)) and birthdays' months for

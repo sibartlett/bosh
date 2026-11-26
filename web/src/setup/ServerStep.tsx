@@ -8,7 +8,7 @@ import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call } from "../api";
 import { Choose, fieldError, aboutFields, asError } from "../settings/common";
-import { countryChoices, browserPlace, languageChoices, timeZoneChoices } from "../settings/places";
+import { countryChoices, browserPlace, browserTimeZone, languageChoices, timeZoneChoices } from "../settings/places";
 import { serverSettingsQuery } from "../settings/ServerArea";
 import { connectionsQuery, integrationsQuery, refusedBecause, TmdbCredit, tmdbOf, useSaveTmdbKey } from "../settings/tmdb";
 import { Lede, Panel, Title } from "../signin/Door";
@@ -75,8 +75,17 @@ function ServerForm(
   const [language, setLanguage] = useState(guess.language);
   const [country, setCountry] = useState(guess.country);
   // The server's time zone, the host's until one is set: confirmed here.
-  const [zone, setZone] = useState(props.saved.time_zone);
+  // A host that says UTC (Docker without `TZ`) most likely knows no
+  // better, so the browser's zone is suggested instead, as the language
+  // and country are.
+  const [browserZone] = useState(() => {
+    const own = browserTimeZone();
+    return !props.saved.time_zone_set && props.saved.time_zone === "UTC" && own && own !== "UTC" && !own.startsWith("Etc/") ? own : null;
+  });
+  const [zone, setZone] = useState(browserZone ?? props.saved.time_zone);
   const zoneFromHost = !props.saved.time_zone_set && zone === props.saved.time_zone;
+  const zoneHint =
+    browserZone != null && zone === browserZone ? t("server.zoneFromBrowser", { host: props.saved.time_zone }) : zoneFromHost ? t("server.zoneFromHost") : t("server.zoneHint");
   const [fromBrowser, setFromBrowser] = useState(!confirmed);
   const [key, setKey] = useState("");
   const [nameMissing, setNameMissing] = useState(false);
@@ -167,7 +176,7 @@ function ServerForm(
           value={zone}
           choices={timeZoneChoices(zone)}
           error={fieldError(settingsFailed, "time_zone")}
-          hint={zoneFromHost ? t("server.zoneFromHost") : t("server.zoneHint")}
+          hint={zoneHint}
           onChange={setZone}
         />
       </div>

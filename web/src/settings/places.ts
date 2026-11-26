@@ -100,6 +100,15 @@ function timeZones(): string[] {
   return known.includes("UTC") ? known : ["UTC", ...known];
 }
 
+/** This browser's own time zone, as an IANA name, where it says one. */
+export function browserTimeZone(): string | undefined {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** "UTC+1" for a zone now, where the browser can say. */
 function offsetNow(zone: string, locale: string): string | undefined {
   try {

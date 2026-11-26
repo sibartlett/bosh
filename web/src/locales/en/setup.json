@@ -81,6 +81,7 @@
     "zone": "Time zone",
     "zoneHint": "The daily backup and birthday limits follow it.",
     "zoneFromHost": "From the computer Bosh runs on. The daily backup and birthday limits follow it.",
+    "zoneFromBrowser": "From this browser: the computer Bosh runs on says {{host}}. The daily backup and birthday limits follow it.",
     "fromBrowser": "Found from this browser's settings.",
     "key": {
       "title": "Details for movies and shows",

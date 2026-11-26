@@ -254,7 +254,10 @@ time left on the end's status.
    browser and confirmed; beside them its time zone
    ([ops.md](ops.md#the-servers-time-zone)), filled in with the host's
    and confirmed: kept as it is, the server goes on following the host's;
-   another is set. A build
+   another is set. A host that says UTC (Docker without `TZ`) most likely
+   knows no better, so until a zone is set the browser's is suggested
+   instead, and set once confirmed; Settings → Server shows the zone in
+   effect. A build
    without the project's TMDB key also asks for the owner's here, with
    the choice to skip ([scanning.md](scanning.md#project-keys)).
 4. **How to start**: **Bring over my Plex server**, which goes into the
