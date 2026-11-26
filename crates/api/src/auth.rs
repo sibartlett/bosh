@@ -31,6 +31,39 @@ pub const SESSION_COOKIE: &str = "bosh_session";
 /// when it's idle.
 const COOKIE_MAX_AGE: Duration = accounts::SESSION_AT_MOST;
 
+tokio::task_local! {
+    /// The session a request's cookie opened, found once as the request
+    /// came in ([`crate::layers`]'s password check) and taken from here by
+    /// the rest of the request, so it's read once.
+    static FOUND: Found;
+}
+
+/// A session found for a request: the token, and what it opened.
+struct Found {
+    token: String,
+    viewer: Option<SessionViewer>,
+}
+
+/// Runs `request` with `viewer` taken as the session `token` opens, for
+/// its handler not to read it again. Long-lived connections' checks never
+/// take it: they read it afresh.
+pub(crate) async fn with_found<F: std::future::Future>(
+    token: &str,
+    viewer: Option<SessionViewer>,
+    request: F,
+) -> F::Output {
+    FOUND.scope(Found { token: token.to_owned(), viewer }, request).await
+}
+
+/// The session `token` opens, as [`Accounts::session`], from what the
+/// request found as it came in when it can.
+async fn find(accounts: &Accounts, token: &str) -> Result<Option<SessionViewer>, AccountsError> {
+    if let Ok(Some(found)) = FOUND.try_with(|found| (found.token == token).then_some(found.viewer)) {
+        return Ok(found);
+    }
+    accounts.session(token).await
+}
+
 /// Finds who a request is from by its session cookie.
 pub struct SessionAuth(Accounts);
 
@@ -73,7 +106,7 @@ impl Auth for SessionAuth {
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<Viewer>> + Send + 'a>> {
         Box::pin(async move {
             let token = session_token(headers)?;
-            match self.0.session(token).await {
+            match find(&self.0, token).await {
                 Ok(Some(s)) => Some(Viewer { account: s.account, profile: s.profile, admin: s.role.is_admin() }),
                 Ok(None) => None,
                 Err(err) => {
@@ -90,10 +123,19 @@ impl Auth for SessionAuth {
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send + 'a>> {
         Box::pin(async move {
             let Some(token) = session_token(headers) else { return false };
-            self.0.administration_by_token(token).await.unwrap_or_else(|err| {
-                tracing::error!("can't read a session's confirmation: {err}");
-                false
-            })
+            let confirmed = match find(&self.0, token).await {
+                Ok(Some(viewer)) => self.0.administration(&viewer).await,
+                Ok(None) => return false,
+                Err(err) => Err(err),
+            };
+            match confirmed {
+                Ok(()) => true,
+                Err(AccountsError::Forbidden(_) | AccountsError::ConfirmationRequired) => false,
+                Err(err) => {
+                    tracing::error!("can't read a session's confirmation: {err}");
+                    false
+                }
+            }
         })
     }
 
@@ -372,7 +414,7 @@ pub(crate) async fn session(state: &AppState, headers: &HeaderMap) -> Result<Ses
     let Some(token) = session_token(headers) else {
         return Err(Box::new(ApiError::unauthorized().into_response()));
     };
-    match state.accounts.session(token).await {
+    match find(&state.accounts, token).await {
         Ok(Some(viewer)) => Ok(viewer),
         Ok(None) => Err(Box::new(ApiError::unauthorized().into_response())),
         Err(err) => Err(Box::new(error(err))),
@@ -669,6 +711,32 @@ mod tests {
         assert!(!has_bearer(&headers), "Basic isn't a bearer token");
         headers.insert(header::AUTHORIZATION, HeaderValue::from_static("bearer xyz"));
         assert!(has_bearer(&headers));
+    }
+
+    #[tokio::test]
+    async fn a_requests_session_is_read_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+        db.migrate().await.unwrap();
+        let clock = std::sync::Arc::new(context::ManualClock::at_unix_secs(1_795_000_000));
+        let context = context::Context::new(clock, std::sync::Arc::new(context::SeededRandom::new(1)));
+        let accounts = Accounts::new(context, db);
+        let token = "ab".repeat(32);
+        let viewer = SessionViewer {
+            session: Uuid::from_u128(1),
+            account: Uuid::from_u128(2),
+            profile: Uuid::from_u128(3),
+            role: Role::Member,
+            main: true,
+            confirmed: false,
+            password_change_needed: false,
+        };
+        assert_eq!(find(&accounts, &token).await.unwrap(), None, "the database has no such session");
+        // Found as the request came in: the database isn't asked again.
+        let found = with_found(&token, Some(viewer), find(&accounts, &token)).await.unwrap();
+        assert_eq!(found, Some(viewer));
+        let other = with_found(&token, Some(viewer), find(&accounts, &"cd".repeat(32))).await.unwrap();
+        assert_eq!(other, None, "another token is read for itself");
     }
 
     #[test]

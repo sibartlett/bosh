@@ -161,6 +161,9 @@ pub struct SessionViewer {
     pub main: bool,
     /// Administration was confirmed recently.
     pub confirmed: bool,
+    /// An administrator set the account's password: the person changes it
+    /// before anything else (accounts.md#passwords).
+    pub password_change_needed: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -741,7 +744,7 @@ impl Accounts {
         let row = sqlx::query!(
             r#"SELECT s.id AS "id: Uuid", s.account_id AS "account: Uuid", s.profile_id AS "profile: Uuid",
                       s.created, s.last_used, s.confirmed_until, p.role, p.main AS "main: bool",
-                      a.disabled AS "disabled: bool"
+                      a.disabled AS "disabled: bool", a.password_change_needed AS "password_change_needed: bool"
                FROM sessions s JOIN accounts a ON a.id = s.account_id JOIN profiles p ON p.id = s.profile_id
                WHERE s.token_hash = ?1"#,
             hash
@@ -772,6 +775,7 @@ impl Accounts {
             role: Role::from_number(row.role),
             main: row.main,
             confirmed: row.confirmed_until > now,
+            password_change_needed: row.password_change_needed,
         }))
     }
 
@@ -868,30 +872,6 @@ impl Accounts {
         sqlx::query!("DELETE FROM sessions WHERE token_hash = ?1", hash).execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(())
-    }
-
-    /// Whether the session with `token`, still good, is of an account that
-    /// must change its password first (accounts.md#passwords): an
-    /// administrator set it. A session that ended isn't: the route says
-    /// so itself. Not counted as the session's use.
-    pub async fn password_change_needed(&self, token: &str) -> Result<bool, AccountsError> {
-        if token.len() != TOKEN_LEN * 2 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Ok(false);
-        }
-        let hash = hash_token(token);
-        let row = sqlx::query!(
-            r#"SELECT a.password_change_needed AS "needed: bool", a.disabled AS "disabled: bool", s.created,
-                      s.last_used
-               FROM sessions s JOIN accounts a ON a.id = s.account_id WHERE s.token_hash = ?1"#,
-            hash
-        )
-        .fetch_optional(self.inner.db.read())
-        .await?;
-        let now = self.now();
-        Ok(row.is_some_and(|row| {
-            let ended = now - row.last_used > ms(SESSION_IDLE) || now - row.created > ms(SESSION_AT_MOST);
-            row.needed && !ended && !row.disabled
-        }))
     }
 
     /// Whether `account` is the owner's: the one whose profiles may cast to

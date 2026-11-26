@@ -117,20 +117,24 @@ fn open_before_the_password(method: &Method, route: &str) -> bool {
 
 /// Refuses the API to a session whose account must change its password
 /// (accounts.md#passwords), but [`open_before_the_password`]: `forbidden`,
-/// with `details.reason` `password_change_needed`. Jellyfin tokens aren't
-/// sessions: the account's were ended when its password was set, and none
-/// is made until it's changed.
+/// with `details.reason` `password_change_needed`. The session found is
+/// the one the rest of the request takes, so it's read once. A request
+/// with an `Authorization` header takes no session; a token of such an
+/// account (a Jellyfin app's) opens nothing until it's changed, as the
+/// accounts find it.
 async fn password_first(State(state): State<AppState>, request: Request, next: Next) -> Response {
     let route = request.extensions().get::<MatchedPath>().map(|m| m.as_str().to_owned());
     let checked = route.as_deref().is_some_and(|r| is_api(r) && !open_before_the_password(request.method(), r));
-    if let (true, Some(token)) = (checked, crate::auth::session_token(request.headers())) {
-        match state.accounts.password_change_needed(token).await {
-            Ok(false) => {}
-            Ok(true) => return crate::auth::error(AccountsError::Forbidden(Forbid::PasswordChangeNeeded)),
-            Err(err) => return crate::auth::error(err),
+    let Some(token) = crate::auth::session_token(request.headers()).filter(|_| checked).map(str::to_owned) else {
+        return next.run(request).await;
+    };
+    match state.accounts.session(&token).await {
+        Ok(Some(viewer)) if viewer.password_change_needed => {
+            crate::auth::error(AccountsError::Forbidden(Forbid::PasswordChangeNeeded))
         }
+        Ok(found) => crate::auth::with_found(&token, found, next.run(request)).await,
+        Err(err) => crate::auth::error(err),
     }
-    next.run(request).await
 }
 
 /// Puts the matched route's pattern on the request's span.

@@ -316,7 +316,9 @@ As Pley's:
   switching profile, the account and its profiles to pick from with their
   pictures, and what's public (`forbidden`, `details.reason`
   `password_change_needed`), and a Jellyfin app's sign-in with it fails;
-  the web client asks for the new one at sign-in.
+  the web client asks for the new one at sign-in. A token of such an
+  account (a Jellyfin app's, and app grants' once they come) opens nothing
+  until it's changed, however it was made.
 - **Tool tokens are never touched by a password change**, whatever API
   they're for: they don't come from the password, and ending them would
   break the tools that hold them. The password dialog lists the account's

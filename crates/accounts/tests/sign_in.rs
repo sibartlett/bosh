@@ -234,8 +234,9 @@ async fn a_password_an_administrator_set_holds_the_account_until_its_changed() {
     s.accounts.make_account(&viewer, "grandad", given, None).await.unwrap();
     let signed_in = s.accounts.sign_in("grandad", given, &device("10.0.0.9")).await.unwrap();
     let token = signed_in.token.expose().to_owned();
-    assert!(s.accounts.password_change_needed(&token).await.unwrap());
-    assert!(!s.accounts.password_change_needed(owner.token.expose()).await.unwrap(), "the owner's isn't held");
+    let needed = |viewer: Option<accounts::SessionViewer>| viewer.unwrap().password_change_needed;
+    assert!(needed(s.accounts.session(&token).await.unwrap()));
+    assert!(!needed(s.accounts.session(owner.token.expose()).await.unwrap()), "the owner's isn't held");
     // A Jellyfin app can't change it, so it can't sign in with it.
     let app = accounts::AppDevice::default();
     assert!(matches!(
@@ -244,18 +245,35 @@ async fn a_password_an_administrator_set_holds_the_account_until_its_changed() {
     ));
     let grandad = s.accounts.session(&token).await.unwrap().unwrap();
     s.accounts.change_password(&grandad, given, "a new one of my own", true, &device("10.0.0.9")).await.unwrap();
-    assert!(!s.accounts.password_change_needed(&token).await.unwrap());
+    assert!(!needed(s.accounts.session(&token).await.unwrap()));
     assert!(s.accounts.jellyfin_sign_in("grandad", "a new one of my own", &app, &device("10.0.0.9")).await.is_ok());
 }
 
 #[tokio::test]
-async fn an_ended_session_is_no_longer_held_for_its_password() {
+async fn a_token_of_an_account_holding_for_its_password_opens_nothing() {
     let s = setup().await;
     let owner = with_owner(&s).await;
     let viewer = s.accounts.session(owner.token.expose()).await.unwrap().unwrap();
     s.accounts.make_account(&viewer, "grandad", "cedar-pebble-73-harbor", None).await.unwrap();
-    let signed_in = s.accounts.sign_in("grandad", "cedar-pebble-73-harbor", &device("10.0.0.9")).await.unwrap();
-    s.clock.advance(Duration::from_secs(31 * 24 * 3600));
-    // The route says it ended, not that a password must change.
-    assert!(!s.accounts.password_change_needed(signed_in.token.expose()).await.unwrap());
+    let grandad = s.accounts.sign_in("grandad", "cedar-pebble-73-harbor", &device("10.0.0.9")).await.unwrap();
+    let grandad = s.accounts.session(grandad.token.expose()).await.unwrap().unwrap();
+    s.accounts
+        .change_password(&grandad, "cedar-pebble-73-harbor", "a new one of my own", true, &device("10.0.0.9"))
+        .await
+        .unwrap();
+    let app = accounts::AppDevice::default();
+    let signed_in =
+        s.accounts.jellyfin_sign_in("grandad", "a new one of my own", &app, &device("10.0.0.9")).await.unwrap();
+    let token = signed_in.token.expose().to_owned();
+    assert!(s.accounts.jellyfin_token(&token).await.unwrap().is_some());
+    // Setting the password ends the account's tokens; one made by any
+    // other way since, or a token of another kind, holds as a session does.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE accounts SET password_change_needed = 1 WHERE name = 'grandad'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert!(s.accounts.jellyfin_token(&token).await.unwrap().is_none());
+    assert!(s.accounts.jellyfin_token_by_id(signed_in.id).await.unwrap().is_none());
 }
