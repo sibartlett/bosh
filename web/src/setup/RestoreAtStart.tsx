@@ -397,7 +397,12 @@ export function Going(props: {
       <Title>{name ? tb("screen.title", { server: name }) : tb("screen.titleUnnamed")}</Title>
       <Lede>{t("restore.goingLede", { when: madeAt(props.facts.made) })}</Lede>
       <RestoreSteps steps={steps} at={props.ready ? steps.length - 1 : props.from} />
-      {props.ready && <p className="mt-5 rounded-md bg-well px-4 py-3 text-base">{props.byHand ? tb("screen.byHand") : tb("screen.wait")}</p>}
+      {props.ready && props.byHand && (
+        <Notice tone="trouble" icon="restart" title={tb("screen.byHand")} className="mt-5">
+          {tb("screen.byHandMore")}
+        </Notice>
+      )}
+      {props.ready && !props.byHand && <p className="mt-5 rounded-md bg-well px-4 py-3 text-base">{tb("screen.wait")}</p>}
       {longer && !props.byHand && (
         <Notice tone="trouble" title={tb("screen.longer")} className="mt-5">
           {tb("screen.longerMore")}

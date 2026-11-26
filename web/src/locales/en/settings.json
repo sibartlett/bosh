@@ -31,7 +31,7 @@
     "language": "Language for titles and summaries",
     "country": "Country",
     "zoneTitle": "Time zone",
-    "zoneLine": "The daily backup runs, and birthday limits go up, by the server's time zone.",
+    "zoneLine": "The daily backup runs by this clock, and a profile's age limit goes up on their birthday by it.",
     "zone": "Server time zone",
     "zoneHost": "The computer Bosh runs on: {{zone}}",
     "lookingUp": "Looking up again in the background",

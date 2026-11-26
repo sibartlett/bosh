@@ -70,7 +70,7 @@
   },
   "server": {
     "title": "Your server",
-    "lede": "Name it, and choose the language and country Bosh uses for titles, summaries, age ratings and streaming services, and the time zone it keeps.",
+    "lede": "Name it, then choose the language and country for titles, summaries, age ratings and streaming services, and its time zone.",
     "fanart": "Artwork also comes from fanart.tv.",
     "suggested": "{{name}}'s server",
     "name": "Name",

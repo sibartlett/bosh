@@ -98,7 +98,7 @@ function ServerForm(
     setFailure(null);
     saveKey.reset();
     try {
-      const answer = await call(api.PATCH("/api/v1/server/settings", { body: { name: trimmed, language, country, time_zone: zone } }));
+      const answer = await call(api.PATCH("/api/v1/server/settings", { body: { name: trimmed, language, country, time_zone: zoneFromHost ? null : zone } }));
       client.setQueryData(serverSettingsQuery.queryKey, answer.settings);
       void client.invalidateQueries({ queryKey: serverQuery.queryKey });
     } catch (error) {

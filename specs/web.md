@@ -253,7 +253,8 @@ time left on the end's status.
    its country (for ratings and providers' regions), found from the
    browser and confirmed; beside them its time zone
    ([ops.md](ops.md#the-servers-time-zone)), filled in with the host's
-   and confirmed. A build
+   and confirmed: kept as it is, the server goes on following the host's;
+   another is set. A build
    without the project's TMDB key also asks for the owner's here, with
    the choice to skip ([scanning.md](scanning.md#project-keys)).
 4. **How to start**: **Bring over my Plex server**, which goes into the

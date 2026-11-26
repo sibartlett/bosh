@@ -155,7 +155,7 @@ function ServerForm(props: {
       </Section>
       <Section id="server-zone" title={t("server.zoneTitle")} saved={Boolean(saved.zone)}>
         <p className="text-base text-ink-soft">{t("server.zoneLine")}</p>
-        <div className="flex flex-wrap gap-4">
+        <div>
           <Choose
             label={t("server.zone")}
             value={props.time_zone_set ? props.time_zone : followsHost}

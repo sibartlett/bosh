@@ -129,6 +129,7 @@ test("a server that can't restart itself says to restart it to finish", async ()
   await userEvent.click(await screen.findByRole("button", { name: "I don't have the passphrase" }));
   await userEvent.click(await screen.findByRole("button", { name: "Restore without them" }));
   expect(await screen.findByText(/Bosh can't restart itself here\. Restart it to finish the restore/)).toBeTruthy();
+  expect(screen.getByText(/If it doesn't come back, its log says why/)).toBeTruthy();
   expect(screen.queryByText(/can't be reached while it restarts/)).toBeNull();
 });
 

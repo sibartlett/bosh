@@ -113,7 +113,8 @@ function offsetNow(zone: string, locale: string): string | undefined {
 /** A time zone as people read it: "Europe/London (GMT+1)", its underscores spaces. */
 export function timeZoneName(zone: string): string {
   const named = zone.replaceAll("_", " ");
-  const offset = offsetNow(zone, locale());
+  // UTC is its own offset: "UTC (GMT)" says it twice.
+  const offset = zone === "UTC" || zone.startsWith("Etc/") ? undefined : offsetNow(zone, locale());
   return offset ? t("settings:place.zoneNamed", { zone: named, offset }) : named;
 }
 
