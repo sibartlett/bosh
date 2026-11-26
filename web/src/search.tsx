@@ -1,15 +1,16 @@
 // Search (specs/web.md#search, DESIGN.md#the-shell): what the words in the
 // top bar find as they're typed, best first, the posters leading; with
-// nothing typed, the recent searches and the libraries to browse. Titles
-// are all the server finds so far; channels, people and collections join
-// it, each under its own heading.
+// nothing typed, the recent searches and the libraries to browse. Titles,
+// then people credited in them; channels and collections join them, each
+// under its own heading.
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { api, call, type Me } from "./api";
-import { librariesQuery } from "./shell";
+import { librariesQuery, searchFieldId } from "./shell";
 import { GridSkeleton, PosterCard } from "./browse";
-import { EmptyState, Icon, kindIcon, Problem, Stale } from "./ui";
+import { knownAs, Portrait } from "./person";
+import { Button, EmptyState, Icon, kindIcon, Problem, Stale } from "./ui";
 
 /** How long typing pauses before a search is sent. */
 const SEARCH_PAUSE_MS = 250;
@@ -56,6 +57,7 @@ export function SearchPage({ me }: { me: Me }) {
   const [params] = useSearchParams();
   const location = useLocation();
   const typed = (params.get("q") ?? "").trim();
+  const asked = params.get("kind");
   // Sent once typing pauses, the first letters too.
   const [query, setQuery] = useState("");
   const recent = useRecent(me.profile.id);
@@ -85,43 +87,116 @@ export function SearchPage({ me }: { me: Me }) {
       </div>
     );
   }
-  const titles = found.data.titles;
+  const { titles, people } = found.data;
+  const total = titles.length + people.length;
   // A failure after they're shown leaves them shown, and says so above.
   const stale = <Stale className="mb-4" error={found.isRefetchError ? found.error : null} retry={() => void found.refetch()} />;
-  if (titles.length === 0) {
+  if (total === 0) {
     return (
       <>
         {stale}
-        <EmptyState icon="search" title={`No matches for “${query}”`} level={1} action={<Link to="/">Go to Home</Link>}>
-          Try a few words from a film's name, or its year.
+        <EmptyState
+          icon="search"
+          title={`No matches for “${query}”`}
+          level={1}
+          action={
+            <span className="flex flex-wrap items-center gap-4">
+              <Button kind="secondary" onClick={editSearch}>
+                Edit search
+              </Button>
+              <Link to="/">Go to Home</Link>
+            </span>
+          }
+        >
+          Try a few words from a film's name, its year, or someone in it.
         </EmptyState>
       </>
     );
   }
+  // The kinds found, as a segmented choice with their counts, when there's
+  // more than one to choose between.
+  const titlesLabel = titles.every((t) => t.kind === "movie") ? "Movies" : "Titles";
+  const kinds = (
+    [
+      ["titles", titlesLabel, titles.length],
+      ["people", "People", people.length],
+    ] as const
+  ).filter(([, , n]) => n > 0);
+  const kind = kinds.length > 1 && kinds.some(([key]) => key === asked) ? asked : "all";
+  const shows = (key: string) => kind === "all" || kind === key;
+  const shown = kind === "all" ? total : (kinds.find(([key]) => key === kind)?.[2] ?? total);
+  const base = `/search?q=${encodeURIComponent(query)}`;
+  const matches = (n: number) => (n === 1 ? "1 match" : `${n} matches`);
   return (
     <div className="search">
       {stale}
-      <div className="search-line">
-        <h1>
-          Results for “<bdi>{query}</bdi>”
-        </h1>
-        <p className="result-count" role="status">
-          {titles.length === 1 ? "1 match" : `${titles.length} matches`}
-        </p>
+      <div className="search-head">
+        <div className="search-line">
+          <h1>
+            Results for “<bdi>{query}</bdi>”
+          </h1>
+          <p className="result-count" role="status">
+            {kind === "all" ? matches(total) : `${shown} of ${matches(total)}`}
+          </p>
+        </div>
+        {kinds.length > 1 && (
+          <nav className="section-links search-kinds" aria-label="Show">
+            {[["all", "All", total] as const, ...kinds].map(([key, label, n]) => (
+              <Link key={key} to={key === "all" ? base : `${base}&kind=${key}`} replace aria-current={key === kind ? "page" : undefined}>
+                {label} <small>{n}</small>
+              </Link>
+            ))}
+          </nav>
+        )}
       </div>
-      <section className="search-kind" aria-label="Titles">
-        <h2>Titles</h2>
-        <ul className="poster-grid" role="list">
-          {titles.map((work) => (
-            // Opening a result keeps the search.
-            <li key={work.id} onClickCapture={() => recent.keep(query)}>
-              <PosterCard work={work} />
-            </li>
-          ))}
-        </ul>
-      </section>
+      {shows("titles") && titles.length > 0 && (
+        <section className="search-kind" aria-label={titlesLabel}>
+          <h2>{titlesLabel}</h2>
+          <ul className="poster-grid" role="list">
+            {titles.map((work) => (
+              // Opening a result keeps the search.
+              <li key={work.id} onClickCapture={() => recent.keep(query)}>
+                <PosterCard work={work} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {shows("people") && people.length > 0 && (
+        <section className="search-kind" aria-label="People">
+          <h2>People</h2>
+          <ul className="people-grid" role="list">
+            {people.map((person) => {
+              const label = `${knownAs(person.role)} · ${person.works === 1 ? "1 title" : `${person.works} titles`}`;
+              return (
+                <li key={person.id} onClickCapture={() => recent.keep(query)}>
+                  <Link
+                    className="person-card"
+                    to={`/people/${person.id}`}
+                    state={{ from: { href: kind === "all" ? base : `${base}&kind=${kind}`, label: "Search" } }}
+                    aria-label={`${person.name}, ${label.replace(" · ", ", ")}`}
+                  >
+                    <Portrait name={person.name} photo={person.photo} className="person-card-photo" />
+                    <strong>{person.name}</strong>
+                    <small>{label}</small>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
     </div>
   );
+}
+
+/** Back to the search field, its words chosen, to change them. */
+function editSearch() {
+  const field = document.getElementById(searchFieldId);
+  if (field instanceof HTMLInputElement) {
+    field.focus();
+    field.select();
+  }
 }
 
 /** With nothing typed: the recent searches, then the libraries to browse. */

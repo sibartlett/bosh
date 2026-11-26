@@ -11,7 +11,10 @@ choosing a copy and its audio track, sessions with the profile's streams
 and the server's conversions as limits, direct play with ranges through
 the copy's source and HLS through the transcoder at keyed addresses,
 reports, and progress and watched state written to the catalog; the web
-client plays a work. Quality: the menu, the qualities a copy offers, the
+client plays a work, and is a player other devices of the account control
+through the remote socket ([api.md](api.md#remote-control)): a remote's
+Play makes the player ask to play with its own session, so progress is
+kept by its reports as for any play, never by a second path. Quality: the menu, the qualities a copy offers, the
 Original converted at the server's own quality, the fixed qualities, the
 choice kept per profile and device, and several sizes for a converted
 stream where the player moves between them. Automatic, on the server: the
@@ -530,7 +533,9 @@ them:
   a remote or by an administrator, or 90 seconds without a report (its
   conversion stops; segments answer `gone`). Forgotten after 15 minutes.
 - **Seen by**: the profile's account's remotes
-  ([api.md](api.md#remote-control)) and administrators' activity view: who,
+  ([api.md](api.md#remote-control): today as the state the player itself
+  reports there, since the server's own players are the only targets) and
+  administrators' activity view: who,
   what, on which device, how it plays and why, from where (the source
   server's name for a copy elsewhere).
 - **Limits**, checked before a session starts:

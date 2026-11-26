@@ -1,6 +1,7 @@
 //! A local server standing in for TMDB's API, for tests: outside services
 //! are never called in CI ([practices.md](../../../specs/practices.md#testing)).
-//! It knows the movies it's given, answers `configuration`, `movie/{id}`,
+//! It knows the movies and people it's given, answers `configuration`,
+//! `movie/{id}` (with its credits, age ratings and pictures), `person/{id}`,
 //! `find/{imdb}` and `search/movie` as TMDB does, in shape, and refuses any
 //! other key than its own.
 
@@ -28,6 +29,25 @@ pub struct FakeMovie {
     pub runtime: u32,
     pub genres: &'static [&'static str],
     pub popularity: f64,
+    /// Its cast, in order: (person id, name, character).
+    pub cast: &'static [(u64, &'static str, &'static str)],
+    /// Its crew: (person id, name, job).
+    pub crew: &'static [(u64, &'static str, &'static str)],
+    /// Its age rating in the United States, theatrical.
+    pub rating: &'static str,
+    /// More posters, beside its own: (file name, language).
+    pub posters: &'static [(&'static str, Option<&'static str>)],
+}
+
+/// A person the fake knows.
+#[derive(Debug, Clone)]
+pub struct FakePerson {
+    pub id: u64,
+    pub name: &'static str,
+    pub biography: &'static str,
+    /// `YYYY-MM-DD`, or empty.
+    pub birthday: &'static str,
+    pub place_of_birth: &'static str,
 }
 
 impl FakeMovie {
@@ -42,6 +62,10 @@ impl FakeMovie {
             runtime: 100,
             genres: &[],
             popularity: 1.0,
+            cast: &[],
+            crew: &[],
+            rating: "",
+            posters: &[],
         }
     }
 }
@@ -49,6 +73,7 @@ impl FakeMovie {
 struct State {
     key: String,
     movies: Vec<FakeMovie>,
+    people: Mutex<Vec<FakePerson>>,
     requests: AtomicUsize,
     down: AtomicBool,
     paths: Mutex<Vec<String>>,
@@ -71,6 +96,7 @@ impl FakeTmdb {
         let state = Arc::new(State {
             key: key.to_owned(),
             movies,
+            people: Mutex::new(Vec::new()),
             requests: AtomicUsize::new(0),
             down: AtomicBool::new(false),
             paths: Mutex::new(Vec::new()),
@@ -134,6 +160,11 @@ impl FakeTmdb {
         self.state.garbled.lock().unwrap().push(id.to_owned());
     }
 
+    /// From now on, it knows `person` too.
+    pub fn add_person(&self, person: FakePerson) {
+        self.state.people.lock().unwrap().push(person);
+    }
+
     /// While down, every request fails with a 500.
     pub fn set_down(&self, down: bool) {
         self.state.down.store(down, Ordering::SeqCst);
@@ -166,6 +197,25 @@ fn answer(state: &State, head: &str) -> (u16, Value) {
             Some(movie) => (200, details(movie)),
             None => not_found(),
         },
+        ["3", "person", id] => {
+            let people = state.people.lock().unwrap();
+            match people.iter().find(|p| p.id.to_string() == *id) {
+                Some(person) => (
+                    200,
+                    json!({
+                        "id": person.id,
+                        "name": person.name,
+                        "biography": person.biography,
+                        "birthday": if person.birthday.is_empty() { Value::Null } else { person.birthday.into() },
+                        "deathday": null,
+                        "place_of_birth": person.place_of_birth,
+                        "profile_path": format!("/person{}.jpg", person.id),
+                        "imdb_id": format!("nm{:07}", person.id),
+                    }),
+                ),
+                None => not_found(),
+            }
+        }
         ["3", "find", id] if query("external_source").as_deref() == Some("imdb_id") => {
             let found: Vec<Value> = state.movies.iter().filter(|m| m.imdb == Some(*id)).map(result).collect();
             (200, json!({"movie_results": found, "tv_results": []}))
@@ -206,6 +256,7 @@ fn result(movie: &FakeMovie) -> Value {
         "release_date": movie.date,
         "popularity": movie.popularity,
         "overview": movie.overview,
+        "poster_path": format!("/poster{}.jpg", movie.id),
         "adult": false,
     })
 }
@@ -230,5 +281,22 @@ fn details(movie: &FakeMovie) -> Value {
         "poster_path": format!("/poster{}.jpg", movie.id),
         "backdrop_path": format!("/backdrop{}.jpg", movie.id),
         "popularity": movie.popularity,
+        "credits": {
+            "cast": movie.cast.iter().enumerate().map(|(n, (id, name, character))| json!({
+                "id": id, "name": name, "character": character, "order": n, "profile_path": format!("/person{id}.jpg"),
+            })).collect::<Vec<Value>>(),
+            "crew": movie.crew.iter().map(|(id, name, job)| json!({
+                "id": id, "name": name, "job": job, "department": "Crew", "profile_path": null,
+            })).collect::<Vec<Value>>(),
+        },
+        "release_dates": {"results": if movie.rating.is_empty() { Vec::new() } else {
+            vec![json!({"iso_3166_1": "US", "release_dates": [{"certification": movie.rating, "type": 3}]})]
+        }},
+        "images": {
+            "posters": std::iter::once(json!({"file_path": format!("/poster{}.jpg", movie.id), "iso_639_1": "en"}))
+                .chain(movie.posters.iter().map(|(name, language)| json!({"file_path": format!("/{name}"), "iso_639_1": language})))
+                .collect::<Vec<Value>>(),
+            "backdrops": [{"file_path": format!("/backdrop{}.jpg", movie.id), "iso_639_1": null}],
+        },
     })
 }

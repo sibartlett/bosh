@@ -160,7 +160,7 @@ impl Catalog {
     /// new.
     pub async fn probed(&self, file: &ToProbe, probed: &Probed) -> Result<bool, CatalogError> {
         if probed.probe.len() > PROBE_AT_MOST {
-            return Err(CatalogError::Invalid { field: "probe", why: "it's too long" });
+            return Err(CatalogError::Invalid { field: "probe", why: "catalog.invalid.tooLong" });
         }
         let version = i64::from(probed.version);
         let media = &probed.media;

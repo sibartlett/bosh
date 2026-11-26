@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT c.work_id AS \"work!: Uuid\", f.location_id AS \"location!: Uuid\", l.root, f.path\n               FROM match_attempts a JOIN works w ON w.id = a.work_id\n               JOIN copies c ON c.work_id = w.id JOIN copy_parts p ON p.copy_id = c.id\n               JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id\n               WHERE w.origin = 'unidentified' AND (?1 IS NULL OR l.library_id = ?1)\n               ORDER BY c.added, c.id, p.position",
+  "describe": {
+    "columns": [
+      {
+        "name": "work!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "copies",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "location!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "location_id"
+          }
+        }
+      },
+      {
+        "name": "root",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "root"
+          }
+        }
+      },
+      {
+        "name": "path",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "path"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "4a73305b1f1ae30a8403ce7e5175f5ea9b812fea87ff499faf6338d696ac0222"
+}

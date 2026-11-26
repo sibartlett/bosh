@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT hidden AS \"hidden!: bool\" FROM work_states WHERE profile_id = ?1 AND work_id = ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "hidden!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "work_states",
+            "name": "hidden"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "023b5f1dfecafd517600b7c1c639403dec6b2424a3686d760e0630c3fffe90a1"
+}

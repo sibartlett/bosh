@@ -12,7 +12,7 @@ use std::collections::HashMap;
 
 use uuid::Uuid;
 
-use crate::{Catalog, CatalogError, now_ms};
+use crate::{Catalog, CatalogError, DataField, PeopleChange, now_ms};
 
 /// A resume point is kept only past the first minute.
 pub const RESUME_AFTER_MS: i64 = 60_000;
@@ -191,7 +191,9 @@ impl Catalog {
         Ok(Some(WorkToPlay { id: row.id, kind: row.kind, title: row.title, year: row.year, copies }))
     }
 
-    /// Where `profile` was in `work`'s edition `edition_key`, if anywhere.
+    /// Where `profile` was in `work`'s edition `edition_key`, if anywhere:
+    /// a place held by marking it watched isn't (catalog.md#peoples-data),
+    /// so a play that names no start begins at the start.
     pub async fn progress(
         &self,
         profile: Uuid,
@@ -199,8 +201,10 @@ impl Catalog {
         edition_key: &str,
     ) -> Result<Option<Progress>, CatalogError> {
         let row = sqlx::query!(
-            r#"SELECT position, copy_id AS "copy?: Uuid", duration FROM progress
-               WHERE profile_id = ?1 AND work_id = ?2 AND edition_key = ?3"#,
+            r#"SELECT p.position, p.copy_id AS "copy?: Uuid", p.duration FROM progress p
+               LEFT JOIN work_states s ON s.profile_id = p.profile_id AND s.work_id = p.work_id
+               WHERE p.profile_id = ?1 AND p.work_id = ?2 AND p.edition_key = ?3
+                 AND NOT (COALESCE(s.watched, 0) = 1 AND p.updated <= COALESCE(s.last_watched, p.updated))"#,
             profile,
             work,
             edition_key
@@ -224,21 +228,29 @@ impl Catalog {
         if !exists {
             return Ok(Kept::Gone);
         }
-        let seq = sqlx::query_scalar!(
-            r#"INSERT INTO profile_seq (profile_id, value) VALUES (?1, 1)
-               ON CONFLICT (profile_id) DO UPDATE SET value = value + 1 RETURNING value AS "v!: i64""#,
-            played.profile
-        )
-        .fetch_one(&mut *tx)
-        .await?;
-        let rewatch = sqlx::query_scalar!(
-            r#"SELECT watched AS "w!: bool" FROM work_states WHERE profile_id = ?1 AND work_id = ?2"#,
+        let seq = crate::watched::next_seq(&mut tx, played.profile).await?;
+        let (rewatch, was_hidden, last_watched) = sqlx::query!(
+            r#"SELECT watched AS "w!: bool", hidden AS "h!: bool", last_watched FROM work_states
+               WHERE profile_id = ?1 AND work_id = ?2"#,
             played.profile,
             played.work
         )
         .fetch_optional(&mut *tx)
         .await?
-        .unwrap_or(false);
+        .map_or((false, false, None), |r| (r.w, r.h, r.last_watched));
+        // Whether the edition offered a place to resume before: a held one
+        // isn't offered.
+        let held = |updated: i64| rewatch && last_watched.is_none_or(|at| updated <= at);
+        let before = sqlx::query!(
+            "SELECT position, updated FROM progress WHERE profile_id = ?1 AND work_id = ?2 AND edition_key = ?3",
+            played.profile,
+            played.work,
+            played.edition_key
+        )
+        .fetch_optional(&mut *tx)
+        .await?;
+        let offered_before = before.as_ref().is_some_and(|row| !held(row.updated));
+        let moved = before.as_ref().is_none_or(|row| row.position != played.position);
         let kept = if watched {
             Kept::Watched
         } else if played.position < RESUME_AFTER_MS {
@@ -301,6 +313,23 @@ impl Catalog {
             .await?;
         }
         tx.commit().await?;
+        // Said when a place moves, is offered or goes (clients space out
+        // what they ask again for a place moving on), when it's watched,
+        // and when it's back on Continue Watching.
+        let mut fields = Vec::new();
+        let offered_now = kept == Kept::Resume && !held(now);
+        if offered_before != offered_now || (offered_now && moved) {
+            fields.push(DataField::Progress);
+        }
+        if kept == Kept::Watched {
+            fields.push(DataField::Watched);
+        }
+        if was_hidden {
+            fields.push(DataField::Hidden);
+        }
+        if !fields.is_empty() {
+            self.changed(PeopleChange { profile: played.profile, work: played.work, seq, fields });
+        }
         Ok(kept)
     }
 }
@@ -313,8 +342,23 @@ pub struct PeopleData {
     pub times_watched: i64,
     /// Milliseconds since 1970.
     pub last_watched: Option<i64>,
-    /// The latest resume point among its editions, if any.
+    /// The latest resume point among its editions, if any, made since it
+    /// was last marked watched.
     pub resume: Option<Resume>,
+    /// The latest resume point from before it was marked watched: held,
+    /// and back as `resume` once it's marked unwatched.
+    pub held: Option<Resume>,
+    /// Taken off Continue Watching until it's played again.
+    pub hidden: bool,
+}
+
+impl PeopleData {
+    /// Whether a resume point last moved at `updated` is held: from before
+    /// the work was marked watched (catalog.md#next-up). Matches
+    /// [`Catalog::resumable`]'s query.
+    fn holds(&self, updated: i64) -> bool {
+        self.watched && self.last_watched.is_none_or(|at| updated <= at)
+    }
 }
 
 /// Where a profile may resume a work.
@@ -333,7 +377,8 @@ impl Catalog {
         let wanted = as_json(works);
         let mut read = self.db.read().begin().await?;
         let mut data: HashMap<Uuid, PeopleData> = sqlx::query!(
-            r#"SELECT work_id AS "work!: Uuid", watched AS "watched!: bool", times_watched, last_watched
+            r#"SELECT work_id AS "work!: Uuid", watched AS "watched!: bool", times_watched, last_watched,
+                      hidden AS "hidden!: bool"
                FROM work_states WHERE profile_id = ?1 AND work_id IN (SELECT unhex(value) FROM json_each(?2))"#,
             profile,
             wanted
@@ -347,6 +392,8 @@ impl Catalog {
                 times_watched: row.times_watched,
                 last_watched: row.last_watched,
                 resume: None,
+                held: None,
+                hidden: row.hidden,
             };
             (row.work, data)
         })
@@ -362,19 +409,29 @@ impl Catalog {
         .await?;
         // In order, so the latest edition's is kept.
         for row in resumes {
-            data.entry(row.work).or_default().resume =
-                Some(Resume { position: row.position, duration: row.duration, updated: row.updated });
+            let entry = data.entry(row.work).or_default();
+            let resume = Resume { position: row.position, duration: row.duration, updated: row.updated };
+            if entry.holds(row.updated) {
+                entry.held = Some(resume);
+            } else {
+                entry.resume = Some(resume);
+            }
         }
         Ok(data)
     }
 
     /// The works `profile` may resume, the latest first: Continue
-    /// Watching's, before its rules for shows and hidden works.
+    /// Watching's, before its rules for shows. A work taken off it stays
+    /// off until it's played again, and a place held by marking it watched
+    /// isn't offered (catalog.md#next-up).
     pub async fn resumable(&self, profile: Uuid, limit: u32) -> Result<Vec<Uuid>, CatalogError> {
         let limit = i64::from(limit);
         Ok(sqlx::query_scalar!(
-            r#"SELECT work_id AS "work!: Uuid" FROM progress WHERE profile_id = ?1
-               GROUP BY work_id ORDER BY MAX(updated) DESC, work_id LIMIT ?2"#,
+            r#"SELECT p.work_id AS "work!: Uuid" FROM progress p
+               LEFT JOIN work_states s ON s.profile_id = p.profile_id AND s.work_id = p.work_id
+               WHERE p.profile_id = ?1 AND COALESCE(s.hidden, 0) = 0
+                 AND NOT (COALESCE(s.watched, 0) = 1 AND p.updated <= COALESCE(s.last_watched, p.updated))
+               GROUP BY p.work_id ORDER BY MAX(p.updated) DESC, p.work_id LIMIT ?2"#,
             profile,
             limit
         )

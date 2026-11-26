@@ -2,7 +2,9 @@
 // the rows and grids they sit in, and skeletons in their shapes.
 import { Children, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
-import type { WorkSummary } from "./api";
+import { useQueryClient } from "@tanstack/react-query";
+import type { Me, WorkSummary } from "./api";
+import { useWaiting } from "./waiting";
 import { Icon, kindIcon, Skeleton } from "./ui";
 
 /** How often a page asks again while a library it shows is scanned. */
@@ -40,24 +42,51 @@ export function Picture(props: { src: string; className?: string; width?: number
 /**
  * A work as a poster (DESIGN.md#poster): 2:3, its title and year under it,
  * the whole card one link. Without artwork, a drawn placeholder with its
- * title; badges for watched and unavailable; a bar for its place.
+ * title; badges for watched and unavailable, and, for administrators, not
+ * matched; a bar for its place. One a scan has just found (`arriving`)
+ * comes in gently, and, until its artwork is fetched, carries Bosh's
+ * ticket mark and says it's just found. One waiting for a match says so to
+ * administrators, who can match it; to others its details are on the way
+ * (mockups/web/states.js, the placeholder entry).
  */
-export function PosterCard({ work }: { work: WorkSummary }) {
-  const states = [work.watched ? "Watched" : null, work.available ? null : "Unavailable"].filter(Boolean);
+export function PosterCard({ work, arriving = false }: { work: WorkSummary; arriving?: boolean }) {
+  const me = useQueryClient().getQueryData<Me>(["me"]);
+  const admin = !!me && me.profile.role !== "member";
+  const unidentified = work.origin === "unidentified";
+  const known = useWaiting(admin)(work.id);
+  const waiting = unidentified && known === true;
+  // Just found says most while the scan runs; then whether it waits for a
+  // match, or is titled as its files' names say until it's matched.
+  const note =
+    arriving && !work.poster
+      ? "Just found"
+      : waiting
+        ? "Not matched yet"
+        : unidentified && known === false
+          ? "Details on the way"
+          : null;
+  const states = [work.watched ? "Watched" : null, work.available ? null : "Unavailable", note ? note.toLowerCase() : arriving ? "just found" : null].filter(Boolean);
   const label = [work.title, work.year, ...states].filter((part) => part != null).join(", ");
   const place = share(work.resume);
+  const look = ["entry", work.available ? null : "unavailable", arriving ? "arriving" : null].filter(Boolean).join(" ");
   return (
-    <Link className={work.available ? "entry" : "entry unavailable"} to={`/works/${work.id}`} aria-label={label}>
+    <Link className={look} to={`/works/${work.id}`} aria-label={label}>
       <span className="cover">
         {work.poster ? (
           <Picture src={work.poster.address} width={work.poster.width} height={work.poster.height} />
         ) : (
           <span className="placeholder">
-            <Icon name={kindIcon(libraryKindOf(work.kind))} />
+            <Icon name={arriving ? "ticket" : kindIcon(libraryKindOf(work.kind))} />
             <span className="placeholder-title">
               <bdi>{work.title}</bdi>
             </span>
             {work.year != null && <span className="placeholder-year">{work.year}</span>}
+          </span>
+        )}
+        {waiting && (
+          <span className="state-badge match">
+            <Icon name="match" />
+            Not matched
           </span>
         )}
         {(work.watched || !work.available) && (
@@ -79,17 +108,22 @@ export function PosterCard({ work }: { work: WorkSummary }) {
       <strong>
         <bdi>{work.title}</bdi>
       </strong>
-      {work.year != null && <small>{work.year}</small>}
+      {(work.year != null || note) && (
+        <small>
+          {[work.year, note].filter((part) => part != null).join(" · ")}
+        </small>
+      )}
     </Link>
   );
 }
 
 /**
  * A shelf (DESIGN.md#shelf-and-grid): its title, an optional link to its
- * whole list, and a row that scrolls sideways, with arrows on wide screens
- * when it overflows.
+ * whole list, an optional line under the heading (Continue Watching's
+ * Undo), and a row that scrolls sideways, with arrows on wide screens when
+ * it overflows.
  */
-export function Shelf(props: { title: string; more?: { to: string; label: string }; children: ReactNode }) {
+export function Shelf(props: { title: string; more?: { to: string; label: string }; note?: ReactNode; children: ReactNode }) {
   const id = useId();
   const row = useRef<HTMLDivElement>(null);
   const [can, setCan] = useState({ back: false, on: false });
@@ -126,6 +160,7 @@ export function Shelf(props: { title: string; more?: { to: string; label: string
           </span>
         )}
       </div>
+      {props.note}
       <div className="poster-row" ref={row}>
         {props.children}
       </div>

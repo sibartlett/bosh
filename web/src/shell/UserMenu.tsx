@@ -2,16 +2,10 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { api, call, type Me } from "../api";
-import { cx, Icon, Menu, menuItemClass, Problem, type IconName } from "../ui";
-import { applyTheme, storedTheme, type Theme } from "./theme";
+import { cx, Icon, Menu, menuItemClass, Problem } from "../ui";
+import { applyTheme, storedTheme, themes, type Theme } from "./theme";
 
 const roles: Record<string, string> = { owner: "Owner", admin: "Administrator", member: "Member" };
-
-const themes: [Theme, string, IconName][] = [
-  ["system", "System", "system"],
-  ["light", "Light", "sun"],
-  ["dark", "Dark", "moon"],
-];
 
 /** A profile's initial, for its avatar without a picture. */
 export function initial(name: string): string {

@@ -10,14 +10,24 @@
 
 mod artwork;
 mod auth;
+pub mod backups;
 mod connections;
 mod error;
 pub mod events;
+pub mod gate;
+mod language;
 mod layers;
 mod libraries;
+mod manage;
+mod needs_match;
+mod people;
 mod play;
+mod problems;
+mod remote;
 mod search;
 mod settings;
+mod time;
+mod watched;
 mod web;
 mod works;
 
@@ -76,6 +86,20 @@ pub struct Viewer {
 /// uses [`SessionAuth`]; tests may stand in their own.
 pub trait Auth: Send + Sync + 'static {
     fn viewer<'a>(&'a self, headers: &'a HeaderMap) -> Pin<Box<dyn Future<Output = Option<Viewer>> + Send + 'a>>;
+
+    /// Who the request's sign-in is for now, for a connection that checks
+    /// it still holds (the remote socket): counting as its use when `used`
+    /// (the client asked for something), else not, so an idle connection
+    /// doesn't keep it alive. `Err` when it can't be told now (the database
+    /// didn't answer), which isn't a sign-in that ended.
+    fn check<'a>(
+        &'a self,
+        headers: &'a HeaderMap,
+        used: bool,
+    ) -> Pin<Box<dyn Future<Output = Result<Option<Viewer>, ()>> + Send + 'a>> {
+        let _ = used;
+        Box::pin(async move { Ok(self.viewer(headers).await) })
+    }
 }
 
 /// No one is ever signed in.
@@ -104,6 +128,12 @@ pub(crate) struct Inner {
     pub(crate) context: Context,
     db: Db,
     pub(crate) hub: Hub,
+    /// What remotes play on and control: the account's players now, cast
+    /// devices later ([`Api::targets`]).
+    pub(crate) targets: targets::Targets,
+    /// How often a remote socket checks its sign-in: set by
+    /// [`Api::with_session_check`].
+    session_check: OnceLock<Duration>,
     pub(crate) auth: Arc<dyn Auth>,
     pub(crate) accounts: Accounts,
     pub(crate) catalog: Catalog,
@@ -113,13 +143,57 @@ pub(crate) struct Inner {
     pub(crate) jobs: jobs::Jobs,
     /// Where pictures are: set by [`Api::with_blobs`].
     pub(crate) blobs: OnceLock<metadata::Blobs>,
+    /// Fetches pictures as an administrator waits: set by
+    /// [`Api::with_fetcher`].
+    pub(crate) fetcher: OnceLock<Arc<metadata::Fetcher>>,
     /// Set once the server has playback ([`Api::with_playback`]).
     pub(crate) playback: OnceLock<playback::Playback>,
+    /// The scanner and the watcher, for scans' progress and how each
+    /// location finds changes ([`Api::with_scans`]).
+    pub(crate) scans: OnceLock<(Arc<scan::Scanner>, Arc<scan::watch::Watcher>)>,
+    /// A client for candidates' posters, made when one's first shown.
+    pictures: OnceLock<Option<integrations::OutsideClient>>,
     /// What answers in front of the API: set by [`Api::with_front`].
     front: OnceLock<Front>,
+    /// Backups and restoring: set by [`Api::with_backups`].
+    pub(crate) backups: OnceLock<::backups::Backups>,
+    /// Asks the program to restart (after a restore is prepared).
+    pub(crate) restart: OnceLock<watch::Sender<bool>>,
+    /// Held while a backup to restore from is uploaded: one at a time.
+    pub(crate) receiving: tokio::sync::Mutex<()>,
+    /// The server's language as the catalogs have it, once read
+    /// ([`language`]): set by [`Api::with_server_language`] to share it.
+    server_language: OnceLock<i18n::ServerLanguage>,
     pub(crate) stopping: watch::Sender<bool>,
     stop_called: AtomicBool,
     openapi: String,
+}
+
+impl Inner {
+    pub(crate) fn server_language(&self) -> &i18n::ServerLanguage {
+        self.server_language.get_or_init(i18n::ServerLanguage::default)
+    }
+
+    /// The client candidates' posters are fetched with: the public internet
+    /// only. `None` if it can't be made.
+    pub(crate) fn pictures(&self) -> Option<&integrations::OutsideClient> {
+        self.pictures
+            .get_or_init(|| match metadata::picture_client(self.context.clone()) {
+                Ok(client) => Some(client),
+                Err(err) => {
+                    tracing::error!("the client for pictures can't be made: {err}");
+                    None
+                }
+            })
+            .as_ref()
+    }
+}
+
+impl Inner {
+    /// How often a remote socket checks its sign-in still holds.
+    pub(crate) fn session_check(&self) -> Duration {
+        self.session_check.get().copied().unwrap_or(remote::SESSION_CHECKED_EVERY)
+    }
 }
 
 impl std::ops::Deref for AppState {
@@ -145,6 +219,8 @@ impl Api {
             context,
             db,
             hub,
+            targets: targets::Targets::new(),
+            session_check: OnceLock::new(),
             auth,
             accounts,
             catalog,
@@ -152,8 +228,15 @@ impl Api {
             connections,
             jobs,
             blobs: OnceLock::new(),
+            fetcher: OnceLock::new(),
             playback: OnceLock::new(),
+            scans: OnceLock::new(),
+            pictures: OnceLock::new(),
             front: OnceLock::new(),
+            backups: OnceLock::new(),
+            restart: OnceLock::new(),
+            receiving: tokio::sync::Mutex::new(()),
+            server_language: OnceLock::new(),
             stopping: watch::Sender::new(false),
             stop_called: AtomicBool::new(false),
             openapi: openapi_json(),
@@ -167,11 +250,34 @@ impl Api {
         self
     }
 
+    /// Fetches pictures an administrator looks at to choose with
+    /// `fetcher`: without it, those not fetched yet aren't shown.
+    pub fn with_fetcher(self, fetcher: Arc<metadata::Fetcher>) -> Self {
+        let _ = self.state.fetcher.set(fetcher);
+        self
+    }
+
     /// Plays works through `playback`: without it, playing answers
     /// `unavailable`.
     pub fn with_playback(self, playback: playback::Playback) -> Self {
         // Set once, as the API is made.
         let _ = self.state.playback.set(playback);
+        self
+    }
+
+    /// Scans' progress from `scanner`, and how each location finds changes
+    /// from `watcher` (scanning.md#progress).
+    pub fn with_scans(self, scanner: Arc<scan::Scanner>, watcher: Arc<scan::watch::Watcher>) -> Self {
+        let _ = self.state.scans.set((scanner, watcher));
+        self
+    }
+
+    /// Makes and restores backups with `backups`; a restore asks the
+    /// program to restart by sending `true` on `restart`. Without it,
+    /// backups' routes answer `unavailable`.
+    pub fn with_backups(self, backups: ::backups::Backups, restart: watch::Sender<bool>) -> Self {
+        let _ = self.state.backups.set(backups);
+        let _ = self.state.restart.set(restart);
         self
     }
 
@@ -181,6 +287,30 @@ impl Api {
     pub fn with_front(self, front: Front) -> Self {
         // Set once, as the API is made.
         let _ = self.state.front.set(front);
+        self
+    }
+
+    /// Checks remote sockets' sign-ins every `every` rather than every
+    /// [`remote::SESSION_CHECKED_EVERY`]: for tests.
+    pub fn with_session_check(self, every: Duration) -> Self {
+        let _ = self.state.session_check.set(every);
+        self
+    }
+
+    /// What remotes play on and control: where cast sessions register as
+    /// targets.
+    pub fn targets(&self) -> &targets::Targets {
+        &self.state.targets
+    }
+
+    /// Shares `language`, the server's language once read, with what else
+    /// writes words (the Jellyfin-compatible API): when Settings → Server
+    /// changes it, both read it again.
+    pub fn with_server_language(self, language: i18n::ServerLanguage) -> Self {
+        // Set once, as the API is made, before any request reads it.
+        if self.state.server_language.set(language).is_err() {
+            tracing::error!("the server's language was read before it was shared: it isn't shared");
+        }
         self
     }
 
@@ -263,8 +393,9 @@ async fn keep_search(search: catalog::Search, mut stopping: watch::Receiver<bool
         (name = "libraries", description = "Libraries, and the folders to make them from"),
         (name = "connections", description = "Connections to what's outside the server"),
         (name = "playback", description = "Playing works: decisions, sessions and their streams"),
+        (name = "remote", description = "Remote control: the account's players, and commands to them"),
     ),
-    components(schemas(ErrorCode, EventType)),
+    components(schemas(ErrorCode, EventType, remote::RemoteIn, remote::RemoteOut)),
 )]
 struct Document;
 
@@ -275,6 +406,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(settings::get_playback, settings::change_playback))
         .routes(routes!(openapi))
         .routes(routes!(auth::setup_state, auth::setup))
+        .routes(routes!(gate::keys_state, gate::unlock))
         .routes(routes!(auth::sign_in))
         .routes(routes!(auth::sign_out))
         .routes(routes!(auth::me))
@@ -284,23 +416,52 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(libraries::add_location))
         .routes(routes!(libraries::remove_location))
         .routes(routes!(libraries::folders))
-        .routes(routes!(libraries::scan))
+        .routes(routes!(libraries::scan, libraries::scan_status))
+        .routes(routes!(libraries::scan_location))
+        .routes(routes!(libraries::forget_location))
+        .routes(routes!(needs_match::list))
+        .routes(routes!(needs_match::own))
+        .routes(routes!(problems::list))
+        .routes(routes!(problems::retry))
         .routes(routes!(libraries::works))
-        .routes(routes!(artwork::get))
+        .routes(routes!(artwork::get, manage::choose_artwork))
+        .routes(routes!(manage::artwork))
+        .routes(routes!(manage::artwork_option))
         .routes(routes!(works::home))
         .routes(routes!(works::get))
+        .routes(routes!(watched::mark))
+        .routes(routes!(watched::hide))
+        .routes(routes!(manage::get_fields, manage::change_fields))
+        .routes(routes!(manage::match_work))
+        .routes(routes!(manage::scan))
+        .routes(routes!(manage::candidates))
+        .routes(routes!(manage::candidate_poster))
+        .routes(routes!(people::get))
+        .routes(routes!(people::photo))
         .routes(routes!(search::search))
         .routes(routes!(connections::list, connections::add))
         .routes(routes!(connections::change, connections::remove))
         .routes(routes!(connections::integrations))
         .routes(routes!(play::report))
+        .routes(routes!(backups::list, backups::back_up_now))
+        .routes(routes!(backups::change))
         .route_layer(axum::middleware::from_fn(layers::time_limit))
         // Starting a stream waits on the transcoder's job (a remux reads
         // the file's keyframes): a longer limit, around the shorter one.
         .routes(routes!(play::play))
         .route_layer(axum::middleware::from_fn(layers::play_time_limit))
+        // Uploads take as long as the file does, checking a backup reads
+        // all of it, a restore checks one and backs up first, and setting
+        // the passphrase waits for a backup running.
+        .routes(routes!(backups::set_passphrase))
+        .routes(routes!(backups::restore))
+        .routes(routes!(backups::setup_restore))
+        .routes(routes!(backups::upload))
+        .routes(routes!(backups::setup_upload))
+        .routes(routes!(backups::check))
         // Streams run for as long as the client stays.
         .routes(routes!(events::stream))
+        .routes(routes!(remote::socket))
         .routes(routes!(play::stream));
     OpenApiRouter::with_openapi(Document::openapi())
         .routes(routes!(live))
@@ -311,7 +472,11 @@ fn routes() -> OpenApiRouter<AppState> {
 
 /// The OpenAPI document, as served and as committed (`openapi.json`).
 pub fn openapi_json() -> String {
-    let (_, document) = routes().split_for_parts();
+    let (_, mut document) = routes().split_for_parts();
+    // The sockets' messages, by path: on the document rather than the
+    // operation, whose extensions are written in no fixed order.
+    document.extensions =
+        Some(utoipa::openapi::extensions::ExtensionsBuilder::new().add("x-websockets", remote::described()).build());
     // Writing a document of plain data to a string can't fail.
     let mut json = serde_json::to_string_pretty(&document).unwrap_or_default();
     json.push('\n');

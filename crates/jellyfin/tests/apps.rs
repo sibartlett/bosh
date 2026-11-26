@@ -131,11 +131,20 @@ async fn server_of(names: &[&str]) -> Server {
         connections.clone(),
         playback::Transcoders::new(),
     );
-    let jellyfin =
-        jellyfin::Jellyfin::new(context.clone(), accounts.clone(), catalog.clone(), playback.clone(), None, &[5; 32]);
+    let server_language = i18n::ServerLanguage::default();
+    let jellyfin = jellyfin::Jellyfin::new(
+        context.clone(),
+        accounts.clone(),
+        catalog.clone(),
+        playback.clone(),
+        None,
+        &[5; 32],
+        server_language.clone(),
+    );
     let named = accounts.clone();
     let api = Api::new(context, db, accounts.clone(), catalog, connections, jobs, Arc::new(SessionAuth::new(accounts)))
         .with_playback(playback)
+        .with_server_language(server_language)
         .with_front(Arc::new(move |router| jellyfin.in_front_of(router)));
     Server { _dir: dir, _media: media, clock, router: api.router(), cookie, work, bytes, accounts: named }
 }
@@ -395,6 +404,60 @@ async fn a_play_stopped_in_the_web_client_resumes_in_an_app_and_back() {
 
     let decision = s.play_on_the_web(950_000).await;
     assert_eq!(decision["start_ms"], 900_000, "back in the web client, it resumes where the app stopped");
+}
+
+#[tokio::test]
+async fn a_mark_in_an_app_shows_in_the_web_client_and_back() {
+    let s = server().await;
+    s.play_on_the_web(120_000).await;
+    let (token, user) = s.sign_in().await;
+    s.clock.advance(Duration::from_secs(60));
+
+    // Played in the app: watched in the web client, its place held.
+    let marked = s.app(Method::POST, &format!("/UserPlayedItems/{}", s.id()), None, &token).await;
+    assert_eq!(marked.status(), StatusCode::OK);
+    let marked = json(marked).await;
+    assert_eq!((marked["Played"].as_bool(), marked["PlayCount"].as_i64()), (Some(true), Some(1)));
+    assert_eq!(marked["PlaybackPositionTicks"], 0, "not offered to resume");
+    let work = json(s.web(Method::GET, &format!("/api/v1/works/{}", s.work), None).await).await;
+    assert_eq!(work["watched"], true);
+    assert_eq!(work["held"]["position_ms"], 120_000);
+    let resume = json(s.app(Method::GET, &format!("/Users/{user}/Items/Resume"), None, &token).await).await;
+    assert_eq!(resume["TotalRecordCount"], 0, "off Continue Watching for both");
+
+    // Unwatched in the web client: unplayed in the app, with its place.
+    let body = json!({ "watched": false });
+    let unmarked = s.web(Method::PUT, &format!("/api/v1/works/{}/watched", s.work), Some(body)).await;
+    assert_eq!(unmarked.status(), StatusCode::OK);
+    let opened = json(s.app(Method::GET, &format!("/Users/{user}/Items/{}", s.id()), None, &token).await).await;
+    assert_eq!(opened["UserData"]["Played"], false);
+    assert_eq!(opened["UserData"]["PlaybackPositionTicks"], 120_000 * TICKS_PER_MS);
+
+    // Watched in the web client, unplayed in the app by the user's form.
+    let body = json!({ "watched": true });
+    s.web(Method::PUT, &format!("/api/v1/works/{}/watched", s.work), Some(body)).await;
+    let listed = json(s.app(Method::GET, "/Items?IsPlayed=true", None, &token).await).await;
+    assert_eq!(listed["TotalRecordCount"], 1);
+    let unplayed = s.app(Method::DELETE, &format!("/Users/{user}/PlayedItems/{}", s.id()), None, &token).await;
+    assert_eq!(json(unplayed).await["Played"], false);
+    let work = json(s.web(Method::GET, &format!("/api/v1/works/{}", s.work), None).await).await;
+    assert_eq!(work["watched"], false);
+
+    // Taken off Continue Watching in the web client: not resumable in the app either.
+    let resumable = json(s.app(Method::GET, "/Items?Recursive=true&Filters=IsResumable", None, &token).await).await;
+    assert_eq!(resumable["TotalRecordCount"], 1);
+    let hide = json!({ "hidden": true });
+    s.web(Method::PUT, &format!("/api/v1/works/{}/hidden", s.work), Some(hide)).await;
+    let resumable = json(s.app(Method::GET, "/Items?Recursive=true&Filters=IsResumable", None, &token).await).await;
+    assert_eq!(resumable["TotalRecordCount"], 0);
+
+    // Another user's form, or a work that isn't there, isn't found.
+    let other = format!("/Users/{}/PlayedItems/{}", "0".repeat(32), s.id());
+    assert_eq!(s.app(Method::POST, &other, None, &token).await.status(), StatusCode::NOT_FOUND);
+    let other = format!("/UserPlayedItems/{}?userId={}", s.id(), "0".repeat(32));
+    assert_eq!(s.app(Method::POST, &other, None, &token).await.status(), StatusCode::NOT_FOUND);
+    let missing = format!("/UserPlayedItems/{}", "f".repeat(32));
+    assert_eq!(s.app(Method::POST, &missing, None, &token).await.status(), StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]

@@ -419,6 +419,7 @@ interfaces settle before they're split.
 | `automation` | Wanted works, calendar; later requests, indexers, download clients, release choice, import, sending wants to Radarr and Sonarr | `catalog`, `scan`, outside services |
 | `jobs` | The queue, its scheduler, retries, resource claims and the bounded CPU pool ([Work and the scheduler](#work-and-the-scheduler)) | `db`; every part queues jobs through it |
 | `context` | What every part is given: the clock, the source of random numbers, request ids ([practices.md](practices.md#rust)) | Nothing: every part depends on it |
+| `i18n` | The server's catalogs of words (`crates/i18n/locales/<language>.json`), matching a request's language, looking words up ([api.md](api.md#languages)) | Nothing; `api` and `jellyfin` write their words with it |
 | `integrations` | The registry of integrations, connections, settings and secrets, health, budgets, outside requests, locators, the read proxy | Every part that uses an outside service |
 | role crates | `sources-api`, `live-api`, `automation-api`, `metadata-api`, `notify-api`: each role's traits, no logic | Integrations, and the parts with the rules |
 | `sources` | Change cursors for every location, the read cache, reads per source | `scan`, `playback`, `automation`, `transcoder` |
@@ -427,6 +428,7 @@ interfaces settle before they're split.
 | `away` | Away addresses, the check, the server's side of the away relay: its iroh connection, its certificate by ACME, watching Certificate Transparency logs ([remote.md](remote.md)) | `api`, the server's identity key, the away relay |
 | `bosh-relay` | The away relay service, a program of its own: TLS names to servers, limits, the check, abuse suspensions | Servers over iroh; nothing of the server's code but protocol types |
 | `notify` | Notifications: kinds, who gets them, channels, grouping, quiet hours, web push | `catalog`, `accounts`, `notify-api` connections |
+| `targets` | Playback targets: one model of what a remote plays on and controls (the account's players, cast sessions), the interface each implements, and who reaches which ([api.md](api.md#remote-control)). A crate from the start, like the role crates, so `cast` and `jellyfin` implement it without depending on `api` | `api`, `cast`, `jellyfin` |
 | `cast` | Finding Google Cast, AirPlay and DLNA devices, their models, AirPlay pairing, sending and controlling casts | `playback`, `live`, `catalog` |
 | `jellyfin` | The Jellyfin-compatible API: its routes, ids, sign-in, Quick Connect, sessions, discovery | The same parts' interfaces as `api`, never `api` itself |
 | `plex` | The Plex-compatible API for tools: its routes, integer keys, editing, filters, hubs, sessions | The same parts' interfaces as `api`, never `api` itself |

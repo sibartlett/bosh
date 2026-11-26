@@ -2,14 +2,16 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useMatch, useNavigate, useSearchParams } from "react-router";
 import type { Me } from "../api";
 import { Icon } from "../ui";
+import { DeviceMenu } from "./DeviceMenu";
 import { UserMenu } from "./UserMenu";
 
 /** The search field's id, which `/` focuses. */
 export const searchFieldId = "catalog-search";
 
 /**
- * The top bar (DESIGN.md#the-shell): search on the left, the user menu
- * always last on the right. Typing searches as it goes, on the search page.
+ * The top bar (DESIGN.md#the-shell): search on the left; casting and
+ * remote control, then the user menu always last, on the right. Typing
+ * searches as it goes, on the search page.
  */
 export function TopBar({ me }: { me: Me }) {
   const navigate = useNavigate();
@@ -64,6 +66,7 @@ export function TopBar({ me }: { me: Me }) {
         </kbd>
       </form>
       <span className="flex-1" />
+      <DeviceMenu />
       <UserMenu me={me} />
     </header>
   );

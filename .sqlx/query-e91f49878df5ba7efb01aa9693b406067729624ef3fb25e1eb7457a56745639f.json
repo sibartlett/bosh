@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT set_at, fingerprint FROM backup_keys WHERE id = 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "set_at",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "backup_keys",
+            "name": "set_at"
+          }
+        }
+      },
+      {
+        "name": "fingerprint",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "backup_keys",
+            "name": "fingerprint"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "e91f49878df5ba7efb01aa9693b406067729624ef3fb25e1eb7457a56745639f"
+}

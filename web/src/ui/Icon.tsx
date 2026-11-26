@@ -31,7 +31,28 @@ const paths = {
   moon: "M19.5 14.5A8 8 0 1 1 9.5 4.5a6.5 6.5 0 0 0 10 10z",
   system: "M3.5 5h17v11h-17zM8.5 20h7M12 16v4",
   libraries: "M4 7V4h13 M7 10V7h13 M10 10h12v11H10z",
+  folder: "M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z",
+  disk: "M4 5h16v14H4z M4 14h16 M8 16.5h.01",
   alert: "M12 3 2.5 20h19z M12 10v4 M12 17h.01",
+  info: "M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18zM12 11v5.5M12 7.6v.1",
+  skip: "M5 12h10M12 8l4 4-4 4M19 6v12",
+  copy: "M9 9h11v11H9zM5 15H4V4h11v1",
+  external: "M14 5h5v5M19 5l-8 8M17 14v5H5V7h5",
+  processor: "M5 5h14v14H5zM9 9h6v6H9z",
+  more: "M5 12h.01M12 12h.01M19 12h.01",
+  // Casting and remote control: a screen with waves, and a phone.
+  cast: "M3 12V5h18v5M3 16a5 5 0 0 1 5 5M3 20v1h1M7 12a10 10 0 0 1 5 9 M16.5 12h3a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5h-3a1.5 1.5 0 0 1-1.5-1.5v-6a1.5 1.5 0 0 1 1.5-1.5z",
+  computer: "M4 4h16v12H4z M4 16l-2 4h20l-2-4",
+  play: "M8 5.5v13l10.5-6.5z",
+  pause: "M8.5 5.5v13M15.5 5.5v13",
+  stop: "M7 7h10v10H7z",
+  match: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1 M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
+  pencil: "M4 20h4L19 9l-4-4L4 16z M13.5 6.5l4 4",
+  image: "M3.5 5h17v14h-17z M3.5 16l5-5 4 4 3-3 5 5 M15.5 9.5h.01",
+  scan: "M19.5 12a7.5 7.5 0 1 1-2.2-5.3 M19.5 4.5v4.6h-4.6",
+  // Bosh's ticket mark, drawn as a line: a work a scan has just let in.
+  ticket:
+    "M3 6h18v3.75a2.25 2.25 0 0 0 0 4.5V18H3v-3.75a2.25 2.25 0 0 0 0-4.5z M12 7.5c-.375 2.625-1.5 3.75-4.125 4.5 2.625.375 3.75 1.875 4.125 4.5.75-2.625 1.875-4.125 4.125-4.5-2.25-.75-3.375-1.875-4.125-4.5z",
 } as const;
 
 export type IconName = keyof typeof paths;

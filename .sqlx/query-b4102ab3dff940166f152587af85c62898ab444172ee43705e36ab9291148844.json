@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT blob AS \"blob!\" FROM artwork\n               WHERE source = 'owner' AND url IS NULL AND blob IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "blob!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artwork",
+            "name": "blob"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "b4102ab3dff940166f152587af85c62898ab444172ee43705e36ab9291148844"
+}

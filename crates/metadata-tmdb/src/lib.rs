@@ -1,5 +1,7 @@
 //! The `tmdb` integration ([scanning.md](../../../specs/scanning.md#providers)):
-//! The Movie Database, a `MetadataProvider` for movies so far.
+//! The Movie Database, a `MetadataProvider` for movies and the people in
+//! them so far. A movie is asked for once with its credits, age ratings and
+//! pictures (`append_to_response`); a person on their own.
 //!
 //! A connection takes one secret, the owner's API key: TMDB's v3 key (sent
 //! as `api_key`) or its v4 read access token (sent as a bearer token).
@@ -24,8 +26,8 @@ use integrations::{
     OutsideClient, OutsideError, Reason, Role, RoleHandle, Secrets, StatusCode, Summary,
 };
 use metadata_api::{
-    LIST_AT_MOST, LONG_TEXT_AT_MOST, MetadataProvider, Movie, MovieCandidate, MovieSearch, Picture, ProviderError,
-    TEXT_AT_MOST, bounded,
+    CAST_AT_MOST, CREW_AT_MOST, Credit, LIST_AT_MOST, LONG_TEXT_AT_MOST, MetadataProvider, Movie, MovieCandidate,
+    MovieSearch, PICTURES_AT_MOST, Person, Picture, ProviderError, TEXT_AT_MOST, bounded,
 };
 use reqwest::header::{AUTHORIZATION, HeaderValue};
 use schemars::Schema;
@@ -38,9 +40,13 @@ pub const API: &str = "https://api.themoviedb.org/3/";
 const IMAGES: &str = "https://image.tmdb.org/t/p/";
 /// The secret that holds the owner's key.
 pub const API_KEY: &str = "api_key";
-/// The largest answer read from TMDB: a page of results or one movie is a
+/// The largest answer read from TMDB: a page of results or a person is a
 /// few tens of KiB.
 const ANSWER_AT_MOST: usize = 1024 * 1024;
+/// The largest movie read from TMDB, with its credits, release dates and
+/// pictures: a blockbuster's whole crew and untagged backdrops can pass a
+/// MiB.
+const MOVIE_AT_MOST: usize = 8 * 1024 * 1024;
 /// How long one call to TMDB may take.
 const CALL_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -145,7 +151,7 @@ impl Integration for Tmdb {
                 key: Key::of(&key).ok_or_else(|| OpenError::new(Reason::new("tmdb.key_refused")))?,
                 refused: AtomicBool::new(false),
             });
-            match client.get(&["configuration"], &[]).await {
+            match client.get(&["configuration"], &[], ANSWER_AT_MOST).await {
                 Ok(_) => {}
                 Err(ProviderError::Refused) => return Err(OpenError::new(Reason::new("tmdb.key_refused"))),
                 Err(err) => {
@@ -218,7 +224,12 @@ struct Client {
 impl Client {
     /// GETs `path` (its segments) with `query`, and reads the answer;
     /// `None` for a 404.
-    async fn get(&self, path: &[&str], query: &[(&str, &str)]) -> Result<Option<Vec<u8>>, ProviderError> {
+    async fn get(
+        &self,
+        path: &[&str],
+        query: &[(&str, &str)],
+        at_most: usize,
+    ) -> Result<Option<Vec<u8>>, ProviderError> {
         let mut url = self.api.clone();
         {
             let mut segments =
@@ -233,7 +244,7 @@ impl Client {
                 pairs.append_pair(API_KEY, key);
             }
         }
-        let mut call = Call::get(url).timeout(CALL_TIMEOUT).at_most(ANSWER_AT_MOST);
+        let mut call = Call::get(url).timeout(CALL_TIMEOUT).at_most(at_most);
         if let Key::Bearer(value) = &self.key {
             call.headers.insert(AUTHORIZATION, value.clone());
         }
@@ -273,7 +284,17 @@ impl Client {
         path: &[&str],
         query: &[(&str, &str)],
     ) -> Result<Option<T>, ProviderError> {
-        match self.get(path, query).await? {
+        self.get_json_up_to(path, query, ANSWER_AT_MOST).await
+    }
+
+    /// As [`Self::get_json`], reading up to `at_most` bytes.
+    async fn get_json_up_to<T: for<'de> Deserialize<'de>>(
+        &self,
+        path: &[&str],
+        query: &[(&str, &str)],
+        at_most: usize,
+    ) -> Result<Option<T>, ProviderError> {
+        match self.get(path, query, at_most).await? {
             Some(body) => serde_json::from_slice(&body)
                 .map(Some)
                 .map_err(|err| ProviderError::Malformed(format!("{}: {err}", path.join("/")))),
@@ -292,8 +313,27 @@ impl MetadataProvider for Client {
             if !is_id(id) {
                 return Ok(None);
             }
-            let found: Option<TmdbMovie> = self.get_json(&["movie", id], &[("language", language)]).await?;
+            // Pictures in the language asked for, then without text, then
+            // English's, which most have.
+            let primary = language.split('-').next().unwrap_or_default();
+            let pictures = if primary == "en" { "en,null".to_owned() } else { format!("{primary},null,en") };
+            let query = [
+                ("language", language),
+                ("append_to_response", "credits,release_dates,images"),
+                ("include_image_language", pictures.as_str()),
+            ];
+            let found: Option<TmdbMovie> = self.get_json_up_to(&["movie", id], &query, MOVIE_AT_MOST).await?;
             Ok(found.map(TmdbMovie::into_movie))
+        })
+    }
+
+    fn person<'a>(&'a self, id: &'a str, language: &'a str) -> BoxFuture<'a, metadata_api::Result<Option<Person>>> {
+        Box::pin(async move {
+            if !is_id(id) {
+                return Ok(None);
+            }
+            let found: Option<TmdbPerson> = self.get_json(&["person", id], &[("language", language)]).await?;
+            Ok(found.map(TmdbPerson::into_person))
         })
     }
 
@@ -326,6 +366,10 @@ impl MetadataProvider for Client {
                 .map(|page| page.results.into_iter().filter_map(SearchResult::into_candidate).collect())
                 .unwrap_or_default())
         })
+    }
+
+    fn small_picture(&self, file: &str) -> Option<String> {
+        small_picture(file)
     }
 }
 
@@ -364,6 +408,8 @@ struct SearchResult {
     release_date: Option<String>,
     #[serde(default)]
     popularity: Option<f64>,
+    #[serde(default)]
+    poster_path: Option<String>,
 }
 
 impl SearchResult {
@@ -374,6 +420,11 @@ impl SearchResult {
             original_title: self.original_title.as_deref().and_then(|t| bounded(t, TEXT_AT_MOST)),
             year: self.release_date.as_deref().and_then(year_of),
             popularity: self.popularity.filter(|p| p.is_finite()).unwrap_or(0.0),
+            poster: self
+                .poster_path
+                .as_deref()
+                .filter(|p| is_picture_path(p))
+                .map(|path| format!("{IMAGES}w185{path}")),
             title,
         })
     }
@@ -422,6 +473,219 @@ struct TmdbMovie {
     poster_path: Option<String>,
     #[serde(default)]
     backdrop_path: Option<String>,
+    #[serde(default)]
+    credits: Option<Credits>,
+    #[serde(default)]
+    release_dates: Option<ReleaseDates>,
+    #[serde(default)]
+    images: Option<Images>,
+}
+
+#[derive(Deserialize, Default)]
+struct Credits {
+    #[serde(default)]
+    cast: Vec<CastMember>,
+    #[serde(default)]
+    crew: Vec<CrewMember>,
+}
+
+#[derive(Deserialize)]
+struct CastMember {
+    id: u64,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    character: Option<String>,
+    #[serde(default)]
+    order: Option<u32>,
+    #[serde(default)]
+    profile_path: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct CrewMember {
+    id: u64,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    job: Option<String>,
+    #[serde(default)]
+    profile_path: Option<String>,
+}
+
+#[derive(Deserialize, Default)]
+struct ReleaseDates {
+    #[serde(default)]
+    results: Vec<CountryReleases>,
+}
+
+#[derive(Deserialize)]
+struct CountryReleases {
+    #[serde(default)]
+    iso_3166_1: Option<String>,
+    #[serde(default)]
+    release_dates: Vec<Release>,
+}
+
+#[derive(Deserialize)]
+struct Release {
+    #[serde(default)]
+    certification: Option<String>,
+    /// 1 premiere, 2 limited, 3 theatrical, 4 digital, 5 physical, 6 TV.
+    #[serde(default, rename = "type")]
+    kind: Option<u8>,
+}
+
+#[derive(Deserialize, Default)]
+struct Images {
+    #[serde(default)]
+    posters: Vec<Image>,
+    #[serde(default)]
+    backdrops: Vec<Image>,
+}
+
+#[derive(Deserialize)]
+struct Image {
+    #[serde(default)]
+    file_path: Option<String>,
+    #[serde(default)]
+    iso_639_1: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct TmdbPerson {
+    id: u64,
+    #[serde(default)]
+    imdb_id: Option<String>,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    biography: Option<String>,
+    #[serde(default)]
+    birthday: Option<String>,
+    #[serde(default)]
+    deathday: Option<String>,
+    #[serde(default)]
+    place_of_birth: Option<String>,
+    #[serde(default)]
+    profile_path: Option<String>,
+}
+
+impl TmdbPerson {
+    fn into_person(self) -> Person {
+        let mut ids = vec![("tmdb", self.id.to_string())];
+        if let Some(imdb) = self.imdb_id.filter(|id| is_imdb_name(id)) {
+            ids.push(("imdb", imdb));
+        }
+        let date = |d: Option<String>| d.filter(|d| d.len() == 10 && year_of(d).is_some());
+        Person {
+            ids,
+            name: self.name.as_deref().and_then(|n| bounded(n, TEXT_AT_MOST)).unwrap_or_else(|| self.id.to_string()),
+            biography: self.biography.as_deref().and_then(|t| bounded(t, LONG_TEXT_AT_MOST)),
+            born: date(self.birthday),
+            died: date(self.deathday),
+            birthplace: self.place_of_birth.as_deref().and_then(|t| bounded(t, TEXT_AT_MOST)),
+            photo: photo_url(self.profile_path.as_deref()),
+        }
+    }
+}
+
+/// Where a person's photo is, at the size the server serves from.
+fn photo_url(path: Option<&str>) -> Option<String> {
+    path.filter(|p| is_picture_path(p)).map(|p| format!("{IMAGES}w185{p}"))
+}
+
+/// The role a crew job is credited as, for the jobs a work's page shows.
+fn crew_role(job: &str) -> Option<&'static str> {
+    match job {
+        "Director" => Some("director"),
+        "Screenplay" | "Writer" | "Story" | "Novel" | "Author" | "Characters" => Some("writer"),
+        "Producer" => Some("producer"),
+        "Original Music Composer" | "Music" => Some("composer"),
+        _ => None,
+    }
+}
+
+impl Credits {
+    /// Cast in their order, then crew, each person once in each role.
+    fn into_credits(self) -> Vec<Credit> {
+        let mut cast: Vec<CastMember> = self.cast;
+        cast.sort_by_key(|c| c.order.unwrap_or(u32::MAX));
+        let mut credits: Vec<Credit> = Vec::new();
+        for member in cast {
+            if credits.len() >= CAST_AT_MOST {
+                break;
+            }
+            let Some(name) = member.name.as_deref().and_then(|n| bounded(n, TEXT_AT_MOST)) else { continue };
+            let person = member.id.to_string();
+            if credits.iter().any(|c| c.person == person) {
+                continue;
+            }
+            credits.push(Credit {
+                order: u32::try_from(credits.len()).unwrap_or(u32::MAX),
+                person,
+                name,
+                role: "cast",
+                character: member.character.as_deref().and_then(|c| bounded(c, TEXT_AT_MOST)),
+                photo: photo_url(member.profile_path.as_deref()),
+            });
+        }
+        // Directors first, then writers, producers and composers, each in
+        // TMDB's order: the cap leaves out the least of them.
+        let mut members: Vec<(&'static str, CrewMember)> =
+            self.crew.into_iter().filter_map(|m| m.job.as_deref().and_then(crew_role).map(|role| (role, m))).collect();
+        members.sort_by_key(|(role, _)| ["director", "writer", "producer", "composer"].iter().position(|r| r == role));
+        let mut crew = 0_usize;
+        for (role, member) in members {
+            if crew >= CREW_AT_MOST {
+                break;
+            }
+            let Some(name) = member.name.as_deref().and_then(|n| bounded(n, TEXT_AT_MOST)) else { continue };
+            let person = member.id.to_string();
+            if credits.iter().any(|c| c.person == person && c.role == role) {
+                continue;
+            }
+            let order = credits.iter().filter(|c| c.role == role).count();
+            credits.push(Credit {
+                order: u32::try_from(order).unwrap_or(u32::MAX),
+                person,
+                name,
+                role,
+                character: None,
+                photo: photo_url(member.profile_path.as_deref()),
+            });
+            crew += 1;
+        }
+        credits
+    }
+}
+
+impl ReleaseDates {
+    /// Each country's age rating: its theatrical release's, else the
+    /// first it has.
+    fn into_ratings(self) -> Vec<(String, String)> {
+        let mut ratings: Vec<(String, String)> = Vec::new();
+        for country in self.results {
+            let Some(code) = country.iso_3166_1.filter(|c| c.len() == 2 && c.bytes().all(|b| b.is_ascii_uppercase()))
+            else {
+                continue;
+            };
+            let rated = |r: &&Release| r.certification.as_deref().is_some_and(|c| !c.trim().is_empty());
+            let release = country
+                .release_dates
+                .iter()
+                .filter(rated)
+                .find(|r| r.kind == Some(3))
+                .or_else(|| country.release_dates.iter().find(rated));
+            let Some(rating) = release.and_then(|r| r.certification.as_deref()).and_then(|c| bounded(c, 16)) else {
+                continue;
+            };
+            if !ratings.iter().any(|(known, _)| *known == code) && ratings.len() < 100 {
+                ratings.push((code, rating));
+            }
+        }
+        ratings
+    }
 }
 
 impl TmdbMovie {
@@ -441,9 +705,27 @@ impl TmdbMovie {
         };
         let date = self.release_date.filter(|d| year_of(d).is_some() && d.len() == 10);
         let mut pictures = Vec::new();
-        for (kind, path, size) in [("poster", &self.poster_path, "w780"), ("backdrop", &self.backdrop_path, "w1280")] {
-            if let Some(path) = path.as_deref().filter(|p| is_picture_path(p)) {
-                pictures.push(Picture { kind, url: format!("{IMAGES}{size}{path}"), language: None });
+        let images = self.images.unwrap_or_default();
+        for (kind, chosen, others, size) in [
+            ("poster", &self.poster_path, &images.posters, "w780"),
+            ("backdrop", &self.backdrop_path, &images.backdrops, "w1280"),
+        ] {
+            let language_of = |path: &str| {
+                others
+                    .iter()
+                    .find(|i| i.file_path.as_deref() == Some(path))
+                    .and_then(|i| i.iso_639_1.clone())
+                    .filter(|l| (2..=3).contains(&l.len()) && l.bytes().all(|b| b.is_ascii_lowercase()))
+            };
+            // TMDB's own choice first, then the rest as it ranks them.
+            let paths = chosen.iter().chain(others.iter().filter_map(|i| i.file_path.as_ref()));
+            let mut seen: Vec<&str> = Vec::new();
+            for path in paths.filter(|p| is_picture_path(p)) {
+                if seen.contains(&path.as_str()) || seen.len() >= PICTURES_AT_MOST {
+                    continue;
+                }
+                seen.push(path);
+                pictures.push(Picture { kind, url: format!("{IMAGES}{size}{path}"), language: language_of(path) });
             }
         }
         let title = self.title.as_deref().and_then(|t| bounded(t, TEXT_AT_MOST));
@@ -474,8 +756,22 @@ impl TmdbMovie {
             rating: self.vote_average.filter(|r| r.is_finite() && (0.0..=10.0).contains(r)),
             votes: self.vote_count,
             pictures,
+            content_ratings: self.release_dates.map(ReleaseDates::into_ratings).unwrap_or_default(),
+            credits: self.credits.map(Credits::into_credits).unwrap_or_default(),
         }
     }
+}
+
+/// An IMDb name id: `nm` and digits.
+fn is_imdb_name(id: &str) -> bool {
+    id.strip_prefix("nm")
+        .is_some_and(|digits| (1..=12).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Where TMDB keeps the picture named `file`, small.
+fn small_picture(file: &str) -> Option<String> {
+    let path = format!("/{file}");
+    is_picture_path(&path).then(|| format!("{IMAGES}w185{path}"))
 }
 
 /// A picture's path as TMDB gives it: `/` and a file name, nothing that
@@ -526,11 +822,82 @@ mod tests {
     }
 
     #[test]
+    fn crew_keeps_the_jobs_a_page_shows_each_person_once_a_role() {
+        let credits = Credits {
+            cast: vec![
+                CastMember {
+                    id: 2,
+                    name: Some("B".into()),
+                    character: Some("Two".into()),
+                    order: Some(1),
+                    profile_path: None,
+                },
+                CastMember {
+                    id: 1,
+                    name: Some("A".into()),
+                    character: None,
+                    order: Some(0),
+                    profile_path: Some("/a.jpg".into()),
+                },
+                CastMember { id: 1, name: Some("A".into()), character: None, order: Some(5), profile_path: None },
+            ],
+            crew: vec![
+                CrewMember { id: 1, name: Some("A".into()), job: Some("Director".into()), profile_path: None },
+                CrewMember { id: 1, name: Some("A".into()), job: Some("Screenplay".into()), profile_path: None },
+                CrewMember { id: 1, name: Some("A".into()), job: Some("Writer".into()), profile_path: None },
+                CrewMember { id: 3, name: Some("C".into()), job: Some("Gaffer".into()), profile_path: None },
+            ],
+        }
+        .into_credits();
+        let roles: Vec<(&str, &str, u32)> = credits.iter().map(|c| (c.person.as_str(), c.role, c.order)).collect();
+        assert_eq!(roles, [("1", "cast", 0), ("2", "cast", 1), ("1", "director", 0), ("1", "writer", 0)]);
+        assert_eq!(credits[0].photo.as_deref(), Some("https://image.tmdb.org/t/p/w185/a.jpg"));
+    }
+
+    #[test]
+    fn directors_are_kept_however_many_crew_come_before_them() {
+        let mut crew: Vec<CrewMember> = (0..40)
+            .map(|i| CrewMember {
+                id: 100 + i,
+                name: Some(format!("W{i}")),
+                job: Some("Characters".into()),
+                profile_path: None,
+            })
+            .collect();
+        crew.push(CrewMember { id: 7, name: Some("D".into()), job: Some("Director".into()), profile_path: None });
+        let credits = Credits { cast: Vec::new(), crew }.into_credits();
+        assert_eq!(credits.len(), CREW_AT_MOST);
+        assert_eq!((credits[0].person.as_str(), credits[0].role), ("7", "director"));
+        assert_eq!(credits.iter().filter(|c| c.role == "writer").count(), CREW_AT_MOST - 1);
+    }
+
+    #[test]
+    fn a_countrys_rating_is_its_theatrical_releases() {
+        let dates: ReleaseDates = serde_json::from_value(serde_json::json!({"results": [
+            {"iso_3166_1": "US", "release_dates": [
+                {"certification": "", "type": 1}, {"certification": "PG-13", "type": 4}, {"certification": "R", "type": 3}]},
+            {"iso_3166_1": "GB", "release_dates": [{"certification": "15", "type": 5}]},
+            {"iso_3166_1": "FR", "release_dates": [{"certification": "", "type": 3}]},
+            {"iso_3166_1": "usa", "release_dates": [{"certification": "X", "type": 3}]},
+        ]}))
+        .unwrap();
+        assert_eq!(dates.into_ratings(), [("US".to_owned(), "R".to_owned()), ("GB".to_owned(), "15".to_owned())]);
+    }
+
+    #[test]
     fn ids_are_checked_before_they_go_in_an_address() {
         assert!(is_id("949"));
         assert!(!is_id("949/../x"));
         assert!(is_imdb("tt0113277"));
         assert!(!is_imdb("tt"));
         assert!(!is_imdb("nm0000158"));
+    }
+
+    #[test]
+    fn a_small_picture_is_only_one_tmdb_names() {
+        assert_eq!(small_picture("abc.jpg").as_deref(), Some("https://image.tmdb.org/t/p/w185/abc.jpg"));
+        for bad in ["", ".hidden", "a/b.jpg", "a?b.jpg"] {
+            assert_eq!(small_picture(bad), None, "{bad}");
+        }
     }
 }

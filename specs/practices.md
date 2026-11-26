@@ -41,7 +41,9 @@ Taken unchanged, with Pley's names replaced:
   API's field). Docs are plain and in the present tense; comments say why.
   A spelling check runs in CI.
 - **Languages**: every word people read goes in the English catalogs,
-  never the code, from the first commit; dates and numbers go through the
+  never the code, from the first commit (the server's in
+  `crates/i18n/locales`, by a key of what it says, such as
+  `connections.didntOpen`); dates and numbers go through the
   language shown. Other languages are added for the version 1 release
   (GEN-4); from then, each change puts its words in every language as its
   last step, and the checks fail when a language misses a key.
@@ -156,11 +158,23 @@ name:
 | Benchmarks | The quality targets: memory, listings, first scan, start, against a generated library at the target size | Nightly, and before a release; a slip of more than 10% fails |
 | Devices | The two tiers in [Devices](#devices), and the apps in [jellyfin.md](jellyfin.md#apps-tested), by the checks in [hand-checks.md](hand-checks.md) | By hand: critical ones for every phase and release, secondary ones before a release, and those a pull request names ([Review](#review)) |
 
-- The transcoder's readers of what comes from outside (Matroska, MP4 and
-  fragmented MP4, Dolby Vision and HDR10+ metadata, MPEG-TS edits) are
-  fuzzed in their unit tests, from a fixed seed: `BOSH_FUZZ_CASES=<n>` runs
-  more cases and `BOSH_FUZZ_SEED=<n>` another seed. Its tests that run
-  FFmpeg are skipped where it isn't installed, unless `BOSH_TEST_FFMPEG=1`.
+- Parsers of what comes from outside are fuzzed in their unit tests: the
+  transcoder's (Matroska, MP4 and fragmented MP4, Dolby Vision and HDR10+
+  metadata, MPEG-TS edits) and the scan's (movie file and folder names,
+  which files a walk keeps, NFO files, subtitle files' names, language
+  codes). Each test runs its parser on inputs from a fixed seed (random
+  bytes and text, and valid inputs changed) and fails at the first that
+  panics, takes more than 10 seconds or holds more memory than it may (a
+  counting allocator in their test builds), naming the case and its input.
+  Playback's language codes have a smaller check of their own, without the
+  memory count, its cases timed together. A few thousand cases each keep
+  CI to seconds; to look further on your own computer,
+  `BOSH_FUZZ_CASES=<n>` runs `n` cases of each and `BOSH_FUZZ_SEED=<n>`
+  other ones, best in a debug build, which checks arithmetic for overflow
+  (`BOSH_FUZZ_CASES=100000 cargo test -p scan --lib`). An input that fails
+  is fixed in the parser and added to its tests. The transcoder's tests
+  that run FFmpeg are skipped where it isn't installed, unless
+  `BOSH_TEST_FFMPEG=1`.
 - Outside services are never called in CI: TMDB, providers and IPTV are
   fakes or recorded answers.
 - A test that fails is fixed, never weakened or skipped to pass; a test

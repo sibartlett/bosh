@@ -136,6 +136,25 @@ async fn what_isnt_there_answers_in_the_error_shape() {
 }
 
 #[tokio::test]
+async fn errors_are_written_in_a_language_the_server_has() {
+    let (_dir, api) = api().await;
+    // English is the only language until version 1: a device asking for
+    // others, or for none, falls back to the server's language, then
+    // English.
+    for asked in [Some("fr-CA, de;q=0.5"), Some("en-GB"), None] {
+        let mut request = Request::builder().uri("/api/v1/no-such-route");
+        if let Some(asked) = asked {
+            request = request.header("accept-language", asked);
+        }
+        let answer = api.router().oneshot(request.body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(answer.status(), StatusCode::NOT_FOUND);
+        assert!(answer.headers().get("content-length").is_none_or(|l| l != "0"));
+        let body = json(answer).await;
+        assert_eq!(body["message"], "There's nothing here.", "asking for {asked:?}");
+    }
+}
+
+#[tokio::test]
 async fn events_need_a_sign_in() {
     let (_dir, api) = api().await;
     let response = get(&api, "/api/v1/events").await;

@@ -1,0 +1,141 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.id AS \"id!: Uuid\", w.kind, w.title, w.year, w.revision, COALESCE(lw.added, 0) AS \"added!: i64\",\n                      lw.library_id AS \"library!: Uuid\", l.name AS library_name, a.tried, a.provider, a.candidates\n               FROM match_attempts a JOIN works w ON w.id = a.work_id\n               JOIN library_works lw ON lw.work_id = w.id JOIN libraries l ON l.id = lw.library_id\n               WHERE w.origin = 'unidentified' AND w.id = ?1\n               ORDER BY COALESCE(lw.added, 0) DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "kind",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "title",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "year",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "year"
+          }
+        }
+      },
+      {
+        "name": "revision",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "revision"
+          }
+        }
+      },
+      {
+        "name": "added!: i64",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "library!: Uuid",
+        "ordinal": 6,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "library_works",
+            "name": "library_id"
+          }
+        }
+      },
+      {
+        "name": "library_name",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "libraries",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "tried",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "match_attempts",
+            "name": "tried"
+          }
+        }
+      },
+      {
+        "name": "provider",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "match_attempts",
+            "name": "provider"
+          }
+        }
+      },
+      {
+        "name": "candidates",
+        "ordinal": 10,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "match_attempts",
+            "name": "candidates"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "c80042fe3732c8255fe630765fd0072270679e1226371d5609aec469dc89d8b6"
+}

@@ -7,23 +7,35 @@ use db::Db;
 use uuid::Uuid;
 
 mod artwork;
+mod attention;
 mod browse;
+mod edits;
 mod libraries;
 mod local;
 mod matched;
+mod people;
 mod played;
 mod probed;
 mod scanned;
 mod search;
 mod tracks;
+mod watched;
 
 pub use artwork::{
     BlobMissing, FETCH_AGAIN_AT_MOST, FETCH_AGAIN_FIRST, FETCH_AGAIN_FOR_GOOD, FETCH_ERROR_AT_MOST, Picture, ToFetch,
     fetch_again_after,
 };
+pub use attention::{
+    LibraryCounts, LocationFacts, PROBLEMS_AT_MOST, ProblemFile, ProblemList, RetryProbe, WAITING_AT_MOST, Waiting,
+    WaitingList,
+};
+pub use edits::{ArtworkOption, EDITABLE, Edit, FieldValue, Replaced};
 pub use libraries::{Defaults, DefaultsChanged, Follows, LibraryChange};
 pub use local::{ArtworkSidecar, LocalFields, NameOf, Named, NfoSidecar, SubtitleSidecar};
-pub use matched::{MatchCandidate, Metadata, NewArtwork, Unmatched, WorkFacts, Written};
+pub use matched::{MatchCandidate, MatchReason, Metadata, NewArtwork, Unmatched, WorkFacts, Written};
+pub use people::{
+    Credit, NewCredit, PersonDetail, PersonFacts, PersonFound, PersonToFetch, PersonWork, PhotoToFetch, WithoutCredits,
+};
 pub use played::{
     CopyToPlay, Kept, PartToPlay, PeopleData, PlayedTo, Progress, RESUME_AFTER_MS, Resume, WATCHED_AT, WorkToPlay,
 };
@@ -37,6 +49,7 @@ pub use scanned::{
 };
 pub use search::{BUILD_EVERY, Found, QUERY_AT_MOST, RESULTS, RESULTS_AT_MOST, Search, fold};
 pub use tracks::{SubtitleChoice, TrackLike};
+pub use watched::{DataField, Mark, Marked, PeopleChange, TIMES_AT_MOST, WatchedMark};
 
 /// The kinds a library can be (catalog.md#libraries).
 pub const KINDS: &[&str] = &["movies", "shows", "music", "audiobooks", "podcasts", "videos"];
@@ -97,33 +110,33 @@ impl NewLibrary {
     pub fn check(&self) -> Result<(), CatalogError> {
         let name = self.name.trim();
         if name.is_empty() {
-            return Err(invalid("name", "it's empty"));
+            return Err(invalid("name", "catalog.invalid.nameEmpty"));
         }
         if name.chars().count() > NAME_AT_MOST {
-            return Err(invalid("name", "it's too long"));
+            return Err(invalid("name", "catalog.invalid.nameTooLong"));
         }
         if !KINDS.contains(&self.kind.as_str()) {
-            return Err(invalid("kind", "there's no such kind"));
+            return Err(invalid("kind", "catalog.invalid.noSuchKind"));
         }
         if !is_language(&self.language) {
-            return Err(invalid("language", "it isn't a language tag"));
+            return Err(invalid("language", "catalog.invalid.notALanguage"));
         }
         if !is_country(&self.country) {
-            return Err(invalid("country", "it isn't a two-letter country code"));
+            return Err(invalid("country", "catalog.invalid.notACountry"));
         }
         if self.locations.is_empty() {
-            return Err(invalid("locations", "a library needs at least one"));
+            return Err(invalid("locations", "catalog.invalid.needsAFolder"));
         }
         if self.locations.len() > LOCATIONS_AT_MOST {
-            return Err(invalid("locations", "there are too many"));
+            return Err(invalid("locations", "catalog.invalid.tooManyLocations"));
         }
         let mut seen = std::collections::HashSet::new();
         for location in &self.locations {
             if location.root.is_empty() || location.root.len() > ROOT_AT_MOST || location.root.contains('\0') {
-                return Err(invalid("locations", "a root is empty, too long, or has a NUL"));
+                return Err(invalid("locations", "catalog.invalid.badRoots"));
             }
             if !seen.insert((location.connection, location.root.as_str())) {
-                return Err(invalid("locations", "a location is there twice"));
+                return Err(invalid("locations", "catalog.invalid.folderTwice"));
             }
         }
         Ok(())
@@ -145,8 +158,9 @@ pub enum CatalogError {
     /// Work for the processor pool that didn't finish.
     #[error(transparent)]
     Cpu(#[from] jobs::CpuError),
-    /// A field that can't be used: which, and why.
-    #[error("{field} can't be used: {why}")]
+    /// A field that can't be used: which, and why, for people (a key of
+    /// the server's catalogs, `crates/i18n/locales`).
+    #[error("{field} can't be used: {}", i18n::t(i18n::ENGLISH, why))]
     Invalid { field: &'static str, why: &'static str },
 }
 
@@ -159,11 +173,14 @@ fn invalid(field: &'static str, why: &'static str) -> CatalogError {
 pub struct Catalog {
     pub(crate) context: Context,
     pub(crate) db: Db,
+    /// Each change to a profile's data on a work, for the event stream.
+    pub(crate) changes: tokio::sync::broadcast::Sender<PeopleChange>,
 }
 
 impl Catalog {
     pub fn new(context: Context, db: Db) -> Self {
-        Self { context, db }
+        let (changes, _) = tokio::sync::broadcast::channel(watched::CHANGES_KEPT);
+        Self { context, db, changes }
     }
 
     /// Every library, in the shared order. Which ones a profile may see,

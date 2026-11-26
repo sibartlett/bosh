@@ -1,4 +1,4 @@
 export { forgetShellShown, isAdmin, librariesQuery, Shell, useCurrentLibrary, useSetCurrentLibrary } from "./Shell";
-export { reopenAfter, useScanning, useScans } from "./events";
+export { reopenAfter, useLocationScansEnded, useScanning, useScans } from "./events";
 export { searchFieldId } from "./TopBar";
-export { applyTheme, storedTheme, type Theme } from "./theme";
+export { applyTheme, storedTheme, themes, type Theme } from "./theme";

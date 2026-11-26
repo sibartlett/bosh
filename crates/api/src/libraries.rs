@@ -10,7 +10,8 @@ use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use catalog::{CatalogError, Follows, LibraryChange, LibraryDetail, NewLibrary, NewLocation};
+use catalog::{CatalogError, Follows, LibraryChange, LibraryDetail, LocationFacts, NewLibrary, NewLocation};
+use i18n::Text;
 use serde::{Deserialize, Serialize};
 use sources_api::{EntryKind, SourceError, SourcePath};
 use utoipa::{IntoParams, ToSchema};
@@ -20,6 +21,7 @@ use crate::artwork::PictureInfo;
 use crate::error::{ApiError, ErrorCode};
 use crate::events::{Audience, Event, EventType};
 use crate::settings::present;
+use crate::time::rfc3339;
 use crate::{AppState, Viewer};
 
 /// A library, as a list shows it.
@@ -67,18 +69,61 @@ pub(crate) struct LocationInfo {
     root: String,
     /// Whether its files can be read now.
     reachable: bool,
+    /// Since when it's been offline, where that's known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    offline_since: Option<String>,
+    /// Its files there now.
+    files: i64,
+    /// When its last scan that read it to the end began; none before its
+    /// first has.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_scanned: Option<String>,
+    /// Whether it's watched for changes now (scanning.md#finding-changes);
+    /// else it's walked on a schedule.
+    watched: bool,
+    /// How often it's walked whole: daily when watched, as a safety net,
+    /// else every 6 hours.
+    walk_every_hours: u64,
+}
+
+impl LocationInfo {
+    fn new(state: &AppState, location: catalog::Location, facts: Option<&LocationFacts>) -> Self {
+        let watched = state.scans.get().is_some_and(|(_, watcher)| watcher.is_watched(location.id));
+        let walk = if watched { scan::watch::WALK_WATCHED } else { scan::watch::WALK_UNWATCHED };
+        Self {
+            id: location.id,
+            connection: location.connection,
+            root: location.root,
+            reachable: location.reachable,
+            offline_since: facts.and_then(|f| f.offline_since).filter(|_| !location.reachable).map(rfc3339),
+            files: facts.map_or(0, |f| f.files),
+            last_scanned: facts.and_then(|f| f.scanned_at).map(rfc3339),
+            watched,
+            walk_every_hours: walk.as_secs() / 3600,
+        }
+    }
 }
 
 impl LibraryDetailInfo {
-    fn new(detail: LibraryDetail, viewer: Viewer) -> Self {
-        let locations = viewer.admin.then(|| {
-            detail
-                .locations
-                .into_iter()
-                .map(|l| LocationInfo { id: l.id, connection: l.connection, root: l.root, reachable: l.reachable })
-                .collect()
-        });
-        Self {
+    /// `detail` as `viewer` sees it: with its locations' facts for an
+    /// administrator.
+    async fn read(state: &AppState, detail: LibraryDetail, viewer: Viewer) -> Result<Self, CatalogError> {
+        let locations = if viewer.admin {
+            let facts = state.catalog.location_facts(detail.library.id).await?;
+            Some(
+                detail
+                    .locations
+                    .into_iter()
+                    .map(|l| {
+                        let of = facts.iter().find(|f| f.id == l.id);
+                        LocationInfo::new(state, l, of)
+                    })
+                    .collect(),
+            )
+        } else {
+            None
+        };
+        Ok(Self {
             id: detail.library.id,
             name: detail.library.name,
             kind: detail.library.kind,
@@ -87,7 +132,7 @@ impl LibraryDetailInfo {
             language_follows: detail.follows.language,
             country_follows: detail.follows.country,
             locations,
-        }
+        })
     }
 }
 
@@ -171,7 +216,7 @@ pub(crate) async fn add(
         Err(response) => return *response,
     };
     let Ok(Json(request)) = request else {
-        return ApiError::new(ErrorCode::BadRequest, "The body isn't a library.").into_response();
+        return ApiError::new(ErrorCode::BadRequest, "libraries.notALibrary").into_response();
     };
     let defaults = match state.catalog.defaults().await {
         Ok(defaults) => defaults,
@@ -192,7 +237,7 @@ pub(crate) async fn add(
             .collect(),
     };
     if let Err(CatalogError::Invalid { field, why }) = new.check() {
-        return invalid(field, &sentence(why));
+        return invalid(field, why);
     }
     let mut locations = Vec::with_capacity(request.locations.len());
     for location in request.locations {
@@ -211,9 +256,12 @@ pub(crate) async fn add(
             if let Err(err) = scan::queue(&state.jobs, &locations, jobs::Class::Upkeep).await {
                 tracing::error!(library = %detail.library.id, "a new library's first scan can't be queued: {err}");
             }
-            (StatusCode::CREATED, Json(LibraryDetailInfo::new(detail, viewer))).into_response()
+            match LibraryDetailInfo::read(&state, detail, viewer).await {
+                Ok(info) => (StatusCode::CREATED, Json(info)).into_response(),
+                Err(err) => internal(&err),
+            }
         }
-        Err(CatalogError::Invalid { field, why }) => invalid(field, &sentence(why)),
+        Err(CatalogError::Invalid { field, why }) => invalid(field, why),
         Err(err) => internal(&err),
     }
 }
@@ -225,30 +273,28 @@ async fn checked_location(state: &AppState, location: NewLocationRequest) -> Res
         Some(id) => id,
         None => sources_local::this_computer(&state.connections).await.map_err(|err| {
             tracing::error!("this computer's connection can't be opened: {err}");
-            Box::new(ApiError::new(ErrorCode::Internal, "This computer's folders can't be reached.").into_response())
+            Box::new(ApiError::new(ErrorCode::Internal, "libraries.thisComputerUnreachable").into_response())
         })?,
     };
     let Some(open) = state.connections.get(connection) else {
         let saved = state.connections.store().get(connection).await.ok().flatten();
         let why = match saved {
-            Some(_) => "That connection isn't open: it may still be starting, or offline. Try again in a moment.",
-            None => "There's no such connection.",
+            Some(_) => "libraries.connectionNotOpen",
+            None => "libraries.noSuchConnection",
         };
         return Err(Box::new(invalid("locations", why)));
     };
-    let backend = sources_api::source_of(open.as_ref())
-        .ok_or_else(|| Box::new(invalid("locations", "That connection isn't one whose files can be read.")))?;
-    let bad_root = || Box::new(invalid("locations", "Choose a folder by its whole path, without `.` or `..`."));
+    let backend =
+        sources_api::source_of(open.as_ref()).ok_or_else(|| Box::new(invalid("locations", "libraries.notASource")))?;
+    let bad_root = || Box::new(invalid("locations", "libraries.wholePath"));
     let root = backend.root(&location.root).map_err(|_| bad_root())?;
     let source = backend.at(&root).map_err(|_| bad_root())?;
     match source.stat(&SourcePath::root()).await {
         Ok(Some(entry)) if entry.kind == EntryKind::Folder => Ok(NewLocation { connection, root }),
-        Ok(_) | Err(SourceError::Offline(_)) => {
-            Err(Box::new(invalid("locations", "That folder isn't there, or can't be read.")))
-        }
+        Ok(_) | Err(SourceError::Offline(_)) => Err(Box::new(invalid("locations", "libraries.folderMissing"))),
         Err(err) => {
             tracing::warn!("a new location can't be read: {err}");
-            Err(Box::new(invalid("locations", "That folder can't be read.")))
+            Err(Box::new(invalid("locations", "libraries.folderUnreadable")))
         }
     }
 }
@@ -279,7 +325,10 @@ pub(crate) async fn get(
         return ApiError::not_found().into_response();
     };
     match state.catalog.library(id).await {
-        Ok(Some(detail)) => Json(LibraryDetailInfo::new(detail, viewer)).into_response(),
+        Ok(Some(detail)) => match LibraryDetailInfo::read(&state, detail, viewer).await {
+            Ok(info) => Json(info).into_response(),
+            Err(err) => internal(&err),
+        },
         Ok(None) => ApiError::not_found().into_response(),
         Err(err) => internal(&err),
     }
@@ -339,7 +388,7 @@ pub(crate) async fn change(
         return ApiError::not_found().into_response();
     };
     let Ok(Json(request)) = request else {
-        return ApiError::new(ErrorCode::BadRequest, "The body isn't a change to a library.").into_response();
+        return ApiError::new(ErrorCode::BadRequest, "libraries.notAChange").into_response();
     };
     let looked_up_again = request.language.is_some() || request.country.is_some();
     let change = LibraryChange { name: request.name, language: request.language, country: request.country };
@@ -349,10 +398,13 @@ pub(crate) async fn change(
             if looked_up_again && let Err(err) = metadata::queue(&state.jobs, id, jobs::Class::Upkeep).await {
                 tracing::error!(library = %id, "matching in the library's language can't be queued: {err}");
             }
-            Json(LibraryDetailInfo::new(detail, viewer)).into_response()
+            match LibraryDetailInfo::read(&state, detail, viewer).await {
+                Ok(info) => Json(info).into_response(),
+                Err(err) => internal(&err),
+            }
         }
         Ok(None) => ApiError::not_found().into_response(),
-        Err(CatalogError::Invalid { field, why }) => invalid(field, &sentence(why)),
+        Err(CatalogError::Invalid { field, why }) => invalid(field, why),
         Err(err) => internal(&err),
     }
 }
@@ -389,7 +441,7 @@ pub(crate) async fn add_location(
         return ApiError::not_found().into_response();
     };
     let Ok(Json(request)) = request else {
-        return ApiError::new(ErrorCode::BadRequest, "The body isn't a location.").into_response();
+        return ApiError::new(ErrorCode::BadRequest, "libraries.notALocation").into_response();
     };
     match state.catalog.library(id).await {
         Ok(Some(_)) => {}
@@ -406,16 +458,11 @@ pub(crate) async fn add_location(
             if let Err(err) = scan::queue(&state.jobs, &[location.id], jobs::Class::Waiting).await {
                 tracing::error!(library = %id, "a new folder's first scan can't be queued: {err}");
             }
-            let info = LocationInfo {
-                id: location.id,
-                connection: location.connection,
-                root: location.root,
-                reachable: location.reachable,
-            };
-            (StatusCode::CREATED, Json(info)).into_response()
+            let facts = LocationFacts { id: location.id, files: 0, scanned_at: None, offline_since: None };
+            (StatusCode::CREATED, Json(LocationInfo::new(&state, location, Some(&facts)))).into_response()
         }
         Ok(None) => ApiError::not_found().into_response(),
-        Err(CatalogError::Invalid { why, .. }) => invalid("locations", &sentence(why)),
+        Err(CatalogError::Invalid { why, .. }) => invalid("locations", why),
         Err(err) => internal(&err),
     }
 }
@@ -458,8 +505,7 @@ pub(crate) async fn remove_location(
         }
         Ok(false) => ApiError::not_found().into_response(),
         Err(CatalogError::Invalid { .. }) => {
-            ApiError::new(ErrorCode::Conflict, "A library keeps at least one folder. Remove the library instead.")
-                .into_response()
+            ApiError::new(ErrorCode::Conflict, "catalog.invalid.keepsOneFolder").into_response()
         }
         Err(err) => internal(&err),
     }
@@ -498,10 +544,10 @@ pub(crate) async fn order(
         return *response;
     }
     let Ok(Json(request)) = request else {
-        return ApiError::new(ErrorCode::BadRequest, "The body isn't an order of libraries.").into_response();
+        return ApiError::new(ErrorCode::BadRequest, "libraries.notAnOrder").into_response();
     };
     if request.libraries.len() > LIBRARIES_AT_MOST {
-        return invalid("libraries", "There are more than there are libraries.");
+        return invalid("libraries", "libraries.moreThanThereAre");
     }
     match state.catalog.order_libraries(&request.libraries).await {
         Ok(()) => {
@@ -510,9 +556,7 @@ pub(crate) async fn order(
             }
             list(State(state), headers).await
         }
-        Err(CatalogError::Invalid { .. }) => {
-            invalid("libraries", "Send every library once. One may have been added or removed meanwhile.")
-        }
+        Err(CatalogError::Invalid { .. }) => invalid("libraries", "catalog.invalid.notEveryLibrary"),
         Err(err) => internal(&err),
     }
 }
@@ -604,8 +648,236 @@ pub(crate) async fn scan(
         Ok(()) => StatusCode::ACCEPTED.into_response(),
         Err(err) => {
             tracing::error!(library = %id, "a scan can't be queued: {err}");
-            ApiError::new(ErrorCode::Internal, "The scan couldn't be queued.").into_response()
+            ApiError::new(ErrorCode::Internal, "libraries.scanNotQueued").into_response()
         }
+    }
+}
+
+/// How long a scan must have been reading before its time left is told.
+const PACE_AFTER_MS: i64 = 10_000;
+
+/// How far a library's scan has got (scanning.md#progress), and its files
+/// past it.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ScanStatus {
+    /// Whether one of its locations is being scanned now.
+    scanning: bool,
+    /// When the earliest scan running began.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    started: Option<String>,
+    /// Whether one of the scans running is its location's first: the
+    /// library is filling, which Home says above its rows.
+    first: bool,
+    /// Whether every scan running has listed its files and counted those
+    /// it has to read, so `found` and `to_read` are all there are.
+    listed: bool,
+    /// The scans running: the files found, those new or changed to read
+    /// and read, and those in their copies, ready to play (all found, once
+    /// done).
+    found: u64,
+    to_read: u64,
+    read: u64,
+    grouped: u64,
+    /// About how long the scans running have left, once the pace can be
+    /// told; none until then, or while nothing runs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    seconds_left: Option<u64>,
+    /// The library's files, and how many have got through identifying
+    /// (matched, or waiting in Needs a match) and fetching.
+    files: i64,
+    identified: i64,
+    fetched: i64,
+}
+
+/// How far a library's scan has got: its stages while it runs, with the
+/// time left once the pace is known, and its files past the scan. A client
+/// asks again every few seconds while the event stream says it runs.
+#[utoipa::path(
+    get,
+    path = "/libraries/{id}/scan",
+    operation_id = "get_library_scan",
+    tag = "libraries",
+    params(("id" = Uuid, Path, description = "The library's id")),
+    responses(
+        (status = 200, description = "Its scan", body = ScanStatus),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 404, description = "There's no such library", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn scan_status(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    if state.auth.viewer(&headers).await.is_none() {
+        return ApiError::unauthorized().into_response();
+    }
+    let Ok(Path(id)) = id else {
+        return ApiError::not_found().into_response();
+    };
+    match state.catalog.library(id).await {
+        Ok(Some(_)) => {}
+        Ok(None) => return ApiError::not_found().into_response(),
+        Err(err) => return internal(&err),
+    }
+    let counts = match state.catalog.library_counts(id).await {
+        Ok(counts) => counts,
+        Err(err) => return internal(&err),
+    };
+    let running: Vec<scan::ScanProgress> = state
+        .scans
+        .get()
+        .map(|(scanner, _)| scanner.progress().into_iter().filter(|p| p.library == id).collect())
+        .unwrap_or_default();
+    let now = state.context.clock().now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    let now = i64::try_from(now.as_millis()).unwrap_or(i64::MAX);
+    Json(status_of(&running, now, counts)).into_response()
+}
+
+/// The status `running` scans make at `now`, with the library's `counts`.
+fn status_of(running: &[scan::ScanProgress], now: i64, counts: catalog::LibraryCounts) -> ScanStatus {
+    let sum = |f: fn(&scan::ScanProgress) -> u64| running.iter().map(f).sum::<u64>();
+    // Each scan's time left by its reading's pace: none until each has
+    // read for long enough to tell.
+    let mut left: Option<u64> = (!running.is_empty()).then_some(0);
+    for p in running {
+        let rest = p.to_read.saturating_sub(p.read);
+        let this = match p.reading_since {
+            _ if p.listed && rest == 0 => Some(0),
+            Some(since) if p.listed && p.read > 0 && now.saturating_sub(since) >= PACE_AFTER_MS => {
+                let spent = u64::try_from(now.saturating_sub(since)).unwrap_or(0);
+                Some(rest.saturating_mul(spent) / p.read / 1000)
+            }
+            _ => None,
+        };
+        // Scans of a library's locations run side by side: the longest
+        // is how long it has left.
+        left = left.zip(this).map(|(a, b)| a.max(b));
+    }
+    ScanStatus {
+        scanning: !running.is_empty(),
+        started: running.iter().map(|p| p.started).min().map(rfc3339),
+        first: running.iter().any(|p| p.first),
+        listed: running.iter().all(|p| p.listed),
+        found: sum(|p| p.found),
+        to_read: sum(|p| p.to_read),
+        read: sum(|p| p.read),
+        grouped: sum(|p| p.grouped),
+        seconds_left: left,
+        files: counts.files,
+        identified: counts.identified,
+        fetched: counts.fetched,
+    }
+}
+
+/// Scans one of a library's folders now, ahead of other work: "Check
+/// again", for one that's offline.
+#[utoipa::path(
+    post,
+    path = "/libraries/{id}/locations/{location}/scan",
+    operation_id = "scan_location",
+    tag = "libraries",
+    params(
+        ("id" = Uuid, Path, description = "The library's id"),
+        ("location" = Uuid, Path, description = "The location's id"),
+    ),
+    responses(
+        (status = 202, description = "The scan is queued"),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such library or location", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn scan_location(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    ids: Result<Path<(Uuid, Uuid)>, PathRejection>,
+) -> Response {
+    if let Err(response) = admin(&state, &headers).await {
+        return *response;
+    }
+    let Ok(Path((id, location))) = ids else {
+        return ApiError::not_found().into_response();
+    };
+    match state.catalog.library(id).await {
+        Ok(Some(detail)) if detail.locations.iter().any(|l| l.id == location) => {}
+        Ok(_) => return ApiError::not_found().into_response(),
+        Err(err) => return internal(&err),
+    }
+    // A scan asked for, as Scan now's: its files that couldn't be probed
+    // are tried again.
+    if let Err(err) = state.catalog.retry_failed_probes(&[location]).await {
+        tracing::error!(%location, "files that couldn't be probed can't be tried again: {err}");
+    }
+    if let Err(err) = playback::probe::queue(&state.jobs, &[location], jobs::Class::Waiting).await {
+        tracing::error!(%location, "a location's probes can't be queued: {err}");
+    }
+    match scan::queue(&state.jobs, &[location], jobs::Class::Waiting).await {
+        Ok(()) => StatusCode::ACCEPTED.into_response(),
+        Err(err) => {
+            tracing::error!(%location, "a scan can't be queued: {err}");
+            ApiError::new(ErrorCode::Internal, "libraries.scanNotQueued").into_response()
+        }
+    }
+}
+
+/// How many files were forgotten.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct Forgotten {
+    files: u64,
+}
+
+/// Forgets an offline folder's files: an administrator says they're gone
+/// for good (scanning.md#finding-changes). Nothing on disk is touched. Its
+/// copies go, and works with no other copy go as catalog.md#when-works-go
+/// says; the folder stays in the library, and if it comes back its files
+/// are scanned as new. Can't be undone.
+#[utoipa::path(
+    post,
+    path = "/libraries/{id}/locations/{location}/forget",
+    operation_id = "forget_location",
+    tag = "libraries",
+    params(
+        ("id" = Uuid, Path, description = "The library's id"),
+        ("location" = Uuid, Path, description = "The location's id"),
+    ),
+    responses(
+        (status = 200, description = "Forgotten", body = Forgotten),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such library or location", body = ApiError),
+        (status = 409, description = "The folder is online, or being scanned", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn forget_location(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    ids: Result<Path<(Uuid, Uuid)>, PathRejection>,
+) -> Response {
+    if let Err(response) = admin(&state, &headers).await {
+        return *response;
+    }
+    let Ok(Path((id, location))) = ids else {
+        return ApiError::not_found().into_response();
+    };
+    // A scan running holds the files it knows: they're forgotten once it's
+    // done, if the folder is still offline then.
+    if state.scans.get().is_some_and(|(scanner, _)| scanner.progress().iter().any(|p| p.location == location)) {
+        return ApiError::new(ErrorCode::Conflict, "libraries.folderBeingChecked").into_response();
+    }
+    match state.catalog.forget_location(id, location).await {
+        Ok(Some(files)) => {
+            publish(&state, id);
+            Json(Forgotten { files }).into_response()
+        }
+        Ok(None) => ApiError::not_found().into_response(),
+        Err(CatalogError::Invalid { .. }) => {
+            ApiError::new(ErrorCode::Conflict, "catalog.invalid.onlineFolder").into_response()
+        }
+        Err(err) => internal(&err),
     }
 }
 
@@ -727,8 +999,8 @@ pub(crate) async fn cards(
 #[derive(Serialize, ToSchema)]
 pub(crate) struct ProviderId {
     /// `tmdb`, `imdb`…
-    provider: String,
-    value: String,
+    pub(crate) provider: String,
+    pub(crate) value: String,
 }
 
 /// A library's works, by title. Until one is matched online, it's titled as
@@ -759,8 +1031,7 @@ pub(crate) async fn works(
     let Ok(Path(id)) = id else {
         return ApiError::not_found().into_response();
     };
-    let bad =
-        || ApiError::new(ErrorCode::BadRequest, "`limit` is 1 to 200, and `after` a page's `next`.").into_response();
+    let bad = || ApiError::new(ErrorCode::BadRequest, "libraries.badPage").into_response();
     let Ok(Query(query)) = query else {
         return bad();
     };
@@ -881,7 +1152,7 @@ pub(crate) async fn folders(
         return *response;
     }
     let Ok(Query(query)) = query else {
-        return ApiError::new(ErrorCode::BadRequest, "`path` must be a folder's whole path.").into_response();
+        return ApiError::new(ErrorCode::BadRequest, "libraries.badPath").into_response();
     };
     let path = query.path.map(PathBuf::from);
     match sources_local::browse(path.as_deref()).await {
@@ -899,7 +1170,7 @@ pub(crate) async fn folders(
             })
             .into_response()
         }
-        Err(_) => ApiError::new(ErrorCode::NotFound, "That folder isn't there, or can't be read.").into_response(),
+        Err(_) => ApiError::new(ErrorCode::NotFound, "libraries.folderMissing").into_response(),
     }
 }
 
@@ -907,27 +1178,19 @@ pub(crate) async fn admin(state: &AppState, headers: &HeaderMap) -> Result<Viewe
     match state.auth.viewer(headers).await {
         None => Err(Box::new(ApiError::unauthorized().into_response())),
         Some(viewer) if !viewer.admin => {
-            Err(Box::new(ApiError::new(ErrorCode::Forbidden, "Only administrators can do that.").into_response()))
+            Err(Box::new(ApiError::new(ErrorCode::Forbidden, "errors.adminsOnly").into_response()))
         }
         Some(viewer) => Ok(viewer),
     }
 }
 
-pub(crate) fn invalid(field: &str, message: &str) -> Response {
-    ApiError::new(ErrorCode::Invalid, format!("Check the {field}. {message}"))
-        .with_details(serde_json::json!({ "fields": { field: message } }))
-        .into_response()
-}
-
-/// "it's empty" as "It's empty."
-pub(crate) fn sentence(why: &str) -> String {
-    let mut chars = why.chars();
-    chars.next().map_or_else(String::new, |first| format!("{}{}.", first.to_uppercase(), chars.as_str()))
+pub(crate) fn invalid(field: &'static str, why: impl Into<Text>) -> Response {
+    ApiError::invalid(field, why).into_response()
 }
 
 fn internal(err: &CatalogError) -> Response {
     tracing::error!("the libraries can't be read or written: {err}");
-    ApiError::new(ErrorCode::Internal, "The libraries couldn't be read or written.").into_response()
+    ApiError::new(ErrorCode::Internal, "libraries.unreadable").into_response()
 }
 
 /// Tells clients a library was added, changed or removed.
@@ -935,4 +1198,56 @@ pub(crate) fn publish(state: &AppState, library: Uuid) {
     let mut data = serde_json::Map::new();
     data.insert("library".into(), library.to_string().into());
     state.hub.publish(Event::new(EventType::LibraryChanged, Audience::Everyone, data));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn progress(to_read: u64, read: u64, reading_since: Option<i64>) -> scan::ScanProgress {
+        scan::ScanProgress {
+            library: Uuid::from_u128(1),
+            location: Uuid::from_u128(2),
+            started: 1_000,
+            first: false,
+            listed: true,
+            found: 1000,
+            to_read,
+            read,
+            grouped: 1000 - to_read + read,
+            reading_since,
+        }
+    }
+
+    #[test]
+    fn the_time_left_is_told_once_the_pace_is_known() {
+        let counts = catalog::LibraryCounts::default();
+        assert_eq!(status_of(&[], 0, counts).seconds_left, None, "nothing runs");
+        // 100 of 400 read in 20 seconds: 60 seconds for the 300 left.
+        let one = progress(400, 100, Some(10_000));
+        let status = status_of(&[one], 30_000, counts);
+        assert!(status.scanning && status.listed);
+        assert_eq!(status.seconds_left, Some(60));
+        assert_eq!(status.started.as_deref(), Some("1970-01-01T00:00:01Z"));
+        assert_eq!(status_of(&[one], 15_000, counts).seconds_left, None, "too soon to tell");
+        assert_eq!(status_of(&[progress(400, 0, None)], 30_000, counts).seconds_left, None);
+        assert_eq!(status_of(&[progress(400, 400, Some(10_000))], 30_000, counts).seconds_left, Some(0));
+        // Two scans: both must be told, and they run side by side.
+        let both = status_of(&[one, progress(400, 0, None)], 30_000, counts);
+        assert_eq!((both.seconds_left, both.found, both.read), (None, 2000, 100));
+        let quicker = progress(400, 300, Some(10_000));
+        assert_eq!(status_of(&[one, quicker], 30_000, counts).seconds_left, Some(60));
+        let unlisted = scan::ScanProgress { listed: false, ..progress(0, 0, None) };
+        assert_eq!(status_of(&[unlisted], 30_000, counts).seconds_left, None, "still listing");
+    }
+
+    #[test]
+    fn a_library_fills_while_one_of_its_scans_is_a_first() {
+        let counts = catalog::LibraryCounts::default();
+        assert!(!status_of(&[], 0, counts).first);
+        let later = progress(0, 0, None);
+        assert!(!status_of(&[later], 0, counts).first);
+        let first = scan::ScanProgress { first: true, ..later };
+        assert!(status_of(&[later, first], 0, counts).first);
+    }
 }

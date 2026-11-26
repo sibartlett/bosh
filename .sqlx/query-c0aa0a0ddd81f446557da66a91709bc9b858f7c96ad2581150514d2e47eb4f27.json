@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE backup_settings SET daily_at = ?1, folder = ?2, keep_daily = ?3, keep_weekly = ?4 WHERE id = 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "c0aa0a0ddd81f446557da66a91709bc9b858f7c96ad2581150514d2e47eb4f27"
+}

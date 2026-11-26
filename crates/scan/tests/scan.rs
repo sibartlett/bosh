@@ -1,6 +1,8 @@
 //! Scanning a movie library in a folder on this computer, against a real
 //! catalog.
 
+// No `unsafe`, as the workspace has it (the crate only denies it: Cargo.toml).
+#![forbid(unsafe_code)]
 #![allow(clippy::unwrap_used)]
 
 use std::path::Path;
@@ -365,6 +367,22 @@ async fn a_location_that_cant_be_read_is_offline_not_empty() {
     let scanned = s.scan().await;
     assert!(!scanned.offline);
     assert_eq!(s.works().await, ["Heat (1995): 1/1"]);
+}
+
+#[tokio::test]
+async fn a_location_is_scanned_once_a_scan_reads_it_to_the_end() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    let root = s.media.path().to_owned();
+    let aside = root.with_extension("aside");
+    std::fs::rename(&root, &aside).unwrap();
+    assert!(s.scan().await.offline);
+    std::fs::rename(&aside, &root).unwrap();
+    let target = s.catalog.scan_target(s.location).await.unwrap().unwrap();
+    assert_eq!(target.scanned_at, None, "its first scan is still to come");
+    s.scan().await;
+    let target = s.catalog.scan_target(s.location).await.unwrap().unwrap();
+    assert!(target.scanned_at.is_some());
 }
 
 #[tokio::test]
@@ -1252,6 +1270,24 @@ async fn a_changed_nfo_is_read_again_and_a_gone_one_leaves_its_fields_to_provide
     assert!(sources.get("summary").is_none(), "{sources}");
     // The edition was the NFO's: the copy has the name's again.
     assert_eq!(s.copies("Heat").await, [(None, vec!["Heat (1995)/Heat (1995).mkv".to_owned()])]);
+}
+
+#[tokio::test]
+async fn a_gone_nfo_leaves_an_owners_own_work_its_names_title() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.text("Heat (1995)/Heat (1995).nfo", HEAT_NFO, OLD);
+    s.scan().await;
+    // Made the owner's own (Needs a match): no provider writes it.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE works SET origin = 'owners_own'").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    std::fs::remove_file(s.media.path().join("Heat (1995)/Heat (1995).nfo")).unwrap();
+    assert_eq!(s.scan().await.nfos, 1);
+    let (summary, sources, ..) = s.work_fields("Heat").await;
+    assert_eq!(summary, None, "no provider would write it");
+    let sources: serde_json::Value = serde_json::from_str(&sources).unwrap();
+    assert_eq!(sources["title"], "generated");
 }
 
 #[tokio::test]

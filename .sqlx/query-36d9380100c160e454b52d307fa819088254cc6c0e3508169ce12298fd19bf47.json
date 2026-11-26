@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO artwork (id, work_id, kind, source, language, blob, url, width, height, rank, chosen)\n                 VALUES (?1, ?2, ?3, 'owner', ?4, ?5, ?6, ?7, ?8, 0, 1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": []
+  },
+  "hash": "36d9380100c160e454b52d307fa819088254cc6c0e3508169ce12298fd19bf47"
+}

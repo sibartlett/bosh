@@ -1,0 +1,901 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// From Pley's apps/server/src/backup.rs
+// (https://github.com/pley-media-server/pley, commit 63a0e7d90), Copyright (c)
+// 2026 the Pley authors: its backups folder, listing newest first, and
+// keeping only the newest, with the daily and weekly rotation, the keys'
+// bundle, the uploads and restoring added.
+//! Backups and restoring ([ops.md](../../../specs/ops.md#backups)).
+//!
+//! - **Making one**: daily at the time set (and at start when the last good
+//!   one is older than the last time it was due), when asked, before an
+//!   upgrade that changes the schema, and before a restore. One file at a
+//!   time ([`file`]); the newest daily ones are kept, then one a week.
+//! - **The passphrase** seals the server's keys into the database
+//!   ([`keys`]), so every backup carries them with its copy.
+//! - **Restoring** ([`restore`]) puts a checked backup in place for the
+//!   next start, which takes it up before anything else.
+
+pub mod file;
+pub mod fs;
+pub mod jobs;
+pub mod keys;
+pub mod names;
+pub mod restore;
+
+use std::collections::{HashMap, HashSet};
+use std::future::Future;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use context::Context;
+use db::{Db, DbError};
+use tokio::sync::broadcast;
+use uuid::Uuid;
+
+pub use file::{Checked, FileError, Info, Opens, Upload};
+pub use keys::{KeyPair, Passphrase, WrongPassphrase};
+
+/// The data folder's own backups folder.
+pub const FOLDER: &str = "backups";
+/// Runs and failures kept in the database.
+const RUNS_KEPT: i64 = 50;
+const DAY_MS: i64 = 86_400_000;
+
+/// Why a backup was made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Kind {
+    /// The day's, on the schedule.
+    Daily,
+    /// Asked for: Back up now, or `bosh backup`.
+    Manual,
+    /// Before an upgrade changed the schema.
+    BeforeUpgrade,
+    /// Before a restore replaced everything.
+    BeforeRestore,
+}
+
+impl Kind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Daily => "daily",
+            Self::Manual => "manual",
+            Self::BeforeUpgrade => "before_upgrade",
+            Self::BeforeRestore => "before_restore",
+        }
+    }
+
+    pub fn parse(kind: &str) -> Option<Self> {
+        Some(match kind {
+            "daily" => Self::Daily,
+            "manual" => Self::Manual,
+            "before_upgrade" => Self::BeforeUpgrade,
+            "before_restore" => Self::BeforeRestore,
+            _ => return None,
+        })
+    }
+}
+
+/// Why a backup is kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeptAs {
+    /// Among the newest, one a day.
+    Daily,
+    /// One a week, after the daily ones.
+    Weekly,
+    /// The last upgrade's, until the next.
+    UntilNextUpgrade,
+    /// The state before the last restore, until the next: a restore of the
+    /// wrong backup can be undone.
+    UntilNextRestore,
+    /// Not one Bosh rotates (a file it can't read): left alone.
+    LeftAlone,
+}
+
+/// Where a backup is in being made, for its progress.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stage {
+    /// Copying the database.
+    Copying,
+    /// Adding the uploads, and checking the whole.
+    Checking,
+}
+
+impl Stage {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Copying => "copying",
+            Self::Checking => "checking",
+        }
+    }
+}
+
+/// What happened, for the event stream.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Change {
+    Stage(Stage),
+    Made {
+        file: String,
+    },
+    Failed {
+        error: String,
+    },
+    /// Settings or the passphrase changed.
+    Settings,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum BackupError {
+    #[error("another backup or restore is running")]
+    Busy,
+    #[error(transparent)]
+    Invalid(#[from] Invalid),
+    #[error("the backups folder {0} isn't there: mount it, or choose another")]
+    NoFolder(PathBuf),
+    #[error("can't use the backups folder {0}: {1}")]
+    Folder(PathBuf, #[source] io::Error),
+    #[error("the server's keys can't be read, so a passphrase can't seal them")]
+    NoKeys,
+    #[error(transparent)]
+    File(#[from] FileError),
+    #[error(transparent)]
+    Db(#[from] DbError),
+    #[error("the uploads to back up can't be listed: {0}")]
+    Uploads(String),
+}
+
+/// Why a change to backups can't be made; the API words it for people.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum Invalid {
+    #[error("a time is minutes after midnight, 0 to 1439")]
+    DailyAt,
+    #[error("keep 1 to {} daily backups", KEEP_DAILY_AT_MOST)]
+    KeepDaily,
+    #[error("keep 0 to {} weekly backups", KEEP_WEEKLY_AT_MOST)]
+    KeepWeekly,
+    #[error("the folder isn't a full path on the server")]
+    FolderNotFull,
+    #[error("a passphrase needs at least {} characters", keys::PASSPHRASE_AT_LEAST)]
+    PassphraseTooShort,
+    #[error("a passphrase is {} bytes at most", keys::PASSPHRASE_AT_MOST)]
+    PassphraseTooLong,
+    #[error("the passphrase couldn't seal the keys")]
+    CantSeal,
+}
+
+impl From<sqlx::Error> for BackupError {
+    fn from(err: sqlx::Error) -> Self {
+        Self::Db(DbError::Sql(err))
+    }
+}
+
+pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+/// Lists the uploads to put in a backup: each part that keeps people's
+/// uploads says which are its.
+pub type UploadsFn = Arc<dyn Fn() -> BoxFuture<'static, Result<Vec<Upload>, String>> + Send + Sync>;
+
+/// The settings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Settings {
+    /// Minutes after midnight, UTC, the daily backup runs at.
+    pub daily_at: u32,
+    /// The folder backups go to; `None` for `backups/` in the data folder.
+    pub folder: Option<PathBuf>,
+    pub keep_daily: u32,
+    pub keep_weekly: u32,
+}
+
+/// What changes; a field left `None` stays. `folder: Some(None)` goes back
+/// to the data folder's.
+#[derive(Debug, Clone, Default)]
+pub struct SettingsChange {
+    pub daily_at: Option<u32>,
+    pub folder: Option<Option<PathBuf>>,
+    pub keep_daily: Option<u32>,
+    pub keep_weekly: Option<u32>,
+}
+
+pub const KEEP_DAILY_AT_MOST: u32 = 60;
+pub const KEEP_WEEKLY_AT_MOST: u32 = 52;
+
+/// The passphrase, as far as anyone may know it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PassphraseState {
+    /// When it was set, in milliseconds since 1970.
+    pub set_at: i64,
+    /// Whether it seals the keys the server has now; when not (the keys
+    /// were replaced since), backups leave them out until it's set again.
+    pub current: bool,
+}
+
+/// One backup in the folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listed {
+    /// Its file name, which is its id.
+    pub name: String,
+    pub size: u64,
+    /// What it says of itself; `Err` with why when it can't be read.
+    pub info: Result<Info, String>,
+    pub kept_as: KeptAs,
+}
+
+impl Listed {
+    fn made(&self) -> i64 {
+        match &self.info {
+            Ok(info) => info.made,
+            Err(_) => names::made_from_name(&self.name).unwrap_or(0),
+        }
+    }
+}
+
+/// A backup run: when, why, and how it went.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Run {
+    pub at: i64,
+    pub kind: Kind,
+    pub ok: bool,
+    pub file: Option<String>,
+    pub error: Option<String>,
+}
+
+/// Backups. Cheap to clone.
+#[derive(Clone)]
+pub struct Backups {
+    inner: Arc<Inner>,
+}
+
+struct Inner {
+    context: Context,
+    db: Db,
+    data: PathBuf,
+    keys: Option<KeyPair>,
+    uploads: UploadsFn,
+    /// Held while a backup is made, the passphrase changes or a restore is
+    /// prepared: none runs with another.
+    running: tokio::sync::Mutex<()>,
+    stage: Mutex<Option<Stage>>,
+    changes: broadcast::Sender<Change>,
+    /// What each file said of itself, by its name, size and time.
+    seen: Mutex<HashMap<String, Seen>>,
+}
+
+/// A file's size and time when it was read, and what it said.
+/// A backup's size and time when it was read, what it said, and whether
+/// it was checked (a quick check, and a schema this version opens).
+type Seen = (u64, Option<SystemTime>, Result<Info, String>, bool);
+
+fn ms(t: SystemTime) -> i64 {
+    i64::try_from(t.duration_since(UNIX_EPOCH).unwrap_or_default().as_millis()).unwrap_or(i64::MAX)
+}
+
+impl Backups {
+    /// Backups of the database `db` in the data folder `data`, sealing
+    /// `keys` (the server's, `None` if they can't be read) with the
+    /// passphrase, and holding the uploads `uploads` lists.
+    pub fn new(context: Context, db: Db, data: impl Into<PathBuf>, keys: Option<KeyPair>, uploads: UploadsFn) -> Self {
+        Self {
+            inner: Arc::new(Inner {
+                context,
+                db,
+                data: data.into(),
+                keys,
+                uploads,
+                running: tokio::sync::Mutex::new(()),
+                stage: Mutex::new(None),
+                changes: broadcast::channel(64).0,
+                seen: Mutex::new(HashMap::new()),
+            }),
+        }
+    }
+
+    /// No uploads: for what has none to list.
+    pub fn no_uploads() -> UploadsFn {
+        Arc::new(|| Box::pin(std::future::ready(Ok(Vec::new()))))
+    }
+
+    fn now(&self) -> i64 {
+        ms(self.inner.context.clock().now())
+    }
+
+    fn stage_lock(&self) -> MutexGuard<'_, Option<Stage>> {
+        self.inner.stage.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn set_stage(&self, stage: Option<Stage>) {
+        *self.stage_lock() = stage;
+        if let Some(stage) = stage {
+            let _ = self.inner.changes.send(Change::Stage(stage));
+        }
+    }
+
+    /// Where a backup is in being made, while one is.
+    pub fn stage(&self) -> Option<Stage> {
+        *self.stage_lock()
+    }
+
+    /// What happens, as it happens.
+    pub fn changes(&self) -> broadcast::Receiver<Change> {
+        self.inner.changes.subscribe()
+    }
+
+    pub fn data(&self) -> &Path {
+        &self.inner.data
+    }
+
+    pub fn context(&self) -> &Context {
+        &self.inner.context
+    }
+
+    pub(crate) async fn lock(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.inner.running.lock().await
+    }
+
+    pub(crate) fn try_lock(&self) -> Result<tokio::sync::MutexGuard<'_, ()>, BackupError> {
+        self.inner.running.try_lock().map_err(|_| BackupError::Busy)
+    }
+
+    pub async fn settings(&self) -> Result<Settings, BackupError> {
+        // A database from before backups had settings (the before-upgrade
+        // backup's) has the defaults.
+        let has_settings = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'backup_settings') AS "found!: bool""#
+        )
+        .fetch_one(self.inner.db.read())
+        .await?;
+        if !has_settings {
+            return Ok(Settings { daily_at: 180, folder: None, keep_daily: 7, keep_weekly: 4 });
+        }
+        let row = sqlx::query!(
+            r#"SELECT daily_at AS "daily_at!: i64", folder, keep_daily AS "keep_daily!: i64",
+                      keep_weekly AS "keep_weekly!: i64"
+               FROM backup_settings WHERE id = 1"#
+        )
+        .fetch_optional(self.inner.db.read())
+        .await?;
+        let Some(row) = row else {
+            return Ok(Settings { daily_at: 180, folder: None, keep_daily: 7, keep_weekly: 4 });
+        };
+        let number = |n: i64| u32::try_from(n).unwrap_or(0);
+        Ok(Settings {
+            daily_at: number(row.daily_at).min(1439),
+            folder: row.folder.map(PathBuf::from),
+            keep_daily: number(row.keep_daily).clamp(1, KEEP_DAILY_AT_MOST),
+            keep_weekly: number(row.keep_weekly).min(KEEP_WEEKLY_AT_MOST),
+        })
+    }
+
+    /// The folder backups go to now.
+    pub async fn folder(&self) -> Result<PathBuf, BackupError> {
+        Ok(self.settings().await?.folder.unwrap_or_else(|| self.inner.data.join(FOLDER)))
+    }
+
+    /// Changes the settings, all of them or none. A folder must be a full
+    /// path to a folder that's there and takes files; backups already made
+    /// stay where they are.
+    pub async fn change_settings(&self, change: SettingsChange) -> Result<Settings, BackupError> {
+        if change.daily_at.is_some_and(|m| m >= 24 * 60) {
+            return Err(BackupError::Invalid(Invalid::DailyAt));
+        }
+        if change.keep_daily.is_some_and(|n| n == 0 || n > KEEP_DAILY_AT_MOST) {
+            return Err(BackupError::Invalid(Invalid::KeepDaily));
+        }
+        if change.keep_weekly.is_some_and(|n| n > KEEP_WEEKLY_AT_MOST) {
+            return Err(BackupError::Invalid(Invalid::KeepWeekly));
+        }
+        if let Some(Some(folder)) = &change.folder {
+            check_folder(folder, self.inner.context.new_id()).await?;
+        }
+        let mut settings = self.settings().await?;
+        if let Some(daily_at) = change.daily_at {
+            settings.daily_at = daily_at;
+        }
+        if let Some(folder) = change.folder {
+            settings.folder = folder;
+        }
+        if let Some(n) = change.keep_daily {
+            settings.keep_daily = n;
+        }
+        if let Some(n) = change.keep_weekly {
+            settings.keep_weekly = n;
+        }
+        let folder = settings.folder.as_ref().map(|f| f.to_string_lossy().into_owned());
+        let (daily_at, keep_daily, keep_weekly) =
+            (i64::from(settings.daily_at), i64::from(settings.keep_daily), i64::from(settings.keep_weekly));
+        let mut tx = self.inner.db.write().await?;
+        sqlx::query!(
+            "UPDATE backup_settings SET daily_at = ?1, folder = ?2, keep_daily = ?3, keep_weekly = ?4 WHERE id = 1",
+            daily_at,
+            folder,
+            keep_daily,
+            keep_weekly
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        let _ = self.inner.changes.send(Change::Settings);
+        Ok(settings)
+    }
+
+    /// The passphrase's state; `None` while there's none.
+    pub async fn passphrase(&self) -> Result<Option<PassphraseState>, BackupError> {
+        let row = sqlx::query!("SELECT set_at, fingerprint FROM backup_keys WHERE id = 1")
+            .fetch_optional(self.inner.db.read())
+            .await?;
+        Ok(row.map(|row| PassphraseState {
+            set_at: row.set_at,
+            current: self.inner.keys.as_ref().is_some_and(|keys| keys.fingerprint() == row.fingerprint),
+        }))
+    }
+
+    /// Seals the server's keys with `passphrase` for the backups from now
+    /// on, replacing what an earlier one sealed. Backups made before still
+    /// open with the passphrase they were made with. Waits for a backup
+    /// running, so a backup never holds half of a change.
+    pub async fn set_passphrase(&self, passphrase: Passphrase) -> Result<PassphraseState, BackupError> {
+        passphrase.check().map_err(BackupError::Invalid)?;
+        let keys = self.inner.keys.clone().ok_or(BackupError::NoKeys)?;
+        let _running = self.lock().await;
+        let context = self.inner.context.clone();
+        let bundle = tokio::task::spawn_blocking(move || keys::seal(&keys, &passphrase, context.random()))
+            .await
+            .ok()
+            .flatten()
+            .ok_or(BackupError::Invalid(Invalid::CantSeal))?;
+        let now = self.now();
+        let (memory, passes, lanes) = (i64::from(bundle.memory_kib), i64::from(bundle.passes), i64::from(bundle.lanes));
+        let mut tx = self.inner.db.write().await?;
+        sqlx::query!(
+            "INSERT OR REPLACE INTO backup_keys (id, salt, memory_kib, passes, lanes, nonce, sealed, fingerprint, set_at)
+             VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            bundle.salt,
+            memory,
+            passes,
+            lanes,
+            bundle.nonce,
+            bundle.sealed,
+            bundle.fingerprint,
+            now
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        tracing::info!("the backup passphrase was set: backups from now on hold the server's keys");
+        let _ = self.inner.changes.send(Change::Settings);
+        Ok(PassphraseState { set_at: now, current: true })
+    }
+
+    /// Makes a backup of `kind` now, waiting for one already running.
+    /// Answers the file it made.
+    pub async fn back_up(&self, kind: Kind) -> Result<PathBuf, BackupError> {
+        let running = self.lock().await;
+        let result = self.back_up_locked(kind).await;
+        drop(running);
+        result
+    }
+
+    /// Makes a backup of `kind` into `dir` rather than the backups folder,
+    /// and leaves the folder's others alone (`bosh backup --to`).
+    pub async fn back_up_to(&self, kind: Kind, dir: &Path) -> Result<PathBuf, BackupError> {
+        let _running = self.lock().await;
+        self.write_into(kind, dir).await
+    }
+
+    /// With the lock held.
+    pub(crate) async fn back_up_locked(&self, kind: Kind) -> Result<PathBuf, BackupError> {
+        let folder = self.folder().await?;
+        let result = self.write_into(kind, &folder).await;
+        self.set_stage(None);
+        let at = self.now();
+        match &result {
+            Ok(path) => {
+                let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+                tracing::info!(backup = %path.display(), kb = size / 1024, "Backed up and checked");
+                self.record(Run { at, kind, ok: true, file: Some(file.clone()), error: None }).await;
+                if let Err(err) = self.rotate(&folder, &file).await {
+                    tracing::warn!("older backups couldn't be removed: {err}");
+                }
+                let _ = self.inner.changes.send(Change::Made { file });
+            }
+            Err(err) => {
+                tracing::error!(kind = kind.as_str(), "a backup failed: {err}");
+                let error = err.to_string();
+                self.record(Run { at, kind, ok: false, file: None, error: Some(error.clone()) }).await;
+                let _ = self.inner.changes.send(Change::Failed { error });
+            }
+        }
+        result
+    }
+
+    async fn write_into(&self, kind: Kind, folder: &Path) -> Result<PathBuf, BackupError> {
+        self.set_stage(Some(Stage::Copying));
+        let default = self.inner.data.join(FOLDER);
+        let made = if folder == default { fs::create_private_dir(folder) } else { Ok(()) };
+        made.map_err(|err| BackupError::Folder(folder.to_owned(), err))?;
+        // A chosen folder must be there: one missing may be a share that
+        // isn't mounted, and writing there would fill the computer's own disk.
+        if !folder.is_dir() {
+            return Err(BackupError::NoFolder(folder.to_owned()));
+        }
+        let now = self.inner.context.clock().now();
+        file::remove_stale_partials(folder, now);
+        let uploads = (self.inner.uploads)().await.map_err(BackupError::Uploads)?;
+        let name = names::name(now, kind);
+        let source = file::Source {
+            db: &self.inner.db,
+            data: &self.inner.data,
+            kind,
+            made: ms(now),
+            keys: self.inner.keys.as_ref(),
+            uploads: &uploads,
+            run: self.inner.context.new_id(),
+        };
+        let stage = self.clone();
+        let (path, _) =
+            file::write_staged(source, folder, &name, move || stage.set_stage(Some(Stage::Checking))).await?;
+        Ok(path)
+    }
+
+    async fn record(&self, run: Run) {
+        let id = self.inner.context.new_id();
+        let kind = run.kind.as_str();
+        let result: Result<(), BackupError> = async {
+            let mut tx = self.inner.db.write().await?;
+            sqlx::query!(
+                "INSERT INTO backup_runs (id, at, kind, ok, file, error) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                id,
+                run.at,
+                kind,
+                run.ok,
+                run.file,
+                run.error
+            )
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query!(
+                "DELETE FROM backup_runs WHERE id NOT IN (SELECT id FROM backup_runs ORDER BY at DESC LIMIT ?1)",
+                RUNS_KEPT
+            )
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await?;
+            Ok(())
+        }
+        .await;
+        if let Err(err) = result {
+            tracing::warn!("how a backup went couldn't be saved: {err}");
+        }
+    }
+
+    /// The runs, newest first.
+    pub async fn runs(&self, limit: u32) -> Result<Vec<Run>, BackupError> {
+        let limit = i64::from(limit);
+        let rows = sqlx::query!(
+            r#"SELECT at, kind, ok AS "ok: bool", file, error FROM backup_runs ORDER BY at DESC LIMIT ?1"#,
+            limit
+        )
+        .fetch_all(self.inner.db.read())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|r| Some(Run { at: r.at, kind: Kind::parse(&r.kind)?, ok: r.ok, file: r.file, error: r.error }))
+            .collect())
+    }
+
+    /// When the last good backup was made, of any kind.
+    pub async fn last_good(&self) -> Result<Option<i64>, BackupError> {
+        Ok(sqlx::query_scalar!(r#"SELECT MAX(at) AS "at: i64" FROM backup_runs WHERE ok = 1"#)
+            .fetch_one(self.inner.db.read())
+            .await?)
+    }
+
+    /// Whether the daily backup is due at `now`: the last time it was due
+    /// has passed since the last good daily one (or there's never been one).
+    pub async fn daily_due(&self) -> Result<bool, BackupError> {
+        let settings = self.settings().await?;
+        let last = sqlx::query_scalar!(
+            r#"SELECT MAX(at) AS "at: i64" FROM backup_runs WHERE ok = 1 AND kind IN ('daily', 'manual')"#
+        )
+        .fetch_one(self.inner.db.read())
+        .await?;
+        Ok(daily_due(self.now(), settings.daily_at, last))
+    }
+
+    /// The backups in the folder, newest first, each with why it's kept.
+    pub async fn list(&self) -> Result<Vec<Listed>, BackupError> {
+        let folder = self.folder().await?;
+        let settings = self.settings().await?;
+        let mut listed = self.read_folder(&folder, false).await;
+        plan_rotation(&mut listed, settings.keep_daily, settings.keep_weekly, None);
+        Ok(listed)
+    }
+
+    /// The backups in `folder`, each with what it says of itself, and when
+    /// `checked`, a backup that fails a quick check (or a schema this
+    /// version opens) as unreadable: the rotation keeps no damaged backup
+    /// in place of a good one. What's learned is kept until the file
+    /// changes.
+    async fn read_folder(&self, folder: &Path, checked: bool) -> Vec<Listed> {
+        let Ok(mut entries) = tokio::fs::read_dir(folder).await else { return Vec::new() };
+        let mut listed = Vec::new();
+        let mut names_seen = HashSet::new();
+        while let Ok(Some(entry)) = entries.next_entry().await {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !names::is_backup_name(&name) {
+                continue;
+            }
+            let Ok(meta) = entry.metadata().await else { continue };
+            if !meta.is_file() {
+                continue;
+            }
+            names_seen.insert(name.clone());
+            let (size, modified) = (meta.len(), meta.modified().ok());
+            let known = {
+                let seen = self.inner.seen.lock().unwrap_or_else(PoisonError::into_inner);
+                seen.get(&name)
+                    .filter(|(s, m, info, was_checked)| {
+                        *s == size && *m == modified && (*was_checked || !checked || info.is_err())
+                    })
+                    .map(|(_, _, info, _)| info.clone())
+            };
+            let info = match known {
+                Some(info) => info,
+                None => {
+                    let info = if checked {
+                        file::check(&entry.path(), false).await.map(|c| c.info)
+                    } else {
+                        file::read(&entry.path()).await
+                    }
+                    .map_err(|err| err.to_string());
+                    let mut seen = self.inner.seen.lock().unwrap_or_else(PoisonError::into_inner);
+                    seen.insert(name.clone(), (size, modified, info.clone(), checked));
+                    info
+                }
+            };
+            listed.push(Listed { name, size, info, kept_as: KeptAs::LeftAlone });
+        }
+        self.inner.seen.lock().unwrap_or_else(PoisonError::into_inner).retain(|name, _| names_seen.contains(name));
+        listed.sort_by(|a, b| b.made().cmp(&a.made()).then_with(|| b.name.cmp(&a.name)));
+        listed
+    }
+
+    /// Removes the backups the rotation doesn't keep, `made` (the one just
+    /// made) never among them.
+    async fn rotate(&self, folder: &Path, made: &str) -> Result<(), BackupError> {
+        let settings = self.settings().await?;
+        let mut listed = self.read_folder(folder, true).await;
+        let gone = plan_rotation(&mut listed, settings.keep_daily, settings.keep_weekly, Some(made));
+        for name in gone {
+            let path = folder.join(&name);
+            match tokio::fs::remove_file(&path).await {
+                Ok(()) => tracing::info!(backup = %path.display(), "an older backup was removed"),
+                Err(err) => tracing::warn!("can't remove the older backup {}: {err}", path.display()),
+            }
+        }
+        Ok(())
+    }
+
+    /// The backup named `name` in the folder, if there's one.
+    pub async fn path_of(&self, name: &str) -> Result<Option<PathBuf>, BackupError> {
+        if !names::is_backup_name(name) {
+            return Ok(None);
+        }
+        let path = self.folder().await?.join(name);
+        Ok(tokio::fs::metadata(&path).await.is_ok_and(|m| m.is_file()).then_some(path))
+    }
+}
+
+/// Checks a folder for backups: a full path to a folder that's there and
+/// takes a file.
+async fn check_folder(folder: &Path, probe: Uuid) -> Result<(), BackupError> {
+    if !folder.is_absolute() {
+        return Err(BackupError::Invalid(Invalid::FolderNotFull));
+    }
+    if !tokio::fs::metadata(folder).await.is_ok_and(|m| m.is_dir()) {
+        return Err(BackupError::NoFolder(folder.to_owned()));
+    }
+    let probe = folder.join(format!(".bosh-write-check-{probe}"));
+    let written = tokio::fs::write(&probe, b"").await;
+    let _ = tokio::fs::remove_file(&probe).await;
+    written.map_err(|err| BackupError::Folder(folder.to_owned(), err))
+}
+
+/// Whether the daily backup at `daily_at` (minutes after midnight, UTC) is
+/// due at `now`, the last good one made at `last`.
+pub fn daily_due(now: i64, daily_at: u32, last: Option<i64>) -> bool {
+    let at = i64::from(daily_at) * 60_000;
+    let today = now.div_euclid(DAY_MS) * DAY_MS + at;
+    let slot = if today > now { today - DAY_MS } else { today };
+    last.is_none_or(|last| last < slot)
+}
+
+/// Marks each backup with why it's kept, and answers those that aren't:
+/// the newest daily or asked-for backup of each of the newest `keep_daily`
+/// days, then the newest of each week for `keep_weekly` weeks; the newest
+/// before-upgrade one, and the newest before-restore one, each in a place
+/// of its own (an older before-restore one counts as the day's backup).
+/// Files that can't be read are left alone. `newest`, the backup just made, counts as the
+/// newest whatever the others' times say, so it's always kept.
+pub fn plan_rotation(listed: &mut [Listed], keep_daily: u32, keep_weekly: u32, newest: Option<&str>) -> Vec<String> {
+    let is_newest = |l: &Listed| newest == Some(l.name.as_str());
+    listed.sort_by(|a, b| {
+        is_newest(b).cmp(&is_newest(a)).then_with(|| b.made().cmp(&a.made())).then_with(|| b.name.cmp(&a.name))
+    });
+    let mut gone = Vec::new();
+    let mut days = Vec::new();
+    let mut weeks = Vec::new();
+    let mut upgrade = false;
+    let mut restore = false;
+    for entry in listed.iter_mut() {
+        let made = entry.made();
+        let kind = match &entry.info {
+            Ok(info) => info.kind,
+            Err(_) => {
+                entry.kept_as = KeptAs::LeftAlone;
+                continue;
+            }
+        };
+        let day = made.div_euclid(DAY_MS);
+        // Weeks from Monday: 1970-01-01 was a Thursday.
+        let week = (day + 3).div_euclid(7);
+        entry.kept_as = match kind {
+            Some(Kind::BeforeUpgrade) if !upgrade => {
+                upgrade = true;
+                KeptAs::UntilNextUpgrade
+            }
+            Some(Kind::BeforeUpgrade) => {
+                gone.push(entry.name.clone());
+                continue;
+            }
+            Some(Kind::BeforeRestore) if !restore => {
+                restore = true;
+                KeptAs::UntilNextRestore
+            }
+            // A copy that doesn't say what it is: left alone.
+            None => KeptAs::LeftAlone,
+            // An older one of a day already kept.
+            Some(Kind::Daily | Kind::Manual | Kind::BeforeRestore) if days.contains(&day) => {
+                gone.push(entry.name.clone());
+                continue;
+            }
+            Some(Kind::Daily | Kind::Manual | Kind::BeforeRestore) if days.len() < keep_daily as usize => {
+                days.push(day);
+                KeptAs::Daily
+            }
+            Some(Kind::Daily | Kind::Manual | Kind::BeforeRestore) => {
+                if weeks.contains(&week) || weeks.len() >= keep_weekly as usize {
+                    gone.push(entry.name.clone());
+                    continue;
+                }
+                weeks.push(week);
+                KeptAs::Weekly
+            }
+        };
+    }
+    gone
+}
+
+/// When nothing waits to be done: how long the daily check waits between.
+pub const DAILY_CHECK_EVERY: Duration = Duration::from_secs(60 * 60);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HOUR: i64 = 3_600_000;
+
+    fn info(kind: Kind, made: i64) -> Info {
+        Info {
+            version: Some("0.0.0".into()),
+            made,
+            kind: Some(kind),
+            keys: false,
+            uploads: 0,
+            uploads_left_out: 0,
+            server_name: None,
+            accounts: 0,
+            libraries: 0,
+        }
+    }
+
+    fn listed(name: &str, kind: Kind, made: i64) -> Listed {
+        Listed { name: name.into(), size: 1, info: Ok(info(kind, made)), kept_as: KeptAs::LeftAlone }
+    }
+
+    #[test]
+    fn the_daily_backup_is_due_once_its_time_passes() {
+        let day = 20_000 * DAY_MS;
+        // 03:00 UTC.
+        assert!(daily_due(day + 4 * HOUR, 180, None), "never made: due");
+        assert!(daily_due(day + 4 * HOUR, 180, Some(day + 2 * HOUR)), "made before today's time");
+        assert!(!daily_due(day + 4 * HOUR, 180, Some(day + 3 * HOUR + 1)), "made after it");
+        assert!(!daily_due(day + 2 * HOUR, 180, Some(day - 20 * HOUR)), "before today's time, made after yesterday's");
+        assert!(daily_due(day + 2 * HOUR, 180, Some(day - 22 * HOUR)), "yesterday's missed");
+    }
+
+    #[test]
+    fn many_backups_in_a_day_keep_the_days_before() {
+        let start = 20_000 * DAY_MS + 20 * HOUR;
+        let mut all: Vec<Listed> =
+            (0..7).map(|n| listed(&format!("bosh-m{n}.backup"), Kind::Manual, start - n * HOUR)).collect();
+        all.extend((1..8).map(|n| listed(&format!("bosh-d{n}.backup"), Kind::Daily, start - n * DAY_MS)));
+        let gone = plan_rotation(&mut all, 7, 0, None);
+        all.retain(|l| !gone.contains(&l.name));
+        let kept: Vec<&str> = all.iter().map(|l| l.name.as_str()).collect();
+        assert_eq!(
+            kept,
+            [
+                "bosh-m0.backup",
+                "bosh-d1.backup",
+                "bosh-d2.backup",
+                "bosh-d3.backup",
+                "bosh-d4.backup",
+                "bosh-d5.backup",
+                "bosh-d6.backup"
+            ],
+            "the newest of today, then one a day"
+        );
+    }
+
+    #[test]
+    fn the_backup_just_made_is_kept_whatever_its_time() {
+        let at = 20_000 * DAY_MS;
+        let mut all = vec![
+            listed("bosh-x.backup", Kind::Daily, at),
+            listed("bosh-x-before-restore.backup", Kind::BeforeRestore, at),
+        ];
+        let gone = plan_rotation(&mut all, 1, 0, Some("bosh-x.backup"));
+        assert!(gone.is_empty(), "the before-restore one has a place of its own");
+        all.push(listed("bosh-y.backup", Kind::Daily, at));
+        let gone = plan_rotation(&mut all, 1, 0, Some("bosh-x.backup"));
+        assert_eq!(gone, ["bosh-y.backup"], "the one just made is the day's, whatever the names say");
+    }
+
+    #[test]
+    fn the_state_before_a_restore_outlasts_that_days_backups() {
+        let at = 20_000 * DAY_MS + 10 * HOUR;
+        let mut all = vec![
+            listed("bosh-daily.backup", Kind::Daily, at + HOUR),
+            listed("bosh-restore2.backup", Kind::BeforeRestore, at),
+            listed("bosh-restore1.backup", Kind::BeforeRestore, at - DAY_MS),
+        ];
+        let gone = plan_rotation(&mut all, 1, 0, Some("bosh-daily.backup"));
+        assert_eq!(gone, ["bosh-restore1.backup"], "an older one is an ordinary backup of its day");
+        assert_eq!(all.iter().find(|l| l.name == "bosh-restore2.backup").unwrap().kept_as, KeptAs::UntilNextRestore);
+    }
+
+    #[test]
+    fn seven_daily_then_four_weekly_and_the_last_upgrades() {
+        let start = 20_000 * DAY_MS;
+        let mut all: Vec<Listed> =
+            (0..40).map(|n| listed(&format!("bosh-d{n:02}.backup"), Kind::Daily, start - n * DAY_MS)).collect();
+        all.push(listed("bosh-u1.backup", Kind::BeforeUpgrade, start - 3 * DAY_MS));
+        all.push(listed("bosh-u2.backup", Kind::BeforeUpgrade, start - 30 * DAY_MS));
+        all.push(Listed {
+            name: "bosh-bad.backup".into(),
+            size: 1,
+            info: Err("damaged".into()),
+            kept_as: KeptAs::Daily,
+        });
+        let gone = plan_rotation(&mut all, 7, 4, None);
+        all.retain(|l| !gone.contains(&l.name));
+        let kept = |kept_as| all.iter().filter(|l| l.kept_as == kept_as).map(|l| l.name.clone()).collect::<Vec<_>>();
+        assert_eq!(kept(KeptAs::Daily), (0..7).map(|n| format!("bosh-d{n:02}.backup")).collect::<Vec<_>>());
+        let weekly = kept(KeptAs::Weekly);
+        assert_eq!(weekly.len(), 4);
+        assert_eq!(kept(KeptAs::UntilNextUpgrade), ["bosh-u1.backup"]);
+        assert_eq!(kept(KeptAs::LeftAlone), ["bosh-bad.backup"]);
+        assert!(gone.contains(&"bosh-u2.backup".to_owned()));
+        assert_eq!(gone.len(), 42 - 7 - 4 - 1);
+        assert!(!gone.contains(&"bosh-bad.backup".to_owned()));
+        // The weekly ones are a week apart, one each.
+        let weeks: HashSet<i64> = all
+            .iter()
+            .filter(|l| l.kept_as == KeptAs::Weekly)
+            .map(|l| (l.made().div_euclid(DAY_MS) + 3).div_euclid(7))
+            .collect();
+        assert_eq!(weeks.len(), 4);
+    }
+}

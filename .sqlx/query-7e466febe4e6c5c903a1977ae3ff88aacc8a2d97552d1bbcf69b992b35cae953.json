@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE people SET photo_tries = ?2, photo_retry_at = ?3 WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "7e466febe4e6c5c903a1977ae3ff88aacc8a2d97552d1bbcf69b992b35cae953"
+}

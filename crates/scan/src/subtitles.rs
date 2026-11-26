@@ -183,10 +183,131 @@ fn is_language(token: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fuzz::{self, Rng};
     use sources_api::{EntryKind, SourcePath};
 
     fn entry(path: &str) -> Entry {
         Entry { path: SourcePath::new(path).unwrap(), kind: EntryKind::File, size: 10, modified: None, version: None }
+    }
+
+    /// The words between a video's name and a subtitle file's extension.
+    const TOKENS: &[&str] = &[
+        "en",
+        "EN",
+        "eng",
+        "ENG",
+        "Eng",
+        "fre",
+        "pt-BR",
+        "es-419",
+        "zh-Hant",
+        "zh-Hant-TW",
+        "yue",
+        "hi",
+        "Hi",
+        "HI",
+        "iw",
+        "und",
+        "it",
+        "IT",
+        "ITA",
+        "forced",
+        "FORCED",
+        "foreign",
+        "sdh",
+        "SDH",
+        "cc",
+        "default",
+        "Default",
+        "Commentary",
+        "commentary",
+        "by",
+        "Mann",
+        "New",
+        "Cut",
+        "Extended",
+        "The",
+        "EE",
+        "PAL",
+        "DVD",
+        "Non-English",
+        "lo-fi",
+        "no-go",
+        "en-",
+        "-en",
+        "en-x",
+        "en-x-sdh",
+        "pt-BRA",
+        "zh-1234",
+        "e",
+        "",
+        "2",
+        "Heat",
+    ];
+
+    /// A subtitle file's path beside a video's: the video's name (perhaps
+    /// in another case, or cut short), words of [`TOKENS`] between dots,
+    /// and a subtitle file's extension, in any case; or such a name
+    /// changed; and the video's name.
+    fn subtitle_file(rng: &mut Rng) -> (String, String) {
+        let video = crate::names::tests::arbitrary_path(rng);
+        let video = stem(split(&video).1).to_owned();
+        let mut name = match rng.below(4) {
+            0 => video.to_uppercase(),
+            1 => video.chars().take(rng.len(video.chars().count())).collect(),
+            _ => video.clone(),
+        };
+        for _ in 0..rng.len(8) {
+            name.push('.');
+            if rng.one_in(8) {
+                name.push_str(&rng.text(TOKENS, 3));
+            } else {
+                name.push_str(rng.pick(TOKENS));
+            }
+        }
+        let ext = rng.pick(EXTENSIONS).0;
+        name.push('.');
+        name.push_str(&if rng.one_in(3) { ext.to_uppercase() } else { ext.to_owned() });
+        if rng.one_in(6) {
+            name = String::from_utf8_lossy(&rng.mutate(name.as_bytes())).into_owned();
+        }
+        // As a source names it: one name, no NUL, within a path's length.
+        let mut name = name.replace(['/', '\0'], "_");
+        let end = (0..=sources_api::MAX_PATH - 16).rev().find(|&i| name.is_char_boundary(i)).unwrap_or(0);
+        name.truncate(end);
+        (format!("Film (2000)/{}", if matches!(name.as_str(), "" | "." | "..") { "_" } else { &name }), video)
+    }
+
+    /// Whatever a subtitle file is named, reading its name takes little
+    /// time and memory; and of one a scan finds beside its video, what it
+    /// gives is in the name.
+    #[test]
+    fn any_name_reads() {
+        let limit = |(path, video): &(String, String)| (1 << 20) + 64 * (path.len() + video.len());
+        fuzz::check("subtitle files' names", 2000, subtitle_file, limit, |(path, video)| {
+            let file = entry(path);
+            let (folder, name) = split(path);
+            let by_folder = HashMap::from([(folder.to_owned(), vec![(fold(name), file.clone())])]);
+            let found = |videos: Vec<String>| {
+                let videos = HashMap::from([(folder.to_owned(), videos)]);
+                subtitles_for(&Listed { by_folder: &by_folder, videos: &videos }, &format!("{folder}/{video}.mkv"))
+                    .len()
+            };
+            // Its video's, unless a longer video's name is its start too.
+            let its = found(vec![fold(video)]) == 1;
+            let longer = format!("{}.en", fold(video));
+            let longers = fold(name).strip_prefix(&longer).is_some_and(|rest| rest.starts_with('.'));
+            assert_eq!(found(vec![fold(video), longer]) == 1, its && !longers);
+            let Some(read) = read_name(&file, video) else { return };
+            assert!(EXTENSIONS.iter().any(|(_, codec)| *codec == read.codec), "{read:?}");
+            assert!(read.language.as_deref().is_none_or(is_language), "{read:?}");
+            assert!(read.title.as_ref().is_none_or(|t| t.len() <= name.len()), "{read:?}");
+            if its {
+                let words: Vec<&str> = name.split('.').collect();
+                assert!(read.language.as_deref().is_none_or(|l| words.contains(&l)), "{read:?}");
+                assert!(read.title.iter().flat_map(|t| t.split(' ')).all(|w| name.contains(w)), "{read:?}");
+            }
+        });
     }
 
     fn named(name: &str) -> SubtitleSidecar {

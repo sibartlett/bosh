@@ -27,7 +27,7 @@ use crate::error::{ApiError, ErrorCode};
 /// The kinds of picture a work has (catalog.md#artwork).
 pub(crate) const KINDS: &[&str] = &["poster", "backdrop", "logo", "thumb", "banner", "disc", "square"];
 /// How long a picture at an address with its hash is kept.
-const IMMUTABLE: &str = "private, max-age=31536000, immutable";
+pub(crate) const IMMUTABLE: &str = "private, max-age=31536000, immutable";
 /// A picture asked for without its hash is checked each time.
 const CHECKED: &str = "private, no-cache";
 
@@ -62,7 +62,7 @@ pub(crate) struct PictureBytes(#[allow(dead_code)] Vec<u8>);
 #[into_params(parameter_in = Query)]
 pub(crate) struct PictureQuery {
     /// The picture's hash, as its address has it.
-    v: Option<String>,
+    pub(crate) v: Option<String>,
 }
 
 /// A work's chosen picture of a kind: `poster`, `backdrop`, `logo`,
@@ -102,19 +102,26 @@ pub(crate) async fn get(
         return ApiError::not_found().into_response();
     }
     let asked = query.ok().and_then(|Query(q)| q.v);
-    let Some(blobs) = state.blobs.get() else {
-        return ApiError::not_found().into_response();
-    };
     let picture = match state.catalog.chosen_picture(work, &kind).await {
         Ok(Some(picture)) => picture,
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => {
             tracing::error!(%work, "can't read a work's picture: {err}");
-            return ApiError::new(ErrorCode::Internal, "Something went wrong in the server.").into_response();
+            return ApiError::new(ErrorCode::Internal, "errors.internal").into_response();
         }
     };
-    let etag = format!("\"{}\"", picture.hash);
-    let cache = if asked.as_deref() == Some(picture.hash.as_str()) { IMMUTABLE } else { CHECKED };
+    serve_blob(&state, &headers, &picture.hash, asked).await
+}
+
+/// The picture in the blob store as `hash`: cached for a year when asked
+/// for with its hash (`asked`), else checked each time by its `ETag`. One
+/// gone from the store, or damaged there, is fetched again.
+pub(crate) async fn serve_blob(state: &AppState, headers: &HeaderMap, hash: &str, asked: Option<String>) -> Response {
+    let Some(blobs) = state.blobs.get() else {
+        return ApiError::not_found().into_response();
+    };
+    let etag = format!("\"{hash}\"");
+    let cache = if asked.as_deref() == Some(hash) { IMMUTABLE } else { CHECKED };
     let unchanged = headers
         .get_all(header::IF_NONE_MATCH)
         .iter()
@@ -126,28 +133,34 @@ pub(crate) async fn get(
     if unchanged {
         return answer(StatusCode::NOT_MODIFIED, &etag, cache, None, Body::empty());
     }
-    let bytes = match blobs.read(&picture.hash).await {
+    let bytes = match blobs.read(hash).await {
         Ok(Some(bytes)) => bytes,
         Ok(None) => {
-            missing(&state, &picture.hash).await;
+            missing(state, hash).await;
             return ApiError::not_found().into_response();
         }
         Err(err) => {
-            tracing::error!(%work, "can't read a picture from the blob store: {err}");
-            return ApiError::new(ErrorCode::Internal, "Something went wrong in the server.").into_response();
+            tracing::error!(hash, "can't read a picture from the blob store: {err}");
+            return ApiError::new(ErrorCode::Internal, "errors.internal").into_response();
         }
     };
     // Only what its own bytes say it is: never what a server once said. One
     // that isn't a picture was damaged in the data folder.
     let Some(format) = Format::of(&bytes) else {
-        tracing::error!(%work, hash = picture.hash, "a blob isn't a picture: it's fetched again");
-        missing(&state, &picture.hash).await;
+        tracing::error!(hash, "a blob isn't a picture: it's fetched again");
+        missing(state, hash).await;
         return ApiError::not_found().into_response();
     };
     answer(StatusCode::OK, &etag, cache, Some(format), Body::from(bytes))
 }
 
-fn answer(status: StatusCode, etag: &str, cache: &'static str, format: Option<Format>, body: Body) -> Response {
+pub(crate) fn answer(
+    status: StatusCode,
+    etag: &str,
+    cache: &'static str,
+    format: Option<Format>,
+    body: Body,
+) -> Response {
     let mut response = (status, body).into_response();
     let headers = response.headers_mut();
     if let Ok(etag) = HeaderValue::from_str(etag) {

@@ -1,11 +1,10 @@
 //! The one shape of every answer that isn't a success
 //! ([api.md](../../../specs/api.md#errors)).
 
-use std::borrow::Cow;
-
 use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+use i18n::Text;
 use serde::Serialize;
 use utoipa::ToSchema;
 
@@ -50,17 +49,40 @@ pub enum ErrorCode {
     /// A stream or conversion limit; `details.limit` names it
     /// (playback.md#sessions).
     LimitReached,
+    /// The file isn't a Bosh backup, or it's damaged; `details.problem`
+    /// says what was found (ops.md#restoring).
+    BackupDamaged,
+    /// The backup is from a newer version; `details.version` says which.
+    BackupNewer,
+    /// The backup holds the server's keys: its passphrase, or restoring
+    /// without them, is needed.
+    PassphraseNeeded,
+    /// The passphrase doesn't open the backup's keys.
+    WrongPassphrase,
     /// Starting, stopping, or a part it needs is down.
     Unavailable,
+    /// A player on another profile of the account: commands to it wait for
+    /// switching profile (api.md#remote-control).
+    OtherProfile,
+    /// The player can't be told that (api.md#remote-control).
+    NotSupported,
 }
 
 impl ErrorCode {
     pub fn status(self) -> StatusCode {
         match self {
             Self::BadRequest => StatusCode::BAD_REQUEST,
-            Self::Invalid | Self::NotPlayable => StatusCode::UNPROCESSABLE_ENTITY,
+            Self::Invalid
+            | Self::NotPlayable
+            | Self::NotSupported
+            | Self::BackupDamaged
+            | Self::BackupNewer
+            | Self::PassphraseNeeded
+            | Self::WrongPassphrase => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Unauthorized | Self::TwoStep => StatusCode::UNAUTHORIZED,
-            Self::Forbidden | Self::InsufficientScope | Self::ConfirmationRequired => StatusCode::FORBIDDEN,
+            Self::Forbidden | Self::InsufficientScope | Self::ConfirmationRequired | Self::OtherProfile => {
+                StatusCode::FORBIDDEN
+            }
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
             Self::Conflict => StatusCode::CONFLICT,
@@ -76,21 +98,36 @@ impl ErrorCode {
 
 /// An answer that isn't a success: its code, a message for people, and
 /// what the code says `details` holds.
-#[derive(Serialize, ToSchema, Debug, Clone)]
+// Its words are written once the request's language is known
+// (`crate::language`): until then they're `Text`s.
+#[derive(ToSchema, Debug, Clone)]
 #[schema(as = Error)]
 pub struct ApiError {
     pub code: ErrorCode,
     /// In the request's language, for showing to people; never parsed.
     #[schema(value_type = String)]
-    pub message: Cow<'static, str>,
+    pub message: Text,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<Object>)]
     pub details: Option<serde_json::Value>,
+    /// The fields that failed their checks, and why, for people: written
+    /// into `details.fields`.
+    #[schema(ignore)]
+    fields: Vec<(&'static str, Text)>,
 }
 
 impl ApiError {
-    pub fn new(code: ErrorCode, message: impl Into<Cow<'static, str>>) -> Self {
-        Self { code, message: message.into(), details: None }
+    /// An error whose message is `message`, a key of the server's catalogs
+    /// (`crates/i18n/locales`) or a [`Text`] made from one: never words.
+    pub fn new(code: ErrorCode, message: impl Into<Text>) -> Self {
+        Self { code, message: message.into(), details: None, fields: Vec::new() }
+    }
+
+    /// `invalid`, for `field` failing its check: `why` is the message, and
+    /// `details.fields` says it for the field too.
+    pub fn invalid(field: &'static str, why: impl Into<Text>) -> Self {
+        let why = why.into();
+        Self { code: ErrorCode::Invalid, message: why.clone(), details: None, fields: vec![(field, why)] }
     }
 
     pub fn with_details(mut self, details: serde_json::Value) -> Self {
@@ -99,20 +136,77 @@ impl ApiError {
     }
 
     pub fn not_found() -> Self {
-        Self::new(ErrorCode::NotFound, "There's nothing here.")
+        Self::new(ErrorCode::NotFound, "errors.notFound")
     }
 
     pub fn unauthorized() -> Self {
-        Self::new(ErrorCode::Unauthorized, "Sign in first.")
+        Self::new(ErrorCode::Unauthorized, "errors.signInFirst")
     }
 
     pub fn unavailable_stopping() -> Self {
-        Self::new(ErrorCode::Unavailable, "The server is stopping. Try again once it's back.")
+        Self::new(ErrorCode::Unavailable, "errors.stopping")
+    }
+
+    /// The answer's body, in `language`.
+    pub(crate) fn body(&self, language: &str) -> serde_json::Value {
+        let mut details = self.details.clone();
+        if !self.fields.is_empty() {
+            let fields: serde_json::Map<String, serde_json::Value> = self
+                .fields
+                .iter()
+                .map(|(field, why)| ((*field).to_owned(), serde_json::Value::String(why.render(language))))
+                .collect();
+            match &mut details {
+                Some(serde_json::Value::Object(map)) => {
+                    map.insert("fields".to_owned(), fields.into());
+                }
+                _ => details = Some(serde_json::json!({ "fields": fields })),
+            }
+        }
+        let mut body = serde_json::json!({ "code": self.code, "message": self.message.render(language) });
+        if let (Some(details), Some(map)) = (details, body.as_object_mut()) {
+            map.insert("details".to_owned(), details);
+        }
+        body
     }
 }
 
 impl IntoResponse for ApiError {
+    /// In English, with the error kept on the answer: the API's layer
+    /// writes it again in the request's language ([`crate::language`]).
     fn into_response(self) -> Response {
-        (self.code.status(), Json(self)).into_response()
+        let mut response = (self.code.status(), Json(self.body(i18n::ENGLISH))).into_response();
+        response.extensions_mut().insert(self);
+        response
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_field_that_failed_is_said_in_the_message_and_its_details() {
+        let error = ApiError::invalid("name", "catalog.invalid.nameEmpty");
+        let body = error.body("en");
+        assert_eq!(body["code"], "invalid");
+        assert_eq!(body["message"], "A name can't be empty.");
+        assert_eq!(body["details"]["fields"]["name"], "A name can't be empty.");
+
+        let with_more = ApiError::invalid("name", "catalog.invalid.nameEmpty")
+            .with_details(serde_json::json!({ "reason": "tmdb.key_refused" }));
+        let body = with_more.body("en");
+        assert_eq!(body["details"]["reason"], "tmdb.key_refused", "machine fields stay as they are");
+        assert_eq!(body["details"]["fields"]["name"], "A name can't be empty.");
+
+        let plain = ApiError::not_found().body("en");
+        assert!(plain.get("details").is_none());
+        assert_eq!(plain["message"], "There's nothing here.");
+    }
+
+    #[test]
+    fn words_go_in_where_their_names_are() {
+        let error = ApiError::new(ErrorCode::Invalid, Text::new("connections.settings.missing").with("name", "key"));
+        assert_eq!(error.body("en")["message"], "The setting “key” is needed.");
     }
 }

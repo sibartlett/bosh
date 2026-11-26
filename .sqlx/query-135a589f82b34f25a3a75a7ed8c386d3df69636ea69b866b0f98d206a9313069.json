@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE works SET origin = 'owners_own', revision = revision + 1, seq = ?2 WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "135a589f82b34f25a3a75a7ed8c386d3df69636ea69b866b0f98d206a9313069"
+}

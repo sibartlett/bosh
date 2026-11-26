@@ -11,10 +11,17 @@
 //! walk's schedule, and when asked. Extras follow.
 //!
 //! Each scan says when it starts and ends ([`Scanner::changes`]), for the
-//! event stream ([api.md](../../../specs/api.md#events)).
+//! event stream ([api.md](../../../specs/api.md#events)), and how far it
+//! has got while it runs ([`Scanner::progress`]): the files found, read and
+//! grouped (scanning.md#progress).
+
+// No `unsafe` but the test build's counting allocator (Cargo.toml).
+#![cfg_attr(not(test), forbid(unsafe_code))]
 
 pub mod artwork;
 mod fingerprint;
+#[cfg(test)]
+mod fuzz;
 mod languages;
 pub mod media;
 pub mod names;
@@ -111,6 +118,44 @@ pub struct ScanChange {
     pub running: bool,
 }
 
+/// How far a running scan has got (scanning.md#progress): the files its
+/// listing found, those it has to read (new or changed) and has read, and
+/// those in their copies, which is every file found once it's done.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScanProgress {
+    pub library: Uuid,
+    pub location: Uuid,
+    /// When it began, in milliseconds since 1970.
+    pub started: i64,
+    /// Whether it's its location's first: no scan has read it to the end
+    /// yet. Said only once its listing has found it there, so a location
+    /// offline at each try isn't having one.
+    pub first: bool,
+    /// Whether its listing is done and every file it has to read is
+    /// counted, so `found` and `to_read` are all there is.
+    pub listed: bool,
+    pub found: u64,
+    pub to_read: u64,
+    pub read: u64,
+    pub grouped: u64,
+    /// When the first file was read, in milliseconds since 1970: the
+    /// reading's pace counts from there.
+    pub reading_since: Option<i64>,
+}
+
+/// The scans running, by their location.
+#[derive(Default)]
+struct Progresses(std::sync::Mutex<HashMap<Uuid, ScanProgress>>);
+
+impl Progresses {
+    fn change(&self, location: Uuid, change: impl FnOnce(&mut ScanProgress)) {
+        let mut all = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(progress) = all.get_mut(&location) {
+            change(progress);
+        }
+    }
+}
+
 /// Who's told of scans' starts and ends. Each listener has its own queue,
 /// without a limit, so none misses an end however far behind it falls:
 /// a missed end would leave a scan running for good.
@@ -126,22 +171,37 @@ impl Listeners {
 }
 
 /// Says a scan ended when it's dropped, so a scan that fails, stops or
-/// panics still says so.
+/// panics still says so, and its progress goes.
 struct Running<'a> {
     listeners: &'a Listeners,
+    progresses: &'a Progresses,
     change: ScanChange,
 }
 
 impl<'a> Running<'a> {
-    fn start(listeners: &'a Listeners, library: Uuid, location: Uuid) -> Self {
+    fn start(scanner: &'a Scanner, library: Uuid, location: Uuid, started: i64) -> Self {
+        let progress = ScanProgress {
+            library,
+            location,
+            started,
+            first: false,
+            listed: false,
+            found: 0,
+            to_read: 0,
+            read: 0,
+            grouped: 0,
+            reading_since: None,
+        };
+        scanner.progresses.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(location, progress);
         let change = ScanChange { library, location, running: true };
-        listeners.send(change);
-        Self { listeners, change }
+        scanner.listeners.send(change);
+        Self { listeners: &scanner.listeners, progresses: &scanner.progresses, change }
     }
 }
 
 impl Drop for Running<'_> {
     fn drop(&mut self) {
+        self.progresses.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&self.change.location);
         self.listeners.send(ScanChange { running: false, ..self.change });
     }
 }
@@ -168,6 +228,7 @@ pub struct Scanner {
     /// read.
     blobs: Option<metadata::Blobs>,
     listeners: Listeners,
+    progresses: Progresses,
 }
 
 impl Scanner {
@@ -185,7 +246,36 @@ impl Scanner {
         follow_ups: Vec<FollowUp>,
         blobs: Option<metadata::Blobs>,
     ) -> Arc<Self> {
-        Arc::new(Self { context, catalog, connections, follow_ups, blobs, listeners: Listeners::default() })
+        Arc::new(Self {
+            context,
+            catalog,
+            connections,
+            follow_ups,
+            blobs,
+            listeners: Listeners::default(),
+            progresses: Progresses::default(),
+        })
+    }
+
+    /// How far each scan running now has got, by location.
+    pub fn progress(&self) -> Vec<ScanProgress> {
+        let all = self.progresses.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut running: Vec<ScanProgress> = all.values().copied().collect();
+        running.sort_by_key(|p| (p.started, p.location));
+        running
+    }
+
+    /// A file read: its progress moves on, and the reading's pace counts
+    /// from the first.
+    fn read_one(&self, location: Uuid, grouped: bool) {
+        let now = self.now_ms();
+        self.progresses.change(location, |p| {
+            p.read += 1;
+            if grouped {
+                p.grouped += 1;
+            }
+            p.reading_since.get_or_insert(now);
+        });
     }
 
     /// Each scan's start and end from now on, of the kinds of library
@@ -235,9 +325,10 @@ impl Scanner {
         if target.kind != "movies" {
             return Ok(scanned);
         }
-        let _running = Running::start(&self.listeners, target.library, location);
+        let started = self.now_ms();
+        let _running = Running::start(self, target.library, location, started);
         // The next walk counts from this one's start, whatever it finds.
-        self.catalog.set_walked(location, self.now_ms()).await?;
+        self.catalog.set_walked(location, started).await?;
         let Some(open) = self.connections.get(target.connection) else {
             // Its works can't be played meanwhile; a retry finds it open.
             self.catalog.set_reachable(location, false).await?;
@@ -252,6 +343,8 @@ impl Scanner {
             return Ok(scanned);
         };
         scanned.unreadable = listing.unreadable.len();
+        let found = u64::try_from(listing.movies.len()).unwrap_or(u64::MAX);
+        self.progresses.change(location, |p| p.found = found);
 
         let now = self.now_ms();
         let settled_before = now.saturating_sub(i64::try_from(SETTLE.as_millis()).unwrap_or(i64::MAX));
@@ -270,6 +363,9 @@ impl Scanner {
             scanned.offline = true;
             return Ok(scanned);
         }
+        // Found there: a first scan says so now.
+        let first = target.scanned_at.is_none();
+        self.progresses.change(location, |p| p.first = first);
         let mut by_path: HashMap<&str, &KnownFile> = known.iter().map(|k| (k.path.as_str(), k)).collect();
         let mut new = Vec::new();
         let mut returned = Vec::new();
@@ -289,7 +385,11 @@ impl Scanner {
                         scanned.settling += 1;
                         continue;
                     }
-                    let Some(fingerprint) = read_fingerprint(source.as_ref(), entry).await else { continue };
+                    self.progresses.change(location, |p| p.to_read += 1);
+                    let fingerprint = read_fingerprint(source.as_ref(), entry).await;
+                    // Read or not, it's as done as it will be this time.
+                    self.read_one(location, true);
+                    let Some(fingerprint) = fingerprint else { continue };
                     // Only its version moved (a chmod): what it holds is
                     // known still.
                     // A file finished in place (preallocated, its ends
@@ -323,6 +423,16 @@ impl Scanner {
         let gone_by_id: HashMap<Uuid, &KnownFile> = gone.iter().map(|k| (k.id, *k)).collect();
         let mut moves: Vec<(&KnownFile, ReadFile<'_>)> = Vec::new();
         let mut stacks: BTreeMap<String, Vec<ReadFile<'_>>> = BTreeMap::new();
+        // Files there as they were, and those left to settle, are as done
+        // as they'll be: in their copies, or for a later scan.
+        let new_count = u64::try_from(new.len()).unwrap_or(u64::MAX);
+        // Everything it has to read is counted now: changed files as it
+        // read them, new ones here.
+        self.progresses.change(location, |p| {
+            p.listed = true;
+            p.to_read += new_count;
+            p.grouped = p.found.saturating_sub(p.to_read).saturating_add(p.grouped);
+        });
         for entry in new {
             if stop() {
                 // Before anything's taken for gone: what it hasn't read
@@ -330,7 +440,11 @@ impl Scanner {
                 scanned.stopped = true;
                 return Ok(scanned);
             }
-            let Some(fingerprint) = read_fingerprint(source.as_ref(), entry).await else { continue };
+            let fingerprint = read_fingerprint(source.as_ref(), entry).await;
+            // One that can't be read is left for the next scan: done, for
+            // this one.
+            self.read_one(location, fingerprint.is_none());
+            let Some(fingerprint) = fingerprint else { continue };
             let name = names::parse_movie(entry.path.as_str(), max_year);
             let file = ReadFile { entry, name, fingerprint };
             match gone_by_print.remove(&(file.fingerprint.clone(), size_of(entry))).and_then(|id| gone_by_id.get(&id)) {
@@ -485,9 +599,19 @@ impl Scanner {
                 continue;
             }
             let regrouped = self.catalog.regroup(location, &groups).await?;
+            let placed = groups
+                .iter()
+                .flat_map(|g| &g.parts)
+                .filter(|p| matches!(p.file, GroupFile::New(_) | GroupFile::Known { moved: Some(_), .. }))
+                .count();
+            let placed = u64::try_from(placed).unwrap_or(u64::MAX);
+            self.progresses.change(location, |p| p.grouped = p.grouped.saturating_add(placed).min(p.found));
             scanned.added += regrouped.added;
             replaced.extend(regrouped.replaced);
         }
+
+        // Every file found is in its copy now, or left for a later scan.
+        self.progresses.change(location, |p| p.grouped = p.found);
 
         // What NFOs say is written once their files are in their copies.
         if !nfos.changed.is_empty() {
@@ -642,6 +766,8 @@ impl Scanner {
         } else {
             scanned.removed = self.catalog.remove_missing(location).await?;
         }
+        // Read to the end: its first scan, if it was, is done.
+        self.catalog.set_scanned(location, started).await?;
         Ok(scanned)
     }
 

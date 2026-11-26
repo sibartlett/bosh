@@ -1,6 +1,7 @@
 //! Search ([catalog.md](../../../specs/catalog.md#search)): what a query
-//! finds, grouped by kind. So far, titles: works by their titles, sort and
-//! original titles and aliases. Live TV and people join with them.
+//! finds, grouped by kind. So far, titles (works by their titles, sort and
+//! original titles and aliases) and people, by the start of any word of
+//! their names. Live TV joins them.
 
 use axum::Json;
 use axum::extract::rejection::QueryRejection;
@@ -15,6 +16,7 @@ use uuid::Uuid;
 use crate::AppState;
 use crate::artwork::PictureInfo;
 use crate::error::{ApiError, ErrorCode};
+use crate::people::PhotoInfo;
 
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -28,10 +30,28 @@ pub(crate) struct SearchQuery {
 }
 
 /// What a search found, grouped by kind, best first in each. More kinds
-/// may come (Live TV, people).
+/// may come (Live TV).
 #[derive(Serialize, ToSchema)]
 pub(crate) struct SearchResults {
     titles: Vec<TitleFound>,
+    /// People credited in the works the profile may see, whose names have
+    /// a word starting with each word searched for; those in the most
+    /// works first.
+    people: Vec<PersonFound>,
+}
+
+/// A person a search found.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct PersonFound {
+    id: Uuid,
+    name: String,
+    /// How many of the works the profile may see they're credited in.
+    works: i64,
+    /// The role they have in the most of them: `cast`, `director`,
+    /// `writer`, `producer` or `composer`.
+    role: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    photo: Option<PhotoInfo>,
 }
 
 /// A work a search found.
@@ -82,10 +102,7 @@ pub(crate) async fn search(
     let Some(viewer) = state.auth.viewer(&headers).await else {
         return ApiError::unauthorized().into_response();
     };
-    let bad = || {
-        ApiError::new(ErrorCode::BadRequest, "`q` is what to find, up to 200 characters, and `limit` 1 to 200.")
-            .into_response()
-    };
+    let bad = || ApiError::new(ErrorCode::BadRequest, "search.badQuery").into_response();
     let Ok(Query(query)) = query else {
         return bad();
     };
@@ -115,10 +132,23 @@ pub(crate) async fn search(
             watched: w.watched,
         })
         .collect();
-    Json(SearchResults { titles }).into_response()
+    let people = match state.catalog.find_people(&query.q, limit).await {
+        Ok(people) => people
+            .into_iter()
+            .map(|p| PersonFound {
+                photo: p.photo.map(|photo| PhotoInfo::new(p.id, photo.hash)),
+                id: p.id,
+                name: p.name,
+                works: p.works,
+                role: p.role,
+            })
+            .collect(),
+        Err(err) => return internal(&err),
+    };
+    Json(SearchResults { titles, people }).into_response()
 }
 
 fn internal(err: &catalog::CatalogError) -> Response {
     tracing::error!("the catalog can't be searched: {err}");
-    ApiError::new(ErrorCode::Internal, "The search couldn't be done.").into_response()
+    ApiError::new(ErrorCode::Internal, "search.failed").into_response()
 }

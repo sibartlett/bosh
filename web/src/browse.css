@@ -303,6 +303,15 @@
   margin: 12px 0 8px;
   text-wrap: balance;
 }
+.hero-title a {
+  color: inherit;
+  text-decoration: none;
+}
+.hero-title a:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 6px;
+}
 .film-meta {
   font-size: var(--text-sm);
   color: var(--color-on-night-soft);
@@ -719,6 +728,18 @@ progress::-moz-progress-bar {
 }
 
 /* ---- Search ---- */
+.search-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: 24px;
+  row-gap: 12px;
+  margin-bottom: 24px;
+}
+.search-head .search-line {
+  margin-bottom: 0;
+}
 .search-line {
   display: flex;
   align-items: baseline;
@@ -893,8 +914,157 @@ progress::-moz-progress-bar {
   }
 }
 
+/* A work a scan has just found, coming into its row (DESIGN.md#poster). */
+.entry.arriving {
+  animation: entry-arrive 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes entry-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .entry:hover .cover img {
     transform: none;
   }
+  .entry.arriving {
+    animation: none;
+  }
+}
+
+/* A scan's bar (DESIGN.md#progress-and-status-bars): files ready. */
+progress.scan-bar {
+  height: 6px;
+  border-radius: var(--radius-full);
+}
+progress.scan-bar::-webkit-progress-value {
+  background: var(--color-accent);
+}
+progress.scan-bar::-moz-progress-bar {
+  background: var(--color-accent);
+}
+/* The scan's mark turns slowly while it runs; still, with reduced motion. */
+.scan-turning {
+  animation: scan-turn 2.4s linear infinite;
+}
+@keyframes scan-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scan-turning {
+    animation: none;
+  }
+}
+.choice span small {
+  display: block;
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+.choice .off {
+  font-weight: 600;
+  color: var(--color-caution);
+}
+.play-settings .off {
+  color: var(--color-caution);
+}
+/* Not matched, for administrators, in the top left (DESIGN.md#poster). */
+.state-badge {
+  position: absolute;
+  z-index: 1;
+  top: 8px;
+  left: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  max-width: calc(100% - 16px);
+  padding: 0 8px;
+  border-radius: var(--radius-md);
+  font: 600 var(--text-xs) / 1 var(--font-sans);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.state-badge .icon {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  stroke-width: 2.2;
+}
+/* Its kind's icon moves down, out of the badge's way. */
+.cover:has(.state-badge) .placeholder .icon {
+  top: calc(10% + 28px);
+}
+.state-badge.match {
+  background: var(--color-caution-soft);
+  color: var(--color-caution);
+  box-shadow: var(--shadow-xs);
+}
+
+/* ---- Continue Watching's ×, and its Undo under the heading ---- */
+.resume-item {
+  position: relative;
+  min-width: 0;
+  scroll-snap-align: start;
+}
+/* Top right, with the watched and unavailable badges moved down under
+   it; Not matched keeps the top left. */
+.resume-hide {
+  position: absolute;
+  z-index: 2;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--color-night) 72%, transparent);
+  color: var(--color-on-night);
+  opacity: 0;
+  transition: opacity 0.15s;
+  cursor: pointer;
+}
+.resume-item .badges {
+  top: 48px;
+}
+.resume-hide .icon {
+  width: 16px;
+  height: 16px;
+}
+.resume-item:hover .resume-hide,
+.resume-hide:focus-visible {
+  opacity: 1;
+}
+@media (hover: none) {
+  .resume-hide {
+    opacity: 1;
+  }
+}
+.resume-hide:hover {
+  background: var(--color-night);
+}
+.row-note {
+  margin: -4px 0 12px;
+  font-size: var(--text-sm);
+  color: var(--color-ink-soft);
+}
+.row-note:empty {
+  margin: 0;
+}
+.row-note .link-button {
+  padding: 6px 2px;
+  margin-left: 4px;
+  border: 0;
+  background: none;
+  color: var(--color-accent);
+  font: 500 var(--text-sm) var(--font-sans);
+  cursor: pointer;
+}
+.row-note .link-button:hover {
+  text-decoration: underline;
 }

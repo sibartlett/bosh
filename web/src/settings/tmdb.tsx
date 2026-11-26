@@ -1,0 +1,88 @@
+// TMDB's key, as Settings → Connections and setup's "Your server" step
+// share it: whether this copy has one built in, the owner's connection,
+// saving a key (checked with TMDB before it's kept), why TMDB refused one,
+// and the credit its terms ask for.
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { api, call } from "../api";
+import type { components } from "../schema";
+import { callWithReason, reasonOf } from "./common";
+import tmdbLogo from "./tmdb.svg";
+
+export type Connection = components["schemas"]["ConnectionView"];
+
+/** The secret TMDB's key is kept as. */
+export const KEY = "api_key";
+
+/** Why TMDB didn't take a key, or isn't working, from the reason the server gives. */
+export const tmdbReasons: Record<string, string> = {
+  "tmdb.key_refused": "TMDB refused that key. Check it in your TMDB account's API settings.",
+  "tmdb.no_key": "TMDB needs a key, and this copy of Bosh has none of its own.",
+  cant_connect: "TMDB can't be reached from the server just now. Try again in a moment.",
+};
+
+export const integrationsQuery = {
+  queryKey: ["settings", "integrations"],
+  queryFn: () => call(api.GET("/api/v1/integrations")),
+};
+export const connectionsQuery = {
+  queryKey: ["settings", "connections"],
+  queryFn: () => call(api.GET("/api/v1/connections")),
+};
+
+/** What the two lists say of TMDB: a key built into this copy, and the owner's connection. */
+export function tmdbOf(
+  integrations: components["schemas"]["IntegrationList"] | undefined,
+  connections: components["schemas"]["ConnectionList"] | undefined,
+): { builtIn: boolean; connection: Connection | null } {
+  return {
+    builtIn: integrations?.items.find((i) => i.id === "tmdb")?.built_in.includes(KEY) ?? false,
+    connection: connections?.items.find((c) => c.integration === "tmdb") ?? null,
+  };
+}
+
+/**
+ * Why a key wasn't kept, to say beside it: where the server gave a reason,
+ * in words (its own message for a reason not known here); else nothing,
+ * and the failure is said under the form.
+ */
+export function refusedBecause(error: unknown): string | undefined {
+  const reason = reasonOf(error);
+  if (!reason) return undefined;
+  return tmdbReasons[reason] ?? (error instanceof Error ? error.message : undefined);
+}
+
+/**
+ * Saving a key: on the connection there is, else on a new one. The
+ * connection as saved goes into the list at once, so the next save
+ * changes it rather than adding another.
+ */
+export function useSaveTmdbKey(connection: Connection | null, onSaved?: () => void) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (key: string) =>
+      connection
+        ? callWithReason(
+            api.PATCH("/api/v1/connections/{id}", { params: { path: { id: connection.id } }, body: { settings: { [KEY]: key } } }),
+          )
+        : callWithReason(api.POST("/api/v1/connections", { body: { integration: "tmdb", name: "TMDB", settings: { [KEY]: key } } })),
+    onSuccess: (answer) => {
+      client.setQueryData(connectionsQuery.queryKey, (list: { items: Connection[] } | undefined) => {
+        const others = (list?.items ?? []).filter((c) => c.id !== answer.connection.id);
+        return { ...list, items: [...others, answer.connection] };
+      });
+      onSaved?.();
+    },
+  });
+}
+
+/** The credit TMDB's terms ask for, with its logo in its own colors. */
+export function TmdbCredit({ className, also }: { className?: string; also?: string }) {
+  return (
+    <p className={className ?? "flex flex-wrap items-center gap-3 text-sm text-muted"}>
+      <img src={tmdbLogo} width={96} height={12} alt="TMDB" className="h-auto w-24 shrink-0" />
+      <span>
+        This product uses the TMDB API but is not endorsed or certified by TMDB.{also ? ` ${also}` : ""}
+      </span>
+    </p>
+  );
+}

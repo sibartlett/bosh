@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT c.person_id AS \"person!: Uuid\", p.name, c.role, c.character, p.photo\n               FROM credits c JOIN people p ON p.id = c.person_id\n               WHERE c.work_id = ?1\n               ORDER BY c.role != 'cast', CASE c.role WHEN 'cast' THEN 0 WHEN 'director' THEN 1 WHEN 'writer' THEN 2\n                        WHEN 'producer' THEN 3 ELSE 4 END, c.role, c.position, p.sort_name",
+  "describe": {
+    "columns": [
+      {
+        "name": "person!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "credits",
+            "name": "person_id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "people",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "role",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "credits",
+            "name": "role"
+          }
+        }
+      },
+      {
+        "name": "character",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "credits",
+            "name": "character"
+          }
+        }
+      },
+      {
+        "name": "photo",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "people",
+            "name": "photo"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "b88ff0d5670bb6d04c1e5dbe243b3d6775e5c8f4de4f360c783f4c1bdd0061b1"
+}

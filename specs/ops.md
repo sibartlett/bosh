@@ -1,6 +1,9 @@
 # Running the server
 
-Status: **draft**. Expect changes; nothing here is implemented yet. Meets
+Status: **draft**. Expect changes. Built so far, in `crates/backups`,
+`crates/bosh` and `crates/api`: [backups](#backups), [restoring](#restoring)
+and `bosh backup` and `bosh restore` ([the command line](#the-command-line)),
+as those sections say; the rest isn't implemented yet. Meets
 OPS-1 to OPS-3 and GEN-1 to GEN-3 in the
 [overview](overview.md#operations-ops), and the platforms and start time in
 its [quality targets](overview.md#quality-targets). Starts from Pley's data
@@ -176,12 +179,37 @@ Two places, each for its own kind of setting:
 
 ## Backups
 
-- **Daily**, and at start when the last is over a day old: the database
-  copied with SQLite's `VACUUM INTO` while the server runs, then the
-  pictures people uploaded (owner's own artwork, collection artwork, profile
-  pictures) and uploaded subtitles added into the same file, then the copy
-  checked (`PRAGMA integrity_check`) and opened by the current schema. The
-  last 7 daily backups are kept, and one a week for 4 weeks.
+- **Daily**, at a time set in Settings → Backups (03:00 by default; in UTC
+  until the server has a time zone of its own): a job looks every hour, the
+  first a minute after start, and backs up when that time has passed since
+  the last good daily or asked-for backup, so one missed while the server
+  was off is made then. The database is copied with SQLite's `VACUUM INTO`
+  while the server runs (one snapshot, read beside the writer, so writes go
+  on), then the pictures people uploaded (owner's own artwork, collection
+  artwork, profile pictures) and uploaded subtitles are added into the same
+  file, then the copy is checked (`PRAGMA integrity_check`) and opened by
+  the current schema. It's written as `….backup.partial` and renamed once
+  checked, so a file under a backup's name is always whole, and never
+  replaces another backup (each run's partial file is its own, made 0600
+  before anything is copied into it, and removed if the backup fails or
+  stops part-way; the run holds a lock beside it while it works, and the
+  next backup removes a partial whose lock no one holds, which a crash
+  left; on a share that can't lock files, a crash's partial stays for the
+  owner to remove). Backups are 0600 in a 0700 folder (on Windows, they
+  take the folder's permissions). One backup a day is kept for
+  the last 7 days that have one, then one a week for 4 weeks (both
+  settable); an asked-for backup counts as the day's, so the newest of a
+  day is the one kept. The newest before-restore backup is kept apart,
+  until the next restore, so a restore of the wrong backup can be undone.
+  The rotation quick-checks a backup before it keeps it in place of
+  another, and leaves one that fails alone. Settings → Backups lists them
+  from what each says of itself; a backup is checked whole before it's
+  restored. Built so far, uploads are the owner's own artwork
+  (an owner's choice with no address to fetch it from again); the other
+  uploads join as their parts are built.
+- **Not in a backup either**: the web client's sessions and apps' tokens
+  (taken out of the copy, and overwritten in it), so a restored server
+  signs everyone in again.
 - **Before an upgrade** that changes the schema: a checked before-upgrade
   backup; if it can't be made (a full disk, say), the server doesn't start
   and says why. Kept until the next upgrade's.
@@ -189,9 +217,10 @@ Two places, each for its own kind of setting:
   `bosh backup`.
 - **One file** (`bosh-YYYY-MM-DD-HHMM.backup`), a SQLite database
   itself, so restoring is copying a file (OPS-1).
-- In Settings → Backups, the owner enters the backup passphrase twice.
-  The server derives a key with Argon2id and encrypts `identity.key` and
-  `secret.key` together with XChaCha20-Poly1305. It saves the encrypted
+- In Settings → Backups, the owner enters the backup passphrase twice (12
+  characters at least). The server derives a key with Argon2id (64 MiB,
+  three passes, one lane) and encrypts `identity.key` and `secret.key`
+  together with XChaCha20-Poly1305. It saves the encrypted
   bundle with its salt, derivation parameters and nonce, then discards the
   passphrase and derived key. Authenticated decryption verifies the
   passphrase on restore.
@@ -200,15 +229,22 @@ Two places, each for its own kind of setting:
   passphrase creates a fresh bundle for future backups. Existing backups
   still open with the passphrase in use when they were made. Without a
   configured passphrase, backups omit the keys and explain what restoring
-  will lose ([Keys](#keys)).
+  will lose ([Keys](#keys)). The bundle keeps a fingerprint (a SHA-256) of
+  the keys it seals: if the key files are replaced since, backups leave the
+  keys out, Settings → Backups says the passphrase must be set again, and
+  the log warns, rather than carry keys the server no longer has.
 - While key backups are enabled, replacing either server key requires the
   backup passphrase to prepare a matching bundle. A key change and a
   backup never run at once (each waits for the other), so a finished
   backup always holds the bundle for its snapshot; a key change
   interrupted part-way is rolled back at the next start, before any backup
-  runs.
+  runs. Built so far: setting the passphrase and a backup wait for each
+  other; replacing a key comes with pairing.
 - **Where**: `backups/` in the data folder, or another folder (a NAS
-  share mounted on the server's computer). A second copy elsewhere (a
+  share mounted on the server's computer): a full path to a folder that's
+  there and takes a file. Bosh never makes a chosen folder, so a share
+  that isn't mounted fails the backup rather than fill the computer's own
+  disk. Backups already made stay where they are when it changes. A second copy elsewhere (a
   source backend: a bucket, a WebDAV folder) comes with phase 9's
   `object` backend.
 - **Not in backups**, because they're made or fetched again: downloaded
@@ -218,36 +254,69 @@ Two places, each for its own kind of setting:
 - Recording rules and library entries are in the database. Recording media
   stays in its recording folders, including the default `<data>/recordings/`.
   Settings → Backups lists the actual folders holding recordings so the
-  owner can copy them separately.
+  owner can copy them separately (with Live TV).
 - A failed backup turns the server's health to unhealthy and notifies
   administrators ([notifications.md](notifications.md#for-administrators));
   two days without a good one shows in the top bar's indicator for
-  administrators ([web.md](web.md#shape)).
+  administrators ([web.md](web.md#shape)). Built so far: each backup made
+  or tried is recorded (the newest 50), the failures since the last good
+  one are listed with why, a failure is logged as an error, and
+  administrators get `backups_changed` on the event stream; health and
+  notifications take them up when they're built.
 
 ## Restoring
 
 - **From the web client**: Settings → Backups → Restore, choosing a backup
   in the list or uploading one; the server checks it, asks for the
-  passphrase if it holds keys, makes a backup of the present state, and
-  restarts on the restored one. Its warning says how many people are
-  watching now (their playback stops), never who.
+  passphrase if it holds keys (or restores without them, keeping its own),
+  makes a backup of the present state, and restarts on the restored one.
+  The restart is in the same process, holding the data folder's lock.
+  Its warning says how many people are watching now (their playback
+  stops), never who.
+- **On a new server's first start**, with the setup code from its log, as
+  setting up: upload the backup, check it, give its passphrase (or go on
+  without the keys, and new ones are made), and it restarts on it.
+- **How it's put in place**: the backup is copied into `restore.pending/`
+  in the data folder with its uploads beside it (each blob checked against
+  its hash, each path checked to stay inside its folder), its own tables
+  and every session taken out, and the unlocked keys written beside it;
+  nothing the running server uses is touched. The present state is backed
+  up after the copy, so that backup's rotation can't remove the one being
+  restored. The folder is then renamed `restore.ready/`; from there the
+  restore is certain, and the next start moves the database (dropping the
+  old `-wal` and `-shm`), the uploads (into `blobs/` and `subtitles/`) and
+  the keys into place before anything opens them. A `restore.pending/`
+  found at start was cut short, and is dropped. A restore goes on to the
+  end once it's begun, whether or not the client waits for it; the restart
+  waits for the database to close (a minute at most, or the process stops
+  and the next start finishes the restore).
 - **By hand**, with the server stopped: copy the backup to
   `bosh.db` (removing `-wal` and `-shm`), and start. The server sees
   a backup, takes the uploaded pictures out of it into `blobs/`, and, if
-  the key files are missing and the backup holds keys, asks for the
-  passphrase in the web client before anything else (with the setup code
-  from the log, as at first start).
+  the key files are missing and the backup holds keys, waits for the
+  passphrase before anything else (with the setup code from the log, as at
+  first start; ten wrong codes need a restart for a new one). Until the web
+  client has a screen for it, the log says how to give it:
+  `POST /api/v1/auth/setup/keys` with the code and the passphrase (or
+  `without_keys`), or `bosh restore <file>` instead. Choosing to go on without the keys makes new ones. With the key
+  files there, they're kept.
 - **From the command line**: `bosh restore <file>`, which does the
-  same and asks for the passphrase.
+  same and asks for the passphrase (`--passphrase-file` for scripts,
+  `--without-keys` to go on without), backing up the present database
+  first (`--no-backup-first` when it's damaged).
 - **A backup from a newer version** isn't restored; one from an older
   version is migrated, as an upgrade is.
 - After restoring, downloaded artwork and generated files are fetched or
   made again in the background as they're missing.
+- **Everyone signs in again**: a restored server has no sessions or apps'
+  tokens, from the backup or from before; accounts sign in with the
+  passwords they had when the backup was made.
 - Every restore path assigns the restored server a fresh feed generation
   before it answers federation requests. With its identity restored,
   pairings resume. Peers reading this server reconcile against its full
   listing. For feeds it reads from other servers, it resumes from the
   cursors in the backup ([federation.md](federation.md#the-change-feed)).
+  This comes with federation.
 
 ## Moving to another computer
 
@@ -256,7 +325,9 @@ Choose how to move the server state (OPS-3):
 - **The whole data folder**, copied with the server stopped, to the same
   place or set with `--data-dir`. This includes recordings inside the
   data folder. Copy or remount any recording folders outside it.
-- **A backup with its passphrase**, restored on the new computer. Artwork
+- **A backup with its passphrase**, restored on the new computer (at its
+  first start, with the setup code from its log, or with `bosh restore`
+  before it starts). Artwork
   and previews are fetched and made again there. Copy or remount every
   recording folder listed under Settings → Backups on the old server,
   including its default recording folder if used. With either method,
@@ -435,8 +506,8 @@ As Pley's: after scans that removed something, once a day, and on demand
 | Command | Does |
 |---|---|
 | `bosh` (or `bosh run`) | Runs the server |
-| `bosh backup [--to <folder>]` | Makes a backup, the server running or not |
-| `bosh restore <file>` | Restores a backup, asking for its passphrase if it holds keys; the server stopped |
+| `bosh backup [--to <folder>]` | Makes a backup, the server running or not (it reads one snapshot beside the server); `--to` leaves the backups folder's own alone |
+| `bosh restore <file> [--without-keys] [--passphrase-file <file>] [--no-backup-first]` | Restores a backup, asking for its passphrase if it holds keys; the server stopped |
 | `bosh check` | Checks the database's integrity and the data folder's files, and says what's wrong |
 | `bosh reset-password <name>` | Sets a new password for an account, and ends its sessions, app grants, Jellyfin tokens and app passwords ([accounts.md](accounts.md#passwords)) |
 | `bosh reset-two-step <name>` | Turns off an account's two-step sign-in, for an owner locked out with no recovery code |

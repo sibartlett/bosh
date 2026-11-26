@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!: Uuid\" FROM artwork WHERE work_id = ?1 AND kind = ?2\n                   ORDER BY source = 'local' DESC, source = 'embedded' DESC, source = 'provider' DESC, rank, id\n                   LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "artwork",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "cbbf257c750b48cdc2ec796423406100af3a0c242642787141189db709dd48c9"
+}

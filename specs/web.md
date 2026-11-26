@@ -1,37 +1,99 @@
 # The web client
 
 Status: **draft**. Expect changes. Built so far, in `web/`: signing in
-and first-run setup (plain forms, not yet setup's steps); the foundations
+(the card over plain `night`, the server's name, its errors and why a
+session ended) and first-run setup's steps (the code, the owner's
+account, Your server, Libraries, Playback and the end, with the step
+list, Skip for now, Finish setup later and resuming); the foundations
 from [DESIGN.md](../DESIGN.md#mapping-to-the-stack) (the tokens in
 Tailwind 4, the theme script, the shared components in `web/src/ui/`);
 the shell with its sidebar, top bar and bottom bar on phones, the user
-menu with Appearance and Sign out, Settings (a placeholder for now), Skip
-to content, `/` to search and the server bar; Home's rows from
+menu with Appearance and Sign out, Settings (Libraries and Playback
+whole, and of Server and Connections what setup lets you skip; the other
+areas' entries say they come later), Skip to content, `/` to search and the server bar; Home's rows from
 `/api/v1/home` (the hero from Continue Watching, the rest of it, each
-library's Recently Added), unknown row kinds skipped, and filling while
-a library is scanned; a library as a grid of posters by title, a page at a
+work but the hero with a × that takes it off with Undo under the
+heading, each library's Recently Added), unknown row kinds skipped, and filling while
+a library is scanned, with a library's first scan above the rows (the
+files ready, the time left once known, Details to Settings for
+administrators, and Dismiss once it's finished) and the works it finds
+arriving with Bosh's ticket mark; a library as a grid of posters by title, a page at a
 time, with placeholders, the watched and unavailable badges and the
 place, and Scan now for administrators of film libraries; a work's page
-with its banner, poster, facts, story, Play or Resume split with From the
-start, the place, and the playback line opening How it plays (copy,
-audio, subtitles, sent with the play request); and search as it's typed,
-titles only, with the recent searches (kept in the browser for now) and
-the libraries to browse; the event stream, for libraries changed and
-scans' starts and ends (a page asks again every few seconds while a
+with its banner, poster, facts (year, runtime, age rating, genres, and
+Released beside the poster), story, "Directed by", Play or Resume split
+with From the start, the place, the playback line opening How it plays
+(copy, audio, subtitles, sent with the play request), and Cast & crew
+(round portraits or initials, a person's jobs as one credit, searchable
+past 24, each opening the person's page); More, for everyone, with Mark
+as watched or unwatched (said under the actions with Undo; a film marked
+watched part way through keeps its place, and Mark as unwatched says
+"Back to Resume" with the time left), and for administrators also
+Fix the match (the candidates with their scores and why, searching again,
+or an id from TMDB or IMDb), Edit details (each field saved as it's left,
+with the value it replaced and a way back), Choose artwork (poster and
+backdrop, each picture with its language, or the automatic choice) and
+Scan its folder, and Copies and files folded at the foot; a person's
+page (photo or initials, what they're known for, born, a biography
+clamped to three lines, and their works here with their part, narrowed
+by job with counts in the address); and search as it's typed, titles
+and people, with the recent searches (kept in the browser for now) and
+the libraries to browse; the event stream, for libraries changed,
+the profile's own marks and place on a work (`work_changed`, from
+another tab, a play or a Jellyfin app: its watched badge and place are
+asked for again wherever they show, a place moving on at most every half
+minute), and scans' starts and ends (a page asks again every few seconds while a
 library it shows is scanned, a library its first page only, and the end
 refreshes it once; the client opens the stream again itself from the
 last event seen, waiting longer each time it's refused, and a hidden page
 lets it go until it's shown, as HTTP/1.1 allows a server only a few
 connections per browser); a page that can't be brought up to date stays
-as it was, under a notice with Retry. The player is the plain one of phase 0,
-loaded on demand.
-Not yet: i18next (the words are still in the code); the event stream's
+as it was, under a notice with Retry. The player, loaded on demand, as
+DESIGN.md draws it: over the whole window on night, its controls hiding
+while it plays; the seek bar with its value said; quality, speed, audio and
+subtitles, the subtitles' style and timing, and How it plays, from its
+panels; the keys, listed with `?`; the system's media controls; Resume from
+the place or Start over when it opens without being told where to start;
+cards for a work that can't play here, is unavailable, can't start, or
+meets a limit; and the small player in a corner once it's left. Remote
+control ([below](#casting-and-remote-control)): every signed-in page is a
+player of the account on the remote socket, named from its browser and
+system ("Chrome on Mac"), reporting what its player plays and obeying
+play, pause, resume, seek, tracks, volume and stop; the casting and remote
+control menu in the top bar lists this browser and the account's other
+players under "Play and Resume go to" (another profile's are listed but
+can't be chosen until switching profile), with Now playing (Pause or
+Resume, and Stop) for the one chosen, whose name the trigger shows; and
+Play, Resume and From the start on a work go there, saying so, while Play
+here (in Play's ▾) stays in this browser. A work that
+can't be reached says beneath Play that nothing has been removed, with Try
+again. Chapters, the seek bar's preview pictures, Skip intro, Up Next and
+next and previous are built, and show once the play answer carries them:
+it doesn't yet.
+Not yet: i18next (the words are still in the code); the sign-in page's
+backdrop (the server has no address for art before signing in, so it's
+plain `night`), and the server saying why a session ended (the page
+says it ended, and names the reason once the server gives one); setup's
+progress kept by the server (it's kept in the browser, so it resumes in
+the same browser only), a Docker server with nothing mounted told apart
+(the Libraries step's note follows the way of running chosen on the
+code step), and the transcoder's address in its error; the event stream's
 other live updates (matching's and fetching's changes to works after a
-scan among them: they show on the next refresh); Continue Watching's remove; My List, ratings, marks, cast
-and crew, seasons and episodes, people, collections, playlists; sorts,
-filters and the alphabet bar; virtualized grids; casting; profiles'
-switching; the administrator's indicator; the player's design; end-to-end
-tests.
+scan among them: they show on the next refresh); My List, ratings,
+a show's and a season's marks, seasons and episodes, collections, playlists; "Starring" and the best
+match's works under People in search; candidates' posters (the page's
+policy loads pictures only from the server); uploading artwork;
+splitting copies, merging works and editions; sorts,
+filters and the alphabet bar; virtualized grids; casting to devices;
+choosing a player moving what plays here there; Now playing for players
+other than the one chosen, and its seek, tracks and volume; the bar
+under a work's Play saying where it plays now; profiles'
+switching; the administrator's indicator; the player's Play on… and the
+copy that plays here as it is, offered when the one asked for can't;
+the works a finished first scan made ready, by kind (the scan's status
+counts files, so Home says how many files are ready); Not matched on
+search's results (they don't say a work's origin), and on a work waiting
+beyond the newest 100 Needs a match lists; end-to-end tests.
 The only first-party client in version 1 ([overview](overview.md#clients)).
 Meets GEN-4 for the web client, and its side of API-2 (the generated
 TypeScript library), AUTO-6 (the calendar) and NOTE-2 (the bell and web
@@ -49,7 +111,7 @@ server adds often needs no change here.
 Contents: [Stack](#stack) · [Shape](#shape) · [Signing in](#signing-in) ·
 [First-run setup](#first-run-setup) · [Home](#home) ·
 [Libraries](#libraries) · [A work's page](#a-works-page) ·
-[Search](#search) · [The player](#the-player) · [Music](#music) ·
+[A person's page](#a-persons-page) · [Search](#search) · [The player](#the-player) · [Music](#music) ·
 [Live TV](#live-tv) · [Requests and the calendar](#requests-and-the-calendar) ·
 [Casting and remote control](#casting-and-remote-control) ·
 [Account](#account) · [Administration](#administration) ·
@@ -158,6 +220,11 @@ Contents: [Stack](#stack) · [Shape](#shape) · [Signing in](#signing-in) ·
 Short, with defaults that work, asking only what can't wait. What belongs
 to later moments (relays, reachability for friends, Live TV) is asked then.
 
+Built as below, but for How to start (phase 1c), passkeys, Playback's
+question about casting (it comes with casting), and resuming in another
+browser: how far setup got is kept in the browser that ran it, for the
+owner's account, as the server keeps no record of it yet.
+
 1. **Setup code**, from the server's log
    ([accounts.md](accounts.md#first-start)). Above the field, where to
    find it: one way of running at a time, chosen from Docker
@@ -245,8 +312,10 @@ to later moments (relays, reachability for friends, Live TV) is asked then.
 - **Badges** on posters: watched, in progress, a new episode, and where a
   copy is (another server's name) when it isn't local. A show the profile
   has started shows how many aired episodes are left; one it has
-  finished shows watched. Unavailable (every copy offline) and not
-  matched (waiting in Needs a match) show to everyone.
+  finished shows watched. Unavailable (every copy offline) shows to
+  everyone; not matched (waiting in Needs a match) shows to
+  administrators, who can match it, and to others such a work's details
+  are on the way.
 - **Posters** show the work's dominant color until the picture loads; a
   work without artwork yet shows a drawn placeholder with its title.
 - **Collections** with their categories and pinned rows; a collection's
@@ -302,6 +371,9 @@ What it shows and in what order comes with the work from the server:
     work ([catalog.md](catalog.md#choosing-among-copies)).
   - **Audio and subtitles**, chosen before playing, remembered per show
     or work ([playback.md](playback.md#tracks)).
+- **Waiting for a match**: a work titled as its files' names say tells
+  administrators it isn't matched yet, named from its file (or folder),
+  with the way to Needs a match; to others its details are on the way.
 - **Seasons and episodes** for a show: seasons as tabs, opening on the
   season of the next episode and kept in the address; episodes as rows
   with a still, number, title, runtime, air date and two lines of
@@ -317,6 +389,34 @@ What it shows and in what order comes with the work from the server:
   and a way back), choose artwork, split a copy off or merge works, set a
   copy's edition, and see each copy's files and how they probe (folded
   away at the foot of the page until opened).
+  Fix the match lists the provider's candidates for the work's title and
+  year, best first, each with its poster (served by Bosh), its score out
+  of 100 and why (the title matches or differs, how many years off), the
+  current match marked and
+  not chosen again; below them, searching again with another title or
+  year, and entering an id (TMDB's, or IMDb's looked up on TMDB). A work
+  matched to one already in the libraries joins it, and the page goes
+  there. Edit details saves each field as it's left. Choose artwork saves
+  a choice at once; the automatic choice gives it back to the server.
+  Scan its folder scans the locations its files are in.
+
+## A person's page
+
+- **Who they are**: their photo (or their initials), name, what they're
+  known for (their departments, most titles first), when and where they
+  were born, and their biography clamped to three lines, with More when
+  it's longer. What the provider says of them is fetched the first time
+  the page is opened; the page shows what's known without it.
+- **In your libraries**: their works the profile can see, newest first,
+  as posters with the year and their part ("as Neil", "Director,
+  Writer"). A choice of the jobs that narrow the list (Acting, Directing,
+  Writing, Producing, Music) with how many titles each, kept in the
+  address (`/people/{id}/acting`); a job in every title names the first
+  choice instead of All.
+- **Back** to where they were opened from (the work, or the search), or
+  to Search when opened by its address.
+- Someone with no works the profile can see is "Nobody by that name
+  here".
 
 ## Search
 
@@ -418,6 +518,43 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
 - **Watching** a channel: the live player with the pause buffer (pause,
   rewind within it, back to live; [live.md](live.md#pausing-and-rewinding)),
   channel up and down, and the guide over the picture.
+- **A channel played as it comes**: where the decision is the feed as the
+  provider sends it, one MPEG-TS stream, the browser plays it through
+  mpegts.js, with these rules from Pley's live player:
+  - **A cushion**: the player starts playing once 2 s are buffered, and
+    after a stall waits until 4 s are, so the gaps between a provider's
+    bursts play through. Before it first plays, it counts from the start
+    of what's buffered, since a stream's first picture often comes a
+    moment after 0. After a stall it waits at a playback rate of 0, which
+    fires no `pause` (so the wait isn't taken for the person pausing) and
+    which mpegts.js's live catch-up leaves alone. Either wait gives up
+    after 6 s, for a channel sent slower than it plays. The spinner stays
+    up while it waits.
+  - **A stream that starts over**: a stream read again from a provider
+    ([live.md](live.md#tuning)) can start its timestamps over, and
+    mpegts.js then freezes for good: it drops audio behind what it has,
+    and the new pictures land over what already played. When the picture
+    hasn't moved and nothing more is buffered for 8 s while the stream
+    keeps coming (bytes for at least 5 of those seconds, the last within
+    1.5 s), the player opens a new mpegts.js player on the same stream,
+    in the same session, and the server starts it at the pause buffer's
+    last keyframe. It reports to the server first, which marks the
+    session seen across the gap between the two readers
+    ([live.md](live.md#connections)); a session that has ended (`gone`)
+    stops with the server's reason instead of being tuned again. A
+    player that has never moved (moving means the picture moving on two
+    looks in a row, so mpegts.js's seek as it starts doesn't count), or
+    that freezes again within 2 minutes, plays the transcoder's HLS
+    instead, which takes the jump, as one that errors does. A tab in the
+    background that hasn't played yet isn't judged, since the browser may
+    not load its video until it's shown.
+  - **Muting and media errors**: only a refused autoplay
+    (`NotAllowedError`) mutes the channel, never a `play()` cut short as
+    the player lets a stream go (`AbortError`); after hls.js recovers from
+    a media error, the player calls `play()` again, since the recovery
+    leaves the video paused without a `pause` event.
+  - **A quiet provider** isn't touched: when nothing comes, the cushion
+    waits for it.
 - **No free connection**: a dialog listing the connections in use (who
   and what, as far as the person may see), with **Take over** where the
   rules allow ([live.md](live.md#connections)); a viewer taken over or
@@ -489,7 +626,16 @@ the device name and playback protocol.
   unmute each ([playback.md](playback.md#watching-together)).
 - **Being controlled**: an open web client player is itself a player
   others of the account can control, and a receiver: "Play on this
-  browser" from another device starts here.
+  browser" from another device starts here. Every signed-in page holds the
+  remote socket, hidden or not, so a tab in the background still obeys
+  (a browser may still refuse to start sound without a tap there). A
+  remote's Play opens the player at the work as this browser's own Play
+  would, with this browser's session, so the place is kept as for any
+  play ([playback.md](playback.md#sessions)).
+- **The one chosen** is kept for the tab, by its device as well as its
+  id, so a player that reconnects is still it. While it isn't open, Play
+  and Resume say so and wait for it rather than playing here; This
+  browser, or "Play here" under ▾, plays here.
 
 ## Account
 
@@ -570,6 +716,21 @@ and Upkeep (Automation, Notifications, Backups, Logs).
   language or country says what's fetched again in the background. The
   other areas, and the rest of these two, come with their phases; every
   area's entry shows from the start, so Settings shows its shape.
+- Libraries has three tabs, each with its count: Libraries, Needs a match
+  and Files with problems ([scanning.md](scanning.md#needs-a-match)). A
+  library's card shows its scan as it runs (the stages found, read,
+  grouped, identified and fetched, each with its count, and the time
+  left once known, else "Working out the time left…"), else when it was
+  last scanned; each folder's row says how it finds changes, its last
+  scan and files, and, offline, since when, with Check again and Forget
+  for files gone for good, which asks first. Needs a match lists each
+  work waiting with its path, what was read from it, and the candidate
+  list ([DESIGN.md](../DESIGN.md#the-candidate-list)), with the works
+  named alike in its folder ticked to go with a choice; a choice is said
+  where the work was. Its search, look-up and choice are Fix the match's
+  routes. Not yet: Background work, which waits for the
+  server's ([scanning.md](scanning.md#background-work)), and Undo after
+  a choice.
 
 ## Activity
 

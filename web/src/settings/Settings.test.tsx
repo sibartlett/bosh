@@ -15,7 +15,9 @@ const detail = (library: typeof movies, root: string) => ({
   country: "US",
   language_follows: true,
   country_follows: true,
-  locations: [{ id: `${library.id}-f`, connection: "c", root, reachable: true }],
+  locations: [
+    { id: `${library.id}-f`, connection: "c", root, reachable: true, files: 1342, watched: true, walk_every_hours: 24, last_scanned: "2026-11-24T09:31:00Z" },
+  ],
 });
 const member = { account: { id: "b", name: "Alex" }, profile: { id: "q", name: "Alex", role: "member" } };
 

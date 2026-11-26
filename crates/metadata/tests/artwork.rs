@@ -431,3 +431,48 @@ async fn a_server_that_asks_to_slow_down_leaves_the_rest_for_later() {
     assert!(s.pictures.asked().is_empty(), "nothing is asked while the budget waits");
     assert_eq!(s.artwork(dune).await[0].3, 0, "and nothing counts as a try");
 }
+
+#[tokio::test]
+async fn peoples_photos_are_fetched_after_the_works_pictures() {
+    let s = setup().await;
+    s.pictures.set("/pacino.png", StatusCode::OK, png(185, 278));
+    let work = s.matched("Heat", &[]).await;
+    let unmatched = catalog::Unmatched {
+        id: work,
+        kind: "movie".into(),
+        title: "Heat".into(),
+        year: None,
+        ids: vec![("tmdb".into(), "1".into())],
+        revision: s.catalog.work_revision(work).await.unwrap().unwrap(),
+        added: 0,
+    };
+    let credit = |person: &str, name: &str, url: &str| catalog::NewCredit {
+        person: person.into(),
+        name: name.into(),
+        role: "cast".into(),
+        character: None,
+        order: 0,
+        photo_url: Some(url.into()),
+    };
+    let found = Metadata {
+        ids: vec![("tmdb".into(), "1".into())],
+        title: "Heat".into(),
+        credits: vec![
+            credit("1158", "Al Pacino", "http://pictures.test/pacino.png"),
+            credit("380", "Robert De Niro", "http://pictures.test/missing.png"),
+        ],
+        ..Metadata::default()
+    };
+    s.catalog.write_metadata(unmatched.id, unmatched.revision, "tmdb", &found, false).await.unwrap();
+    let fetched = s.run().await;
+    assert_eq!((fetched.fetched, fetched.failed), (1, 1), "{fetched:?}");
+    let credits = s.catalog.credits(work).await.unwrap();
+    let pacino = credits.iter().find(|c| c.name == "Al Pacino").unwrap();
+    let photo = pacino.photo.as_ref().unwrap();
+    assert!(Blobs::new(s.dir.path().join("blobs")).read(&photo.hash).await.unwrap().is_some());
+    assert!(credits.iter().find(|c| c.name == "Robert De Niro").unwrap().photo.is_none());
+
+    let asked = s.pictures.asked().len();
+    assert_eq!(s.run().await, Fetched::default(), "one that failed waits before it's tried again");
+    assert_eq!(s.pictures.asked().len(), asked);
+}

@@ -9,6 +9,7 @@ use axum::extract::rejection::JsonRejection;
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use catalog::{Catalog, CatalogError};
+use i18n::Text;
 use playback::settings::{STREAMS_AT_MOST, VIDEO_CONVERSIONS_AT_MOST};
 use playback::{PictureSubtitles, SettingsError};
 use serde::{Deserialize, Serialize};
@@ -17,7 +18,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::error::{ApiError, ErrorCode};
-use crate::libraries::{admin, invalid, publish, sentence};
+use crate::libraries::{admin, invalid, publish};
 
 /// The server's name, language and country.
 #[derive(Serialize, ToSchema)]
@@ -123,12 +124,14 @@ pub(crate) async fn change_server(
         return *response;
     }
     let Ok(Json(change)) = change else {
-        return ApiError::new(ErrorCode::BadRequest, "The body isn't the server's settings.").into_response();
+        return ApiError::new(ErrorCode::BadRequest, "settings.notSettings").into_response();
     };
     // Every field is checked before any is saved.
     let name = match change.name.as_deref().map(Accounts::check_server_name).transpose() {
         Ok(name) => name,
-        Err(AccountsError::Invalid { .. }) => return invalid("name", "A name is 1 to 64 characters."),
+        Err(AccountsError::Invalid { .. }) => {
+            return invalid("name", Text::new("auth.nameLength").with("most", accounts::NAME_AT_MOST));
+        }
         Err(err) => return accounts_failed(&err),
     };
     for (field, wrong) in [
@@ -136,8 +139,7 @@ pub(crate) async fn change_server(
         ("country", change.country.as_deref().is_some_and(|c| !catalog::is_country(c))),
     ] {
         if wrong {
-            let why =
-                if field == "language" { "It isn't a language tag." } else { "It isn't a two-letter country code." };
+            let why = if field == "language" { "catalog.invalid.notALanguage" } else { "catalog.invalid.notACountry" };
             return invalid(field, why);
         }
     }
@@ -155,12 +157,14 @@ pub(crate) async fn change_server(
     }
     let changed = match Catalog::set_defaults_in(&mut tx, change.language.as_deref(), change.country.as_deref()).await {
         Ok(changed) => changed,
-        Err(CatalogError::Invalid { field, why }) => return invalid(field, &sentence(why)),
+        Err(CatalogError::Invalid { field, why }) => return invalid(field, why),
         Err(err) => return catalog_failed(&err),
     };
     if let Err(err) = tx.commit().await {
         return save_failed(&err);
     }
+    // The words people read follow the server's language too.
+    crate::language::forget_server_language(&state);
     let mut refetch = Vec::new();
     for (what, libraries) in [("titles", changed.language_followed), ("ratings", changed.country_followed)] {
         if !libraries.is_empty() {
@@ -289,7 +293,7 @@ fn playback_view(playback: &playback::Playback, settings: playback::Settings) ->
 }
 
 fn no_playback() -> Response {
-    ApiError::new(ErrorCode::Unavailable, "This server doesn't play anything yet.").into_response()
+    ApiError::new(ErrorCode::Unavailable, "settings.noPlayback").into_response()
 }
 
 /// How the server plays: its transcoder, limits, video conversion and
@@ -344,7 +348,7 @@ pub(crate) async fn change_playback(
         return *response;
     }
     let Ok(Json(change)) = change else {
-        return ApiError::new(ErrorCode::BadRequest, "The body isn't playback settings.").into_response();
+        return ApiError::new(ErrorCode::BadRequest, "settings.notPlaybackSettings").into_response();
     };
     let Some(playback) = state.playback.get() else {
         return no_playback();
@@ -352,7 +356,7 @@ pub(crate) async fn change_playback(
     let pictures = match change.picture_subtitles.as_deref().map(PictureSubtitles::parse) {
         None => None,
         Some(Some(pictures)) => Some(pictures),
-        Some(None) => return invalid("picture_subtitles", "Choose burn or off."),
+        Some(None) => return invalid("picture_subtitles", "settings.pictureSubtitles"),
     };
     let saved = playback
         .change_settings(|settings| {
@@ -372,25 +376,25 @@ pub(crate) async fn change_playback(
         .await;
     match saved {
         Ok(saved) => Json(playback_view(playback, saved)).into_response(),
-        Err(SettingsError::Invalid { field, why }) => invalid(field, &sentence(why)),
+        Err(SettingsError::Invalid { field, why, most }) => invalid(field, Text::new(why).with("most", most)),
         Err(err) => {
             tracing::error!("the playback settings can't be saved: {err}");
-            ApiError::new(ErrorCode::Internal, "The playback settings couldn't be saved.").into_response()
+            ApiError::new(ErrorCode::Internal, "settings.playbackNotSaved").into_response()
         }
     }
 }
 
 fn accounts_failed(err: &AccountsError) -> Response {
     tracing::error!("the server's name can't be read or written: {err}");
-    ApiError::new(ErrorCode::Internal, "The server's settings couldn't be read or written.").into_response()
+    ApiError::new(ErrorCode::Internal, "settings.unreadable").into_response()
 }
 
 fn save_failed(err: &dyn std::fmt::Display) -> Response {
     tracing::error!("the server's settings can't be saved: {err}");
-    ApiError::new(ErrorCode::Internal, "The server's settings couldn't be read or written.").into_response()
+    ApiError::new(ErrorCode::Internal, "settings.unreadable").into_response()
 }
 
 fn catalog_failed(err: &CatalogError) -> Response {
     tracing::error!("the server's language and country can't be read or written: {err}");
-    ApiError::new(ErrorCode::Internal, "The server's settings couldn't be read or written.").into_response()
+    ApiError::new(ErrorCode::Internal, "settings.unreadable").into_response()
 }

@@ -5,37 +5,27 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { api, call } from "../api";
-import type { components } from "../schema";
 import { Badge, Button, buttonClass, Field, Notice, Problem, Skeleton } from "../ui";
-import { AreaHead, AskFirst, asError, callWithReason, LaterNote, reasonOf, Section, useSay } from "./common";
-import tmdbLogo from "./tmdb.svg";
+import { AreaHead, AskFirst, asError, LaterNote, Section, useSay } from "./common";
+import {
+  connectionsQuery,
+  integrationsQuery,
+  KEY,
+  refusedBecause,
+  TmdbCredit,
+  tmdbOf,
+  tmdbReasons,
+  useSaveTmdbKey,
+  type Connection,
+} from "./tmdb";
 
-type Connection = components["schemas"]["ConnectionView"];
-
-const KEY = "api_key";
-
-/** Why TMDB didn't take a key, or isn't working, from the reason the server gives. */
-const reasons: Record<string, string> = {
-  "tmdb.key_refused": "TMDB refused that key. Check it in your TMDB account's API settings.",
-  "tmdb.no_key": "TMDB needs a key, and this copy of Bosh has none of its own.",
-  cant_connect: "TMDB can't be reached from the server just now. Try again in a moment.",
-};
-
-export const integrationsQuery = {
-  queryKey: ["settings", "integrations"],
-  queryFn: () => call(api.GET("/api/v1/integrations")),
-};
-export const connectionsQuery = {
-  queryKey: ["settings", "connections"],
-  queryFn: () => call(api.GET("/api/v1/connections")),
-};
+export { connectionsQuery, integrationsQuery } from "./tmdb";
 
 export function ConnectionsArea() {
   const integrations = useQuery(integrationsQuery);
   const connections = useQuery(connectionsQuery);
   const error = integrations.error ?? connections.error;
-  const builtIn = integrations.data?.items.find((i) => i.id === "tmdb")?.built_in.includes(KEY) ?? false;
-  const tmdb = connections.data?.items.find((c) => c.integration === "tmdb") ?? null;
+  const { builtIn, connection: tmdb } = tmdbOf(integrations.data, connections.data);
   const loading = integrations.isPending || connections.isPending;
   return (
     <div className="flex flex-col gap-section" aria-busy={loading || undefined}>
@@ -73,22 +63,7 @@ function Tmdb({ builtIn, connection }: { builtIn: boolean; connection: Connectio
     setSaved(true);
     say(words);
   };
-  const save = useMutation({
-    mutationFn: (key: string) =>
-      connection
-        ? callWithReason(
-            api.PATCH("/api/v1/connections/{id}", { params: { path: { id: connection.id } }, body: { settings: { [KEY]: key } } }),
-          )
-        : callWithReason(api.POST("/api/v1/connections", { body: { integration: "tmdb", name: "TMDB", settings: { [KEY]: key } } })),
-    onSuccess: (answer) => {
-      // The connection as saved, at once: the next save changes it, never adds another.
-      client.setQueryData(connectionsQuery.queryKey, (list: { items: Connection[] } | undefined) => {
-        const others = (list?.items ?? []).filter((c) => c.id !== answer.connection.id);
-        return { ...list, items: [...others, answer.connection] };
-      });
-      done("Saved. TMDB took the key.");
-    },
-  });
+  const save = useSaveTmdbKey(connection, () => done("Saved. TMDB took the key."));
   const remove = useMutation({
     mutationFn: async () => {
       if (!connection) return;
@@ -124,8 +99,7 @@ function Tmdb({ builtIn, connection }: { builtIn: boolean; connection: Connectio
     setSaved(false);
     if (key && !save.isPending) save.mutate(key);
   };
-  const refused = reasonOf(save.error);
-  const error = empty ? "Enter the key from your TMDB account." : refused ? (reasons[refused] ?? asError(save.error).message) : undefined;
+  const error = empty ? "Enter the key from your TMDB account." : refusedBecause(save.error);
   const health = connection?.health;
   const badge =
     which === "none" ? (
@@ -151,7 +125,7 @@ function Tmdb({ builtIn, connection }: { builtIn: boolean; connection: Connectio
       )}
       {health?.state === "offline" && (
         <Notice tone="problem" title="TMDB isn't working.">
-          {(health.reason && reasons[health.reason]) ?? "Bosh tries again by itself."}
+          {(health.reason && tmdbReasons[health.reason]) ?? "Bosh tries again by itself."}
         </Notice>
       )}
       <dl className="flex flex-col gap-1">
@@ -203,10 +177,7 @@ function Tmdb({ builtIn, connection }: { builtIn: boolean; connection: Connectio
           )}
         </div>
       </form>
-      <p className="flex flex-wrap items-center gap-3 text-sm text-muted">
-        <img src={tmdbLogo} width={96} height={12} alt="TMDB" />
-        <span>This product uses the TMDB API but is not endorsed or certified by TMDB.</span>
-      </p>
+      <TmdbCredit />
       {removing && (
         <AskFirst
           title="Remove your TMDB key?"

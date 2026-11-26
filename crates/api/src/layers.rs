@@ -10,9 +10,9 @@ use axum::response::{IntoResponse, Response};
 use tracing::Instrument;
 
 use crate::error::{ApiError, ErrorCode};
-use crate::{AppState, PLAY_TIME_LIMIT, REQUEST_TIME_LIMIT};
+use crate::{AppState, PLAY_TIME_LIMIT, REQUEST_TIME_LIMIT, language};
 
-const HEADERS: [(HeaderName, &str); 4] = [
+pub(crate) const HEADERS: [(HeaderName, &str); 4] = [
     (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
     (header::X_FRAME_OPTIONS, "DENY"),
     (header::REFERRER_POLICY, "same-origin"),
@@ -29,7 +29,7 @@ pub(crate) fn around(router: Router<AppState>, state: AppState) -> Router<AppSta
         .layer(middleware::from_fn_with_state(state, every_answer))
 }
 
-fn is_api(path: &str) -> bool {
+pub(crate) fn is_api(path: &str) -> bool {
     path == "/api" || path.starts_with("/api/")
 }
 
@@ -39,14 +39,29 @@ async fn every_answer(State(state): State<AppState>, mut request: Request, next:
     let span = tracing::info_span!("request", %id, method = %request.method(), route = tracing::field::Empty);
     let started = state.context.clock().elapsed();
     let path = request.uri().path().to_owned();
-    let mut response = if is_api(&path) && *state.stopping.borrow() {
+    let stopping = is_api(&path) && *state.stopping.borrow();
+    // Only the API writes words; the web client's files have none. A
+    // stopping server's database may be closing, so the request alone
+    // says the language then.
+    let language = if stopping {
+        let asked = request.headers().get(header::ACCEPT_LANGUAGE).and_then(|value| value.to_str().ok());
+        Some(language::Lang(i18n::asked(None, asked).unwrap_or(i18n::ENGLISH)))
+    } else if is_api(&path) {
+        Some(language::choose(&state, request.headers()).instrument(span.clone()).await)
+    } else {
+        None
+    };
+    let mut response = if stopping {
         ApiError::unavailable_stopping().into_response()
     } else {
         request.extensions_mut().insert(id);
+        if let Some(language) = language {
+            request.extensions_mut().insert(language);
+        }
         next.run(request).instrument(span.clone()).await
     };
-    if is_api(&path) {
-        response = in_the_error_shape(response);
+    if let Some(language) = language {
+        response = language::localized(in_the_error_shape(response), language);
     }
     // Until the answer's headers: a stream's body goes on after.
     let took = state.context.clock().elapsed().saturating_sub(started);
@@ -69,7 +84,7 @@ async fn every_answer(State(state): State<AppState>, mut request: Request, next:
 /// send `X-Requested-With` without the server agreeing first, which it
 /// never does. A request with a bearer token needs no header: its cookie
 /// opens nothing ([`crate::auth::session_token`]).
-fn from_this_site(request: &Request) -> bool {
+pub(crate) fn from_this_site(request: &Request) -> bool {
     if request.method().is_safe() || crate::auth::has_bearer(request.headers()) {
         return true;
     }
@@ -79,11 +94,7 @@ fn from_this_site(request: &Request) -> bool {
 /// Refuses an API change that isn't the web client's own.
 async fn only_from_this_site(request: Request, next: Next) -> Response {
     if is_api(request.uri().path()) && !from_this_site(&request) {
-        return ApiError::new(
-            ErrorCode::Forbidden,
-            "A change from the web client needs the `X-Requested-With: web` header.",
-        )
-        .into_response();
+        return ApiError::new(ErrorCode::Forbidden, "errors.notFromThisSite").into_response();
     }
     next.run(request).await
 }
@@ -103,7 +114,7 @@ async fn not_found(request: Request) -> Response {
 
 async fn method_not_allowed(uri: Uri) -> Response {
     if is_api(uri.path()) {
-        ApiError::new(ErrorCode::MethodNotAllowed, "That route doesn't take this method.").into_response()
+        ApiError::new(ErrorCode::MethodNotAllowed, "errors.methodNotAllowed").into_response()
     } else {
         StatusCode::METHOD_NOT_ALLOWED.into_response()
     }
@@ -112,7 +123,7 @@ async fn method_not_allowed(uri: Uri) -> Response {
 /// An API answer that isn't a success and isn't JSON came from axum itself
 /// (a body over the limit, a query or body it couldn't read): it's given
 /// the API's one shape, so clients can always decide by `code`.
-fn in_the_error_shape(response: Response) -> Response {
+pub(crate) fn in_the_error_shape(response: Response) -> Response {
     let status = response.status();
     let json =
         response.headers().get(header::CONTENT_TYPE).is_some_and(|t| t.as_bytes().starts_with(b"application/json"));
@@ -120,13 +131,13 @@ fn in_the_error_shape(response: Response) -> Response {
         return response;
     }
     let (code, message) = match status {
-        StatusCode::PAYLOAD_TOO_LARGE => (ErrorCode::TooLarge, "The request is too large."),
-        StatusCode::UNPROCESSABLE_ENTITY => (ErrorCode::Invalid, "The request's fields failed their checks."),
-        StatusCode::NOT_FOUND => (ErrorCode::NotFound, "There's nothing here."),
-        StatusCode::METHOD_NOT_ALLOWED => (ErrorCode::MethodNotAllowed, "That route doesn't take this method."),
-        StatusCode::SERVICE_UNAVAILABLE => (ErrorCode::Unavailable, "The server can't answer that now. Try again."),
-        status if status.is_client_error() => (ErrorCode::BadRequest, "The server couldn't read the request."),
-        _ => (ErrorCode::Internal, "Something went wrong in the server."),
+        StatusCode::PAYLOAD_TOO_LARGE => (ErrorCode::TooLarge, "errors.tooLarge"),
+        StatusCode::UNPROCESSABLE_ENTITY => (ErrorCode::Invalid, "errors.fieldsFailed"),
+        StatusCode::NOT_FOUND => (ErrorCode::NotFound, "errors.notFound"),
+        StatusCode::METHOD_NOT_ALLOWED => (ErrorCode::MethodNotAllowed, "errors.methodNotAllowed"),
+        StatusCode::SERVICE_UNAVAILABLE => (ErrorCode::Unavailable, "errors.cantAnswerNow"),
+        status if status.is_client_error() => (ErrorCode::BadRequest, "errors.unreadableRequest"),
+        _ => (ErrorCode::Internal, "errors.internal"),
     };
     // The status stays what it was, and headers such as `Allow` and
     // `Retry-After` stay too; the body and its type are the shape's.
@@ -134,6 +145,8 @@ fn in_the_error_shape(response: Response) -> Response {
     let (shaped, body) = ApiError::new(code, message).into_response().into_parts();
     parts.headers.remove(header::CONTENT_LENGTH);
     parts.headers.extend(shaped.headers);
+    // The error, for its words in the request's language.
+    parts.extensions.extend(shaped.extensions);
     Response::from_parts(parts, body)
 }
 
@@ -150,7 +163,7 @@ pub(crate) async fn play_time_limit(request: Request, next: Next) -> Response {
 async fn limited(limit: std::time::Duration, request: Request, next: Next) -> Response {
     match tokio::time::timeout(limit, next.run(request)).await {
         Ok(response) => response,
-        Err(_) => ApiError::new(ErrorCode::Unavailable, "That took too long. Try again.").into_response(),
+        Err(_) => ApiError::new(ErrorCode::Unavailable, "errors.tookTooLong").into_response(),
     }
 }
 

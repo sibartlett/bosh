@@ -27,8 +27,11 @@ export function Notice(props: {
   /** False when it's put in a live region already in the page, which says it. */
   live?: boolean;
   className?: string;
+  /** Another icon than the tone's, where one says more. */
+  icon?: IconName;
 }) {
-  const [look, icon] = tones[props.tone];
+  const [look, toneIcon] = tones[props.tone];
+  const icon = props.icon ?? toneIcon;
   return (
     <div
       role={props.live === false ? undefined : props.alert ? "alert" : "status"}

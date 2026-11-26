@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT f.location_id AS \"location!: Uuid\", l.root, f.path\n               FROM copies c JOIN copy_parts p ON p.copy_id = c.id\n               JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id\n               WHERE c.work_id = ?1\n               ORDER BY c.added, c.id, p.position",
+  "describe": {
+    "columns": [
+      {
+        "name": "location!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "location_id"
+          }
+        }
+      },
+      {
+        "name": "root",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "root"
+          }
+        }
+      },
+      {
+        "name": "path",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "path"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "b4e44239de91dd18627d731bf98a47d665083e215b3cc82d9173e9db4cddf648"
+}

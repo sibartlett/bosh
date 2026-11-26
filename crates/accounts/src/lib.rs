@@ -134,8 +134,8 @@ pub struct SessionViewer {
 
 #[derive(Debug, thiserror::Error)]
 pub enum AccountsError {
-    #[error("{message}")]
-    Invalid { field: &'static str, message: String },
+    #[error("the {field} is refused: {why}")]
+    Invalid { field: &'static str, why: Refused },
     /// Said the same whether the name or the password was wrong.
     #[error("the sign-in name or password is wrong")]
     WrongNameOrPassword,
@@ -159,9 +159,18 @@ impl From<sqlx::Error> for AccountsError {
     }
 }
 
+/// Why a field is refused, for the API to say in the request's language.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum Refused {
+    #[error("a name needs 1 to {NAME_AT_MOST} characters, none of them unprintable")]
+    Name,
+    #[error(transparent)]
+    Password(#[from] WeakPassword),
+}
+
 impl From<WeakPassword> for AccountsError {
     fn from(err: WeakPassword) -> Self {
-        Self::Invalid { field: "password", message: err.to_string() }
+        Self::Invalid { field: "password", why: Refused::Password(err) }
     }
 }
 
@@ -209,8 +218,7 @@ fn check_name(field: &'static str, value: &str) -> Result<String, AccountsError>
     let value = value.trim();
     let chars = value.chars().count();
     if chars == 0 || chars > NAME_AT_MOST || value.chars().any(char::is_control) {
-        let message = format!("a name needs 1 to {NAME_AT_MOST} characters, none of them unprintable");
-        return Err(AccountsError::Invalid { field, message });
+        return Err(AccountsError::Invalid { field, why: Refused::Name });
     }
     Ok(value.to_owned())
 }
@@ -300,6 +308,40 @@ impl Accounts {
         Ok(setup.code.as_deref().map(|c| format!("{}-{}-{}", &c[..4], &c[4..8], &c[8..])))
     }
 
+    /// Checks the setup code, while the server still has no account, with
+    /// the same limits as setting up: for what a new server does with it
+    /// other than make the first account (restoring a backup,
+    /// ops.md#restoring).
+    pub async fn check_setup_code(&self, code: &str, device: &Device) -> Result<(), AccountsError> {
+        // Asked of the database, not only of the code's being there: a
+        // server with an account restores only from Settings.
+        if !self.setup_needed().await? {
+            return Err(AccountsError::SetupDone);
+        }
+        // The code is made when first asked for; with no account yet, a
+        // guess before then is wrong like any other.
+        if self.setup_state().code.is_none() {
+            self.setup_code().await?;
+        }
+        let now = self.elapsed();
+        let mut setup = self.setup_state();
+        let Some(expected) = setup.code.clone() else {
+            return Err(AccountsError::SetupDone);
+        };
+        if setup.wrong_in_all >= SETUP_IN_ALL {
+            return Err(AccountsError::SetupLocked);
+        }
+        if let Some(retry_after) = setup.from_an_address.wait(&device.address, now) {
+            return Err(AccountsError::TooManyAttempts { retry_after });
+        }
+        if !same(normalize_code(code).as_bytes(), expected.as_bytes()) {
+            setup.from_an_address.count(device.address, now);
+            setup.wrong_in_all += 1;
+            return Err(AccountsError::WrongCode);
+        }
+        Ok(())
+    }
+
     /// Makes the first account with the setup code; its main profile is
     /// the owner. Signs in on `device`.
     pub async fn setup(
@@ -310,29 +352,7 @@ impl Accounts {
         profile_name: Option<&str>,
         device: &Device,
     ) -> Result<SignedIn, AccountsError> {
-        // The code is made when first asked for; with no account yet, a
-        // guess before then is wrong like any other.
-        if self.setup_state().code.is_none() {
-            self.setup_code().await?;
-        }
-        {
-            let now = self.elapsed();
-            let mut setup = self.setup_state();
-            let Some(expected) = setup.code.clone() else {
-                return Err(AccountsError::SetupDone);
-            };
-            if setup.wrong_in_all >= SETUP_IN_ALL {
-                return Err(AccountsError::SetupLocked);
-            }
-            if let Some(retry_after) = setup.from_an_address.wait(&device.address, now) {
-                return Err(AccountsError::TooManyAttempts { retry_after });
-            }
-            if !same(normalize_code(code).as_bytes(), expected.as_bytes()) {
-                setup.from_an_address.count(device.address, now);
-                setup.wrong_in_all += 1;
-                return Err(AccountsError::WrongCode);
-            }
-        }
+        self.check_setup_code(code, device).await?;
         let name = check_name("name", name)?;
         let profile_name = check_name("profile_name", profile_name.unwrap_or(&name))?;
         check_password(password, &name)?;
@@ -502,6 +522,17 @@ impl Accounts {
     /// Who the session with `token` is for, if it's still good: not ended,
     /// not idle 30 days, not a year old, its account not disabled.
     pub async fn session(&self, token: &str) -> Result<Option<SessionViewer>, AccountsError> {
+        self.find_session(token, true).await
+    }
+
+    /// The session `token` opens, as [`Accounts::session`], without counting
+    /// as its use: for a connection that checks its sign-in still holds
+    /// (the remote socket), which mustn't keep an idle session alive.
+    pub async fn session_untouched(&self, token: &str) -> Result<Option<SessionViewer>, AccountsError> {
+        self.find_session(token, false).await
+    }
+
+    async fn find_session(&self, token: &str, touch: bool) -> Result<Option<SessionViewer>, AccountsError> {
         if token.len() != TOKEN_LEN * 2 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Ok(None);
         }
@@ -526,7 +557,8 @@ impl Accounts {
         }
         // Writing when it was last used is for showing people; a session
         // that can't be touched now still works.
-        if now - row.last_used > ms(TOUCH_EVERY)
+        if touch
+            && now - row.last_used > ms(TOUCH_EVERY)
             && let Err(err) = self.touch_session(row.id, now).await
         {
             tracing::warn!("can't record a session's use: {err}");

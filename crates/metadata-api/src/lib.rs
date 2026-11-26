@@ -6,7 +6,7 @@
 //! are the `metadata` part's and the catalog's.
 //!
 //! A connection with the role hands out a [`MetadataProvider`]
-//! ([`provider_of`]). So far, movies.
+//! ([`provider_of`]). So far, movies and the people credited in them.
 //!
 //! Everything a provider gives is untrusted: it bounds what it reads, and
 //! the types here carry text already trimmed to [`TEXT_AT_MOST`] and
@@ -22,6 +22,13 @@ pub const TEXT_AT_MOST: usize = 500;
 pub const LONG_TEXT_AT_MOST: usize = 10_000;
 /// The most names a list (genres, studios, countries) keeps.
 pub const LIST_AT_MOST: usize = 32;
+/// The most cast a movie's credits keep, in the provider's order.
+pub const CAST_AT_MOST: usize = 50;
+/// The most crew credits a movie keeps: its directors, writers, producers
+/// and composers.
+pub const CREW_AT_MOST: usize = 30;
+/// The most pictures of a kind a movie lists, to choose from.
+pub const PICTURES_AT_MOST: usize = 24;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ProviderError {
@@ -53,6 +60,38 @@ pub struct MovieCandidate {
     pub year: Option<i32>,
     /// The provider's measure of interest in it, for ties.
     pub popularity: f64,
+    /// Where its poster is, small, for choosing among candidates.
+    pub poster: Option<String>,
+}
+
+/// A person's part in a movie (catalog.md#people).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Credit {
+    /// The provider's own id for the person.
+    pub person: String,
+    pub name: String,
+    /// `cast`, `director`, `writer`, `producer` or `composer`.
+    pub role: &'static str,
+    /// Whom they play, for cast.
+    pub character: Option<String>,
+    /// Where they come in the provider's list of the role, first first.
+    pub order: u32,
+    /// Where their photo is, at the size the server serves from.
+    pub photo: Option<String>,
+}
+
+/// A person, as the provider knows them, in the language asked for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Person {
+    /// Every provider id they have: the provider's own first.
+    pub ids: Vec<(&'static str, String)>,
+    pub name: String,
+    pub biography: Option<String>,
+    /// `YYYY-MM-DD`.
+    pub born: Option<String>,
+    pub died: Option<String>,
+    pub birthplace: Option<String>,
+    pub photo: Option<String>,
 }
 
 /// What a search asks for.
@@ -98,7 +137,13 @@ pub struct Movie {
     /// 0 to 10, and how many voted.
     pub rating: Option<f64>,
     pub votes: Option<u32>,
+    /// Its pictures: the provider's own choice of each kind first, then
+    /// others to choose from, each with the language of its text.
     pub pictures: Vec<Picture>,
+    /// Its age ratings, by ISO 3166 country: (`US`, `R`).
+    pub content_ratings: Vec<(String, String)>,
+    /// Who's in it and who made it: cast in order, then crew.
+    pub credits: Vec<Credit>,
 }
 
 /// A connection's `MetadataProvider` role.
@@ -109,6 +154,9 @@ pub trait MetadataProvider: Send + Sync {
     /// The movie with the provider's own `id`; `None` if it has none.
     fn movie<'a>(&'a self, id: &'a str, language: &'a str) -> BoxFuture<'a, Result<Option<Movie>>>;
 
+    /// The person with the provider's own `id`; `None` if it has none.
+    fn person<'a>(&'a self, id: &'a str, language: &'a str) -> BoxFuture<'a, Result<Option<Person>>>;
+
     /// The provider's own id for the movie another provider calls `id`
     /// (`imdb`, `tt0113277`); `None` if it doesn't know it, or can't look
     /// that provider's ids up.
@@ -117,6 +165,17 @@ pub trait MetadataProvider: Send + Sync {
     /// Movies that may be the one `search` describes, best first, at most
     /// a page of them.
     fn search_movies<'a>(&'a self, search: &'a MovieSearch) -> BoxFuture<'a, Result<Vec<MovieCandidate>>>;
+
+    /// Where the provider keeps the picture named `file` (the last part of
+    /// a picture's address, `abc.jpg`), small, for choosing among
+    /// candidates; `None` for a name it doesn't give.
+    fn small_picture(&self, file: &str) -> Option<String>;
+}
+
+/// The name a picture's address ends in: what
+/// [`MetadataProvider::small_picture`] takes.
+pub fn picture_file(url: &str) -> Option<&str> {
+    url.rsplit_once('/').map(|(_, file)| file).filter(|file| !file.is_empty())
 }
 
 /// The [`MetadataProvider`] a connection hands out, if it takes the role.

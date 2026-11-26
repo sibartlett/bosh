@@ -13,21 +13,28 @@
 //! is added or scanned, and when a TMDB connection is added; it finds its
 //! own work in the catalog, so a scan needn't tell it.
 //!
+//! A movie matched takes its credits and age ratings too; a movie matched
+//! before those were fetched is asked for again, once, by the same job.
 //! A run that matched works queues [`artwork::FETCH`], which downloads
-//! their chosen pictures into the [`Blobs`] store.
+//! their chosen pictures and their people's photos into the [`Blobs`]
+//! store. A person's biography and dates are fetched when their page is
+//! first opened ([`people`]), and an administrator's Fix the match is
+//! [`fix`]'s.
 //!
-//! Not yet: people, content ratings, collections, other
-//! languages, refreshing, and shows, music and books.
+//! Not yet: collections, other languages, refreshing on a schedule, and
+//! shows, music and books.
 
 pub mod artwork;
 pub mod blobs;
+pub mod fix;
+pub mod people;
 pub mod picture;
 pub mod score;
 
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
-use catalog::{Catalog, CatalogError, MatchCandidate, Metadata, NewArtwork, Unmatched, Written};
+use catalog::{Catalog, CatalogError, MatchCandidate, Metadata, NewArtwork, NewCredit, Unmatched, Written};
 use context::Context;
 use futures_util::{StreamExt, stream};
 use integrations::{Connections, Health, Role, StoreError};
@@ -35,9 +42,10 @@ use jobs::{BoxFuture, Claim, Class, Done, Handler, JobCx, JobError, Schedule};
 use metadata_api::{MetadataProvider, Movie, MovieSearch, ProviderError, provider_of};
 use uuid::Uuid;
 
-pub use crate::artwork::{FETCH, FetchError, Fetched, Fetcher, picture_client};
+pub use crate::artwork::{FETCH, FetchError, Fetched, Fetcher, keep_picture, picture_client};
 pub use crate::blobs::Blobs;
 use crate::score::Decision;
+pub use metadata_api::picture_file;
 
 /// The job that matches works not yet identified: its subject is a
 /// library's id, or empty for every library.
@@ -74,6 +82,8 @@ pub struct Matched {
     pub waiting: usize,
     /// Works that changed while the provider was asked: left for later.
     pub stale: usize,
+    /// Works matched before that took their credits.
+    pub credited: usize,
     /// There's no open TMDB connection: nothing was asked.
     pub no_provider: bool,
     /// It stopped early, as asked.
@@ -111,24 +121,8 @@ impl Matcher {
         }
     }
 
-    /// An open TMDB connection, if there's one: the movie libraries'
-    /// provider (scanning.md#providers). One that isn't offline (its key
-    /// refused) goes before one that is.
     async fn provider(&self) -> Result<Option<Arc<dyn MetadataProvider>>, MatchError> {
-        let mut offline = None;
-        for info in self.connections.store().list().await? {
-            if info.integration != "tmdb" || !info.roles.contains(&Role::MetadataProvider) {
-                continue;
-            }
-            let Some(provider) = self.connections.get(info.id).and_then(|open| provider_of(open.as_ref())) else {
-                continue;
-            };
-            match self.connections.health().get(info.id) {
-                Some(Health::Offline { .. }) => offline = offline.or(Some(provider)),
-                _ => return Ok(Some(provider)),
-            }
-        }
-        Ok(offline)
+        Ok(provider(&self.connections).await?)
     }
 
     /// Matches what's waiting in every movie library.
@@ -174,6 +168,7 @@ impl Matcher {
             return Ok(());
         }
         let language = provider_language(&detail.language, &detail.country);
+        let country = detail.country.as_str();
         let tried_before = self.now_ms().saturating_sub(i64::try_from(TRY_AGAIN_AFTER.as_millis()).unwrap_or(0));
         let mut after = None;
         loop {
@@ -183,7 +178,7 @@ impl Matcher {
             }
             let works = self.catalog.unmatched_works(library, "movie", tried_before, after, BATCH).await?;
             let Some(last) = works.last() else {
-                return Ok(());
+                break;
             };
             after = Some((last.added, last.id));
             // By index, not reference: a closure over a reference isn't
@@ -206,7 +201,8 @@ impl Matcher {
                 let Some(work) = works.get(n) else { continue };
                 match outcome {
                     Ok(Outcome::Found(movie)) => {
-                        let written = self.catalog.write_match(work, provider.provider(), &metadata(&movie)).await?;
+                        let found = metadata(&movie, country);
+                        let written = self.catalog.write_match(work, provider.provider(), &found).await?;
                         match written {
                             Written::Matched => matched.matched += 1,
                             Written::Merged { .. } => matched.merged += 1,
@@ -234,6 +230,68 @@ impl Matcher {
                 return Err(err.into());
             }
         }
+        self.credit_in(provider, library, &language, country, stop, matched).await
+    }
+
+    /// Asks again for the movies in `library` matched before credits and
+    /// age ratings were fetched, and writes what the provider has of them.
+    async fn credit_in(
+        &self,
+        provider: &dyn MetadataProvider,
+        library: Uuid,
+        language: &str,
+        country: &str,
+        stop: &impl Fn() -> bool,
+        matched: &mut Matched,
+    ) -> Result<(), MatchError> {
+        let own = provider.provider();
+        let mut after = None;
+        loop {
+            if stop() {
+                matched.stopped = true;
+                return Ok(());
+            }
+            let works = self.catalog.works_without_credits(library, after, BATCH).await?;
+            let Some(last) = works.last() else {
+                return Ok(());
+            };
+            after = Some(last.id);
+            let works = &works;
+            let answers: Vec<(usize, Result<Option<Movie>, ProviderError>)> = stream::iter(0..works.len())
+                .map(|n| async move {
+                    let id = works.get(n).and_then(|w| w.ids.iter().find(|(p, _)| p == own)).map(|(_, v)| v.as_str());
+                    match id {
+                        Some(id) => (n, provider.movie(id, language).await),
+                        None => (n, Ok(None)),
+                    }
+                })
+                .buffer_unordered(AT_ONCE)
+                .collect()
+                .await;
+            let mut failed = None;
+            for (n, answer) in answers {
+                let Some(work) = works.get(n) else { continue };
+                // Without the movie, it isn't asked again until it's
+                // refreshed: written with nothing, as fetched.
+                let found = match answer {
+                    Ok(Some(movie)) => metadata(&movie, country),
+                    Ok(None) | Err(ProviderError::Malformed(_)) => {
+                        self.catalog.credits_not_found(work.id).await?;
+                        continue;
+                    }
+                    Err(err) => {
+                        failed = failed.or(Some(err));
+                        continue;
+                    }
+                };
+                if self.catalog.write_metadata(work.id, work.revision, own, &found, false).await? == Written::Matched {
+                    matched.credited += 1;
+                }
+            }
+            if let Some(err) = failed {
+                return Err(err.into());
+            }
+        }
     }
 
     fn now_ms(&self) -> i64 {
@@ -242,10 +300,30 @@ impl Matcher {
     }
 }
 
+/// An open TMDB connection, if there's one: the movie libraries'
+/// provider (scanning.md#providers). One that isn't offline (its key
+/// refused) goes before one that is.
+pub async fn provider(connections: &Connections) -> Result<Option<Arc<dyn MetadataProvider>>, StoreError> {
+    let mut offline = None;
+    for info in connections.store().list().await? {
+        if info.integration != "tmdb" || !info.roles.contains(&Role::MetadataProvider) {
+            continue;
+        }
+        let Some(provider) = connections.get(info.id).and_then(|open| provider_of(open.as_ref())) else {
+            continue;
+        };
+        match connections.health().get(info.id) {
+            Some(Health::Offline { .. }) => offline = offline.or(Some(provider)),
+            _ => return Ok(Some(provider)),
+        }
+    }
+    Ok(offline)
+}
+
 /// The language a provider is asked in, as TMDB takes it: the library's
 /// language and region, with its country where the tag names no region
 /// (`en` and `US` as `en-US`, `zh-Hant` and `TW` as `zh-TW`).
-fn provider_language(language: &str, country: &str) -> String {
+pub fn provider_language(language: &str, country: &str) -> String {
     let mut subtags = language.split('-');
     let primary = subtags.next().unwrap_or_default().to_ascii_lowercase();
     // A region comes before any extension (`u-…`, `x-…`).
@@ -321,21 +399,33 @@ async fn search(
     }
     Ok(match score::decide(&work.title, year, &candidates) {
         Decision::Take(found) => Ok(found.id.clone()),
-        Decision::Unsure(scored) => Err(scored
-            .into_iter()
-            .take(CANDIDATES_KEPT)
-            .map(|s| MatchCandidate {
-                id: s.candidate.id.clone(),
-                title: s.candidate.title.clone(),
-                year: s.candidate.year.map(i64::from),
-                score: s.score,
-            })
-            .collect()),
+        Decision::Unsure(scored) => Err(scored.into_iter().take(CANDIDATES_KEPT).map(|s| candidate(&s)).collect()),
     })
 }
 
-/// A provider's movie, as the catalog writes it.
-fn metadata(movie: &Movie) -> Metadata {
+/// A scored candidate, as the catalog keeps it for Needs a match.
+fn candidate(scored: &score::Scored<'_>) -> MatchCandidate {
+    MatchCandidate {
+        id: scored.candidate.id.clone(),
+        title: scored.candidate.title.clone(),
+        year: scored.candidate.year.map(i64::from),
+        score: i64::from(score::percent(scored.score)),
+        poster: scored.candidate.poster.clone(),
+        reasons: scored
+            .reasons
+            .iter()
+            .map(|r| catalog::MatchReason {
+                kind: r.name().to_owned(),
+                good: r.good(),
+                years_off: r.years_off().map(i64::from),
+            })
+            .collect(),
+    }
+}
+
+/// A provider's movie, as the catalog writes it, with its age rating in
+/// `country`.
+pub fn metadata(movie: &Movie, country: &str) -> Metadata {
     Metadata {
         ids: movie.ids.iter().map(|(provider, id)| ((*provider).to_owned(), id.clone())).collect(),
         title: movie.title.clone(),
@@ -354,6 +444,24 @@ fn metadata(movie: &Movie) -> Metadata {
             .pictures
             .iter()
             .map(|p| NewArtwork { kind: p.kind.to_owned(), url: p.url.clone(), language: p.language.clone() })
+            .collect(),
+        content_rating: movie
+            .content_ratings
+            .iter()
+            .find(|(c, _)| c == country)
+            .map(|(c, rating)| (c.clone(), rating.clone())),
+        content_ratings: movie.content_ratings.clone(),
+        credits: movie
+            .credits
+            .iter()
+            .map(|c| NewCredit {
+                person: c.person.clone(),
+                name: c.name.clone(),
+                role: c.role.to_owned(),
+                character: c.character.clone(),
+                order: i64::from(c.order),
+                photo_url: c.photo.clone(),
+            })
             .collect(),
     }
 }
@@ -393,18 +501,19 @@ impl Handler for Matcher {
                 Ok(matched) => matched,
                 Err(err) => return Err(JobError::retry(err.to_string())),
             };
-            if matched.matched + matched.merged + matched.waiting > 0 {
+            if matched.matched + matched.merged + matched.waiting + matched.credited > 0 {
                 tracing::info!(
                     subject = job.subject,
                     matched = matched.matched,
                     merged = matched.merged,
                     waiting = matched.waiting,
                     stale = matched.stale,
+                    credited = matched.credited,
                     "works were matched"
                 );
             }
-            // The works matched have pictures to fetch.
-            if matched.matched + matched.merged > 0
+            // The works matched have pictures to fetch, and people's photos.
+            if matched.matched + matched.merged + matched.credited > 0
                 && let Err(err) = job.queue(artwork::FETCH, "", Class::New).await
             {
                 tracing::warn!("fetching pictures can't be queued: {err}");

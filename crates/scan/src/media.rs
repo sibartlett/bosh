@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // From Pley's apps/server/src/library/walk.rs
 // (https://github.com/pley-media-server/pley, commit 224a4fff5), Copyright (c)
-// 2026 the Pley authors: which files a walk keeps.
+// 2026 the Pley authors: which files a walk keeps; and the fuzz test of names
+// in a walk from commit 58a033afd.
 //! Which of a location's files are media, kept or skipped
 //! (scanning.md#reading-a-file): by extension; never hidden files, system
 //! folders, release samples, downloads still unpacking, or what an
@@ -155,6 +156,90 @@ pub fn movie_file(path: &SourcePath, size: u64, ignored: &[SourcePath]) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fuzz;
+    use crate::names::tests::{arbitrary_path, path_limit};
+
+    /// An arbitrary path, as a source names it: no empty name, `.`, `..`
+    /// or NUL, and no longer than a path may be.
+    fn as_a_source_names(rng: &mut fuzz::Rng) -> String {
+        as_a_source_would(&arbitrary_path(rng))
+    }
+
+    /// `path` as a source would name it: see [`as_a_source_names`].
+    fn as_a_source_would(path: &str) -> String {
+        let path = path.replace('\0', "_");
+        let names = path.split('/').map(|name| if matches!(name, "" | "." | "..") { "_" } else { name });
+        let path = names.collect::<Vec<_>>().join("/");
+        // Cut in its folders or its name's stem, so the longest keeps its
+        // extension.
+        let (body, ext) = match path.rsplit_once('.') {
+            Some((body, ext)) if !ext.contains('/') && ext.len() <= 8 => (body, &path[body.len()..]),
+            _ => (path.as_str(), ""),
+        };
+        let room = sources_api::MAX_PATH - ext.len();
+        let end = (0..=room.min(body.len())).rev().find(|&i| body.is_char_boundary(i)).unwrap_or(0);
+        let mut body = body[..end].to_owned();
+        // Without an extension after it, a cut may leave an empty name, `.`
+        // or `..` at the end; with one, it's the start of a hidden file's.
+        while ext.is_empty() && (body.ends_with('/') || body.ends_with("/.") || body.ends_with("/..")) {
+            body.pop();
+        }
+        let path = format!("{body}{ext}");
+        if matches!(path.as_str(), "." | "..") { "_".to_owned() } else { path }
+    }
+
+    /// The paths the walk's check is given are a source's, and keep their
+    /// extension however long they are.
+    #[test]
+    fn the_walks_paths_are_a_sources() {
+        let mut long = 0;
+        for case in 0..2000 {
+            let made = arbitrary_path(&mut fuzz::Rng::new(case));
+            let path = as_a_source_names(&mut fuzz::Rng::new(case));
+            assert!(SourcePath::new(path.as_str()).is_ok(), "{path:?}");
+            if made.ends_with(".mkv") && !made.contains('\0') {
+                assert!(path.ends_with(".mkv"), "{made:?}");
+                long += usize::from(made.len() > 4000);
+            }
+        }
+        assert!(long > 0, "some as long as a path may be");
+        for hidden in ["Film/.mkv", "Film/..mkv", ".mkv", "Film/.hidden.mkv"] {
+            assert_eq!(as_a_source_would(hidden), hidden);
+        }
+        assert_eq!(as_a_source_would("Film//.."), "Film/_/_");
+        assert_eq!(as_a_source_would(&format!("{}/.x", "a".repeat(5000))), "a".repeat(4094) + ".x");
+    }
+
+    /// Any path a source gives is told what it is, quickly; and one under a
+    /// folder an `.ignore` file leaves out is never kept.
+    #[test]
+    fn any_name_is_told_what_it_is() {
+        fuzz::check("names in a walk", 2000, as_a_source_names, path_limit, |path| {
+            let path = SourcePath::new(path.as_str()).unwrap();
+            let names: Vec<&str> = path.names().collect();
+            for name in &names {
+                left_out_folder(name);
+            }
+            let size = path.as_str().len() as u64 * (1 << 20);
+            for kind in [EntryKind::File, EntryKind::Folder] {
+                ignored_change(&path, kind);
+            }
+            let found = movie_file(&path, size, &[]);
+            if let Some(Found::Extra(kind)) = found {
+                assert_eq!(names::extra_of(path.as_str()), Some(kind));
+            }
+            if let Some(parent) = path.parent().filter(|p| !p.is_root()) {
+                let ignored = [parent];
+                assert_eq!(movie_file(&path, size, &ignored), None);
+                assert!(!nfo_file(&path, &ignored) && !picture_file(&path, &ignored));
+                assert!(!subtitle_file(&path, &ignored));
+            }
+            nfo_file(&path, &[]);
+            picture_file(&path, &[]);
+            subtitle_file(&path, &[]);
+            is_sample(path.name().unwrap_or_default(), size);
+        });
+    }
 
     fn kept(path: &str) -> Option<Found> {
         movie_file(&SourcePath::new(path).unwrap(), 2 << 30, &[])

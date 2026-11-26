@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE people SET name = coalesce(?2, name), sort_name = coalesce(?2, sort_name),\n                 biography = CASE WHEN ?7 THEN biography ELSE ?3 END, born = ?4, died = ?5, birthplace = ?6,\n                 refreshed = ?8, seq = ?9, folded = coalesce(?10, folded)\n             WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 10
+    },
+    "nullable": []
+  },
+  "hash": "2c1b27c2f6dcf8feff5578f2683babd7a77bf8b6f395ca2a3137c4c1de002c1c"
+}

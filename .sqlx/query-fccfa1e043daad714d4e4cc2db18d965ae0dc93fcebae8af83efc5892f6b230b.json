@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT OR REPLACE INTO backup_keys (id, salt, memory_kib, passes, lanes, nonce, sealed, fingerprint, set_at)\n             VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": []
+  },
+  "hash": "fccfa1e043daad714d4e4cc2db18d965ae0dc93fcebae8af83efc5892f6b230b"
+}

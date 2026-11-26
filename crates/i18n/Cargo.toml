@@ -1,0 +1,21 @@
+[package]
+name = "i18n"
+description = "The words the server writes for people, in each language it has, and choosing a request's"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# From Pley's apps/server/src/i18n.rs and apps/server/locales (commit
+# 63a0e7d90), English only until version 1.
+
+[dependencies]
+serde_json.workspace = true
+
+[dev-dependencies]
+# Finding the keys the code uses (tests/keys.rs).
+regex.workspace = true
+
+[lints]
+workspace = true

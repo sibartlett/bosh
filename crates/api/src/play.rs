@@ -13,10 +13,11 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use futures_util::TryStreamExt;
+use i18n::Text;
 use playback::profile::{DeviceProfile, Hdr, Hls, Screen, Segments, VideoDecoder};
 use playback::{
     Asked, Delivery, Downloaded, Limit, Lowered, Measures, PlayError, PlayRequest, PlayState, Played, Quality,
-    QualityId, Report, StreamAnswer, StreamError, SubtitlesAsked, Wait, Who,
+    QualityId, Report, StreamAnswer, StreamError, SubtitlesAsked, Unplayable, Wait, Who,
 };
 use serde::{Deserialize, Deserializer, Serialize};
 use sources_api::SourceError;
@@ -510,7 +511,7 @@ pub(crate) async fn play(
         return ApiError::unauthorized().into_response();
     };
     let Ok(Json(body)) = body else {
-        return ApiError::new(ErrorCode::BadRequest, "The body isn't a play request.").into_response();
+        return ApiError::new(ErrorCode::BadRequest, "play.notARequest").into_response();
     };
     let Some(playback) = state.playback.get() else {
         return unavailable();
@@ -679,7 +680,7 @@ pub(crate) async fn report(
         return ApiError::not_found().into_response();
     };
     let Ok(Json(body)) = body else {
-        return ApiError::new(ErrorCode::BadRequest, "The body isn't a report.").into_response();
+        return ApiError::new(ErrorCode::BadRequest, "play.notAReport").into_response();
     };
     let Some(playback) = state.playback.get() else {
         return unavailable();
@@ -761,7 +762,7 @@ async fn serve(state: &AppState, method: &Method, headers: &HeaderMap, key: &str
         Err(StreamError::Gone) => return gone(),
         Err(StreamError::Unavailable(why)) => {
             tracing::warn!("a stream can't be made: {why}");
-            return ApiError::new(ErrorCode::Unavailable, "The stream can't be made now. Try again.").into_response();
+            return ApiError::new(ErrorCode::Unavailable, "play.streamNotMade").into_response();
         }
     };
     match answer {
@@ -798,8 +799,7 @@ async fn serve(state: &AppState, method: &Method, headers: &HeaderMap, key: &str
                 None | Some(Ranged::Whole) => None,
                 Some(Ranged::Part(part)) => Some(part),
                 Some(Ranged::Past) => {
-                    let mut response =
-                        ApiError::new(ErrorCode::BadRequest, "The range is past the end of the file.").into_response();
+                    let mut response = ApiError::new(ErrorCode::BadRequest, "play.rangePastTheEnd").into_response();
                     *response.status_mut() = StatusCode::RANGE_NOT_SATISFIABLE;
                     if let Ok(value) = HeaderValue::from_str(&format!("bytes */{size}")) {
                         response.headers_mut().insert(header::CONTENT_RANGE, value);
@@ -819,8 +819,7 @@ async fn serve(state: &AppState, method: &Method, headers: &HeaderMap, key: &str
                     Err(SourceError::NotFound) => return ApiError::not_found().into_response(),
                     Err(err) => {
                         tracing::warn!("a stream's file can't be read: {err}");
-                        return ApiError::new(ErrorCode::Unavailable, "The file can't be read now. Try again.")
-                            .into_response();
+                        return ApiError::new(ErrorCode::Unavailable, "play.fileUnreadable").into_response();
                     }
                 }
             };
@@ -889,33 +888,32 @@ fn range(value: &[u8], size: u64) -> Ranged {
 }
 
 fn unavailable() -> Response {
-    ApiError::new(ErrorCode::Unavailable, "Playing isn't available yet. Try again.").into_response()
+    ApiError::new(ErrorCode::Unavailable, "play.notYet").into_response()
 }
 
 fn gone() -> Response {
-    ApiError::new(ErrorCode::Gone, "This playback ended. Ask to play again.").into_response()
+    ApiError::new(ErrorCode::Gone, "play.ended").into_response()
+}
+
+/// "This can't play now", and why.
+fn can_t_play_now(why: Unplayable) -> Text {
+    Text::new("play.unavailable").with_words("why", Text::new(why.words()))
 }
 
 fn play_error(err: PlayError) -> Response {
     match err {
-        PlayError::NotFound => ApiError::new(ErrorCode::NotFound, "That isn't in your libraries.").into_response(),
-        PlayError::NotPlayable(reasons) => {
-            ApiError::new(ErrorCode::NotPlayable, "No copy of this plays on this device.")
-                .with_details(serde_json::json!({ "reasons": reasons.iter().map(|r| r.as_str()).collect::<Vec<_>>() }))
-                .into_response()
-        }
-        PlayError::Unavailable(why) => ApiError::new(ErrorCode::Unavailable, format!("This can't play now: {why}."))
-            .with_details(serde_json::json!({ "why": why }))
+        PlayError::NotFound => ApiError::new(ErrorCode::NotFound, "play.notInYourLibraries").into_response(),
+        PlayError::NotPlayable(reasons) => ApiError::new(ErrorCode::NotPlayable, "play.notPlayable")
+            .with_details(serde_json::json!({ "reasons": reasons.iter().map(|r| r.as_str()).collect::<Vec<_>>() }))
+            .into_response(),
+        PlayError::Unavailable(why) => ApiError::new(ErrorCode::Unavailable, can_t_play_now(why))
+            .with_details(serde_json::json!({ "why": why.as_str() }))
             .into_response(),
         PlayError::LimitReached { limit, sessions } => {
             let message = match limit {
-                Limit::Streams => "You're playing as many things as you may at once. Stop one to play this.",
-                Limit::Conversions | Limit::VideoConversions => {
-                    "The server is converting as many streams as it can. Try again when one ends."
-                }
-                Limit::NoVideoConversion => {
-                    "This server doesn't convert video, and this device can't play the video as it is. An administrator can turn video conversion on in Settings → Playback."
-                }
+                Limit::Streams => "play.limit.streams",
+                Limit::Conversions | Limit::VideoConversions => "play.limit.conversions",
+                Limit::NoVideoConversion => "play.limit.noVideoConversion",
             };
             ApiError::new(ErrorCode::LimitReached, message)
                 .with_details(serde_json::json!({ "limit": limit.as_str(), "sessions": sessions }))
@@ -923,15 +921,13 @@ fn play_error(err: PlayError) -> Response {
         }
         PlayError::Gone => gone(),
         PlayError::TooMany => {
-            let mut response =
-                ApiError::new(ErrorCode::TooManyRequests, "Too many requests to play. Try again in a second.")
-                    .into_response();
+            let mut response = ApiError::new(ErrorCode::TooManyRequests, "play.tooManyRequests").into_response();
             response.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from_static("1"));
             response
         }
         PlayError::Catalog(err) => {
             tracing::error!("playing can't read or write the catalog: {err}");
-            ApiError::new(ErrorCode::Internal, "Something went wrong in the server.").into_response()
+            ApiError::new(ErrorCode::Internal, "errors.internal").into_response()
         }
     }
 }
