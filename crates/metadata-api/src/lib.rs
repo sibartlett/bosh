@@ -60,6 +60,8 @@ pub struct MovieCandidate {
     pub year: Option<i32>,
     /// The provider's measure of interest in it, for ties.
     pub popularity: f64,
+    /// Where its poster is, small, for choosing among candidates.
+    pub poster: Option<String>,
 }
 
 /// A person's part in a movie (catalog.md#people).

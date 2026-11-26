@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT candidates FROM match_attempts WHERE work_id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "candidates",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "match_attempts",
+            "name": "candidates"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "289c0224e116d905eea2e04eb4faf46ac4e76a9fe6b8ba226348bbff2d91804a"
+}

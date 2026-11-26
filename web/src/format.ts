@@ -65,3 +65,38 @@ export function audioLabel(track: { id: number; language?: string | null; title?
   const titled = track.title && language && track.title.toLowerCase() !== language.toLowerCase();
   return titled ? `${first} · ${track.title}` : first;
 }
+
+/** A count as it's said: "4,810". */
+export function count(n: number): string {
+  return n.toLocaleString("en-US");
+}
+
+const timeOfDay = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" });
+const dayOfYear = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
+const dayOfAnyYear = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" });
+
+/**
+ * When something happened, near now: "today at 9:31 AM", "yesterday at
+ * 6:02 PM", "Nov 18", or "Nov 18, 2025" in another year; "not yet" for
+ * never.
+ */
+export function when(time: string | null | undefined, now: Date = new Date()): string {
+  if (!time) return "not yet";
+  const then = new Date(time);
+  if (Number.isNaN(then.getTime())) return "not yet";
+  const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((day(now) - day(then)) / 86_400_000);
+  if (days === 0) return `today at ${timeOfDay.format(then)}`;
+  if (days === 1) return `yesterday at ${timeOfDay.format(then)}`;
+  return then.getFullYear() === now.getFullYear() ? dayOfYear.format(then) : dayOfAnyYear.format(then);
+}
+
+/** About how long a scan has left: "About 4 minutes left"; "Working out the time left…" until it's known. */
+export function scanLeft(seconds: number | null | undefined): string {
+  if (seconds == null) return "Working out the time left…";
+  if (seconds < 60) return "Less than a minute left";
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 90) return `About ${minutes} ${minutes === 1 ? "minute" : "minutes"} left`;
+  const hours = Math.round(minutes / 60);
+  return `About ${hours} hours left`;
+}

@@ -404,6 +404,8 @@ struct SearchResult {
     release_date: Option<String>,
     #[serde(default)]
     popularity: Option<f64>,
+    #[serde(default)]
+    poster_path: Option<String>,
 }
 
 impl SearchResult {
@@ -414,6 +416,11 @@ impl SearchResult {
             original_title: self.original_title.as_deref().and_then(|t| bounded(t, TEXT_AT_MOST)),
             year: self.release_date.as_deref().and_then(year_of),
             popularity: self.popularity.filter(|p| p.is_finite()).unwrap_or(0.0),
+            poster: self
+                .poster_path
+                .as_deref()
+                .filter(|p| is_picture_path(p))
+                .map(|path| format!("{IMAGES}w185{path}")),
             title,
         })
     }

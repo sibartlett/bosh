@@ -26,7 +26,14 @@ by their names and people by theirs (`/api/v1/search`), the folders on the
 server's computer to make them from (`/api/v1/folders`), changing a
 library, its folders and the shared order (`PATCH /api/v1/libraries/{id}`,
 where a language or country sent as `null` follows the server's again;
-`/locations`, `PUT /api/v1/libraries/order`), the server's name, language
+`/locations`, `PUT /api/v1/libraries/order`), a library's scan as it runs
+(`GET /api/v1/libraries/{id}/scan`, for anyone signed in), and for
+administrators scanning or forgetting one of its folders
+(`/locations/{location}/scan`, `/forget`), the works waiting for a match
+and choosing, searching, looking up or owning one
+(`/api/v1/libraries/needs-match/…`, with each candidate's poster served
+by Bosh), and the files with problems
+(`/api/v1/libraries/problems`, `/{file}/retry`), the server's name, language
 and country (`/api/v1/server/settings`, saved together or not at all), how
 it plays (`/api/v1/playback/settings`), the integrations
 (`/api/v1/integrations`) and changing a connection
@@ -295,7 +302,9 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   `scan_started` for each scan running then, numbered as the stream's
   last event, so a client knows what's being scanned without asking. A
   client asks again while a library is scanned, and stops at its end:
-  never by guessing how long a scan takes.
+  never by guessing how long a scan takes. The counts aren't on the
+  stream: while a scan runs, a client asks `GET /libraries/{id}/scan`
+  every few seconds.
 - When a connection's health changes, administrators get
   `connection_health`, with the connection's id and its health, or `null`
   when it's gone ([integrations.md](integrations.md#health)).

@@ -36,7 +36,7 @@ const names: Record<EventName, true> = {
 
 /** The libraries being scanned now, by their ids. */
 const Scanning = createContext<ReadonlySet<string>>(new Set());
-/** How many of each library's scans have ended since the page loaded, by its id. */
+/** How many of each library's, and each location's, scans have ended since the page loaded, by its id. */
 const Ended = createContext<ReadonlyMap<string, number>>(new Map());
 
 /** The libraries being scanned now, by their ids, as the event stream says. */
@@ -55,6 +55,11 @@ const Running = createContext<ReadonlyMap<string, string>>(new Map());
 export function useScans(library: string): { running: number; ended: number } {
   const running = [...useContext(Running).values()].filter((of) => of === library).length;
   return { running, ended: useContext(Ended).get(library) ?? 0 };
+}
+
+/** How many of `location`'s scans have ended since the page loaded. */
+export function useLocationScansEnded(location: string): number {
+  return useContext(Ended).get(location) ?? 0;
 }
 
 export function Events({ children }: { children: ReactNode }) {
@@ -87,6 +92,8 @@ export function Events({ children }: { children: ReactNode }) {
         case "scan_started":
           if (typeof library !== "string" || typeof location !== "string") return;
           setScans((was) => (was.get(location) === library ? was : new Map(was).set(location, library)));
+          // Its status, which is asked for again while it runs.
+          void client.invalidateQueries({ queryKey: ["scan", library] });
           return;
         case "scan_finished":
           if (typeof library !== "string" || typeof location !== "string") return;
@@ -96,11 +103,17 @@ export function Events({ children }: { children: ReactNode }) {
             now.delete(location);
             return now;
           });
-          setEnded((was) => new Map(was).set(library, (was.get(library) ?? 0) + 1));
+          setEnded((was) => new Map(was).set(library, (was.get(library) ?? 0) + 1).set(location, (was.get(location) ?? 0) + 1));
           // What it found is in the library now: every page loaded, once.
           void client.invalidateQueries({ queryKey: ["home"] });
           void client.invalidateQueries({ queryKey: ["works", library], exact: true });
           void client.invalidateQueries({ queryKey: ["search"] });
+          // And in Settings: its status, its folders' counts, and what it
+          // left waiting for a match or couldn't read.
+          void client.invalidateQueries({ queryKey: ["scan", library] });
+          void client.invalidateQueries({ queryKey: ["settings", "library", library] });
+          void client.invalidateQueries({ queryKey: ["settings", "needs-match"] });
+          void client.invalidateQueries({ queryKey: ["settings", "problems"] });
           return;
         default:
           return;

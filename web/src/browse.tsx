@@ -40,20 +40,23 @@ export function Picture(props: { src: string; className?: string; width?: number
 /**
  * A work as a poster (DESIGN.md#poster): 2:3, its title and year under it,
  * the whole card one link. Without artwork, a drawn placeholder with its
- * title; badges for watched and unavailable; a bar for its place.
+ * title; badges for watched and unavailable; a bar for its place. One a
+ * scan has just found (`arriving`) comes in gently, and, until its
+ * artwork is fetched, carries Bosh's ticket mark.
  */
-export function PosterCard({ work }: { work: WorkSummary }) {
-  const states = [work.watched ? "Watched" : null, work.available ? null : "Unavailable"].filter(Boolean);
+export function PosterCard({ work, arriving = false }: { work: WorkSummary; arriving?: boolean }) {
+  const states = [work.watched ? "Watched" : null, work.available ? null : "Unavailable", arriving ? "just found" : null].filter(Boolean);
   const label = [work.title, work.year, ...states].filter((part) => part != null).join(", ");
   const place = share(work.resume);
+  const look = ["entry", work.available ? null : "unavailable", arriving ? "arriving" : null].filter(Boolean).join(" ");
   return (
-    <Link className={work.available ? "entry" : "entry unavailable"} to={`/works/${work.id}`} aria-label={label}>
+    <Link className={look} to={`/works/${work.id}`} aria-label={label}>
       <span className="cover">
         {work.poster ? (
           <Picture src={work.poster.address} width={work.poster.width} height={work.poster.height} />
         ) : (
           <span className="placeholder">
-            <Icon name={kindIcon(libraryKindOf(work.kind))} />
+            <Icon name={arriving ? "ticket" : kindIcon(libraryKindOf(work.kind))} />
             <span className="placeholder-title">
               <bdi>{work.title}</bdi>
             </span>

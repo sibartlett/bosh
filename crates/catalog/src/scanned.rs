@@ -29,6 +29,9 @@ pub struct ScanTarget {
     pub connection: Uuid,
     pub root: String,
     pub reachable: bool,
+    /// When the last scan that read it to the end began, in milliseconds
+    /// since 1970: none before its first has.
+    pub scanned_at: Option<i64>,
 }
 
 /// A location to watch and walk, as the scanner's watcher needs it.
@@ -164,7 +167,7 @@ impl Catalog {
     pub async fn scan_target(&self, location: Uuid) -> Result<Option<ScanTarget>, CatalogError> {
         let row = sqlx::query!(
             r#"SELECT l.id AS "id!: Uuid", l.library_id AS "library!: Uuid", b.kind, l.connection_id AS "connection!: Uuid",
-                      l.root, l.reachable AS "reachable!: bool"
+                      l.root, l.reachable AS "reachable!: bool", l.scanned_at
                FROM locations l JOIN libraries b ON b.id = l.library_id WHERE l.id = ?1"#,
             location
         )
@@ -177,6 +180,7 @@ impl Catalog {
             connection: r.connection,
             root: r.root,
             reachable: r.reachable,
+            scanned_at: r.scanned_at,
         }))
     }
 
@@ -242,15 +246,29 @@ impl Catalog {
         Ok(())
     }
 
+    /// A scan of all of `location` that began at `at` read it to the end.
+    pub async fn set_scanned(&self, location: Uuid, at: i64) -> Result<(), CatalogError> {
+        let mut tx = self.db.write().await?;
+        sqlx::query!("UPDATE locations SET scanned_at = ?2 WHERE id = ?1", location, at).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// Whether a location's files can be read now. Its works' availability
     /// follows.
     pub async fn set_reachable(&self, location: Uuid, reachable: bool) -> Result<(), CatalogError> {
+        let now = now_ms(&self.context);
         let mut tx = self.db.write().await?;
-        let changed =
-            sqlx::query!("UPDATE locations SET reachable = ?2 WHERE id = ?1 AND reachable != ?2", location, reachable)
-                .execute(&mut *tx)
-                .await?
-                .rows_affected();
+        let changed = sqlx::query!(
+            "UPDATE locations SET reachable = ?2, offline_since = CASE WHEN ?2 THEN NULL ELSE ?3 END
+             WHERE id = ?1 AND reachable != ?2",
+            location,
+            reachable,
+            now
+        )
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
         if changed > 0 {
             let works = sqlx::query_scalar!(
                 r#"SELECT DISTINCT c.work_id AS "work!: Uuid" FROM files f
@@ -260,7 +278,6 @@ impl Catalog {
             )
             .fetch_all(&mut *tx)
             .await?;
-            let now = now_ms(&self.context);
             for work in works {
                 availability(&mut tx, work, now).await?;
             }

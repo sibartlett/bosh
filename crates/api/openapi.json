@@ -759,6 +759,552 @@
         "x-access": "session"
       }
     },
+    "/api/v1/libraries/needs-match": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "The copies waiting for a match, in every library or one, newest first,\nat most 100.",
+        "operationId": "list_needs_match",
+        "parameters": [
+          {
+            "name": "library",
+            "in": "query",
+            "description": "Only this library's.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The works waiting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WaitingList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`library` isn't an id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/libraries/needs-match/{work}/candidates/{candidate}/poster": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "A candidate's poster, small, fetched from the provider the first time\nit's asked for and kept.",
+        "operationId": "get_needs_match_poster",
+        "parameters": [
+          {
+            "name": "work",
+            "in": "path",
+            "description": "The work waiting",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "candidate",
+            "in": "path",
+            "description": "The candidate's id, as its `poster` address has it",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The poster",
+            "content": {
+              "image/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/PictureBytes"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such candidate, or it has no poster that can be fetched",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/libraries/needs-match/{work}/choose": {
+      "post": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Matches a work waiting to the work the provider knows by `id`, as the\nowner's choice, which later scans and matches keep; with `alike`, the\nworks named alike in its folder too. Its details are fetched at once,\nand its pictures follow.",
+        "operationId": "choose_needs_match",
+        "parameters": [
+          {
+            "name": "work",
+            "in": "path",
+            "description": "The work waiting",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChooseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Matched",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChoiceInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a choice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The work isn't waiting for a match",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It changed meanwhile, or it's kept apart from that work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The provider has no such work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "There's no provider to ask, or it can't be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/libraries/needs-match/{work}/lookup": {
+      "post": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Looks up a work waiting by the id a provider knows it by; what's found\nbecomes its one candidate, and none is found for an id the provider\ndoesn't know.",
+        "operationId": "look_up_needs_match",
+        "parameters": [
+          {
+            "name": "work",
+            "in": "path",
+            "description": "The work waiting",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LookUpRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "What was found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CandidateList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a look-up",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The work isn't waiting for a match",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It changed meanwhile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The provider or id can't be used, or the provider doesn't know it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "There's no provider to ask, or it can't be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/libraries/needs-match/{work}/own": {
+      "post": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Makes a work waiting the owner's own: a home video, a concert, anything\nno provider has. It keeps the name its files gave, and isn't asked of\nproviders again.",
+        "operationId": "own_needs_match",
+        "parameters": [
+          {
+            "name": "work",
+            "in": "path",
+            "description": "The work waiting",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "It's the owner's own"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The work isn't waiting for a match",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It changed meanwhile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/libraries/needs-match/{work}/search": {
+      "post": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Searches the provider again for a work waiting, by another title or\nyear; what's found becomes its candidates, scored against what was\nsearched for.",
+        "operationId": "search_needs_match",
+        "parameters": [
+          {
+            "name": "work",
+            "in": "path",
+            "description": "The work waiting",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "What was found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CandidateList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a search",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The work isn't waiting for a match",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It changed meanwhile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The title or year can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "There's no provider to ask, or it can't be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/libraries/order": {
       "put": {
         "tags": [
@@ -819,6 +1365,115 @@
           },
           "422": {
             "description": "It doesn't name every library once",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/libraries/problems": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "The files the probe couldn't read, in every library, at most 200.",
+        "operationId": "list_problems",
+        "responses": {
+          "200": {
+            "description": "The files with problems",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/libraries/problems/{file}/retry": {
+      "post": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Tries a file with a problem again now: it's probed again ahead of other\nwork, and leaves the list once it reads; it stays meanwhile.",
+        "operationId": "retry_problem",
+        "parameters": [
+          {
+            "name": "file",
+            "in": "path",
+            "description": "The file's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "It's queued to be read again"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The file has no problem now, or isn't there",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Its folder is offline",
             "content": {
               "application/json": {
                 "schema": {
@@ -1203,7 +1858,210 @@
         "x-access": "session"
       }
     },
+    "/api/v1/libraries/{id}/locations/{location}/forget": {
+      "post": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Forgets an offline folder's files: an administrator says they're gone\nfor good (scanning.md#finding-changes). Nothing on disk is touched. Its\ncopies go, and works with no other copy go as catalog.md#when-works-go\nsays; the folder stays in the library, and if it comes back its files\nare scanned as new. Can't be undone.",
+        "operationId": "forget_location",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The library's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "location",
+            "in": "path",
+            "description": "The location's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Forgotten",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forgotten"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such library or location",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The folder is online, or being scanned",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/libraries/{id}/locations/{location}/scan": {
+      "post": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Scans one of a library's folders now, ahead of other work: \"Check\nagain\", for one that's offline.",
+        "operationId": "scan_location",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The library's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "location",
+            "in": "path",
+            "description": "The location's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "The scan is queued"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such library or location",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/libraries/{id}/scan": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "How far a library's scan has got: its stages while it runs, with the\ntime left once the pace is known, and its files past the scan. A client\nasks again every few seconds while the event stream says it runs.",
+        "operationId": "get_library_scan",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The library's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Its scan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScanStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such library",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
       "post": {
         "tags": [
           "libraries"
@@ -3228,6 +4086,43 @@
           }
         }
       },
+      "ChoiceInfo": {
+        "type": "object",
+        "description": "What a choice did.",
+        "required": [
+          "work",
+          "alike"
+        ],
+        "properties": {
+          "alike": {
+            "type": "integer",
+            "description": "How many works named alike went with it.",
+            "minimum": 0
+          },
+          "work": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The work it's in now: itself, or one it was merged into, as another\ncopy."
+          }
+        }
+      },
+      "ChooseRequest": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "alike": {
+            "type": "boolean",
+            "description": "Whether the works named alike in its folder are that work too."
+          },
+          "id": {
+            "type": "string",
+            "description": "The provider's id of the work it is: a candidate's, or any."
+          }
+        },
+        "additionalProperties": false
+      },
       "ConnectionChangeRequest": {
         "type": "object",
         "properties": {
@@ -3815,6 +4710,20 @@
           }
         }
       },
+      "Forgotten": {
+        "type": "object",
+        "description": "How many files were forgotten.",
+        "required": [
+          "files"
+        ],
+        "properties": {
+          "files": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
       "HealthView": {
         "type": "object",
         "description": "How a connection is.",
@@ -4062,6 +4971,23 @@
           }
         }
       },
+      "LibraryName": {
+        "type": "object",
+        "description": "A library, as a work waiting names it.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "LibraryOrderRequest": {
         "type": "object",
         "required": [
@@ -4127,7 +5053,10 @@
           "id",
           "connection",
           "root",
-          "reachable"
+          "reachable",
+          "files",
+          "watched",
+          "walk_every_hours"
         ],
         "properties": {
           "connection": {
@@ -4135,9 +5064,28 @@
             "format": "uuid",
             "description": "The connection whose files these are: this computer, for a folder."
           },
+          "files": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its files there now."
+          },
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "last_scanned": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When its last scan that read it to the end began; none before its\nfirst has."
+          },
+          "offline_since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Since when it's been offline, where that's known."
           },
           "reachable": {
             "type": "boolean",
@@ -4146,8 +5094,36 @@
           "root": {
             "type": "string",
             "description": "A folder on this computer, or a root in the connection's store."
+          },
+          "walk_every_hours": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How often it's walked whole: daily when watched, as a safety net,\nelse every 6 hours.",
+            "minimum": 0
+          },
+          "watched": {
+            "type": "boolean",
+            "description": "Whether it's watched for changes now (scanning.md#finding-changes);\nelse it's walked on a schedule."
           }
         }
+      },
+      "LookUpRequest": {
+        "type": "object",
+        "required": [
+          "provider",
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The provider's id: `577922` on TMDB, `tt6723592` on IMDb."
+          },
+          "provider": {
+            "type": "string",
+            "description": "`tmdb` or `imdb`."
+          }
+        },
+        "additionalProperties": false
       },
       "LoweredFor": {
         "type": "string",
@@ -4322,6 +5298,54 @@
             "format": "int32",
             "description": "Its height in lines: 2160, 1080, 720 or 480, or the copy's own\nwhen shorter. Null when the copy's size isn't known: the quality is\nnamed by its bitrate alone.",
             "minimum": 0
+          }
+        }
+      },
+      "ParsedName": {
+        "type": "object",
+        "description": "What a file's name says (scanning.md#names).",
+        "required": [
+          "title"
+        ],
+        "properties": {
+          "edition": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "imdb_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "part": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Its disc's number, in a stack.",
+            "minimum": 0
+          },
+          "title": {
+            "type": "string"
+          },
+          "tmdb_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "An id the name gave: TMDB's, then IMDb's."
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -4704,6 +5728,80 @@
           }
         }
       },
+      "ProblemInfo": {
+        "type": "object",
+        "description": "A file the probe couldn't read.",
+        "required": [
+          "id",
+          "library",
+          "path",
+          "kind",
+          "tries",
+          "retrying"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The file's id."
+          },
+          "kind": {
+            "type": "string",
+            "description": "`rejected`: FFprobe read it and found no video or audio it can\nplay, or found it damaged; `unreadable`: it couldn't be opened just\nnow (its disk or share asleep, its permissions). More may come."
+          },
+          "library": {
+            "$ref": "#/components/schemas/LibraryName"
+          },
+          "path": {
+            "type": "string",
+            "description": "Its whole path."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What FFprobe said, for a file it rejected."
+          },
+          "retry_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it's tried again by itself, for one that couldn't be opened."
+          },
+          "retrying": {
+            "type": "boolean",
+            "description": "Whether it's being tried again now: it stays listed until the probe\nhas read it, or failed again."
+          },
+          "tries": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many times in a row it couldn't be opened."
+          }
+        }
+      },
+      "ProblemList": {
+        "type": "object",
+        "description": "The files with problems, by library and path.",
+        "required": [
+          "items",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProblemInfo"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Every file with a problem: more than are listed when there are over\n200."
+          }
+        }
+      },
       "ProfileBody": {
         "type": "object",
         "description": "What a device plays (playback.md#device-profiles). Names the server\ndoesn't know are dropped; lists past 64 entries are cut.",
@@ -4912,6 +6010,31 @@
           "4m",
           "2m"
         ]
+      },
+      "ReasonInfo": {
+        "type": "object",
+        "description": "Why a candidate scored as it did.",
+        "required": [
+          "kind",
+          "good"
+        ],
+        "properties": {
+          "good": {
+            "type": "boolean",
+            "description": "Whether it counts for the candidate."
+          },
+          "kind": {
+            "type": "string",
+            "description": "`title_same`, `title_partly`, `title_different`, `year_same`,\n`year_one_off`, `year_off`, `year_unknown`, or `entered` for one\nlooked up by its id. More may come: a client shows one it doesn't\nknow by `good` alone, or not at all."
+          },
+          "years_off": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
       },
       "Refetch": {
         "type": "object",
@@ -5132,6 +6255,86 @@
           "recently_added"
         ]
       },
+      "ScanStatus": {
+        "type": "object",
+        "description": "How far a library's scan has got (scanning.md#progress), and its files\npast it.",
+        "required": [
+          "scanning",
+          "first",
+          "listed",
+          "found",
+          "to_read",
+          "read",
+          "grouped",
+          "files",
+          "identified",
+          "fetched"
+        ],
+        "properties": {
+          "fetched": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "files": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The library's files, and how many have got through identifying\n(matched, or waiting in Needs a match) and fetching."
+          },
+          "first": {
+            "type": "boolean",
+            "description": "Whether one of the scans running is its location's first: the\nlibrary is filling, which Home says above its rows."
+          },
+          "found": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The scans running: the files found, those new or changed to read\nand read, and those in their copies, ready to play (all found, once\ndone).",
+            "minimum": 0
+          },
+          "grouped": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "identified": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "listed": {
+            "type": "boolean",
+            "description": "Whether every scan running has listed its files and counted those\nit has to read, so `found` and `to_read` are all there are."
+          },
+          "read": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "scanning": {
+            "type": "boolean",
+            "description": "Whether one of its locations is being scanned now."
+          },
+          "seconds_left": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "About how long the scans running have left, once the pace can be\ntold; none until then, or while nothing runs.",
+            "minimum": 0
+          },
+          "started": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the earliest scan running began."
+          },
+          "to_read": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
       "ScreenBody": {
         "type": "object",
         "required": [
@@ -5148,6 +6351,27 @@
             "format": "int64"
           }
         }
+      },
+      "SearchRequest": {
+        "type": "object",
+        "required": [
+          "title"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "The title to search for: 1 to 500 characters."
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Only works from about this year, when given."
+          }
+        },
+        "additionalProperties": false
       },
       "SearchResults": {
         "type": "object",
@@ -5600,6 +6824,92 @@
             "type": "integer",
             "format": "int64",
             "description": "How long it lasted, or has so far."
+          }
+        }
+      },
+      "WaitingInfo": {
+        "type": "object",
+        "description": "A work waiting for a match.",
+        "required": [
+          "id",
+          "library",
+          "title",
+          "path",
+          "parsed",
+          "files",
+          "tried",
+          "candidates",
+          "alike"
+        ],
+        "properties": {
+          "alike": {
+            "type": "integer",
+            "description": "How many other works waiting are in the same folder, named alike: a\nchoice can be theirs too.",
+            "minimum": 0
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CandidateInfo"
+            },
+            "description": "The best candidates, best first; none when the provider found\nnothing like it."
+          },
+          "files": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many files its copies have."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The work's id: it's in its library meanwhile, titled as its files'\nnames say, and plays like any other."
+          },
+          "library": {
+            "$ref": "#/components/schemas/LibraryName"
+          },
+          "parsed": {
+            "$ref": "#/components/schemas/ParsedName",
+            "description": "What that file's name says."
+          },
+          "path": {
+            "type": "string",
+            "description": "Its first file, by its whole path."
+          },
+          "title": {
+            "type": "string",
+            "description": "As its files' names say."
+          },
+          "tried": {
+            "type": "string",
+            "description": "When the provider was last asked."
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "WaitingList": {
+        "type": "object",
+        "description": "The works waiting for a match, newest first.",
+        "required": [
+          "items",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WaitingInfo"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "Every work waiting: more than are listed when there are over 100.",
+            "minimum": 0
           }
         }
       },

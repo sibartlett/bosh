@@ -13,7 +13,10 @@ whole, and of Server and Connections what setup lets you skip; the other
 areas' entries say they come later), Skip to content, `/` to search and the server bar; Home's rows from
 `/api/v1/home` (the hero from Continue Watching, the rest of it, each
 library's Recently Added), unknown row kinds skipped, and filling while
-a library is scanned; a library as a grid of posters by title, a page at a
+a library is scanned, with a library's first scan above the rows (the
+files ready, the time left once known, Details to Settings for
+administrators, and Dismiss once it's finished) and the works it finds
+arriving with Bosh's ticket mark; a library as a grid of posters by title, a page at a
 time, with placeholders, the watched and unavailable badges and the
 place, and Scan now for administrators of film libraries; a work's page
 with its banner, poster, facts (year, runtime, age rating, genres, and
@@ -665,6 +668,20 @@ and Upkeep (Automation, Notifications, Backups, Logs).
   language or country says what's fetched again in the background. The
   other areas, and the rest of these two, come with their phases; every
   area's entry shows from the start, so Settings shows its shape.
+- Libraries has three tabs, each with its count: Libraries, Needs a match
+  and Files with problems ([scanning.md](scanning.md#needs-a-match)). A
+  library's card shows its scan as it runs (the stages found, read,
+  grouped, identified and fetched, each with its count, and the time
+  left once known, else "Working out the time left…"), else when it was
+  last scanned; each folder's row says how it finds changes, its last
+  scan and files, and, offline, since when, with Check again and Forget
+  for files gone for good, which asks first. Needs a match lists each
+  work waiting with its path, what was read from it, and the candidate
+  list ([DESIGN.md](../DESIGN.md#the-candidate-list)), with the works
+  named alike in its folder ticked to go with a choice; a choice is said
+  where the work was. Not yet: Background work, which waits for the
+  server's ([scanning.md](scanning.md#background-work)), and Undo after
+  a choice.
 
 ## Activity
 

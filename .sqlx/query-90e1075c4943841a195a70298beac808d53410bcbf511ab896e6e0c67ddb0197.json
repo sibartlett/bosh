@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT f.location_id AS \"location!: Uuid\", l.reachable AS \"reachable!: bool\"\n               FROM files f JOIN locations l ON l.id = f.location_id\n               WHERE f.id = ?1 AND f.missing_since IS NULL AND (f.probe_error IS NOT NULL OR f.probe_tries > 0)",
+  "describe": {
+    "columns": [
+      {
+        "name": "location!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "location_id"
+          }
+        }
+      },
+      {
+        "name": "reachable!: bool",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "reachable"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "90e1075c4943841a195a70298beac808d53410bcbf511ab896e6e0c67ddb0197"
+}

@@ -1,7 +1,8 @@
 // Settings, for administrators (specs/web.md#administration,
 // DESIGN.md#the-shell): a side list of its areas in four groups beside the
 // area open, or on phones the list as a page of its own. Loaded on demand.
-// Phase 1a has Libraries and Playback whole, and of Server and Connections
+// Phase 1a has Libraries (with Needs a match and Files with problems) and
+// Playback whole, and of Server and Connections
 // what setup lets you skip; every other area's entry is here, saying it
 // comes later.
 import { useSyncExternalStore, type ReactNode } from "react";
@@ -11,6 +12,7 @@ import { isAdmin } from "../shell";
 import { cx, EmptyState, Icon } from "../ui";
 import { areas, groups, isArea, type AreaId } from "./areas";
 import { Announcer, AreaHead, LaterNote } from "./common";
+import { NeedsMatchPage, ProblemsPage } from "./attention";
 import { ConnectionsArea } from "./ConnectionsArea";
 import { LibrariesArea, LibraryPage } from "./LibrariesArea";
 import { PlaybackArea } from "./PlaybackArea";
@@ -43,6 +45,8 @@ export default function SettingsPage({ me }: { me: Me }) {
       <Routes>
         <Route index element={<Index />} />
         <Route path="libraries/new" element={<Beside area="libraries"><LibraryPage id={null} /></Beside>} />
+        <Route path="libraries/match" element={<Beside area="libraries"><NeedsMatchPage /></Beside>} />
+        <Route path="libraries/problems" element={<Beside area="libraries"><ProblemsPage /></Beside>} />
         <Route path="libraries/:id" element={<LibraryById />} />
         <Route path=":area" element={<AreaById />} />
         <Route path="*" element={<Navigate to="/settings" replace />} />

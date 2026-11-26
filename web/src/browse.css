@@ -893,8 +893,47 @@ progress::-moz-progress-bar {
   }
 }
 
+/* A work a scan has just found, coming into its row (DESIGN.md#poster). */
+.entry.arriving {
+  animation: entry-arrive 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes entry-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .entry:hover .cover img {
     transform: none;
+  }
+  .entry.arriving {
+    animation: none;
+  }
+}
+
+/* A scan's bar (DESIGN.md#progress-and-status-bars): files ready. */
+progress.scan-bar {
+  height: 6px;
+  border-radius: var(--radius-full);
+}
+progress.scan-bar::-webkit-progress-value {
+  background: var(--color-accent);
+}
+progress.scan-bar::-moz-progress-bar {
+  background: var(--color-accent);
+}
+/* The scan's mark turns slowly while it runs; still, with reduced motion. */
+.scan-turning {
+  animation: scan-turn 2.4s linear infinite;
+}
+@keyframes scan-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scan-turning {
+    animation: none;
   }
 }

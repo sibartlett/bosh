@@ -22,12 +22,12 @@ In `crates/playback`, the probe, as a job that
 probes files with none (or an older prober's) one at a time,
 queued with a scan and every minute, and keeps a file FFprobe rejects with
 the reason until it changes or a scan is asked for; one that can't be
-probed now waits longer each time. Not yet: probing as a step of the scan
-itself, the list of files with problems, NFOs of other kinds than
-movies, extras as
-works, `.plexignore`, scanning only the folders that changed, an
-administrator confirming an
-offline location's files gone, the Needs a match screen, choosing
+probed now waits longer each time. Built in Settings → Libraries: Needs a
+match, Files with problems, each library's scan as it runs, and each
+location's row, with Forget for an offline one's files
+([Needs a match](#needs-a-match), [Progress](#progress)). Not yet: probing
+as a step of the scan itself, NFOs of other kinds than movies, extras as
+works, `.plexignore`, scanning only the folders that changed, choosing
 among pictures by language, resizing them, people, ratings, collections, refreshing, other providers, and
 shows and music.
 Meets LIB-1 to LIB-5 in the [overview](overview.md#library-lib), with
@@ -476,6 +476,30 @@ their posters, years and why they scored as they did:
   looked up, and it's tried at the next run once the budget's back-off
   allows.
 
+Built for movies, in `crates/api` (`needs_match.rs`) over the catalog and
+the matcher:
+
+- The list is the works waiting, newest first, at most 100, each with its
+  first file's path, what `scan::names` reads from that file's name, its
+  library, when the provider was last asked, how many other works waiting
+  in the same folder share its folded title and year, and the candidates
+  the last attempt kept. Each candidate keeps its poster's address and why
+  it scored as it did: the title the same, partly or different, the year
+  the same, one off, so many off or unknown, or looked up by its id.
+- A candidate's poster is fetched on demand, from the public internet
+  only, kept as a blob, and served by Bosh, so the page loads no picture
+  from elsewhere.
+- **Search again** and **enter an id** (TMDB, or IMDb through TMDB's find)
+  replace the candidates the work keeps; an id found counts 100.
+- **Choose** writes the match as the owner's (`copies.work_by_owner`), so
+  no later scan or match second-guesses it, for the work and, when asked,
+  each work named alike in its folder; its details and artwork are then
+  fetched as any match's are.
+- **Mark as the owner's own** keeps the name from the path, likewise
+  marked as the owner's.
+- Not yet: Undo after a choice, and shows, where a choice would go to the
+  rest of a season's episodes.
+
 ## Providers
 
 Providers are connections with the `MetadataProvider` role, each with its
@@ -586,6 +610,10 @@ For an identified work, in the library's language and country
 
 ## Background work
 
+None of this is built yet: no markers, seek previews, chapter pictures or
+subtitle extraction run, so Settings → Libraries has no Background work
+section until they do.
+
 Work that reads whole files, done when it bothers no one, as Pley's
 library work is. It is the queue's Idle class, or Waiting when someone
 opens a title ([overview.md](overview.md#work-and-the-scheduler)):
@@ -619,12 +647,37 @@ opens a title ([overview.md](overview.md#work-and-the-scheduler)):
 ## Progress
 
 - Each library shows its scan: files found, read, grouped, identified,
-  fetched, with time left once the pace can be told; on the event stream
-  for the web client ([web.md](web.md#home)). So far the stream says when
-  each location's scan starts and ends (`scan_started`, `scan_finished`;
-  [api.md](api.md#events)); the counts come later.
-- Settings → Libraries lists each location's last scan, how it finds
-  changes, whether it's online, and what waits in Needs a match.
+  fetched, with time left once the pace can be told. The event stream
+  says when each location's scan starts and ends (`scan_started`,
+  `scan_finished`; [api.md](api.md#events)); while one runs, a client asks
+  `GET /libraries/{id}/scan` every few seconds for the counts. The
+  scanner keeps each running scan's progress in memory: whether it has
+  listed everything, the files found, those new or changed to read and
+  read, and those grouped into copies. Identified and fetched are the
+  library's files past matching and fetching, counted from the catalog.
+  The time left is the reading's pace, told once a scan has counted all
+  it has to read and read for 10 seconds, the longest of the scans
+  running side by side, and none while any of them can't tell yet. A
+  location no scan has yet read to the end is having its first, said once
+  its listing has found it (one offline at each try isn't), and Home
+  shows its library filling ([web.md](web.md#home)). Locations walked
+  before `scanned_at` was kept count as scanned.
+- Settings → Libraries lists each location's last scan (the last that
+  read it to the end), how it finds
+  changes (watched, or walked every 6 hours), its files, whether it's
+  online, and since when it's been offline (from when the scan first
+  found it so; locations offline before that have no date), with Check
+  again, which scans it now, and, for an offline one, Forget: the
+  administrator confirms its files are gone, and Bosh forgets them, the
+  copies left with no file, and their works with no copy left. The files
+  on disk are never touched, and an online location's files, or one being
+  scanned, can't be forgotten. Check again, like Scan now, tries again
+  the files the probe rejected. Its tabs are Needs a match and Files with
+  problems: the files the probe rejected, with FFprobe's reason, or
+  couldn't open, with how many times and when it tries again, each with
+  Try again now, which keeps it listed, marked as being tried, until the
+  probe has read it or failed again, and can't while its location is
+  offline.
 - Background work shows what it is doing and why the rest waits
   ("Waiting for quiet hours, from 02:00").
 

@@ -30,6 +30,7 @@ pub mod fix;
 pub mod people;
 pub mod picture;
 pub mod score;
+mod waiting;
 
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
@@ -42,9 +43,10 @@ use jobs::{BoxFuture, Claim, Class, Done, Handler, JobCx, JobError, Schedule};
 use metadata_api::{MetadataProvider, Movie, MovieSearch, ProviderError, provider_of};
 use uuid::Uuid;
 
-pub use crate::artwork::{FETCH, FetchError, Fetched, Fetcher, picture_client};
+pub use crate::artwork::{FETCH, FetchError, Fetched, Fetcher, keep_picture, picture_client};
 pub use crate::blobs::Blobs;
 use crate::score::Decision;
+pub use crate::waiting::{Chosen, Searched};
 
 /// The job that matches works not yet identified: its subject is a
 /// library's id, or empty for every library.
@@ -120,7 +122,7 @@ impl Matcher {
         }
     }
 
-    async fn provider(&self) -> Result<Option<Arc<dyn MetadataProvider>>, MatchError> {
+    pub(crate) async fn provider(&self) -> Result<Option<Arc<dyn MetadataProvider>>, MatchError> {
         Ok(provider(&self.connections).await?)
     }
 
@@ -398,17 +400,29 @@ async fn search(
     }
     Ok(match score::decide(&work.title, year, &candidates) {
         Decision::Take(found) => Ok(found.id.clone()),
-        Decision::Unsure(scored) => Err(scored
-            .into_iter()
-            .take(CANDIDATES_KEPT)
-            .map(|s| MatchCandidate {
-                id: s.candidate.id.clone(),
-                title: s.candidate.title.clone(),
-                year: s.candidate.year.map(i64::from),
-                score: s.score,
-            })
-            .collect()),
+        Decision::Unsure(scored) => Err(scored.into_iter().take(CANDIDATES_KEPT).map(|s| candidate(&s)).collect()),
     })
+}
+
+/// A scored candidate, as the catalog keeps it for Needs a match.
+fn candidate(scored: &score::Scored<'_>) -> MatchCandidate {
+    MatchCandidate {
+        id: scored.candidate.id.clone(),
+        title: scored.candidate.title.clone(),
+        year: scored.candidate.year.map(i64::from),
+        score: scored.score,
+        poster: scored.candidate.poster.clone(),
+        poster_blob: None,
+        reasons: scored
+            .reasons
+            .iter()
+            .map(|r| catalog::MatchReason {
+                kind: r.name().to_owned(),
+                good: r.good(),
+                years_off: r.years_off().map(i64::from),
+            })
+            .collect(),
+    }
 }
 
 /// A provider's movie, as the catalog writes it, with its age rating in

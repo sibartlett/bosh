@@ -316,3 +316,61 @@ async fn libraries_with_the_servers_language_or_country_go_on_following_it() {
     assert_eq!(follows, [(true, true), (false, true), (true, false), (false, false)]);
     db.close().await;
 }
+
+#[tokio::test]
+async fn locations_walked_before_have_had_their_first_scan() {
+    // As an older server's database meets the step that records when a
+    // location was last read to the end.
+    const STEP: i64 = 20_261_229_000_000;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bosh.db");
+    let mut before =
+        sqlx::migrate::Migrator::new(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/migrations")))
+            .await
+            .unwrap();
+    assert!(before.migrations.iter().any(|m| m.version == STEP));
+    before.migrations = before.migrations.iter().filter(|m| m.version < STEP).cloned().collect::<Vec<_>>().into();
+    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(&path).create_if_missing(true);
+    let pool = sqlx::SqlitePool::connect_with(options).await.unwrap();
+    before.run(&pool).await.unwrap();
+    sqlx::query(
+        "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
+         VALUES (?1, 'Movies', 'movies', 1, 'en', 'US', 0, 1)",
+    )
+    .bind(id(1))
+    .execute(&pool)
+    .await
+    .unwrap();
+    // One walked with files found, one never walked, and one walked but
+    // never found (offline at each try).
+    for (n, walked) in [(2, Some(1_795_000_000_000_i64)), (3, None), (4, Some(1_795_000_000_000))] {
+        sqlx::query(
+            "INSERT INTO locations (id, library_id, connection_id, root, position, walked_at)
+             VALUES (?1, ?2, ?3, '/movies' || ?4, ?4, ?5)",
+        )
+        .bind(id(n))
+        .bind(id(1))
+        .bind(id(9))
+        .bind(i64::from(n))
+        .bind(walked)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO files (id, location_id, path, size, change_seq, added) VALUES (?1, ?2, 'Heat.mkv', 1, 1, 0)",
+    )
+    .bind(id(5))
+    .bind(id(2))
+    .execute(&pool)
+    .await
+    .unwrap();
+    pool.close().await;
+
+    let db = Db::open(&path).await.unwrap();
+    db.migrate().await.unwrap();
+    let scanned: Vec<Option<i64>> =
+        sqlx::query_scalar("SELECT scanned_at FROM locations ORDER BY position").fetch_all(db.read()).await.unwrap();
+    assert_eq!(scanned, [Some(1_795_000_000_000), None, None]);
+    db.close().await;
+}

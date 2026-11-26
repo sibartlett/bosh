@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT l.id AS \"id!: Uuid\", l.library_id AS \"library!: Uuid\", b.kind, l.connection_id AS \"connection!: Uuid\",\n                      l.root, l.reachable AS \"reachable!: bool\"\n               FROM locations l JOIN libraries b ON b.id = l.library_id WHERE l.id = ?1",
+  "query": "SELECT l.id AS \"id!: Uuid\", l.library_id AS \"library!: Uuid\", b.kind, l.connection_id AS \"connection!: Uuid\",\n                      l.root, l.reachable AS \"reachable!: bool\", l.scanned_at\n               FROM locations l JOIN libraries b ON b.id = l.library_id WHERE l.id = ?1",
   "describe": {
     "columns": [
       {
@@ -68,6 +68,17 @@
             "name": "reachable"
           }
         }
+      },
+      {
+        "name": "scanned_at",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "scanned_at"
+          }
+        }
       }
     ],
     "parameters": {
@@ -79,8 +90,9 @@
       false,
       false,
       false,
-      false
+      false,
+      true
     ]
   },
-  "hash": "d09c841356f6bd22a1fc7aff7ca1eba7918de4161e826ffeb73c718dbc3ab6eb"
+  "hash": "681167f97cfb3413e8c903c50acb7dfb69b1a108482c66fda8d8790cbb9d18a5"
 }

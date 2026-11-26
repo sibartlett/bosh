@@ -12,6 +12,7 @@ import { duration } from "./format";
 import { PlayButton } from "./play";
 import { isAdmin, librariesQuery, useScanning } from "./shell";
 import { fillEvery, Picture, PosterCard, Shelf, ShelfSkeleton } from "./browse";
+import { HomeScanStatus, useArrivals } from "./scanStatus";
 import { EmptyState, Problem, Skeleton, Stale } from "./ui";
 
 export const homeQuery = { queryKey: ["home"], queryFn: () => call(api.GET("/api/v1/home")) };
@@ -23,6 +24,7 @@ export function HomePage({ me }: { me: Me }) {
   const libraries = useQuery(librariesQuery);
   const scanning = useScanning();
   const home = useQuery({ ...homeQuery, refetchInterval: scanning.size > 0 ? fillEvery : false });
+  const arrived = useArrivals(home.data?.rows.flatMap((row) => row.items.map((work) => work.id)), scanning.size > 0);
   // A failure after they're shown leaves them shown, and says so above.
   if (home.error && !home.data) return <Problem error={home.error} retry={() => void home.refetch()} />;
   if (libraries.error && !libraries.data) return <Problem error={libraries.error} retry={() => void libraries.refetch()} />;
@@ -64,6 +66,7 @@ export function HomePage({ me }: { me: Me }) {
       <div className="home">
         <h1 className="sr-only">Home</h1>
         {stale}
+        <HomeScanStatus me={me} />
         <EmptyState icon="movie" title="Nothing here yet" action={isAdmin(me) && <AddLibrary />}>
           Works arrive here as their libraries are read. A first look takes a few minutes.
         </EmptyState>
@@ -76,11 +79,12 @@ export function HomePage({ me }: { me: Me }) {
     <div className="home">
       <h1 className="sr-only">Home</h1>
       {stale}
+      <HomeScanStatus me={me} />
       {hero && <Hero work={hero} />}
       {rows.map((row) => {
         const items = row === first && hero ? row.items.slice(1) : row.items;
         if (items.length === 0) return null;
-        return <Row key={`${row.kind}-${row.library ?? ""}`} row={row} items={items} />;
+        return <Row key={`${row.kind}-${row.library ?? ""}`} row={row} items={items} arrived={arrived} />;
       })}
       {isAdmin(me) && (
         <div className="add-library">
@@ -94,14 +98,14 @@ export function HomePage({ me }: { me: Me }) {
 /** A library row's link to the whole library: "All movies", for a movie library. */
 const allOf: Record<string, string> = { movies: "All movies", shows: "All shows" };
 
-function Row({ row, items }: { row: HomeRow; items: WorkInfo[] }) {
+function Row({ row, items, arrived }: { row: HomeRow; items: WorkInfo[]; arrived: (id: string) => boolean }) {
   const libraries = useQuery(librariesQuery);
   const kind = libraries.data?.items.find((library) => library.id === row.library)?.kind;
   const more = row.library ? { to: `/libraries/${row.library}`, label: (kind && allOf[kind]) || "See all" } : undefined;
   return (
     <Shelf title={row.title} more={more}>
       {items.map((work) => (
-        <PosterCard key={work.id} work={work} />
+        <PosterCard key={work.id} work={work} arriving={arrived(work.id)} />
       ))}
     </Shelf>
   );
