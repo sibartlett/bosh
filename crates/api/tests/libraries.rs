@@ -137,7 +137,17 @@ async fn an_administrator_adds_reads_and_removes_a_library() {
     assert!(jobs.iter().any(|j| j.kind == playback::PROBE && j.subject == location), "{jobs:?}");
     assert!(jobs.iter().any(|j| j.kind == metadata::MATCH && j.subject == id), "{jobs:?}");
 
-    let read = json(s.send(Method::GET, &format!("/api/v1/libraries/{id}"), None).await).await;
+    // Read again, it's the same but for what the first scan has done since:
+    // the folder's files and when it was last scanned.
+    let mut read = json(s.send(Method::GET, &format!("/api/v1/libraries/{id}"), None).await).await;
+    assert_eq!(read["locations"][0]["files"], 1);
+    assert!(read["locations"][0]["last_scanned"].is_string());
+    let mut added = added;
+    for value in [&mut read, &mut added] {
+        let folder = value["locations"][0].as_object_mut().unwrap();
+        folder.remove("files");
+        folder.remove("last_scanned");
+    }
     assert_eq!(read, added);
     let list = json(s.send(Method::GET, "/api/v1/libraries", None).await).await;
     assert_eq!(list["items"][0]["id"], id.as_str());

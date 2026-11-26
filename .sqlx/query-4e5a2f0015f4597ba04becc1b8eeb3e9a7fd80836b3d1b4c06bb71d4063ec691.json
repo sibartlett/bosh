@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE locations SET reachable = ?2, offline_since = CASE WHEN ?2 THEN NULL ELSE ?3 END\n             WHERE id = ?1 AND reachable != ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "4e5a2f0015f4597ba04becc1b8eeb3e9a7fd80836b3d1b4c06bb71d4063ec691"
+}

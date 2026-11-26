@@ -213,7 +213,7 @@ fn run(flags: &Flags) -> Result<(), RunError> {
         let jobs = jobs::Jobs::builder(context.clone(), db.clone())
             .handler(health_check)
             .schedule(health_schedule)
-            .handler(scanner)
+            .handler(scanner.clone())
             .handler(watcher.clone())
             .schedule(scan::watch::walks_schedule())
             .handler(matcher)
@@ -245,6 +245,7 @@ fn run(flags: &Flags) -> Result<(), RunError> {
         .with_blobs(blobs)
         .with_fetcher(fetcher)
         .with_playback(playback.clone())
+        .with_scans(scanner, watcher.clone())
         .with_front(Arc::new(move |router| jellyfin.in_front_of(router)));
         // Sessions' progress is written every 10 seconds, and all of it at
         // the stop, before the transcoder and the database go.

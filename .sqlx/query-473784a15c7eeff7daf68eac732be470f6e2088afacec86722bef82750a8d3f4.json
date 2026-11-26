@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT reachable AS \"r!: bool\" FROM locations WHERE id = ?1 AND library_id = ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "r!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "reachable"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "473784a15c7eeff7daf68eac732be470f6e2088afacec86722bef82750a8d3f4"
+}

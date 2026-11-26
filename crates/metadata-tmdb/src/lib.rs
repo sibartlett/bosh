@@ -367,6 +367,10 @@ impl MetadataProvider for Client {
                 .unwrap_or_default())
         })
     }
+
+    fn small_picture(&self, file: &str) -> Option<String> {
+        small_picture(file)
+    }
 }
 
 /// A TMDB id: digits.
@@ -404,6 +408,8 @@ struct SearchResult {
     release_date: Option<String>,
     #[serde(default)]
     popularity: Option<f64>,
+    #[serde(default)]
+    poster_path: Option<String>,
 }
 
 impl SearchResult {
@@ -414,6 +420,11 @@ impl SearchResult {
             original_title: self.original_title.as_deref().and_then(|t| bounded(t, TEXT_AT_MOST)),
             year: self.release_date.as_deref().and_then(year_of),
             popularity: self.popularity.filter(|p| p.is_finite()).unwrap_or(0.0),
+            poster: self
+                .poster_path
+                .as_deref()
+                .filter(|p| is_picture_path(p))
+                .map(|path| format!("{IMAGES}w185{path}")),
             title,
         })
     }
@@ -757,6 +768,12 @@ fn is_imdb_name(id: &str) -> bool {
         .is_some_and(|digits| (1..=12).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit()))
 }
 
+/// Where TMDB keeps the picture named `file`, small.
+fn small_picture(file: &str) -> Option<String> {
+    let path = format!("/{file}");
+    is_picture_path(&path).then(|| format!("{IMAGES}w185{path}"))
+}
+
 /// A picture's path as TMDB gives it: `/` and a file name, nothing that
 /// could lead elsewhere.
 fn is_picture_path(path: &str) -> bool {
@@ -874,5 +891,13 @@ mod tests {
         assert!(is_imdb("tt0113277"));
         assert!(!is_imdb("tt"));
         assert!(!is_imdb("nm0000158"));
+    }
+
+    #[test]
+    fn a_small_picture_is_only_one_tmdb_names() {
+        assert_eq!(small_picture("abc.jpg").as_deref(), Some("https://image.tmdb.org/t/p/w185/abc.jpg"));
+        for bad in ["", ".hidden", "a/b.jpg", "a?b.jpg"] {
+            assert_eq!(small_picture(bad), None, "{bad}");
+        }
     }
 }

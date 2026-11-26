@@ -1,0 +1,57 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT l.id AS \"id!: Uuid\", l.scanned_at, l.offline_since,\n                      (SELECT COUNT(*) FROM files f WHERE f.location_id = l.id AND f.missing_since IS NULL)\n                          AS \"files!: i64\"\n               FROM locations l WHERE l.library_id = ?1 ORDER BY l.position",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "scanned_at",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "scanned_at"
+          }
+        }
+      },
+      {
+        "name": "offline_since",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "offline_since"
+          }
+        }
+      },
+      {
+        "name": "files!: i64",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "549455240d3677172e06cf87778b29d0857df7767e90a27dc632fbca8c864b50"
+}

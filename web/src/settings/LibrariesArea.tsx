@@ -1,22 +1,28 @@
 // Settings → Libraries, whole for phase 1a: the libraries in their shared
-// order, each with its folders and Scan now; adding one; and a library's
+// order, each with its scan as it runs and its folders (how each finds
+// changes, its last scan and files, and what's offline, with Check again
+// and Forget), and Scan now; adding one; and a library's
 // page, where its name, language and country save as they change, folders
 // are added (a movie library's scanned at once) or taken away, and the
 // library removed.
 // Taking a folder away and removing a library ask first; nothing on disk
 // is ever touched.
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 import { api, call, Failure, type Library } from "../api";
+import { count, scanLeft, when } from "../format";
+import { useScanStatus } from "../scanStatus";
 import type { components } from "../schema";
-import { librariesQuery } from "../shell";
-import { Badge, Button, buttonClass, EmptyState, Field, FolderPicker, Icon, IconButton, kindIcon, Notice, Problem, Skeleton } from "../ui";
+import { librariesQuery, useLocationScansEnded, useScans } from "../shell";
+import { Badge, Button, buttonClass, cx, EmptyState, Field, FolderPicker, Icon, IconButton, kindIcon, Notice, Problem, Skeleton } from "../ui";
 import { aboutFields, AreaHead, AskFirst, asError, Choose, fieldError, Section, useEdited, useFlash, useSay } from "./common";
 import { countryChoices, countryName, followsServer, languageChoices, languageName, withServers } from "./places";
+import { LibraryTabs } from "./attention";
 import { serverSettingsQuery } from "./ServerArea";
 
 type Detail = components["schemas"]["LibraryDetailInfo"];
+type Folder = components["schemas"]["LocationInfo"];
 
 export function libraryQuery(id: string) {
   return {
@@ -93,6 +99,7 @@ export function LibrariesArea() {
           </Link>
         }
       />
+      <LibraryTabs />
       {flash && <Notice tone="good" title={flash} />}
       {libraries.error && <Problem error={libraries.error} retry={() => void libraries.refetch()} />}
       {order.error && <Problem error={asError(order.error)} />}
@@ -142,6 +149,7 @@ function LibraryCard(props: {
 }) {
   const { library, detail } = props;
   const say = useSay();
+  const scanning = useScans(library.id).running > 0;
   const scan = useMutation({
     mutationFn: () => call(api.POST("/api/v1/libraries/{id}/scan", { params: { path: { id: library.id } } })),
     onSuccess: () => say(`Scanning ${library.name}.`),
@@ -176,8 +184,14 @@ function LibraryCard(props: {
         </div>
         <div className="flex flex-wrap gap-2">
           {scanned(library.kind) && (
-            <Button kind="secondary" icon="refresh" busy={scan.isPending && "Starting…"} onClick={() => scan.mutate()}>
-              {scan.isSuccess ? "Scan started" : "Scan now"}
+            <Button
+              kind="secondary"
+              icon="refresh"
+              busy={scan.isPending && "Starting…"}
+              disabled={scanning}
+              onClick={() => scan.mutate()}
+            >
+              {scanning ? "Scanning…" : scan.isSuccess ? "Scan started" : "Scan now"}
             </Button>
           )}
           <Link className={buttonClass("quiet")} to={`/settings/libraries/${library.id}`} aria-label={`Edit ${library.name}`}>
@@ -186,12 +200,178 @@ function LibraryCard(props: {
         </div>
       </div>
       {scan.error && <Problem error={scan.error} />}
+      {scanned(library.kind) && detail && <LibraryScan library={library} folders={folders} />}
       {folders.length > 0 && (
         <ul aria-label={`${library.name}'s folders`} className="flex flex-col gap-1">
           {folders.map((folder) => (
-            <FolderRow key={folder.id} root={folder.root} reachable={folder.reachable} />
+            <LocationRow key={folder.id} library={library} folder={folder} />
           ))}
         </ul>
+      )}
+    </li>
+  );
+}
+
+/** The stages a scan goes through (DESIGN.md#progress-and-status-bars). */
+const stages = ["Found", "Read", "Grouped", "Identified", "Fetched"] as const;
+
+/**
+ * A library's scan on its card: while it runs, its stages with their
+ * counts, the files ready and the time left once the pace is known; else
+ * when it was last scanned.
+ */
+function LibraryScan({ library, folders }: { library: Library; folders: Folder[] }) {
+  const status = useScanStatus(library.id);
+  const data = status.data;
+  if (!data?.scanning) {
+    const last = folders.map((f) => f.last_scanned).filter((t): t is string => Boolean(t)).sort().at(-1);
+    return (
+      <p className="flex items-center gap-2 text-sm text-muted">
+        <Icon name="clock" className="size-4" />
+        Last scanned {when(last)}
+      </p>
+    );
+  }
+  // Each stage's count, and what it's out of: done once it has them all.
+  const counts: [number, number][] = [
+    [data.found, data.listed ? data.found : Number.POSITIVE_INFINITY],
+    [data.read, data.listed ? data.to_read : Number.POSITIVE_INFINITY],
+    [data.grouped, data.listed ? data.found : Number.POSITIVE_INFINITY],
+    [data.identified, data.files],
+    [data.fetched, data.files],
+  ];
+  const now = counts.findIndex(([n, of]) => n < of);
+  const heading = `scan-${library.id}`;
+  return (
+    <div role="group" aria-labelledby={heading} className="flex flex-col gap-3 rounded-md bg-sunken p-3">
+      <p className="flex flex-wrap items-center justify-between gap-2">
+        <strong id={heading} className="flex items-center gap-2 text-md font-semibold">
+          <Icon name="refresh" className="scan-turning size-4 text-primary-soft" />
+          Scanning
+        </strong>
+        <span className="text-sm text-ink-soft">{scanLeft(data.seconds_left)}</span>
+      </p>
+      <progress
+        className="scan-bar w-full"
+        max={Math.max(1, data.found)}
+        value={data.listed ? data.grouped : 0}
+        aria-label={`${library.name} scan, files ready`}
+      />
+      <ol className="grid grid-cols-5 gap-2 max-wide:grid-cols-3">
+        {stages.map((label, n) => {
+          const state = now === -1 || n < now ? "done" : n === now ? "now" : "later";
+          return (
+            <li
+              key={label}
+              className={cx(
+                "flex flex-col text-sm",
+                state === "done" ? "text-ink" : state === "now" ? "font-semibold text-primary-strong" : "text-muted",
+              )}
+            >
+              <span className="flex items-center gap-1">
+                {state === "done" && <Icon name="check" className="size-3.5" />}
+                {label}
+                {state === "now" && <span className="sr-only"> (now)</span>}
+              </span>
+              <b className="font-display text-md tabular-nums">{count(counts[n]?.[0] ?? 0)}</b>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}
+
+/**
+ * A folder on a library's card: how it finds changes, its last scan and
+ * files, and, offline, what that means, with Check again, and Forget for
+ * files gone for good.
+ */
+function LocationRow({ library, folder }: { library: Library; folder: Folder }) {
+  const client = useQueryClient();
+  const say = useSay();
+  const [forgetting, setForgetting] = useState(false);
+  const finds = folder.watched ? "Watching for changes" : `Checks for changes every ${folder.walk_every_hours} hours`;
+  const files = `${count(folder.files)} ${folder.files === 1 ? "file" : "files"}`;
+  const path = { id: library.id, location: folder.id };
+  const refresh = () => void client.invalidateQueries({ queryKey: libraryQuery(library.id).queryKey });
+  const check = useMutation({
+    mutationFn: () => call(api.POST("/api/v1/libraries/{id}/locations/{location}/scan", { params: { path } })),
+    onSuccess: () => say(`Checking ${folder.root} again.`),
+  });
+  // Its scan's end, or the folder read again changed, and it can be
+  // checked again (still offline, it says so again).
+  const ended = useLocationScansEnded(folder.id);
+  const { reset } = check;
+  useEffect(() => reset(), [ended, folder, reset]);
+  const forget = useMutation({
+    mutationFn: () => call(api.POST("/api/v1/libraries/{id}/locations/{location}/forget", { params: { path } })),
+    onSuccess: (answer) => {
+      setForgetting(false);
+      refresh();
+      void client.invalidateQueries({ queryKey: ["home"] });
+      say(`Forgot ${count(answer.files)} ${answer.files === 1 ? "file" : "files"}. The folder stays in ${library.name}.`);
+    },
+  });
+  return (
+    <li className="flex flex-col gap-2 rounded-sm bg-sunken px-3 py-2">
+      <div className="flex min-h-9 flex-wrap items-center gap-3">
+        <Icon name="libraries" className="size-5 text-muted" />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <span className="font-mono text-sm break-all">{folder.root}</span>
+          <span className="text-sm text-muted">
+            {finds} · Last scanned {when(folder.last_scanned)} · {files}
+          </span>
+        </div>
+        <Badge tone={folder.reachable ? "state" : "danger"}>{folder.reachable ? "Online" : "Offline"}</Badge>
+      </div>
+      {!folder.reachable && (
+        <Notice
+          tone="trouble"
+          live={false}
+          title={folder.offline_since ? `Offline since ${when(folder.offline_since)}.` : "Offline."}
+          action={
+            <div className="flex flex-wrap gap-2">
+              <Button kind="secondary" icon="refresh" busy={check.isPending && "Asking…"} onClick={() => check.mutate()}>
+                {check.isSuccess ? "Checking…" : "Check again"}
+              </Button>
+              {folder.files > 0 && (
+                <Button kind="quiet" className="text-danger hover:text-danger" onClick={() => setForgetting(true)}>
+                  The files are gone…
+                </Button>
+              )}
+            </div>
+          }
+        >
+          <p>
+            Bosh can't read this folder. Its {files} show as unavailable, and nothing has been removed: when the folder comes
+            back, they return as they were.
+          </p>
+          <p className="text-ink-soft">
+            Check that the disk is on and the share is mounted. If the files are gone for good, say so and Bosh tidies up.
+          </p>
+          {check.error && <Problem error={asError(check.error)} />}
+        </Notice>
+      )}
+      {forgetting && (
+        <AskFirst
+          title={`Forget the ${files} in ${library.name}?`}
+          confirm={`Forget ${files}`}
+          busy={forget.isPending && "Forgetting…"}
+          error={forget.error}
+          onConfirm={() => forget.mutate()}
+          onCancel={() => {
+            setForgetting(false);
+            forget.reset();
+          }}
+        >
+          <p>Nothing on disk is touched: Bosh only reads.</p>
+          <p>
+            The files Bosh knew in <span className="font-mono">{folder.root}</span> leave {library.name}, with the copies they
+            are. Works with no copy left go from the library. The folder stays, and what's in it when it's back is scanned as
+            new.
+          </p>
+        </AskFirst>
       )}
     </li>
   );

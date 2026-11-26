@@ -791,7 +791,8 @@ async fn write_local(
 
 /// Leaves `work`'s `local` fields but those `keep` names to providers,
 /// which write them at their next match or refresh. A work no provider
-/// will write (not yet identified, or locked after: `unlock` false) loses
+/// will write (not yet identified, the owner's own, or locked after:
+/// `unlock` false) loses
 /// their values, but for its title and year, which its files' names give
 /// again (`generated`). `unlock` lifts a lock an NFO set.
 async fn forget(
@@ -808,8 +809,9 @@ async fn forget(
     )
     .fetch_one(&mut **tx)
     .await?;
-    // No provider will write it: not yet identified, or locked after.
-    let clear = row.origin == "unidentified" || !unlock;
+    // No provider will write it: not yet identified, the owner's own, or
+    // locked after.
+    let clear = row.origin != "provider" || !unlock;
     let mut sources = sources_of(&row.field_sources);
     let (mut title, mut year) = (row.title, row.year);
     let mut cleared = Vec::new();

@@ -27,7 +27,7 @@ use crate::error::{ApiError, ErrorCode};
 /// The kinds of picture a work has (catalog.md#artwork).
 pub(crate) const KINDS: &[&str] = &["poster", "backdrop", "logo", "thumb", "banner", "disc", "square"];
 /// How long a picture at an address with its hash is kept.
-const IMMUTABLE: &str = "private, max-age=31536000, immutable";
+pub(crate) const IMMUTABLE: &str = "private, max-age=31536000, immutable";
 /// A picture asked for without its hash is checked each time.
 const CHECKED: &str = "private, no-cache";
 
@@ -154,7 +154,13 @@ pub(crate) async fn serve_blob(state: &AppState, headers: &HeaderMap, hash: &str
     answer(StatusCode::OK, &etag, cache, Some(format), Body::from(bytes))
 }
 
-fn answer(status: StatusCode, etag: &str, cache: &'static str, format: Option<Format>, body: Body) -> Response {
+pub(crate) fn answer(
+    status: StatusCode,
+    etag: &str,
+    cache: &'static str,
+    format: Option<Format>,
+    body: Body,
+) -> Response {
     let mut response = (status, body).into_response();
     let headers = response.headers_mut();
     if let Ok(etag) = HeaderValue::from_str(etag) {

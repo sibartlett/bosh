@@ -16,10 +16,13 @@ pub mod events;
 mod layers;
 mod libraries;
 mod manage;
+mod needs_match;
 mod people;
 mod play;
+mod problems;
 mod search;
 mod settings;
+mod time;
 mod web;
 mod works;
 
@@ -120,11 +123,32 @@ pub(crate) struct Inner {
     pub(crate) fetcher: OnceLock<Arc<metadata::Fetcher>>,
     /// Set once the server has playback ([`Api::with_playback`]).
     pub(crate) playback: OnceLock<playback::Playback>,
+    /// The scanner and the watcher, for scans' progress and how each
+    /// location finds changes ([`Api::with_scans`]).
+    pub(crate) scans: OnceLock<(Arc<scan::Scanner>, Arc<scan::watch::Watcher>)>,
+    /// A client for candidates' posters, made when one's first shown.
+    pictures: OnceLock<Option<integrations::OutsideClient>>,
     /// What answers in front of the API: set by [`Api::with_front`].
     front: OnceLock<Front>,
     pub(crate) stopping: watch::Sender<bool>,
     stop_called: AtomicBool,
     openapi: String,
+}
+
+impl Inner {
+    /// The client candidates' posters are fetched with: the public internet
+    /// only. `None` if it can't be made.
+    pub(crate) fn pictures(&self) -> Option<&integrations::OutsideClient> {
+        self.pictures
+            .get_or_init(|| match metadata::picture_client(self.context.clone()) {
+                Ok(client) => Some(client),
+                Err(err) => {
+                    tracing::error!("the client for pictures can't be made: {err}");
+                    None
+                }
+            })
+            .as_ref()
+    }
 }
 
 impl std::ops::Deref for AppState {
@@ -159,6 +183,8 @@ impl Api {
             blobs: OnceLock::new(),
             fetcher: OnceLock::new(),
             playback: OnceLock::new(),
+            scans: OnceLock::new(),
+            pictures: OnceLock::new(),
             front: OnceLock::new(),
             stopping: watch::Sender::new(false),
             stop_called: AtomicBool::new(false),
@@ -185,6 +211,13 @@ impl Api {
     pub fn with_playback(self, playback: playback::Playback) -> Self {
         // Set once, as the API is made.
         let _ = self.state.playback.set(playback);
+        self
+    }
+
+    /// Scans' progress from `scanner`, and how each location finds changes
+    /// from `watcher` (scanning.md#progress).
+    pub fn with_scans(self, scanner: Arc<scan::Scanner>, watcher: Arc<scan::watch::Watcher>) -> Self {
+        let _ = self.state.scans.set((scanner, watcher));
         self
     }
 
@@ -297,7 +330,13 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(libraries::add_location))
         .routes(routes!(libraries::remove_location))
         .routes(routes!(libraries::folders))
-        .routes(routes!(libraries::scan))
+        .routes(routes!(libraries::scan, libraries::scan_status))
+        .routes(routes!(libraries::scan_location))
+        .routes(routes!(libraries::forget_location))
+        .routes(routes!(needs_match::list))
+        .routes(routes!(needs_match::own))
+        .routes(routes!(problems::list))
+        .routes(routes!(problems::retry))
         .routes(routes!(libraries::works))
         .routes(routes!(artwork::get, manage::choose_artwork))
         .routes(routes!(manage::artwork))
@@ -308,6 +347,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(manage::match_work))
         .routes(routes!(manage::scan))
         .routes(routes!(manage::candidates))
+        .routes(routes!(manage::candidate_poster))
         .routes(routes!(people::get))
         .routes(routes!(people::photo))
         .routes(routes!(search::search))

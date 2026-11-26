@@ -60,6 +60,8 @@ pub struct MovieCandidate {
     pub year: Option<i32>,
     /// The provider's measure of interest in it, for ties.
     pub popularity: f64,
+    /// Where its poster is, small, for choosing among candidates.
+    pub poster: Option<String>,
 }
 
 /// A person's part in a movie (catalog.md#people).
@@ -163,6 +165,17 @@ pub trait MetadataProvider: Send + Sync {
     /// Movies that may be the one `search` describes, best first, at most
     /// a page of them.
     fn search_movies<'a>(&'a self, search: &'a MovieSearch) -> BoxFuture<'a, Result<Vec<MovieCandidate>>>;
+
+    /// Where the provider keeps the picture named `file` (the last part of
+    /// a picture's address, `abc.jpg`), small, for choosing among
+    /// candidates; `None` for a name it doesn't give.
+    fn small_picture(&self, file: &str) -> Option<String>;
+}
+
+/// The name a picture's address ends in: what
+/// [`MetadataProvider::small_picture`] takes.
+pub fn picture_file(url: &str) -> Option<&str> {
+    url.rsplit_once('/').map(|(_, file)| file).filter(|file| !file.is_empty())
 }
 
 /// The [`MetadataProvider`] a connection hands out, if it takes the role.

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO candidate_posters (provider, file, blob) VALUES (?1, ?2, ?3)\n             ON CONFLICT (provider, file) DO UPDATE SET blob = excluded.blob",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "0f89f49adb9dedad563553ee1afe9dc988e579d58d62b7ff11bbaf4d18592643"
+}

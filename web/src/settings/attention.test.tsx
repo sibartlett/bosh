@@ -1,0 +1,416 @@
+// Settings → Libraries for administrators: its tabs, Needs a match, Files
+// with problems, a library's scan on its card, and its folders' rows.
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { forgetShellShown } from "../shell/Shell";
+import { at, events, me, serve, start, type Handler } from "../testing";
+
+const movies = { id: "l1", name: "Movies", kind: "movies" };
+const folder = {
+  id: "f1",
+  connection: "c",
+  root: "/media/Movies",
+  reachable: true,
+  files: 1342,
+  watched: true,
+  walk_every_hours: 24,
+  last_scanned: "2026-11-24T09:31:00Z",
+};
+const detail = (more: Record<string, unknown> = {}) => ({
+  ...movies,
+  language: "en",
+  country: "US",
+  language_follows: true,
+  country_follows: true,
+  locations: [{ ...folder, ...more }],
+});
+const idle = { scanning: false, first: false, listed: true, found: 0, to_read: 0, read: 0, grouped: 0, files: 1342, identified: 1342, fetched: 1342 };
+
+const beast = {
+  id: "w1",
+  library: { id: "l1", name: "Movies" },
+  title: "Beast",
+  year: 2026,
+  path: "/media/Movies/Beast (2026)/Beast.2026.1080p.mkv",
+  parsed: { title: "Beast", year: 2026, edition: "Director's Cut" },
+  files: 1,
+  alike: 2,
+  tried: "2026-11-24T09:31:00Z",
+  candidates: [
+    {
+      provider: "tmdb",
+      id: "1180221",
+      title: "Beast",
+      year: 2026,
+      score: 72,
+      poster: "/api/v1/metadata/posters/tmdb/abc.jpg",
+      reasons: [
+        { kind: "title_same", good: true },
+        { kind: "year_same", good: true },
+        { kind: "something_new", good: true },
+      ],
+    },
+    { provider: "tmdb", id: "760104", title: "The Beast", year: 2023, score: 41, reasons: [{ kind: "title_partly", good: false }, { kind: "year_off", good: false, years_off: 3 }] },
+  ],
+};
+const waiting = (items: unknown[]) => ({ status: 200, body: { items, total: items.length } });
+const unreadable = {
+  id: "p1",
+  library: { id: "l1", name: "Movies" },
+  path: "/media/Movies/Heat (1995)/Heat.mkv",
+  kind: "unreadable",
+  tries: 3,
+  retry_at: "2026-11-25T10:00:00Z",
+  retrying: false,
+};
+const rejected = {
+  id: "p2",
+  library: { id: "l1", name: "Movies" },
+  path: "/media/Movies/Ronin (1998)/Ronin.avi",
+  kind: "rejected",
+  reason: "Invalid data found when processing input",
+  tries: 0,
+  retrying: false,
+};
+
+/** An owner signed in, with Movies, nothing waiting, and `more`. */
+function signedIn(more: Record<string, Handler> = {}) {
+  return serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: me }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [movies] } }),
+    "GET /api/v1/libraries/l1": () => ({ status: 200, body: detail() }),
+    "GET /api/v1/libraries/l1/scan": () => ({ status: 200, body: idle }),
+    "GET /api/v1/libraries/needs-match": () => waiting([]),
+    "GET /api/v1/libraries/problems": () => ({ status: 200, body: { items: [], total: 0 } }),
+    ...more,
+  });
+}
+
+const sentTo = (sent: { route: string; body: unknown }[], route: string) => sent.filter((s) => s.route === route);
+
+beforeEach(() => {
+  vi.stubGlobal("scrollTo", vi.fn());
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+  forgetShellShown();
+});
+
+test("Libraries has three tabs, each with what waits in it", async () => {
+  signedIn({
+    "GET /api/v1/libraries/needs-match": () => waiting([beast]),
+    "GET /api/v1/libraries/problems": () => ({ status: 200, body: { items: [unreadable, rejected], total: 2 } }),
+  });
+  start("/settings/libraries");
+  const tabs = await screen.findByRole("navigation", { name: "Libraries sections" });
+  expect(within(tabs).getByRole("link", { name: "Libraries" }).getAttribute("aria-current")).toBe("page");
+  expect(await within(tabs).findByRole("link", { name: "Needs a match, 1 waiting" })).toBeTruthy();
+  expect(await within(tabs).findByRole("link", { name: "Files with problems, 2 files" })).toBeTruthy();
+  await userEvent.click(within(tabs).getByRole("link", { name: /Needs a match/ }));
+  expect(at.current).toBe("/settings/libraries/match");
+  expect(await screen.findByRole("heading", { level: 1, name: "Needs a match" })).toBeTruthy();
+  await userEvent.click(within(screen.getByRole("navigation", { name: "Libraries sections" })).getByRole("link", { name: /Files with problems/ }));
+  expect(at.current).toBe("/settings/libraries/problems");
+  expect(await screen.findByRole("heading", { level: 1, name: "Files with problems" })).toBeTruthy();
+});
+
+test("a work waiting shows its path, what was read from it, and its candidates with why they scored", async () => {
+  signedIn({ "GET /api/v1/libraries/needs-match": () => waiting([beast]) });
+  start("/settings/libraries/match");
+  const item = await screen.findByRole("listitem", { name: /Beast/ });
+  expect(within(item).getByText("Beast.2026.1080p.mkv")).toBeTruthy();
+  expect(within(item).getByText("/media/Movies/Beast (2026)/")).toBeTruthy();
+  const parsed = within(item).getByLabelText("Parsed from the path");
+  expect(parsed.textContent).toContain("Title Beast");
+  expect(parsed.textContent).toContain("Edition Director's Cut");
+  const candidates = within(item).getByRole("list", { name: "Candidates, best first" });
+  const [best, other] = within(candidates).getAllByRole("listitem", { name: undefined }).filter((li) => li.parentElement === candidates);
+  expect(best?.textContent).toContain("Score 72 out of 100");
+  expect(best?.textContent).toContain("Best match");
+  expect(best?.querySelector("img")?.getAttribute("src")).toBe(beast.candidates[0]?.poster);
+  const why = within(best as HTMLElement).getByRole("list", { name: "Why it scored 72" });
+  // A reason this client doesn't know isn't said.
+  expect(within(why).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+    "For: The title matches exactly",
+    "For: The year matches: 2026",
+  ]);
+  expect(other?.textContent).toContain("Against: The year is 3 years off");
+  expect(other?.textContent).not.toContain("Best match");
+  expect(within(item).getByRole("checkbox", { name: "Also match the 2 other files named alike in Movies/Beast (2026)" })).toHaveProperty("checked", true);
+});
+
+test("choosing a candidate matches the works named alike too, and says so where it was", async () => {
+  let chosen = false;
+  const sent = signedIn({
+    "GET /api/v1/libraries/needs-match": () => waiting(chosen ? [] : [beast]),
+    "POST /api/v1/works/w1/match": () => {
+      chosen = true;
+      return { status: 200, body: { work: "w1", merged: false, alike: 2 } };
+    },
+  });
+  start("/settings/libraries/match");
+  await userEvent.click(await screen.findByRole("button", { name: "Choose Beast (2026)" }));
+  expect(sentTo(sent, "POST /api/v1/works/w1/match")[0]?.body).toEqual({ provider: "tmdb", id: "1180221", alike: true });
+  const list = screen.getByRole("list", { name: "Works waiting for a match" });
+  expect(await within(list).findByText(/with the 2 other files named alike\. Bosh is fetching its details/)).toBeTruthy();
+  // The list is read again; what was chosen stays, said, and the count goes.
+  await waitFor(() => expect(sentTo(sent, "GET /api/v1/libraries/needs-match").length).toBeGreaterThan(1));
+  expect(within(list).getByText(/Matched to/).textContent).toContain("Beast (2026)");
+  expect(screen.queryByRole("button", { name: /^Choose/ })).toBeNull();
+  await waitFor(() => expect(screen.getByRole("link", { name: "Needs a match" })).toBeTruthy());
+});
+
+test("left unticked, a choice is the one work's alone", async () => {
+  const sent = signedIn({
+    "GET /api/v1/libraries/needs-match": () => waiting([beast]),
+    "POST /api/v1/works/w1/match": () => ({ status: 200, body: { work: "w1", merged: false, alike: 0 } }),
+  });
+  start("/settings/libraries/match");
+  await userEvent.click(await screen.findByRole("checkbox", { name: /Also match the 2 other files/ }));
+  await userEvent.click(screen.getByRole("button", { name: "Choose The Beast (2023)" }));
+  expect(sentTo(sent, "POST /api/v1/works/w1/match")[0]?.body).toEqual({ provider: "tmdb", id: "760104", alike: false });
+  const list = screen.getByRole("list", { name: "Works waiting for a match" });
+  expect(await within(list).findByText(/Bosh is fetching its details/)).toBeTruthy();
+  expect(within(list).queryByText(/other files named alike\./)).toBeNull();
+});
+
+test("searching again and entering an id find other candidates", async () => {
+  const heat = { provider: "tmdb", id: "949", title: "Heat", year: 1995, score: 95, reasons: [{ kind: "title_same", good: true }, { kind: "year_same", good: true }] };
+  const entered = { provider: "tmdb", id: "577922", title: "Tenet", year: 2020, score: 100, reasons: [{ kind: "entered", good: true }] };
+  // The search a work page's Fix the match uses too.
+  const asked: Record<string, string>[] = [];
+  signedIn({
+    "GET /api/v1/libraries/needs-match": () => waiting([beast]),
+    "GET /api/v1/metadata/candidates": (_, url) => {
+      const query = Object.fromEntries(url.searchParams);
+      asked.push(query);
+      if (query.year === "99") {
+        return { status: 422, body: { code: "invalid", message: "Check the fields.", details: { fields: { year: "Enter a year from 1870 on." } } } };
+      }
+      return { status: 200, body: { items: query.id ? [entered] : [heat] } };
+    },
+  });
+  start("/settings/libraries/match");
+  await userEvent.click(await screen.findByText("Not these? Search again, enter an id, or mark it as your own"));
+  const title = screen.getByRole("textbox", { name: "Title" });
+  const year = screen.getByRole("textbox", { name: "Year (optional)" });
+  await userEvent.clear(title);
+  await userEvent.click(screen.getByRole("button", { name: "Search" }));
+  expect(await screen.findByText("Enter a title to search for.")).toBeTruthy();
+  expect(asked).toHaveLength(0);
+
+  await userEvent.type(title, "Heat");
+  await userEvent.clear(year);
+  await userEvent.type(year, "99");
+  await userEvent.click(screen.getByRole("button", { name: "Search" }));
+  expect(await screen.findByText("Enter a year from 1870 on.")).toBeTruthy();
+
+  await userEvent.clear(year);
+  await userEvent.type(year, "1995");
+  await userEvent.click(screen.getByRole("button", { name: "Search" }));
+  expect(asked.at(-1)).toEqual({ title: "Heat", year: "1995", library: "l1" });
+  expect(await screen.findByRole("button", { name: "Choose Heat (1995)" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Choose Beast (2026)" })).toBeNull();
+
+  await userEvent.selectOptions(screen.getByRole("combobox", { name: "Provider" }), "imdb");
+  await userEvent.type(screen.getByRole("textbox", { name: "Id" }), " tt6723592 ");
+  await userEvent.click(screen.getByRole("button", { name: "Look up" }));
+  expect(asked.at(-1)).toEqual({ provider: "imdb", id: "tt6723592", library: "l1" });
+  expect(await screen.findByText("Looked up by its id")).toBeTruthy();
+});
+
+test("a work with no candidates offers the other ways at once, and can be marked as your own", async () => {
+  const sent = signedIn({
+    "GET /api/v1/libraries/needs-match": () => waiting([{ ...beast, alike: 0, candidates: [] }]),
+    "POST /api/v1/libraries/needs-match/w1/own": () => ({ status: 204 }),
+  });
+  start("/settings/libraries/match");
+  expect(await screen.findByText(/No candidates\. Search with another title or year/)).toBeTruthy();
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  // Open already: Mark as your own can be pressed.
+  await userEvent.click(screen.getByRole("button", { name: "Mark as your own" }));
+  expect(sentTo(sent, "POST /api/v1/libraries/needs-match/w1/own")).toHaveLength(1);
+  const list = screen.getByRole("list", { name: "Works waiting for a match" });
+  expect(await within(list).findByText(/is now your own\. It keeps the name from its path/)).toBeTruthy();
+});
+
+test("a choice the server refuses says why, and nothing changes", async () => {
+  signedIn({
+    "GET /api/v1/libraries/needs-match": () => waiting([beast]),
+    "POST /api/v1/works/w1/match": () => ({
+      status: 503,
+      body: { code: "unavailable", message: "TMDB can't be reached just now. Try again in a minute." },
+    }),
+  });
+  start("/settings/libraries/match");
+  await userEvent.click(await screen.findByRole("button", { name: "Choose Beast (2026)" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("TMDB can't be reached just now.");
+  expect(screen.getByRole("button", { name: "Choose Beast (2026)" })).toBeTruthy();
+});
+
+test("nothing waiting says so", async () => {
+  signedIn();
+  start("/settings/libraries/match");
+  expect(await screen.findByText("Nothing needs a match")).toBeTruthy();
+});
+
+test("files with problems each say why and what to do, and can be tried again now", async () => {
+  let asked = 0;
+  let retried = false;
+  const sent = signedIn({
+    "GET /api/v1/libraries/problems": () => {
+      // Tried again: it's listed as being tried, then read.
+      if (retried) asked += 1;
+      const items = !retried ? [unreadable, rejected] : asked < 2 ? [{ ...unreadable, retrying: true, retry_at: null }, rejected] : [rejected];
+      return { status: 200, body: { items, total: items.length } };
+    },
+    "POST /api/v1/libraries/problems/p1/retry": () => {
+      retried = true;
+      return { status: 202 };
+    },
+  });
+  start("/settings/libraries/problems");
+  const list = await screen.findByRole("list", { name: "Files with problems" });
+  expect(within(list).getByText("It couldn't be opened, 3 times in a row.")).toBeTruthy();
+  expect(within(list).getByText(/Check that its disk or share is awake/)).toBeTruthy();
+  expect(within(list).getByText("FFprobe couldn't read it: Invalid data found when processing input")).toBeTruthy();
+  expect(within(list).getByText(/Replace the file, then try it again/)).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Try Heat.mkv again now" }));
+  expect(sentTo(sent, "POST /api/v1/libraries/problems/p1/retry")).toHaveLength(1);
+  // It stays while it's tried, and leaves once it reads.
+  expect(await screen.findByText(/Trying it again…/)).toBeTruthy();
+  expect(screen.getByText("/media/Movies/Heat (1995)/Heat.mkv")).toBeTruthy();
+  // It can be asked again: a file the probe passes by stays marked.
+  expect(screen.getByRole("button", { name: "Try Heat.mkv again now" })).toHaveProperty("disabled", false);
+  await waitFor(() => expect(screen.queryByText("/media/Movies/Heat (1995)/Heat.mkv")).toBeNull(), { timeout: 5000 });
+  expect(screen.getByText("/media/Movies/Ronin (1998)/Ronin.avi")).toBeTruthy();
+});
+
+test("a file that fails again says so, and can be tried again", async () => {
+  let retried = false;
+  let asked = 0;
+  signedIn({
+    "GET /api/v1/libraries/problems": () => {
+      if (retried) asked += 1;
+      const file = retried && asked < 2 ? { ...rejected, retrying: true } : rejected;
+      return { status: 200, body: { items: [file], total: 1 } };
+    },
+    "POST /api/v1/libraries/problems/p2/retry": () => {
+      retried = true;
+      return { status: 202 };
+    },
+  });
+  start("/settings/libraries/problems");
+  await userEvent.click(await screen.findByRole("button", { name: "Try Ronin.avi again now" }));
+  expect(await screen.findByText(/Trying it again…/)).toBeTruthy();
+  await waitFor(() => expect(screen.queryByText(/Trying it again…/)).toBeNull(), { timeout: 5000 });
+  expect(screen.getByText(/Tried again on the next scan you ask for/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Try Ronin.avi again now" })).toHaveProperty("disabled", false);
+});
+
+test("a file in a folder that's offline can't be tried now, and says why", async () => {
+  signedIn({
+    "GET /api/v1/libraries/problems": () => ({ status: 200, body: { items: [unreadable], total: 1 } }),
+    "POST /api/v1/libraries/problems/p1/retry": () => ({
+      status: 409,
+      body: { code: "conflict", message: "That file's folder is offline. It's tried again once the folder is back." },
+    }),
+  });
+  start("/settings/libraries/problems");
+  await userEvent.click(await screen.findByRole("button", { name: "Try Heat.mkv again now" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("That file's folder is offline.");
+  expect(screen.getByRole("button", { name: "Try Heat.mkv again now" })).toHaveProperty("disabled", false);
+});
+
+test("no files with problems says so", async () => {
+  signedIn();
+  start("/settings/libraries/problems");
+  expect(await screen.findByText("No files with problems")).toBeTruthy();
+});
+
+test("a library's card shows its scan's stages and time left while it runs, then when it was last scanned", async () => {
+  const stream = events();
+  let status: Record<string, unknown> = idle;
+  signedIn({ "GET /api/v1/libraries/l1/scan": () => ({ status: 200, body: status }) });
+  start("/settings/libraries");
+  expect(await screen.findByText(/^Last scanned (today|yesterday|Nov 24)/)).toBeTruthy();
+
+  status = { ...idle, scanning: true, first: true, listed: false, found: 900, to_read: 900, read: 120, grouped: 100, files: 100, identified: 40, fetched: 10 };
+  stream.send("scan_started", { library: "l1", location: "f1" });
+  const scan = await screen.findByRole("group", { name: "Scanning" });
+  expect(within(scan).getByText("Working out the time left…")).toBeTruthy();
+  const stages = within(scan).getAllByRole("listitem").map((li) => li.textContent);
+  expect(stages).toEqual(["Found (now)900", "Read120", "Grouped100", "Identified40", "Fetched10"]);
+  expect(screen.getByRole("button", { name: "Scanning…" })).toHaveProperty("disabled", true);
+
+  status = { ...status, listed: true, seconds_left: 240 };
+  expect(await within(scan).findByText("About 4 minutes left", {}, { timeout: 4000 })).toBeTruthy();
+  expect(within(scan).getAllByRole("listitem")[1]?.textContent).toBe("Read (now)120");
+
+  status = idle;
+  stream.send("scan_finished", { library: "l1", location: "f1" });
+  expect(await screen.findByText(/^Last scanned/)).toBeTruthy();
+  expect(screen.queryByRole("group", { name: "Scanning" })).toBeNull();
+});
+
+test("a folder's row says how it finds changes, when it was last scanned and its files", async () => {
+  signedIn();
+  start("/settings/libraries");
+  const row = (await screen.findByText("/media/Movies")).closest("li") as HTMLElement;
+  expect(within(row).getByText(/^Watching for changes · Last scanned .+ · 1,342 files$/)).toBeTruthy();
+  expect(within(row).getByText("Online")).toBeTruthy();
+});
+
+test("a folder not watched is checked on a schedule, and one never scanned says so", async () => {
+  signedIn({ "GET /api/v1/libraries/l1": () => ({ status: 200, body: detail({ watched: false, walk_every_hours: 6, last_scanned: null, files: 0 }) }) });
+  start("/settings/libraries");
+  expect(await screen.findByText("Checks for changes every 6 hours · Last scanned not yet · 0 files")).toBeTruthy();
+});
+
+test("an offline folder says what that means, is checked again, and its files can be forgotten", async () => {
+  const stream = events();
+  let gone = false;
+  const sent = signedIn({
+    "GET /api/v1/libraries/l1": () => ({
+      status: 200,
+      body: detail(gone ? { files: 0 } : { reachable: false, offline_since: "2026-11-20T08:00:00Z" }),
+    }),
+    "POST /api/v1/libraries/l1/locations/f1/scan": () => ({ status: 202 }),
+    "POST /api/v1/libraries/l1/locations/f1/forget": () => {
+      gone = true;
+      return { status: 200, body: { files: 1342 } };
+    },
+  });
+  start("/settings/libraries");
+  expect(await screen.findByText("Offline since Nov 20.")).toBeTruthy();
+  expect(screen.getByText(/Its 1,342 files show as unavailable, and nothing has been removed/)).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Check again" }));
+  expect(sentTo(sent, "POST /api/v1/libraries/l1/locations/f1/scan")).toHaveLength(1);
+  expect(await screen.findByRole("button", { name: "Checking…" })).toBeTruthy();
+  // Another folder's scan ending isn't this one's.
+  stream.send("scan_started", { library: "l1", location: "f9" });
+  stream.send("scan_finished", { library: "l1", location: "f9" });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(screen.getByRole("button", { name: "Checking…" })).toBeTruthy();
+  // Its own ends with the folder still offline: it can be checked again.
+  stream.send("scan_started", { library: "l1", location: "f1" });
+  stream.send("scan_finished", { library: "l1", location: "f1" });
+  expect(await screen.findByRole("button", { name: "Check again" })).toBeTruthy();
+
+  await userEvent.click(screen.getByRole("button", { name: "The files are gone…" }));
+  const dialog = await screen.findByRole("dialog", { name: "Forget the 1,342 files in Movies?" });
+  expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Cancel" }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  expect(sentTo(sent, "POST /api/v1/libraries/l1/locations/f1/forget")).toHaveLength(0);
+
+  await userEvent.click(screen.getByRole("button", { name: "The files are gone…" }));
+  await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Forget 1,342 files" }));
+  expect(sentTo(sent, "POST /api/v1/libraries/l1/locations/f1/forget")).toHaveLength(1);
+  await waitFor(() => expect(screen.queryByText(/Offline since/)).toBeNull());
+  expect(screen.queryByRole("dialog")).toBeNull();
+});

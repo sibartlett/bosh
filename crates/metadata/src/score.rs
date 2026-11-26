@@ -25,11 +25,70 @@ pub const AHEAD_BY: i64 = 15;
 /// The most a candidate scores: the same title and year.
 pub const BEST: i64 = SAME_TITLE + SAME_YEAR;
 
-/// A candidate and its score.
+/// A candidate and its score, with why it scored so.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Scored<'a> {
     pub candidate: &'a MovieCandidate,
     pub score: i64,
+    pub reasons: Vec<Reason>,
+}
+
+/// Why a candidate scored as it did, signal by signal, for Needs a match
+/// (scanning.md#needs-a-match).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reason {
+    /// The title is the same, once folded.
+    TitleSame,
+    /// Some of the title's words are the same.
+    TitlePartly,
+    /// None of the title's words are.
+    TitleDifferent,
+    YearSame,
+    /// One year off: release dates differ by country.
+    YearOneOff,
+    /// More years off than that.
+    YearOff(u32),
+    /// The file's name or the candidate has no year.
+    YearUnknown,
+}
+
+impl Reason {
+    /// Its name in the catalog and the API: `title_same`, `year_off`…
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::TitleSame => "title_same",
+            Self::TitlePartly => "title_partly",
+            Self::TitleDifferent => "title_different",
+            Self::YearSame => "year_same",
+            Self::YearOneOff => "year_one_off",
+            Self::YearOff(_) => "year_off",
+            Self::YearUnknown => "year_unknown",
+        }
+    }
+
+    /// Whether it counts for the candidate.
+    pub fn good(self) -> bool {
+        matches!(self, Self::TitleSame | Self::YearSame | Self::YearOneOff)
+    }
+
+    /// How many years off, where that's what it says.
+    pub fn years_off(self) -> Option<u32> {
+        match self {
+            Self::YearOff(years) => Some(years),
+            Self::YearOneOff => Some(1),
+            _ => None,
+        }
+    }
+}
+
+/// A score as a share of [`BEST`]: 0 to 100.
+pub fn percent(points: i64) -> u8 {
+    u8::try_from((points.max(0) * 100 / BEST).min(100)).unwrap_or(100)
+}
+
+/// How `candidate` scores as the work titled `title`, of `year`, and why.
+pub fn explain(title: &str, year: Option<i32>, candidate: &MovieCandidate) -> (i64, Vec<Reason>) {
+    score(&fold(title), year, candidate)
 }
 
 /// What the candidates say.
@@ -61,17 +120,22 @@ pub fn decide<'a>(title: &str, year: Option<i32>, candidates: &'a [MovieCandidat
     }
 }
 
-/// `candidates` scored for a work titled `title`, of `year`: best first,
-/// equal scores in the provider's own order.
+/// `candidates` scored for a work titled `title`, of `year`, with why:
+/// best first, equal scores in the provider's own order.
 pub fn scored<'a>(title: &str, year: Option<i32>, candidates: &'a [MovieCandidate]) -> Vec<Scored<'a>> {
     let wanted = fold(title);
-    let mut scored: Vec<Scored<'a>> =
-        candidates.iter().map(|candidate| Scored { candidate, score: score(&wanted, year, candidate) }).collect();
+    let mut scored: Vec<Scored<'a>> = candidates
+        .iter()
+        .map(|candidate| {
+            let (score, reasons) = score(&wanted, year, candidate);
+            Scored { candidate, score, reasons }
+        })
+        .collect();
     scored.sort_by_key(|s| std::cmp::Reverse(s.score));
     scored
 }
 
-fn score(wanted: &str, year: Option<i32>, candidate: &MovieCandidate) -> i64 {
+fn score(wanted: &str, year: Option<i32>, candidate: &MovieCandidate) -> (i64, Vec<Reason>) {
     let titles = std::iter::once(candidate.title.as_str()).chain(candidate.original_title.as_deref()).map(fold);
     let title = titles
         .map(|title| {
@@ -101,15 +165,20 @@ fn score(wanted: &str, year: Option<i32>, candidate: &MovieCandidate) -> i64 {
         })
         .max()
         .unwrap_or(0);
-    let year = match (year, candidate.year) {
-        (Some(ours), Some(theirs)) => match ours.abs_diff(theirs) {
-            0 => SAME_YEAR,
-            1 => YEAR_OFF_BY_ONE,
-            _ => OTHER_YEAR,
-        },
-        _ => 0,
+    let title_reason = match title {
+        SAME_TITLE => Reason::TitleSame,
+        0 => Reason::TitleDifferent,
+        _ => Reason::TitlePartly,
     };
-    title + year
+    let (year, year_reason) = match (year, candidate.year) {
+        (Some(ours), Some(theirs)) => match ours.abs_diff(theirs) {
+            0 => (SAME_YEAR, Reason::YearSame),
+            1 => (YEAR_OFF_BY_ONE, Reason::YearOneOff),
+            off => (OTHER_YEAR, Reason::YearOff(off)),
+        },
+        _ => (0, Reason::YearUnknown),
+    };
+    (title + year, vec![title_reason, year_reason])
 }
 
 /// A title folded for comparing: lower case, without accents or
@@ -135,7 +204,7 @@ mod tests {
     use super::*;
 
     fn movie(id: &str, title: &str, year: Option<i32>) -> MovieCandidate {
-        MovieCandidate { id: id.into(), title: title.into(), original_title: None, year, popularity: 0.0 }
+        MovieCandidate { id: id.into(), title: title.into(), original_title: None, year, popularity: 0.0, poster: None }
     }
 
     fn taken<'a>(decision: &Decision<'a>) -> Option<&'a str> {
@@ -183,6 +252,21 @@ mod tests {
         );
         let unlike = [movie("3", "Something Else", Some(1995))];
         assert_eq!(taken(&decide("Heat", Some(1995), &unlike)), None, "a year alone isn't enough");
+    }
+
+    #[test]
+    fn each_score_says_why() {
+        let beast = movie("1", "Beast", Some(2022));
+        assert_eq!(
+            explain("Beast", Some(2026), &beast),
+            (SAME_TITLE + OTHER_YEAR, vec![Reason::TitleSame, Reason::YearOff(4)])
+        );
+        assert_eq!(explain("The Beast", Some(2023), &beast).1, vec![Reason::TitleSame, Reason::YearOneOff]);
+        assert_eq!(explain("Beast Mode", None, &beast).1, vec![Reason::TitlePartly, Reason::YearUnknown]);
+        assert_eq!(explain("Heat", Some(2022), &beast).1, vec![Reason::TitleDifferent, Reason::YearSame]);
+        assert!(Reason::YearOneOff.good() && !Reason::YearOff(4).good());
+        assert_eq!(Reason::YearOff(4).years_off(), Some(4));
+        assert_eq!(Reason::TitlePartly.name(), "title_partly");
     }
 
     #[test]

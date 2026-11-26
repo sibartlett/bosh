@@ -77,12 +77,92 @@ pub struct NewArtwork {
 }
 
 /// A candidate a search found, kept for Needs a match.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MatchCandidate {
     pub id: String,
     pub title: String,
     pub year: Option<i64>,
     pub score: i64,
+    /// Where the provider keeps its poster, small.
+    pub poster: Option<String>,
+    /// Why it scored as it did, best signals first.
+    pub reasons: Vec<MatchReason>,
+}
+
+/// One reason a candidate scored as it did (scanning.md#needs-a-match):
+/// `title_same`, `title_partly`, `title_different`, `year_same`,
+/// `year_one_off`, `year_off`, `year_unknown`, or `entered` for one the
+/// owner looked up by its id.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MatchReason {
+    pub kind: String,
+    /// Whether it counts for the candidate.
+    pub good: bool,
+    /// How many years off, where that's what it says.
+    pub years_off: Option<i64>,
+}
+
+impl MatchCandidate {
+    /// As kept in `match_attempts.candidates`.
+    pub(crate) fn to_json(&self) -> Value {
+        let mut entry = Map::new();
+        entry.insert("id".into(), self.id.clone().into());
+        entry.insert("title".into(), self.title.clone().into());
+        entry.insert("year".into(), self.year.into());
+        entry.insert("score".into(), self.score.into());
+        if let Some(poster) = &self.poster {
+            entry.insert("poster".into(), poster.clone().into());
+        }
+        let reasons = self
+            .reasons
+            .iter()
+            .map(|r| {
+                let mut reason = Map::new();
+                reason.insert("kind".into(), r.kind.clone().into());
+                reason.insert("good".into(), r.good.into());
+                if let Some(years) = r.years_off {
+                    reason.insert("years_off".into(), years.into());
+                }
+                Value::Object(reason)
+            })
+            .collect();
+        entry.insert("reasons".into(), Value::Array(reasons));
+        Value::Object(entry)
+    }
+
+    /// Those kept in `match_attempts.candidates`; what can't be read is
+    /// left out.
+    pub(crate) fn list_from(text: &str) -> Vec<Self> {
+        let Ok(Value::Array(entries)) = serde_json::from_str::<Value>(text) else {
+            return Vec::new();
+        };
+        let text = |entry: &Value, key: &str| entry.get(key).and_then(Value::as_str).map(str::to_owned);
+        entries
+            .iter()
+            .filter_map(|entry| {
+                Some(Self {
+                    id: text(entry, "id")?,
+                    title: text(entry, "title")?,
+                    year: entry.get("year").and_then(Value::as_i64),
+                    score: entry.get("score").and_then(Value::as_i64).unwrap_or(0),
+                    poster: text(entry, "poster"),
+                    reasons: entry
+                        .get("reasons")
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|r| {
+                            Some(MatchReason {
+                                kind: text(r, "kind")?,
+                                good: r.get("good").and_then(Value::as_bool).unwrap_or(false),
+                                years_off: r.get("years_off").and_then(Value::as_i64),
+                            })
+                        })
+                        .collect(),
+                })
+            })
+            .collect()
+    }
 }
 
 /// What became of a match.
@@ -419,9 +499,15 @@ impl Catalog {
     }
 }
 
+/// `work`'s copies are its by the owner, who chose it.
+pub(crate) async fn owners_copies(tx: &mut Transaction<'static, Sqlite>, work: Uuid) -> Result<(), CatalogError> {
+    sqlx::query!("UPDATE copies SET work_by_owner = 1 WHERE work_id = ?1", work).execute(&mut **tx).await?;
+    Ok(())
+}
+
 /// Whether `work` is still waiting to be identified as it was read: at its
 /// revision, with the same ids.
-async fn as_read(tx: &mut Transaction<'static, Sqlite>, work: &Unmatched) -> Result<bool, CatalogError> {
+pub(crate) async fn as_read(tx: &mut Transaction<'static, Sqlite>, work: &Unmatched) -> Result<bool, CatalogError> {
     let still = sqlx::query_scalar!(
         r#"SELECT 1 AS "x!: i64" FROM works WHERE id = ?1 AND revision = ?2 AND origin = 'unidentified'"#,
         work.id,
@@ -460,22 +546,8 @@ async fn record_attempt(
     candidates: Option<&[MatchCandidate]>,
     now: i64,
 ) -> Result<(), CatalogError> {
-    let candidates = candidates.map(|candidates| {
-        Value::Array(
-            candidates
-                .iter()
-                .map(|c| {
-                    let mut entry = Map::new();
-                    entry.insert("id".into(), c.id.clone().into());
-                    entry.insert("title".into(), c.title.clone().into());
-                    entry.insert("year".into(), c.year.into());
-                    entry.insert("score".into(), c.score.into());
-                    Value::Object(entry)
-                })
-                .collect(),
-        )
-        .to_string()
-    });
+    let candidates =
+        candidates.map(|candidates| Value::Array(candidates.iter().map(MatchCandidate::to_json).collect()).to_string());
     sqlx::query!(
         "INSERT INTO match_attempts (work_id, tried, provider, candidates) VALUES (?1, ?2, ?3, coalesce(?4, '[]'))
          ON CONFLICT (work_id) DO UPDATE SET tried = excluded.tried, provider = excluded.provider,

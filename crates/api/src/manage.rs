@@ -2,18 +2,21 @@
 //! fix its match, edit its details, choose its artwork and scan its folder.
 //!
 //! Searching a provider for candidates is its own route,
-//! `/metadata/candidates`, shared with Needs a match; and matching a work
-//! by hand, `/works/{id}/match`, takes a work waiting in Needs a match as
-//! well as one matched already.
+//! `/metadata/candidates`, shared with Needs a match, as are the
+//! candidates' posters, `/metadata/posters/...`, served through Bosh; and
+//! matching a work by hand, `/works/{id}/match`, takes a work waiting in
+//! Needs a match (and the works named alike beside it) as well as one
+//! matched already.
 
 use std::collections::BTreeMap;
 
 use axum::Json;
+use axum::body::Body;
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use catalog::{CatalogError, Edit, FieldValue};
+use catalog::{CatalogError, Edit, FieldValue, MatchCandidate};
 use jobs::Class;
 use metadata::fix::{FixError, Fixed};
 use serde::{Deserialize, Serialize};
@@ -21,9 +24,9 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::AppState;
-use crate::artwork::serve_blob;
+use crate::artwork::{IMMUTABLE, PictureBytes, answer, serve_blob};
 use crate::error::{ApiError, ErrorCode};
-use crate::libraries::{admin, invalid, sentence};
+use crate::libraries::{admin, invalid, publish, sentence};
 
 /// The kinds of picture a work's page offers to choose.
 const CHOOSABLE: &[&str] = &["poster", "backdrop"];
@@ -38,10 +41,15 @@ fn internal(err: &dyn std::fmt::Display) -> Response {
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct CandidatesQuery {
-    /// The title to search for.
-    title: String,
+    /// The title to search for; or, instead, `provider` and `id`.
+    title: Option<String>,
     /// Only works of about this year, when given.
     year: Option<i32>,
+    /// Looks a work up by its id instead of searching: `tmdb`, or `imdb`
+    /// (looked up on TMDB).
+    provider: Option<String>,
+    /// The provider's id: `949`, or `tt0113277`.
+    id: Option<String>,
     /// The library whose language and country the provider is asked in;
     /// the server's when not given.
     library: Option<Uuid>,
@@ -76,11 +84,101 @@ pub(crate) struct CandidateInfo {
     /// How many years off the year searched for it is, when both are known.
     #[serde(skip_serializing_if = "Option::is_none")]
     years_off: Option<u32>,
+    /// Its poster, small, served through Bosh, when it has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    poster: Option<String>,
+    /// Why it scored as it did, signal by signal.
+    reasons: Vec<ReasonInfo>,
+}
+
+/// Why a candidate scored as it did.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ReasonInfo {
+    /// `title_same`, `title_partly`, `title_different`, `year_same`,
+    /// `year_one_off`, `year_off`, `year_unknown`, or `entered` for one
+    /// looked up by its id. More may come: a client shows one it doesn't
+    /// know by `good` alone, or not at all.
+    kind: String,
+    /// Whether it counts for the candidate.
+    good: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    years_off: Option<u32>,
+}
+
+impl CandidateInfo {
+    fn found(c: metadata::fix::Candidate, entered: bool) -> Self {
+        let mut reasons: Vec<ReasonInfo> = c
+            .reasons
+            .iter()
+            .map(|r| ReasonInfo { kind: r.name().to_owned(), good: r.good(), years_off: r.years_off() })
+            .collect();
+        if entered {
+            reasons.push(ReasonInfo { kind: "entered".into(), good: true, years_off: None });
+        }
+        Self {
+            poster: c.poster.as_deref().and_then(|url| poster_address(c.provider, url)),
+            provider: c.provider.to_owned(),
+            id: c.id,
+            kind: "movie".into(),
+            title: c.title,
+            original_title: c.original_title,
+            year: c.year,
+            score: c.score,
+            same_title: c.same_title,
+            years_off: c.years_off,
+            reasons,
+        }
+    }
+
+    /// One kept for a work waiting in Needs a match.
+    pub(crate) fn kept(provider: &str, c: MatchCandidate) -> Self {
+        let years_off = c.reasons.iter().find_map(|r| match r.kind.as_str() {
+            "year_same" => Some(0),
+            "year_one_off" | "year_off" => r.years_off.and_then(|y| u32::try_from(y).ok()),
+            _ => None,
+        });
+        Self {
+            poster: c.poster.as_deref().and_then(|url| poster_address(provider, url)),
+            provider: provider.to_owned(),
+            same_title: c.reasons.iter().any(|r| r.kind == "title_same"),
+            years_off,
+            reasons: c
+                .reasons
+                .into_iter()
+                .map(|r| ReasonInfo {
+                    kind: r.kind,
+                    good: r.good,
+                    years_off: r.years_off.and_then(|y| u32::try_from(y).ok()),
+                })
+                .collect(),
+            id: c.id,
+            kind: "movie".into(),
+            title: c.title,
+            original_title: None,
+            year: c.year.and_then(|y| i32::try_from(y).ok()),
+            score: u8::try_from(c.score.clamp(0, 100)).unwrap_or(0),
+        }
+    }
+}
+
+/// Where Bosh serves the poster `provider` keeps at `url`.
+fn poster_address(provider: &str, url: &str) -> Option<String> {
+    let file = metadata::picture_file(url)?;
+    poster_file_ok(file).then(|| format!("/api/v1/metadata/posters/{provider}/{file}"))
+}
+
+/// A picture's name as a provider gives it: letters, digits, `_`, `-` and
+/// a `.` before its extension.
+fn poster_file_ok(file: &str) -> bool {
+    (1..=99).contains(&file.len())
+        && !file.starts_with('.')
+        && file.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
 }
 
 /// Searches the movie libraries' provider (TMDB) for movies that may be
-/// the one titled so, scored as matching scores them. For Fix the match on
-/// a work's page and Needs a match alike.
+/// the one titled so, scored as matching scores them, with why; or, given
+/// `provider` and `id`, looks the one movie up. For Fix the match on a
+/// work's page and Needs a match alike.
 #[utoipa::path(
     get,
     path = "/metadata/candidates",
@@ -92,6 +190,7 @@ pub(crate) struct CandidateInfo {
         (status = 400, description = "The search can't be read", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 422, description = "The title, year, provider or id can't be used, or the provider has no work with that id; `details.fields` says which", body = ApiError),
         (status = 503, description = "There's no provider to ask, or it can't be reached", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
@@ -107,8 +206,22 @@ pub(crate) async fn candidates(
     let Ok(Query(query)) = query else {
         return ApiError::new(ErrorCode::BadRequest, "The search needs a title, and a year if any.").into_response();
     };
-    let title = query.title.trim();
-    if title.is_empty() || title.chars().count() > 500 {
+    if query.year.is_some_and(|y| !(1870..=9999).contains(&y)) {
+        return invalid("year", "Enter a year like 1995, or leave it out.");
+    }
+    let looked_up = match (&query.provider, &query.id) {
+        (Some(provider), Some(id)) => {
+            let id = id.trim();
+            if let Err(response) = id_shaped(provider, id) {
+                return *response;
+            }
+            Some((provider.as_str(), id))
+        }
+        (None, None) => None,
+        _ => return invalid("id", "Give both the provider and its id."),
+    };
+    let title = query.title.as_deref().map(str::trim).unwrap_or_default();
+    if looked_up.is_none() && (title.is_empty() || title.chars().count() > 500) {
         return invalid("title", "Give a title to search for.");
     }
     let (language, country) = match language_of(&state, query.library).await {
@@ -116,26 +229,125 @@ pub(crate) async fn candidates(
         Err(err) => return internal(&err),
     };
     let language = metadata::provider_language(&language, &country);
-    match metadata::fix::candidates(&state.connections, title, query.year, &language).await {
-        Ok(found) => Json(CandidateList {
-            items: found
-                .into_iter()
-                .map(|c| CandidateInfo {
-                    provider: c.provider.to_owned(),
-                    id: c.id,
-                    kind: "movie".into(),
-                    title: c.title,
-                    original_title: c.original_title,
-                    year: c.year,
-                    score: c.score,
-                    same_title: c.same_title,
-                    years_off: c.years_off,
-                })
-                .collect(),
-        })
-        .into_response(),
-        Err(err) => fix_failed(&err),
+    let found = match looked_up {
+        Some((provider, id)) => match metadata::fix::look_up(&state.connections, provider, id, &language).await {
+            Ok(Some(found)) => vec![CandidateInfo::found(found, true)],
+            Ok(None) => return not_found_by_id(provider),
+            Err(err) => return fix_failed(&err),
+        },
+        None => match metadata::fix::candidates(&state.connections, title, query.year, &language).await {
+            Ok(found) => found.into_iter().map(|c| CandidateInfo::found(c, false)).collect(),
+            Err(err) => return fix_failed(&err),
+        },
+    };
+    Json(CandidateList { items: found }).into_response()
+}
+
+/// Whether `id` is shaped as `provider`'s ids are, or the answer to give.
+fn id_shaped(provider: &str, id: &str) -> Result<(), Box<Response>> {
+    let shaped = match provider {
+        "tmdb" => !id.is_empty() && id.len() <= 12 && id.bytes().all(|b| b.is_ascii_digit()),
+        "imdb" => {
+            id.strip_prefix("tt").is_some_and(|d| (1..=12).contains(&d.len()) && d.bytes().all(|b| b.is_ascii_digit()))
+        }
+        _ => return Err(Box::new(invalid("provider", "Use TMDB or IMDb."))),
+    };
+    if shaped {
+        Ok(())
+    } else {
+        Err(Box::new(invalid("id", "That isn't an id the provider gives: TMDB's are digits, IMDb's start tt.")))
     }
+}
+
+fn not_found_by_id(provider: &str) -> Response {
+    if provider == "imdb" {
+        invalid("id", "TMDB has no movie with that IMDb id.")
+    } else {
+        invalid("id", "TMDB has no movie with that id.")
+    }
+}
+
+/// A candidate's poster, small: fetched from the provider through Bosh,
+/// from the public internet only, and kept in the blob store.
+#[utoipa::path(
+    get,
+    path = "/metadata/posters/{provider}/{file}",
+    operation_id = "get_candidate_poster",
+    tag = "libraries",
+    params(
+        ("provider" = String, Path, description = "The provider: `tmdb`"),
+        ("file" = String, Path, description = "The picture's name, as a candidate's `poster` address has it"),
+    ),
+    responses(
+        (status = 200, description = "The poster", content_type = "image/*", body = PictureBytes),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such poster, or it can't be fetched now", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn candidate_poster(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    path: Result<Path<(String, String)>, PathRejection>,
+) -> Response {
+    if let Err(response) = admin(&state, &headers).await {
+        return *response;
+    }
+    let Ok(Path((provider_name, file))) = path else {
+        return ApiError::not_found().into_response();
+    };
+    if !poster_file_ok(&file) {
+        return ApiError::not_found().into_response();
+    }
+    let Some(blobs) = state.blobs.get() else {
+        return ApiError::not_found().into_response();
+    };
+    // Kept once served: read from the blob store, even with the provider
+    // offline.
+    let kept = match state.catalog.candidate_poster(&provider_name, &file).await {
+        Ok(kept) => kept,
+        Err(err) => return internal(&err),
+    };
+    let mut bytes = None;
+    if let Some(hash) = &kept {
+        match blobs.read(hash).await {
+            Ok(found) => bytes = found.map(|b| (hash.clone(), b)),
+            Err(err) => return internal(&err),
+        }
+    }
+    let (hash, bytes) = match bytes {
+        Some(found) => found,
+        None => {
+            let provider = match metadata::provider(&state.connections).await {
+                Ok(Some(provider)) if provider.provider() == provider_name => provider,
+                Ok(_) => return ApiError::not_found().into_response(),
+                Err(err) => return internal(&err),
+            };
+            let (Some(url), Some(http)) = (provider.small_picture(&file), state.pictures()) else {
+                return ApiError::not_found().into_response();
+            };
+            let hash = match metadata::keep_picture(http, blobs, &url).await {
+                Ok(hash) => hash,
+                Err(why) => {
+                    tracing::debug!("a candidate's poster can't be fetched: {why}");
+                    return ApiError::not_found().into_response();
+                }
+            };
+            if let Err(err) = state.catalog.keep_candidate_poster(&provider_name, &file, &hash).await {
+                tracing::warn!("a candidate's poster can't be kept: {err}");
+            }
+            match blobs.read(&hash).await {
+                Ok(Some(bytes)) => (hash, bytes),
+                Ok(None) => return ApiError::not_found().into_response(),
+                Err(err) => return internal(&err),
+            }
+        }
+    };
+    let Some(format) = metadata::picture::Format::of(&bytes) else {
+        return ApiError::not_found().into_response();
+    };
+    answer(StatusCode::OK, &format!("\"{hash}\""), IMMUTABLE, Some(format), Body::from(bytes))
 }
 
 /// The language and country a library fetches in, or the server's.
@@ -170,6 +382,10 @@ pub(crate) struct MatchRequest {
     provider: String,
     /// The provider's id: `949`, or `tt0113277`.
     id: String,
+    /// For a work waiting in Needs a match: the works named alike in its
+    /// folder, also waiting, are that work too.
+    #[serde(default)]
+    alike: bool,
 }
 
 /// What a match made by hand did.
@@ -180,12 +396,16 @@ pub(crate) struct MatchResult {
     work: Uuid,
     /// The work went into another.
     merged: bool,
+    /// How many works named alike went with it.
+    alike: usize,
 }
 
 /// Makes a work the one a provider's id names: its details, artwork and
 /// credits replaced by that work's, what was edited by hand kept. A work
-/// waiting in Needs a match is matched the same way. Another work that's
-/// already the one named takes this one's copies.
+/// waiting in Needs a match is matched the same way, and with `alike` the
+/// works named alike beside it too. Another work that's already the one
+/// named takes this one's copies. The choice is the owner's: later scans
+/// and matches keep it.
 #[utoipa::path(
     post,
     path = "/works/{id}/match",
@@ -220,32 +440,46 @@ pub(crate) async fn match_work(
     let Ok(Json(request)) = request else {
         return ApiError::new(ErrorCode::BadRequest, "The body isn't a match.").into_response();
     };
-    if !matches!(request.provider.as_str(), "tmdb" | "imdb") {
-        return invalid("provider", "Use TMDB or IMDb.");
-    }
     let given = request.id.trim();
-    let shaped = match request.provider.as_str() {
-        "tmdb" => !given.is_empty() && given.len() <= 12 && given.bytes().all(|b| b.is_ascii_digit()),
-        _ => given
-            .strip_prefix("tt")
-            .is_some_and(|d| (1..=12).contains(&d.len()) && d.bytes().all(|b| b.is_ascii_digit())),
-    };
-    if !shaped {
-        return invalid("id", "That isn't an id the provider gives: TMDB's are digits, IMDb's start tt.");
+    if let Err(response) = id_shaped(&request.provider, given) {
+        return *response;
     }
     match state.catalog.work_revision(work).await {
         Ok(Some(_)) => {}
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return internal(&err),
     }
-    let fixed = match metadata::fix::rematch(&state.catalog, &state.connections, work, &request.provider, given).await {
+    // The works named alike beside it, still waiting.
+    let mut alike = Vec::new();
+    if request.alike {
+        match state.catalog.waiting_work(work).await {
+            Ok(Some(waiting)) => {
+                for other in waiting.alike {
+                    match state.catalog.waiting_work(other).await {
+                        Ok(Some(other)) => alike.push((other.work.id, other.work.revision)),
+                        Ok(None) => {}
+                        Err(err) => return internal(&err),
+                    }
+                }
+            }
+            Ok(None) => {}
+            Err(err) => return internal(&err),
+        }
+    }
+    // Its libraries, told it changed: once matched, it may be gone.
+    let libraries = match state.catalog.libraries_of(work).await {
+        Ok(libraries) => libraries,
+        Err(err) => return internal(&err),
+    };
+    let fixed = metadata::fix::rematch_with(&state.catalog, &state.connections, work, &alike, &request.provider, given);
+    let (fixed, went) = match fixed.await {
         Ok(fixed) => fixed,
         Err(err) => return fix_failed(&err),
     };
     let result = match fixed {
-        Fixed::Matched => MatchResult { work, merged: false },
-        Fixed::Merged { into } => MatchResult { work: into, merged: true },
-        Fixed::NotFound => return invalid("id", "The provider has nothing with that id."),
+        Fixed::Matched => MatchResult { work, merged: false, alike: went },
+        Fixed::Merged { into } => MatchResult { work: into, merged: true, alike: went },
+        Fixed::NotFound => return not_found_by_id(&request.provider),
         Fixed::KeptApart => {
             return ApiError::new(ErrorCode::Conflict, "That work is kept apart from this one.").into_response();
         }
@@ -253,6 +487,9 @@ pub(crate) async fn match_work(
             return ApiError::new(ErrorCode::Conflict, "The work changed meanwhile. Try again.").into_response();
         }
     };
+    for library in libraries {
+        publish(&state, library.id);
+    }
     // Its new pictures and people's photos.
     if let Err(err) = metadata::artwork::queue(&state.jobs, Class::Waiting).await {
         tracing::warn!("fetching pictures can't be queued: {err}");
@@ -688,5 +925,21 @@ pub(crate) async fn scan(
     match scan::queue(&state.jobs, &locations, Class::Waiting).await {
         Ok(()) => StatusCode::ACCEPTED.into_response(),
         Err(err) => internal(&err),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_candidates_poster_is_served_by_its_name_only() {
+        assert_eq!(
+            poster_address("tmdb", "https://image.tmdb.org/t/p/w780/abc_D-1.jpg").as_deref(),
+            Some("/api/v1/metadata/posters/tmdb/abc_D-1.jpg")
+        );
+        for bad in ["https://x/.env", "https://x/a b.jpg", "https://x/", "https://x/a%2F.jpg"] {
+            assert_eq!(poster_address("tmdb", bad), None, "{bad}");
+        }
     }
 }

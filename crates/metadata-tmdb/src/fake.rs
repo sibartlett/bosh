@@ -256,6 +256,7 @@ fn result(movie: &FakeMovie) -> Value {
         "release_date": movie.date,
         "popularity": movie.popularity,
         "overview": movie.overview,
+        "poster_path": format!("/poster{}.jpg", movie.id),
         "adult": false,
     })
 }

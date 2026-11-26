@@ -178,7 +178,17 @@ test("Fix the match lists the candidates with why they scored, and choosing one 
           url.searchParams.get("title") === "Tenet"
             ? [
                 { provider: "tmdb", id: "577922", kind: "movie", title: "Tenet", year: 2020, score: 96, same_title: true, years_off: 0 },
-                { provider: "tmdb", id: "999", kind: "movie", title: "Tenet", year: 2018, score: 70, same_title: true, years_off: 2 },
+                {
+                  provider: "tmdb",
+                  id: "999",
+                  kind: "movie",
+                  title: "Tenet",
+                  year: 2018,
+                  score: 70,
+                  same_title: true,
+                  years_off: 2,
+                  poster: "/api/v1/metadata/posters/tmdb/tenet.jpg",
+                },
               ]
             : [{ provider: "tmdb", id: "5", kind: "movie", title: "Ten Nights", year: 1999, score: 30, same_title: false, years_off: null }],
       },
@@ -202,6 +212,8 @@ test("Fix the match lists the candidates with why they scored, and choosing one 
   expect(within(current!).queryByRole("button")).toBeNull();
   expect(within(other!).getByText("The year is 2 years off")).toBeTruthy();
   expect(within(other!).getByText(/Score 70/)).toBeTruthy();
+  // Its poster, served through Bosh.
+  expect(other!.querySelector("img")?.getAttribute("src")).toBe("/api/v1/metadata/posters/tmdb/tenet.jpg");
   expect(sent.find((s) => s.route === "GET /api/v1/metadata/candidates")).toBeTruthy();
 
   // Searching again asks with the new words.

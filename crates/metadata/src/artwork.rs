@@ -287,51 +287,7 @@ impl Fetcher {
 
     /// Fetches the picture at `url` into the blob store.
     async fn fetch(&self, url: &str) -> Outcome {
-        if self.http.budget().degraded().is_some() {
-            return Outcome::Later;
-        }
-        let Ok(url) = url::Url::parse(url) else {
-            return Outcome::Failed(Failure::for_good("its address can't be read"));
-        };
-        let call = Call::get(url).timeout(PICTURE_TIMEOUT).at_most(PICTURE_AT_MOST);
-        let answer = match tokio::time::timeout(PICTURE_WAITS_AT_MOST, self.http.send(call)).await {
-            // Waiting on a server that asked to slow down isn't a try.
-            Err(_) if self.http.budget().degraded().is_some() => return Outcome::Later,
-            Err(_) => return Outcome::Failed(Failure::now("it took more than two minutes, waiting its turn included")),
-            Ok(Ok(answer)) => answer,
-            // A name that isn't public may be one the local network answers
-            // for while the internet is down: tried again, as a redirect
-            // loop is, waiting longer each time. An address that isn't
-            // public (given, or redirected to) never will be.
-            Ok(Err(err @ OutsideError::Forbidden { .. })) if !is_address(&err) => {
-                return Outcome::Failed(Failure::now(err.to_string()));
-            }
-            Ok(Err(
-                err @ (OutsideError::TimedOut { .. }
-                | OutsideError::Failed { .. }
-                | OutsideError::TooManyRedirects { .. }),
-            )) => return Outcome::Failed(Failure::now(err.to_string())),
-            Ok(Err(err)) => return Outcome::Failed(Failure::for_good(err.to_string())),
-        };
-        let status = answer.status;
-        if !status.is_success() {
-            let why = format!("the server answered {}", status.as_u16());
-            let soon = status.is_server_error()
-                || status == StatusCode::TOO_MANY_REQUESTS
-                || status == StatusCode::REQUEST_TIMEOUT;
-            return Outcome::Failed(if soon { Failure::now(why) } else { Failure::for_good(why) });
-        }
-        let Some((_, width, height)) = picture::read(&answer.body) else {
-            return Outcome::Failed(Failure::for_good("it isn't a JPEG, PNG, WebP or GIF that can be read"));
-        };
-        match self.blobs.put(answer.body).await {
-            Ok(hash) => Outcome::Kept { hash, width, height },
-            Err(err) => Outcome::Failed(Failure {
-                why: format!("the blob store can't be written: {err}"),
-                for_good: false,
-                store: true,
-            }),
-        }
+        fetch_into(&self.http, &self.blobs, url).await
     }
 
     async fn write(&self, picture: &ToFetch, outcome: Outcome, fetched: &mut Fetched) -> Result<(), CatalogError> {
@@ -355,6 +311,64 @@ impl Fetcher {
             Outcome::Skipped => {}
         }
         Ok(())
+    }
+}
+
+/// Fetches the picture at `url` into `blobs`.
+async fn fetch_into(http: &OutsideClient, blobs: &Blobs, url: &str) -> Outcome {
+    if http.budget().degraded().is_some() {
+        return Outcome::Later;
+    }
+    let Ok(url) = url::Url::parse(url) else {
+        return Outcome::Failed(Failure::for_good("its address can't be read"));
+    };
+    let call = Call::get(url).timeout(PICTURE_TIMEOUT).at_most(PICTURE_AT_MOST);
+    let answer = match tokio::time::timeout(PICTURE_WAITS_AT_MOST, http.send(call)).await {
+        // Waiting on a server that asked to slow down isn't a try.
+        Err(_) if http.budget().degraded().is_some() => return Outcome::Later,
+        Err(_) => return Outcome::Failed(Failure::now("it took more than two minutes, waiting its turn included")),
+        Ok(Ok(answer)) => answer,
+        // A name that isn't public may be one the local network answers
+        // for while the internet is down: tried again, as a redirect
+        // loop is, waiting longer each time. An address that isn't
+        // public (given, or redirected to) never will be.
+        Ok(Err(err @ OutsideError::Forbidden { .. })) if !is_address(&err) => {
+            return Outcome::Failed(Failure::now(err.to_string()));
+        }
+        Ok(Err(
+            err @ (OutsideError::TimedOut { .. } | OutsideError::Failed { .. } | OutsideError::TooManyRedirects { .. }),
+        )) => return Outcome::Failed(Failure::now(err.to_string())),
+        Ok(Err(err)) => return Outcome::Failed(Failure::for_good(err.to_string())),
+    };
+    let status = answer.status;
+    if !status.is_success() {
+        let why = format!("the server answered {}", status.as_u16());
+        let soon = status.is_server_error()
+            || status == StatusCode::TOO_MANY_REQUESTS
+            || status == StatusCode::REQUEST_TIMEOUT;
+        return Outcome::Failed(if soon { Failure::now(why) } else { Failure::for_good(why) });
+    }
+    let Some((_, width, height)) = picture::read(&answer.body) else {
+        return Outcome::Failed(Failure::for_good("it isn't a JPEG, PNG, WebP or GIF that can be read"));
+    };
+    match blobs.put(answer.body).await {
+        Ok(hash) => Outcome::Kept { hash, width, height },
+        Err(err) => Outcome::Failed(Failure {
+            why: format!("the blob store can't be written: {err}"),
+            for_good: false,
+            store: true,
+        }),
+    }
+}
+
+/// Fetches the picture at `url` into `blobs`, as the [`FETCH`] job does:
+/// from the public internet only, kept only if it's a picture. Its hash, or
+/// why it couldn't be.
+pub async fn keep_picture(http: &OutsideClient, blobs: &Blobs, url: &str) -> Result<String, String> {
+    match fetch_into(http, blobs, url).await {
+        Outcome::Kept { hash, .. } => Ok(hash),
+        Outcome::Failed(failure) => Err(failure.why),
+        Outcome::Later | Outcome::Skipped => Err("the picture's server asked to slow down".to_owned()),
     }
 }
 

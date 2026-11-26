@@ -42,6 +42,9 @@ const paths = {
   pencil: "M4 20h4L19 9l-4-4L4 16z M13.5 6.5l4 4",
   image: "M3.5 5h17v14h-17z M3.5 16l5-5 4 4 3-3 5 5 M15.5 9.5h.01",
   scan: "M19.5 12a7.5 7.5 0 1 1-2.2-5.3 M19.5 4.5v4.6h-4.6",
+  // Bosh's ticket mark, drawn as a line: a work a scan has just let in.
+  ticket:
+    "M3 6h18v3.75a2.25 2.25 0 0 0 0 4.5V18H3v-3.75a2.25 2.25 0 0 0 0-4.5z M12 7.5c-.375 2.625-1.5 3.75-4.125 4.5 2.625.375 3.75 1.875 4.125 4.5.75-2.625 1.875-4.125 4.125-4.5-2.25-.75-3.375-1.875-4.125-4.5z",
 } as const;
 
 export type IconName = keyof typeof paths;

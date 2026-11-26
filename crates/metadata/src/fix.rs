@@ -1,12 +1,13 @@
 //! Matching by hand (scanning.md#needs-a-match, web.md#a-works-page): an
 //! administrator searches the provider for candidates, scored as matching
-//! scores them, or names a work by an id, and the work becomes the one
-//! chosen. Asked as a person waits (interactive): it's their choice, so it's
+//! scores them with why, or looks a work up by an id, and the work becomes
+//! the one chosen, with the works named alike beside it when asked. Fix the
+//! match on a work's page and Needs a match both come here. Asked as a person waits (interactive): it's their choice, so it's
 //! taken whatever the score, and never second-guessed by matching after.
 
 use catalog::{Catalog, CatalogError, Written};
 use integrations::{Connections, StoreError};
-use metadata_api::{MovieCandidate, MovieSearch, ProviderError};
+use metadata_api::{MetadataProvider, MovieCandidate, MovieSearch, ProviderError};
 use uuid::Uuid;
 
 use crate::score;
@@ -42,6 +43,11 @@ pub struct Candidate {
     pub same_title: bool,
     /// How many years off the year searched for it is, when both are known.
     pub years_off: Option<u32>,
+    /// Where the provider keeps its poster, small.
+    pub poster: Option<String>,
+    /// Why it scored as it did, signal by signal; for one looked up by its
+    /// id, none.
+    pub reasons: Vec<score::Reason>,
 }
 
 /// What became of a match made by hand.
@@ -84,11 +90,62 @@ pub async fn candidates(
     Ok(score::scored(title, year, &found)
         .into_iter()
         .take(CANDIDATES_AT_MOST)
-        .map(|s| describe(provider.provider(), title, year, s.candidate.clone(), s.score))
+        .map(|s| describe(provider.provider(), title, year, s.candidate.clone(), s.score, s.reasons))
         .collect())
 }
 
-fn describe(provider: &'static str, title: &str, year: Option<i32>, c: MovieCandidate, points: i64) -> Candidate {
+/// The movie `provider_name` (`tmdb`, or `imdb` looked up on TMDB) calls
+/// `id`, as a candidate to choose; `None` if the provider has no such
+/// movie.
+pub async fn look_up(
+    connections: &Connections,
+    provider_name: &str,
+    id: &str,
+    language: &str,
+) -> Result<Option<Candidate>, FixError> {
+    let provider = crate::provider(connections).await?.ok_or(FixError::NoProvider)?;
+    let Some(own) = own_id(provider.as_ref(), provider_name, id).await? else {
+        return Ok(None);
+    };
+    let Some(movie) = provider.movie(&own, language).await? else {
+        return Ok(None);
+    };
+    Ok(Some(Candidate {
+        provider: provider.provider(),
+        id: own,
+        title: movie.title,
+        original_title: movie.original_title,
+        year: movie.year,
+        score: 100,
+        same_title: false,
+        years_off: None,
+        poster: movie.pictures.iter().find(|p| p.kind == "poster").map(|p| p.url.clone()),
+        reasons: Vec::new(),
+    }))
+}
+
+/// The provider's own id for the movie `provider_name` calls `id`.
+async fn own_id(
+    provider: &dyn MetadataProvider,
+    provider_name: &str,
+    id: &str,
+) -> Result<Option<String>, ProviderError> {
+    let id = id.trim();
+    if provider_name == provider.provider() {
+        Ok(Some(id.to_owned()))
+    } else {
+        provider.find_movie(provider_name, id).await
+    }
+}
+
+fn describe(
+    provider: &'static str,
+    title: &str,
+    year: Option<i32>,
+    c: MovieCandidate,
+    points: i64,
+    reasons: Vec<score::Reason>,
+) -> Candidate {
     let wanted = score::fold(title);
     let same_title =
         std::iter::once(c.title.as_str()).chain(c.original_title.as_deref()).any(|t| score::fold(t) == wanted);
@@ -98,13 +155,15 @@ fn describe(provider: &'static str, title: &str, year: Option<i32>, c: MovieCand
     };
     Candidate {
         provider,
-        score: u8::try_from((points.max(0) * 100 / score::BEST).min(100)).unwrap_or(100),
+        score: score::percent(points),
         id: c.id,
         title: c.title,
         original_title: c.original_title,
         year: c.year,
         same_title,
         years_off,
+        poster: c.poster,
+        reasons,
     }
 }
 
@@ -119,36 +178,73 @@ pub async fn rematch(
     provider_name: &str,
     id: &str,
 ) -> Result<Fixed, FixError> {
+    Ok(rematch_with(catalog, connections, work, &[], provider_name, id).await?.0)
+}
+
+/// As [`rematch`], and then the works `alike` (named alike beside it in
+/// Needs a match, each with the revision it was read at) the same movie,
+/// once `work` is: what became of `work`, and how many of them went with
+/// it. One that changed since it was read (matched meanwhile) is left as
+/// it is, and one that can't be written is told and passed by: `work` is
+/// matched already.
+pub async fn rematch_with(
+    catalog: &Catalog,
+    connections: &Connections,
+    work: Uuid,
+    alike: &[(Uuid, i64)],
+    provider_name: &str,
+    id: &str,
+) -> Result<(Fixed, usize), FixError> {
+    let (fixed, found) = rematch_one(catalog, connections, work, provider_name, id).await?;
+    let (Fixed::Matched | Fixed::Merged { .. }, Some(found)) = (fixed, found) else {
+        return Ok((fixed, 0));
+    };
+    let mut went = 0;
+    for &(other, revision) in alike {
+        match catalog.write_metadata(other, revision, found.0, &found.1, true).await {
+            Ok(Written::Matched | Written::Merged { .. }) => went += 1,
+            Ok(Written::KeptApart | Written::Stale) => {}
+            Err(err) => tracing::warn!(%other, "a work named alike can't be matched with the one chosen: {err}"),
+        }
+    }
+    Ok((fixed, went))
+}
+
+/// What became of `work`, and, when it became the movie, the provider's
+/// name and what it wrote, for the works alike.
+async fn rematch_one(
+    catalog: &Catalog,
+    connections: &Connections,
+    work: Uuid,
+    provider_name: &str,
+    id: &str,
+) -> Result<(Fixed, Option<(&'static str, catalog::Metadata)>), FixError> {
     let Some(revision) = catalog.work_revision(work).await? else {
-        return Ok(Fixed::Stale);
+        return Ok((Fixed::Stale, None));
     };
     let provider = crate::provider(connections).await?.ok_or(FixError::NoProvider)?;
     let (language, country) = match catalog.libraries_of(work).await?.first() {
         Some(library) => match catalog.library(library.id).await? {
             Some(detail) => (detail.language, detail.country),
-            None => return Ok(Fixed::Stale),
+            None => return Ok((Fixed::Stale, None)),
         },
         None => {
             let defaults = catalog.defaults().await?;
             (defaults.language, defaults.country)
         }
     };
-    let own = if provider_name == provider.provider() {
-        Some(id.trim().to_owned())
-    } else {
-        provider.find_movie(provider_name, id.trim()).await?
-    };
-    let Some(own) = own else {
-        return Ok(Fixed::NotFound);
+    let Some(own) = own_id(provider.as_ref(), provider_name, id).await? else {
+        return Ok((Fixed::NotFound, None));
     };
     let Some(movie) = provider.movie(&own, &crate::provider_language(&language, &country)).await? else {
-        return Ok(Fixed::NotFound);
+        return Ok((Fixed::NotFound, None));
     };
     let found = crate::metadata(&movie, &country);
-    Ok(match catalog.write_metadata(work, revision, provider.provider(), &found, true).await? {
+    let fixed = match catalog.write_metadata(work, revision, provider.provider(), &found, true).await? {
         Written::Matched => Fixed::Matched,
         Written::Merged { into } => Fixed::Merged { into },
         Written::KeptApart => Fixed::KeptApart,
         Written::Stale => Fixed::Stale,
-    })
+    };
+    Ok((fixed, Some((provider.provider(), found))))
 }
