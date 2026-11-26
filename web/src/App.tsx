@@ -6,6 +6,7 @@ import { lazy, Suspense, type ReactNode } from "react";
 import { Navigate, Outlet, Route, Routes, useLocation, useOutletContext } from "react-router";
 import type { Me } from "./api";
 import { HomePage } from "./home";
+import { PlayerLayer, PlayerRoute } from "./player/layer";
 import { LibraryPage } from "./library";
 import { SearchPage } from "./search";
 import { ResumeSetup } from "./setup/progress";
@@ -18,15 +19,19 @@ import { LoadBoundary, Logo, Problem, Spinner } from "./ui";
 // Settings load on demand (DESIGN.md#mapping-to-the-stack).
 const SettingsPage = lazy(() => import("./settings/SettingsPage"));
 
-// The player loads on demand (specs/web.md#performance): hls.js is large.
-const PlayerPage = lazy(() =>
-  import("./Player").then((m) => ({ default: m.PlayerPage })),
-);
-
 // Setup loads on demand: it's seen once.
 const SetupPage = lazy(() => import("./setup/SetupPage"));
 
 export function App() {
+  return (
+    <>
+      <Pages />
+      {/* Beside the pages, so what plays carries on from page to page. */}
+      <PlayerLayer />
+    </>
+  );
+}
+function Pages() {
   return (
     <Routes>
       <Route
@@ -42,17 +47,7 @@ export function App() {
       <Route path="/sign-in" element={<SignInPage />} />
       <Route
         path="/play/:work"
-        element={
-          <SignedIn>
-            {() => (
-              <main className="player">
-                <Loaded>
-                  <PlayerPage />
-                </Loaded>
-              </main>
-            )}
-          </SignedIn>
-        }
+        element={<SignedIn>{() => <PlayerRoute />}</SignedIn>}
       />
       {/* One shell for every page in it, kept as pages change. */}
       <Route element={<InShell />}>
@@ -80,7 +75,6 @@ export function App() {
     </Routes>
   );
 }
-
 /**
  * Settings, loaded on demand. A failure shown for one area is left behind
  * on moving to another: the boundary starts afresh at each address.
@@ -95,7 +89,6 @@ function Settings({ me }: { me: Me }) {
     </LoadBoundary>
   );
 }
-
 /** The shell around the page the address names, once someone is signed in. */
 function InShell() {
   return (
@@ -108,7 +101,6 @@ function InShell() {
     </SignedIn>
   );
 }
-
 /** A page in the shell, given who's signed in. */
 function WithMe({ children }: { children: (me: Me) => ReactNode }) {
   return children(useOutletContext<Me>());
@@ -139,7 +131,6 @@ function SignedIn({ children }: { children: (me: Me) => ReactNode }) {
   if (!me.data) return <Starting />;
   return <ResumeSetup me={me.data}>{children(me.data)}</ResumeSetup>;
 }
-
 /** The pages before signing in: the logo in its corner, the panel centered on the window. */
 function Outside({ children }: { children: ReactNode }) {
   return (
@@ -161,24 +152,3 @@ function Starting() {
   );
 }
 
-/**
- * A part of the client loaded on demand: Starting… while it comes, and if
- * it can't (the server was updated, or went away), a way to load the page
- * again rather than a blank one.
- */
-function Loaded({ children }: { children: ReactNode }) {
-  return (
-    <LoadBoundary what="The player">
-      <Suspense
-        fallback={
-          <p className="flex items-center gap-3 text-muted" aria-busy="true">
-            <Spinner />
-            Starting…
-          </p>
-        }
-      >
-        {children}
-      </Suspense>
-    </LoadBoundary>
-  );
-}
