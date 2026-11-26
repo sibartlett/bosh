@@ -227,6 +227,7 @@
       <h2 id="seen-h">What ${esc(p.name)} sees</h2>
       <div class="seen-count" id="seen-count"><p><strong>${A.num(n)}</strong> of ${A.num(allWorks)} works</p><span class="seen-bar" aria-hidden="true"><span style="width:${Math.max(2, n / allWorks * 100).toFixed(1)}%"></span></span></div>
       <ul class="seen-lines" id="seen-lines">${summary(id).map(([k, t]) => `<li>${svg(summaryIcons[k])}<span>${esc(t)}</span></li>`).join('')}</ul>
+      <nav class="seen-jump" aria-label="Go to">${[['lim-lib-h', 'Libraries'], ['lim-age-h', 'Age'], ['lim-lbl-h', 'Labels'], ['lim-play-h', 'Playing']].map(([to, t]) => `<button type="button" class="link-btn" data-jump="${to}">${t}</button>`).join('<span aria-hidden="true"> · </span>')}</nav>
       <form class="seen-check" id="seen-check" role="search" novalidate>
         <label for="seen-q">Check a title</label>
         <div class="seen-q"><input id="seen-q" type="search" autocomplete="off" placeholder="Toy Story, Tenet…" aria-describedby="seen-q-hint" aria-controls="seen-results">${svg('search')}</div>
@@ -451,6 +452,8 @@
   }
   document.addEventListener('change', e => { if (!profiles[current] || !e.target.closest('#lim-host')) { onLabelChange(e.target); return; } onChange(e); });
   document.addEventListener('click', e => {
+    const jump = e.target.closest('[data-jump]');
+    if (jump) { const h = document.getElementById(jump.dataset.jump); if (h) { h.tabIndex = -1; h.scrollIntoView({ block: 'start' }); h.focus({ preventScroll: true }); } return; }
     if (onLabelClick(e.target)) return;
     const l = profiles[current]?.limits; if (!l) return;
     const st = e.target.closest('[data-lim-streams]');

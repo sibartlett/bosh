@@ -465,7 +465,13 @@ listed with when they arrive and can't be played; seasons are tabs
 | Secondary | Outline in `line-control`, `ink` text | Other actions beside a primary one |
 | Quiet | Text with an icon, no fill | Actions in a row (My List, More; From the start on a TV), the playback line, "Skip for now" |
 | Danger | `danger` text or outline | Removing and confirming things are gone, always after a question |
+| Danger, filled | `danger` fill, `paper` text (`.btn.danger-fill`) | The one final confirmation inside a dialog that removes or replaces something for good (Restore, Delete, Withdraw); never on a page |
 | Icon | 32–44px circle, a drawn icon, an `aria-label` and a `title` | Shelf arrows, the top bar, the player |
+
+On a touch screen (`pointer: coarse`) every control is at least 44px
+tall: buttons (40px, and 36px small, on the desk), segmented choices,
+checkbox, radio and switch rows, and back links, the drawn size staying
+where it is and the target growing around it.
 
 ### Menus and dialogs
 
@@ -556,8 +562,10 @@ match", "Administrators".
 ### Notices
 
 A box with an icon, a bold first sentence and what to do: **good**
-(`tint`), **trouble** (`well`; busy, offline, waiting), **problem**
-(`danger-soft`; wrong, refused, unavailable). Announced as `role="alert"`
+(`tint`), **trouble** (`well`; busy, offline, waiting, unavailable: a
+work whose folder is out of reach isn't anyone's mistake, so its icon is
+the offline one and never `danger`; on night, `on-night-soft` in a faint
+`on-night` circle), **problem** (`danger-soft`; wrong, refused, failed). Announced as `role="alert"`
 when they report an error the person caused, else `role="status"`.
 
 ### The account list
@@ -567,13 +575,16 @@ to what an administrator scans for. The main profile's face (the others'
 small beside it on the desk), then the name with a role pill (Owner or
 Administrator; members have none) and a **Two-step** badge where it's on
 (Disabled replaces both); under it one quiet line: sign-in name, how many
-profiles, Home, and last seen ("Watching now" in `primary-strong`). The
+profiles, a small house with **Home network** where the account is on it,
+and last seen ("Watching now" in `primary-strong`). The list never says
+"home" alone: Home is the product's first page. The
 row's **+ Profile** button ends it. Sessions, what Home means and the
 danger zone are on the account's page. The same two lines serve 3
-accounts, 30 and a phone. Above 8 accounts a search field appears; a segmented filter (Everyone,
-Administrators, No two-step, Not home, Disabled, each with its count, an
-empty one left out) is there from the first account, so 3 accounts and 30
-read the same way (the mock's **30 accounts** switch).
+accounts, 30 and a phone. Above 8 accounts a search field appears; a segmented filter of three
+(Everyone, Administrators, No two-step) and a **More** menu beside it
+(Away from home network, Disabled), each with its count, an empty one left
+out, is there from the first account, so 3 accounts and 30 read the same
+way (the mock's **30 accounts** switch).
 Tabs: Accounts, Invitations (with its count), Sign-in and home.
 
 **Account or profile** is said where people choose. Above the list, two
@@ -638,6 +649,16 @@ focus stays on it). The lists are
   Mila can go", then those limits) and choices past them are grayed out,
   not hidden. That includes the role: a profile can't be made an
   administrator while its main profile is a member, and the hint says why.
+- **A new profile starts at its main profile's limits**, and the Add a
+  profile dialog says so; under an administrator that's every library and
+  rating, so the dialog says to narrow them on the next page, which it
+  opens.
+- **A PIN on another profile** is set, changed or removed by that profile
+  or by the account's main profile (Account → Profiles → Kids, PIN), and
+  the main profile is never asked for it, so a child's PIN can't lock a
+  parent out.
+- **On a phone** (one column, What Kids sees above the editor), a line of
+  links under the panel jumps to Libraries · Age · Labels · Playing.
 
 ### Shown once
 
@@ -752,7 +773,10 @@ What a later phase adds is drawn where it will go, so the page doesn't
 reshuffle when it arrives: a disabled fieldset with a phase pill, or a
 `.later-note` (a dashed box with a clock) saying what comes and when.
 Single sign-on (phase 1d), passkeys, Quick Connect, Notifications and Your
-data use these. **Wanting and requests** (phases 7 and 8) get one line at
+data use these. **More like this in Kids Movies** (a later phase) will sit
+under an unavailable work's notice and on Nothing here, offering works
+the profile can play from the same library; it isn't drawn, since those
+pages face the person watching, where a later-phase note doesn't belong. **Wanting and requests** (phases 7 and 8) get one line at
 the foot of the limits editor, not a drawn section: what they'll limit
 isn't settled enough to draw.
 
@@ -921,6 +945,28 @@ What the mockup uses, and the rules for the client:
 - **Home** stays an account's setting, not a profile's: on the account's
   page and, for all accounts at once, on Sign-in and home.
 - **The restore's notice** says how many people are watching, never who.
+- **The account filter** keeps three segments (Everyone, Administrators,
+  No two-step); Away from home network and Disabled are in More.
+- **A new profile** starts at its main profile's limits, and the dialog
+  says so.
+- **PINs**: a profile's PIN is set only by that profile or the account's
+  main profile, and the main profile is never asked for one.
+- **Home network**, with a house, in the account list and its filter, not
+  "Home" (specs keep "home").
+- **The filled danger button** is the one final confirmation inside a
+  dialog.
+- **Unavailable is trouble**, not a problem: `well` and the offline icon;
+  danger stays for real failures.
+- **Account pages a profile can't open** answer Nothing here, with Go to
+  your Profile.
+- **A jump list** under What … sees on phones: Libraries · Age · Labels ·
+  Playing.
+- **Backups** has no second "Backups" heading, and a row doesn't repeat
+  its group's name (Daily, Weekly).
+- **More like this in a library**, on unavailable and Nothing here, is a
+  later phase, recorded under Later phases on today's pages.
+- **Touch targets** are 44px on touch screens; a switch's hint sits right
+  under it; the no-keys list has bullets.
 
 ## Open questions
 

@@ -78,7 +78,9 @@ Each profile has one role:
 
 Each member profile has limits, set by an administrator (and, for an
 account's other profiles, by its main profile within the main profile's own
-limits):
+limits). A new profile starts with its main profile's limits (an
+administrator's are none: every library and rating), to be narrowed from
+there:
 
 | Limit | Meaning |
 |---|---|
@@ -213,6 +215,10 @@ As Pley's:
 
 - A profile may have a PIN of 4 to 6 digits, for switching to it and for
   approving a Quick Connect code for it.
+- A PIN is set, changed or removed only by its own profile or by the
+  account's main profile (and an administrator can remove one). The main
+  profile is never asked for another profile's PIN, so a PIN on a child's
+  profile can't lock a parent out.
 - 5 wrong PINs in 15 minutes per profile; after 100 wrong in a row, the PIN
   stops working until it is set again.
 - A PIN is never a way into an account from outside: it only works within a
@@ -337,6 +343,7 @@ account:
 - To a profile that can see or do **more** (an administrator, a higher age
   limit, other libraries, fewer hidden labels, Live TV where the current one
   has none): its PIN, if it has one. Without one, the switch asks nothing.
+- From the account's **main profile**: never a PIN.
 - So an administrator profile without a PIN opens from the account's other
   profiles, to watch as it (its libraries, no age limit, its history and
   My List); a household that doesn't want that sets a PIN on it. Its

@@ -58,7 +58,7 @@
     const m = mainOf(a), others = a.profiles.slice(1).map(id => profiles[id]);
     const badges = a.disabled ? '<span class="pill away">Disabled</span>'
       : `${m.role !== 'member' ? `<span class="pill role-${m.role}">${roleName[m.role]}</span>` : ''}${a.twoStep ? `<span class="pill two-step">${svg('lock')}Two-step</span>` : ''}`;
-    const line = [`<span class="mono-ish">${esc(a.sign)}</span>`, a.profiles.length > 1 ? `${a.profiles.length} profiles` : '', a.home ? 'Home' : '',
+    const line = [`<span class="mono-ish">${esc(a.sign)}</span>`, a.profiles.length > 1 ? `${a.profiles.length} profiles` : '', a.home ? `<span class="acct-home">${svg('home')}Home network</span>` : '',
       a.disabled ? `Disabled since ${A.when(a.disabled + 'T09:00')}` : a.seen === 'now' ? '<span class="acct-now">Watching now</span>' : `Seen ${A.when(a.seen)}`].filter(Boolean).join(' · ');
     return `<li class="acct-row${a.disabled ? ' is-disabled' : ''}"><a href="#settings/users/a/${a.id}" class="acct-link">
       <span class="acct-faces">${avatar(m)}${others.slice(0, 3).map(p => avatar(p, 'small')).join('')}${others.length > 3 ? `<span class="hh-avatar small more" aria-hidden="true">+${others.length - 3}</span>` : ''}</span>
@@ -68,14 +68,17 @@
     const count = k => accounts.filter(a => k === 'admins' ? ['owner', 'admin'].includes(mainOf(a).role) && !a.disabled : k === 'away' ? !a.home && !a.disabled : k === 'no-two-step' ? !a.twoStep && !a.disabled : k === 'disabled' ? !!a.disabled : true).length;
     const many = accounts.length > 8;
     // An option with no one in it is left out; if it was the one chosen, back to Everyone.
-    const filters = [['all', 'Everyone'], ['admins', 'Administrators'], ['no-two-step', 'No two-step'], ['away', 'Not home'], ['disabled', 'Disabled']].filter(([k]) => k === 'all' || count(k));
-    if (!filters.some(([k]) => k === U.filter)) U.filter = 'all';
+    // Three segments; the rarer views wait in More.
+    const filters = [['all', 'Everyone'], ['admins', 'Administrators'], ['no-two-step', 'No two-step']].filter(([k]) => k === 'all' || count(k));
+    const more = [['away', 'Away from home network'], ['disabled', 'Disabled']].filter(([k]) => count(k));
+    if (![...filters, ...more].some(([k]) => k === U.filter)) U.filter = 'all';
     const list = filtered();
     return `${A.areaHead('users', { extra: `<a class="btn primary" href="#settings/users/invitations/new">${svg('plus')}Invite someone</a>` })}${flash()}${tabs('')}
       ${kinds()}
       <div class="acct-tools">
         ${many ? `<div class="field acct-find"><label for="acct-q" class="adm-sr">Find an account</label><div class="control">${svg('search', 'find-icon')}<input id="acct-q" type="search" placeholder="Find by name" value="${esc(U.query)}" autocomplete="off"></div></div>` : ''}
         <fieldset class="seg acct-filter"><legend class="adm-sr">Show</legend><div class="seg-track">${filters.map(([k, t]) => `<label><input type="radio" name="acct-filter" value="${k}"${U.filter === k ? ' checked' : ''}><span>${t} <small>${count(k)}</small></span></label>`).join('')}</div></fieldset>
+        ${more.length ? `<div class="field acct-more"><label for="acct-more" class="adm-sr">More ways to show accounts</label><div class="control"><select id="acct-more"><option value=""${more.some(([k]) => k === U.filter) ? '' : ' selected'}>More</option>${more.map(([k, t]) => `<option value="${k}"${U.filter === k ? ' selected' : ''}>${t} (${count(k)})</option>`).join('')}</select>${svg('down', 'chev')}</div></div>` : ''}
       </div>
       <p class="acct-count" role="status">${list.length === accounts.length ? `${accounts.length} accounts, ${accounts.reduce((n, a) => n + a.profiles.length, 0)} profiles` : `${list.length} of ${accounts.length} accounts`}</p>
       ${list.length ? `<ul class="acct-list" aria-label="Accounts">${list.map(accountRow).join('')}</ul>` : `<div class="empty-line">${svg('search')}<p>No account matches “${esc(U.query)}”. <button type="button" class="link-btn" data-acct-clear>Show everyone</button></p></div>`}
@@ -148,7 +151,7 @@
         ${p.role === 'admin' && viewerIsOwner() && p.main ? `<div class="hand-over"><p><strong>Hand ownership to ${esc(p.name)}.</strong> ${esc(p.name)} becomes the owner, and you stay an administrator. It asks for your password.</p><button type="button" class="btn secondary" data-hand-over="${pid}">Hand over ownership…</button></div>` : ''}`}
     </section>`;
     const pinBlock = `<section class="pb-section" aria-labelledby="pp-h"><div class="pb-head"><h2 id="pp-h">PIN</h2></div>
-      <p class="area-sub">${p.pin ? `${esc(p.name)} has a PIN, asked when someone switches to this profile from one that sees less.` : `No PIN. Anyone signed in to ${esc(possessive(m.name))} account can switch to ${esc(p.name)}.`}</p>
+      <p class="area-sub">${p.pin ? `${esc(p.name)} has a PIN, asked when someone switches to this profile from one that sees less${p.main ? '' : `, never from ${esc(m.name)}, the main profile`}.` : `No PIN. Anyone signed in to ${esc(possessive(m.name))} account can switch to ${esc(p.name)}.`}${p.main ? '' : ` Only ${esc(p.name)} or ${esc(m.name)} sets it.`}</p>
       ${p.pin ? `<button type="button" class="btn secondary" data-clear-pin="${pid}">Remove the PIN…</button>` : ''}</section>`;
     const back = ['#settings/users/a/' + aid, esc(m.name === p.name ? `${p.name}'s account` : `${possessive(m.name)} account`)];
     const head = A.areaHead('users', { title: p.name, back });
@@ -290,6 +293,7 @@
   document.addEventListener('change', e => {
     const t = e.target;
     if (t.name === 'acct-filter') { U.filter = t.value; return rerender(`[name=acct-filter][value=${t.value}]`); }
+    if (t.id === 'acct-more') { U.filter = t.value || 'all'; return rerender('#acct-more'); }
     if (t.dataset.home) {
       accountOf(t.dataset.home).home = t.checked;
       savedMark(t.id === 'acct-home' ? 'saved-home' : 'saved-homes');
@@ -383,7 +387,7 @@
     const pin = t.closest('[data-clear-pin]');
     if (pin) {
       const p = profiles[pin.dataset.clearPin];
-      return A.askFirst({ title: `Remove ${esc(possessive(p.name))} PIN?`, danger: false, confirm: 'Remove the PIN', body: `<p>Anyone signed in to the account can then switch to ${esc(p.name)} without it. ${esc(p.name)} can set a new one in Account.</p>`, onConfirm: () => { p.pin = false; U.flash = `${esc(possessive(p.name))} PIN is removed.`; rerender('h1'); } });
+      return A.askFirst({ title: `Remove ${esc(possessive(p.name))} PIN?`, danger: false, confirm: 'Remove the PIN', body: `<p>Anyone signed in to the account can then switch to ${esc(p.name)} without it. ${esc(p.name)}${p.main ? '' : ` or ${esc(mainOf(accountOf(p.account)).name)}`} can set a new one in Account.</p>`, onConfirm: () => { p.pin = false; U.flash = `${esc(possessive(p.name))} PIN is removed.`; rerender('h1'); } });
     }
     const reset = t.closest('[data-reset-pw]');
     if (reset && reset.getAttribute('aria-disabled') !== 'true') {
@@ -418,7 +422,7 @@
     const add = t.closest('[data-add-profile], [data-add-profile-from]');
     if (add) {
       const a = accountOf(add.dataset.addProfile);
-      A.openDialog(`<h2 id="adm-dialog-title">Add a profile to ${esc(possessive(mainOf(a).name))} account</h2><div class="dialog-lede"><p>A profile is someone watching on this account, with their own progress, lists and limits. They don't sign in: ${esc(mainOf(a).name)} switches to them, from “Who's watching?”. The new profile starts with ${mainOf(a).role === 'member' ? esc(possessive(mainOf(a).name)) + ' limits, and can only narrow them' : 'no limits; you set them next'}.</p><p>For a person who signs in themselves, <a href="#settings/users/invitations/new" data-close>invite them</a> instead.</p></div>
+      A.openDialog(`<h2 id="adm-dialog-title">Add a profile to ${esc(possessive(mainOf(a).name))} account</h2><div class="dialog-lede"><p>A profile is someone watching on this account, with their own progress, lists and limits. They don't sign in: ${esc(mainOf(a).name)} switches to them, from “Who's watching?”. The new profile starts with ${esc(possessive(mainOf(a).name))} limits${mainOf(a).role === 'member' ? ', and can only narrow them' : `: as an administrator, that's every library and rating, so narrow them on the next page`}.</p><p>For a person who signs in themselves, <a href="#settings/users/invitations/new" data-close>invite them</a> instead.</p></div>
         <form id="addp-form" class="dialog-form" novalidate><div class="field"><label for="addp-name">Name</label><input id="addp-name" autocomplete="off"></div>
         <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn primary">Add, then set limits</button></div></form>`, false);
       A.dialogEl().querySelector('#addp-name').focus();

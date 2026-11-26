@@ -11,6 +11,7 @@
 (() => {
 // Drawn icons, 24×24, stroked like the rest of the mockup.
 const P_ICONS = {
+  offline: 'M2 8.5a15 15 0 0 1 4.2-2.6 M10 5.1A15 15 0 0 1 22 8.5 M5 12a10 10 0 0 1 3.2-2 M15.6 10.3A10 10 0 0 1 19 12 M8.5 15.5a5 5 0 0 1 6.2-.7 M12 19h.01 M3 3l18 18',
   play: 'M8 5.6v12.8a.6.6 0 0 0 .9.5l10.2-6.4a.6.6 0 0 0 0-1L8.9 5.1a.6.6 0 0 0-.9.5z',
   pause: 'M7.5 5h2.5v14H7.5zM14 5h2.5v14H14z',
   back10: 'M12 4a8 8 0 1 1-8 8M12 4l2.6-2.4M12 4l2.6 2.4M9.4 10.3l1.5-1v6M15.2 9.3c.9 0 1.5 1.3 1.5 2.9s-.6 2.9-1.5 2.9-1.5-1.3-1.5-2.9.6-2.9 1.5-2.9z',
@@ -427,7 +428,7 @@ function overlay() {
       <div class="p-card-actions">${back.replace('Back to', 'Cancel and go back to')}</div></div>`;
   } else if (P.state === 'error') {
     const e = P.error;
-    html = `<div class="p-card p-error"><span class="p-error-mark">${pIcon('alert')}</span><h3 id="p-overlay-title">${e.title}</h3><p>${e.message}</p>
+    html = `<div class="p-card p-error"><span class="p-error-mark${P.errorKind === 'unavailable' ? ' is-trouble' : ''}">${pIcon(P.errorKind === 'unavailable' ? 'offline' : 'alert')}</span><h3 id="p-overlay-title">${e.title}</h3><p>${e.message}</p>
       ${e.who ? `<p class="p-who">${e.who}</p>` : ''}
       <div class="p-card-actions">${e.actions || ''}${e.retry ? `<button class="p-action" data-p="retry">${pIcon('retry')}${e.retry}</button>` : ''}${back}</div></div>`;
   } else if (P.state === 'ended') {

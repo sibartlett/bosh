@@ -460,3 +460,29 @@ body.is-restoring{overflow:hidden}
 .adm .acct-row .acct-link>*{grid-area:auto}
 .adm .lbl-chips.is-idle .lbl-chip{background:var(--color-well);color:var(--color-ink-soft)}
 @media(min-width:681px){.adm .acct-row .acct-faces{min-width:0;width:136px;flex:none}}
+
+/* Round 4: the owner's calls */
+/* The account list: Home network with its house; the rarer filters in More */
+.acct-home{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.acct-home .adm-icon{width:14px;height:14px}
+.acct-more{margin:0;min-width:12rem}
+/* Jumping through a long limits editor, where the panel sits above it */
+.seen-jump{display:none}
+.limits-main h2{scroll-margin-top:84px}
+@media(max-width:900px){
+ .seen-jump{display:flex;flex-wrap:wrap;align-items:center;gap:0 6px;margin-top:16px;padding-top:12px;border-top:1px solid var(--color-line);font-size:var(--text-sm);color:var(--color-muted)}
+ .seen-jump .link-btn{min-height:44px;padding:0 4px}
+}
+/* A switch's hint sits right under its label */
+.adm .switch-row .hint{margin-top:2px}
+/* Touch: every control at least 44px */
+@media(pointer:coarse){
+ .adm .btn,.adm .btn.small{min-height:44px}
+ .adm .seg-track span{display:flex;align-items:center;justify-content:center;min-height:44px;padding-block:0}
+ .adm .choice label{min-height:44px;align-items:center;padding-block:4px}
+ .adm .switch{min-height:44px;margin-bottom:-8px}
+ .adm .area-back,.adm .back-link{min-height:44px;margin-bottom:0}
+ .adm .acct-sub a{display:inline-flex;align-items:center;min-height:44px}
+}
+/* The editor's first section, after sections of the page's own, keeps its rule */
+.pb-section~#lim-host>.pb-section:first-of-type{border-top:1px solid var(--color-line);padding-top:24px}

@@ -40,7 +40,7 @@
   function row(b) {
     const health = b.fail ? `<span class="pill bad">Failed</span>` : `<span class="pill ok">Checked</span>`;
     return `<li class="bk-row${b.fail ? ' is-failed' : ''}${b.fresh ? ' is-fresh' : ''}" id="${b.id}">
-      <span class="bk-when"><strong>${A.cap(A.when(b.at))}${b.at.slice(0, 10) < '2026-11-23' ? `<span class="bk-time">, ${timeOf.format(new Date(b.at))}</span>` : ''}</strong><small>${esc(kindName(b))}</small></span>
+      <span class="bk-when"><strong>${A.cap(A.when(b.at))}${b.at.slice(0, 10) < '2026-11-23' ? `<span class="bk-time">, ${timeOf.format(new Date(b.at))}</span>` : ''}</strong>${b.kind === 'daily' || b.kind === 'weekly' ? '' : `<small>${esc(kindName(b))}</small>`}</span>
       <span class="bk-health">${health}${b.fail ? '' : `<small class="bk-keys${b.keys ? '' : ' none'}">${svg(b.keys ? 'key' : 'minus')}${b.keys ? 'With keys' : 'Without keys'}</small>`}</span>
       <span class="bk-size">${b.fail ? '' : esc(b.size)}</span>
       <span class="bk-act">${b.fail ? '' : `<button type="button" class="btn secondary small" data-restore="${b.id}" aria-label="Restore the backup from ${longWhen(b.at)}">Restore…</button>`}</span>
@@ -58,7 +58,7 @@
       </div>
       ${B.passphrase ? '' : `<div class="notice caution">${svg('key')}<div><p><strong>Backups leave out the server's keys.</strong> Restoring one would mean pairing other servers again, entering connections' secrets again and setting up two-step sign-in again. Set a passphrase and the keys come along, locked with it.</p><button type="button" class="btn secondary" data-pass-set>Set a passphrase…</button></div></div>`}
       <section class="pb-section bk-list-sec" aria-labelledby="bk-list-h">
-        <div class="pb-head"><h2 id="bk-list-h">Backups</h2><button type="button" class="btn quiet" data-restore-file>${svg('upload')}Restore from a file…</button></div>
+        <div class="pb-head"><h2 id="bk-list-h" class="adm-sr">Backups to restore</h2><button type="button" class="btn quiet" data-restore-file>${svg('upload')}Restore from a file…</button></div>
         ${groups.map(([t, line, f]) => { const items = B.backups.filter(f); return items.length ? `<h3 class="bk-group">${t} <small>${line}</small></h3><ul class="bk-list">${items.map(row).join('')}</ul>` : ''; }).join('')}
       </section>
       <section class="pb-section" aria-labelledby="bk-when-h">

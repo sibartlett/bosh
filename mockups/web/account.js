@@ -81,7 +81,7 @@
       </section>
       <section class="pb-section" aria-labelledby="ap-pin-h">
         <div class="pb-head"><h2 id="ap-pin-h">PIN</h2>${saved('pin')}</div>
-        <p class="area-sub">${p.pin ? `Asked when someone switches to ${esc(p.name)} from a profile on this account that sees less.` : `Without one, anyone on this account can switch to ${esc(p.name)}.`}</p>
+        <p class="area-sub">${p.main ? (p.pin ? `Asked when someone switches to ${esc(p.name)} from a profile on this account that sees less.` : `Without one, anyone on this account can switch to ${esc(p.name)}.`) : `${p.pin ? `Asked when someone switches to ${esc(p.name)} from a profile on this account that sees less.` : `Without one, anyone on this account can switch to ${esc(p.name)}.`} ${esc(mainOf(myAccount()).name)}, the account's main profile, is never asked, and can change or remove it.`}</p>
         <div class="row-actions">${p.pin ? `<button type="button" class="btn secondary" data-pin-set>Change the PIN…</button><button type="button" class="btn quiet" data-pin-remove>Remove it</button>` : `<button type="button" class="btn secondary" data-pin-set>Set a PIN…</button>`}</div>
       </section>
       <section class="pb-section" aria-labelledby="ap-libs-h">
@@ -113,7 +113,10 @@
       <div class="limits-page">
         <div class="limits-main">
           <section class="pb-section" aria-labelledby="pe-h"><div class="pb-head"><h2 id="pe-h">Name</h2></div><div class="field ap-pname"><label for="pe-name">Profile name</label><input id="pe-name" value="${esc(p.name)}"></div>
-            <p class="hint">${p.pin ? `${esc(p.name)} has a PIN. ` : ''}${esc(p.name)} sets a picture, languages and PIN in their own Account.</p></section>
+            <p class="hint">${esc(p.name)} sets a picture and languages in their own Account.</p></section>
+          <section class="pb-section" aria-labelledby="pe-pin-h"><div class="pb-head"><h2 id="pe-pin-h">PIN</h2></div>
+            <p class="area-sub">${p.pin ? `${esc(p.name)} has a PIN, asked when someone switches to ${esc(p.name)} from a profile that sees less. You're never asked for it.` : `No PIN. ${esc(p.name)} or you can set one; you're never asked for it.`}</p>
+            <div class="row-actions">${p.pin ? `<button type="button" class="btn secondary" data-pin-set="${id}">Change the PIN…</button><button type="button" class="btn quiet" data-pin-remove="${id}">Remove it</button>` : `<button type="button" class="btn secondary" data-pin-set="${id}">Set a PIN…</button>`}</div></section>
           ${p.role === 'admin' ? `<div class="notice trouble">${svg('alert')}<p>${esc(p.name)} is an administrator, so limits don't apply. Only the owner changes that, in Settings → Users.</p></div>` : `<div id="lim-host">${H.editor(id)}</div>`}
           <section class="danger-zone" aria-labelledby="pez-h"><h2 id="pez-h">Removing</h2><p>Removing ${esc(p.name)} deletes its progress, ratings, My List, history and playlists.</p><button type="button" class="btn danger" data-remove-own="${id}">Remove ${esc(p.name)}…</button></section>
         </div>
@@ -204,7 +207,7 @@
     const s = sections.flatMap(g => g[1]).find(x => x[0] === sec);
     let body;
     if (!sec) body = `<header class="area-head"><h1 tabindex="-1">Account</h1><p class="area-line">${esc(me().name)} · ${me().role === 'owner' ? 'Owner' : me().role === 'admin' ? 'Administrator' : 'Member'}</p></header>`;
-    else if (!s || !allowed(s)) body = `${head('Account', '')}<p class="area-sub">That page is for ${esc(possessive(mainOf(myAccount()).name))} profile.</p>`;
+    else if (!s || !allowed(s)) body = emptyState('search', 'Nothing here', 'This address doesn\'t lead to anything in your Account.', '<a class="empty-action" href="#account/profile">Go to your Profile</a>', 'h1');
     else body = ({ profile: profilePage, profiles: () => profilesPage(sub), 'sign-in': signInPage, sessions: sessionsPage, apps: appsPage,
       notifications: () => laterPage('Notifications', 'What Bosh tells you, and where.', 'Choosing which alerts come to this browser, email, ntfy or Discord, quiet hours and the daily summary come in a later phase.'),
       'quick-connect': () => laterPage('Quick Connect', 'Sign a Jellyfin app in without typing a password.', 'Entering the code a Jellyfin app shows, and choosing which profile it signs in as, comes in phase 1c.'),
@@ -256,19 +259,20 @@
       mark('libs'); A.say(`${serverSample.libraries.find(l => l.id === id).name} moved to ${k + Number(mv.dataset.myMove) + 1} of ${ids.length}. Saved.`); return;
     }
     if (t.closest('[data-pin-set]')) {
-      A.openDialog(`<h2 id="adm-dialog-title">${me().pin ? 'Change' : 'Set'} ${esc(possessive(me().name))} PIN</h2><div class="dialog-lede"><p>4 to 6 digits. Pick one others on the account don't know.</p></div>
+      const who = profiles[t.closest('[data-pin-set]').dataset.pinSet] || me();
+      A.openDialog(`<h2 id="adm-dialog-title">${who.pin ? 'Change' : 'Set'} ${esc(possessive(who.name))} PIN</h2><div class="dialog-lede"><p>4 to 6 digits. ${who === me() ? "Pick one others on the account don't know." : `Tell ${esc(who.name)}; you won't be asked for it.`}</p></div>
         <form id="pin-form" class="dialog-form" novalidate><div class="row"><div class="field"><label for="pin-a">New PIN</label><input id="pin-a" class="otp mono" type="password" inputmode="numeric" maxlength="6" autocomplete="off"></div><div class="field"><label for="pin-b">Again</label><input id="pin-b" class="otp mono" type="password" inputmode="numeric" maxlength="6" autocomplete="off"></div></div>
         <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn primary">Save the PIN</button></div></form>`, false);
       const D = A.dialogEl(); D.querySelector('#pin-a').focus();
       D.querySelector('#pin-form').onsubmit = ev => { ev.preventDefault(); const a = D.querySelector('#pin-a'), b = D.querySelector('#pin-b'); D.querySelectorAll('.field-error').forEach(x => x.remove());
         const bad = (i, m) => { i.setAttribute('aria-invalid', 'true'); i.closest('.field').insertAdjacentHTML('beforeend', `<p class="field-error" role="alert">${svg('alert')}${m}</p>`); i.focus(); };
         if (!/^\d{4,6}$/.test(a.value)) return bad(a, 'Use 4 to 6 digits.'); if (a.value !== b.value) return bad(b, "The two don't match.");
-        A.closeDialog(); me().pin = true; S.flash = 'PIN saved.'; rerender('h1'); };
+        A.closeDialog(); who.pin = true; S.flash = 'PIN saved.'; rerender('h1'); };
       return;
     }
-    if (t.closest('[data-pin-remove]')) { me().pin = false; S.flash = 'PIN removed.'; return rerender('h1'); }
+    if (t.closest('[data-pin-remove]')) { (profiles[t.closest('[data-pin-remove]').dataset.pinRemove] || me()).pin = false; S.flash = 'PIN removed.'; return rerender('h1'); }
     if (t.closest('[data-add-own]')) {
-      A.openDialog(`<h2 id="adm-dialog-title">Add a profile</h2><div class="dialog-lede"><p>Someone else watching on your account, with their own progress, lists and limits. ${me().role === 'member' ? 'Its limits start as yours, and can only narrow.' : 'Set its limits next.'}</p></div>
+      A.openDialog(`<h2 id="adm-dialog-title">Add a profile</h2><div class="dialog-lede"><p>Someone else watching on your account, with their own progress, lists and limits. ${me().role === 'member' ? 'Its limits start as yours, and can only narrow.' : 'Its limits start as yours (every library and rating), so narrow them on the next page.'}</p></div>
         <form id="own-form" class="dialog-form" novalidate><div class="field"><label for="own-name">Name</label><input id="own-name" autocomplete="off"></div><div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn primary">Add, then set limits</button></div></form>`, false);
       const D = A.dialogEl(); D.querySelector('#own-name').focus();
       D.querySelector('#own-form').onsubmit = ev => { ev.preventDefault(); const n = D.querySelector('#own-name').value.trim(); if (!n) { D.querySelector('#own-name').setAttribute('aria-invalid', 'true'); return; }
