@@ -255,7 +255,7 @@ export function settledText(item: CloseCall): string {
   if (off == null || off < 2) return how;
   const fileYear = item.parsed?.year;
   const gap =
-    fileYear != null && item.chosen.year != null
+    fileYear != null && item.chosen.year != null && Math.abs(fileYear - item.chosen.year) === off
       ? translate("settings:attention.close.yearGap", { file: String(fileYear), year: String(item.chosen.year) })
       : translate("settings:attention.close.yearsOff", { count: off, shown: count(off) });
   return `${gap} ${how}`;
@@ -263,7 +263,8 @@ export function settledText(item: CloseCall): string {
 
 function settledHow(item: CloseCall): string {
   const { chosen, runners_up: others } = item;
-  const alike = others.filter((other) => other.score === chosen.score);
+  // Taken by its title alone, every year two or more off scores the same: those as far off as it went on.
+  const alike = others.filter((other) => other.score === chosen.score && (other.years_off ?? 0) === (chosen.years_off ?? 0));
   const shown = count(alike.length);
   switch (item.settled) {
     case "score":

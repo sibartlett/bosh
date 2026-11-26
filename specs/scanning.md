@@ -465,7 +465,8 @@ A copy's work is decided by the first of these that answers:
   the same title, one without a year in its name (as above), and a
   candidate more than five years off, or without a year, unless its
   runtime agrees: a remake from another decade isn't taken by the name
-  alone.
+  alone. One whose runtime is known not to agree isn't taken so, and one
+  whose runtime agrees comes before one whose isn't known.
 - Identifying a copy to a work that exists merges it there, as another
   copy; two works found to share an external id are merged
   ([catalog.md](catalog.md#identity-and-ids)).

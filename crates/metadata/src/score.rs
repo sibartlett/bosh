@@ -24,7 +24,8 @@
 //! then the one whose year is nearest, then by votes, popularity and the
 //! provider's order. One more than [`YEARS_OFF_AT_MOST`] off, or without a
 //! year, is taken only when its runtime agrees: a remake from another
-//! decade isn't taken by the name alone.
+//! decade isn't taken by the name alone. One whose runtime is known not to
+//! agree isn't taken by its title alone at all.
 
 use metadata_api::MovieCandidate;
 use unicode_normalization::UnicodeNormalization;
@@ -165,7 +166,8 @@ impl Settled {
 #[derive(Debug, Clone, PartialEq)]
 pub struct CloseCall<'a> {
     pub settled: Settled,
-    /// Those within [`AHEAD_BY`] of the one taken, best first.
+    /// Those within [`AHEAD_BY`] of the one taken, best first; taken by its
+    /// title alone, the others with the title, nearest year first.
     pub runners_up: Vec<Scored<'a>>,
 }
 
@@ -261,7 +263,12 @@ pub fn tied<'a>(title: &str, year: Option<i32>, candidates: &'a [MovieCandidate]
     if !can_take {
         let Some(year) = year else { return Vec::new() };
         let mut same: Vec<&'a MovieCandidate> = same_title(&scored).map(|s| s.candidate).collect();
-        same.sort_by_key(|c| years_off(c, year).unwrap_or(u32::MAX));
+        // Those only their runtime could take first, since only so many
+        // runtimes are asked for; then the nearest.
+        same.sort_by_key(|c| {
+            let off = years_off(c, year).unwrap_or(u32::MAX);
+            (off <= YEARS_OFF_AT_MOST, off)
+        });
         let far = same.iter().any(|c| years_off(c, year).is_none_or(|off| off > YEARS_OFF_AT_MOST));
         return if same.len() > 1 || far { same } else { Vec::new() };
     }
@@ -298,21 +305,32 @@ fn by_title<'a>(
     copy: Known<'_>,
     runtime: &dyn Fn(&str) -> Option<u32>,
 ) -> Option<(&'a MovieCandidate, CloseCall<'a>)> {
-    let same: Vec<&Scored<'a>> = same_title(scored).collect();
-    let pool: Vec<&'a MovieCandidate> = same
+    let mut same: Vec<&Scored<'a>> = same_title(scored).collect();
+    // Near enough, or its runtime agrees; never one whose runtime is known
+    // not to.
+    let agrees = |c: &MovieCandidate| runtime_agrees(c, copy, runtime);
+    let mut pool: Vec<&'a MovieCandidate> = same
         .iter()
         .map(|s| s.candidate)
-        .filter(|c| {
-            years_off(c, year).is_some_and(|off| off <= YEARS_OFF_AT_MOST)
-                || runtime_agrees(c, copy, runtime) == Some(true)
+        .filter(|c| match agrees(c) {
+            Some(agrees) => agrees,
+            None => years_off(c, year).is_some_and(|off| off <= YEARS_OFF_AT_MOST),
         })
         .collect();
+    // One whose runtime agrees comes before those whose isn't known.
+    if pool.iter().any(|c| agrees(c) == Some(true)) {
+        pool.retain(|c| agrees(c) == Some(true));
+    }
     let (taken, settled) = match pool.as_slice() {
         [] => return None,
-        [only] if runtime_agrees(only, copy, runtime) == Some(true) => (*only, Settled::Runtime),
-        [only] => (*only, Settled::Title),
+        [only] if agrees(only) == Some(true) => (*only, Settled::Runtime),
+        [only] if same.len() == 1 => (*only, Settled::Title),
+        // The others of the title are further off, or their runtimes don't
+        // agree: its year is nearest of those that could be taken.
+        [only] => (*only, Settled::Year),
         _ => break_tie(pool, true, Some(year), copy, runtime)?,
     };
+    same.sort_by_key(|s| years_off(s.candidate, year).unwrap_or(u32::MAX));
     let runners_up = same.into_iter().filter(|s| s.candidate.id != taken.id).cloned().collect();
     Some((taken, CloseCall { settled, runners_up }))
 }
@@ -635,6 +653,8 @@ mod tests {
         let ids = |found: Vec<&MovieCandidate>| found.into_iter().map(|c| c.id.clone()).collect::<Vec<_>>();
         assert_eq!(ids(tied("Wish", Some(2023), &wish)), ["1", "2"]);
         assert_eq!(ids(tied("Wish", Some(2010), &wish)), ["3", "1", "2"], "by the title alone, nearest first");
+        let mixed = [movie("1", "Beast", Some(2024)), movie("2", "Beast", Some(2012)), movie("3", "Beast", Some(2023))];
+        assert_eq!(ids(tied("Beast", Some(2026), &mixed)), ["2", "1", "3"], "those only a runtime could take first");
         assert!(tied("Wish", Some(2000), &wish).is_empty(), "one alone");
         let one = [movie("1", "Beast", Some(2024)), movie("2", "Beast Mode", Some(2026))];
         assert!(tied("Beast", Some(2026), &one).is_empty(), "the only one, near enough: the runtime can't change it");
@@ -695,6 +715,32 @@ mod tests {
         assert_eq!(taken(&decide("Beast", Some(2026), &six)), None);
         let five = [movie("1", "Beast", Some(2021))];
         assert_eq!(taken(&decide("Beast", Some(2026), &five)), Some("1"));
+    }
+
+    #[test]
+    fn the_title_alone_heeds_runtimes_that_dont_agree() {
+        // Probed at 145 minutes: Beast 2024 runs 93, Beast 2012 101.
+        let beasts = [movie("1", "Beast", Some(2024)), movie("2", "Beast", Some(2012))];
+        let durations = [145 * 60_000];
+        let both = |id: &str| match id {
+            "1" => Some(93),
+            "2" => Some(101),
+            _ => None,
+        };
+        let decision = super::decide("Beast", Some(2026), &beasts, Known { durations: &durations }, &both);
+        assert_eq!(taken(&decision), None, "near enough, but its runtime says it isn't");
+        // Without its runtime, the only one near enough, of two: the year.
+        let decision = decide("Beast", Some(2026), &beasts);
+        assert_eq!((taken(&decision), close(&decision)), (Some("1"), Some((Settled::Year, vec!["2"]))));
+        // One whose runtime agrees comes before one whose isn't known.
+        let three = [movie("1", "Beast", Some(2023)), movie("2", "Beast", Some(2024)), movie("3", "Beast", Some(2016))];
+        let runtimes = |id: &str| match id {
+            "2" => Some(93),
+            "3" => Some(146),
+            _ => None,
+        };
+        let decision = super::decide("Beast", Some(2026), &three, Known { durations: &durations }, &runtimes);
+        assert_eq!((taken(&decision), close(&decision)), (Some("3"), Some((Settled::Runtime, vec!["2", "1"]))));
     }
 
     #[test]
