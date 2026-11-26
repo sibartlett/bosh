@@ -27,7 +27,8 @@ place and watched state in listings, marking a work watched or unwatched
 (`PUT /api/v1/works/{id}/watched`) and taking it off Continue Watching
 (`PUT /api/v1/works/{id}/hidden`), each with Undo by sending the state
 before it back (the answer's `was_watched` and `undo`, or
-`was_hidden`; an Undo is refused once the mark has changed since), and
+`was_hidden`; an Undo is refused once the mark has changed since, even
+back to what it was), and
 the `work_changed` event for each change to the profile's data on a
 work, searching works
 by their names and people by theirs (`/api/v1/search`), the folders on the

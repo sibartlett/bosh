@@ -510,7 +510,12 @@ Kept per profile, on works, never on copies or files:
   that names no start begins at the start, not at a held place. Undo
   puts the mark back exactly as it was, times and when included, and is
   refused once the mark has changed since (another mark, a play that
-  finished it), so it never takes back what happened after. The
+  finished it), even back to what it was, so it never takes back what
+  happened after: the profile's state on the work counts its mark's
+  changes, and Undo carries the count. A date Undo puts back that's
+  ahead of the clock (a clock put back since the mark, by up to 24
+  hours; further is refused) is put back as now, so a play meanwhile is
+  a rewatch, never a place held by a date still to come. The
   server's own API and the Jellyfin-compatible API mark by the same path.
 - A show's progress is its episodes'; Continue Watching and Next Up come
   from them.

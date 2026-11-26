@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT watched AS \"watched!: bool\", times_watched, last_watched FROM work_states\n               WHERE profile_id = ?1 AND work_id = ?2",
+  "query": "SELECT watched AS \"watched!: bool\", times_watched, last_watched, mark_changes FROM work_states\n               WHERE profile_id = ?1 AND work_id = ?2",
   "describe": {
     "columns": [
       {
@@ -35,6 +35,17 @@
             "name": "last_watched"
           }
         }
+      },
+      {
+        "name": "mark_changes",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "work_states",
+            "name": "mark_changes"
+          }
+        }
       }
     ],
     "parameters": {
@@ -43,8 +54,9 @@
     "nullable": [
       false,
       false,
-      true
+      true,
+      false
     ]
   },
-  "hash": "5b5710252263ce0c92c9c9a6049fd3848b5d9980593bd5a5a93598c75fc7d9c2"
+  "hash": "b27696d422e042d2f165e52de1d6e54cd35f6750fcf6c373d7db5522d6f8e1a6"
 }

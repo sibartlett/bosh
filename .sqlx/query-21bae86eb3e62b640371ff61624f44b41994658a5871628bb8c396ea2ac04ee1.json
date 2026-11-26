@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT mark_changes FROM work_states WHERE profile_id = ?1 AND work_id = ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "mark_changes",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "work_states",
+            "name": "mark_changes"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "21bae86eb3e62b640371ff61624f44b41994658a5871628bb8c396ea2ac04ee1"
+}

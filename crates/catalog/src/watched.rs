@@ -68,9 +68,12 @@ pub enum Mark {
     /// Not seen: never watched, and its place, if it was held, back.
     Unwatched,
     /// Exactly `mark`, as it was before a change: Undo. Refused unless the
-    /// mark is still `after`, as that change left it, so Undo never takes
-    /// back a play that finished it, or another mark, made since.
-    Restore { mark: WatchedMark, after: WatchedMark },
+    /// mark is still `after`, as that change left it, and has changed no
+    /// more than `changes` times ([`Marked::changes`]), so Undo never takes
+    /// back a play that finished it, or another mark, made since, even one
+    /// that brought it back to `after`. A date ahead of the clock is put
+    /// back as now.
+    Restore { mark: WatchedMark, after: WatchedMark, changes: i64 },
 }
 
 impl Mark {
@@ -86,22 +89,23 @@ impl Mark {
                 last_watched: Some(now),
             },
             Self::Unwatched => WatchedMark::default(),
-            Self::Restore { mark, .. } => mark,
+            Self::Restore { mark, .. } => WatchedMark { last_watched: mark.last_watched.map(|at| at.min(now)), ..mark },
         }
     }
 }
 
-/// What a mark did: the mark before and after. Undo gives both back
-/// ([`Mark::Restore`]).
+/// What a mark did: the mark before and after, and how many times it has
+/// changed after. Undo gives them back ([`Mark::Restore`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Marked {
     pub was: WatchedMark,
     pub now: WatchedMark,
+    pub changes: i64,
 }
 
-/// How far ahead of the clock a mark's date may be, for a clock put back
-/// since it was made. Within it, a place played meanwhile is held until
-/// then; marking it unwatched frees it.
+/// How far ahead of the clock an Undo's date may be, for a clock put back
+/// since its mark was made; it's put back as now, so a place played
+/// meanwhile is never held by a date still to come.
 const AHEAD_AT_MOST_MS: i64 = 24 * 60 * 60 * 1000;
 
 impl Catalog {
@@ -135,18 +139,23 @@ impl Catalog {
         if !work_exists(&mut tx, work).await? {
             return Ok(None);
         }
-        let was = sqlx::query!(
-            r#"SELECT watched AS "watched!: bool", times_watched, last_watched FROM work_states
+        let (was, changes) = sqlx::query!(
+            r#"SELECT watched AS "watched!: bool", times_watched, last_watched, mark_changes FROM work_states
                WHERE profile_id = ?1 AND work_id = ?2"#,
             profile,
             work
         )
         .fetch_optional(&mut *tx)
         .await?
-        .map(|r| WatchedMark { watched: r.watched, times_watched: r.times_watched, last_watched: r.last_watched })
+        .map(|r| {
+            (
+                WatchedMark { watched: r.watched, times_watched: r.times_watched, last_watched: r.last_watched },
+                r.mark_changes,
+            )
+        })
         .unwrap_or_default();
-        if let Mark::Restore { after, .. } = mark
-            && after != was
+        if let Mark::Restore { after, changes: then, .. } = mark
+            && (after != was || then != changes)
         {
             return Err(crate::invalid("restore", "catalog.invalid.undoChanged"));
         }
@@ -165,7 +174,7 @@ impl Catalog {
             .await?;
         let next = mark.applied_to(was, now, rewatching);
         if next == was {
-            return Ok(Some(Marked { was, now: next }));
+            return Ok(Some(Marked { was, now: next, changes }));
         }
         let seq = next_seq(&mut tx, profile).await?;
         sqlx::query!(
@@ -183,10 +192,18 @@ impl Catalog {
         )
         .execute(&mut *tx)
         .await?;
+        // Counted as it's written (the migration's trigger).
+        let changes = sqlx::query_scalar!(
+            "SELECT mark_changes FROM work_states WHERE profile_id = ?1 AND work_id = ?2",
+            profile,
+            work
+        )
+        .fetch_one(&mut *tx)
+        .await?;
         tx.commit().await?;
         // Its place may be held or back: what it resumes changes too.
         self.changed(PeopleChange { profile, work, seq, fields: vec![DataField::Watched, DataField::Progress] });
-        Ok(Some(Marked { was, now: next }))
+        Ok(Some(Marked { was, now: next, changes }))
     }
 
     /// Takes `work` off `profile`'s Continue Watching until it's played
@@ -264,8 +281,10 @@ mod tests {
         let fresh = Mark::Watched.applied_to(WatchedMark::default(), 9, false);
         assert_eq!(fresh, WatchedMark { watched: true, times_watched: 1, last_watched: Some(9) });
         assert_eq!(Mark::Unwatched.applied_to(was, 9, false), WatchedMark::default());
-        let undo = Mark::Restore { mark: was, after: WatchedMark::default() };
+        let undo = Mark::Restore { mark: was, after: WatchedMark::default(), changes: 0 };
         assert_eq!(undo.applied_to(WatchedMark::default(), 9, false), was);
+        // A date ahead of the clock, for a clock put back, is put back as now.
+        assert_eq!(undo.applied_to(WatchedMark::default(), 4, false), WatchedMark { last_watched: Some(4), ..was });
         let most = WatchedMark { watched: false, times_watched: TIMES_AT_MOST, last_watched: None };
         assert_eq!(Mark::Watched.applied_to(most, 9, false).times_watched, TIMES_AT_MOST);
     }
