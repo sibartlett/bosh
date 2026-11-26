@@ -159,7 +159,8 @@ function Unavailable({ work }: { work: string }) {
   // The work's page has its copies already, and isn't asked again for
   // them; elsewhere they're asked for.
   const detail = useQuery({ ...workQuery(work), enabled: admin, staleTime: 30_000 });
-  const folders = useFolders(admin);
+  // Which folder is offline now, not a minute ago.
+  const folders = useFolders(admin, true);
   const offline = admin ? offlineFolders(detail.data?.copies ?? [], folders) : [];
   const [trying, setTrying] = useState(false);
   // Asked again and still unavailable (else this is gone): it's said.

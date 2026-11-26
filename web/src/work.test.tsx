@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { at, me, serve, start, type Handler } from "./testing";
@@ -618,6 +618,20 @@ test("an unavailable work tells an administrator which folder can't be reached, 
     "Its files are in /media/Movies 4K, which the server hasn't been able to reach since Nov 20, 2025. Nothing has been removed: it plays again when the folder is back.",
   );
   expect(screen.getByRole("link", { name: "See the location in Settings" }).getAttribute("href")).toBe("/settings/libraries");
+});
+
+test("a folder gone offline since the folders were last asked for is named, not a minute late", async () => {
+  let gone = false;
+  const sent = signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: gone ? offlineTenet : tenet }),
+    "GET /api/v1/libraries/l1": () => libraryWith([location("o2", "/media/Movies 4K", gone ? { reachable: false, offline_since: "2025-11-20T08:00:00Z" } : {})]),
+  });
+  const { client } = start("/works/w1");
+  await waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/libraries/l1")).toBe(true));
+  gone = true;
+  await act(() => client.invalidateQueries({ queryKey: ["work", "w1"] }));
+  const why = await screen.findByText(/Nothing has been removed/);
+  await waitFor(() => expect(why.textContent).toMatch(/^Its files are in \/media\/Movies 4K, which the server hasn't been able to reach since Nov 20, 2025\./));
 });
 
 test("copies in several offline folders name each, and since when", async () => {

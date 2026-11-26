@@ -279,13 +279,17 @@ function plainNote(copy: CopyInfo): string | null {
   return isHdr(copy.dynamic_range) ? "HDR" : "Plays on every device";
 }
 
-/** Offline copies in the playback line: "4K offline", "4K, 1080p and 720p offline", "another copy offline". */
-function offlineList(copies: CopyInfo[]): string | null {
+/**
+ * Offline copies in the playback line: "4K offline", "4K, 1080p and 720p
+ * offline", "another copy offline"; with their editions where they differ.
+ */
+function offlineList(copies: CopyInfo[], editions: boolean): string | null {
   if (copies.length === 0) return null;
-  const read = copies.map((c) => resolution(c.width, c.height));
-  if (read.some((n) => n === null)) return copies.length === 1 ? "another copy offline" : `${copies.length} other copies offline`;
-  // Two 4K copies (editions, say) are "4K offline".
-  const names = [...new Set(read)];
+  if (copies.some((c) => resolution(c.width, c.height) === null)) {
+    return copies.length === 1 ? "another copy offline" : `${copies.length} other copies offline`;
+  }
+  // Two copies named alike are named once.
+  const names = [...new Set(copies.map((c) => copyName(c, editions)))];
   const said = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
   return `${said} offline`;
 }
@@ -371,13 +375,18 @@ function PlaybackLine(props: {
   // told of one here. The copy shown is offline when every one is, or
   // when it was chosen and has gone since.
   const quality = resolution(copy.width, copy.height);
+  const editions = new Set(work.copies.map((c) => c.edition ?? "")).size > 1;
+  const others = offlineList(
+    work.copies.filter((c) => c !== copy && !c.available),
+    editions,
+  );
   const offlineWords = !admin
     ? null
     : work.copies.length > 1 && work.copies.every((c) => !c.available)
       ? "every copy offline"
       : !copy.available
-        ? "offline"
-        : offlineList(work.copies.filter((c) => !c.available));
+        ? ["offline", others].filter(Boolean).join("; ")
+        : others;
   const line: ReactNode[] = [
     quality || offlineWords ? (
       <Fragment key="copy">
@@ -394,7 +403,6 @@ function PlaybackLine(props: {
     const first = (c.files ?? [])[0];
     return (first && folderOf(first.path, folders)?.root) ?? null;
   };
-  const editions = new Set(work.copies.map((c) => c.edition ?? "")).size > 1;
   const choose = (next: Chosen, words: string) => {
     onChoose(next);
     setSaid(words);

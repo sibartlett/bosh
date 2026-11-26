@@ -373,11 +373,16 @@ test("several offline copies are listed in the line, and one not yet read is ano
   start("/works/w1");
   expect(await screen.findByRole("button", { name: /^1080p \(another copy offline\) · / })).toBeTruthy();
   cleanup();
-  // Two 4K copies, editions say, are one name.
-  const cut = { ...heatDetail.copies[1], id: "c5", edition: "Director's Cut" };
-  signedIn({ "GET /api/v1/works/w1": () => ({ status: 200, body: { ...heatDetail, copies: [...heatDetail.copies, cut] } }) });
+  // Copies named alike are named once; editions, where they differ, tell them apart.
+  const theatrical = { ...heatDetail.copies[1], edition: "Theatrical" };
+  const copies = (cut: string) => [heatDetail.copies[0], theatrical, { ...theatrical, id: "c5", edition: cut }];
+  signedIn({ "GET /api/v1/works/w1": () => ({ status: 200, body: { ...heatDetail, copies: copies("Theatrical") } }) });
   start("/works/w1");
-  expect(await screen.findByRole("button", { name: /^1080p \(4K offline\) · / })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: /^1080p \(4K · Theatrical offline\) · / })).toBeTruthy();
+  cleanup();
+  signedIn({ "GET /api/v1/works/w1": () => ({ status: 200, body: { ...heatDetail, copies: copies("Director's Cut") } }) });
+  start("/works/w1");
+  expect(await screen.findByRole("button", { name: /^1080p \(4K · Theatrical and 4K · Director's Cut offline\) · / })).toBeTruthy();
 });
 
 test("a copy chosen that has gone offline since is said to be, not every copy", async () => {
@@ -397,6 +402,21 @@ test("a copy chosen that has gone offline since is said to be, not every copy", 
   gone = true;
   await act(() => client.invalidateQueries({ queryKey: ["work", "w1"] }));
   expect(await screen.findByRole("button", { name: /^4K \(offline\)/ })).toBeTruthy();
+});
+
+test("a chosen copy gone offline names the other offline copies too", async () => {
+  let gone = false;
+  const sd = { ...heatDetail.copies[1], id: "c4", width: 720, height: 480, available: false };
+  const copies = () => [heatDetail.copies[0], { ...heatDetail.copies[1], available: !gone }, sd];
+  signedIn({ "GET /api/v1/works/w1": () => ({ status: 200, body: { ...heatDetail, copies: copies() } }) });
+  const user = userEvent.setup();
+  const { client } = start("/works/w1");
+  await user.click(await screen.findByRole("button", { name: /^1080p \(SD offline\) · / }));
+  await user.click(within(screen.getByRole("dialog", { name: "How it plays" })).getByRole("radio", { name: /^4K/ }));
+  await user.keyboard("{Escape}");
+  gone = true;
+  await act(() => client.invalidateQueries({ queryKey: ["work", "w1"] }));
+  expect(await screen.findByRole("button", { name: "4K (offline; SD offline)" })).toBeTruthy();
 });
 
 test("only films have Scan now, as only films are read", async () => {

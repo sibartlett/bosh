@@ -31,14 +31,15 @@ export function folderOf(path: string, folders: readonly Folder[]): Folder | und
 /**
  * Every library's folders, for an administrator (`enabled`): a work's
  * copies may be in any library it's in. None until they're known, or for
- * anyone else.
+ * anyone else. `fresh` asks again on mount, for what says a folder is
+ * offline now; else what was asked within a minute will do.
  */
-export function useFolders(enabled: boolean): readonly Folder[] {
+export function useFolders(enabled: boolean, fresh = false): readonly Folder[] {
   const libraries = useQuery({ ...librariesQuery, enabled });
   const details = useQueries({
     // Folders change seldom, and Try again and Settings ask again: each
     // page that looks a copy's folder up doesn't ask for every library.
-    queries: (enabled ? (libraries.data?.items ?? []) : []).map((library) => ({ ...libraryQuery(library.id), staleTime: 60_000 })),
+    queries: (enabled ? (libraries.data?.items ?? []) : []).map((library) => ({ ...libraryQuery(library.id), staleTime: fresh ? 0 : 60_000 })),
   });
   return details.flatMap((detail) => detail.data?.locations ?? []);
 }
