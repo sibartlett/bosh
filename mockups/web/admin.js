@@ -177,7 +177,7 @@
       }).sort((a, b) => b[1] - a[1]);
     return found;
   }
-  window.boshAdmin = { candidateList, otherWays, svg, P, areaHead, when, say, later, cap, num, askFirst: (...a) => askFirst(...a), openDialog: (...a) => openDialog(...a), closeDialog: () => dialog.close(), dialogEl: () => dialog, closeX: () => closeX, sw };
+  window.boshAdmin = { candidateList, otherWays, svg, P, areaHead, when, say, later, cap, num, confirmPanel: (...a) => confirmPanel(...a), askFirst: (...a) => askFirst(...a), openDialog: (...a) => openDialog(...a), closeDialog: () => dialog.close(), dialogEl: () => dialog, closeX: () => closeX, sw };
 
   /* ---------- Settings ---------- */
 
@@ -267,7 +267,7 @@
     if (!mock.confirmed) {
       view.innerHTML = confirmPanel();
       // The provider signs the person in again (max_age=0) and sends them back; the mockup skips the trip.
-      view.querySelector('#confirm-sso')?.addEventListener('click', e => { e.target.setAttribute('aria-disabled', 'true'); e.target.textContent = 'Going to single sign-on…'; setTimeout(() => { mock.confirmed = true; route(); }, 900); });
+      // #confirm-sso is handled by the document's click listener, for every page that asks.
       if (!firstPaint) view.querySelector('#confirm-password')?.focus();
       return;
     }
@@ -558,7 +558,7 @@
       ${pb.restart ? `<div class="notice trouble restart" role="status">${svg('restart')}<div><p>${pb.restart === 'busy' ? 'Restarting Bosh…' : pb.restart === 'done' ? 'Bosh restarted, and the new scratch folder is in use.' : '<strong>Restart Bosh to use the new scratch folder.</strong> Until then, conversions use the old one.'}</p>${pb.restart === 'needed' ? '<button type="button" class="btn secondary" data-restart>Restart now…</button>' : ''}</div></div>` : ''}
       <section class="pb-section" aria-labelledby="tc-h">
         <div class="pb-head"><h2 id="tc-h">Transcoder</h2><span class="pill ok">Running</span></div>
-        <p class="area-sub">Converts what a device can't play as it is. It runs FFmpeg, fenced in to read media and write only its scratch folder.</p>
+        <p class="area-sub">Converts what a device can't play as it is. It runs FFmpeg, fenced in to read media and write only its scratch folder. What it's converting now is in <a href="#activity">Activity</a>.</p>
         <dl class="facts">
           <div><dt>Address</dt><dd><span class="mono">http://127.0.0.1:2675</span>, started and managed by Bosh</dd></div>
           <div><dt>Hardware found</dt><dd>Intel Quick Sync (UHD Graphics 600): encodes H.264 and HEVC, decodes 10-bit HEVC, tone maps HDR</dd></div>
@@ -1193,6 +1193,8 @@
     }
   });
   document.addEventListener('click', e => {
+    const sso = e.target.closest('#confirm-sso');
+    if (sso && sso.getAttribute('aria-disabled') !== 'true') { sso.setAttribute('aria-disabled', 'true'); sso.textContent = 'Going to single sign-on…'; setTimeout(() => { mock.confirmed = true; route(); }, 900); return; }
     const r = e.target.closest('[data-retry-lookup]');
     if (r) { const form = (r.dataset.retryLookup === 'fix' ? dialog : document).querySelector(`[data-lookup="${r.dataset.retryLookup}"]`); form.requestSubmit(); }
   });
@@ -1298,7 +1300,7 @@
   function syncMock() {
     group.querySelector('#mock-confirmed').checked = mock.confirmed;
   }
-  group.querySelector('#mock-confirmed').onchange = e => { mock.confirmed = e.target.checked; if (location.hash.startsWith('#settings')) route(); };
+  group.querySelector('#mock-confirmed').onchange = e => { mock.confirmed = e.target.checked; if (/^#(settings|activity)/.test(location.hash)) route(); };
   group.querySelector('#mock-two-step').onchange = e => { S.twoStep = e.target.checked; if (location.hash.startsWith('#settings') && !mock.confirmed) route(); };
   group.querySelector('#mock-sso').onchange = e => { S.sso = e.target.checked; if (location.hash.startsWith('#settings') && !mock.confirmed) route(); };
   group.querySelector('#mock-confirm-outcome').onchange = e => { S.confirmOutcome = e.target.value; S.confirmTries = 0; };

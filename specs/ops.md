@@ -512,11 +512,41 @@ each; Home shows administrators any that are unhealthy.
   waiting; Live TV connections by provider; budgets used by connection;
   pairings' feed lag; the database's size and the slowest queries' count;
   backups' age; free space.
+- **The computer and Bosh**: the processor's use (all of it, as a share
+  of every core) and memory (used, available and the total) of the
+  computer, and of Bosh: the server's process, and the transcoder and the
+  FFmpeg it runs when the server manages it on the same computer, added
+  together. In a container they're the container's view: the host's
+  processor, and memory against the container's limit where one is set.
+  A transcoder on another computer reports its own computer's and its own
+  over its protocol. Read every 10 seconds with the `sysinfo` crate
+  (processor and memory only, without its other parts), which reads
+  `/proc` and the cgroup files on Linux, `host_statistics` and
+  `proc_pidinfo` on macOS, and the system's performance counters on
+  Windows, all without root or an administrator's rights, and builds for
+  every target in CI (Linux glibc and musl on x86-64 and ARM64, macOS on
+  Apple silicon, Windows on x86-64 and ARM64). The server keeps the last
+  hour, a sample every 10 seconds, in memory, and an average a minute for
+  30 days in the database, for the dashboard.
+- **Conversions by encoder**: the transcoder says which encoder each
+  conversion uses, so video conversions count as `hardware` (with the
+  encoder's name: Intel Quick Sync, VAAPI, NVENC, VideoToolbox, AMF) or
+  `software`; audio conversions are always the processor's.
+- **Not measured**: the processor's temperature, and the GPU's or the
+  hardware encoder's own load. Temperatures need root or an
+  administrator's rights on Windows, and aren't there in most containers or
+  on a Synology; a GPU's load has no common way to read it (each maker's
+  own tools, often root). The count of hardware conversions against the
+  transcoder's limit stands in for the encoder's load.
 - **Never** titles, names, paths, addresses or ids of people: a metric's
   labels come from a fixed list, so a library's contents can't leak
   through them.
-- The web client's dashboard ([web.md](web.md#activity)) reads the same
-  numbers from the API, so it works without Prometheus.
+- The web client's Activity ([web.md](web.md#activity)) reads the same
+  numbers from the API (`/api/v1/activity/server` now and for the last
+  hour; `/api/v1/activity/dashboard` over 24 hours, 7 or 30 days), so it
+  works without Prometheus. Free space comes from [Disk space](#disk-space)'s
+  checks, a row per disk naming the folders on it, with the libraries'
+  locations on local disks added.
 
 ## Disk space
 
@@ -532,6 +562,8 @@ out:
 | `conversions/` (on the data folder's disk) | New converted downloads wait | Converted downloads in progress stop, and their people are told |
 
 - The thresholds are settings.
+- Activity shows each disk's free space, and a folder below its first
+  threshold with what it does about it ([web.md](web.md#activity)).
 - Database writes never fail half-done: SQLite rolls back, and the
   error says the disk is full.
 

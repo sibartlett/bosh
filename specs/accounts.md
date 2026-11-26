@@ -457,7 +457,8 @@ The web client's sign-ins:
   sessions in the web client (from the account's main profile);
   administrators see and end members' accounts' sessions. The owner's and
   administrators' accounts' sessions are the owner's alone to see and
-  end: to any other administrator they answer as not there, and their
+  end, and so are their play sessions and plays in Activity
+  ([web.md](web.md#activity)): to any other administrator they answer as not there, and their
   accounts show no last use (`last_seen`), nor how many of their profiles
   are watching now (`watching`, a count, never what). An
   administrator sees their own account's from its main profile, as anyone

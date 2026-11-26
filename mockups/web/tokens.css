@@ -80,6 +80,22 @@
   --color-on-spring: #183829;   /* text on spring and spring-soft */
 }
 
+/* Charts (Activity): one hue in three steps, ordered by how much the
+   server does (as it is, streamed, video converted), or by how much
+   there is. Made from the theme's own tokens, so every theme has them:
+   step 1 is the accent mixed into the page, step 2 the accent, step 3
+   primary-strong. In light the steps darken; in dark they brighten, so
+   more is always further from the page. Checked as an ordinal ramp (one
+   hue, monotone lightness, step 1 at 2.5:1 or more on the page, 2.49 in Bosh's light) in all five
+   themes, light and dark. Text never takes these: values and legends are
+   ink, muted and the rest. */
+:root, [data-palette] {
+  --color-chart-1: color-mix(in oklab, var(--color-accent) 60%, var(--color-paper));
+  --color-chart-2: var(--color-accent);
+  --color-chart-3: var(--color-primary-strong);
+  --color-chart-grid: var(--color-line);   /* gridlines and the baseline: hairlines */
+}
+
 :root {
 
   /* Profiles without a picture, beside tint, under primary-strong initials */
