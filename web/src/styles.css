@@ -116,22 +116,32 @@
     background: var(--color-paper);
     color: var(--color-ink);
     font-family: var(--font-sans);
-    font-size: var(--text-base);
+    /* A rem stays the Standard size, so Larger text (tokens.css, "Text
+       size") grows the words and not the spacing: pages keep their shape. */
+    font-size: calc(var(--text-base) / var(--size-scale));
     line-height: 1.5;
     -webkit-text-size-adjust: 100%;
   }
 
   body {
     min-height: 100dvh;
+    font-size: var(--text-base);
   }
 
-  /* Headings in the display face; the pages size their h2s. */
+  /* Headings in the display face, at the font set's weight and with as
+     much of the tight tracking as it keeps (tokens.css, "Font sets"); the
+     pages size their h2s. */
   h1,
   h2 {
     font-family: var(--font-display);
-    font-weight: 400;
-    letter-spacing: -0.035em;
+    font-weight: var(--font-display-weight);
+    letter-spacing: calc(-0.035em * var(--font-display-tracking));
     text-wrap: balance;
+  }
+  /* Anything else in the display face (a count, an age) takes the set's
+     weight too; a weight utility beside it still wins. */
+  .font-display {
+    font-weight: var(--font-display-weight);
   }
   /* A page's title (tokens.css, --text-title), as the mockup has it:
      a work's, a person's, a library's and Search's. Titles drawn with
@@ -211,4 +221,29 @@ select[multiple],
 select[size]:not([size="1"]) {
   padding-inline-end: 0.75rem;
   background-image: none;
+}
+
+/* A section's tabs on a phone (the mockup's .lib-tabs): one row, scrolled
+   sideways if it must. With Larger text (tokens.css, "Text size") a long
+   tab takes two lines instead, its count beside them. */
+@media (max-width: 680px) {
+  /* Scrolling clips what hangs below, so the rule is drawn inside it, under
+     the current tab's own. */
+  nav.tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    border-bottom-width: 0;
+    box-shadow: inset 0 -1px var(--color-line);
+  }
+  nav.tabs > a {
+    flex-shrink: 0;
+    margin-bottom: 0;
+    white-space: nowrap;
+  }
+  [data-size="larger"] nav.tabs > a {
+    flex-shrink: 1;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.2;
+  }
 }

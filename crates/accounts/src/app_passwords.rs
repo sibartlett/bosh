@@ -21,7 +21,7 @@ use uuid::Uuid;
 use crate::jellyfin::{JELLYFIN_IDLE, MadeBy};
 use crate::{
     Accounts, AccountsError, CODE_ALPHABET, CheckedProfile, Clash, Forbid, Role, SessionViewer, check_name, hash_token,
-    ms,
+    household, ms,
 };
 
 /// A profile holds at most this many app passwords.
@@ -320,7 +320,7 @@ impl Accounts {
         let hash = hash_token(&plain);
         let row = sqlx::query!(
             r#"SELECT w.id AS "id: Uuid", w.account_id AS "account: Uuid", p.id AS "profile: Uuid", p.name,
-                      p.role, p.main AS "main: bool", pp.updated AS "picture?: i64"
+                      p.role, p.main AS "main: bool", pp.updated AS "picture?: i64", p.theme, p.fonts, p.text_size
                FROM app_passwords w JOIN profiles p ON p.id = w.profile_id
                     LEFT JOIN profile_pictures pp ON pp.profile_id = p.id
                WHERE w.password_hash = ?1"#,
@@ -335,6 +335,7 @@ impl Accounts {
                 role: Role::from_number(row.role),
                 main: row.main,
                 picture: row.picture,
+                appearance: household::Appearance::kept(&row.theme, &row.fonts, &row.text_size),
                 app_password: Some(row.id),
             };
             (row.account, profile)

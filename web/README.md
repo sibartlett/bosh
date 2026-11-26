@@ -7,7 +7,8 @@ mockup's as is, mapped in `src/styles.css`); the shared components are
 in `src/ui/`, the shell in `src/shell/`, and the browsing pieces
 (posters, shelves, grids) in `src/browse.tsx` with their styles in
 `src/browse.css` ([DESIGN.md](../DESIGN.md#mapping-to-the-stack)).
-`public/theme.js` applies the chosen appearance before the page draws.
+`public/theme.js` applies light or dark, and the last profile's theme, font
+set and text size (`src/shell/look.ts`), before the page draws.
 
 ```sh
 bun install

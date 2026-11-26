@@ -85,6 +85,7 @@ Three choices shape how Bosh looks, kept in two places:
 | Focus | `focus` | The focus ring on paper: burnt orange, and coral in dark, clear of caution's sand |
 | Problems | `danger`, `danger-soft` | Errors as text and a field's edge; the fill behind an error notice |
 | Needs a look | `caution`, `caution-soft` | Amber, for what waits on an administrator but isn't broken: copies needing a match, files with problems, the indicator's count when nothing is offline, the Not matched badge. Never green, so it can't read as where you are or what's chosen |
+| Charts | `chart-1`, `chart-2`, `chart-3`, `chart-grid` | Activity's sparklines, meters and charts: one hue in three steps, from the theme's `accent` mixed into the page, `accent` and `primary-strong`; gridlines (`line`). Never text ([Charts](#sparklines-and-charts)) |
 | Night (dark in both modes; a theme tints them) | `forest`, `night`, `night-raised`, `on-night`, `on-night-soft`, `spring`, `spring-soft`, `on-spring`, `danger-on-night`, `sub-yellow` | Behind art while it loads; overlays and shadows; the player's menus; text on night; secondary text on night; progress and focus on night; the light button on art and count badges; text on spring; problems in the player; the yellow subtitle choice |
 
 Rules:
@@ -627,7 +628,8 @@ where it is and the target growing around it.
      the fourth is **More**: a quiet `well` circle with "+4", opening
      "Who's watching?" (`signin.html#profiles`), never a fifth avatar or a
      second row.
-  2. Settings (on phones), and **Light or dark** on one line: its label,
+  2. For administrators, **Activity**, with what's playing ("5 playing")
+     quiet at its end, on every width; Settings (on phones); and **Light or dark** on one line: its label,
      and the three choices as icons, each named for screen readers and in
      a tooltip. The setup pages keep the labeled choices. Under it,
      **Theme and fonts**, a row with the profile's choice ("Plum · Clear")
@@ -987,6 +989,170 @@ content's measure (44rem). The mock's review jumps:
   button, codes waiting end), saving on its own. What else the area will
   hold is a later-phase note under it.
 
+### Activity
+
+`index.html#activity` (Now playing), `#activity/tasks`,
+`#activity/dashboard`, `#activity/history`; for administrators, after
+Confirm it's you, as Settings. It's its own area from the user menu, not
+a Settings area: it's watched rather than changed, it moves on its own,
+and its cards and charts want the width Settings' side list takes. The
+mock's **Activity** group switches a new server (nothing playing or
+waiting), lost live updates, Jordan (an administrator who isn't the
+owner, who sees fewer sessions), a stop that fails, and someone starting
+to play.
+
+- **The head**: "Activity" at `heading` size (it's a tool, like
+  Settings' areas), a line on what it holds, and **Live** at the right, a
+  small `accent` dot breathing slowly (still with reduced motion; gray and
+  "Updated at 10:41 PM" once updates stop). Under it the tabs, as a
+  library's sections: Now playing with its count, Tasks, Dashboard,
+  History.
+- **Now playing**: the [stat strip](#the-stat-strip) (Playing, Sending,
+  Transcoder), a caution notice for a disk under its threshold (with
+  Storage), then the [session cards](#the-session-card) in a grid
+  (`minmax(340px, 1fr)`, aligned to their tops so an open card grows
+  alone), and **The server** beside them from 1180px (270–320px wide,
+  `sunken`, `radius-lg`), below them under that: Processor and Memory,
+  each two figures with keys (the computer as a `chart-1` swatch, Bosh as
+  a `chart-3` line) over a [sparkline](#sparklines-and-charts) of the
+  last hour; the transcoder as a [meter list](#the-meter-list) (streams
+  and video conversions against their limits) and a line on hardware and
+  processor conversions; free space as a meter list, a row per disk
+  naming what's on it, a disk under its threshold in `caution` with the
+  rule that applies under it. Links to the transcoder's limits and to
+  Storage sit at the parts' heads, small.
+- **Stopping**: Stop… opens a dialog: "Stop Priya's Slow Horses?", where
+  it stops and that they can play it again; **A message for Priya** as
+  radio rows (No message, three ready ones, Your own words, which opens a
+  200-character field); a hint on whether the device can show it; and
+  **Stop Slow Horses** (primary: it's undone by pressing play, so not
+  danger). The card fades and shrinks a little as it leaves (none with
+  reduced motion) and a done notice names what stopped and the message.
+  A failure is a problem notice in the dialog, and the button says Try
+  again.
+- **Tasks**: `subheading` sections: **Running now** (rows: the kind in
+  semibold, its subject `muted` under it; progress as the scan bar with
+  its figure, or what it holds with a small spinner; Cancel), **In line**
+  with its total and a line on the order, then the classes in order
+  (Waiting, Live, New, Upkeep, Idle), each its name, what it's for and
+  its count, and its kinds as indented rows (the kind and how many, an
+  icon and why:
+  a clock for waiting, the disk, pause for giving way; **Jobs** as a
+  disclosure listing the next few with Run now and Cancel and "And 34
+  more jobs, in the order they'll run"; **Pause**, or **Resume** as a
+  secondary button with a Paused pill and who paused it); empty classes
+  fold into one `muted` line after them. Cancel on a job partway turns
+  into **Yes, cancel** and says how far it got. Then **Trying again
+  later** (the reason and the next try), and **Coming up** (time, then
+  what). Rows are hairlines, not cards.
+- **Dashboard**: a segmented choice (24 hours, 7 days, 30 days, named in
+  full for screen readers), then [chart cards](#sparklines-and-charts):
+  streams by how they play across the width, then the transcoder, the
+  network two to a row from 940px, the processor across the width, and
+  then **Later phases** (Live TV by provider, paired servers) as later
+  notes under a small heading, not a card.
+- **History**: at its foot, a `muted` line: "Plays are kept for a year.
+  Change in Settings → Server." (Settings → Server → History is a select:
+  3 months, 1 year, 2 years, Forever; shortening it asks first, naming how
+  many plays go.) Profile, Library and Device selects in a row (Clear
+  filters once one is set), then days (`subheading`: Today, Yesterday,
+  then the date), each a list of hairline rows: the time, a 16:9 still
+  (52px), the title in semibold with its year or episode and library,
+  the profile's picture and name, the device with how it played under it,
+  and how long with Finished or where it stopped. Show earlier plays at
+  the foot. On phones a row is three lines beside the still, the time and
+  length at the right.
+- **States**: nothing playing is an empty state (the film icon, "Nothing's
+  playing", what shows here, and See what was watched) while The server
+  stays beside it; nothing waiting says Bosh is caught up and keeps Coming
+  up; no plays, and no plays for these filters with Clear filters; the
+  dashboard's lines say "Nothing yet" over empty axes. Lost updates keep
+  everything under a trouble notice with Try now. A profile that isn't an
+  administrator reaching the address reads what Activity is and who it's
+  for, with Go to Home.
+- **Phones**: the tabs scroll sideways if they must; the stat strip is
+  three short columns, their second lines under them; cards one to a row,
+  their picture a little shorter; The server after the cards; task rows
+  put why under the name and the buttons at the right.
+- **TV**: two cards to a row, The server after them, the card holding focus
+  ringed as a poster is; text at the TV's sizes.
+- Owner or not: Jordan's view (the mock's switch) simply has fewer cards,
+  totals and history rows, with nothing marking what's left out. The
+  server's numbers are the same for both.
+
+### The session card
+
+One playing session, for Activity and anywhere a session is shown at
+size (an account's page could show its sessions this way).
+
+- `raised`, a `line` edge, `radius-lg`. On top, the title's backdrop or
+  still at 2.35:1 (2.6:1 on phones) on `forest`, under a `night` gradient
+  from the foot, with the title in the display face at `subheading` and
+  its line (year and library, or the episode) in `on-night-soft`, the place
+  and length at the right in tabular figures, and progress as a 4px
+  `spring` bar along the picture's foot. Paused or Buffering sits top left
+  on a `night` pill.
+- Under it: who (the profile's 28px picture, the name in semibold, the
+  device and app in `muted` with the device's icon, wrapping rather than
+  cut), **Home** (`tint-soft`, a house) or **Away** (`well`, a pin) at the
+  right; the play-mode badge on paper (the player's outline pill, in `ink`
+  on a `line-control` edge) beside the quality and what it sends now (the
+  rate said once); and "From" the copy in `muted` `text-xs`, naming the
+  server only when it isn't this one. The card's name for screen readers
+  is the title, who and the device ("Toy Story 5: Kids on Kitchen TV").
+- The foot: **How it plays** (quiet, with a chevron that turns; it opens
+  the player's How it plays below, as Why, a table of In and Out, who
+  converts it, then the quality and the way here with the address) and
+  **Stop…** (quiet). Five red buttons in a grid read as alarm, so Stop
+  isn't danger-colored.
+
+### The stat strip
+
+A few headline numbers in one quiet row, not tiles: each a `muted`
+`text-xs` label over a semibold `text-lg` figure, with what qualifies it
+beside it in `muted` ("5", "1 paused"), split by hairlines. No big hero
+number, no colors. On phones, three equal columns, the qualifier under the
+figure.
+
+### Sparklines and charts
+
+Drawn from the dataviz method: one hue, ordered, validated.
+
+- **Color**: `chart-1` to `chart-3` are one ordinal ramp per theme (the
+  accent mixed 60% into the page, the accent, `primary-strong`), so a
+  theme's charts are its own color. In light they darken and in dark they
+  brighten, so more is always further from the page. Measured in all
+  five themes, light and dark: lightness rises (or falls) step by step,
+  the hue holds, and `chart-1` is 2.5:1 or more against the page (2.49 in
+  Bosh's light). Streams use them in order of how much the server does
+  (as it is, streamed, video converted). Counts are whole numbers, so
+  their ticks step by 1, 2 or 5. Text never takes them; a swatch
+  or a line key beside the text carries the series.
+- **Sparkline**: 40px tall, the width of its column, no axes: the computer
+  as a `chart-1` wash, Bosh as a 2px `chart-3` line over it, a hairline
+  base, "An hour ago" and "Now" under it in `text-2xs`. Its top is the
+  hour's highest, rounded up, so the shape shows; the figures above it
+  carry the values. It has an accessible name with both figures.
+- **Chart card**: `raised`, `line` edge, `radius-lg`; a semibold
+  `text-md` name, one `muted` line saying what matters with its figures in
+  semibold ("Busiest at **9 PM**: **8** streams at once"), a legend of
+  keys for two series or more, the plot, and **Show as a table** (a
+  `details`). Columns at most 24px wide with 4px rounded tops, stacked with
+  2px gaps; lines 2px; areas as a wash; a limit as a dashed `ink-soft`
+  rule with its label. One y axis, hairline gridlines, tabular ticks in
+  `text-2xs`. The plot is drawn at its own width, so its type stays the
+  type scale on any screen. Under the pointer or with the arrow keys (the
+  plot takes focus), a column tints or a crosshair stands, and a tip
+  (`raised`, `shadow-md`) gives the hour or day, each series and the total.
+
+### The meter list
+
+Several ratios, one per row: a name in `ink-soft` and its figure at the
+right ("214 GB free", "2 of 4"), then a 6px `well` track with a `chart-2`
+fill, `full` corners. A row that needs a look turns its fill and figure
+`caution` and says why under it with an alert icon. Each bar is a
+`role="meter"` with its value in words.
+
 ### The candidate list
 
 Used by Needs a match and a work's Fix the match
@@ -1284,11 +1450,24 @@ What the mockup uses, and the rules for the client:
   6. Settings, loaded on demand: `SettingsNav`, `LibrariesSettings`,
      `CandidateList`, `FilesWithProblems`, `PlaybackSettings`,
      `ServerSettings`, `ConnectionsSettings` (TMDB only), `ConfirmAdmin`.
+  7. Activity, loaded on demand: `ActivityTabs`, `StatStrip`,
+     `SessionCard` (with `HowItPlays`' table shared with the player),
+     `StopDialog`, `ServerPanel`, `Sparkline`, `MeterList`, `ChartCard`
+     (one small SVG renderer for columns, lines and areas, no charting
+     library), `TaskList`, `HistoryList`.
 - The mockup builds some pieces twice (notices, pills and fields in
   `signin.html` and again under `.adm` in `admin.css`; four spinners); the
   client has one of each.
 
 ## Settled with the owner
+
+- **Activity** (approved with #238): its own area, from the user menu
+  only, with no sidebar entry; it opens on Now playing. The server's
+  totals count every session, as `/metrics` does, even ones the viewer
+  can't see. Stop stays quiet, not danger-colored, and the ready-made stop
+  messages stay. History is kept a year by default (3 months, 1 year, 2
+  years or Forever, in Settings → Server → History); the dashboard keeps
+  30 days of minute averages.
 
 - **A birthday limit's month**: the limit goes up on the first of the
   birthday's month, a few weeks early at most, and the editor says so

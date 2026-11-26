@@ -116,6 +116,10 @@ pub enum EventType {
     /// made its `file`, or failed with an `error`; a restore reached a
     /// stage (`restore`); or their settings changed, with none of those.
     BackupsChanged,
+    /// The profile's own settings changed (sent to that profile alone):
+    /// its `profile` id and its `appearance`, so its other open clients
+    /// redraw in it (accounts.md#appearance).
+    ProfileChanged,
 }
 
 impl EventType {
@@ -130,6 +134,7 @@ impl EventType {
             Self::ScanFinished => "scan_finished",
             Self::WorkChanged => "work_changed",
             Self::BackupsChanged => "backups_changed",
+            Self::ProfileChanged => "profile_changed",
         }
     }
 }
@@ -215,6 +220,15 @@ impl Event {
         data.insert("fields".to_owned(), change.fields.iter().map(|f| Value::from(f.as_str())).collect());
         data.insert("profile_seq".to_owned(), Value::from(change.seq));
         Self::new(EventType::WorkChanged, Audience::Profile(change.profile), data)
+    }
+
+    /// A profile's appearance changed: `profile_changed`, to that profile
+    /// alone.
+    pub(crate) fn profile_changed(profile: Uuid, appearance: crate::household::AppearanceView) -> Self {
+        let mut data = Map::new();
+        data.insert("profile".to_owned(), Value::from(profile.to_string()));
+        data.insert("appearance".to_owned(), serde_json::to_value(appearance).unwrap_or_default());
+        Self::new(EventType::ProfileChanged, Audience::Profile(profile), data)
     }
 }
 

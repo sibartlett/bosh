@@ -3,7 +3,8 @@
 // a library added, changed or removed; a scan's end, which brings what it
 // found; a library's works changed after it (matched, their pictures
 // fetched, refreshed in its language); the profile's own marks and place
-// on a work, from another tab, a play or a Jellyfin app. While a library is scanned its pages ask again every few seconds,
+// on a work, from another tab, a play or a Jellyfin app; and the profile's
+// theme, fonts and text size, chosen on another screen. While a library is scanned its pages ask again every few seconds,
 // as what it finds arrives as it goes; once it ends they stop.
 //
 // The client opens the stream again itself whenever it drops, from the
@@ -17,8 +18,11 @@
 // and a stream held by each tab left open would use them up.
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import type { Me } from "../api";
 import type { components } from "../schema";
+import { meQuery } from "../signin/session";
 import { watchChanges } from "../watchState";
+import { known } from "./look";
 
 /** How long after the stream drops it's opened again, at first. */
 export const reopenAfter = 5000;
@@ -38,6 +42,7 @@ const names: Record<EventName, true> = {
   scan_finished: true,
   work_changed: true,
   backups_changed: true,
+  profile_changed: true,
 };
 
 /** The libraries being scanned now, by their ids. */
@@ -156,6 +161,16 @@ export function Events({ profile, children }: { profile: string; children: React
           void client.invalidateQueries({ queryKey: ["settings", "needs-match"] });
           void client.invalidateQueries({ queryKey: ["settings", "close-calls"] });
           void client.invalidateQueries({ queryKey: ["settings", "problems"] });
+          return;
+        case "profile_changed":
+          // Chosen on another screen: this one redraws in it (App.tsx draws who's signed in's).
+          if (typeof data.profile === "string" && data.appearance && typeof data.appearance === "object") {
+            const appearance = known(data.appearance);
+            client.setQueryData<Me>(meQuery.queryKey, (me) =>
+              me && me.profile.id === data.profile ? { ...me, profile: { ...me.profile, appearance } } : me,
+            );
+            void client.invalidateQueries({ queryKey: ["profile", data.profile] });
+          }
           return;
         case "backups_changed":
           // A backup's stage, the file it made or why it failed, or the settings: Settings → Backups asks again.

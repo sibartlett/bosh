@@ -76,7 +76,8 @@ async fn a_backup_holds_the_database_the_keys_and_uploads_but_no_sessions() {
     sql(&s.db, "INSERT INTO accounts (id, name, password_hash, created) VALUES (X'01', 'sam', 'hash', 1)").await;
     sql(
         &s.db,
-        "INSERT INTO profiles (id, account_id, name, role, main, created) VALUES (X'02', X'01', 'Sam', 1, 1, 1)",
+        "INSERT INTO profiles (id, account_id, name, role, main, created, language, theme, fonts, text_size)
+         VALUES (X'02', X'01', 'Sam', 1, 1, 1, 'fr', 'plum', 'clear', 'larger')",
     )
     .await;
     sql(
@@ -108,6 +109,13 @@ async fn a_backup_holds_the_database_the_keys_and_uploads_but_no_sessions() {
     let mut conn = open(&made).await;
     let sessions: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sessions").fetch_one(&mut conn).await.unwrap();
     assert_eq!(sessions, 0, "no one's session is in a backup");
+    let own: (String, String, String, String) =
+        sqlx::query_as("SELECT language, theme, fonts, text_size FROM profiles").fetch_one(&mut conn).await.unwrap();
+    assert_eq!(
+        own,
+        ("fr".into(), "plum".into(), "clear".into(), "larger".into()),
+        "a profile's own settings, its appearance with them"
+    );
     let row = sqlx::query("SELECT path, data FROM bosh_backup_files").fetch_one(&mut conn).await.unwrap();
     assert_eq!(row.get::<String, _>(0), format!("blobs/{}/{hash}", &hash[..2]));
     assert_eq!(row.get::<Vec<u8>, _>(1), blob);

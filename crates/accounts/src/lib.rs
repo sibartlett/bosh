@@ -145,6 +145,9 @@ pub struct Me {
     pub password_change_needed: bool,
     /// When the profile's picture was set; none without one.
     pub picture: Option<i64>,
+    /// The profile's theme, font set and text size, for the client to draw
+    /// before anything else.
+    pub appearance: household::Appearance,
 }
 
 /// A sign-in that worked: the session's token, and who it's for.
@@ -251,6 +254,8 @@ pub enum Refused {
     Language,
     #[error("subtitles are off, foreign or always")]
     Subtitles,
+    #[error("not one of the names the server knows")]
+    Appearance,
     #[error("a picture is a PNG, JPEG or WebP of at most 1 MiB")]
     Picture,
     #[error("a role is administrator or member")]
@@ -304,6 +309,8 @@ pub enum Forbid {
     PasswordChangeNeeded,
     /// Quick Connect is turned off (Settings → Other apps).
     QuickConnectOff,
+    /// Only the profile itself sets its theme, font set and text size.
+    AppearanceNotYours,
 }
 
 /// Why an action can't happen now.
@@ -355,6 +362,7 @@ struct CheckedProfile {
     role: Role,
     main: bool,
     picture: Option<i64>,
+    appearance: household::Appearance,
     /// The app password it signed in with, if it did.
     app_password: Option<Uuid>,
 }
@@ -666,6 +674,7 @@ impl Accounts {
             main: true,
             password_change_needed: false,
             picture: None,
+            appearance: household::Appearance::default(),
         };
         Ok(SignedIn { token, me })
     }
@@ -691,6 +700,7 @@ impl Accounts {
             main: true,
             password_change_needed: account.password_change_needed,
             picture: profile.picture,
+            appearance: profile.appearance,
         };
         Ok(SignedIn { token, me })
     }
@@ -783,7 +793,7 @@ impl Accounts {
         self.attempts().from_an_address.forget(&by_address);
 
         let profile = sqlx::query!(
-            r#"SELECT p.id AS "id: Uuid", p.name, p.role, pp.updated AS "picture?: i64"
+            r#"SELECT p.id AS "id: Uuid", p.name, p.role, pp.updated AS "picture?: i64", p.theme, p.fonts, p.text_size
                FROM profiles p LEFT JOIN profile_pictures pp ON pp.profile_id = p.id
                WHERE p.account_id = ?1 AND p.main = 1"#,
             account.id
@@ -799,6 +809,7 @@ impl Accounts {
                 role: Role::from_number(profile.role),
                 main: true,
                 picture: profile.picture,
+                appearance: household::Appearance::kept(&profile.theme, &profile.fonts, &profile.text_size),
                 app_password: None,
             },
         ))
@@ -1016,7 +1027,8 @@ impl Accounts {
     pub async fn me(&self, account: Uuid, profile: Uuid) -> Result<Option<Me>, AccountsError> {
         let row = sqlx::query!(
             r#"SELECT a.name AS account_name, p.name AS profile_name, p.role, p.main AS "main: bool",
-                      a.password_change_needed AS "password_change_needed: bool", pp.updated AS "picture?: i64"
+                      a.password_change_needed AS "password_change_needed: bool", pp.updated AS "picture?: i64",
+                      p.theme, p.fonts, p.text_size
                FROM profiles p JOIN accounts a ON a.id = p.account_id
                     LEFT JOIN profile_pictures pp ON pp.profile_id = p.id
                WHERE p.id = ?1 AND a.id = ?2"#,
@@ -1034,6 +1046,7 @@ impl Accounts {
             main: row.main,
             password_change_needed: row.password_change_needed,
             picture: row.picture,
+            appearance: household::Appearance::kept(&row.theme, &row.fonts, &row.text_size),
         }))
     }
 

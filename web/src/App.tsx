@@ -18,6 +18,7 @@ import { SearchPage } from "./search";
 import { ResumeSetup } from "./setup/progress";
 import { Shell } from "./shell";
 import { useTvFocus } from "./shell/tv";
+import { useProfileLook } from "./shell/look";
 import { endedState, meQuery, setupQuery, signedOut } from "./signin/session";
 import { ChoosePasswordPage } from "./signin/ChoosePassword";
 import { SignInPage } from "./signin/SignInPage";
@@ -186,6 +187,9 @@ function SignedIn({ children }: { children: (me: Me) => ReactNode }) {
   // drawn, a change redraws the page in place rather than starting it
   // over. Another profile waits for its own.
   const shown = useLanguage(me.data ? languageOf(me.data) : undefined);
+  // Their theme, fonts and text size, over the last profile's that the
+  // theme script drew from this browser (shell/look.ts).
+  useProfileLook(me.data?.profile.id, me.data?.profile.appearance);
   const drawn = useRef<string | null>(null);
   if (shown && me.data) drawn.current = me.data.profile.id;
   // Only when nothing is known yet: a failure later leaves the page as it

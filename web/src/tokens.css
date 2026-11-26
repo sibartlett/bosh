@@ -8,25 +8,37 @@
    Colours come in light and dark, as light-dark(light, dark). The page
    follows the system's setting unless someone picks one: data-theme on
    the root element pins it. */
-/* The two faces, self-hosted, open (SIL OFL 1.1, fonts/OFL-*.txt) and
+/* The faces, self-hosted, open (SIL OFL 1.1, fonts/OFL-*.txt) and
    variable: one file per subset serves every weight. Newsreader keeps its
    optical sizes, so titles draw finer than text. A page fetches only the
    subsets its text uses: Latin, Latin Extended and Vietnamese (Newsreader
-   only; Figtree has none). */
+   and Big Shoulders only). Newsreader and Figtree are Bosh's own; Atkinson
+   Hyperlegible Next and Big Shoulders are drawn only by the font sets that
+   use them (see "Font sets" at the end), so nobody else downloads them. */
 @font-face{font-family:"Newsreader";font-style:normal;font-weight:400 500;font-display:swap;src:url("fonts/newsreader-latin.woff2") format("woff2");unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
 @font-face{font-family:"Newsreader";font-style:normal;font-weight:400 500;font-display:swap;src:url("fonts/newsreader-latin-ext.woff2") format("woff2");unicode-range:U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF}
 @font-face{font-family:"Newsreader";font-style:normal;font-weight:400 500;font-display:swap;src:url("fonts/newsreader-vietnamese.woff2") format("woff2");unicode-range:U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB}
 @font-face{font-family:"Figtree";font-style:normal;font-weight:400 700;font-display:swap;src:url("fonts/figtree-latin.woff2") format("woff2");unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
 @font-face{font-family:"Figtree";font-style:normal;font-weight:400 700;font-display:swap;src:url("fonts/figtree-latin-ext.woff2") format("woff2");unicode-range:U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF}
+@font-face{font-family:"Atkinson Hyperlegible Next";font-style:normal;font-weight:200 800;font-display:swap;src:url("fonts/atkinson-next-latin.woff2") format("woff2");unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
+@font-face{font-family:"Atkinson Hyperlegible Next";font-style:normal;font-weight:200 800;font-display:swap;src:url("fonts/atkinson-next-latin-ext.woff2") format("woff2");unicode-range:U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF}
+@font-face{font-family:"Big Shoulders";font-style:normal;font-weight:100 900;font-display:swap;src:url("fonts/big-shoulders-latin.woff2") format("woff2");unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
+@font-face{font-family:"Big Shoulders";font-style:normal;font-weight:100 900;font-display:swap;src:url("fonts/big-shoulders-latin-ext.woff2") format("woff2");unicode-range:U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF}
+@font-face{font-family:"Big Shoulders";font-style:normal;font-weight:100 900;font-display:swap;src:url("fonts/big-shoulders-vietnamese.woff2") format("woff2");unicode-range:U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB}
 
-/* Georgia and Arial sized to the two faces (measured in Chrome), so text
-   barely moves when the faces arrive after it's drawn. */
+/* Georgia, Arial and Arial Narrow sized to the faces (measured in Chrome),
+   so text barely moves when the faces arrive after it's drawn. */
 @font-face{font-family:"Newsreader Fallback";src:local("Georgia");size-adjust:101%;ascent-override:73.3%;descent-override:25.7%;line-gap-override:0%}
 @font-face{font-family:"Figtree Fallback";src:local("Arial"),local("ArialMT");size-adjust:100.7%;ascent-override:94.3%;descent-override:24.8%;line-gap-override:0%}
+@font-face{font-family:"Atkinson Fallback";src:local("Arial"),local("ArialMT");size-adjust:98.9%;ascent-override:99.1%;descent-override:32.4%;line-gap-override:0%}
+@font-face{font-family:"Big Shoulders Fallback";src:local("Arial Narrow"),local("ArialNarrow");size-adjust:100.6%;ascent-override:98.4%;descent-override:20.9%;line-gap-override:0%}
 
-:root {
-  color-scheme: light dark;
+:root { color-scheme: light dark; }
 
+/* Bosh's palette: the default theme, and the one before a profile is chosen.
+   A profile's theme (the end of this file) redefines these tokens and
+   nothing else; [data-palette="bosh"] brings them back inside another. */
+:root, [data-palette="bosh"] {
   /* Surfaces, lowest to highest. In light they get lighter as they rise;
      in dark, too, so a menu always sits above the page. */
   --color-paper: light-dark(#f5f5ed, #0f1a16);     /* the page */
@@ -54,7 +66,21 @@
   --color-primary-strong: light-dark(#183829, #cfe6bf); /* text on tints and raised segments */
   --color-primary-soft: light-dark(#365742, #a9c99d);   /* icons in chips */
   --color-accent: light-dark(#317252, #8ccfa5);         /* link hover, what's coming */
-  --color-brand: light-dark(#294936, #a9c99d);          /* the logo's ticket */
+  --color-brand: light-dark(#294936, #a9c99d);          /* the logo's ticket: primary in light, primary-soft in dark */
+  --color-forest: #244236;   /* behind artwork while it loads: the theme's darkest hue, dark in both */
+
+  /* Night: under and over pictures (the hero, the player), dark in both
+     modes. Each theme tints them toward its hue, barely, and gives progress
+     and the light button on art its own pale color. */
+  --color-night: #0c1f19;       /* overlays and shadows, mixed with transparency */
+  --color-night-raised: #1a3229;   /* the player's menus and panels, over the picture */
+  --color-on-night-soft: #c3d0c8;  /* secondary text on night: the player's times, lines and hints */
+  --color-spring: #c3e2a4;      /* progress, and accents and focus on dark */
+  --color-spring-soft: #eef5df; /* the light button on art, count badges */
+  --color-on-spring: #183829;   /* text on spring and spring-soft */
+}
+
+:root {
 
   /* Profiles without a picture, beside tint, under primary-strong initials */
   --color-profile-sky: light-dark(#d8e4ef, #22364a);
@@ -74,31 +100,33 @@
   --color-caution: light-dark(#7a4f0e, #e8c07a);
   --color-caution-soft: light-dark(#f2e6cc, #33291a);
 
-  /* On artwork and the hero. These stay the same in both themes, because
-     what's behind them is a picture. */
-  --color-forest: #244236;      /* behind artwork while it loads */
+  /* On artwork and the hero. These stay the same in both modes and every
+     theme, because what's behind them is a picture. */
   --color-letterbox: #000000;   /* around the picture in the player: black on every screen */
-  --color-night: #0c1f19;       /* overlays and shadows, mixed with transparency */
   --color-on-night: #ffffff;    /* text on night, on artwork and on primary */
-  --color-spring: #c3e2a4;      /* progress, and accents and focus on dark */
-  --color-spring-soft: #eef5df; /* the light button on art, count badges */
-  --color-on-spring: #183829;   /* text on spring and spring-soft */
-  --color-night-raised: #1a3229;   /* the player's menus and panels, over the picture */
-  --color-on-night-soft: #c3d0c8;  /* secondary text on night: the player's times, lines and hints */
   --color-danger-on-night: #ff9d86; /* problems in the player, which is dark in both themes */
   --color-sub-yellow: #ffe066;     /* the yellow subtitle color a person can choose */
 
-  /* Type */
-  --font-display: Newsreader, "Newsreader Fallback", Georgia, serif;
-  --font-sans: Figtree, "Figtree Fallback", "Helvetica Neue", Arial, sans-serif;
+  /* Type. A font set (the profile's, at the end of this file) changes the
+     faces, and how titles are weighted and tracked; the lists after them,
+     and the other writing systems' below, stay the same. */
+  --face-display: Newsreader, "Newsreader Fallback";
+  --face-sans: Figtree, "Figtree Fallback";
+  --font-display: var(--face-display), Georgia, serif;
+  --font-sans: var(--face-sans), "Helvetica Neue", Arial, sans-serif;
+  --font-display-weight: 400;  /* titles and headings */
+  --font-display-tracking: 1;  /* scales each heading's negative letter-spacing */
   --font-brand: Georgia, serif; /* profile initials */
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace; /* commands and file paths */
-  --text-2xs: 11px;  /* rating marks, counts */
-  --text-xs: 12px;   /* meta under posters, badges */
-  --text-sm: 13px;   /* controls, captions */
-  --text-base: 14px; /* body copy in the interface */
-  --text-md: 15px;
-  --text-lg: 16px;   /* reading text: synopses */
+  /* The interface sizes, times the profile's text size: 1 for Standard,
+     1.15 for Larger (the end of this file). */
+  --size-scale: 1;
+  --text-2xs: calc(11px * var(--size-scale));  /* rating marks, counts */
+  --text-xs: calc(12px * var(--size-scale));   /* meta under posters, badges */
+  --text-sm: calc(13px * var(--size-scale));   /* controls, captions */
+  --text-base: calc(14px * var(--size-scale)); /* body copy in the interface */
+  --text-md: calc(15px * var(--size-scale));
+  --text-lg: calc(16px * var(--size-scale));   /* reading text: synopses */
   /* Display sizes, in the display face. Each grows with the window from its
      phone size to its desktop size. */
   --text-display: clamp(56px, 6.7vw, 96px);    /* the Home hero only */
@@ -147,20 +175,20 @@
    (Android, TVs, Linux). Chinese, Japanese and Korean keep Newsreader and
    Figtree for the Latin letters and digits among them. */
 :lang(ja) {
-  --font-display: Newsreader, "Newsreader Fallback", "Hiragino Mincho ProN", "Yu Mincho", YuMincho, "Noto Serif JP", "Noto Serif CJK JP", serif;
-  --font-sans: Figtree, "Figtree Fallback", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Yu Gothic", Meiryo, "Noto Sans JP", "Noto Sans CJK JP", sans-serif;
+  --font-display: var(--face-display), "Hiragino Mincho ProN", "Yu Mincho", YuMincho, "Noto Serif JP", "Noto Serif CJK JP", serif;
+  --font-sans: var(--face-sans), "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Yu Gothic", Meiryo, "Noto Sans JP", "Noto Sans CJK JP", sans-serif;
 }
 :lang(zh) {
-  --font-display: Newsreader, "Newsreader Fallback", "Songti SC", STSong, SimSun, "Noto Serif SC", "Noto Serif CJK SC", serif;
-  --font-sans: Figtree, "Figtree Fallback", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", sans-serif;
+  --font-display: var(--face-display), "Songti SC", STSong, SimSun, "Noto Serif SC", "Noto Serif CJK SC", serif;
+  --font-sans: var(--face-sans), "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", sans-serif;
 }
 :lang(zh-Hant), :lang(zh-TW), :lang(zh-HK), :lang(zh-MO) {
-  --font-display: Newsreader, "Newsreader Fallback", "Songti TC", PMingLiU, "Noto Serif TC", "Noto Serif CJK TC", serif;
-  --font-sans: Figtree, "Figtree Fallback", "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", "Noto Sans CJK TC", sans-serif;
+  --font-display: var(--face-display), "Songti TC", PMingLiU, "Noto Serif TC", "Noto Serif CJK TC", serif;
+  --font-sans: var(--face-sans), "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", "Noto Sans CJK TC", sans-serif;
 }
 :lang(ko) {
-  --font-display: Newsreader, "Newsreader Fallback", AppleMyungjo, Batang, "Noto Serif KR", "Noto Serif CJK KR", serif;
-  --font-sans: Figtree, "Figtree Fallback", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", "Noto Sans CJK KR", sans-serif;
+  --font-display: var(--face-display), AppleMyungjo, Batang, "Noto Serif KR", "Noto Serif CJK KR", serif;
+  --font-sans: var(--face-sans), "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", "Noto Sans CJK KR", sans-serif;
   word-break: keep-all; /* Korean breaks between words, not syllables */
 }
 /* Cyrillic and Greek: neither face has them. */
@@ -179,19 +207,19 @@
 /* Scripts with few good serifs on any system: titles in the sans as well,
    and taller lines for their marks above and below. */
 :lang(ar), :lang(fa), :lang(ur), :lang(ps), :lang(ckb), :lang(ug), :lang(sd) {
-  --font-sans: Figtree, "Figtree Fallback", "SF Arabic", "Geeza Pro", "Segoe UI", Tahoma, "Noto Sans Arabic", "Noto Naskh Arabic", sans-serif;
+  --font-sans: var(--face-sans), "SF Arabic", "Geeza Pro", "Segoe UI", Tahoma, "Noto Sans Arabic", "Noto Naskh Arabic", sans-serif;
 }
 :lang(he), :lang(yi) {
-  --font-sans: Figtree, "Figtree Fallback", "SF Hebrew", "Arial Hebrew", "Segoe UI", Arial, "Noto Sans Hebrew", sans-serif;
+  --font-sans: var(--face-sans), "SF Hebrew", "Arial Hebrew", "Segoe UI", Arial, "Noto Sans Hebrew", sans-serif;
 }
 :lang(th) {
-  --font-sans: Figtree, "Figtree Fallback", Thonburi, "Leelawadee UI", Tahoma, "Noto Sans Thai", sans-serif;
+  --font-sans: var(--face-sans), Thonburi, "Leelawadee UI", Tahoma, "Noto Sans Thai", sans-serif;
 }
 :lang(hi), :lang(mr), :lang(ne), :lang(sa) {
-  --font-sans: Figtree, "Figtree Fallback", "Kohinoor Devanagari", "Devanagari Sangam MN", "Nirmala UI", Mangal, "Noto Sans Devanagari", sans-serif;
+  --font-sans: var(--face-sans), "Kohinoor Devanagari", "Devanagari Sangam MN", "Nirmala UI", Mangal, "Noto Sans Devanagari", sans-serif;
 }
 :lang(bn), :lang(as), :lang(pa), :lang(gu), :lang(or), :lang(ta), :lang(te), :lang(kn), :lang(ml), :lang(si), :lang(my), :lang(km), :lang(lo), :lang(am) {
-  --font-sans: Figtree, "Figtree Fallback", "Nirmala UI", "Noto Sans", sans-serif;
+  --font-sans: var(--face-sans), "Nirmala UI", "Noto Sans", sans-serif;
 }
 :lang(ar), :lang(fa), :lang(ur), :lang(ps), :lang(ckb), :lang(ug), :lang(sd), :lang(he), :lang(yi), :lang(th), :lang(hi), :lang(mr), :lang(ne), :lang(sa), :lang(bn), :lang(as), :lang(pa), :lang(gu), :lang(or), :lang(ta), :lang(te), :lang(kn), :lang(ml), :lang(si), :lang(my), :lang(km), :lang(lo), :lang(am) {
   --font-display: var(--font-sans);
@@ -207,12 +235,12 @@
 :lang(ar), :lang(fa), :lang(ur), :lang(ps), :lang(ckb), :lang(ug), :lang(sd) { --script-scale: 1.18; }
 :lang(he), :lang(yi) { --script-scale: 1.1; }
 :lang(ar), :lang(fa), :lang(ur), :lang(ps), :lang(ckb), :lang(ug), :lang(sd), :lang(he), :lang(yi) {
-  --text-2xs: calc(11px * var(--script-scale));
-  --text-xs: calc(12px * var(--script-scale));
-  --text-sm: calc(13px * var(--script-scale));
-  --text-base: calc(14px * var(--script-scale));
-  --text-md: calc(15px * var(--script-scale));
-  --text-lg: calc(16px * var(--script-scale));
+  --text-2xs: calc(11px * var(--script-scale) * var(--size-scale));
+  --text-xs: calc(12px * var(--script-scale) * var(--size-scale));
+  --text-sm: calc(13px * var(--script-scale) * var(--size-scale));
+  --text-base: calc(14px * var(--script-scale) * var(--size-scale));
+  --text-md: calc(15px * var(--script-scale) * var(--size-scale));
+  --text-lg: calc(16px * var(--script-scale) * var(--size-scale));
   --text-display: calc(clamp(56px, 6.7vw, 96px) * var(--script-scale));
   --text-title: calc(clamp(36px, 4.45vw, 64px) * var(--script-scale));
   --text-heading: calc(clamp(26px, 2.8vw, 40px) * var(--script-scale));
@@ -224,3 +252,219 @@
    balance their lines; a phrase too long for the line still wraps. */
 :is(h1, h2, h3, strong):is(:lang(ja), :lang(zh)) { word-break: keep-all; word-break: auto-phrase; text-wrap: balance; overflow-wrap: anywhere; }
 :where([lang]:not(html)) { font-family: var(--font-sans); }
+
+
+/* ---------- Themes ----------
+   A profile's theme (accounts.md → Appearance), kept on the server, so it
+   follows the profile to every browser, phone and TV. data-palette on the
+   root applies it; on any element it draws that element in another theme
+   (the swatches in Account → Profile). Each redefines the paper surfaces,
+   lines, text and the primary and accent tokens, in light and in dark;
+   tints night, night-raised and forest toward its hue, barely, so they
+   stay dark; and gives progress and the light button on art (spring) its
+   own pale color; and draws the app's logo in its brand color (sign-in and
+   setup keep Bosh's green file). Nothing else: focus, danger, caution, the
+   profile tones and on-night stay Bosh's, so a problem and the focus ring read
+   the same in every theme. Each was derived from Bosh's palette in OKLCH (same
+   lightness, the theme's hue, its own chroma) and every text and control
+   pair measured at 4.5:1 and 3:1 against every surface, light and dark;
+   DESIGN.md → Themes lists the closest pairs. */
+
+/* Tide: sea blues, cool and calm. */
+[data-palette="tide"] {
+  --color-paper: light-dark(#eff6f7, #12181d);
+  --color-sunken: light-dark(#e4eef1, #192026);
+  --color-well: light-dark(#dce8ec, #1f272e);
+  --color-raised: light-dark(#f6fdfe, #273038);
+  --color-tint-soft: light-dark(#d6e5ec, #233039);
+  --color-tint: light-dark(#c7dee7, #293f4c);
+  --color-line: light-dark(#c4cfd4, #303a42);
+  --color-line-strong: light-dark(#a5bdc8, #424e58);
+  --color-line-control: light-dark(#707f89, #7f8d98);
+  --color-ink: light-dark(#1f2832, #e2ecf1);
+  --color-ink-soft: light-dark(#425059, #becbd2);
+  --color-muted: light-dark(#55616a, #9ba8b1);
+  --color-media-meta: light-dark(#5b6063, #aaafb2);
+  --color-faint: light-dark(#8e9ea6, #58656e);
+  --color-primary: light-dark(#23455b, #2e729c);
+  --color-primary-hover: light-dark(#163449, #246289);
+  --color-primary-strong: light-dark(#163449, #b0e7fd);
+  --color-primary-soft: light-dark(#2e536a, #88c8e5);
+  --color-brand: light-dark(#23455b, #88c8e5);
+  --color-accent: light-dark(#296993, #7ec6f6);
+  --color-forest: #2b3d4a;
+  --color-night: #111c23;
+  --color-night-raised: #202e38;
+  --color-on-night-soft: #c5ced4;
+  --color-spring: #abddff;
+  --color-spring-soft: #e5f4fe;
+  --color-on-spring: #143448;
+}
+
+/* Plum: dusky purples, for evenings. */
+[data-palette="plum"] {
+  --color-paper: light-dark(#f4f3fb, #1c151b);
+  --color-sunken: light-dark(#eeeaf4, #241c23);
+  --color-well: light-dark(#e8e3ef, #2c232c);
+  --color-raised: light-dark(#fbfbfe, #352b35);
+  --color-tint-soft: light-dark(#e6dfee, #352937);
+  --color-tint: light-dark(#dfd4eb, #45354b);
+  --color-line: light-dark(#d0cad6, #3f343f);
+  --color-line-strong: light-dark(#bfb3cb, #554755);
+  --color-line-control: light-dark(#847787, #938695);
+  --color-ink: light-dark(#2f222d, #ede8f2);
+  --color-ink-soft: light-dark(#554957, #cec5d3);
+  --color-muted: light-dark(#665b67, #aca1b0);
+  --color-media-meta: light-dark(#605d62, #b0adb3);
+  --color-faint: light-dark(#a097a8, #6a5e6b);
+  --color-primary: light-dark(#4d3851, #845b8b);
+  --color-primary-hover: light-dark(#3c283e, #724d77);
+  --color-primary-strong: light-dark(#3c283e, #e7d4fc);
+  --color-primary-soft: light-dark(#5b4560, #cbb2e0);
+  --color-brand: light-dark(#4d3851, #cbb2e0);
+  --color-accent: light-dark(#7a527f, #d8aae1);
+  --color-forest: #443547;
+  --color-night: #201722;
+  --color-night-raised: #332736;
+  --color-on-night-soft: #d1c9d3;
+  --color-spring: #f0c3fb;
+  --color-spring-soft: #fbebfe;
+  --color-on-spring: #3b293f;
+}
+
+/* Cocoa: warm browns on cream. */
+[data-palette="cocoa"] {
+  --color-paper: light-dark(#f9f3ef, #1b1610);
+  --color-sunken: light-dark(#f2eae3, #241e16);
+  --color-well: light-dark(#ede4db, #2c251c);
+  --color-raised: light-dark(#fffaf6, #352d23);
+  --color-tint-soft: light-dark(#ece0d4, #362c20);
+  --color-tint: light-dark(#e7d6c6, #493826);
+  --color-line: light-dark(#d4cbc3, #40372c);
+  --color-line-strong: light-dark(#c7b5a3, #554a3e);
+  --color-line-control: light-dark(#867a6d, #95897c);
+  --color-ink: light-dark(#2e251a, #f1e9e1);
+  --color-ink-soft: light-dark(#574c3f, #d1c7bc);
+  --color-muted: light-dark(#675d52, #afa498);
+  --color-media-meta: light-dark(#625e5a, #b2ada9);
+  --color-faint: light-dark(#a5998c, #6b6155);
+  --color-primary: light-dark(#513c24, #896333);
+  --color-primary-hover: light-dark(#3f2d16, #785428);
+  --color-primary-strong: light-dark(#3f2d16, #f7d7b8);
+  --color-primary-soft: light-dark(#604a30, #dbb691);
+  --color-brand: light-dark(#513c24, #dbb691);
+  --color-accent: light-dark(#805b2b, #e1b480);
+  --color-forest: #463828;
+  --color-night: #22190f;
+  --color-night-raised: #352a1d;
+  --color-on-night-soft: #d2cbc2;
+  --color-spring: #facd99;
+  --color-spring-soft: #feefdd;
+  --color-on-spring: #3f2c16;
+}
+
+/* Slate: grays with no hue at all, for people who want the art alone to bring color. */
+[data-palette="slate"] {
+  --color-paper: light-dark(#f3f5f5, #161719);
+  --color-sunken: light-dark(#eaeced, #1e1f21);
+  --color-well: light-dark(#e3e6e7, #252628);
+  --color-raised: light-dark(#fafbfc, #2d2f31);
+  --color-tint-soft: light-dark(#dfe3e5, #2c2e31);
+  --color-tint: light-dark(#d5dadd, #383c40);
+  --color-line: light-dark(#cbcdcf, #37383b);
+  --color-line-strong: light-dark(#b5b9bd, #4a4d4f);
+  --color-line-control: light-dark(#7a7d80, #898b8e);
+  --color-ink: light-dark(#26272a, #e8eaec);
+  --color-ink-soft: light-dark(#4b4e51, #c6c9cb);
+  --color-muted: light-dark(#5d5f62, #a4a6a9);
+  --color-media-meta: light-dark(#5f5f60, #adaeaf);
+  --color-faint: light-dark(#989c9e, #616366);
+  --color-primary: light-dark(#38424d, #5b6d81);
+  --color-primary-hover: light-dark(#29313b, #4e5e71);
+  --color-primary-strong: light-dark(#29313b, #cee0ed);
+  --color-primary-soft: light-dark(#45505b, #acc1d0);
+  --color-brand: light-dark(#38424d, #acc1d0);
+  --color-accent: light-dark(#546579, #aac0d7);
+  --color-forest: #383b3f;
+  --color-night: #191b1d;
+  --color-night-raised: #2a2d2f;
+  --color-on-night-soft: #cbccce;
+  --color-spring: #c3d8f0;
+  --color-spring-soft: #ebf2fa;
+  --color-on-spring: #29323b;
+}
+
+/* ---------- Font sets ----------
+   A profile's font set, kept with its theme. data-fonts on the root applies
+   it; on an element (the samples in Account → Profile), that element. A set
+   names its two faces, how heavy titles are, and how much of each heading's
+   tight tracking it keeps. Sizes, line heights and the other writing
+   systems' lists above stay the same: each list starts with the set's face
+   (var(--face-display), var(--face-sans)) and goes on to the system faces
+   for that script. A set whose titles are sans follows the language's sans
+   list for titles too, rather than its serif. */
+/* Its title list at no specificity, so the writing systems' lists above
+   (which build from --face-display too) still win in a Bosh sample. */
+:where([data-fonts="bosh"]) { --font-display: var(--face-display), Georgia, serif; }
+[data-fonts="bosh"] {
+  --face-display: Newsreader, "Newsreader Fallback";
+  --face-sans: Figtree, "Figtree Fallback";
+  --font-display-weight: 400;
+  --font-display-tracking: 1;
+}
+/* Plain: Figtree throughout, titles in its semibold. Nothing more to fetch. */
+[data-fonts="plain"] {
+  --face-display: Figtree, "Figtree Fallback";
+  --face-sans: Figtree, "Figtree Fallback";
+  --font-display-weight: 600;
+  --font-display-tracking: .6;
+}
+/* Clear: Atkinson Hyperlegible Next, made by the Braille Institute so
+   letters that look alike (I l 1, O 0, b d p q) can't be mistaken; for low
+   vision, early readers, or a TV across the room. At the standard sizes:
+   Larger text is its own choice, with any set. */
+[data-fonts="clear"] {
+  --face-display: "Atkinson Hyperlegible Next", "Atkinson Fallback";
+  --face-sans: "Atkinson Hyperlegible Next", "Atkinson Fallback";
+  --font-display-weight: 650;
+  --font-display-tracking: .3;
+}
+/* Marquee: Big Shoulders titles, tall and narrow like a cinema's sign, over
+   Figtree's text. Long titles fit in fewer lines. */
+[data-fonts="marquee"] {
+  --face-display: "Big Shoulders", "Big Shoulders Fallback";
+  --face-sans: Figtree, "Figtree Fallback";
+  --font-display-weight: 700;
+  --font-display-tracking: 0;
+}
+/* Titles in a sans set follow the language's sans list, not its serif one:
+   Chinese, Japanese and Korean keep the set's face for Latin and digits;
+   Cyrillic and Greek, which none of the faces have, move whole to the
+   system sans; Vietnamese too, unless the face has it (Big Shoulders does).
+   A Bosh sample inside such a page keeps its serif lists. */
+:is([data-fonts="plain"], [data-fonts="clear"], [data-fonts="marquee"]),
+:is([data-fonts="plain"], [data-fonts="clear"], [data-fonts="marquee"]):is(:lang(ja), :lang(zh), :lang(ko)),
+:is([data-fonts="plain"], [data-fonts="clear"], [data-fonts="marquee"]) :is(:lang(ja), :lang(zh), :lang(ko)):not([data-fonts="bosh"], [data-fonts="bosh"] *) {
+  --font-display: var(--face-display), var(--font-sans);
+}
+:is([data-fonts="plain"], [data-fonts="clear"], [data-fonts="marquee"]):is(:lang(ru), :lang(uk), :lang(be), :lang(bg), :lang(mk), :lang(kk), :lang(ky), :lang(mn), :lang(tg), :lang(el)),
+:is([data-fonts="plain"], [data-fonts="clear"], [data-fonts="marquee"]) :is(:lang(ru), :lang(uk), :lang(be), :lang(bg), :lang(mk), :lang(kk), :lang(ky), :lang(mn), :lang(tg), :lang(el)):not([data-fonts="bosh"], [data-fonts="bosh"] *),
+:is([data-fonts="plain"], [data-fonts="clear"]):lang(vi),
+:is([data-fonts="plain"], [data-fonts="clear"]) :lang(vi):not([data-fonts="bosh"], [data-fonts="bosh"] *) {
+  --font-display: var(--font-sans);
+}
+/* An element drawn in another set (a sample) builds its own text list from
+   its faces, as a list resolves where it's declared and is inherited
+   resolved; :where keeps the other writing systems' lists above it. It
+   takes its text face itself for the same reason. */
+:where([data-fonts]:not(html)) { --font-sans: var(--face-sans), "Helvetica Neue", Arial, sans-serif; font-family: var(--font-sans); }
+
+/* ---------- Text size ----------
+   The profile's third choice, kept with its theme and font set, and
+   independent of both: Standard, or Larger, which multiplies every
+   interface size (text-2xs to text-lg) by 1.15, two or three pixels at
+   each, so 14px body text draws at 16.1px. The display sizes stay: titles are large
+   already. Because it multiplies, it composes with everything else that
+   sets the sizes: a TV's own step (tv.css; 17px becomes 19.55px), and
+   Arabic's and Hebrew's scale (14px × 1.18 × 1.15). */
+[data-size="larger"] { --size-scale: 1.15; }

@@ -8,8 +8,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { useTranslation } from "react-i18next";
 import { Link, NavLink, useLocation, useMatch } from "react-router";
 import { api, call, Failure, type Library, type Me } from "../api";
-import iconUrl from "../brand/icon.svg";
-import { cx, Icon, kindIcon, Logo, Menu, menuItemClass, ServerBar } from "../ui";
+import { BrandIcon, cx, Icon, kindIcon, Logo, Menu, menuItemClass, ServerBar } from "../ui";
 import { Events } from "./events";
 import { useServerReach } from "./serverReach";
 import { searchFieldId, TopBar } from "./TopBar";
@@ -213,7 +212,7 @@ function BottomBar({ libraries }: { libraries: Library[] }) {
       className="fixed inset-x-0 bottom-0 z-30 has-[[role=dialog]]:z-40 flex items-center gap-2 border-t border-line bg-paper px-gutter pt-2 pb-[max(8px,env(safe-area-inset-bottom))] wide:hidden"
     >
       <NavLink to="/" end className={navItem}>
-        <img src={iconUrl} width={24} height={24} alt="" className="rounded-xs" />
+        <BrandIcon className="size-6" />
         {t("home")}
       </NavLink>
       <div className="relative ml-auto">

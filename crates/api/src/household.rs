@@ -6,7 +6,10 @@
 //! request. No answer here carries a profile's limits, labels or birthday:
 //! those are the limits' routes', for administrators and main profiles.
 
-use accounts::household::{Account, AccountChange, Profile, ProfileChange, Session, Subtitles};
+use accounts::household::{
+    Account, AccountChange, Appearance, AppearanceChange, FontSet, Profile, ProfileChange, Session, Subtitles,
+    TextSize, Theme,
+};
 use std::collections::HashSet;
 
 use accounts::{Role, SessionViewer};
@@ -55,6 +58,70 @@ impl From<SubtitlesName> for Subtitles {
     }
 }
 
+/// A profile's theme (accounts.md#appearance). A client that doesn't know
+/// a name (from a newer server) draws Bosh's.
+#[derive(Serialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ThemeName {
+    Bosh,
+    Tide,
+    Plum,
+    Cocoa,
+    Slate,
+}
+
+/// A profile's font set. A client that doesn't know a name draws Bosh's.
+#[derive(Serialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum FontSetName {
+    Bosh,
+    Plain,
+    Clear,
+    Marquee,
+}
+
+/// A profile's text size: `larger` is the interface's text 15% larger.
+/// A client that doesn't know a name draws `standard`.
+#[derive(Serialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum TextSizeName {
+    Standard,
+    Larger,
+}
+
+/// How Bosh looks for a profile, wherever it watches: its theme, font set
+/// and text size, set only by itself. Light or dark is each screen's.
+#[derive(Serialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct AppearanceView {
+    theme: ThemeName,
+    fonts: FontSetName,
+    size: TextSizeName,
+}
+
+impl From<Appearance> for AppearanceView {
+    fn from(a: Appearance) -> Self {
+        Self {
+            theme: match a.theme {
+                Theme::Bosh => ThemeName::Bosh,
+                Theme::Tide => ThemeName::Tide,
+                Theme::Plum => ThemeName::Plum,
+                Theme::Cocoa => ThemeName::Cocoa,
+                Theme::Slate => ThemeName::Slate,
+            },
+            fonts: match a.fonts {
+                FontSet::Bosh => FontSetName::Bosh,
+                FontSet::Plain => FontSetName::Plain,
+                FontSet::Clear => FontSetName::Clear,
+                FontSet::Marquee => FontSetName::Marquee,
+            },
+            size: match a.size {
+                TextSize::Standard => TextSizeName::Standard,
+                TextSize::Larger => TextSizeName::Larger,
+            },
+        }
+    }
+}
+
 /// A profile: who is watching. Never its limits.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct ProfileView {
@@ -75,6 +142,7 @@ pub(crate) struct ProfileView {
     subtitles: SubtitlesName,
     /// Subtitles' language; none for the profile's own.
     subtitle_language: Option<String>,
+    appearance: AppearanceView,
     created: String,
 }
 
@@ -96,6 +164,7 @@ impl From<Profile> for ProfileView {
             audio_language: p.audio_language,
             subtitles: p.subtitles.into(),
             subtitle_language: p.subtitle_language,
+            appearance: p.appearance.into(),
             created: rfc3339(p.created),
         }
     }
@@ -485,10 +554,28 @@ pub(crate) struct ProfileChangeRequest {
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<String>)]
     subtitle_language: Option<Option<String>>,
+    /// Its theme, font set and text size: only what changes. The profile's
+    /// own alone, from its own session; refused from any other's.
+    appearance: Option<AppearanceChangeRequest>,
+}
+
+/// A change to a profile's appearance: each a name from its list, or left
+/// out to keep it. A name not in the list is refused, naming the field.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AppearanceChangeRequest {
+    #[schema(value_type = Option<ThemeName>)]
+    theme: Option<String>,
+    #[schema(value_type = Option<FontSetName>)]
+    fonts: Option<String>,
+    #[schema(value_type = Option<TextSizeName>)]
+    size: Option<String>,
 }
 
 /// Changes a profile's name and languages: by itself, its account's main
-/// profile or an administrator.
+/// profile or an administrator; and its appearance, by itself alone. A
+/// change of appearance goes out as `profile_changed`, to the profile's
+/// other open clients.
 #[utoipa::path(
     patch,
     path = "/profiles/{id}",
@@ -518,8 +605,17 @@ pub(crate) async fn change_profile(
         audio_language: request.audio_language,
         subtitles: request.subtitles.map(Subtitles::from),
         subtitle_language: request.subtitle_language,
+        appearance: request
+            .appearance
+            .map(|a| AppearanceChange { theme: a.theme, fonts: a.fonts, size: a.size })
+            .unwrap_or_default(),
     };
-    answer(state.accounts.change_profile(&viewer, id, change).await, ProfileView::from)
+    let looks = !change.appearance.is_empty();
+    let changed = state.accounts.change_profile(&viewer, id, change).await;
+    if looks && let Ok(profile) = &changed {
+        state.hub.publish(crate::Event::profile_changed(profile.id, AppearanceView::from(profile.appearance)));
+    }
+    answer(changed, ProfileView::from)
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -1258,6 +1354,7 @@ mod tests {
             audio_language: None,
             subtitles: Subtitles::Foreign,
             subtitle_language: None,
+            appearance: Appearance::default(),
             created: 0,
         };
         let account = Account {

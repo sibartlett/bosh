@@ -42,6 +42,8 @@ export default function AccountPage({ me }: { me: Me }) {
       <Routes>
         <Route index element={<Index me={me} />} />
         <Route path="profiles/:id" element={<ProfileById me={me} />} />
+        {/* The user menu's Theme and fonts row: Profile, scrolled to Appearance. */}
+        <Route path="profile/appearance" element={<Beside me={me} area="profile">{body(me, "profile")}</Beside>} />
         <Route path=":area" element={<AreaById me={me} />} />
         <Route path="*" element={<Beside me={me} area={null}><NothingHere /></Beside>} />
       </Routes>

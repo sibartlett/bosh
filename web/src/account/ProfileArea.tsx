@@ -1,5 +1,5 @@
-// Account → Profile, for every profile: its name and picture, the
-// languages it watches in, its PIN, and its own order of the libraries
+// Account → Profile, for every profile: its name and picture, its theme,
+// fonts and text size (AppearancePart.tsx), the languages it watches in, its PIN, and its own order of the libraries
 // with those it hides. Each saves as it changes and says "Saved"
 // (DESIGN.md#saving-on-its-own). Nothing here is about limits: a child's
 // profile never sees them.
@@ -15,8 +15,17 @@ import { picksQuery, profileQuery, type Profile, type Subtitles } from "./data";
 import { Face } from "../signin/Face";
 import { AccountHead, Segmented } from "./parts";
 import { PinPart } from "./PinPart";
+import { AppearancePart } from "./AppearancePart";
+import type { Appearance } from "../shell/look";
 
-type Change = { name?: string; language?: string | null; audio_language?: string | null; subtitles?: Subtitles; subtitle_language?: string | null };
+type Change = {
+  name?: string;
+  language?: string | null;
+  audio_language?: string | null;
+  subtitles?: Subtitles;
+  subtitle_language?: string | null;
+  appearance?: Partial<Appearance>;
+};
 
 export function ProfileArea({ me }: { me: Me }) {
   const { t } = useTranslation("account");
@@ -29,6 +38,7 @@ export function ProfileArea({ me }: { me: Me }) {
       {profile.data && (
         <>
           <WhoPart profile={profile.data} />
+          <AppearancePart profile={profile.data} />
           <LanguagesPart profile={profile.data} />
           <OwnPin me={me} profile={profile.data} />
           <LibrariesPart profile={profile.data} />

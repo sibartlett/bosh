@@ -552,14 +552,20 @@ them:
   the catalog's ([catalog.md](catalog.md#peoples-data)), written at most
   every 10 seconds and on stop.
 - **Ends** on stop, when the device starts another, when it's stopped from
-  a remote or by an administrator, or 90 seconds without a report (its
+  a remote or by an administrator (with an optional message of 200
+  characters at most, which the report's `stop` carries and the player
+  shows; a Jellyfin app gets it as a message where it shows them;
+  [web.md](web.md#activity)), or 90 seconds without a report (its
   conversion stops; segments answer `gone`). Forgotten after 15 minutes.
 - **Seen by**: the profile's account's remotes
   ([api.md](api.md#remote-control): today as the state the player itself
   reports there, since the server's own players are the only targets) and
-  administrators' activity view: who,
+  administrators' activity view ([web.md](web.md#activity)): who,
   what, on which device, how it plays and why, from where (the source
-  server's name for a copy elsewhere).
+  server's name for a copy elsewhere), what it sends, and whether the
+  transcoder converts it with hardware or on the processor. The owner's
+  and administrators' accounts' sessions are the owner's alone to see
+  there, as their sign-ins are ([accounts.md](accounts.md#sessions)).
 - **Limits**, checked before a session starts:
   - the profile's streams (default 3), and whether away from home
     ([accounts.md](accounts.md#limits)); a session the device replaces

@@ -329,6 +329,11 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   or one the server hasn't reached, the first event is `reset`: the client
   reloads what it shows, then carries on from the `reset`'s `id`.
 - When the server stops, every stream gets `server_stopping`, then ends.
+- Administrators with administration confirmed get Activity's events
+  ([web.md](web.md#activity)): `activity_session` as a session starts,
+  changes (a pause, a seek, a new decision) or ends, only for the sessions
+  they may see, and `activity_server` every 10 seconds with the server's
+  numbers. When confirmation lapses, they stop.
 - When a library is added, changed or removed, those who see it get
   `library_changed` with its `library`. When its works change after their
   scan, as matching finds them or they're refreshed in the library's
@@ -366,6 +371,10 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   for that at most every half minute, the last one after the wait.
   `home_changed` isn't sent yet: a client asks for Home again on
   `work_changed`.
+- When a profile changes its theme, font set or text size, that profile
+  alone gets `profile_changed`, with the `profile` and its whole
+  `appearance`, so its other open browsers redraw at once
+  ([accounts.md](accounts.md#appearance)).
 - When a connection's health changes, administrators get
   `connection_health`, with the connection's id and its health, or `null`
   when it's gone ([integrations.md](integrations.md#health)).
