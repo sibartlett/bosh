@@ -280,7 +280,7 @@ pub(crate) async fn run_now(db: &Db, id: Uuid, now: i64) -> Result<bool, DbError
 /// there were.
 pub(crate) async fn hurry(db: &Db, kind: &str) -> Result<u64, DbError> {
     let mut tx = db.write().await?;
-    let done = sqlx::query!("UPDATE jobs SET not_before = 0 WHERE kind = ?1 AND running = 0 AND not_before > 0", kind,)
+    let done = sqlx::query!("UPDATE jobs SET not_before = 0 WHERE kind = ?1 AND running = 0 AND not_before > 0", kind)
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
