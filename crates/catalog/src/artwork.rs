@@ -64,8 +64,9 @@ fn hash_of(blob: &str) -> Option<&str> {
 }
 
 impl Catalog {
-    /// Chosen pictures with an address and nothing fetched, in the order
-    /// of their ids, after `after`. None waiting to be tried again
+    /// Chosen pictures with an address and nothing fetched, and the
+    /// provider's best of a kind where another of its pictures is shown, in
+    /// the order of their ids, after `after`. None waiting to be tried again
     /// ([`Catalog::fetch_later`]); a wait longer than any it could be was
     /// set by a clock since put back, and is over.
     pub async fn artwork_to_fetch(&self, after: Option<Uuid>, limit: u32) -> Result<Vec<ToFetch>, CatalogError> {
@@ -73,10 +74,21 @@ impl Catalog {
         // The longest wait, and a day for the clock's corrections.
         let longest = i64::try_from((FETCH_AGAIN_FOR_GOOD + FETCH_AGAIN_AT_MOST).as_millis()).unwrap_or(i64::MAX);
         let limit = i64::from(limit);
+        // The chosen, and the provider's best where one of its others is
+        // chosen and shown: fetched first, it takes over then
+        // ([`Catalog::artwork_fetched`]).
         let rows = sqlx::query!(
-            r#"SELECT id AS "id!: Uuid", work_id AS "work!: Uuid", kind, url AS "url!" FROM artwork
-               WHERE chosen = 1 AND blob IS NULL AND url IS NOT NULL
-                 AND (fetch_retry_at IS NULL OR fetch_retry_at <= ?1 OR fetch_retry_at > ?1 + ?4)
+            r#"SELECT id AS "id!: Uuid", work_id AS "work!: Uuid", kind AS "kind!", url AS "url!" FROM (
+                   SELECT id, work_id, kind, url, fetch_retry_at FROM artwork
+                   WHERE chosen = 1 AND blob IS NULL AND url IS NOT NULL
+                   UNION ALL
+                   SELECT b.id, b.work_id, b.kind, b.url, b.fetch_retry_at FROM artwork c
+                   JOIN artwork b ON b.id = (SELECT x.id FROM artwork x
+                                             WHERE x.work_id = c.work_id AND x.kind = c.kind AND x.source = 'provider'
+                                             ORDER BY x.rank, x.id LIMIT 1)
+                   WHERE c.chosen = 1 AND c.source = 'provider' AND c.blob IS NOT NULL
+                     AND b.chosen = 0 AND b.blob IS NULL AND b.url IS NOT NULL)
+               WHERE (fetch_retry_at IS NULL OR fetch_retry_at <= ?1 OR fetch_retry_at > ?1 + ?4)
                  AND (?2 IS NULL OR id > ?2)
                ORDER BY id LIMIT ?3"#,
             now,
@@ -117,6 +129,22 @@ impl Catalog {
         if written == 0 {
             return Ok(false);
         }
+        // The provider's best takes over from another of its pictures,
+        // now that it's here to show (catalog.md#artwork); an owner's,
+        // local or the file's own choice stays.
+        sqlx::query!(
+            "UPDATE artwork SET chosen = (id = ?1)
+             WHERE work_id = ?2 AND kind = ?3 AND source = 'provider'
+               AND ?1 = (SELECT id FROM artwork WHERE work_id = ?2 AND kind = ?3 AND source = 'provider'
+                         ORDER BY rank, id LIMIT 1)
+               AND NOT EXISTS (SELECT 1 FROM artwork WHERE work_id = ?2 AND kind = ?3 AND chosen = 1
+                               AND source != 'provider')",
+            picture.id,
+            picture.work,
+            picture.kind
+        )
+        .execute(&mut *tx)
+        .await?;
         // Its listings show the picture now: the work is read again.
         let seq = next_seq(&mut tx).await?;
         sqlx::query!("UPDATE works SET seq = ?2 WHERE id = ?1", picture.work, seq).execute(&mut *tx).await?;

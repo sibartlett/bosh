@@ -402,7 +402,10 @@ the administrator turns it off.
   covers), each with its source and language.
 - One of each kind is chosen: the owner's choice, else local artwork, else
   embedded, else the provider's best in the library's language, else a
-  generated frame grab.
+  generated frame grab. When the provider's best changes (a refresh finds
+  it ordering its pictures anew), the new best is fetched first and takes
+  over once it's here, so a picture shown is never swapped for one that
+  may not come.
 - A picture that can't be fetched is tried again later, waiting longer
   each time, up to a day; one that won't come by trying soon (not there,
   or not a picture) waits a week. A refresh tries the first kind again at

@@ -732,15 +732,19 @@ async fn write_provider_artwork(
         }
     }
     // The provider's best is chosen, unless the owner's, a local or the
-    // file's own picture is, or one of the provider's that's fetched: a
-    // picture shown isn't swapped for one that may never come.
+    // file's own picture is, or one of the provider's that's fetched while
+    // the best isn't: a picture shown isn't swapped for one that may never
+    // come. The best is fetched first, then takes over
+    // ([`Catalog::artwork_fetched`]).
     for kind in kinds {
         sqlx::query!(
-            "UPDATE artwork SET chosen = (id = (SELECT id FROM artwork WHERE work_id = ?1 AND kind = ?2
-                                                AND source = 'provider' ORDER BY rank, id LIMIT 1))
+            "WITH best AS (SELECT id, blob FROM artwork WHERE work_id = ?1 AND kind = ?2 AND source = 'provider'
+                           ORDER BY rank, id LIMIT 1)
+             UPDATE artwork SET chosen = (id = (SELECT id FROM best))
              WHERE work_id = ?1 AND kind = ?2 AND source = 'provider'
                AND NOT EXISTS (SELECT 1 FROM artwork a WHERE a.work_id = ?1 AND a.kind = ?2 AND a.chosen = 1
-                               AND (a.source != 'provider' OR a.blob IS NOT NULL))",
+                               AND (a.source != 'provider'
+                                    OR (a.blob IS NOT NULL AND (SELECT blob FROM best) IS NULL)))",
             work,
             kind
         )

@@ -648,6 +648,60 @@ async fn a_refresh_chooses_the_providers_best_again_and_tries_a_failed_picture_a
 }
 
 #[tokio::test]
+async fn the_providers_new_best_picture_takes_over_once_its_fetched() {
+    let s = setup().await;
+    let work = s.add(1, "Heat", 1995).await;
+    s.run().await;
+    let chosen = |s: &Setup| {
+        let catalog = s.catalog.clone();
+        async move {
+            let posters = catalog.artwork_options(work, &["poster"]).await.unwrap();
+            posters.iter().filter(|o| o.chosen).map(|o| o.language.clone()).collect::<Vec<_>>()
+        }
+    };
+    let fetch_all = |s: &Setup| {
+        let catalog = s.catalog.clone();
+        async move {
+            let to_fetch = catalog.artwork_to_fetch(None, 10).await.unwrap();
+            for (n, picture) in to_fetch.iter().enumerate() {
+                let hash = format!("{n:064x}");
+                assert!(catalog.artwork_fetched(picture, &hash, Some(1), Some(1)).await.unwrap());
+            }
+            to_fetch.into_iter().map(|p| (p.kind, p.url.rsplit('/').next().unwrap().to_owned())).collect::<Vec<_>>()
+        }
+    };
+    fetch_all(&s).await;
+    assert_eq!(chosen(&s).await, [Some("en".to_owned())]);
+
+    // TMDB now lists the French poster first: the English one is shown
+    // until the French one is fetched.
+    s.refresh(work, "949", |found| found.artwork.sort_by_key(|a| a.language.as_deref() != Some("fr"))).await;
+    assert_eq!(chosen(&s).await, [Some("en".to_owned())]);
+    assert_eq!(fetch_all(&s).await, [("poster".to_owned(), "heat-fr.jpg".to_owned())]);
+    assert_eq!(chosen(&s).await, [Some("fr".to_owned())], "fetched, it takes over");
+    assert!(s.catalog.artwork_to_fetch(None, 10).await.unwrap().is_empty());
+
+    // Back to the English one first, fetched already: it's chosen at once.
+    s.refresh(work, "949", |_| {}).await;
+    assert_eq!(chosen(&s).await, [Some("en".to_owned())]);
+
+    // The owner's choice stays.
+    let french = s
+        .catalog
+        .artwork_options(work, &["poster"])
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|o| o.language.as_deref() == Some("fr"))
+        .unwrap();
+    assert!(s.catalog.choose_artwork(work, "poster", Some(french.id)).await.unwrap());
+    s.refresh(work, "949", |found| found.artwork.sort_by_key(|a| a.language.is_some())).await;
+    assert!(s.catalog.artwork_to_fetch(None, 10).await.unwrap().is_empty(), "nothing to take over");
+    let posters = s.catalog.artwork_options(work, &["poster"]).await.unwrap();
+    assert!(posters.iter().any(|o| o.chosen && o.by_owner), "{posters:?}");
+}
+
+#[tokio::test]
 async fn a_refresh_leaves_a_picture_that_failed_for_good_to_its_wait() {
     let s = setup().await;
     let work = s.add(1, "Heat", 1995).await;
