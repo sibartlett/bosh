@@ -16,7 +16,7 @@ import { AreaHead, AskFirst, asError, aboutFields, fieldError, Section, useFlash
 import { ageOf, clampTo, limitsQuery, ratingsQuery } from "../limits/data";
 import { librariesQuery } from "../shell/Shell";
 import { Badge, Button, cx, Dialog, Field, Icon, Notice, Problem, Skeleton, Switch } from "../ui";
-import { accountsQuery, accountSessionsQuery, isOwner, mainOf, mayManage, nameOf, newPassword, oneAccountQuery, ownerName } from "./data";
+import { accountsQuery, accountSessionsQuery, isOwner, mainOf, mayManage, nameOf, newPassword, oneAccountQuery, ownerName, seesSessions } from "./data";
 import { AddProfileDialog, DisabledPill, RolePill, SubLine } from "./parts";
 
 export function AccountPage({ me, id }: { me: Me; id: string }) {
@@ -55,6 +55,8 @@ function Page({ me, account, flash }: { me: Me; account: Account; flash: string 
   const manage = mayManage(me, account);
   const ownersAccount = main?.role === "owner";
   const own = account.id === me.account.id;
+  // The owner's and administrators' sessions are the owner's alone to see (#156).
+  const seen = seesSessions(me, account);
   const [adding, setAdding] = useState(false);
   return (
     <div className="flex flex-col gap-section">
@@ -67,7 +69,7 @@ function Page({ me, account, flash }: { me: Me; account: Account; flash: string 
             {t("account.signsInAs")} <span className="font-mono">{account.name}</span>
             {" · "}
             {t("account.since", { when: date(new Date(account.created), { month: "long", day: "numeric", year: "numeric" }) })}
-            {!account.disabled && ` · ${account.last_seen ? t("account.seen", { when: when(account.last_seen) }) : t("account.neverSeen")}`}
+            {!account.disabled && seen && ` · ${account.last_seen ? t("account.seen", { when: when(account.last_seen) }) : t("account.neverSeen")}`}
           </span>
         </SubLine>
       </div>
@@ -90,7 +92,14 @@ function Page({ me, account, flash }: { me: Me; account: Account; flash: string 
       </Section>
       <SigningIn account={account} manage={manage} own={own} ownMain={me.profile.main} />
       <HomePart account={account} manage={manage} />
-      {!account.disabled && <Sessions account={account} manage={manage} own={own} ownMain={me.profile.main} />}
+      {!account.disabled &&
+        (seen ? (
+          <Sessions account={account} manage={manage} own={own} ownMain={me.profile.main} />
+        ) : (
+          <Section id="account-sessions" title={t("sessions.title")}>
+            <p className="text-base text-muted">{t("sessions.ownerOnly", { owner, name })}</p>
+          </Section>
+        ))}
       <Danger account={account} manage={manage} own={own} ownersAccount={ownersAccount} viewerOwner={isOwner(me)} />
       {adding && <AddProfileDialog account={account} onClose={() => setAdding(false)} />}
     </div>

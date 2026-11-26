@@ -58,6 +58,16 @@ export function mayManage(me: Me, account: Account): boolean {
   return isOwner(me) || !holdsAdmin(account);
 }
 
+/**
+ * Whether the person signed in sees an account's sessions, and when it was
+ * last seen: the owner's and administrators' accounts are the owner's alone
+ * to see (#156), one's own always. The server leaves `last_seen` out, and
+ * answers the sessions as not there, to anyone else.
+ */
+export function seesSessions(me: Me, account: Account): boolean {
+  return account.id === me.account.id || mayManage(me, account);
+}
+
 /** The owner's name, from the accounts, where they're known. */
 export function ownerName(accounts: readonly Account[] | undefined): string | null {
   for (const account of accounts ?? []) {

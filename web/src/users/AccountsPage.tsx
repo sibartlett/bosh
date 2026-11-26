@@ -15,7 +15,7 @@ import type { Account } from "../account/data";
 import { count, when } from "../format";
 import { aboutFields, AreaHead, asError, fieldError, useFlash } from "../settings/common";
 import { Button, buttonClass, cx, Dialog, Field, Icon, Notice, Problem, Skeleton } from "../ui";
-import { accountsQuery, mainOf, mayManage, nameOf, newPassword, passes, rank, type Filter } from "./data";
+import { accountsQuery, mainOf, mayManage, nameOf, seesSessions, newPassword, passes, rank, type Filter } from "./data";
 import { AddProfileDialog, DisabledPill, HomeNetwork, RolePill, TwoStepPill, UsersTabs } from "./parts";
 
 /** Above this many accounts, a search field. */
@@ -86,7 +86,7 @@ export function AccountsPage({ me }: { me: Me }) {
             {list.length ? (
               <ul aria-label={t("listLabel")} className="flex flex-col border-t border-line">
                 {list.map((account) => (
-                  <Row key={account.id} account={account} onAdd={mayManage(me, account) ? () => setAdding(account) : undefined} />
+                  <Row key={account.id} account={account} seen={seesSessions(me, account)} onAdd={mayManage(me, account) ? () => setAdding(account) : undefined} />
                 ))}
               </ul>
             ) : (
@@ -204,7 +204,8 @@ function More(props: { value: Filter | null; choices: { value: Filter; label: st
  * profiles, Home network, and when it was last seen. Its + Profile button
  * ends it.
  */
-function Row({ account, onAdd }: { account: Account; onAdd?: () => void }) {
+/** `seen`: whether the viewer sees when it was last seen; not, nothing is said. */
+function Row({ account, seen, onAdd }: { account: Account; seen: boolean; onAdd?: () => void }) {
   const { t } = useTranslation("users");
   const main = mainOf(account);
   const others = account.profiles.filter((p) => p !== main);
@@ -215,9 +216,11 @@ function Row({ account, onAdd }: { account: Account; onAdd?: () => void }) {
     </span>,
     others.length > 0 ? <span key="n">{t("row.profiles", { count: account.profiles.length })}</span> : null,
     account.home && !account.disabled ? <HomeNetwork key="home" /> : null,
-    <span key="seen">
-      {account.disabled ? t("row.disabledSince", { when: when(account.disabled) }) : account.last_seen ? t("row.seen", { when: when(account.last_seen) }) : t("row.neverSeen")}
-    </span>,
+    account.disabled ? (
+      <span key="seen">{t("row.disabledSince", { when: when(account.disabled) })}</span>
+    ) : seen ? (
+      <span key="seen">{account.last_seen ? t("row.seen", { when: when(account.last_seen) }) : t("row.neverSeen")}</span>
+    ) : null,
   ].filter(Boolean);
   return (
     <li className="flex items-center gap-2 border-b border-line">

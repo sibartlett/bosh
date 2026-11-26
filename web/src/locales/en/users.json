@@ -152,6 +152,7 @@
     "ending": "Signing out…",
     "allEnded": "{{name}} is signed out everywhere.",
     "thisBrowser": "This browser",
+    "ownerOnly": "Only {{owner}}, the owner, sees where {{name}} is signed in.",
     "own": "Sign yourself out of the rest in Account → Sessions."
   },
   "danger": {

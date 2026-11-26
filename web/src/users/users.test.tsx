@@ -231,6 +231,29 @@ test("an administrator who isn't the owner can't manage an account holding an ad
   expect(((await screen.findByRole("button", { name: "Disable…" })) as HTMLButtonElement).disabled).toBe(false);
 });
 
+test("only the owner sees when an administrator's account was last seen, and where it's signed in", async () => {
+  // As the server answers another administrator: no last_seen, and sessions as not there.
+  const other = account("a-other", "lee", [profile("p-lee", "a-other", "Lee", { role: "administrator", main: true })], { last_seen: undefined });
+  const hidden = { ...simonA, last_seen: undefined };
+  const notThere = { "GET /api/v1/accounts/a-other/sessions": () => ({ status: 404, body: { code: "not_found", message: "Not found." } }) };
+  signedIn(notThere, jordanMe, [hidden, jordanA, priyaA, marcusA, other]);
+  start("/settings/users");
+  const lee = (await screen.findByText("lee")).closest("li") as HTMLElement;
+  expect(within(lee).queryByText(/Not signed in yet|Seen /)).toBeNull();
+  const simon = screen.getByText("simon").closest("li") as HTMLElement;
+  expect(within(simon).queryByText(/Not signed in yet|Seen /)).toBeNull();
+  // A member's account still says.
+  const priya = screen.getByText("priya.n").closest("li") as HTMLElement;
+  expect(within(priya).getByText(/^Seen /)).toBeTruthy();
+  cleanup();
+  const sent = signedIn(notThere, jordanMe, [hidden, jordanA, priyaA, marcusA, other]);
+  start("/settings/users/a/a-other");
+  expect(await screen.findByText("Only Simon, the owner, sees where Lee is signed in.")).toBeTruthy();
+  expect(screen.queryByText(/not signed in yet|seen /)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Sign out everywhere" })).toBeNull();
+  expect(sentTo(sent, "GET /api/v1/accounts/a-other/sessions")).toHaveLength(0);
+});
+
 test("the owner makes an administrator after asking; another administrator can't", async () => {
   const sent = signedIn({ ...limitsServer(JORDAN, {}, { role: "administrator" }).routes, ...limitsServer(PRIYA).routes, [`PUT /api/v1/profiles/${PRIYA}/role`]: () => ({ status: 204 }) });
   start(`/settings/users/a/${PRIYA_A}/${PRIYA}`);
