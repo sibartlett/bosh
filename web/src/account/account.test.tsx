@@ -264,11 +264,11 @@ test("the account's profiles: a new one starts at the main profile's limits, and
   expect(screen.getByText("Member · PIN")).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Add a profile" }));
   const dialog = await screen.findByRole("dialog", { name: "Add a profile" });
-  expect(within(dialog).getByText(/Its limits start as yours \(every library and rating\)/)).toBeTruthy();
-  await userEvent.click(within(dialog).getByRole("button", { name: "Add, then set limits" }));
+  expect(within(dialog).getByText(/Its limits start as yours: every library and rating/)).toBeTruthy();
+  await userEvent.click(within(dialog).getByRole("button", { name: "Add the profile" }));
   expect(await within(dialog).findByText("Give the profile a name.")).toBeTruthy();
   await userEvent.type(within(dialog).getByLabelText("Name"), "Priya");
-  await userEvent.click(within(dialog).getByRole("button", { name: "Add, then set limits" }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Add the profile" }));
   await waitFor(() => expect(at.current).toBe(`/account/profiles/${PRIYA}`));
   expect(sentTo(sent, "POST /api/v1/account/profiles")[0]?.body).toEqual({ name: "Priya" });
   expect(await screen.findByText("Added Priya.")).toBeTruthy();
@@ -286,7 +286,7 @@ test("a profile the account can't add says why", async () => {
   await userEvent.click(await screen.findByRole("button", { name: "Add a profile" }));
   const dialog = await screen.findByRole("dialog", { name: "Add a profile" });
   await userEvent.type(within(dialog).getByLabelText("Name"), "Fifty-one");
-  await userEvent.click(within(dialog).getByRole("button", { name: "Add, then set limits" }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Add the profile" }));
   expect(await within(dialog).findByText("An account has at most 50 profiles.")).toBeTruthy();
 });
 

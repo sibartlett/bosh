@@ -71,10 +71,11 @@ function WhoPart({ profile }: { profile: Profile }) {
               headers: { "Content-Type": chosen.type || "application/octet-stream" },
             }),
           )
-        : call(api.DELETE("/api/v1/profiles/{id}/picture", { params: { path: { id: profile.id } } })).then(() => ({ ...profile, picture: null })),
+        : call(api.DELETE("/api/v1/profiles/{id}/picture", { params: { path: { id: profile.id } } })).then(() => null),
     onMutate: () => setSaved(false),
     onSuccess: (answer, chosen) => {
-      client.setQueryData(profileQuery(profile.id).queryKey, answer);
+      // Removed: only the picture changes, over whatever else changed meanwhile.
+      client.setQueryData<Profile>(profileQuery(profile.id).queryKey, (was) => answer ?? (was && { ...was, picture: null }));
       void client.invalidateQueries({ queryKey: ["account"] });
       setSaved(true);
       say(chosen ? t("profile.pictureSaid") : t("profile.pictureRemovedSaid"));
@@ -82,7 +83,7 @@ function WhoPart({ profile }: { profile: Profile }) {
   });
   const saveName = () => {
     const next = name.trim();
-    if (next === profile.name) return;
+    if (next === profile.name || (change.isPending && next === change.variables?.change.name)) return;
     if (!next) {
       setName(profile.name);
       say(t("profile.nameNeeded"));
@@ -173,6 +174,9 @@ function LanguagesPart({ profile }: { profile: Profile }) {
   const sending = change.isPending ? change.variables?.change : undefined;
   const shown = { ...profile, ...sending };
   const languages = (current: string | null | undefined) => languageChoices(current ?? "en");
+  // The server names a refused language "language", whichever it was: beside the one sent.
+  const refused = (field: keyof Change) =>
+    change.variables && field in change.variables.change ? (fieldError(change.error, field) ?? fieldError(change.error, "language")) : undefined;
   return (
     <Section id="account-languages" title={t("profile.languages")} saved={saved && !change.isPending}>
       <div className="grid max-w-[40rem] gap-4 sm:grid-cols-2">
@@ -181,7 +185,7 @@ function LanguagesPart({ profile }: { profile: Profile }) {
           hint={t("profile.titlesHint")}
           value={shown.language ?? ""}
           choices={[{ value: "", label: t("profile.servers") }, ...languages(shown.language)]}
-          error={fieldError(change.error, "language")}
+          error={refused("language")}
           onChange={(value) => save({ language: value || null })}
         />
         <Choose
@@ -189,7 +193,7 @@ function LanguagesPart({ profile }: { profile: Profile }) {
           hint={t("profile.audioHint")}
           value={shown.audio_language ?? ""}
           choices={[{ value: "", label: t("profile.original") }, ...languages(shown.audio_language)]}
-          error={fieldError(change.error, "audio_language")}
+          error={refused("audio_language")}
           onChange={(value) => save({ audio_language: value || null })}
         />
       </div>
@@ -209,7 +213,7 @@ function LanguagesPart({ profile }: { profile: Profile }) {
             label={t("profile.subtitleLanguage")}
             value={shown.subtitle_language ?? ""}
             choices={[{ value: "", label: t("profile.subtitleYours") }, ...languages(shown.subtitle_language)]}
-            error={fieldError(change.error, "subtitle_language")}
+            error={refused("subtitle_language")}
             onChange={(value) => save({ subtitle_language: value || null })}
           />
         </div>
@@ -246,6 +250,7 @@ function LibrariesPart({ profile }: { profile: Profile }) {
   const list = useRef<HTMLOListElement>(null);
   const save = useMutation({
     scope: { id: `profile-libraries-${profile.id}` },
+    mutationKey: ["profile-libraries", profile.id],
     mutationFn: ({ items }: { items: Library[]; said: string }) =>
       call(
         api.PUT("/api/v1/profiles/{id}/libraries", {
@@ -253,8 +258,10 @@ function LibrariesPart({ profile }: { profile: Profile }) {
           body: { order: items.map((l) => l.id), hidden: items.filter((l) => l.hidden).map((l) => l.id) },
         }),
       ),
-    onMutate: ({ items }) => {
+    onMutate: async ({ items }) => {
       setSaved(false);
+      // An answer to an earlier ask mustn't put the old order back over this one.
+      await client.cancelQueries({ queryKey: librariesQuery.queryKey });
       const was = client.getQueryData(librariesQuery.queryKey);
       client.setQueryData(librariesQuery.queryKey, { items });
       return { was };
@@ -266,7 +273,10 @@ function LibrariesPart({ profile }: { profile: Profile }) {
       setSaved(true);
       say(said);
     },
-    onSettled: () => void client.invalidateQueries({ queryKey: librariesQuery.queryKey }),
+    // Asked again once the last queued change is in.
+    onSettled: () => {
+      if (client.isMutating({ mutationKey: ["profile-libraries", profile.id] }) <= 1) void client.invalidateQueries({ queryKey: librariesQuery.queryKey });
+    },
   });
   const items = libraries.data?.items ?? [];
   const move = (index: number, by: -1 | 1) => {

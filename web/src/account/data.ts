@@ -60,9 +60,9 @@ export const sessionsQuery = {
 /** A browser as people name it ("Chrome on a Mac"), from what it says it is, and the icon for it. */
 export function browserOf(agent: string): { name: string; icon: "computer" | "phone" | "tv" } {
   const a = agent.toLowerCase();
-  const browser = a.includes("edg/")
+  const browser = /edg(a|ios)?\//.test(a)
     ? "edge"
-    : a.includes("opr/") || a.includes("opera")
+    : a.includes("opr/") || a.includes("opios") || a.includes("opera")
       ? "opera"
       : a.includes("samsungbrowser")
         ? "samsung"
@@ -84,7 +84,7 @@ export function browserOf(agent: string): { name: string; icon: "computer" | "ph
           ? "android"
           : a.includes("windows")
             ? "windows"
-            : a.includes("cros")
+            : /\bcros\b/.test(a)
               ? "chromeos"
               : a.includes("mac os") || a.includes("macintosh")
                 ? "mac"

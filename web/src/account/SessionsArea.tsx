@@ -2,14 +2,14 @@
 // in, with where and when, most recently used first; signing one out, or
 // everywhere but this browser.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call } from "../api";
 import { when } from "../format";
 import { asError, useSay } from "../settings/common";
 import { Badge, Button, Dialog, Icon, Notice, Problem, Skeleton, Stale } from "../ui";
 import { browserOf, sessionsQuery, type Session } from "./data";
-import { AccountHead } from "./parts";
+import { AccountHead, useHeldOpen } from "./parts";
 
 export function SessionsArea() {
   const { t } = useTranslation("account");
@@ -18,18 +18,25 @@ export function SessionsArea() {
   const sessions = useQuery(sessionsQuery);
   const [done, setDone] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
+  const list = useRef<HTMLUListElement>(null);
   const end = useMutation({
     mutationFn: (session: Session) => call(api.DELETE("/api/v1/account/sessions/{id}", { params: { path: { id: session.id } } })),
     onSuccess: (_answer, session) => {
+      // Focus stays in the list: on the next row's button (else the one before), or the heading.
+      const rows = [...(list.current?.querySelectorAll<HTMLElement>("li[data-session]") ?? [])];
+      const at = rows.findIndex((row) => row.dataset.session === session.id);
+      const near = [...rows.slice(at + 1), ...rows.slice(0, Math.max(at, 0)).reverse()].map((row) => row.dataset.session);
       client.setQueryData<Session[]>(sessionsQuery.queryKey, (was) => was?.filter((s) => s.id !== session.id));
-      void client.invalidateQueries({ queryKey: sessionsQuery.queryKey });
       say(t("sessions.signedOutSaid", { name: browserOf(session.user_agent).name }));
-      // Focus stays in the list: on the next row's button, or the heading.
       requestAnimationFrame(() => {
-        const next = document.querySelector<HTMLButtonElement>("[data-session-end]");
+        const next = near
+          .map((id) => list.current?.querySelector<HTMLButtonElement>(`li[data-session="${id}"] button:not(:disabled)`))
+          .find(Boolean);
         (next ?? document.querySelector<HTMLElement>("main h1"))?.focus();
       });
     },
+    // One that ended already, or anything else that changed: the list as it is now.
+    onSettled: () => void client.invalidateQueries({ queryKey: sessionsQuery.queryKey }),
   });
   const everywhere = useMutation({
     mutationFn: () => call(api.POST("/api/v1/account/sign-out-everywhere")),
@@ -40,8 +47,13 @@ export function SessionsArea() {
       setDone(t("sessions.everywhereSaid"));
     },
   });
-  const list = sessions.data ?? [];
-  const others = list.filter((s) => !s.current).length;
+  const all = sessions.data ?? [];
+  const others = all.filter((s) => !s.current).length;
+  const close = () => {
+    everywhere.reset();
+    setAsking(false);
+  };
+  const held = useHeldOpen(everywhere.isPending, close);
   return (
     <div className="flex flex-col gap-section" aria-busy={sessions.isPending || undefined}>
       <AccountHead title={t("areas.sessions.name")} line={t("sessions.line")} />
@@ -56,42 +68,33 @@ export function SessionsArea() {
       {sessions.isPending && <Skeleton className="h-48 w-full max-w-[52rem]" />}
       {sessions.data && (
         <div className="flex flex-col items-start gap-4">
-          <ul className="w-full max-w-[52rem] border-t border-line">
-            {list.map((session) => (
+          <ul ref={list} className="w-full max-w-[52rem] border-t border-line">
+            {all.map((session) => (
               <Row key={session.id} session={session} busy={end.isPending && end.variables?.id === session.id} onEnd={() => end.mutate(session)} />
             ))}
           </ul>
           {end.error && <Problem error={asError(end.error)} />}
-          {others > 0 ? (
-            <div className="flex flex-col items-start gap-1">
-              <Button onClick={() => setAsking(true)}>{t("sessions.everywhere")}</Button>
-              <p className="text-sm text-muted">{t("sessions.everywhereHint")}</p>
-            </div>
-          ) : (
-            <p className="text-base text-muted">{t("sessions.onlyThis")}</p>
-          )}
+          {others === 0 && <p className="text-base text-muted">{t("sessions.onlyThis")}</p>}
+          {/* Jellyfin apps aren't listed here yet, so it's there with no other browser too. */}
+          <div className="flex flex-col items-start gap-1">
+            <Button onClick={() => setAsking(true)}>{t("sessions.everywhere")}</Button>
+            <p className="text-sm text-muted">{t("sessions.everywhereHint")}</p>
+          </div>
         </div>
       )}
       {asking && (
         <Dialog
+          key={held.key}
           open
-          onClose={() => {
-            if (!everywhere.isPending) {
-              everywhere.reset();
-              setAsking(false);
-            }
-          }}
+          onClose={held.onClose}
           title={t("sessions.everywhereTitle")}
-          description={t("sessions.everywhereBody", { count: others })}
+          description={others > 0 ? t("sessions.everywhereBody", { count: others }) : t("sessions.everywhereApps")}
           actions={
             <>
               <Button
                 kind="quiet"
                 disabled={everywhere.isPending}
-                onClick={() => {
-                  everywhere.reset();
-                  setAsking(false);
-                }}
+                onClick={close}
               >
                 {t("cancel")}
               </Button>
@@ -114,7 +117,7 @@ function Row({ session, busy, onEnd }: { session: Session; busy: boolean; onEnd:
   const first = when(session.created);
   const last = when(session.last_used);
   return (
-    <li className="flex flex-wrap items-center gap-x-3.5 gap-y-2 border-b border-line py-4">
+    <li data-session={session.id} className="flex flex-wrap items-center gap-x-3.5 gap-y-2 border-b border-line py-4">
       <Icon name={browser.icon} className="size-6 shrink-0 text-ink-soft" />
       <span className="flex min-w-0 flex-1 basis-56 flex-col gap-0.5">
         <strong className="flex flex-wrap items-center gap-2 font-medium">

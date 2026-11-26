@@ -11,7 +11,7 @@ import { api, call, Failure, type Me } from "../api";
 import { aboutFields, AskFirst, asError, fieldError, Section, useEdited, useFlash, useSay } from "../settings/common";
 import { Button, Dialog, Field, Icon, Notice, Problem, Skeleton } from "../ui";
 import { accountQuery, profileQuery, roleName, type Profile } from "./data";
-import { AccountHead, Avatar, LaterBox } from "./parts";
+import { AccountHead, Avatar, LaterBox, useHeldOpen } from "./parts";
 import { PinPart } from "./PinPart";
 import { useProfileChange } from "./ProfileArea";
 
@@ -94,6 +94,7 @@ function AddProfile({ admin, onClose }: { admin: boolean; onClose: () => void })
       navigate(`/account/profiles/${profile.id}`, { state: { flash: t("profiles.addedSaid", { name: profile.name }) } });
     },
   });
+  const held = useHeldOpen(add.isPending, onClose);
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const value = name.trim();
@@ -108,10 +109,9 @@ function AddProfile({ admin, onClose }: { admin: boolean; onClose: () => void })
   };
   return (
     <Dialog
+      key={held.key}
       open
-      onClose={() => {
-        if (!add.isPending) onClose();
-      }}
+      onClose={held.onClose}
       title={t("profiles.add")}
       description={`${t("profiles.addLine")} ${admin ? t("profiles.addLimitsAdmin") : t("profiles.addLimitsMember")}`}
     >
@@ -173,7 +173,7 @@ function EditParts({ profile }: { profile: Profile }) {
   const [saved, setSaved] = useState(false);
   const saveName = () => {
     const next = name.trim();
-    if (next === profile.name) return;
+    if (next === profile.name || (change.isPending && next === change.variables?.change.name)) return;
     if (!next) {
       setName(profile.name);
       say(t("profile.nameNeeded"));

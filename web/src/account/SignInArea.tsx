@@ -108,7 +108,10 @@ function PasswordPart({ name }: { name: string }) {
           autoComplete="current-password"
           value={current}
           error={problems.current}
-          onChange={(event) => setCurrent(event.target.value)}
+          onChange={(event) => {
+            setCurrent(event.target.value);
+            if (problems.current) setProblems({ ...problems, current: undefined });
+          }}
         />
         <div>
           <Field

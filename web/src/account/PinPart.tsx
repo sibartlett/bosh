@@ -8,6 +8,7 @@ import { api, call } from "../api";
 import { asError, fieldError, Section, useSay } from "../settings/common";
 import { Button, Dialog, Field, Problem } from "../ui";
 import { profileQuery, type Profile } from "./data";
+import { useHeldOpen } from "./parts";
 
 export function PinPart(props: { profile: Profile; own: boolean; line: string }) {
   const { t } = useTranslation("account");
@@ -78,14 +79,14 @@ function PinDialog(props: { profile: Profile; own: boolean; onClose: () => void;
     }
     save.mutate(pin);
   };
+  const held = useHeldOpen(save.isPending, props.onClose);
   const digits = (text: string) => text.replace(/\D/g, "").slice(0, 6);
   const { name } = props.profile;
   return (
     <Dialog
+      key={held.key}
       open
-      onClose={() => {
-        if (!save.isPending) props.onClose();
-      }}
+      onClose={held.onClose}
       title={props.profile.has_pin ? t("pin.titleChange", { name }) : t("pin.titleSet", { name })}
       description={props.own ? t("pin.ownLine") : t("pin.otherLine", { name })}
     >

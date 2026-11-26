@@ -1,7 +1,7 @@
 // What Account's pages share: an area's heading with the way back on
 // phones, a later phase's place (DESIGN.md#later-phases-on-todays-pages),
 // a profile's face, and a segmented choice.
-import { useId, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { cx, Icon } from "../ui";
@@ -105,4 +105,21 @@ export function Segmented<T extends string>(props: {
       </div>
     </fieldset>
   );
+}
+
+/**
+ * A dialog's close while its call is pending: once sent, it happens, so
+ * the dialog waits for the answer. If the browser shut it all the same
+ * (a second Escape), it's shown again (`key`), so the answer, or what went
+ * wrong, is seen.
+ */
+export function useHeldOpen(busy: boolean, close: () => void): { key: number; onClose: () => void } {
+  const [shown, setShown] = useState(0);
+  return {
+    key: shown,
+    onClose: () => {
+      if (!busy) close();
+      else requestAnimationFrame(() => setShown((n) => n + 1));
+    },
+  };
 }
