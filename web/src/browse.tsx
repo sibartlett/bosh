@@ -4,6 +4,7 @@ import { Children, useEffect, useId, useRef, useState, type ReactNode } from "re
 import { Link } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Me, WorkSummary } from "./api";
+import { useWaiting } from "./waiting";
 import { Icon, kindIcon, Skeleton } from "./ui";
 
 /** How often a page asks again while a library it shows is scanned. */
@@ -51,8 +52,11 @@ export function Picture(props: { src: string; className?: string; width?: number
 export function PosterCard({ work, arriving = false }: { work: WorkSummary; arriving?: boolean }) {
   const me = useQueryClient().getQueryData<Me>(["me"]);
   const admin = !!me && me.profile.role !== "member";
-  const unmatched = work.origin === "unidentified";
-  const note = unmatched ? (admin ? "Not matched yet" : "Details on the way") : arriving && !work.poster ? "Just found" : null;
+  const waiting = useWaiting(admin)(work.id);
+  // Just found says most while the scan runs; then whether it waits for a
+  // match, or is titled as its files' names say until it's matched.
+  const note =
+    arriving && !work.poster ? "Just found" : waiting ? "Not matched yet" : work.origin === "unidentified" ? "Details on the way" : null;
   const states = [work.watched ? "Watched" : null, work.available ? null : "Unavailable", note ? note.toLowerCase() : arriving ? "just found" : null].filter(Boolean);
   const label = [work.title, work.year, ...states].filter((part) => part != null).join(", ");
   const place = share(work.resume);
@@ -71,7 +75,7 @@ export function PosterCard({ work, arriving = false }: { work: WorkSummary; arri
             {work.year != null && <span className="placeholder-year">{work.year}</span>}
           </span>
         )}
-        {admin && unmatched && (
+        {waiting && (
           <span className="state-badge match">
             <Icon name="match" />
             Not matched

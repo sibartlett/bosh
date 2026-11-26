@@ -2,9 +2,10 @@
 // and which of them a file is in: a copy's files name their location's
 // root and their path there (specs/api.md), so a work's page and Play can
 // say which folder can't be reached, and since when.
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { api, call } from "./api";
 import type { components } from "./schema";
+import { librariesQuery } from "./shell";
 
 export type Folder = components["schemas"]["LocationInfo"];
 
@@ -27,10 +28,15 @@ export function folderOf(path: string, folders: readonly Folder[]): Folder | und
   return best;
 }
 
-/** `library`'s folders, for an administrator: none until they're known, or for anyone else. */
-export function useFolders(library: string | undefined): readonly Folder[] {
-  const detail = useQuery({ ...libraryQuery(library ?? ""), enabled: library !== undefined });
-  return detail.data?.locations ?? none;
+/**
+ * Every library's folders, for an administrator (`enabled`): a work's
+ * copies may be in any library it's in. None until they're known, or for
+ * anyone else.
+ */
+export function useFolders(enabled: boolean): readonly Folder[] {
+  const libraries = useQuery({ ...librariesQuery, enabled });
+  const details = useQueries({
+    queries: (enabled ? (libraries.data?.items ?? []) : []).map((library) => ({ ...libraryQuery(library.id) })),
+  });
+  return details.flatMap((detail) => detail.data?.locations ?? []);
 }
-
-const none: readonly Folder[] = [];

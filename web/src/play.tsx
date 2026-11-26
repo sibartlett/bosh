@@ -156,9 +156,10 @@ function Unavailable({ work }: { work: string }) {
   const client = useQueryClient();
   const me = client.getQueryData<Me>(["me"]);
   const admin = !!me && me.profile.role !== "member";
-  // The work's page has its copies already; elsewhere they're asked for.
-  const detail = useQuery({ ...workQuery(work), enabled: admin });
-  const folders = useFolders(admin ? (detail.data?.library?.id ?? undefined) : undefined);
+  // The work's page has its copies already, and isn't asked again for
+  // them; elsewhere they're asked for.
+  const detail = useQuery({ ...workQuery(work), enabled: admin, staleTime: 30_000 });
+  const folders = useFolders(admin);
   const offline = admin ? offlineFolders(detail.data?.copies ?? [], folders) : [];
   const [trying, setTrying] = useState(false);
   // Asked again and still unavailable (else this is gone): it's said.
@@ -169,6 +170,8 @@ function Unavailable({ work }: { work: string }) {
     await Promise.all([
       client.refetchQueries({ queryKey: ["work", work] }),
       client.refetchQueries({ queryKey: ["home"] }),
+      // Whether its folders are back.
+      ...(admin ? [client.refetchQueries({ queryKey: ["settings", "library"] })] : []),
     ]);
     setTrying(false);
     setStill(true);
@@ -191,19 +194,22 @@ function Unavailable({ work }: { work: string }) {
       <p id={`${work}-unavailable`}>
         {offline.length === 0 ? (
           "Its files are in a folder the server can't reach right now."
+        ) : offline.length === 1 ? (
+          <>Its files are in {outOfReach(offline[0]!)}.</>
         ) : (
           <>
-            Its files are in{" "}
+            Its files are in folders the server can't reach:{" "}
             {offline.map((folder, i) => (
               <Fragment key={folder.id}>
-                {i > 0 && (i === offline.length - 1 ? " and " : "; ")}
-                {outOfReach(folder)}
+                {i > 0 && (i === offline.length - 1 ? " and " : ", ")}
+                <span className="font-mono break-all">{folder.root}</span>
+                {folder.offline_since && ` since ${when(folder.offline_since)}`}
               </Fragment>
             ))}
             .
           </>
         )}{" "}
-        Nothing has been removed: it plays again when the folder is back.
+        Nothing has been removed: it plays again when {offline.length > 1 ? "the folders are" : "the folder is"} back.
       </p>
       <p role="status" className="text-sm">
         {still && !trying ? "Still can't play: the folder is still out of reach." : ""}

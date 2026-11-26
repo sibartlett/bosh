@@ -14,6 +14,7 @@ import { api, call, Failure, workQuery, type CopyInfo, type Me, type WorkDetail 
 import type { components } from "./schema";
 import { audioLabel, duration, isHdr, resolution } from "./format";
 import { folderOf, useFolders, type Folder } from "./folders";
+import { useWaiting } from "./waiting";
 import { PlayButton } from "./play";
 import { isAdmin, useSetCurrentLibrary } from "./shell";
 import { languageName, subtitleLabel } from "./subtitles";
@@ -72,13 +73,15 @@ function Loaded({ work }: { work: WorkDetail }) {
   // match that merged it into another says so on that one's page.
   const arrived = (useLocation().state as { flash?: string } | null)?.flash;
   const [flash, setFlash] = useState<Flash | null>(arrived ? { tone: "good", title: arrived } : null);
-  const unmatched = work.origin === "unidentified";
+  // Titled as its files' names say: waiting in Needs a match once the
+  // provider's been asked (an administrator's to fix), else on its way.
+  const unidentified = work.origin === "unidentified";
+  const waiting = useWaiting(admin)(work.id);
   const facts = [
     work.year,
     work.duration_ms ? duration(work.duration_ms) : null,
     work.original_title && work.original_title !== work.title ? work.original_title : null,
-    // Titled as its files' names say, until it's matched: an administrator's to fix.
-    admin && unmatched ? `Named from its ${work.kind === "show" ? "folder" : "file"}` : null,
+    admin && waiting ? `Named from its ${work.kind === "show" ? "folder" : "file"}` : null,
   ].filter((fact) => fact != null);
   const back = work.library;
   const shown = shownCopy(work.copies, chosen.copy);
@@ -91,7 +94,7 @@ function Loaded({ work }: { work: WorkDetail }) {
     ...(chosen.subtitles !== undefined ? { subtitles: chosen.subtitles } : {}),
   };
   const directors = uniqueBy(work.credits.filter((c) => c.role === "director"));
-  const folders = useFolders(admin ? work.library?.id : undefined);
+  const folders = useFolders(admin);
   return (
     <article className="title">
       {work.backdrop ? (
@@ -154,7 +157,7 @@ function Loaded({ work }: { work: WorkDetail }) {
               />
             )}
           </div>
-          {unmatched && <Unmatched work={work} admin={admin} />}
+          {unidentified && <Unmatched work={work} waiting={waiting} />}
           {(work.summary || directors.length > 0) && (
             <section className="sheet-story" aria-label="Synopsis">
               {work.summary && (
@@ -191,16 +194,19 @@ function kindWord(kind: string): string {
 }
 
 /**
- * A work waiting for a match (mockups/web/states.js, the placeholder
- * page): only administrators can match one, so they're told it isn't
- * matched and where to choose; to anyone else, its details are on the way.
+ * A work titled as its files' names say (mockups/web/states.js, the
+ * placeholder page). Waiting in Needs a match, an administrator is told
+ * it isn't matched and where to choose; otherwise, and to anyone else,
+ * its details are on the way. That it plays is said only when it does.
  */
-function Unmatched({ work, admin }: { work: WorkDetail; admin: boolean }) {
+function Unmatched({ work, waiting }: { work: WorkDetail; waiting: boolean }) {
   const what = kindWord(work.kind);
-  if (!admin) {
+  if (!waiting) {
     return (
       <Notice tone="trouble" icon="scan" live={false} title="Details on the way." className="page-flash">
-        <p>Bosh is fetching this {what}'s poster and summary. It plays already.</p>
+        <p>
+          Bosh is fetching this {what}'s poster and summary.{work.available && " It plays already."}
+        </p>
       </Notice>
     );
   }
@@ -214,8 +220,8 @@ function Unmatched({ work, admin }: { work: WorkDetail; admin: boolean }) {
       action={<Link to="/settings/libraries/match">See it in Needs a match</Link>}
     >
       <p>
-        Bosh couldn't tell which {what} this is, so it shows the name from {work.kind === "show" ? "its folder" : "its file"}. It
-        plays like any other. Choose the match from More.
+        Bosh couldn't tell which {what} this is, so it shows the name from {work.kind === "show" ? "its folder" : "its file"}.
+        {work.available && " It plays like any other."} Choose the match from More.
       </p>
     </Notice>
   );
@@ -270,6 +276,15 @@ function plainNote(copy: CopyInfo): string | null {
   // Until it's read, what it's like isn't known.
   if (!copy.dynamic_range) return null;
   return isHdr(copy.dynamic_range) ? "HDR" : "Plays on every device";
+}
+
+/** Offline copies in the playback line: "4K offline", "4K, 1080p and 720p offline", "another copy offline". */
+function offlineList(copies: CopyInfo[]): string | null {
+  if (copies.length === 0) return null;
+  const names = copies.map((c) => resolution(c.width, c.height));
+  if (names.some((n) => n === null)) return copies.length === 1 ? "another copy offline" : `${copies.length} other copies offline`;
+  const said = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+  return `${said} offline`;
 }
 
 /** A line under a copy in How it plays; `off` says it's offline. */
@@ -349,26 +364,31 @@ function PlaybackLine(props: {
   const subtitles = copy.subtitle_tracks.find((t) => t.id === subtitlesId);
   const subtitlesWords =
     subtitlesId === undefined ? "Subtitles as usual" : subtitles ? `${subtitleLabel(subtitles)} subtitles` : "Subtitles off";
-  // Only administrators can bring an offline copy back, so only they are told of one here.
-  const offline = admin
-    ? work.copies.filter((c) => c !== copy && !c.available).map((c) => resolution(c.width, c.height) ?? "A copy")
-    : [];
+  // Only administrators can bring an offline copy back, so only they are
+  // told of one here; the copy shown is offline only when every one is.
   const quality = resolution(copy.width, copy.height);
+  const offlineWords = !admin
+    ? null
+    : !copy.available
+      ? work.copies.length > 1
+        ? "every copy offline"
+        : "offline"
+      : offlineList(work.copies.filter((c) => !c.available));
   const line: ReactNode[] = [
-    quality || offline.length > 0 ? (
+    quality || offlineWords ? (
       <Fragment key="copy">
         {quality}
-        {quality && offline.length > 0 && " "}
-        {offline.length > 0 && <span className="off">{`(${offline.join(" and ")} offline)`}</span>}
+        {quality && offlineWords && " "}
+        {offlineWords && <span className="off">{`(${offlineWords})`}</span>}
       </Fragment>
     ) : null,
     audio ? audioLabel(audio) : null,
     copy.subtitle_tracks.length === 0 ? null : subtitlesWords,
   ].filter(Boolean);
-  /** Where a copy is: its folder, else its library. */
+  /** Where a copy is: its folder, once the libraries' folders are known. */
   const whereOf = (c: CopyInfo) => {
     const first = (c.files ?? [])[0];
-    return (first && folderOf(first.path, folders)?.root) ?? work.library?.name ?? null;
+    return (first && folderOf(first.path, folders)?.root) ?? null;
   };
   const editions = new Set(work.copies.map((c) => c.edition ?? "")).size > 1;
   const choose = (next: Chosen, words: string) => {

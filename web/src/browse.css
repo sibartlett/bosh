@@ -993,6 +993,10 @@ progress.scan-bar::-moz-progress-bar {
   flex: none;
   stroke-width: 2.2;
 }
+/* Its kind's icon moves down, out of the badge's way. */
+.cover:has(.state-badge) .placeholder .icon {
+  top: calc(10% + 28px);
+}
 .state-badge.match {
   background: var(--color-caution-soft);
   color: var(--color-caution);

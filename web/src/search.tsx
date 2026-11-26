@@ -173,7 +173,7 @@ export function SearchPage({ me }: { me: Me }) {
                   <Link
                     className="person-card"
                     to={`/people/${person.id}`}
-                    state={{ from: { href: `/search?q=${encodeURIComponent(query)}`, label: "Search" } }}
+                    state={{ from: { href: kind === "all" ? base : `${base}&kind=${kind}`, label: "Search" } }}
                     aria-label={`${person.name}, ${label.replace(" · ", ", ")}`}
                   >
                     <Portrait name={person.name} photo={person.photo} className="person-card-photo" />

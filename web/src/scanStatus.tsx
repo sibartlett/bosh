@@ -115,7 +115,15 @@ function FirstScan(props: { library: Library; status: Status; running: boolean; 
         </span>
         <div className="min-w-0 flex-1">
           <h2 id={id} className="font-display text-subheading">
-            {running ? `First scan of ${library.name}` : "First scan finished"}
+            {running ? (
+              `First scan of ${library.name}`
+            ) : (
+              // Several may finish: screen readers hear which.
+              <>
+                <span aria-hidden="true">First scan finished</span>
+                <span className="sr-only">{`First scan of ${library.name} finished`}</span>
+              </>
+            )}
           </h2>
           <p className="mt-1 flex flex-wrap gap-x-2 text-sm text-ink-soft">
             {running ? (

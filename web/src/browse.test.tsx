@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { Shelf } from "./browse";
 import userEvent from "@testing-library/user-event";
@@ -323,6 +323,8 @@ test("an administrator sees each copy's HDR and audio, its size and its folder",
     { ...heatDetail.copies[0], files: [file("/media/Movies/Heat (1995)/Heat.mkv", 6_200_000_000)] },
     { ...heatDetail.copies[1], audio: 7, audio_tracks: [{ id: 7, codec: "truehd", language: "en", title: null, channels: 8, default: true }], files: [file("/media/Movies 4K/Heat (1995)/Heat.mkv", 19_600_000_000, false)] },
   ];
+  const movies4k = { id: "l2", name: "Movies 4K", kind: "movies" };
+  const settings = { country: "US", country_follows: true, language: "en", language_follows: true };
   const location = (id: string, root: string, reachable: boolean) => ({
     id,
     root,
@@ -336,10 +338,10 @@ test("an administrator sees each copy's HDR and audio, its size and its folder",
   });
   signedIn({
     "GET /api/v1/works/w1": () => ({ status: 200, body: { ...heatDetail, copies } }),
-    "GET /api/v1/libraries/l1": () => ({
-      status: 200,
-      body: { ...movies, country: "US", country_follows: true, language: "en", language_follows: true, locations: [location("o1", "/media/Movies", true), location("o2", "/media/Movies 4K/", false)] },
-    }),
+    // The 4K copy is in another library's folder.
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [movies, movies4k] } }),
+    "GET /api/v1/libraries/l1": () => ({ status: 200, body: { ...movies, ...settings, locations: [location("o1", "/media/Movies", true)] } }),
+    "GET /api/v1/libraries/l2": () => ({ status: 200, body: { ...movies4k, ...settings, locations: [location("o2", "/media/Movies 4K/", false)] } }),
   });
   const user = userEvent.setup();
   start("/works/w1");
@@ -349,8 +351,27 @@ test("an administrator sees each copy's HDR and audio, its size and its folder",
   // Its folder, once the library's are known: "Movies" isn't "Movies 4K".
   expect(await within(menu).findByText((_, el) => el?.tagName === "SMALL" && el.textContent === "6.2\u00a0GB · /media/Movies")).toBeTruthy();
   expect(within(menu).getByText("HDR10 · English 7.1")).toBeTruthy();
-  const offline = within(menu).getByText("Offline");
-  expect(offline.parentElement?.textContent).toBe("19.6\u00a0GB · /media/Movies 4K/ · Offline");
+  const offline = await within(menu).findByText("Offline");
+  await waitFor(() => expect(offline.parentElement?.textContent).toBe("19.6\u00a0GB · /media/Movies 4K/ · Offline"));
+});
+
+test("with every copy offline, an administrator's line says so rather than naming one that plays", async () => {
+  const off = heatDetail.copies.map((c) => ({ ...c, available: false }));
+  signedIn({ "GET /api/v1/works/w1": () => ({ status: 200, body: { ...heatDetail, available: false, copies: off } }) });
+  start("/works/w1");
+  expect(await screen.findByRole("button", { name: "1080p (every copy offline) · English 5.1 · English · Forced subtitles" })).toBeTruthy();
+});
+
+test("several offline copies are listed in the line, and one not yet read is another copy", async () => {
+  const unread = { ...heatDetail.copies[1], id: "c3", width: null, height: null };
+  const sd = { ...heatDetail.copies[1], id: "c4", width: 720, height: 480 };
+  signedIn({ "GET /api/v1/works/w1": () => ({ status: 200, body: { ...heatDetail, copies: [heatDetail.copies[0], heatDetail.copies[1], sd] } }) });
+  start("/works/w1");
+  expect(await screen.findByRole("button", { name: /^1080p \(4K and SD offline\) · / })).toBeTruthy();
+  cleanup();
+  signedIn({ "GET /api/v1/works/w1": () => ({ status: 200, body: { ...heatDetail, copies: [heatDetail.copies[0], unread] } }) });
+  start("/works/w1");
+  expect(await screen.findByRole("button", { name: /^1080p \(another copy offline\) · / })).toBeTruthy();
 });
 
 test("only films have Scan now, as only films are read", async () => {
@@ -886,8 +907,13 @@ test("a work waiting for a match is badged Not matched for administrators; to ot
   const routes = {
     "GET /api/v1/libraries/l1/works": () => ({
       status: 200,
-      body: { total: 2, items: [work("w1", "Beast", 2026, { origin: "unidentified" }), work("w2", "Heat", 1995)] },
+      body: {
+        total: 3,
+        items: [work("w1", "Beast", 2026, { origin: "unidentified" }), work("w2", "Heat", 1995), work("w3", "Ronin", 1998, { origin: "unidentified" })],
+      },
     }),
+    // Ronin hasn't been tried yet: it's on its way to a match, not waiting.
+    "GET /api/v1/libraries/needs-match": () => ({ status: 200, body: { total: 1, items: [{ id: "w1", library: { id: "l1", name: "Movies" }, title: "Beast", year: 2026, path: "/media/Movies/Beast (2026)/Beast.mkv", parsed: { title: "Beast" }, files: 1, alike: 0, tried: "2026-11-24T09:31:00Z", candidates: [] }] } }),
   };
   signedIn(routes);
   start("/libraries/l1");
@@ -896,6 +922,8 @@ test("a work waiting for a match is badged Not matched for administrators; to ot
   expect(within(beast).getByText("2026 · Not matched yet")).toBeTruthy();
   const heat = screen.getByRole("link", { name: "Heat, 1995" });
   expect(within(heat).queryByText("Not matched")).toBeNull();
+  const ronin = screen.getByRole("link", { name: "Ronin, 1998, details on the way" });
+  expect(within(ronin).queryByText("Not matched")).toBeNull();
   cleanup();
 
   signedIn(routes, member);
@@ -932,6 +960,9 @@ test("search offers the kinds it found, with their counts, when there's more tha
   expect(screen.getByRole("region", { name: "People" })).toBeTruthy();
   expect(screen.getByText("1 of 2 matches")).toBeTruthy();
   expect(within(kinds).getByRole("link", { name: "People 1" }).getAttribute("aria-current")).toBe("page");
+  // A person's page goes back to the kind chosen.
+  await user.click(screen.getByRole("link", { name: /^Heather Graham/ }));
+  expect(at.state).toMatchObject({ from: { href: "/search?q=heat&kind=people", label: "Search" } });
   cleanup();
 
   // One kind found: nothing to choose between.

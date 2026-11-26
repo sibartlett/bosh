@@ -10,6 +10,7 @@ import { api, call } from "../api";
 import { count, when } from "../format";
 import type { components } from "../schema";
 import { librariesQuery } from "../shell";
+import { needsMatchQuery } from "../waiting";
 import { Badge, Button, cx, EmptyState, Field, Icon, kindIcon, Notice, Problem, Skeleton } from "../ui";
 import { aboutFields, AreaHead, asError, Choose, fieldError, useSay } from "./common";
 
@@ -18,10 +19,7 @@ type Candidate = components["schemas"]["CandidateInfo"];
 type Reason = components["schemas"]["ReasonInfo"];
 type ProblemFile = components["schemas"]["ProblemInfo"];
 
-export const needsMatchQuery = {
-  queryKey: ["settings", "needs-match"],
-  queryFn: () => call(api.GET("/api/v1/libraries/needs-match")),
-};
+export { needsMatchQuery };
 
 export const problemsQuery = {
   queryKey: ["settings", "problems"],

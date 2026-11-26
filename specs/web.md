@@ -71,7 +71,9 @@ filters and the alphabet bar; virtualized grids; casting; profiles'
 switching; the administrator's indicator; the player's Play on… and the
 copy that plays here as it is, offered when the one asked for can't;
 the works a finished first scan made ready, by kind (the scan's status
-counts files, so Home says how many files are ready); end-to-end tests.
+counts files, so Home says how many files are ready); Not matched on
+search's results (they don't say a work's origin), and on a work waiting
+beyond the newest 100 Needs a match lists; end-to-end tests.
 The only first-party client in version 1 ([overview](overview.md#clients)).
 Meets GEN-4 for the web client, and its side of API-2 (the generated
 TypeScript library), AUTO-6 (the calendar) and NOTE-2 (the bell and web
