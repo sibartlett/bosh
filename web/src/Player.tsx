@@ -33,7 +33,7 @@ import { useMedia, type Handle } from "./player/media";
 import { loadStyle, loadVolume, saveStyle, saveVolume, SPEEDS, speedLabel, type SubtitleStyle, type Volume } from "./player/prefs";
 import { askToPlay, problemOf } from "./player/problems";
 import { SeekBar } from "./player/SeekBar";
-import type { Opened } from "./player/store";
+import { notePlaying, type Opened } from "./player/store";
 import { deviceId, deviceProfile } from "./profile";
 import { qualityLabel, type QualityName } from "./quality";
 import type { components } from "./schema";
@@ -187,15 +187,22 @@ export function PlayerPage(props: {
     if (ask !== null || prompt || info.isFetching || !info.isFetchedAfterMount) return;
     // Only as fetched now: a failed fetch plays from the server's place, unasked.
     const resume = info.status === "success" ? info.data.resume : null;
-    if (resume && resume.position_ms > 0) setPrompt({ at: resume.position_ms, length: resume.duration_ms ?? info.data?.duration_ms ?? null });
+    // Left for the corner meanwhile: nobody to ask; it plays on from the place.
+    if (resume && resume.position_ms > 0 && mini) setAsk({ ...firstAsk(opened), start_ms: resume.position_ms });
+    else if (resume && resume.position_ms > 0) setPrompt({ at: resume.position_ms, length: resume.duration_ms ?? info.data?.duration_ms ?? null });
     else setAsk(firstAsk(opened));
-  }, [ask, prompt, info.isFetching, info.isFetchedAfterMount, info.status, info.data]);
+  }, [ask, prompt, mini, info.isFetching, info.isFetchedAfterMount, info.status, info.data]);
 
   // The stream the controls drive, and its state.
   const [handle, setHandle] = useState<Handle | null>(null);
   // Of a copy of several parts played as it is, the part playing.
   const [part, setPart] = useState<{ index: number; of: number } | null>(null);
   const media = useMedia(handle);
+
+  // The store knows what plays, so opening this work again with the same choice plays on.
+  useEffect(() => {
+    if (decision) notePlaying(work, { copy: decision.copy, audio: decision.audio ?? null, subtitles: decision.subtitles?.track ?? null });
+  }, [work, decision]);
 
   useEffect(() => {
     if (!ask) return;
@@ -461,7 +468,8 @@ export function PlayerPage(props: {
   // Its first picture not come while playing is asked for: it's said, and
   // only pausing does anything meanwhile.
   const converting = !card && !!decision && decision.method === "transcode" && firstStream && !media.loaded && !media.paused;
-  if (converting) card = <StartingCard title={title} converting onBack={props.onClose} />;
+  // Not focused: Space, pressed to pause meanwhile, mustn't press Back.
+  if (converting) card = <StartingCard title={title} converting focus={false} onBack={props.onClose} />;
   const blocked = card !== null || !decision;
 
   // ---- The controls hide while it plays ----

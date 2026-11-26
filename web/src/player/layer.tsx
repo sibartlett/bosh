@@ -36,7 +36,7 @@ export function PlayerLayer() {
   }, [at]);
   // Signing out, or a session that ends, leads to sign-in: what played
   // there stops, and isn't left for whoever signs in next.
-  const signedOut = location.pathname === "/sign-in" || location.pathname === "/setup";
+  const signedOut = location.pathname === "/sign-in" || location.pathname === "/setup" || location.pathname.startsWith("/setup/");
   useEffect(() => {
     if (signedOut) closePlayer();
   }, [signedOut]);

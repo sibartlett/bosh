@@ -8,7 +8,7 @@ import { App } from "../App";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { at, me, serve, start, type Handler } from "../testing";
 import { commandFor } from "./keys";
-import { closePlayer, openPlayer, usePlaying } from "./store";
+import { closePlayer, notePlaying, openPlayer, usePlaying } from "./store";
 import { inIntro, NO_MARKERS, UpNext, useUpNext, type Markers } from "./markers";
 
 // jsdom has no Media Source Extensions: hls.js only says what it loads.
@@ -867,8 +867,14 @@ test("a converted stream says so until its first picture comes, and not while it
   start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
   expect(await screen.findByText("Converting the video for this browser. This takes a few seconds.")).toBeTruthy();
   // Pausing still works meanwhile; nothing else does.
+  // Its Back isn't focused, so Space pauses rather than going back.
+  expect(document.activeElement).not.toBe(screen.getByRole("button", { name: /Cancel and go back/ }));
   await user.keyboard("k");
   expect(pause).toHaveBeenCalled();
+  pause.mockClear();
+  await user.keyboard(" ");
+  expect(pause).toHaveBeenCalled();
+  expect(screen.getByText(/Converting the video/)).toBeTruthy();
   await user.keyboard("l");
   expect(said()).toBe("");
   readyState = 2;
@@ -929,28 +935,38 @@ test("the place offered is the one the server has now, not what a page had befor
 });
 
 test("left while it finds out whether to ask, the player goes to the corner, and plays there", async () => {
-  let release = () => {};
-  const sent = signedIn({
-    "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
-    "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
-    "POST /api/v1/play": () => ({ status: 200, body: direct }),
-  });
-  const served = globalThis.fetch;
-  let gets = 0;
-  vi.stubGlobal("fetch", async (request: Request) => {
-    if (request.method === "GET" && new URL(request.url).pathname === "/api/v1/works/w1" && ++gets === 1) {
-      await new Promise<void>((resolve) => (release = resolve));
-    }
-    return served(request);
-  });
-  const user = userEvent.setup();
-  start("/play/w1");
-  await screen.findByRole("button", { name: "Leave the player (it keeps playing)" });
-  await user.keyboard("{Escape}");
-  expect(await screen.findByRole("button", { name: "Open the player" })).toBeTruthy();
-  release();
-  await vi.waitFor(() => expect(plays(sent)).toHaveLength(1));
-  expect(screen.getByRole("button", { name: "Open the player" })).toBeTruthy();
+  // Without a place, from the start; with one, from it: there's nobody to ask.
+  for (const [work, from] of [
+    [heat, null],
+    [{ ...heat, resume: { position_ms: 2_400_000, duration_ms: 6_000_000 } }, 2_400_000],
+  ] as const) {
+    let release = () => {};
+    const sent = signedIn({
+      "GET /api/v1/works/w1": () => ({ status: 200, body: work }),
+      "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
+      "POST /api/v1/play": () => ({ status: 200, body: direct }),
+    });
+    const served = globalThis.fetch;
+    let gets = 0;
+    vi.stubGlobal("fetch", async (request: Request) => {
+      if (request.method === "GET" && new URL(request.url).pathname === "/api/v1/works/w1" && ++gets === 1) {
+        await new Promise<void>((resolve) => (release = resolve));
+      }
+      return served(request);
+    });
+    const user = userEvent.setup();
+    start("/play/w1");
+    await screen.findByRole("button", { name: "Leave the player (it keeps playing)" });
+    await user.keyboard("{Escape}");
+    expect(await screen.findByRole("button", { name: "Open the player" })).toBeTruthy();
+    release();
+    await vi.waitFor(() => expect(plays(sent)).toHaveLength(1));
+    expect(plays(sent)[0]).toMatchObject({ start_ms: from });
+    expect(screen.getByRole("button", { name: "Open the player" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Resume from/ })).toBeNull();
+    act(() => closePlayer());
+    cleanup();
+  }
 });
 
 test("a length the server doesn't know doesn't send seeks to the start", async () => {
@@ -1055,8 +1071,17 @@ test("the same work opened again plays on, unless something else was chosen", ()
   act(() => openPlayer("w1", { title: "Heat", resume: true, copy: "c2" }));
   expect(result.current?.key).toBe(second);
   key = second;
-  // Other audio, or from the start: afresh.
+  // Tracks changed in the player since: the opening's own are now other.
+  act(() => openPlayer("w1", { title: "Heat", start_ms: 0, audio: 2 }));
+  key = result.current!.key;
+  act(() => notePlaying("w1", { copy: "c2", audio: 1, subtitles: null }));
+  act(() => openPlayer("w1", { title: "Heat", resume: true, audio: 1 }));
+  expect(result.current?.key).toBe(key);
   act(() => openPlayer("w1", { title: "Heat", resume: true, audio: 2 }));
+  expect(result.current?.key).not.toBe(key);
+  key = result.current!.key;
+  // Other audio, or from the start: afresh.
+  act(() => openPlayer("w1", { title: "Heat", resume: true, audio: 3 }));
   expect(result.current?.key).not.toBe(key);
   act(() => closePlayer());
   expect(result.current).toBeNull();

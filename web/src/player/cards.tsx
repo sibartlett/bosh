@@ -7,9 +7,10 @@ import { clock, duration } from "../format";
 import { PIcon } from "./icons";
 import { reasonWords, type Problem } from "./problems";
 
-function Card(props: { className?: string; role?: "status" | "alert"; children: ReactNode }) {
+function Card(props: { className?: string; role?: "status" | "alert"; focus?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    if (props.focus === false) return;
     ref.current?.querySelector<HTMLElement>(".p-card-actions button, .p-card-actions a")?.focus({ preventScroll: true });
   }, []);
   return (
@@ -60,9 +61,9 @@ export function ResumeCard(props: { title: string | null; at: number; length: nu
   );
 }
 
-export function StartingCard(props: { title: string | null; converting: boolean; onBack: () => void }) {
+export function StartingCard(props: { title: string | null; converting: boolean; focus?: boolean; onBack: () => void }) {
   return (
-    <Card className="p-starting" role="status">
+    <Card className="p-starting" role="status" focus={props.focus}>
       <svg className="p-card-spinner" viewBox="0 0 48 48" aria-hidden="true">
         <circle cx="24" cy="24" r="20" />
       </svg>

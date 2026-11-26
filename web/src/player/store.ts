@@ -22,23 +22,39 @@ export interface Playing {
   key: number;
 }
 
+/** What plays now: the copy and tracks, as changed in the player since it opened. */
+export interface Choice {
+  copy: string;
+  audio?: number | null;
+  subtitles?: number | null;
+}
+
 let playing: Playing | null = null;
 let openings = 0;
+// What plays now, of the work playing; not a change to listen for.
+let now: Choice | null = null;
 const listeners = new Set<() => void>();
 
 function set(next: Playing | null) {
   playing = next;
+  now = null;
   for (const listener of listeners) listener();
 }
 
 /**
  * Whether `opened` chose something other than what plays: a place to
- * start, or a copy, audio or subtitles the playing wasn't opened with.
+ * start, or a copy, audio or subtitles other than those playing now (as
+ * the player last said; else as it was opened).
  */
-function choosesOther(opened: Opened | null, was: Opened | null): boolean {
+function choosesOther(opened: Opened | null, was: Opened | Choice | null): boolean {
   if (!opened) return false;
   if (typeof opened.start_ms === "number") return true;
   return (["copy", "audio", "subtitles"] as const).some((key) => opened[key] !== undefined && opened[key] !== was?.[key]);
+}
+
+/** The player says what plays now of `work`: its copy and tracks. */
+export function notePlaying(work: string, choice: Choice) {
+  if (playing?.work === work) now = choice;
 }
 
 /**
@@ -48,7 +64,7 @@ function choosesOther(opened: Opened | null, was: Opened | null): boolean {
  */
 export function openPlayer(work: string, opened: Opened | null) {
   // The same opening again (an effect run twice) is the one playing.
-  if (playing?.work === work && (playing.opened === opened || !choosesOther(opened, playing.opened))) return;
+  if (playing?.work === work && (playing.opened === opened || !choosesOther(opened, now ?? playing.opened))) return;
   openings += 1;
   set({ work, opened, key: openings });
 }
