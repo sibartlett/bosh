@@ -635,12 +635,8 @@ impl Accounts {
         let (account, profile) = self.right_password(name, password, device).await?;
         let mut tx = self.inner.db.write().await?;
         let (idle_since, began_after) = (self.now() - ms(SESSION_IDLE), self.now() - ms(SESSION_AT_MOST));
-        // Every account's ended sessions go, not only this one's, and why
-        // others ended once they'd have ended anyway.
+        // Every account's ended sessions go, not only this one's.
         sqlx::query!("DELETE FROM sessions WHERE last_used < ?1 OR created < ?2", idle_since, began_after)
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query!("DELETE FROM ended_sessions WHERE last_used < ?1 OR created < ?2", idle_since, began_after)
             .execute(&mut *tx)
             .await?;
         let token = self.insert_session(&mut tx, account.id, profile.id, device).await?;
@@ -741,6 +737,12 @@ impl Accounts {
         let (id, hash, now) = (self.inner.context.new_id(), hash_token(&token), self.now());
         // Signing in with the password counts as confirming.
         let confirmed_until = now + ms(CONFIRMED_FOR);
+        // Why sessions ended is forgotten once they'd have ended anyway, at
+        // any sign-in.
+        let (idle_since, began_after) = (now - ms(SESSION_IDLE), now - ms(SESSION_AT_MOST));
+        sqlx::query!("DELETE FROM ended_sessions WHERE last_used < ?1 OR created < ?2", idle_since, began_after)
+            .execute(&mut **tx)
+            .await?;
         let user_agent: String = device.user_agent.chars().take(256).collect();
         let address = device.address.map(|a| a.to_string()).unwrap_or_default();
         sqlx::query!(

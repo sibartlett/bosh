@@ -212,11 +212,6 @@ async fn stage_pending(data: &Path, from: &Path, keys: KeysChoice) -> Result<(),
     crate::fs::make_private(&db).map_err(fail)?;
     file::extract(&db, &pending.join(FILES)).await?;
     file::strip(&db).await?;
-    // Signed out by the restore all the same; a sign-in page that can't say
-    // why is no reason to stop.
-    if let Err(err) = file::carry_ended_sessions(&data.join(DATABASE), &db).await {
-        tracing::warn!("the sessions the restore ends couldn't be noted: {err}");
-    }
     if let KeysChoice::Unlock(keys) = &keys {
         crate::fs::write_private(&pending.join(IDENTITY_KEY), keys.identity.as_ref()).map_err(fail)?;
         crate::fs::write_private(&pending.join(SECRET_KEY), keys.secret.as_ref()).map_err(fail)?;
@@ -239,6 +234,12 @@ impl Backups {
 
 async fn make_ready(data: &Path) -> Result<(), RestoreError> {
     let (pending, ready, aside) = (data.join(PENDING), data.join(READY), data.join(READY_BEFORE));
+    // Noted last, after the backup made first, so a session begun or used
+    // meanwhile is noted as it is. Signed out by the restore all the same;
+    // a sign-in page that can't say why is no reason to stop.
+    if let Err(err) = file::carry_ended_sessions(&data.join(DATABASE), &pending.join(DATABASE)).await {
+        tracing::warn!("the sessions the restore ends couldn't be noted: {err}");
+    }
     let fail = |err| RestoreError::Write(pending.clone(), err);
     // A restore prepared before (whose restart hasn't come) is put aside,
     // not removed, until this one is in place: should this one fail to
