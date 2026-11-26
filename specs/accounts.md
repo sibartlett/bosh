@@ -479,7 +479,7 @@ How Bosh looks is partly the profile's and partly the screen's:
 
 - **The profile's**: a **theme** (`bosh`, `tide`, `plum`, `cocoa` or
   `slate`), a **font set** (`bosh`, `plain`, `clear` or `marquee`) and a
-  **text size** (`standard` or `larger`, with any font set), kept on the
+  **text size** (`standard` or `larger`, 15% larger, with any font set), kept on the
   server with the profile, so they follow it to every browser, phone and
   TV, and each person in a household has their own. They start as `bosh`,
   `bosh` and `standard`. The lists are the server's, fixed for a version; what each

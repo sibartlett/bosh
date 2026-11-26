@@ -86,7 +86,7 @@ body{display:grid;grid-template-columns:clamp(170px,17vw,245px) minmax(0,1fr)}
    before a profile (signin.html) keep brand/logo.svg, in Bosh's green. */
 .rail .rail-head svg.bosh-logo{width:118px;max-width:100%;height:auto;stroke:none}
 .rail .rail-head .logo-ticket{fill:var(--color-brand)}.rail .rail-head .logo-letters{fill:var(--color-ink)}
-.rail .rail-head svg.bosh-icon{stroke:none}.rail .rail-head .bosh-icon rect{fill:var(--color-primary)}.rail .rail-head .bosh-icon path{fill:var(--color-spring-soft)}
+.rail .rail-head svg.bosh-icon{stroke:none}.rail .rail-head .bosh-icon rect{fill:light-dark(var(--color-primary),var(--color-tint))}.rail .rail-head .bosh-icon path{fill:light-dark(var(--color-spring-soft),var(--color-brand))}
 .rail .mobile-home svg.bosh-icon{width:24px;height:24px}
 @media(max-width:680px){
 .rail{position:fixed;inset:auto 0 0;z-index:5;border-top:1px solid var(--color-line);border-bottom:0;padding-bottom:env(safe-area-inset-bottom)}

@@ -127,8 +127,10 @@ still reads as Bosh.
   green core and read as half applied.
 - **The logo follows the theme.** In the app (the sidebar, the TV's icon,
   the phone's Home link) the ticket takes the theme's `brand`, its
-  `primary` in light and `primary-soft` in dark, and the icon's tile its
-  `primary`; the wordmark's letters stay `ink`, as they are in Bosh's own
+  `primary` in light and `primary-soft` in dark. The icon's tile is
+  `primary` with a `spring-soft` ticket in light; in dark it's `tint` with
+  a `brand` ticket (about 5.9:1), so it's no brighter than the bar's
+  `ink` text beside it, in every theme; the wordmark's letters stay `ink`, as they are in Bosh's own
   logo, so the logo keeps its shape of one colored mark and dark letters.
   Measured, the ticket is 8.5:1 or more on the sidebar's `sunken` and the
   page in every theme, light and dark. Bosh's green stays where no profile
@@ -217,16 +219,19 @@ as a sample line in its own faces:
 Standard or Larger, the profile's, beside the font set and kept with it.
 
 - **Larger** multiplies every interface size, `text-2xs` to `text-lg`, by
-  1.08 (`--size-scale` in `tokens.css`, set by `[data-size="larger"]`):
-  14px text becomes about 15px, a 17px row about 18px, the reading text
-  (16px) 17.3px. A step the eye notices without the layout reflowing: rows,
-  cards and the sidebar keep their widths. The display sizes (titles,
-  headings) are large enough already and stay.
+  1.15 (`--size-scale` in `tokens.css`, set by `[data-size="larger"]`):
+  14px text becomes 16.1px, a 17px row 19.6px, the reading text (16px)
+  18.4px. Enough for low vision to feel, while pages keep their shape:
+  rows, cards and the sidebar keep their widths and text wraps within
+  them. Where a row has no room, it gives way rather than clipping: on
+  phones, Settings → Libraries' tabs take two lines each where they need
+  them. The display sizes (titles, headings) are large enough already
+  and stay.
 - **It multiplies, so it composes.** A TV's own step up (`2xs` 13px to `lg`
   20px, `tv.css`) is times the same scale, so Larger on a TV is a step
-  above the TV's: 17px becomes 18.4px, 20px 21.6px. Arabic's and Hebrew's
+  above the TV's: 17px becomes 19.6px, 20px 23px. Arabic's and Hebrew's
   scale (1.18, 1.10) is times it too: 14px Arabic in Larger is 14 × 1.18 ×
-  1.08, about 17.8px. Never added, so no combination jumps.
+  1.15, about 19px. Never added, so no combination jumps.
 - Any element can carry `data-size`, as it can `data-palette` and
   `data-fonts`.
 
@@ -1094,8 +1099,9 @@ What the mockup uses, and the rules for the client:
   only.
   In the sidebar at 118px wide, 100px on phones.
 - **The icon** ([`brand/icon.svg`](mockups/web/brand/icon.svg)): the ticket
-  on `primary` with rounded corners, for the favicon and the phone's Home
-  link. **The app icons** come as two sets, declared separately in
+  on `primary` with rounded corners, for the favicon. The phone's Home
+  link and the TV's sidebar draw it in the page, in the theme
+  ([Themes](#themes)): quieter in dark. **The app icons** come as two sets, declared separately in
   [`manifest.webmanifest`](mockups/web/manifest.webmanifest):
   `app-icon-any.svg` is the icon as drawn, rounded with clear corners, for
   `purpose: any`; `app-icon-maskable.svg` is `primary` to every edge with

@@ -349,6 +349,9 @@ dialog.adm-dialog.wide{width:min(100% - 24px,760px)}
  .area-back.phone-only{display:inline-flex}
  .lib-tabs{display:flex;overflow-x:auto}
  .lib-tabs a{white-space:nowrap}
+ /* Larger text: a long tab takes two lines rather than running off the
+    phone's edge, its count beside them. */
+ [data-size="larger"] .lib-tabs a{white-space:normal;text-align:center;line-height:1.2}
  .lib-card{padding:12px 12px 4px}
  .grip{display:none}
  .lib-head{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px 12px}

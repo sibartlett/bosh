@@ -119,7 +119,7 @@
   --font-brand: Georgia, serif; /* profile initials */
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace; /* commands and file paths */
   /* The interface sizes, times the profile's text size: 1 for Standard,
-     1.08 for Larger (the end of this file). */
+     1.15 for Larger (the end of this file). */
   --size-scale: 1;
   --text-2xs: calc(11px * var(--size-scale));  /* rating marks, counts */
   --text-xs: calc(12px * var(--size-scale));   /* meta under posters, badges */
@@ -462,9 +462,9 @@
 /* ---------- Text size ----------
    The profile's third choice, kept with its theme and font set, and
    independent of both: Standard, or Larger, which multiplies every
-   interface size (text-2xs to text-lg) by 1.08, about a pixel at each, so
-   14px body text draws at 15.1px. The display sizes stay: titles are large
+   interface size (text-2xs to text-lg) by 1.15, two or three pixels at
+   each, so 14px body text draws at 16.1px. The display sizes stay: titles are large
    already. Because it multiplies, it composes with everything else that
-   sets the sizes: a TV's own step (tv.css; 17px becomes 18.4px), and
-   Arabic's and Hebrew's scale (14px × 1.18 × 1.08). */
-[data-size="larger"] { --size-scale: 1.08; }
+   sets the sizes: a TV's own step (tv.css; 17px becomes 19.55px), and
+   Arabic's and Hebrew's scale (14px × 1.18 × 1.15). */
+[data-size="larger"] { --size-scale: 1.15; }

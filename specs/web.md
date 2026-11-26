@@ -706,7 +706,8 @@ the device name and playback protocol.
 Under the profile's picture → Account:
 
 - **Profile**: name, picture; **Appearance**: the theme and font set, each
-  shown in itself, and the text size (Standard or Larger), saved as chosen
+  shown in itself, and the text size (Standard, or Larger: the interface
+  text 15% larger, on a TV 15% above the TV's own sizes), saved as chosen
   and redrawing Bosh at once, beside this browser's light or dark; language, subtitle and audio preferences,
   PIN; the order of its libraries, by dragging or by each one's up and
   down buttons, and which to hide from
