@@ -2,7 +2,7 @@
 // (specs/api.md#the-openapi-document): the only way the web client reaches
 // the server.
 import createClient from "openapi-fetch";
-import { answers, confirmAdministration } from "./confirm/confirmation";
+import { answers, confirmAdministration, isAsking } from "./confirm/confirmation";
 import { locale, t } from "./i18n";
 import type { components, paths } from "./schema";
 
@@ -36,9 +36,10 @@ export const api = createClient<paths>({
     if (!(await confirmationRequired(response))) return response;
     const now = answers();
     // Confirmed while this one was on its way, it goes again without asking;
-    // cancelled, it isn't asked about again.
+    // cancelled, it isn't asked about again, unless another asking is open.
     if (now.confirmations === before.confirmations) {
-      if (now.cancellations !== before.cancellations || !(await confirmAdministration())) return response;
+      if (now.cancellations !== before.cancellations && !isAsking()) return response;
+      if (!(await confirmAdministration())) return response;
     }
     // Once: a second refusal is the answer.
     return globalThis.fetch(again);
