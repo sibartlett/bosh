@@ -16,7 +16,7 @@
 //! - **Restoring** ([`restore`]) puts a checked backup in place for the
 //!   next start, which takes it up before anything else.
 
-// No `unsafe` but Windows' security calls, for owner-only files (Cargo.toml).
+// No `unsafe` but Windows' security calls, for owner-only backups (Cargo.toml).
 #![cfg_attr(not(windows), forbid(unsafe_code))]
 
 pub mod file;
@@ -378,6 +378,15 @@ impl Backups {
         *self.inner.restore_stage.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// A restore stopped part-way: `failed` is told, and the stage goes
+    /// back to `before`, a restore ready before it, which still happens.
+    pub(crate) fn restore_failed(&self, before: Option<RestoreStage>) {
+        self.set_restore_stage(RestoreStage::Failed);
+        if before == Some(RestoreStage::Ready) {
+            *self.inner.restore_stage.lock().unwrap_or_else(PoisonError::into_inner) = before;
+        }
+    }
+
     pub(crate) fn set_restore_stage(&self, stage: RestoreStage) {
         let kept = (stage != RestoreStage::Failed).then_some(stage);
         *self.inner.restore_stage.lock().unwrap_or_else(PoisonError::into_inner) = kept;
@@ -548,10 +557,16 @@ impl Backups {
         // The checks, unlocked; what's learned is kept for the removal's.
         let _ = self.read_folder(&made.folder, true).await;
         let running = self.lock().await;
-        if self.inner.made.load(Ordering::SeqCst) == made.number {
+        let newest = self.inner.made.load(Ordering::SeqCst) == made.number;
+        if newest {
             self.rotate_locked(&made).await;
         }
         drop(running);
+        // A newer one's rotation may have taken it: then that one's is the
+        // last word.
+        if !newest && !made.path.exists() {
+            return Ok(made.path);
+        }
         Ok(self.announce(made))
     }
 
@@ -652,8 +667,12 @@ impl Backups {
             )
             .execute(&mut *tx)
             .await?;
+            // The last good daily run stays, whatever came since: it says
+            // when the daily backup is next due.
             sqlx::query!(
-                "DELETE FROM backup_runs WHERE id NOT IN (SELECT id FROM backup_runs ORDER BY at DESC LIMIT ?1)",
+                "DELETE FROM backup_runs
+                 WHERE id NOT IN (SELECT id FROM backup_runs ORDER BY at DESC LIMIT ?1)
+                   AND id NOT IN (SELECT id FROM backup_runs WHERE ok = 1 AND kind = 'daily' ORDER BY at DESC LIMIT 1)",
                 RUNS_KEPT
             )
             .execute(&mut *tx)
@@ -825,7 +844,7 @@ pub fn daily_due(now: i64, daily_at: u32, last: Option<i64>) -> bool {
 ///
 /// `newest`, the backup just made, counts as the newest whatever the
 /// others' times say, so it's always kept; without it (the list), the
-/// newest by its time is.
+/// newest by its time that says what it is counts.
 pub fn plan_rotation(listed: &mut [Listed], keep_daily: u32, keep_weekly: u32, newest: Option<&str>) -> Vec<String> {
     let is_newest = |l: &Listed| newest == Some(l.name.as_str());
     listed.sort_by(|a, b| {
@@ -836,13 +855,18 @@ pub fn plan_rotation(listed: &mut [Listed], keep_daily: u32, keep_weekly: u32, n
     let mut restore = false;
     // The backups that take a day's or a week's place, by index.
     let mut ordinary = Vec::new();
+    // The newest that says what it is: a file that can't be read doesn't
+    // take its place.
+    let mut first = true;
     for (index, entry) in listed.iter_mut().enumerate() {
         let kind = match &entry.info {
             Ok(info) => info.kind,
             Err(_) => None,
         };
+        let newest = first && kind.is_some();
+        first &= kind.is_none();
         entry.kept_as = match kind {
-            Some(Kind::Manual) if index == 0 => KeptAs::UntilNextBackup,
+            Some(Kind::Manual) if newest => KeptAs::UntilNextBackup,
             Some(Kind::BeforeUpgrade) if !upgrade => {
                 upgrade = true;
                 KeptAs::UntilNextUpgrade
@@ -997,6 +1021,21 @@ mod tests {
         assert!(plan_rotation(&mut all, 7, 0, Some("bosh-early.backup")).is_empty());
         all.push(daily(0));
         assert_eq!(plan_rotation(&mut all, 7, 0, Some("bosh-d0.backup")), ["bosh-early.backup"]);
+
+        // The list: a damaged file newer than Back up now's doesn't take
+        // its place apart.
+        let mut all = vec![daily(0), listed("bosh-now.backup", Kind::Manual, today + 10 * HOUR)];
+        // Named for a time after it: the list goes by the name's time.
+        all.push(Listed {
+            name: "bosh-2099-01-01-0000.backup".into(),
+            size: 1,
+            info: Err("damaged".into()),
+            kept_as: KeptAs::LeftAlone,
+        });
+        let gone = plan_rotation(&mut all, 7, 0, None);
+        assert!(gone.is_empty(), "{gone:?}");
+        assert_eq!(all[0].name, "bosh-2099-01-01-0000.backup", "newest by time");
+        assert_eq!(kept_as(&all, "bosh-now.backup"), KeptAs::UntilNextBackup);
 
         // On a day with no daily one, the asked-for one is the day's.
         let mut all = vec![daily(2), listed("bosh-only.backup", Kind::Manual, today - DAY_MS)];

@@ -106,9 +106,10 @@ impl Backups {
         back_up_first: bool,
     ) -> Result<Option<PathBuf>, RestoreError> {
         let running = self.try_lock()?;
+        let before = self.restore_stage();
         let result = self.prepare_locked(running, from, checked, keys, back_up_first).await;
         if result.is_err() {
-            self.set_restore_stage(RestoreStage::Failed);
+            self.restore_failed(before);
         }
         result
     }
@@ -127,6 +128,7 @@ impl Backups {
         back_up_first: bool,
     ) -> Result<(Checked, Option<PathBuf>), RestoreError> {
         let running = self.try_lock()?;
+        let before = self.restore_stage();
         let result = async {
             self.set_restore_stage(RestoreStage::Checking);
             let checked = file::check(from, true).await?;
@@ -139,7 +141,7 @@ impl Backups {
         }
         .await;
         if result.is_err() {
-            self.set_restore_stage(RestoreStage::Failed);
+            self.restore_failed(before);
         }
         result
     }
@@ -216,7 +218,11 @@ async fn make_ready(data: &Path) -> Result<(), RestoreError> {
     let fail = |err| RestoreError::Write(pending.clone(), err);
     let _ = tokio::fs::remove_dir_all(&ready).await;
     tokio::fs::rename(&pending, &ready).await.map_err(fail)?;
-    crate::fs::sync_dir(&ready).map_err(fail)?;
+    // Renamed, the restore is certain: the folder not saved yet only puts
+    // that at risk in a power cut, so it's no failure.
+    if let Err(err) = crate::fs::sync_dir(&ready) {
+        tracing::warn!("the data folder couldn't be saved after a restore was prepared: {err}");
+    }
     Ok(())
 }
 

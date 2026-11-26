@@ -588,10 +588,29 @@ async fn a_restore_tells_each_stage_it_reaches() {
     assert_eq!(restore_stages(&mut changes), ["checking", "unlocking", "copying", "backing_up", "ready"]);
     assert_eq!(s.backups.restore_stage(), Some(backups::RestoreStage::Ready), "until the restart");
 
+    // Another that fails meanwhile: the one ready still happens, and says so.
+    let wrong = Some(Passphrase::new("not the passphrase".into()));
+    assert!(s.backups.check_and_prepare_restore(&made, wrong, false, true).await.is_err());
+    assert_eq!(restore_stages(&mut changes), ["checking", "unlocking", "failed"]);
+    assert_eq!(s.backups.restore_stage(), Some(backups::RestoreStage::Ready));
+
     // Without keys to open, and without backing up first (a new server's).
     let other = server().await;
     let made = other.backups.back_up(Kind::Daily).await.unwrap();
     let mut changes = other.backups.changes();
     other.backups.check_and_prepare_restore(&made, None, false, false).await.unwrap();
     assert_eq!(restore_stages(&mut changes), ["checking", "copying", "ready"]);
+}
+
+#[tokio::test]
+async fn many_asked_for_backups_never_make_the_daily_one_due_again() {
+    let s = server().await;
+    s.backups.back_up(Kind::Daily).await.unwrap();
+    assert!(!s.backups.daily_due().await.unwrap());
+    for _ in 0..60 {
+        s.clock.advance(Duration::from_secs(60));
+        s.backups.back_up(Kind::Manual).await.unwrap();
+    }
+    assert_eq!(s.backups.runs(100).await.unwrap().len(), 51, "the newest 50, and the last daily one");
+    assert!(!s.backups.daily_due().await.unwrap(), "the last daily run is kept");
 }

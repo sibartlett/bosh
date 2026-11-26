@@ -195,11 +195,14 @@ Two places, each for its own kind of setting:
   stops part-way; the run holds a lock beside it while it works, and the
   next backup removes a partial whose lock no one holds, which a crash
   left; on a share that can't lock files, a crash's partial stays for the
-  owner to remove). Backups are 0600 in a 0700 folder; on Windows, each
-  backup (and the backups folder Bosh makes) has an access list of its own
-  for the server's account alone, taking nothing from the folder it's in,
-  and a share that can't keep one takes the file all the same, with a
-  warning in the log. One backup a day is kept for
+  owner to remove). Backups are 0600 in a 0700 folder. On Windows, each
+  backup has an access list of its own, taking nothing from the folder
+  it's in: full control for the server's account and the folder's owner
+  (so a `bosh backup` from an administrator's console, or a folder an
+  administrator set up, stays readable by both), and nothing for anyone
+  else; no one else can open it before that's set. A share that can't keep
+  an access list takes the backup all the same, with a warning in the log.
+  The data folder's own files keep its permissions, inherited. One backup a day is kept for
   the last 7 days that have one, then one a week for 4 weeks (both
   settable); a day's backup is its daily one, or the newest asked-for one
   on a day with none. An asked-for backup (Back up now, `bosh backup`)
