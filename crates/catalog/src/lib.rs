@@ -19,6 +19,7 @@ mod probed;
 mod scanned;
 mod search;
 mod tracks;
+mod watched;
 
 pub use artwork::{
     BlobMissing, FETCH_AGAIN_AT_MOST, FETCH_AGAIN_FIRST, FETCH_AGAIN_FOR_GOOD, FETCH_ERROR_AT_MOST, Picture, ToFetch,
@@ -48,6 +49,7 @@ pub use scanned::{
 };
 pub use search::{BUILD_EVERY, Found, QUERY_AT_MOST, RESULTS, RESULTS_AT_MOST, Search, fold};
 pub use tracks::{SubtitleChoice, TrackLike};
+pub use watched::{DataField, Mark, PeopleChange, WatchedMark};
 
 /// The kinds a library can be (catalog.md#libraries).
 pub const KINDS: &[&str] = &["movies", "shows", "music", "audiobooks", "podcasts", "videos"];
@@ -170,11 +172,14 @@ fn invalid(field: &'static str, why: &'static str) -> CatalogError {
 pub struct Catalog {
     pub(crate) context: Context,
     pub(crate) db: Db,
+    /// Each change to a profile's data on a work, for the event stream.
+    pub(crate) changes: tokio::sync::broadcast::Sender<PeopleChange>,
 }
 
 impl Catalog {
     pub fn new(context: Context, db: Db) -> Self {
-        Self { context, db }
+        let (changes, _) = tokio::sync::broadcast::channel(watched::CHANGES_KEPT);
+        Self { context, db, changes }
     }
 
     /// Every library, in the shared order. Which ones a profile may see,

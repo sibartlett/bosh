@@ -805,3 +805,21 @@
     gap: 2px;
   }
 }
+
+/* ---- What a mark did, under the actions, with Undo ---- */
+.work-note {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 0;
+  font-size: var(--text-sm);
+  color: var(--color-ink-soft);
+}
+.work-note:empty {
+  margin: 0;
+}
+.work-note .link-button {
+  padding: 6px 2px;
+  margin-left: 4px;
+}

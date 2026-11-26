@@ -69,6 +69,12 @@ pub enum EventType {
     /// That scan ended, however it ended: its `library` and `location`
     /// ids. What it found is in the library by then.
     ScanFinished,
+    /// The profile's own data on a work changed (sent to that profile
+    /// alone): its `work` id, which `fields` (`watched`, `progress`,
+    /// `hidden`), and `profile_seq`, the profile's number for the change
+    /// (catalog.md#changes). Home's Continue Watching may have changed
+    /// with it.
+    WorkChanged,
 }
 
 impl EventType {
@@ -80,6 +86,7 @@ impl EventType {
             Self::LibraryChanged => "library_changed",
             Self::ScanStarted => "scan_started",
             Self::ScanFinished => "scan_finished",
+            Self::WorkChanged => "work_changed",
         }
     }
 }
@@ -125,6 +132,16 @@ impl Event {
         data.insert("location".to_owned(), Value::from(change.location.to_string()));
         let kind = if change.running { EventType::ScanStarted } else { EventType::ScanFinished };
         Self::new(kind, Audience::Everyone, data)
+    }
+
+    /// A change to a profile's data on a work: `work_changed`, to that
+    /// profile alone.
+    pub fn people(change: &catalog::PeopleChange) -> Self {
+        let mut data = Map::new();
+        data.insert("work".to_owned(), Value::from(change.work.to_string()));
+        data.insert("fields".to_owned(), change.fields.iter().map(|f| Value::from(f.as_str())).collect());
+        data.insert("profile_seq".to_owned(), Value::from(change.seq));
+        Self::new(EventType::WorkChanged, Audience::Profile(change.profile), data)
     }
 }
 

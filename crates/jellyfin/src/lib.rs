@@ -23,6 +23,7 @@ mod items;
 mod play;
 mod profile;
 mod users;
+mod watched;
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -177,6 +178,7 @@ impl Jellyfin {
             .merge(users::routes())
             .merge(items::routes())
             .merge(play::routes())
+            .merge(watched::routes())
             .fallback(|| async { JfError::NotFound })
             .layer(axum::extract::DefaultBodyLimit::max(BODY_LIMIT))
             .layer(middleware::from_fn_with_state(self.clone(), every_answer))

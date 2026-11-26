@@ -1,10 +1,12 @@
 // Home (specs/web.md#home, DESIGN.md#shelf-and-grid): the rows the server
 // composes, in its order; a row kind the client doesn't know is skipped.
 // The most recent thing in progress leads as the hero, the rest of
-// Continue Watching follows, then each library's Recently Added. While a
-// library is scanned, what it finds arrives as it goes; its end brings the
-// rest (shell/events.tsx).
-import { useQuery } from "@tanstack/react-query";
+// Continue Watching follows, each removable with an Undo line under its
+// heading, then each library's Recently Added. While a library is scanned,
+// what it finds arrives as it goes; its end brings the rest
+// (shell/events.tsx).
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { api, call, type HomeRow, type Me, type WorkInfo } from "./api";
 import { AddLibrary } from "./addLibrary";
@@ -13,7 +15,8 @@ import { PlayButton } from "./play";
 import { isAdmin, librariesQuery, useScanning } from "./shell";
 import { fillEvery, Picture, PosterCard, Shelf, ShelfSkeleton } from "./browse";
 import { HomeScanStatus, useArrivals } from "./scanStatus";
-import { EmptyState, Problem, Skeleton, Stale } from "./ui";
+import { EmptyState, Icon, Problem, Skeleton, Stale } from "./ui";
+import { hideFromContinue, refreshWatchState } from "./watchState";
 
 export const homeQuery = { queryKey: ["home"], queryFn: () => call(api.GET("/api/v1/home")) };
 
@@ -83,6 +86,8 @@ export function HomePage({ me }: { me: Me }) {
       {hero && <Hero work={hero} />}
       {rows.map((row) => {
         const items = row === first && hero ? row.items.slice(1) : row.items;
+        // Kept while it's empty, for the Undo of the last one taken off.
+        if (row.kind === "continue_watching") return <ContinueRow key={row.kind} row={row} items={items} arrived={arrived} />;
         if (items.length === 0) return null;
         return <Row key={`${row.kind}-${row.library ?? ""}`} row={row} items={items} arrived={arrived} />;
       })}
@@ -108,6 +113,107 @@ function Row({ row, items, arrived }: { row: HomeRow; items: WorkInfo[]; arrived
         <PosterCard key={work.id} work={work} arriving={arrived(work.id)} />
       ))}
     </Shelf>
+  );
+}
+
+/** What taking a work off Continue Watching did, said under its heading. */
+type Removed = { work: string; title: string } | { undone: true } | { problem: string };
+
+/**
+ * Continue Watching (DESIGN.md#shelf-and-grid): each work with a × that
+ * takes it off without marking it watched, until it's played again, and
+ * Undo under the heading. Focus goes on to the next work, or to Undo.
+ */
+function ContinueRow({ row, items, arrived }: { row: HomeRow; items: WorkInfo[]; arrived: (id: string) => boolean }) {
+  const client = useQueryClient();
+  const [removed, setRemoved] = useState<Removed | null>(null);
+  // Where focus goes once the row has drawn without the work taken off.
+  const [focusNext, setFocusNext] = useState<string | null>(null);
+  const shelf = useRef<HTMLDivElement>(null);
+  const undoButton = useRef<HTMLButtonElement>(null);
+  const hide = useMutation({
+    mutationFn: ({ work, hidden }: { work: string; title: string; hidden: boolean }) => hideFromContinue(work, hidden),
+    onMutate: async ({ work, hidden }) => {
+      if (!hidden) return { before: undefined };
+      // Off at once; the server's Home follows.
+      await client.cancelQueries({ queryKey: homeQuery.queryKey });
+      const before = client.getQueryData<{ rows: HomeRow[] }>(homeQuery.queryKey);
+      if (before) {
+        const rows = before.rows.map((r) => (r.kind === "continue_watching" ? { ...r, items: r.items.filter((w) => w.id !== work) } : r));
+        client.setQueryData(homeQuery.queryKey, { ...before, rows });
+      }
+      return { before };
+    },
+    onSuccess: (_, { work, hidden }) => {
+      if (!hidden) setRemoved({ undone: true });
+      refreshWatchState(client, work);
+    },
+    onError: (error, _, context) => {
+      if (context?.before) client.setQueryData(homeQuery.queryKey, context.before);
+      setRemoved({ problem: error.message });
+      setFocusNext(null);
+    },
+  });
+  useEffect(() => {
+    if (focusNext === null) return;
+    const next = shelf.current?.querySelector<HTMLElement>(`[data-work="${focusNext}"] a`);
+    if (next) {
+      next.focus();
+      setFocusNext(null);
+    } else if (focusNext === "") {
+      undoButton.current?.focus();
+      setFocusNext(null);
+    }
+    // Else a work put back: focus goes to it once Home has it again.
+  }, [focusNext, items]);
+  if (items.length === 0 && removed === null) return null;
+  const note = (
+    <p className="row-note" role="status">
+      {removed && "work" in removed && (
+        <>
+          Removed <bdi>{removed.title}</bdi>.{" "}
+          <button
+            ref={undoButton}
+            type="button"
+            className="link-button"
+            onClick={() => {
+              hide.mutate({ work: removed.work, title: removed.title, hidden: false });
+              // Back on the row once it's put back; until then, the row.
+              setFocusNext(removed.work);
+            }}
+          >
+            Undo
+          </button>
+        </>
+      )}
+      {removed && "undone" in removed && "Put back."}
+      {removed && "problem" in removed && removed.problem}
+    </p>
+  );
+  return (
+    <div ref={shelf}>
+      <Shelf title={row.title} note={note}>
+        {items.map((work, i) => (
+          <div key={work.id} className="resume-item" data-work={work.id}>
+            <PosterCard work={work} arriving={arrived(work.id)} />
+            <button
+              type="button"
+              className="resume-hide"
+              aria-label={`Remove ${work.title} from Continue Watching`}
+              title="Remove from Continue Watching"
+              onClick={() => {
+                const next = items[i + 1] ?? items[i - 1];
+                setRemoved({ work: work.id, title: work.title });
+                setFocusNext(next?.id ?? "");
+                hide.mutate({ work: work.id, title: work.title, hidden: true });
+              }}
+            >
+              <Icon name="close" />
+            </button>
+          </div>
+        ))}
+      </Shelf>
+    </div>
   );
 }
 

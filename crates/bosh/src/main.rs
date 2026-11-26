@@ -153,6 +153,7 @@ fn run(flags: &Flags) -> Result<(), RunError> {
         let accounts = accounts::Accounts::new(context.clone(), db.clone());
         let auth = Arc::new(api::SessionAuth::new(accounts.clone()));
         let catalog = catalog::Catalog::new(context.clone(), db.clone());
+        let people_changes = catalog.people_changes();
         // Integrations register here as they're built.
         let mut registry = integrations::Registry::new();
         let integrations: [Arc<dyn integrations::Integration>; 2] =
@@ -256,6 +257,7 @@ fn run(flags: &Flags) -> Result<(), RunError> {
         let mut watching = tokio::spawn(watcher.run(jobs.clone(), watching_stopping));
         tokio::spawn(send_health_changes(connections.health().changes(), api.hub().clone()));
         tokio::spawn(send_scan_changes(scan_changes, api.hub().clone()));
+        tokio::spawn(send_people_changes(people_changes, api.hub().clone()));
         let mut working = tokio::spawn({
             let jobs = jobs.clone();
             async move {
@@ -436,6 +438,22 @@ async fn send_health_changes(mut changes: tokio::sync::broadcast::Receiver<integ
             }
             // Changes missed in a burst: the next check sends the latest.
             Err(RecvError::Lagged(_)) => {}
+            Err(RecvError::Closed) => return,
+        }
+    }
+}
+
+/// Sends each change to a profile's data on a work on the event stream, to
+/// that profile: from the web client, a Jellyfin app, or a play.
+async fn send_people_changes(mut changes: tokio::sync::broadcast::Receiver<catalog::PeopleChange>, hub: api::Hub) {
+    use tokio::sync::broadcast::error::RecvError;
+    loop {
+        match changes.recv().await {
+            Ok(change) => {
+                hub.publish(api::Event::people(&change));
+            }
+            // Changes missed in a burst: clients read them next time they ask.
+            Err(RecvError::Lagged(missed)) => tracing::warn!("{missed} changes to people's data weren't sent"),
             Err(RecvError::Closed) => return,
         }
     }

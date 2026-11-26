@@ -23,7 +23,12 @@ details, `GET` and `PATCH /works/{id}/fields`; its pictures to choose
 from, `GET /works/{id}/artwork` and `/artwork/options/{option}`, and the
 choice, `PUT /works/{id}/artwork/{kind}`; and scanning its folder,
 `POST /works/{id}/scan`), the profile's
-place and watched state in listings, searching works
+place and watched state in listings, marking a work watched or unwatched
+(`PUT /api/v1/works/{id}/watched`) and taking it off Continue Watching
+(`PUT /api/v1/works/{id}/hidden`), each with Undo by sending the state
+before it back (the answer's `was_watched` and `undo`, or
+`was_hidden`), and the `work_changed` event for each change to the
+profile's data on a work, searching works
 by their names and people by theirs (`/api/v1/search`), the folders on the
 server's computer to make them from (`/api/v1/folders`), changing a
 library, its folders and the shared order (`PATCH /api/v1/libraries/{id}`,
@@ -306,6 +311,13 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   never by guessing how long a scan takes. The counts aren't on the
   stream: while a scan runs, a client asks `GET /libraries/{id}/scan`
   every few seconds.
+- When a profile's own data on a work changes (marked watched or
+  unwatched, taken off Continue Watching, or its place moved by a play,
+  from any client or a Jellyfin app), that profile alone gets
+  `work_changed`, with the `work`, which `fields` changed (`watched`,
+  `progress`, `hidden`) and `profile_seq`, the profile's number for the
+  change ([catalog.md](catalog.md#changes)). `home_changed` isn't sent
+  yet: a client asks for Home again on `work_changed`.
 - When a connection's health changes, administrators get
   `connection_health`, with the connection's id and its health, or `null`
   when it's gone ([integrations.md](integrations.md#health)).
@@ -418,7 +430,7 @@ Where each family is specified. Every route is in the OpenAPI document.
 | Libraries, works, people, search | `/libraries/…`, `/works/…`, `/people/…`, `/search` | [catalog.md](catalog.md) |
 | Matching by hand | `/metadata/candidates`, `/metadata/posters/…`, `/works/{id}/match`, `/libraries/needs-match/…` | [scanning.md](scanning.md#needs-a-match), [web.md](web.md#a-works-page) |
 | Home and rows | `/home`, `/libraries/{id}/home` | This page; rows in [catalog.md](catalog.md) |
-| People's data | `/works/{id}/progress`, `/my-list`, `/history`, `/ratings` | [catalog.md](catalog.md#peoples-data) |
+| People's data | `/works/{id}/watched`, `/works/{id}/hidden`, `/works/{id}/progress`, `/my-list`, `/history`, `/ratings` | [catalog.md](catalog.md#peoples-data) |
 | Collections, playlists | `/collections/…`, `/playlists/…` | [catalog.md](catalog.md#collections-and-playlists) |
 | Playback | `/play`, `/playback/…`, `/devices/…`, `/streams/…`, `/time` | [playback.md](playback.md) |
 | Converted downloads | `/conversions/…` | [playback.md](playback.md#converted-downloads) |

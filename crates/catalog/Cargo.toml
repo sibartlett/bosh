@@ -14,7 +14,7 @@ jobs.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["rt"] }
+tokio = { workspace = true, features = ["rt", "sync"] }
 tracing.workspace = true
 unicode-normalization.workspace = true
 uuid.workspace = true

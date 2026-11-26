@@ -256,7 +256,7 @@ fn view(jellyfin: &Jellyfin, library: &Library) -> Item {
 }
 
 /// A user id in a path must be the token's profile's.
-fn check_user(caller: &Caller, user: &str) -> JfResult<()> {
+pub(crate) fn check_user(caller: &Caller, user: &str) -> JfResult<()> {
     if parse(user) == Some(caller.token.profile) { Ok(()) } else { Err(JfError::NotFound) }
 }
 
@@ -921,6 +921,7 @@ mod tests {
             watched: false,
             times_watched: 0,
             last_watched: None,
+            held: None,
             resume: Some(Resume { position: 600_000, duration: Some(6_000_000), updated: 1_000 }),
         };
         let read = user_data("ab", Some(&data), None);

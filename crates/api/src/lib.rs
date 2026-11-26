@@ -23,6 +23,7 @@ mod problems;
 mod search;
 mod settings;
 mod time;
+mod watched;
 mod web;
 mod works;
 
@@ -343,6 +344,8 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(manage::artwork_option))
         .routes(routes!(works::home))
         .routes(routes!(works::get))
+        .routes(routes!(watched::mark))
+        .routes(routes!(watched::hide))
         .routes(routes!(manage::get_fields, manage::change_fields))
         .routes(routes!(manage::match_work))
         .routes(routes!(manage::scan))

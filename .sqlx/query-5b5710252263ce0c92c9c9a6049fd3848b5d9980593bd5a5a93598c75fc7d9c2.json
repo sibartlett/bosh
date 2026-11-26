@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT watched AS \"watched!: bool\", times_watched, last_watched FROM work_states\n               WHERE profile_id = ?1 AND work_id = ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "watched!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "work_states",
+            "name": "watched"
+          }
+        }
+      },
+      {
+        "name": "times_watched",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "work_states",
+            "name": "times_watched"
+          }
+        }
+      },
+      {
+        "name": "last_watched",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "work_states",
+            "name": "last_watched"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "5b5710252263ce0c92c9c9a6049fd3848b5d9980593bd5a5a93598c75fc7d9c2"
+}
