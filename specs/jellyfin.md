@@ -475,15 +475,42 @@ so people get it without installing anything:
 - **Whose sessions**: those of the account it signed in as, as for any
   Jellyfin app ([Sessions](#sessions-and-remote-control)), so it should
   sign in as the household's account to see the household's TVs.
-- **What it calls**: `/System/Info`, `/Users/AuthenticateByName`,
-  `/Sessions` (polled), the session commands, `/Users/{id}/Views` and
-  `/Users/{id}/Items` for browsing, item images, and stream addresses for
-  its media browser (`/Videos/{id}/stream?static=true` and
-  `/Audio/{id}/universal`), which carry the token as `api_key`, since it
-  hands them to other players. That token has a Jellyfin app's scopes,
-  so a leaked address opens that profile's libraries and playback and
-  nothing administrative, and ending the app password ends it.
-- It is tested in CI ([Apps tested](#apps-tested)).
+- **What it calls**: `/System/Info/Public`, `/Users/AuthenticateByName`,
+  `/DisplayPreferences/usersettings` (whose `Id` it takes as the config
+  entry's), `/Sessions` (polled), the session commands, `/Users/{id}/Items`
+  for browsing, item images, and stream addresses for its media browser
+  (`/Videos/{id}/stream?static=true` and `/Audio/{id}/universal`), which
+  carry the token as `ApiKey`, since it hands them to other players. That
+  token has a Jellyfin app's scopes, so a leaked address opens that
+  profile's libraries and playback and nothing administrative, and ending
+  the app's sign-in (or its app password) ends it.
+- **What a session shows**: the title playing, its length, year and
+  poster: the poster's tag in `ImageTags` and the backdrop's in
+  `BackdropImageTags`, as an item's, so Home Assistant shows the poster,
+  as it does with Jellyfin. A work the profile doesn't see is shown by
+  title alone. The picture is served as it was fetched, whatever `format`
+  and `MaxWidth` ask (resizing comes later).
+- **One server and account in Home Assistant**: Jellyfin answers
+  `/DisplayPreferences/usersettings` with the same `Id` for every user on
+  every server, so Home Assistant refuses a second Jellyfin server or
+  account as already set up; the server does no differently. That's for
+  Home Assistant to fix (its user's id is in the sign-in's answer).
+- **Tested in CI** (`crates/jellyfin/tests/home_assistant.rs`, the
+  integration's calls replayed as `jellyfin-apiclient-python` 1.21.0
+  makes them, headers and bodies included): signing in with a name and
+  password, the config entry's id, every session field it reads with the
+  type it expects, the now-playing picture's address and the picture,
+  seek, pause, unpause, play-pause, stop, play now, volume, mute and
+  unmute on the web client's player, browsing a movie library to a
+  movie whose file type Python can guess, its stream's address, and
+  another account's sessions out of reach. Its run in Home Assistant
+  itself is in [Apps tested](#apps-tested).
+- **Waiting**: shows (phase 1b2), which bring an episode's show, season
+  and number to its media player, and the show's backdrop; music (phase
+  5a), for its music libraries and audio streams; queues, since
+  `PlayNext`, `PlayLast` and `PlayShuffle` are refused, there being none;
+  and app passwords (phase 1d), until which an account with two-step
+  sign-in can't sign it in.
 
 ## Seerr
 
