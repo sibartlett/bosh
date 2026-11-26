@@ -151,6 +151,7 @@ test("a child's profile never sees limits, labels or birthdays on its pages", as
 test("the name saves as it changes; emptied, the old one stays", async () => {
   let name = "Simon";
   const sent = signedIn({
+    [`GET /api/v1/profiles/${SIMON}`]: () => ({ status: 200, body: { ...simon, name } }),
     [`PATCH /api/v1/profiles/${SIMON}`]: (body) => {
       name = (body as { name: string }).name;
       return { status: 200, body: { ...simon, name } };
@@ -188,8 +189,13 @@ test("a name the server refuses says why beside the field", async () => {
 });
 
 test("languages and subtitles save as they change", async () => {
+  let now: Record<string, unknown> = simon;
   const sent = signedIn({
-    [`PATCH /api/v1/profiles/${SIMON}`]: (body) => ({ status: 200, body: { ...simon, ...(body as object) } }),
+    [`GET /api/v1/profiles/${SIMON}`]: () => ({ status: 200, body: now }),
+    [`PATCH /api/v1/profiles/${SIMON}`]: (body) => {
+      now = { ...now, ...(body as object) };
+      return { status: 200, body: now };
+    },
   });
   start("/account/profile");
   await userEvent.selectOptions(await screen.findByLabelText("Audio"), "fr");
