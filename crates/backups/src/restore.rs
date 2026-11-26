@@ -33,7 +33,7 @@ use context::Random;
 
 use crate::file::{self, Checked, FileError};
 use crate::keys::{self, Bundle, KeyPair, Passphrase, WrongPassphrase};
-use crate::{BackupError, Backups, Kind};
+use crate::{BackupError, Backups, Kind, RestoreStage};
 
 /// The database's file in the data folder.
 pub const DATABASE: &str = "bosh.db";
@@ -106,14 +106,19 @@ impl Backups {
         back_up_first: bool,
     ) -> Result<Option<PathBuf>, RestoreError> {
         let running = self.try_lock()?;
-        self.prepare_locked(running, from, checked, keys, back_up_first).await
+        let result = self.prepare_locked(running, from, checked, keys, back_up_first).await;
+        if result.is_err() {
+            self.set_restore_stage(RestoreStage::Failed);
+        }
+        result
     }
 
     /// Checks the backup at `from` thoroughly and opens its keys, then
     /// prepares the restore as [`Backups::prepare_restore`] does, with no
     /// backup running from the start: its rotation can't remove the file
     /// between the check and the copy. Answers what it was, and the backup
-    /// made first.
+    /// made first. Each stage is told as it's reached
+    /// ([`Backups::restore_stage`]), and `Failed` when it stops part-way.
     pub async fn check_and_prepare_restore(
         &self,
         from: &Path,
@@ -122,10 +127,21 @@ impl Backups {
         back_up_first: bool,
     ) -> Result<(Checked, Option<PathBuf>), RestoreError> {
         let running = self.try_lock()?;
-        let checked = file::check(from, true).await?;
-        let keys = check_passphrase(&checked, passphrase, without_keys).await?;
-        let before = self.prepare_locked(running, from, &checked, keys, back_up_first).await?;
-        Ok((checked, before))
+        let result = async {
+            self.set_restore_stage(RestoreStage::Checking);
+            let checked = file::check(from, true).await?;
+            if checked.bundle.is_some() && passphrase.is_some() {
+                self.set_restore_stage(RestoreStage::Unlocking);
+            }
+            let keys = check_passphrase(&checked, passphrase, without_keys).await?;
+            let before = self.prepare_locked(running, from, &checked, keys, back_up_first).await?;
+            Ok((checked, before))
+        }
+        .await;
+        if result.is_err() {
+            self.set_restore_stage(RestoreStage::Failed);
+        }
+        result
     }
 
     async fn prepare_locked(
@@ -137,7 +153,11 @@ impl Backups {
         back_up_first: bool,
     ) -> Result<Option<PathBuf>, RestoreError> {
         let data = self.data();
+        self.set_restore_stage(RestoreStage::Copying);
         let staged = stage_pending(data, from, keys).await;
+        if staged.is_ok() && back_up_first {
+            self.set_restore_stage(RestoreStage::BackingUp);
+        }
         let before = match staged {
             Ok(()) if back_up_first => match self.back_up_locked(Kind::BeforeRestore).await {
                 Ok(before) => Ok(Some(before)),
@@ -154,6 +174,7 @@ impl Backups {
             }
         };
         make_ready(data).await?;
+        self.set_restore_stage(RestoreStage::Ready);
         tracing::info!(
             made = checked.info.made,
             version = checked.info.version.as_deref().unwrap_or("unknown"),

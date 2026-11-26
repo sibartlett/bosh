@@ -118,6 +118,15 @@ pub(crate) struct BackupsPage {
     /// `checking` it whole with the uploads added. More may come.
     #[serde(skip_serializing_if = "Option::is_none")]
     running: Option<&'static str>,
+    /// While a restore is prepared, where it is: `checking` the backup,
+    /// `unlocking` its keys, `copying` it into place, `backing_up` the
+    /// server first (with `running` saying that backup's stage), then
+    /// `ready` as the server restarts on it. Left out when none is (or the
+    /// last stopped part-way: its answer says why). `backups_changed`
+    /// events carry each as `restore`, with `failed` for one that stopped.
+    /// More may come.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    restoring: Option<&'static str>,
     /// When the last good backup was made.
     #[serde(skip_serializing_if = "Option::is_none")]
     last_good: Option<String>,
@@ -379,6 +388,7 @@ async fn page(state: &AppState, backups: &Backups) -> Result<BackupsPage, Backup
         keep_weekly: settings.keep_weekly,
         passphrase: backups.passphrase().await?.map(|p| PassphraseInfo { set: rfc3339(p.set_at), current: p.current }),
         running: backups.stage().map(backups::Stage::as_str),
+        restoring: backups.restore_stage().map(backups::RestoreStage::as_str),
         last_good: backups.last_good().await?.map(rfc3339),
         next: rfc3339(next_daily(now_ms(state), settings.daily_at)),
         backups: entries,
@@ -720,7 +730,9 @@ pub(crate) async fn upload(State(state): State<AppState>, headers: HeaderMap, bo
 
 /// Restores a backup, replacing everything: checks it and its passphrase,
 /// backs up the server as it is now, then restarts on the backup.
-/// Everyone signs in again afterwards.
+/// Everyone signs in again afterwards. Each stage it reaches is on the
+/// event stream (`backups_changed` with `restore`) and in the list's
+/// `restoring`, for a screen to follow while this answers.
 #[utoipa::path(
     post,
     path = "/server/backups/restore",
@@ -905,7 +917,8 @@ pub(crate) async fn setup_restore(
 
 /// Each change on the event stream, to administrators: `backups_changed`
 /// with the `stage` a backup reached, the `file` it made, the `error` it
-/// failed with, or nothing when the settings changed.
+/// failed with, the stage a restore reached as `restore`, or nothing when
+/// the settings changed.
 pub async fn send_changes(mut changes: tokio::sync::broadcast::Receiver<backups::Change>, hub: crate::Hub) {
     use tokio::sync::broadcast::error::RecvError;
     loop {
@@ -924,6 +937,9 @@ pub async fn send_changes(mut changes: tokio::sync::broadcast::Receiver<backups:
             }
             backups::Change::Failed { error } => {
                 data.insert("error".into(), error.into());
+            }
+            backups::Change::Restore(stage) => {
+                data.insert("restore".into(), stage.as_str().into());
             }
             backups::Change::Settings => {}
         }

@@ -381,6 +381,8 @@ async fn restoring_on_a_running_server_backs_up_first_and_restarts() {
     let mut restart = s.restart.clone();
     tokio::time::timeout(std::time::Duration::from_secs(5), restart.wait_for(|&r| r)).await.unwrap().unwrap();
     assert!(dir.path().join(backups::restore::READY).join("bosh.db").exists());
+    let page = json(s.send(Method::GET, "/api/v1/server/backups", None, None).await).await;
+    assert_eq!(page["restoring"], "ready", "until the restart, the list says where the restore is");
 
     let settings = s
         .send(

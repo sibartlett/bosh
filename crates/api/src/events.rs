@@ -98,8 +98,8 @@ pub enum EventType {
     /// with it.
     WorkChanged,
     /// Backups changed (administrators only): a backup reached a `stage`,
-    /// made its `file`, or failed with an `error`; or their settings
-    /// changed, with none of those.
+    /// made its `file`, or failed with an `error`; a restore reached a
+    /// stage (`restore`); or their settings changed, with none of those.
     BackupsChanged,
 }
 

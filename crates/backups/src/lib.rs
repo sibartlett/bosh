@@ -121,10 +121,42 @@ impl Stage {
     }
 }
 
+/// Where a restore is, for its progress, in the order it goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RestoreStage {
+    /// Checking the backup whole.
+    Checking,
+    /// Opening its keys with the passphrase (seconds: Argon2id).
+    Unlocking,
+    /// Copying it, with its uploads, beside the data folder's.
+    Copying,
+    /// Backing up the server as it is first (with a backup's own stages).
+    BackingUp,
+    /// Ready: the server restarts on it.
+    Ready,
+    /// Stopped part-way, with nothing changed; the restore's answer says why.
+    Failed,
+}
+
+impl RestoreStage {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Checking => "checking",
+            Self::Unlocking => "unlocking",
+            Self::Copying => "copying",
+            Self::BackingUp => "backing_up",
+            Self::Ready => "ready",
+            Self::Failed => "failed",
+        }
+    }
+}
+
 /// What happened, for the event stream.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Change {
     Stage(Stage),
+    /// A restore reached a stage.
+    Restore(RestoreStage),
     Made {
         file: String,
     },
@@ -274,6 +306,8 @@ struct Inner {
     /// prepared: none runs with another.
     running: tokio::sync::Mutex<()>,
     stage: Mutex<Option<Stage>>,
+    /// Where a restore is, while one is prepared, and once it's ready.
+    restore_stage: Mutex<Option<RestoreStage>>,
     changes: broadcast::Sender<Change>,
     /// What each file said of itself, by its name, size and time.
     seen: Mutex<HashMap<String, Seen>>,
@@ -305,6 +339,7 @@ impl Backups {
                 uploads,
                 running: tokio::sync::Mutex::new(()),
                 stage: Mutex::new(None),
+                restore_stage: Mutex::new(None),
                 changes: broadcast::channel(64).0,
                 seen: Mutex::new(HashMap::new()),
                 made: AtomicU64::new(0),
@@ -335,6 +370,18 @@ impl Backups {
     /// Where a backup is in being made, while one is.
     pub fn stage(&self) -> Option<Stage> {
         *self.stage_lock()
+    }
+
+    /// Where a restore is: while one is prepared, and once it's ready, until
+    /// the restart. `None` when none is, or the last stopped part-way.
+    pub fn restore_stage(&self) -> Option<RestoreStage> {
+        *self.inner.restore_stage.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(crate) fn set_restore_stage(&self, stage: RestoreStage) {
+        let kept = (stage != RestoreStage::Failed).then_some(stage);
+        *self.inner.restore_stage.lock().unwrap_or_else(PoisonError::into_inner) = kept;
+        let _ = self.inner.changes.send(Change::Restore(stage));
     }
 
     /// What happens, as it happens.

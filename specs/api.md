@@ -355,10 +355,15 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
 - When a connection's health changes, administrators get
   `connection_health`, with the connection's id and its health, or `null`
   when it's gone ([integrations.md](integrations.md#health)).
-- When a backup reaches a stage, is made or fails, or backups' settings
-  change, administrators get `backups_changed`, with the `stage`
-  (`copying`, `checking`), the `file` made or the `error`, or none of them
-  for settings ([ops.md](ops.md#backups)).
+- When a backup reaches a stage, is made or fails, a restore reaches a
+  stage, or backups' settings change, administrators get
+  `backups_changed`, with the `stage` (`copying`, `checking`), the `file`
+  made or the `error`, the restore's stage as `restore` (`checking`,
+  `unlocking`, `copying`, `backing_up`, `ready`, or `failed` when it
+  stopped part-way), or none of them for settings
+  ([ops.md](ops.md#backups)). The list (`GET /server/backups`) says the
+  same as `running` and `restoring`, and `watching`, how many people are
+  watching now, for the restore's warning: a count, never who.
 - A profile sees only events about what it may see: its own data, its
   libraries, its sessions; administrators also server events.
 - Event types are listed in the OpenAPI document, as a list that grows; a

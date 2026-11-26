@@ -282,7 +282,11 @@ Two places, each for its own kind of setting:
   makes a backup of the present state, and restarts on the restored one.
   The restart is in the same process, holding the data folder's lock.
   Its warning says how many people are watching now (their playback
-  stops), never who.
+  stops), never who: the profiles with a live session, each once. The
+  screen follows the restore as it goes: checking the backup, unlocking
+  its keys, copying it into place, backing up first, then ready as the
+  server restarts (`backups_changed` events, and the list's `restoring`);
+  one that stops part-way says so, with nothing changed.
 - **On a new server's first start**, with the setup code from its log, as
   setting up: upload the backup, check it, give its passphrase (or go on
   without the keys, and new ones are made), and it restarts on it.
