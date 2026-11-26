@@ -9,6 +9,7 @@
 // loaded. Where Play and Resume send things (`chooseTarget`) is kept per
 // tab: this browser, or one of the players listed.
 import { useSyncExternalStore } from "react";
+import { t } from "../i18n";
 import { deviceId } from "../profile";
 import type { components } from "../schema";
 
@@ -127,7 +128,7 @@ export function browserName(agent: string = globalThis.navigator?.userAgent ?? "
           ? "Chrome"
           : /Safari\//.test(agent)
             ? "Safari"
-            : "A browser";
+            : t("remote:aBrowser");
   const system = /iPhone/.test(agent)
     ? "iPhone"
     : /iPad/.test(agent)
@@ -143,7 +144,7 @@ export function browserName(agent: string = globalThis.navigator?.userAgent ?? "
               : /Linux/.test(agent)
                 ? "Linux"
                 : null;
-  return system ? `${browser} on ${system}` : browser;
+  return system ? t("remote:browserOn", { browser, system }) : browser;
 }
 
 /** A command the server refused, with its error code (`pairing_needed`, say). */
@@ -191,13 +192,13 @@ function receive(message: ServerMessage) {
     case "command": {
       // Answered, so the remote learns whether it was carried out.
       let ok = false;
-      let why = "Nothing plays there now.";
+      let why = t("remote:nothingPlays");
       if (message.command.type === "play") {
         ok = !!handlers;
         handlers?.onPlay(message.command);
       } else if (obeyer) {
         ok = obeyer(message.command);
-        why = "That player can't do that right now.";
+        why = t("remote:cantDoThat");
       }
       send({ type: "answer", id: message.id, ok, ...(ok ? {} : { message: why }) });
       break;
@@ -237,7 +238,7 @@ function open() {
     socket = null;
     listed = [];
     update({ online: false, self: null, targets: [] });
-    dropPending("Lost the connection to the server. Try again.");
+    dropPending(t("remote:lostConnection"));
     clearTimeout(held);
     held = undefined;
     if (!wanted) return;
@@ -268,7 +269,7 @@ export function startRemote(given: { onPlay: (command: PlayCommand) => void; onS
     socket = null;
     ws?.close(1000);
     listed = [];
-    dropPending("Lost the connection to the server. Try again.");
+    dropPending(t("remote:lostConnection"));
     update({ online: false, self: null, targets: [] });
   };
 }
@@ -278,10 +279,10 @@ export function sendCommand(target: string, command: Command): Promise<void> {
   const id = nextId++;
   return new Promise((resolve, reject) => {
     if (!send({ type: "command", id, target, command })) {
-      reject(new Error("Can't reach the server. Check that it's running, then try again."));
+      reject(new Error(t("server.unreachable")));
       return;
     }
-    const timer = setTimeout(() => settle(id, new Error("The player didn't answer. Try again.")), answerWithin);
+    const timer = setTimeout(() => settle(id, new Error(t("remote:noAnswer"))), answerWithin);
     pending.set(id, { resolve, reject, timer });
   });
 }
@@ -366,8 +367,8 @@ export function away(of: Remote = remote): string | null {
   const chosen = of.chosen;
   if (!chosen || playsOn(of)) return null;
   return listedChosen(of)
-    ? `${chosen.name} is on another profile. Switch it to this profile to play there, or choose This browser.`
-    : `${chosen.name} isn't open right now. Open Bosh there, or choose This browser.`;
+    ? t("remote:awayOnAnotherProfile", { name: chosen.name })
+    : t("remote:awayClosed", { name: chosen.name });
 }
 
 /** The name of the target chosen, while Play can't go there; else null. */
@@ -401,7 +402,7 @@ export function forgetRemote() {
   sentAt = 0;
   clearTimeout(held);
   held = undefined;
-  dropPending("Forgotten.");
+  dropPending(t("remote:forgotten"));
   try {
     sessionStorage.removeItem(CHOSEN_KEY);
   } catch {

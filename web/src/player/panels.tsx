@@ -3,7 +3,9 @@
 // style, Subtitle timing) and back; choices are radio rows with a check.
 // On phones each is a sheet from the bottom, with Done.
 import { useEffect, useRef, type ReactNode } from "react";
-import { clock, resolution } from "../format";
+import { useTranslation } from "react-i18next";
+import { clock, count, decimal, resolution } from "../format";
+import { i18n, locale, t as say } from "../i18n";
 import { qualityLabel, type QualityName } from "../quality";
 import type { components } from "../schema";
 import { PIcon } from "./icons";
@@ -61,12 +63,13 @@ function Row(props: { value?: string; onOpen: () => void; icon?: "info"; childre
 
 /** A view's heading: back to the panel's first view, or, there, Done (on phones). */
 function Head(props: { title: string; back?: string; onBack: () => void; onDone: () => void }) {
+  const { t } = useTranslation("player");
   if (!props.back) {
     return (
       <div className="p-view-head p-sheet-head">
         <h3>{props.title}</h3>
         <button type="button" className="p-quiet p-done" onClick={props.onDone}>
-          Done
+          {t("panels.done")}
         </button>
       </div>
     );
@@ -122,13 +125,15 @@ export function TracksPanel(props: {
   onOffset: (seconds: number) => void;
 }) {
   const { style } = props;
+  const { t } = useTranslation("player");
+  const named = (value: string) => t(`subtitleStyle.${value as (typeof SUB_SIZES)[number]}`);
   const main = (
     <>
-      <Head title="Audio and subtitles" onBack={() => props.onView("main")} onDone={props.onClose} />
+      <Head title={t("panels.tracks")} onBack={() => props.onView("main")} onDone={props.onClose} />
       <div className="p-columns">
         <fieldset className="p-list">
-          <legend>Audio</legend>
-          {props.audio.length === 0 && <p className="p-hint">The file's own audio. Its tracks aren't known yet.</p>}
+          <legend>{t("panels.audio")}</legend>
+          {props.audio.length === 0 && <p className="p-hint">{t("panels.audioUnknown")}</p>}
           {props.audio.map((track) => (
             <Option
               key={track.id}
@@ -142,9 +147,9 @@ export function TracksPanel(props: {
           ))}
         </fieldset>
         <fieldset className="p-list">
-          <legend>Subtitles</legend>
+          <legend>{t("panels.subtitles")}</legend>
           <Option name="p-sub" checked={props.subtitlesShown === null} disabled={props.changing} onChoose={() => props.onSubtitles(null)}>
-            Off
+            {t("panels.off")}
           </Option>
           {props.subtitles.map((track) => (
             <Option
@@ -160,12 +165,15 @@ export function TracksPanel(props: {
         </fieldset>
       </div>
       <div className="p-rows">
-        <Row value={`${style.size}, ${style.color.toLowerCase()}`} onOpen={() => props.onView("style")}>
-          Subtitle style
+        <Row
+          value={t("panels.styleValue", { size: named(style.size), color: named(style.color).toLocaleLowerCase(locale()) })}
+          onOpen={() => props.onView("style")}
+        >
+          {t("panels.style")}
         </Row>
         {props.timing && (
           <Row value={offsetLabel(props.offset)} onOpen={() => props.onView("timing")}>
-            Subtitle timing
+            {t("panels.timing")}
           </Row>
         )}
       </div>
@@ -173,34 +181,34 @@ export function TracksPanel(props: {
   );
   const styleView = (
     <>
-      <Head title="Subtitle style" back="Back to audio and subtitles" onBack={() => props.onView("main")} onDone={props.onClose} />
+      <Head title={t("panels.style")} back={t("panels.backToTracks")} onBack={() => props.onView("main")} onDone={props.onClose} />
       <p className="p-sample" data-back={style.back}>
         <span className="p-cue-look" data-size={style.size} data-color={style.color} data-back={style.back}>
-          The quick brown fox, as subtitles will look.
+          {t("panels.sample")}
         </span>
       </p>
       <fieldset className="p-list p-inline">
-        <legend>Size</legend>
+        <legend>{t("panels.size")}</legend>
         {SUB_SIZES.map((size) => (
           <Option key={size} name="p-sub-size" checked={style.size === size} onChoose={() => props.onStyle({ ...style, size })}>
-            {size}
+            {named(size)}
           </Option>
         ))}
       </fieldset>
       <fieldset className="p-list p-inline">
-        <legend>Color</legend>
+        <legend>{t("panels.color")}</legend>
         {SUB_COLORS.map((color) => (
           <Option key={color} name="p-sub-color" checked={style.color === color} onChoose={() => props.onStyle({ ...style, color })}>
             <i className="p-swatch" data-color={color} />
-            {color}
+            {named(color)}
           </Option>
         ))}
       </fieldset>
       <fieldset className="p-list p-inline">
-        <legend>Background</legend>
+        <legend>{t("panels.background")}</legend>
         {SUB_BACKS.map((back) => (
           <Option key={back} name="p-sub-back" checked={style.back === back} onChoose={() => props.onStyle({ ...style, back })}>
-            {back}
+            {named(back)}
           </Option>
         ))}
       </fieldset>
@@ -208,36 +216,36 @@ export function TracksPanel(props: {
   );
   const timingView = (
     <>
-      <Head title="Subtitle timing" back="Back to audio and subtitles" onBack={() => props.onView("main")} onDone={props.onClose} />
-      <p className="p-hint">If subtitles show before the line is spoken, make them later; if after, earlier.</p>
+      <Head title={t("panels.timing")} back={t("panels.backToTracks")} onBack={() => props.onView("main")} onDone={props.onClose} />
+      <p className="p-hint">{t("panels.timingHint")}</p>
       <div className="p-stepper">
         <button
           type="button"
           className="p-button"
-          aria-label="Subtitles 0.5 seconds earlier"
+          aria-label={t("panels.earlier")}
           onClick={() => props.onOffset(Math.max(-600, +(props.offset - 0.5).toFixed(1)))}
         >
           <PIcon name="minus" />
         </button>
         <output className="p-offset" aria-live="polite">
-          {offsetLabel(props.offset, "0.0 s")}
+          {offsetLabel(props.offset, t("offset.seconds", { n: decimal(0, 1) }))}
         </output>
         <button
           type="button"
           className="p-button"
-          aria-label="Subtitles 0.5 seconds later"
+          aria-label={t("panels.later")}
           onClick={() => props.onOffset(Math.min(600, +(props.offset + 0.5).toFixed(1)))}
         >
           <PIcon name="plus" />
         </button>
       </div>
       <button type="button" className="p-quiet p-reset" onClick={() => props.onOffset(0)}>
-        Reset to the file's timing
+        {t("panels.resetTiming")}
       </button>
     </>
   );
   return (
-    <Panel id="p-tracks" label="Audio and subtitles" view={props.view}>
+    <Panel id="p-tracks" label={t("panels.tracks")} view={props.view}>
       {props.view === "style" ? styleView : props.view === "timing" && props.timing ? timingView : main}
     </Panel>
   );
@@ -258,46 +266,52 @@ export function SettingsPanel(props: {
   onChapter: (chapter: Chapter) => void;
   onDetails: () => void;
 }) {
+  const { t } = useTranslation(["player", "common"]);
   const { quality, original_only } = props.decision;
-  const playing = quality.playing === "original" ? "Original" : qualityLabel(quality.playing, quality.offered);
+  const playing = quality.playing === "original" ? t("common:quality.original") : qualityLabel(quality.playing, quality.offered);
   const chosen: QualityName = original_only ? "original" : quality.chosen;
-  const value = chosen === "auto" ? `Automatic · ${playing}` : chosen === "original" ? "Original" : qualityLabel(chosen, quality.offered);
+  const value =
+    chosen === "auto"
+      ? t("panels.automaticPlaying", { playing })
+      : chosen === "original"
+        ? t("common:quality.original")
+        : qualityLabel(chosen, quality.offered);
   const size = props.copy ? resolution(props.copy.width, props.copy.height) : null;
   const here = chapterAt(props.chapters, props.time);
   const main = (
     <>
-      <Head title="Settings" onBack={() => props.onView("main")} onDone={props.onClose} />
+      <Head title={t("panels.settings")} onBack={() => props.onView("main")} onDone={props.onClose} />
       <div className="p-rows">
         <Row value={value} onOpen={() => props.onView("quality")}>
-          Quality
+          {t("panels.quality")}
         </Row>
         <Row value={speedLabel(props.rate)} onOpen={() => props.onView("speed")}>
-          Playback speed
+          {t("panels.speed")}
         </Row>
         {props.chapters.length > 0 && (
           <Row value={here?.name} onOpen={() => props.onView("chapters")}>
-            Chapters
+            {t("panels.chapters")}
           </Row>
         )}
-        <Row icon="info" value="Details" onOpen={props.onDetails}>
-          How it plays
+        <Row icon="info" value={t("panels.details")} onOpen={props.onDetails}>
+          {t("panels.howItPlays")}
         </Row>
       </div>
     </>
   );
   const qualityView = (
     <>
-      <Head title="Quality" back="Back to settings" onBack={() => props.onView("main")} onDone={props.onClose} />
+      <Head title={t("panels.quality")} back={t("panels.backToSettings")} onBack={() => props.onView("main")} onDone={props.onClose} />
       <fieldset className="p-list">
-        <legend className="p-sr">Quality</legend>
+        <legend className="p-sr">{t("panels.quality")}</legend>
         <Option
           name="p-quality"
           checked={chosen === "original"}
           disabled={props.changing}
           onChoose={() => props.onQuality("original")}
-          hint={size ? `The file as it is · ${size}` : "The file as it is"}
+          hint={size ? t("panels.asItIsSize", { size }) : t("panels.asItIsFile")}
         >
-          Original
+          {t("common:quality.original")}
         </Option>
         {!original_only && (
           <Option
@@ -305,9 +319,9 @@ export function SettingsPanel(props: {
             checked={chosen === "auto"}
             disabled={props.changing}
             onChoose={() => props.onQuality("auto")}
-            hint="Adjusts to conditions"
+            hint={t("panels.adjusts")}
           >
-            {chosen === "auto" ? `Automatic · ${playing}` : "Automatic"}
+            {chosen === "auto" ? t("panels.automaticPlaying", { playing }) : t("common:quality.auto")}
           </Option>
         )}
         {!original_only &&
@@ -319,16 +333,16 @@ export function SettingsPanel(props: {
       </fieldset>
       <p className="p-hint">
         {original_only
-          ? "This server doesn't convert video, so the Original alone plays."
-          : "Only the qualities that make this copy smaller are offered."}
+          ? t("panels.originalOnly")
+          : t("panels.smallerOnly")}
       </p>
     </>
   );
   const speedView = (
     <>
-      <Head title="Playback speed" back="Back to settings" onBack={() => props.onView("main")} onDone={props.onClose} />
+      <Head title={t("panels.speed")} back={t("panels.backToSettings")} onBack={() => props.onView("main")} onDone={props.onClose} />
       <fieldset className="p-list">
-        <legend className="p-sr">Playback speed</legend>
+        <legend className="p-sr">{t("panels.speed")}</legend>
         {SPEEDS.map((rate) => (
           <Option key={rate} name="p-speed" checked={props.rate === rate} onChoose={() => props.onRate(rate)}>
             {speedLabel(rate)}
@@ -339,7 +353,7 @@ export function SettingsPanel(props: {
   );
   const chaptersView = (
     <>
-      <Head title="Chapters" back="Back to settings" onBack={() => props.onView("main")} onDone={props.onClose} />
+      <Head title={t("panels.chapters")} back={t("panels.backToSettings")} onBack={() => props.onView("main")} onDone={props.onClose} />
       <ol className="p-chapters">
         {props.chapters.map((chapter) => (
           <li key={chapter.start_ms}>
@@ -356,20 +370,17 @@ export function SettingsPanel(props: {
   );
   const views: Record<string, ReactNode> = { quality: qualityView, speed: speedView, chapters: chaptersView };
   return (
-    <Panel id="p-settings" label="Settings" view={props.view}>
+    <Panel id="p-settings" label={t("panels.settings")} view={props.view}>
       {views[props.view] ?? main}
     </Panel>
   );
 }
 
-const methods: Record<Decision["method"], string> = {
-  direct: "Plays as it is.",
-  remux: "Streams the file's video and audio as they are.",
-  audio: "Streams the video as it is, with the audio converted.",
-  transcode: "Streams the video converted.",
-};
-
-const ranges: Record<string, string> = { sdr: "SDR", hdr10: "HDR10", hdr10plus: "HDR10+", hlg: "HLG", dolby_vision: "Dolby Vision" };
+/** A dynamic range's name: "HDR10", "Dolby Vision"; one the client doesn't know, as the server names it. */
+function rangeName(range: string): string {
+  const key = `work:ranges.${range}`;
+  return i18n.exists(key) ? say(key as `work:ranges.${"sdr" | "hdr10" | "hdr10plus" | "hlg" | "dolby_vision"}`) : range;
+}
 
 /** How it plays (specs/web.md#the-player): for the curious, and for troubleshooting. */
 export function Details(props: {
@@ -385,59 +396,60 @@ export function Details(props: {
   onClose: () => void;
 }) {
   const { decision, copy } = props;
+  const { t } = useTranslation(["player", "common"]);
   const convertsVideo = decision.method === "transcode";
   const convertsAudio = decision.method === "transcode" || decision.method === "audio";
   const picture = copy
-    ? [copy.width && copy.height ? `${copy.width}×${copy.height}` : null, copy.dynamic_range ? (ranges[copy.dynamic_range] ?? copy.dynamic_range) : null]
+    ? [copy.width && copy.height ? `${copy.width}×${copy.height}` : null, copy.dynamic_range ? rangeName(copy.dynamic_range) : null]
         .filter(Boolean)
         .join(" · ")
     : "";
   const delivery = decision.subtitles?.delivery;
   const rows: [string, string, string][] = [
-    ["Video", picture || "—", convertsVideo ? "Converted" : "As it is"],
-    ["Audio", props.audio ?? "—", convertsAudio ? "Converted" : "As it is"],
+    [t("details.video"), picture || "—", convertsVideo ? t("details.converted") : t("details.asItIs")],
+    [t("details.audio"), props.audio ?? "—", convertsAudio ? t("details.converted") : t("details.asItIs")],
     [
-      "Subtitles",
-      props.subtitles ?? "Off",
+      t("details.subtitles"),
+      props.subtitles ?? t("details.off"),
       !props.subtitles
         ? "—"
         : delivery === "beside"
-          ? "WebVTT, beside the stream, drawn by the player"
+          ? t("details.beside")
           : delivery === "burned"
-            ? "Drawn into the video"
-            : "In the stream",
+            ? t("details.burned")
+            : t("details.inStream"),
     ],
-    ["Container", "—", decision.method === "direct" ? "As it is, by byte ranges" : "HLS"],
+    [t("details.container"), "—", decision.method === "direct" ? t("details.byteRanges") : "HLS"],
   ];
   const { quality } = decision;
-  const named = (q: QualityName) => (q === "original" ? "Original" : q === "auto" ? "Automatic" : qualityLabel(q, quality.offered));
+  const named = (q: QualityName) => (q === "original" ? t("common:quality.original") : q === "auto" ? t("common:quality.auto") : qualityLabel(q, quality.offered));
   return (
     <aside className="p-details" aria-labelledby="p-details-title">
       <div className="p-view-head">
-        <h3 id="p-details-title">How it plays</h3>
-        <button type="button" className="p-button" aria-label="Close details" onClick={props.onClose}>
+        <h3 id="p-details-title">{t("panels.howItPlays")}</h3>
+        <button type="button" className="p-button" aria-label={t("details.close")} onClick={props.onClose}>
           <PIcon name="close" />
         </button>
       </div>
       <section>
-        <h4>Why</h4>
+        <h4>{t("details.why")}</h4>
         <ul className="p-why">
-          <li>{methods[decision.method]}</li>
+          <li>{t(`details.methods.${decision.method}`)}</li>
           {decision.reasons.map((reason) => (
             <li key={reason}>{reasonWords(reason)}</li>
           ))}
         </ul>
       </section>
       <section>
-        <h4>What goes in and comes out</h4>
+        <h4>{t("details.inAndOut")}</h4>
         <table className="p-io">
           <thead>
             <tr>
               <th scope="col">
-                <span className="p-sr">Stream</span>
+                <span className="p-sr">{t("details.stream")}</span>
               </th>
-              <th scope="col">In</th>
-              <th scope="col">Out</th>
+              <th scope="col">{t("details.in")}</th>
+              <th scope="col">{t("details.out")}</th>
             </tr>
           </thead>
           <tbody>
@@ -452,59 +464,59 @@ export function Details(props: {
         </table>
       </section>
       <section>
-        <h4>The copy</h4>
+        <h4>{t("details.theCopy")}</h4>
         <dl className="p-facts">
           <div>
-            <dt>Copy</dt>
+            <dt>{t("details.copy")}</dt>
             <dd>
-              {[resolution(copy?.width, copy?.height), copy?.dynamic_range ? (ranges[copy.dynamic_range] ?? copy.dynamic_range) : null, copy?.edition]
+              {[resolution(copy?.width, copy?.height), copy?.dynamic_range ? rangeName(copy.dynamic_range) : null, copy?.edition]
                 .filter(Boolean)
                 .join(" · ") || "—"}
             </dd>
           </div>
           <div>
-            <dt>From</dt>
-            <dd>This server</dd>
+            <dt>{t("details.from")}</dt>
+            <dd>{t("details.thisServer")}</dd>
           </div>
         </dl>
       </section>
       <section>
-        <h4>Quality</h4>
+        <h4>{t("panels.quality")}</h4>
         <dl className="p-facts">
           <div>
-            <dt>Chosen</dt>
+            <dt>{t("details.chosen")}</dt>
             <dd>{named(decision.original_only ? "original" : quality.chosen)}</dd>
           </div>
           <div>
-            <dt>Playing</dt>
+            <dt>{t("details.playing")}</dt>
             <dd>{named(quality.playing)}</dd>
           </div>
           {quality.chosen === "auto" && !decision.original_only && (
             <div>
-              <dt>Last step</dt>
-              <dd>{props.lastStep ?? "None yet. Automatic plays the original while it plays well."}</dd>
+              <dt>{t("details.lastStep")}</dt>
+              <dd>{props.lastStep ?? t("details.noStep")}</dd>
             </div>
           )}
         </dl>
       </section>
       <section>
-        <h4>Right now</h4>
+        <h4>{t("details.rightNow")}</h4>
         <dl className="p-facts">
           <div>
-            <dt>Loaded</dt>
+            <dt>{t("details.loaded")}</dt>
             <dd>
               {props.waiting
-                ? "Waiting for data"
+                ? t("details.waiting")
                 : props.loadedAhead === null
                   ? "—"
-                  : `${Math.max(0, Math.round(props.loadedAhead / 1000))} s ahead`}
+                  : t("details.ahead", { seconds: Math.max(0, Math.round(props.loadedAhead / 1000)) })}
             </dd>
           </div>
           {props.frames && (
             <div>
-              <dt>Dropped frames</dt>
+              <dt>{t("details.dropped")}</dt>
               <dd>
-                {props.frames.dropped.toLocaleString("en")} of {props.frames.total.toLocaleString("en")}
+                {t("details.droppedOf", { dropped: count(props.frames.dropped), total: count(props.frames.total) })}
               </dd>
             </div>
           )}

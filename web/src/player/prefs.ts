@@ -2,8 +2,12 @@
 // next in this browser: the subtitles' look and the volume. A convenience,
 // so a browser that keeps nothing (a private window) just starts from the
 // defaults.
+import { count, decimal } from "../format";
+import { t } from "../i18n";
 
 export const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
+// Kept as they are in browsers (their names are `player:subtitleStyle`).
+// eslint-disable-next-line bosh/no-literal-words -- kept values, named by the catalog
 export const SUB_SIZES = ["Small", "Medium", "Large", "Extra large"] as const;
 export const SUB_COLORS = ["White", "Yellow", "Spring"] as const;
 export const SUB_BACKS = ["None", "Shadow", "Box"] as const;
@@ -73,11 +77,11 @@ export function saveVolume(volume: Volume) {
 }
 
 export function speedLabel(rate: number): string {
-  return rate === 1 ? "Normal" : `${rate}×`;
+  return rate === 1 ? t("player:speed.normal") : t("player:speed.rate", { rate: count(rate) });
 }
 
 /** A subtitle timing offset in seconds, as the menu says it: "+0.5 s", "−1.0 s", "As in the file". */
-export function offsetLabel(seconds: number, zero = "As in the file"): string {
+export function offsetLabel(seconds: number, zero = t("player:offset.asInFile")): string {
   if (seconds === 0) return zero;
-  return `${seconds > 0 ? "+" : "−"}${Math.abs(seconds).toFixed(1)} s`;
+  return t("player:offset.seconds", { n: `${seconds > 0 ? "+" : "−"}${decimal(Math.abs(seconds), 1)}` });
 }

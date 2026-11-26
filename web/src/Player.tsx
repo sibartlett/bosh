@@ -21,6 +21,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { api, call, type Me } from "./api";
 import { audioLabel, clock } from "./format";
+import { i18n, t } from "./i18n";
 import { Measurer } from "./measure";
 import { cuesOfPart, partAt, playsParts, type Part } from "./parts";
 import { Details, SettingsPanel, TracksPanel, type PanelName } from "./player/panels";
@@ -67,7 +68,10 @@ const HIDE_AFTER_MS = 3_000;
 const NOTICE_FOR_MS = 6_000;
 
 /** Why Automatic stepped down, in words. */
-const loweredFor: Record<string, string> = { network: "for the connection", device: "for this device" };
+function loweredFor(reason: string): string {
+  const key = `player:ui.loweredFor.${reason}`;
+  return i18n.exists(key) ? t(key as `player:ui.loweredFor.${"network" | "device"}`) : reason;
+}
 
 /** A play request: from where, replacing which session, at what quality, with which audio and subtitles (null: none), of which copy, and whether to make it ready beside the one playing. */
 interface Ask {
@@ -252,7 +256,7 @@ export function PlayerPage(props: {
         if (cancelled) return;
         setBusy(false);
         // The one playing plays on.
-        if (ask.beside) setNotice(`That can't change now: ${failed.message}`);
+        if (ask.beside) setNotice(t("player:ui.cantChange", { why: failed.message }));
         else setError(failed);
       },
     );
@@ -312,8 +316,8 @@ export function PlayerPage(props: {
     changeTo("auto");
     if (step.reason) {
       const label = qualityLabel(step.quality, decision.quality.offered);
-      setNotice(`Quality lowered to ${label}.`);
-      setLastStep(`Down to ${label} at ${clock(position.current())}, ${loweredFor[step.reason] ?? step.reason}.`);
+      setNotice(t("player:ui.lowered", { label }));
+      setLastStep(t("player:ui.downTo", { label, at: clock(position.current()), why: loweredFor(step.reason) }));
     }
   };
 
@@ -515,16 +519,16 @@ export function PlayerPage(props: {
   const changeVolume = (by: number) => {
     const level = Math.max(0, Math.min(100, volume.level + by));
     setVolume({ level, muted: false });
-    say(level ? `Volume ${level}%` : "Muted");
+    say(level ? t("player:ui.volumeAt", { level }) : t("player:ui.muted"));
   };
   const toggleMute = () => {
     const muted = !(volume.muted || volume.level === 0);
     setVolume({ level: !muted && volume.level === 0 ? 50 : volume.level, muted });
-    say(muted ? "Muted" : "Sound on");
+    say(muted ? t("player:ui.muted") : t("player:ui.soundOn"));
   };
   const changeRate = (to: number) => {
     setRate(to);
-    say(`Speed: ${speedLabel(to)}`);
+    say(t("player:ui.speedSaid", { speed: speedLabel(to) }));
   };
   const stepRate = (by: number) => {
     const at = SPEEDS.indexOf(rate as (typeof SPEEDS)[number]);
@@ -567,16 +571,16 @@ export function PlayerPage(props: {
       const was = decision.subtitles.track;
       if (!changeSubtitles(null)) return;
       lastSubtitles.current = was;
-      say("Subtitles: Off");
+      say(t("player:ui.subtitlesOff"));
       return;
     }
     const track =
       textTracks.find((t) => t.id === lastSubtitles.current) ?? textTracks.find((t) => !t.picture && !t.forced) ?? textTracks[0];
     if (!track) {
-      say("This has no subtitles");
+      say(t("player:ui.noSubtitles"));
       return;
     }
-    if (changeSubtitles(track.id)) say(`Subtitles: ${subtitleLabel(track)}`);
+    if (changeSubtitles(track.id)) say(t("player:ui.subtitlesSaid", { track: subtitleLabel(track) }));
   };
   const run = (command: Command) => {
     // A tenth of the way, where the length is known.
@@ -592,8 +596,8 @@ export function PlayerPage(props: {
       fullScreen: toggleFullScreen,
       mute: toggleMute,
       subtitles: toggleSubtitles,
-      next: () => (markers.next ? playNext(markers.next) : say("Nothing comes next")),
-      previous: () => say("Nothing comes before this"),
+      next: () => (markers.next ? playNext(markers.next) : say(t("player:ui.nothingNext"))),
+      previous: () => say(t("player:ui.nothingBefore")),
       slower: () => stepRate(-1),
       faster: () => stepRate(1),
       help: () => {
@@ -717,7 +721,7 @@ export function PlayerPage(props: {
   const subtitleTracks = textTracks.map((t) => ({ id: t.id, label: subtitleLabel(t) }));
   const playing = [decision, next].filter((d): d is Decision => d !== null);
   const paused = media.paused;
-  const playLabel = paused ? "Play" : "Pause";
+  const playLabel = paused ? t("player:ui.play") : t("player:ui.pause");
   const share = length > 0 ? Math.min(100, (media.time / length) * 100) : 0;
   const quiet = volume.muted || volume.level === 0;
   const frames = handle?.video.getVideoPlaybackQuality?.();
@@ -840,7 +844,7 @@ export function PlayerPage(props: {
               onReady={ready}
               onMuted={() => {
                 setVolumeState((v) => ({ ...v, muted: true }));
-                setNotice("The sound was turned off to play on: turn it on in the player.");
+                setNotice(t("player:ui.soundTurnedOff"));
               }}
             />
           );
@@ -857,7 +861,7 @@ export function PlayerPage(props: {
         {pip && (
           <p className="p-pip-note">
             <PIcon name="pip" />
-            Playing in picture in picture
+            {t("player:ui.inPip")}
           </p>
         )}
       </div>
@@ -872,22 +876,22 @@ export function PlayerPage(props: {
             </div>
           )}
           <div className="p-top" onPointerEnter={() => (hovering.current = true)} onPointerLeave={() => (hovering.current = false)}>
-            <button type="button" className="p-button" aria-label="Leave the player (it keeps playing)" title="Leave the player" onClick={props.onLeave}>
+            <button type="button" className="p-button" aria-label={t("player:ui.leaveKeeps")} title={t("player:ui.leave")} onClick={props.onLeave}>
               <PIcon name="minimize" />
             </button>
             <div className="p-titles">
-              <h2 id="p-title">{title ?? "Playing"}</h2>
+              <h2 id="p-title">{title ?? t("player:ui.playing")}</h2>
               {part && (
                 <p>
-                  Part {part.index + 1} of {part.of}
+                  {t("player:ui.part", { n: part.index + 1, of: part.of })}
                 </p>
               )}
             </div>
             <button
               type="button"
               className="p-button p-help-button"
-              aria-label="Keyboard shortcuts"
-              title="Keyboard shortcuts (?)"
+              aria-label={t("player:help.title")}
+              title={t("player:ui.withKey", { what: t("player:help.title"), key: "?" })}
               onClick={() => {
                 setPanel(null);
                 setHelp(true);
@@ -895,18 +899,18 @@ export function PlayerPage(props: {
             >
               <PIcon name="keyboard" />
             </button>
-            <button type="button" className="p-button" aria-label="Stop and close the player" title="Stop and close" onClick={props.onClose}>
+            <button type="button" className="p-button" aria-label={t("player:ui.stopClose")} title={t("player:ui.stopCloseShort")} onClick={props.onClose}>
               <PIcon name="close" />
             </button>
           </div>
           <div className="p-center">
-            <button type="button" className="p-button p-skip-step" aria-label="Back 10 seconds" title="Back 10 seconds (J)" onClick={() => seekBy(-10_000)}>
+            <button type="button" className="p-button p-skip-step" aria-label={t("player:ui.back10")} title={t("player:ui.withKey", { what: t("player:ui.back10"), key: "J" })} onClick={() => seekBy(-10_000)}>
               <PIcon name="back10" />
             </button>
             <button type="button" className="p-button p-big" aria-label={playLabel} tabIndex={-1} onClick={toggle}>
               <PIcon name={paused ? "play" : "pause"} />
             </button>
-            <button type="button" className="p-button p-skip-step" aria-label="Forward 10 seconds" title="Forward 10 seconds (L)" onClick={() => seekBy(10_000)}>
+            <button type="button" className="p-button p-skip-step" aria-label={t("player:ui.forward10")} title={t("player:ui.withKey", { what: t("player:ui.forward10"), key: "L" })} onClick={() => seekBy(10_000)}>
               <PIcon name="fwd10" />
             </button>
           </div>
@@ -920,18 +924,18 @@ export function PlayerPage(props: {
                 className="p-pill"
                 onClick={() => {
                   seekTo(markers.intro!.end_ms);
-                  say("Intro skipped");
+                  say(t("player:ui.introSkipped"));
                   playButton.current?.focus();
                 }}
               >
                 <PIcon name="skip" />
-                Skip intro
+                {t("player:ui.skipIntro")}
               </button>
             )}
             {upNext.pill && markers.next && (
               <button type="button" className="p-pill" onClick={() => playNext(markers.next!)}>
                 <PIcon name="next" />
-                Next: {markers.next.title}
+                {t("player:ui.nextTitle", { title: markers.next.title })}
               </button>
             )}
             {upNext.counting && markers.next && (
@@ -942,7 +946,7 @@ export function PlayerPage(props: {
                 onPlay={() => playNext(markers.next!)}
                 onStay={() => {
                   upNext.stay();
-                  say("Staying for the credits");
+                  say(t("player:ui.staying"));
                 }}
               />
             )}
@@ -962,22 +966,23 @@ export function PlayerPage(props: {
             />
             <div className="p-controls">
               <div className="p-group">
-                <button ref={playButton} type="button" className="p-button p-play" aria-label={playLabel} title={`${playLabel} (K)`} onClick={toggle}>
+                <button ref={playButton} type="button" className="p-button p-play" aria-label={playLabel} title={t("player:ui.withKey", { what: playLabel, key: "K" })} onClick={toggle}>
                   <PIcon name={paused ? "play" : "pause"} />
                 </button>
-                <button type="button" className="p-button p-step" aria-label="Back 10 seconds" title="Back 10 seconds (J)" onClick={() => seekBy(-10_000)}>
+                <button type="button" className="p-button p-step" aria-label={t("player:ui.back10")} title={t("player:ui.withKey", { what: t("player:ui.back10"), key: "J" })} onClick={() => seekBy(-10_000)}>
                   <PIcon name="back10" />
                 </button>
-                <button type="button" className="p-button p-step" aria-label="Forward 10 seconds" title="Forward 10 seconds (L)" onClick={() => seekBy(10_000)}>
+                <button type="button" className="p-button p-step" aria-label={t("player:ui.forward10")} title={t("player:ui.withKey", { what: t("player:ui.forward10"), key: "L" })} onClick={() => seekBy(10_000)}>
                   <PIcon name="fwd10" />
                 </button>
                 {markers.next && (
-                  <button type="button" className="p-button" aria-label={`Next: ${markers.next.title}`} title="Next (N)" onClick={() => playNext(markers.next!)}>
+                  <button type="button" className="p-button" aria-label={t("player:ui.nextTitle", { title: markers.next.title })} title={t("player:ui.withKey", { what: t("player:ui.next"), key: "N" })} onClick={() => playNext(markers.next!)}>
                     <PIcon name="next" />
                   </button>
                 )}
                 <div className="p-volume">
-                  <button type="button" className="p-button" aria-label={quiet ? "Unmute" : "Mute"} title={`${quiet ? "Unmute" : "Mute"} (M)`} onClick={toggleMute}>
+                  <button type="button" className="p-button" aria-label={quiet ? t("player:ui.unmute") : t("player:ui.mute")}
+                    title={t("player:ui.withKey", { what: quiet ? t("player:ui.unmute") : t("player:ui.mute"), key: "M" })} onClick={toggleMute}>
                     <PIcon name={quiet ? "muted" : "volume"} />
                   </button>
                   <input
@@ -986,8 +991,8 @@ export function PlayerPage(props: {
                     max={100}
                     step={5}
                     value={quiet ? 0 : volume.level}
-                    aria-label="Volume"
-                    aria-valuetext={quiet ? "Muted" : `${volume.level}%`}
+                    aria-label={t("player:ui.volume")}
+                    aria-valuetext={quiet ? t("player:ui.muted") : t("player:ui.percent", { level: volume.level })}
                     onChange={(event) => {
                       const level = Number(event.target.value);
                       setVolume({ level, muted: level === 0 });
@@ -1003,8 +1008,8 @@ export function PlayerPage(props: {
                   ref={tracksButton}
                   type="button"
                   className="p-button"
-                  aria-label="Audio and subtitles"
-                  title="Audio and subtitles"
+                  aria-label={t("player:panels.tracks")}
+                  title={t("player:panels.tracks")}
                   aria-expanded={panel?.name === "tracks"}
                   aria-controls="p-tracks"
                   disabled={!decision}
@@ -1016,8 +1021,8 @@ export function PlayerPage(props: {
                   ref={settingsButton}
                   type="button"
                   className="p-button"
-                  aria-label="Settings: quality, speed and details"
-                  title="Settings"
+                  aria-label={t("player:ui.settingsLabel")}
+                  title={t("player:panels.settings")}
                   aria-expanded={panel?.name === "settings"}
                   aria-controls="p-settings"
                   disabled={!decision}
@@ -1026,15 +1031,15 @@ export function PlayerPage(props: {
                   <PIcon name="gear" />
                 </button>
                 {pipOffered && (
-                  <button type="button" className="p-button p-pip" aria-label="Picture in picture" aria-pressed={pip} title="Picture in picture" onClick={togglePip}>
+                  <button type="button" className="p-button p-pip" aria-label={t("player:ui.pip")} aria-pressed={pip} title={t("player:ui.pip")} onClick={togglePip}>
                     <PIcon name="pip" />
                   </button>
                 )}
                 <button
                   type="button"
                   className="p-button"
-                  aria-label={fullScreen ? "Exit full screen" : "Full screen"}
-                  title={`${fullScreen ? "Exit full screen" : "Full screen"} (F)`}
+                  aria-label={fullScreen ? t("player:ui.exitFullScreen") : t("player:ui.fullScreen")}
+                  title={t("player:ui.withKey", { what: fullScreen ? t("player:ui.exitFullScreen") : t("player:ui.fullScreen"), key: "F" })}
                   onClick={toggleFullScreen}
                 >
                   <PIcon name={fullScreen ? "unfull" : "full"} />
@@ -1050,7 +1055,7 @@ export function PlayerPage(props: {
               audio={audioTracks}
               audioPlaying={audioPlaying}
               onAudio={(track) => {
-                if (change({ audio: track })) say(`Audio: ${audioTracks.find((t) => t.id === track)?.label ?? track}`);
+                if (change({ audio: track })) say(t("player:ui.audioSaid", { track: audioTracks.find((each) => each.id === track)?.label ?? track }));
               }}
               subtitles={subtitleTracks}
               subtitlesShown={decision.subtitles?.track ?? null}
@@ -1058,7 +1063,11 @@ export function PlayerPage(props: {
                 const was = decision.subtitles?.track;
                 if (!changeSubtitles(track)) return;
                 if (was !== undefined) lastSubtitles.current = was;
-                say(`Subtitles: ${track === null ? "Off" : (subtitleTracks.find((t) => t.id === track)?.label ?? track)}`);
+                say(
+                  track === null
+                    ? t("player:ui.subtitlesOff")
+                    : t("player:ui.subtitlesSaid", { track: subtitleTracks.find((each) => each.id === track)?.label ?? track }),
+                );
               }}
               changing={busy || next !== null}
               style={style}
@@ -1067,7 +1076,7 @@ export function PlayerPage(props: {
               offset={offset}
               onOffset={(seconds) => {
                 setOffset(seconds);
-                if (seconds === 0) say("Subtitles back to the file's timing");
+                if (seconds === 0) say(t("player:ui.timingBack"));
               }}
             />
           )}
@@ -1081,7 +1090,16 @@ export function PlayerPage(props: {
               changing={busy || next !== null}
               onQuality={(quality) => {
                 if (!changeTo(quality)) return;
-                say(`Quality: ${quality === "original" ? "Original" : quality === "auto" ? "Automatic" : qualityLabel(quality, decision.quality.offered)}`);
+                say(
+                  t("player:ui.qualitySaid", {
+                    quality:
+                      quality === "original"
+                        ? t("quality.original")
+                        : quality === "auto"
+                          ? t("quality.auto")
+                          : qualityLabel(quality, decision.quality.offered),
+                  }),
+                );
               }}
               rate={rate}
               onRate={changeRate}
@@ -1089,7 +1107,7 @@ export function PlayerPage(props: {
               time={media.time}
               onChapter={(chapter) => {
                 seekTo(chapter.start_ms + 500);
-                say(`${clock(chapter.start_ms)}, ${chapter.name}`);
+                say(t("player:ui.chapterSaid", { at: clock(chapter.start_ms), chapter: chapter.name }));
                 closePanel();
               }}
               onDetails={() => {
@@ -1118,16 +1136,16 @@ export function PlayerPage(props: {
       {mini && (
         <div className="p-mini-bar">
           <button type="button" className="p-mini-open" onClick={() => props.onExpand(title ?? undefined)}>
-            <span className="p-sr">Open the player: </span>
-            <strong>{title ?? "Playing"}</strong>
+            <span className="p-sr">{t("player:ui.openThe")} </span>
+            <strong>{title ?? t("player:ui.playing")}</strong>
           </button>
           <button type="button" className="p-button" aria-label={playLabel} onClick={toggle}>
             <PIcon name={paused ? "play" : "pause"} />
           </button>
-          <button type="button" className="p-button p-mini-expand" aria-label="Open the player" title="Open the player" onClick={() => props.onExpand(title ?? undefined)}>
+          <button type="button" className="p-button p-mini-expand" aria-label={t("player:ui.open")} title={t("player:ui.open")} onClick={() => props.onExpand(title ?? undefined)}>
             <PIcon name="expand" />
           </button>
-          <button type="button" className="p-button" aria-label="Stop and close the player" title="Stop and close" onClick={props.onClose}>
+          <button type="button" className="p-button" aria-label={t("player:ui.stopClose")} title={t("player:ui.stopCloseShort")} onClick={props.onClose}>
             <PIcon name="close" />
           </button>
           <span className="p-mini-progress" aria-hidden="true">
@@ -1160,7 +1178,7 @@ function useBesideSubtitles(video: { current: HTMLVideoElement | null }, url: st
   useEffect(() => {
     const media = video.current;
     if (!url || !ready || !media || typeof media.addTextTrack !== "function" || typeof VTTCue === "undefined") return;
-    const track = media.addTextTrack("subtitles", "Subtitles");
+    const track = media.addTextTrack("subtitles", t("player:panels.subtitles"));
     track.mode = "showing";
     const shown: Shown<VTTCue> = new Map();
     showing.current = shown;
@@ -1590,7 +1608,7 @@ function Playing(props: {
       preload="auto"
       poster={props.poster ?? undefined}
       className={active ? undefined : "p-beside"}
-      aria-label={active ? "Video" : undefined}
+      aria-label={active ? t("player:ui.video") : undefined}
       aria-hidden={!active}
     />
   );

@@ -6,6 +6,7 @@
 // (specs/web.md#performance).
 import { lazy, Suspense, useEffect, useRef } from "react";
 import { matchPath, useLocation, useNavigate, useParams } from "react-router";
+import { t } from "../i18n";
 import { LoadBoundary, Spinner } from "../ui";
 import { closePlayer, openPlayer, usePlaying, type Opened } from "./store";
 
@@ -53,13 +54,13 @@ export function PlayerLayer() {
     else navigate(`/works/${playing.work}`);
   };
   return (
-    <LoadBoundary what="The player">
+    <LoadBoundary what={t("player:layer.what")}>
       <Suspense
         fallback={
           full && (
             <p className="fixed inset-0 z-[35] flex items-center justify-center gap-3 bg-night text-on-night-soft" aria-busy="true">
               <Spinner />
-              Starting…
+              {t("player:layer.starting")}
             </p>
           )
         }

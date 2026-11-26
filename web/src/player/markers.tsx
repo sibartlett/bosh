@@ -5,6 +5,7 @@
 // pieces that use them (the chapter ticks and list, Skip intro, Up Next,
 // the preview's picture) show as soon as it does.
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useTranslation } from "react-i18next";
 import { PIcon } from "./icons";
 
 export interface Chapter {
@@ -88,13 +89,14 @@ export function useUpNext(markers: Markers, time: number, live: boolean, onGo: (
 }
 
 export function UpNext(props: { next: Next; left: number; paused: boolean; onPlay: () => void; onStay: () => void }) {
+  const { t } = useTranslation("player");
   const left = Math.ceil(props.left);
   return (
     <section className="p-upnext" aria-labelledby="p-upnext-title">
       {props.next.picture && <img alt="" src={props.next.picture} />}
       <div className="p-upnext-text">
         <h3 id="p-upnext-title">{props.next.title}</h3>
-        <p className="p-upnext-count">{props.paused ? "Up next, paused" : `Up next, in ${left} s`}</p>
+        <p className="p-upnext-count">{props.paused ? t("upNext.paused") : t("upNext.in", { left })}</p>
       </div>
       <div className="p-upnext-actions">
         <button type="button" className="p-action" onClick={props.onPlay}>
@@ -105,10 +107,10 @@ export function UpNext(props: { next: Next; left: number; paused: boolean; onPla
             </svg>
             <PIcon name="play" />
           </span>
-          Play now
+          {t("upNext.playNow")}
         </button>
         <button type="button" className="p-quiet" onClick={props.onStay}>
-          Stay
+          {t("upNext.stay")}
         </button>
       </div>
     </section>
