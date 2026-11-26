@@ -90,9 +90,9 @@ Each profile has one role:
   member's household can't hold one; making a main profile a member makes
   its account's other administrators members too.
 - An account holding an administrator is managed (renamed, disabled,
-  deleted, its password set, its sessions ended) only by the owner; other
-  administrators manage members' accounts. Nobody disables or deletes
-  their own account, or the owner's.
+  deleted, its password set, its sessions seen and ended) only by the
+  owner; other administrators manage members' accounts. Nobody disables
+  or deletes their own account, or the owner's.
 - **The household first**: another profile of one's own account is its
   main profile's to look after, whatever one's role. An administrator's
   profile that isn't its account's main one reaches its account's other
@@ -425,9 +425,11 @@ The web client's sign-ins:
   every session looks local until proxies can be named, phase 1d),
   where it was first and last used. The person sees and ends their
   sessions in the web client (from the account's main profile);
-  administrators see everyone's, as everyone's activity is theirs to see
-  ([Roles](#roles)), and end members'; an account holding an
-  administrator has its sessions ended only by the owner.
+  administrators see and end members' accounts' sessions. The owner's and
+  administrators' accounts' sessions are the owner's alone to see and
+  end: to any other administrator they answer as not there. An
+  administrator sees their own account's from its main profile, as anyone
+  does.
 - A session that ends, whose account is disabled, or that a password change
   signs out, stops working at once, even one being checked at that moment.
   Its event stream and remote connection close within 30 seconds.
@@ -587,8 +589,9 @@ One page in the web client lists, for the person's account:
 - each can be ended, and "Sign out everywhere" ends all but this session
   and the tool tokens.
 
-Administrators see every account's in the account's settings, and end them
-there.
+Administrators see members' accounts' in the account's settings, and end
+them there; the owner's and administrators' accounts' are the owner's
+alone ([Sessions](#sessions)).
 
 ## Disabling and deleting
 

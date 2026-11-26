@@ -841,7 +841,7 @@
         "tags": [
           "users"
         ],
-        "summary": "An account's sessions: for administrators, or its own main profile.",
+        "summary": "An account's sessions: for administrators, or its own main profile. The\nowner's and administrators' accounts' sessions are the owner's alone:\nnot found to other administrators.",
         "operationId": "list_account_sessions_by_id",
         "parameters": [
           {
@@ -890,7 +890,7 @@
             }
           },
           "404": {
-            "description": "No such account",
+            "description": "No such account, or the owner's or an administrator's to anyone but the owner",
             "content": {
               "application/json": {
                 "schema": {
@@ -908,7 +908,7 @@
         "tags": [
           "users"
         ],
-        "summary": "Signs one of an account's sessions out: for administrators (the owner,\nfor an account with an administrator).",
+        "summary": "Signs one of an account's sessions out: for administrators (the owner,\nfor an account with an administrator, which is not found to others).",
         "operationId": "end_account_session_by_id",
         "parameters": [
           {
@@ -957,7 +957,7 @@
             }
           },
           "404": {
-            "description": "No such account or session",
+            "description": "No such account or session, or the owner's or an administrator's to anyone but the owner",
             "content": {
               "application/json": {
                 "schema": {
@@ -975,7 +975,7 @@
         "tags": [
           "users"
         ],
-        "summary": "Signs an account out everywhere: its sessions and Jellyfin apps (but\nthis session, when it's the account's own). For administrators (the\nowner, for an account with an administrator).",
+        "summary": "Signs an account out everywhere: its sessions and Jellyfin apps (but\nthis session, when it's the account's own). For administrators (the\nowner, for an account with an administrator, which is not found to\nothers).",
         "operationId": "sign_account_out_everywhere",
         "parameters": [
           {
@@ -1014,7 +1014,7 @@
             }
           },
           "404": {
-            "description": "No such account",
+            "description": "No such account, or the owner's or an administrator's to anyone but the owner",
             "content": {
               "application/json": {
                 "schema": {

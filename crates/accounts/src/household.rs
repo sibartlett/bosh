@@ -792,9 +792,13 @@ impl Accounts {
     // Sessions and passwords --------------------------------------------------
 
     /// An account's sessions, most recently used first: for its main
-    /// profile, or an administrator.
+    /// profile, or an administrator (the owner, for an account holding an
+    /// administrator).
     pub async fn sessions(&self, viewer: &SessionViewer, account: Uuid) -> Result<Vec<Session>, AccountsError> {
         self.own_or_administered(viewer, account).await?;
+        if viewer.account != account {
+            sessions_seen(viewer, &self.account_row(account).await?)?;
+        }
         let (idle_since, began_after) = (self.now() - ms(crate::SESSION_IDLE), self.now() - ms(crate::SESSION_AT_MOST));
         let rows = sqlx::query!(
             r#"SELECT s.id AS "id: Uuid", s.profile_id AS "profile: Uuid", p.name AS profile_name, s.user_agent,
@@ -823,7 +827,8 @@ impl Accounts {
     }
 
     /// Ends one of an account's sessions: by its main profile, or an
-    /// administrator (the owner, for an account with an administrator).
+    /// administrator (the owner, for an account with an administrator,
+    /// whose sessions others don't see: not found).
     pub async fn end_session(&self, viewer: &SessionViewer, account: Uuid, session: Uuid) -> Result<(), AccountsError> {
         self.may_sign_out(viewer, account).await?;
         let mut tx = self.inner.db.write().await?;
@@ -857,6 +862,8 @@ impl Accounts {
         if !viewer.role.is_admin() {
             return Err(AccountsError::NotFound);
         }
+        self.administration(viewer).await?;
+        sessions_seen(viewer, &target)?;
         self.manage(viewer, &target).await
     }
 
@@ -904,6 +911,17 @@ impl Accounts {
         tx.commit().await?;
         Ok(())
     }
+}
+
+/// Checks `viewer`, an administrator of another account, sees
+/// `account`'s sessions: the owner's and administrators' are the
+/// owner's alone to see and end (accounts.md#sessions), and answer as
+/// not there to anyone else.
+fn sessions_seen(viewer: &SessionViewer, account: &Account) -> Result<(), AccountsError> {
+    if account.has_administrator() && viewer.role != Role::Owner {
+        return Err(AccountsError::NotFound);
+    }
+    Ok(())
 }
 
 /// How who asks reaches a profile.

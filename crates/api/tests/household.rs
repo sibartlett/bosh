@@ -1153,3 +1153,47 @@ async fn a_password_an_administrator_set_is_changed_before_anything_else() {
     assert_eq!((status, me["account"]["password_change_needed"].as_bool()), (StatusCode::OK, Some(false)));
     assert_eq!(call(&s, Method::GET, "/api/v1/account", Some(&grandad), None).await.0, StatusCode::OK);
 }
+
+#[tokio::test]
+async fn the_owners_and_administrators_sessions_are_the_owners_alone() {
+    let s = server().await;
+    let (sam, _) = owner(&s).await;
+    let (alex, alex_me) = join(&s, &sam, "alex", "administrator").await;
+    let (blake, blake_me) = join(&s, &sam, "blake", "administrator").await;
+    let (jo, jo_me) = join(&s, &sam, "jo", "member").await;
+    let (_, sam_me) = call(&s, Method::GET, "/api/v1/me", Some(&sam), None).await;
+    let account = |me: &Value| format!("/api/v1/accounts/{}", id(&me["account"]));
+    let (sams, alexs, blakes, jos) = (account(&sam_me), account(&alex_me), account(&blake_me), account(&jo_me));
+    let session_of = |list: &Value| id(&list[0]);
+
+    // The owner sees everyone's.
+    for uri in [&sams, &alexs, &blakes, &jos] {
+        let (status, list) = call(&s, Method::GET, &format!("{uri}/sessions"), Some(&sam), None).await;
+        assert_eq!((status, list.as_array().map(Vec::len)), (StatusCode::OK, Some(1)), "{uri}");
+    }
+    let (_, sam_sessions) = call(&s, Method::GET, &format!("{sams}/sessions"), Some(&sam), None).await;
+    let (_, blake_sessions) = call(&s, Method::GET, &format!("{blakes}/sessions"), Some(&sam), None).await;
+
+    // Another administrator sees members' and its own, not the owner's or
+    // another administrator's, and ends none of them.
+    let (status, _) = call(&s, Method::GET, &format!("{jos}/sessions"), Some(&alex), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = call(&s, Method::GET, &format!("{alexs}/sessions"), Some(&alex), None).await;
+    assert_eq!(status, StatusCode::OK, "its own");
+    for (uri, list) in [(&sams, &sam_sessions), (&blakes, &blake_sessions)] {
+        let (status, _) = call(&s, Method::GET, &format!("{uri}/sessions"), Some(&alex), None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
+        let end = format!("{uri}/sessions/{}", session_of(list));
+        assert_eq!(call(&s, Method::DELETE, &end, Some(&alex), None).await.0, StatusCode::NOT_FOUND, "{end}");
+        let out = format!("{uri}/sign-out-everywhere");
+        assert_eq!(call(&s, Method::POST, &out, Some(&alex), None).await.0, StatusCode::NOT_FOUND, "{out}");
+    }
+    assert_eq!(call(&s, Method::GET, "/api/v1/me", Some(&sam), None).await.0, StatusCode::OK, "still signed in");
+    assert_eq!(call(&s, Method::GET, "/api/v1/me", Some(&blake), None).await.0, StatusCode::OK, "still signed in");
+
+    // The owner ends an administrator's.
+    let end = format!("{blakes}/sessions/{}", session_of(&blake_sessions));
+    assert_eq!(call(&s, Method::DELETE, &end, Some(&sam), None).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(call(&s, Method::GET, "/api/v1/me", Some(&blake), None).await.0, StatusCode::UNAUTHORIZED);
+    drop(jo);
+}
