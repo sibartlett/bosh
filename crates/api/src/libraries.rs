@@ -841,7 +841,7 @@ pub(crate) async fn scan_status(
     // A scan counts every file it finds, whatever work it turns out to be;
     // a profile whose limits hide works is told only of the files of
     // those it sees, so the counts hint at nothing hidden.
-    let status = if effective.access.rules().is_empty() { status } else { seen_only(status) };
+    let status = if effective.access.rules().is_empty() || !status.scanning { status } else { seen_only(status) };
     Json(status).into_response()
 }
 

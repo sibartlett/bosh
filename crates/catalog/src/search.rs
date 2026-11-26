@@ -315,16 +315,22 @@ impl Search {
         // Slips, when a word is one nothing it sees has or the words as
         // typed find nothing; what they find comes after, the closest
         // first.
+        // On the processor pool: for a profile that sees little, whether a
+        // word is one it has may look through many.
         let seen = self.seen(&index, access).await?;
-        let unknown = words.iter().any(|w| !index.has_prefix(w, &seen));
-        if unknown || found.is_empty() {
-            let (asked, index_) = (words.to_vec(), index.clone());
-            let slips = self.inner.cpu.run(move || index_.slips(&asked, &seen)).await?;
+        let (asked, nothing_found) = (words.to_vec(), found.is_empty());
+        let slips = self
+            .inner
+            .cpu
+            .run(move || {
+                let unknown = asked.iter().any(|w| !index.has_prefix(w, &seen));
+                if unknown || nothing_found { index.slips(&asked, &seen) } else { None }
+            })
+            .await?;
+        if let Some(slips) = slips {
             let mut seen: HashSet<Uuid> = found.iter().map(|f| f.id).collect();
-            if let Some(slips) = slips {
-                let names = catalog.names_matching(&slips, year, profile, access).await?;
-                found.extend(rank_slipped(words, names).into_iter().filter(|f| seen.insert(f.id)));
-            }
+            let names = catalog.names_matching(&slips, year, profile, access).await?;
+            found.extend(rank_slipped(words, names).into_iter().filter(|f| seen.insert(f.id)));
         }
         found.truncate(limit);
         Ok(found)
