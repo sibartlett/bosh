@@ -220,14 +220,26 @@
 
 /* A TV: the faces large enough to pick from across the room, and the
    screen the whole window's (no logo beside it). */
-html.tv div:has(> #content > .who) {
+html.tv div:has(> #content > :is(.who, .pin-screen)) {
   grid-template-columns: minmax(0, 1fr);
 }
-html.tv div:has(> #content > .who) > aside {
+html.tv div:has(> #content > :is(.who, .pin-screen)) > aside {
   display: none;
 }
-html.tv #content:has(> .who) {
+html.tv #content:has(> :is(.who, .pin-screen)) {
   grid-column: 1 / -1;
+  /* From the top, not centered in a height the TV's zoom may have grown. */
+  align-content: start;
+  padding-top: 64px;
+}
+/* The faces in a row across the screen; the PIN in the middle of it. */
+html.tv .who {
+  max-width: none;
+}
+html.tv .pin-screen {
+  width: auto;
+  max-width: none;
+  justify-self: center;
 }
 html.tv .who-faces {
   gap: 32px;
@@ -247,13 +259,29 @@ html.tv .who-choice:focus-visible .who-face {
   outline-width: 4px;
   outline-offset: 4px;
 }
+/* The whole PIN screen within the TV's height: the keys beside the field. */
+html.tv .pin-screen form {
+  display: grid;
+  grid-template-columns: auto auto;
+  column-gap: 48px;
+  align-items: start;
+}
+html.tv .pin-screen form > :last-child {
+  grid-column: 1;
+}
+html.tv .pin-page {
+  display: contents;
+}
 html.tv .pin-page .pin-keys {
-  grid-template-columns: repeat(3, 80px);
-  gap: 16px;
+  grid-column: 2;
+  grid-row: 1 / span 4;
+  margin-top: 0;
+  grid-template-columns: repeat(3, 64px);
+  gap: 12px;
 }
 html.tv .pin-page .pin-key {
-  height: 80px;
-  font-size: 26px;
+  height: 64px;
+  font-size: 24px;
 }
 html.tv .pin-key:focus-visible,
 html.tv .pin-input:focus-visible {

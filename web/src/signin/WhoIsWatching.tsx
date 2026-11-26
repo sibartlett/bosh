@@ -150,7 +150,7 @@ function PinScreen({ pick, main }: { pick: Pick; main?: Pick }) {
     return (
       <Door screen="pin-resting">
         {page}
-        <Panel>
+        <Panel className="pin-screen">
           {head(t("pin.restingTitle", { name: pick.name }))}
           <p className="mt-4 text-lg text-ink-soft [text-wrap:pretty]">
             {t("pin.resting")} {restingFor(pin.resting)} {t("pin.orAnother")}
@@ -168,7 +168,7 @@ function PinScreen({ pick, main }: { pick: Pick; main?: Pick }) {
     return (
       <Door screen="pin-stopped">
         {page}
-        <Panel>
+        <Panel className="pin-screen">
           {head(t("pin.stoppedTitle", { name: pick.name }))}
           <p className="mt-4 text-lg text-ink-soft [text-wrap:pretty]">
             {t("pin.stopped")} {main && main.id !== pick.id && t("pin.stoppedWho", { main: main.name })}
@@ -181,7 +181,7 @@ function PinScreen({ pick, main }: { pick: Pick; main?: Pick }) {
   return (
     <Door screen="pin">
       {page}
-      <Panel>
+      <Panel className="pin-screen">
         {head(t("pin.title", { name: pick.name }))}
         <form onSubmit={pin.submit} noValidate aria-busy={pin.pending || undefined} className="mt-8">
           <PinPad size="page" label={t("pin.label")} labelledBy={titleId} autoFocus value={pin.pin} onChange={pin.setPin} error={pin.error} inputRef={pin.input} readOnly={pin.pending} />
