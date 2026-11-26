@@ -432,6 +432,12 @@ async fn files_with_problems_say_why_and_can_be_tried_again() {
     assert_eq!(item["path"], "/movies/Beast (2026)/Beast.2026.1080p.WEB-DL.mkv");
     assert_eq!(item["library"]["name"], "Movies");
     assert_eq!(item["retrying"], false);
+    // A newer prober reads it again by itself.
+    let retrying = |version| {
+        let catalog = s.catalog.clone();
+        async move { catalog.problem_files(version).await.unwrap().items[0].retrying }
+    };
+    assert!(!retrying(Some(1)).await && retrying(Some(2)).await);
 
     let uri = format!("/api/v1/libraries/problems/{file}/retry");
     // Its folder offline, it can't be tried now.
@@ -470,6 +476,10 @@ async fn files_with_problems_say_why_and_can_be_tried_again() {
     assert_eq!(item["retry_at"], "2026-11-18T11:16:40Z");
     assert!(item.get("reason").is_none());
     assert_eq!(item["retrying"], false);
+    // Once its wait is over, it's due again.
+    s.write("UPDATE files SET probe_retry_at = 1794999000000").await;
+    assert_eq!(s.get("/api/v1/libraries/problems").await["items"][0]["retrying"], true);
+    s.write("UPDATE files SET probe_retry_at = 1795000600000").await;
     // Tried now, it keeps its count of tries until it's read, and failing
     // again counts on from there.
     assert_eq!(s.send(Method::POST, &uri, None).await.status(), StatusCode::ACCEPTED);

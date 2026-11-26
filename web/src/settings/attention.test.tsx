@@ -339,6 +339,22 @@ test("a file that fails again says so, and can be tried again", async () => {
   expect(screen.getByRole("button", { name: "Try Ronin.avi again now" })).toHaveProperty("disabled", false);
 });
 
+test("a file tried again stays trying when the list can't be read again", async () => {
+  let retried = false;
+  signedIn({
+    "GET /api/v1/libraries/problems": () =>
+      retried ? { status: 500, body: { code: "internal", message: "Broke." } } : { status: 200, body: { items: [rejected], total: 1 } },
+    "POST /api/v1/libraries/problems/p2/retry": () => {
+      retried = true;
+      return { status: 202 };
+    },
+  });
+  start("/settings/libraries/problems");
+  await userEvent.click(await screen.findByRole("button", { name: "Try Ronin.avi again now" }));
+  expect(await screen.findByText("Broke.")).toBeTruthy();
+  expect(screen.getByText(/Trying it again…/)).toBeTruthy();
+});
+
 test("a file in a folder that's offline can't be tried now, and says why", async () => {
   signedIn({
     "GET /api/v1/libraries/problems": () => ({ status: 200, body: { items: [unreadable], total: 1 } }),
@@ -367,7 +383,7 @@ test("a library's card shows its scan's stages and time left while it runs, then
   expect(await screen.findByText(/^Last scanned (today|yesterday|Nov 24)/)).toBeTruthy();
 
   status = { ...idle, scanning: true, first: true, listed: false, found: 900, to_read: 900, read: 120, grouped: 100, files: 100, identified: 40, fetched: 10 };
-  stream.send("scan_started", { library: "l1", location: "f1" });
+  stream.send("scan_started", { library: "l1", location: "f1", scan: 1 });
   const scan = await screen.findByRole("group", { name: "Scanning" });
   expect(within(scan).getByText("Working out the time left…")).toBeTruthy();
   const stages = within(scan).getAllByRole("listitem").map((li) => li.textContent);
@@ -379,7 +395,7 @@ test("a library's card shows its scan's stages and time left while it runs, then
   expect(within(scan).getAllByRole("listitem")[1]?.textContent).toBe("Read (now)120");
 
   status = idle;
-  stream.send("scan_finished", { library: "l1", location: "f1" });
+  stream.send("scan_finished", { library: "l1", location: "f1", scan: 1 });
   expect(await screen.findByText(/^Last scanned/)).toBeTruthy();
   expect(screen.queryByRole("group", { name: "Scanning" })).toBeNull();
 });
@@ -396,6 +412,23 @@ test("a folder not watched is checked on a schedule, and one never scanned says 
   signedIn({ "GET /api/v1/libraries/l1": () => ({ status: 200, body: detail({ watched: false, walk_every_hours: 6, last_scanned: null, files: 0 }) }) });
   start("/settings/libraries");
   expect(await screen.findByText("Checks for changes every 6 hours · Last scanned not yet · 0 files")).toBeTruthy();
+});
+
+test("an offline folder is checking while the server says its scan is queued, ended events missed or not", async () => {
+  const stream = events();
+  let queued = true;
+  signedIn({
+    "GET /api/v1/libraries/l1": () => ({
+      status: 200,
+      body: detail({ reachable: false, offline_since: "2026-11-20T08:00:00Z", scan_queued: queued }),
+    }),
+  });
+  start("/settings/libraries");
+  expect(await screen.findByRole("button", { name: "Checking…" })).toBeTruthy();
+  // Its end missed: the stream's reset reads the folder again.
+  queued = false;
+  stream.send("reset", {});
+  expect(await screen.findByRole("button", { name: "Check again" })).toBeTruthy();
 });
 
 test("an offline folder says what that means, is checked again, and its files can be forgotten", async () => {
@@ -419,13 +452,13 @@ test("an offline folder says what that means, is checked again, and its files ca
   expect(sentTo(sent, "POST /api/v1/libraries/l1/locations/f1/scan")).toHaveLength(1);
   expect(await screen.findByRole("button", { name: "Checking…" })).toBeTruthy();
   // Another folder's scan ending isn't this one's.
-  stream.send("scan_started", { library: "l1", location: "f9" });
-  stream.send("scan_finished", { library: "l1", location: "f9" });
+  stream.send("scan_started", { library: "l1", location: "f9", scan: 9 });
+  stream.send("scan_finished", { library: "l1", location: "f9", scan: 9 });
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(screen.getByRole("button", { name: "Checking…" })).toBeTruthy();
   // Its own ends with the folder still offline: it can be checked again.
-  stream.send("scan_started", { library: "l1", location: "f1" });
-  stream.send("scan_finished", { library: "l1", location: "f1" });
+  stream.send("scan_started", { library: "l1", location: "f1", scan: 1 });
+  stream.send("scan_finished", { library: "l1", location: "f1", scan: 1 });
   expect(await screen.findByRole("button", { name: "Check again" })).toBeTruthy();
 
   await userEvent.click(screen.getByRole("button", { name: "The files are gone…" }));

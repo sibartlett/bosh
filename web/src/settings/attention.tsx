@@ -519,7 +519,7 @@ export function ProblemsPage() {
       {items.length > 0 && (
         <ul aria-label={t("attention.problems")} className="flex max-w-[52rem] flex-col gap-2">
           {items.map((file) => (
-            <ProblemRow key={file.id} file={file} />
+            <ProblemRow key={file.id} file={file} updatedAt={list.dataUpdatedAt} />
           ))}
         </ul>
       )}
@@ -561,19 +561,24 @@ function problemWords(file: ProblemFile): { reason: string; todo: string } {
   };
 }
 
-function ProblemRow({ file }: { file: ProblemFile }) {
+/** A file with a problem; `updatedAt` is when the list was last read. */
+function ProblemRow({ file, updatedAt }: { file: ProblemFile; updatedAt: number }) {
   const { t } = useTranslation("settings");
   const client = useQueryClient();
   const say = useSay();
   const words = problemWords(file);
+  // Tried again, it's trying until the list read since says otherwise:
+  // reading it again may fail.
+  const [askedAt, setAskedAt] = useState<number | null>(null);
   const retry = useMutation({
     mutationFn: () => call(api.POST("/api/v1/libraries/problems/{file}/retry", { params: { path: { file: file.id } } })),
     onSuccess: async () => {
+      setAskedAt(Date.now());
       say(t("attention.problem.tryingSaid"));
       await client.invalidateQueries({ queryKey: problemsQuery.queryKey });
     },
   });
-  const trying = file.retrying || retry.isPending;
+  const trying = file.retrying || retry.isPending || (askedAt !== null && updatedAt < askedAt);
   const later = file.retry_at ? t("attention.problem.retryAt", { when: when(file.retry_at) }) : t("attention.problem.nextScan");
   return (
     <li className="flex flex-wrap items-start gap-3 rounded-md border border-line bg-raised p-3">
