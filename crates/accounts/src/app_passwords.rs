@@ -364,9 +364,13 @@ impl Accounts {
         // As the token keeps it, so it matches.
         let device_id = crate::jellyfin::clean_device_id(device_id);
         if !device_id.is_empty() {
-            sqlx::query!("DELETE FROM jellyfin_tokens WHERE app_password_id = ?1 AND device_id = ?2", id, device_id)
-                .execute(&mut **tx)
-                .await?;
+            sqlx::query!(
+                "DELETE FROM jellyfin_tokens WHERE app_password_id = ?1 AND device_id = ?2 COLLATE NOCASE",
+                id,
+                device_id
+            )
+            .execute(&mut **tx)
+            .await?;
         }
         Ok(Some(MadeBy::AppPassword { id }))
     }

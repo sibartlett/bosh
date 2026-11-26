@@ -91,7 +91,7 @@ pub struct TokenViewer {
 
 /// A name from an app: unprintable characters out, cut to
 /// [`NAME_AT_MOST`].
-fn clean(text: &str) -> String {
+pub(crate) fn clean(text: &str) -> String {
     clean_to(text, NAME_AT_MOST)
 }
 
@@ -346,5 +346,7 @@ mod tests {
     fn names_from_apps_are_cleaned_and_bounded() {
         assert_eq!(clean(" Swiftfin\u{0} "), "Swiftfin");
         assert_eq!(clean(&"x".repeat(500)).len(), NAME_AT_MOST);
+        assert_eq!(clean_device_id(&"x".repeat(DEVICE_ID_AT_MOST)).len(), DEVICE_ID_AT_MOST, "kept whole");
+        assert_eq!(clean_device_id(&"x".repeat(DEVICE_ID_AT_MOST + 1)).len(), DEVICE_ID_AT_MOST);
     }
 }
