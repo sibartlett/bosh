@@ -287,7 +287,8 @@ test("Your server: the name, and the language and country from the browser, then
   await user.click(screen.getByRole("button", { name: "Continue" }));
   expect(await screen.findByRole("heading", { name: "Add a library" })).toBeTruthy();
   expect(sentTo(sent, "PATCH /api/v1/server/settings")[0]?.body).toEqual({ name: "Den", language: "fr", country: "GB" });
-  expect(readProgress(me.account.id)).toMatchObject({ at: "libraries", done: ["server"] });
+  // Where setup resumes follows the step shown, which may come a render after the step was done.
+  await vi.waitFor(() => expect(readProgress(me.account.id)).toMatchObject({ at: "libraries", done: ["server"] }));
 });
 
 test("a build without TMDB's key asks for the owner's, and says when TMDB refuses it", async () => {
