@@ -2,8 +2,9 @@
 // and editors, with a heading, a line saying what will happen, the action
 // named for what it does, and Cancel. The browser traps focus inside it,
 // closes it on Escape, and gives focus back when it closes.
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode, type Ref } from "react";
 import { cx } from "./cx";
+import { Icon, type IconName } from "./Icon";
 
 export function Dialog(props: {
   open: boolean;
@@ -16,6 +17,12 @@ export function Dialog(props: {
   /** The action, then Cancel. */
   actions?: ReactNode;
   className?: string;
+  /** Narrower, for a question with one field. */
+  narrow?: boolean;
+  /** A drawn icon in a chip above the heading. */
+  icon?: IconName;
+  /** The heading, for focus to go to when what the dialog says changes. */
+  headingRef?: Ref<HTMLHeadingElement>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const id = useId();
@@ -47,13 +54,24 @@ export function Dialog(props: {
         props.onClose();
       }}
       className={cx(
-        "m-auto w-[min(32rem,calc(100vw-32px))] rounded-lg border border-line bg-raised p-6 text-ink shadow-lg backdrop:bg-night/50",
+        "m-auto rounded-lg border border-line bg-raised p-6 text-ink shadow-lg backdrop:bg-night/50",
+        props.narrow ? "w-[min(26rem,calc(100vw-32px))]" : "w-[min(32rem,calc(100vw-32px))]",
         props.className,
       )}
     >
       {props.open && (
         <div className="flex flex-col gap-4">
-          <h2 id={`${id}-title`} className="font-display text-heading">
+          {props.icon && (
+            <span className="grid size-11 place-items-center rounded-md bg-tint-soft text-primary-soft">
+              <Icon name={props.icon} className="size-[22px]" />
+            </span>
+          )}
+          <h2
+            id={`${id}-title`}
+            ref={props.headingRef}
+            tabIndex={props.headingRef ? -1 : undefined}
+            className="font-display text-heading focus:outline-none"
+          >
             {props.title}
           </h2>
           {props.description && (

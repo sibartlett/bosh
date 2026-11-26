@@ -4,6 +4,7 @@
 // counts, the server's reach).
 import browse from "./browse.json";
 import common from "./common.json";
+import confirm from "./confirm.json";
 import home from "./home.json";
 import library from "./library.json";
 import person from "./person.json";
@@ -17,4 +18,4 @@ import signin from "./signin.json";
 import ui from "./ui.json";
 import work from "./work.json";
 
-export const en = { common, ui, shell, browse, home, library, search, person, work, player, remote, settings, setup, signin };
+export const en = { common, ui, shell, browse, home, library, search, person, work, player, remote, settings, setup, signin, confirm };

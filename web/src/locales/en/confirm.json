@@ -1,0 +1,14 @@
+{
+  "title": "Confirm it's you",
+  "lede": "Settings change the whole server, so Bosh asks for your password again. It asks again only after 4 hours away from Settings.",
+  "as": "Signed in as <strong>{{name}}</strong>",
+  "password": "Password",
+  "enterPassword": "Enter your password.",
+  "wrong": "That password doesn't match. Try again.",
+  "tooMany": "Too many tries. {{wait}}",
+  "tooManyNow": "Too many tries. Try again later.",
+  "confirm": "Confirm",
+  "checking": "Checking…",
+  "cancel": "Cancel",
+  "confirmed": "Confirmed. Bosh won't ask again for 4 hours."
+}

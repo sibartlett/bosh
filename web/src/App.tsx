@@ -6,6 +6,7 @@ import { lazy, Suspense, useEffect, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Navigate, Outlet, Route, Routes, useLocation, useOutletContext } from "react-router";
 import type { Me } from "./api";
+import { ConfirmAdmin } from "./confirm/ConfirmAdmin";
 import { HomePage } from "./home";
 import { setLanguage, type Language } from "./i18n";
 import { PlayerLayer, PlayerRoute } from "./player/layer";
@@ -34,6 +35,8 @@ export function App() {
       <PlayerLayer />
       {/* This browser as a player and a remote of the account, on every page. */}
       <RemoteLink />
+      {/* The password again, for any administration request refused until it's confirmed. */}
+      <ConfirmAdmin />
     </>
   );
 }
