@@ -583,9 +583,11 @@ them:
     starts in starts at once; the others are made `deferred`
     ([TRANSCODER.md](../docs/TRANSCODER.md#jobs)), their FFmpeg started by
     the first segment the player asks of them (an fMP4 one's inits, every
-    rendition's, made ahead and kept if the player's first request finds
-    them still what a process would make, so a seek into it starts FFmpeg
-    once, at the segment); the part it starts in is made first. The session's reports keep the jobs
+    rendition's, made ahead, made again ahead while the player hasn't come
+    when a process would make them otherwise (within the limits in
+    [TRANSCODER.md](../docs/TRANSCODER.md#jobs)), and kept if the
+    player's first request finds them still what a process would make, so
+    a seek into it starts FFmpeg once, at the segment); the part it starts in is made first. The session's reports keep the jobs
     of the parts after the one playing from expiring (a player reads
     ahead, and seeks back), and the one playing's while paused; a part's
     before the one playing ends when idle, as any job does. Its playlists
