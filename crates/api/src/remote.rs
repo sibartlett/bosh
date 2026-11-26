@@ -72,7 +72,9 @@ const ANSWER_WITHIN: Duration = Duration::from_secs(5);
 /// Messages a client may send in a burst, and a second after.
 const BURST: f64 = 40.0;
 const PER_SECOND: f64 = 20.0;
-/// Messages refused in a row for the pace before the socket is closed.
+/// Messages refused for the pace before the socket is closed. Each refusal
+/// counts one, each message let through takes one off, so a client that
+/// keeps on past its pace gets there however its messages are spaced.
 const REFUSED_AT_MOST: u32 = 100;
 
 /// The socket's messages and close codes, for the OpenAPI document's
@@ -285,6 +287,11 @@ impl Target for SocketPlayer {
     }
 }
 
+/// A command message's own `id`, if `value` is one that has it.
+fn command_id(value: &Value) -> Option<u64> {
+    (value["type"] == "command").then(|| value.get("id").and_then(Value::as_u64)).flatten()
+}
+
 /// `host` without the port its scheme has by default.
 fn without_default_port<'a>(scheme: &str, host: &'a str) -> &'a str {
     let default = if scheme.eq_ignore_ascii_case("https") { ":443" } else { ":80" };
@@ -396,8 +403,11 @@ struct Remote {
     /// The targets this client was told of, so it's told when one goes.
     shown: HashSet<Uuid>,
     pace: Pace,
-    /// Messages refused in a row for the pace.
+    /// Messages refused for the pace, less those let through since.
     refused: u32,
+    /// Whether the last message was refused for the pace: only the first
+    /// of a run of refusals is said.
+    refusing: bool,
     /// Checks since anything came from the client.
     silent: u32,
 }
@@ -428,6 +438,7 @@ impl Remote {
             shown: HashSet::new(),
             pace: Pace { tokens: BURST, at: now },
             refused: 0,
+            refusing: false,
             silent: 0,
         }
     }
@@ -462,7 +473,12 @@ impl Remote {
                     }
                     None | Some(Err(_)) => return,
                 },
-                Some((id, command)) = for_me.recv() => Next::say(RemoteOut::Command { id, command }),
+                // A command its sender gave up waiting for isn't carried
+                // out late: the sender was told it wasn't.
+                Some((id, command)) = for_me.recv() => match &self.player {
+                    Some((_, player)) if player.waiting().contains_key(&id) => Next::say(RemoteOut::Command { id, command }),
+                    _ => Next::Carry,
+                },
                 Some(answer) = answers.join_next() => match answer {
                     Ok(answer) => Next::say(answer),
                     Err(_) => Next::Carry,
@@ -520,7 +536,7 @@ impl Remote {
     /// The check every [`SESSION_CHECKED_EVERY`]: the sign-in still holds,
     /// and the client still answers.
     async fn checked(&mut self, socket: &mut WebSocket) -> Next {
-        if let close @ Next::Close(..) = self.still_signed_in().await {
+        if let close @ Next::Close(..) = self.still_signed_in(false).await {
             return close;
         }
         self.silent += 1;
@@ -532,8 +548,20 @@ impl Remote {
 
     /// Whether the sign-in still holds, as the same account and profile. A
     /// sign-in that can't be checked now is taken as holding until the next
-    /// check.
-    async fn still_signed_in(&self) -> Next {
+    /// check. `used`: for what the client asked (`hello`, `command`), which
+    /// counts as using the session, as a request does; the timed check
+    /// doesn't, so an idle tab doesn't keep a session alive.
+    async fn still_signed_in(&self, used: bool) -> Next {
+        // Used: the session is touched as it's checked. None there is
+        // signed out, or the database couldn't say: the check below tells
+        // them apart.
+        if used && let Some(now) = self.state.auth.viewer(&self.headers).await {
+            return if now.account == self.viewer.account && now.profile == self.viewer.profile {
+                Next::Carry
+            } else {
+                Next::Close(CLOSE_SIGNED_OUT, "Signed out, or the profile changed.")
+            };
+        }
         match self.state.auth.check(&self.headers).await {
             Err(()) => Next::Carry,
             Ok(Some(now)) if now.account == self.viewer.account && now.profile == self.viewer.profile => Next::Carry,
@@ -542,24 +570,26 @@ impl Remote {
     }
 
     /// `None` when a message may come now; else what's said, or the close
-    /// for a client that keeps on.
-    fn paced(&mut self, id: Option<u64>) -> Option<Next> {
+    /// for a client that keeps on. Checked before the message is read, so
+    /// a refused message costs nothing to speak of; `text` is read only
+    /// for the first refusal of a run, which alone is said (naming the
+    /// command it refused, if it was one), so refusals don't make as many
+    /// messages as they refuse.
+    fn paced(&mut self, text: Option<&str>) -> Option<Next> {
         if self.pace.allows(self.state.context.clock().elapsed()) {
-            self.refused = 0;
+            self.refused = self.refused.saturating_sub(1);
+            self.refusing = false;
             return None;
         }
         self.refused += 1;
-        if self.refused > REFUSED_AT_MOST {
+        if self.refused >= REFUSED_AT_MOST {
             return Some(Next::Close(CLOSE_POLICY, "Too many messages."));
         }
-        // A command's refusal is always said, for the remote waiting on
-        // it; other refusals only the first in a row, so they don't make
-        // as many messages as they refuse.
-        Some(if self.refused == 1 || id.is_some() {
-            Next::say(RemoteOut::error(id, ErrorCode::TooManyRequests, "Too many messages. Slow down."))
-        } else {
-            Next::Carry
-        })
+        if std::mem::replace(&mut self.refusing, true) {
+            return Some(Next::Carry);
+        }
+        let id = text.and_then(|text| command_id(&serde_json::from_str::<Value>(text).ok()?));
+        Some(Next::say(RemoteOut::error(id, ErrorCode::TooManyRequests, "Too many messages. Slow down.")))
     }
 
     async fn message(
@@ -568,12 +598,12 @@ impl Remote {
         commands: &mpsc::Sender<(u64, Command)>,
         answers: &mut JoinSet<RemoteOut>,
     ) -> Next {
-        // A command's own number, read leniently, so a refusal names it.
-        let value = serde_json::from_str::<Value>(text).ok();
-        let id = value.as_ref().filter(|v| v["type"] == "command").and_then(|v| v.get("id")).and_then(Value::as_u64);
-        if let Some(refused) = self.paced(id) {
+        if let Some(refused) = self.paced(Some(text)) {
             return refused;
         }
+        // A command's own number, read leniently, so a refusal names it.
+        let value = serde_json::from_str::<Value>(text).ok();
+        let id = value.as_ref().and_then(command_id);
         let message = match value.map(serde_json::from_value::<RemoteIn>) {
             Some(Ok(message)) => message,
             Some(Err(err)) => {
@@ -586,7 +616,7 @@ impl Remote {
             None => return Next::say(RemoteOut::error(None, ErrorCode::BadRequest, "Messages are JSON.")),
         };
         match message {
-            RemoteIn::Hello { device, name, can } => match self.still_signed_in().await {
+            RemoteIn::Hello { device, name, can } => match self.still_signed_in(true).await {
                 Next::Carry => self.hello(device, name, can, commands),
                 close => close,
             },
@@ -604,7 +634,7 @@ impl Remote {
                 Next::Carry
             }
             RemoteIn::Command { id, target, command } => {
-                if let close @ Next::Close(..) = self.still_signed_in().await {
+                if let close @ Next::Close(..) = self.still_signed_in(true).await {
                     return close;
                 }
                 if answers.len() >= COMMANDS_IN_FLIGHT {

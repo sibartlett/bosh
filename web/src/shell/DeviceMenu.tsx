@@ -88,11 +88,7 @@ export function DeviceMenu() {
         <h2 className="hidden px-2 pt-1 font-display text-subheading wide:block">Casting</h2>
         <div id="remote" aria-live="polite">
           {on && <NowPlaying key={on.id} target={on} />}
-          {missing && (
-            <p className="px-2.5 pt-1 pb-2 text-sm text-muted">
-              {missing} isn't open right now, so Play and Resume wait for it. Choose This browser to play here.
-            </p>
-          )}
+          {missing && <p className="px-2.5 pt-1 pb-2 text-sm text-muted">{missing}</p>}
         </div>
         <p className="px-2.5 pt-1 pb-1.5 text-xs font-medium text-muted">Play and Resume go to</p>
         <div id="device-list" className="flex flex-col gap-0.5">

@@ -229,6 +229,7 @@ function open() {
     update({ online: false, self: null, targets: [] });
     dropPending("Lost the connection to the server. Try again.");
     clearTimeout(held);
+    held = undefined;
     if (!wanted) return;
     // A sign-in that ended goes to sign-in; a profile that changed
     // connects again as the new one.
@@ -331,16 +332,34 @@ export function chooseTarget(target: Target | null) {
  * for this browser, or while the one chosen isn't there (`away`).
  */
 export function playsOn(of: Remote = remote): Target | null {
-  const chosen = of.chosen;
-  if (!chosen) return null;
-  const target =
-    of.targets.find((t) => t.id === chosen.id) ??
-    (chosen.device ? of.targets.find((t) => t.kind === "player" && t.device === chosen.device) : undefined);
+  const target = listedChosen(of);
   return target?.reachable ? target : null;
 }
 
-/** The name of the target chosen while it isn't there (closed, or reconnecting); else null. */
+/** The target chosen as listed now, by its id or its device, reachable or not. */
+function listedChosen(of: Remote): Target | undefined {
+  const chosen = of.chosen;
+  if (!chosen) return undefined;
+  return (
+    of.targets.find((t) => t.id === chosen.id) ??
+    (chosen.device ? of.targets.find((t) => t.kind === "player" && t.device === chosen.device) : undefined)
+  );
+}
+
+/**
+ * Why Play can't go to the target chosen, said by its name, while it isn't
+ * there (closed, or reconnecting) or is on another profile; else null.
+ */
 export function away(of: Remote = remote): string | null {
+  const chosen = of.chosen;
+  if (!chosen || playsOn(of)) return null;
+  return listedChosen(of)
+    ? `${chosen.name} is on another profile. Switch it to this profile to play there, or choose This browser.`
+    : `${chosen.name} isn't open right now. Open Bosh there, or choose This browser.`;
+}
+
+/** The name of the target chosen, while Play can't go there; else null. */
+export function awayName(of: Remote = remote): string | null {
   return of.chosen && !playsOn(of) ? of.chosen.name : null;
 }
 

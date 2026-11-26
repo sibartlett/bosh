@@ -225,6 +225,14 @@ test("a burst of changes is reported as its last, not each one", async () => {
   for (let i = 1; i <= 10; i++) socket.say({ type: "command", id: 1 + i, command: { type: "seek", position_ms: i * 60_000 } });
   await vi.waitFor(() => expect(states(socket).at(-1)).toMatchObject({ position_ms: 600_000 }));
   expect(states(socket).length - before).toBeLessThanOrEqual(2);
+
+  // Dropped with a report held back: connected again, it reports.
+  socket.say({ type: "command", id: 20, command: { type: "seek", position_ms: 60_000 } });
+  socket.say({ type: "command", id: 21, command: { type: "seek", position_ms: 120_000 } });
+  socket.drop(1006);
+  await vi.waitFor(() => expect(sockets.length).toBe(2), { timeout: 3000 });
+  const second = await connected(sockets);
+  await vi.waitFor(() => expect(states(second).at(-1)).toMatchObject({ work: "w1", position_ms: 120_000 }));
 });
 
 test("the menu lists the account's players, and Play goes to the one chosen", async () => {
@@ -288,6 +296,12 @@ test("the menu lists the account's players, and Play goes to the one chosen", as
   await vi.waitFor(() => expect(screen.getByRole("button", { name: "Casting and remote control, Play goes to Firefox on Linux" })).toBeTruthy());
   await user.click(screen.getByRole("button", { name: "Play on Firefox on Linux" }));
   expect(commands(socket).at(-1)).toMatchObject({ target: "t-laptop-2", command: { type: "play", work: "w1" } });
+
+  // Switched to another profile: Play says so.
+  socket.say({ type: "target", target: { ...laptop, id: "t-laptop-2", reachable: false, state: { playing: "idle" } } });
+  await vi.waitFor(() => expect(screen.getByRole("button", { name: "Casting and remote control" })).toBeTruthy());
+  await user.click(screen.getByRole("button", { name: "Play on Firefox on Linux" }));
+  expect(await screen.findByText(/Firefox on Linux is on another profile/)).toBeTruthy();
 
   // Choosing This browser plays here again.
   await user.click(trigger);

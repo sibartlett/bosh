@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::net::SocketAddr;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -24,11 +24,19 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 use uuid::Uuid;
 
 /// Signs in by the `x-test-as` header's name, while the name is signed in;
-/// checks can't tell while `unsure`.
+/// checks can't tell while `unsure`. Counts the times the sign-in was used
+/// (`viewer`), as against only checked.
 #[derive(Clone, Default)]
-struct ByName(Arc<Mutex<HashMap<&'static str, Viewer>>>, Arc<AtomicBool>);
+struct ByName(Arc<Mutex<HashMap<&'static str, Viewer>>>, Arc<AtomicBool>, Arc<AtomicUsize>);
 
 impl ByName {
+    fn used(&self) -> usize {
+        self.2.load(Ordering::SeqCst)
+    }
+    fn find(&self, headers: &HeaderMap) -> Option<Viewer> {
+        let name = headers.get("x-test-as").and_then(|v| v.to_str().ok()).unwrap_or_default();
+        self.0.lock().unwrap().get(name).copied()
+    }
     fn unsure(&self, unsure: bool) {
         self.1.store(unsure, Ordering::SeqCst);
     }
@@ -42,9 +50,8 @@ impl ByName {
 
 impl Auth for ByName {
     fn viewer<'a>(&'a self, headers: &'a HeaderMap) -> Pin<Box<dyn Future<Output = Option<Viewer>> + Send + 'a>> {
-        let name = headers.get("x-test-as").and_then(|v| v.to_str().ok()).unwrap_or_default();
-        let viewer = self.0.lock().unwrap().get(name).copied();
-        Box::pin(std::future::ready(viewer))
+        self.2.fetch_add(1, Ordering::SeqCst);
+        Box::pin(std::future::ready(self.find(headers)))
     }
 
     fn check<'a>(
@@ -54,7 +61,7 @@ impl Auth for ByName {
         if self.1.load(Ordering::SeqCst) {
             return Box::pin(std::future::ready(Err(())));
         }
-        Box::pin(async move { Ok(self.viewer(headers).await) })
+        Box::pin(std::future::ready(Ok(self.find(headers))))
     }
 }
 
@@ -456,7 +463,8 @@ async fn refusals_name_the_command() {
     .await;
     let refused = next(&mut socket).await;
     assert_eq!((refused["id"].clone(), refused["code"].clone()), (json!(3), json!("bad_request")));
-    // Past the pace: every command's refusal is said, by its id.
+    // Past the pace: the first refusal of the run is said, by its id, and
+    // not the rest.
     for n in 0..60u64 {
         say(
             &mut socket,
@@ -465,13 +473,54 @@ async fn refusals_name_the_command() {
         .await;
     }
     let mut paced = Vec::new();
-    for _ in 0..60 {
-        let answer = next(&mut socket).await;
-        if answer["code"] == "too_many_requests" {
+    while let Ok(Some(Ok(Message::Text(text)))) = tokio::time::timeout(Duration::from_millis(300), socket.next()).await
+    {
+        let answer: Value = serde_json::from_str(&text).unwrap();
+        if answer["message"] == "Too many messages. Slow down." {
             paced.push(answer["id"].as_u64().unwrap());
         }
     }
-    assert!(!paced.is_empty() && paced.iter().all(|id| *id >= 100), "{paced:?}");
+    assert!(paced.len() == 1 && paced[0] > 100, "{paced:?}");
+}
+
+#[tokio::test]
+async fn a_client_past_its_pace_is_closed_however_it_spaces_its_messages() {
+    let server = server().await;
+    let mut socket = connect(&server, "sam").await;
+    next(&mut socket).await;
+    // Fast enough that most are refused, slow enough that the pace lets
+    // one through now and then.
+    let (mut out, mut back) = socket.split();
+    let sending = tokio::spawn(async move {
+        while out.send(Message::Binary(vec![0; 8].into())).await.is_ok() {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+    });
+    let closed = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match back.next().await {
+                Some(Ok(Message::Close(frame))) => return frame.map(|f| u16::from(f.code)),
+                Some(Ok(_)) => {}
+                _ => return None,
+            }
+        }
+    })
+    .await;
+    sending.abort();
+    assert_eq!(closed.unwrap(), Some(1008));
+}
+
+#[tokio::test]
+async fn what_a_client_asks_counts_as_using_its_sign_in_and_the_timed_check_doesnt() {
+    let server = server_checking(Duration::from_millis(100)).await;
+    let mut socket = connect(&server, "sam").await;
+    next(&mut socket).await;
+    let connected = server.auth.used();
+    // Two checks (a third unanswered would close it: nothing reads here).
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    assert_eq!(server.auth.used(), connected, "checks didn't use it");
+    hello(&mut socket, "Laptop").await;
+    assert_eq!(server.auth.used(), connected + 1);
 }
 
 #[tokio::test]

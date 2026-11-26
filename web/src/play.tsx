@@ -14,7 +14,7 @@ import { workQuery, type CopyInfo, type Me } from "./api";
 import { folderOf, useFolders, type Folder } from "./folders";
 import { timeLeft, when } from "./format";
 import { PlayMark, share } from "./browse";
-import { away, playsOn, sendCommand, useRemote } from "./remote/socket";
+import { away, awayName, playsOn, sendCommand, useRemote } from "./remote/socket";
 import { Button, Icon, Menu, Notice } from "./ui";
 
 /** What the player is asked to play: from where, which copy, which audio and subtitles (null: none). */
@@ -52,7 +52,8 @@ export function PlayButton(props: {
   const remote = useRemote();
   const on = playsOn(remote);
   // The player chosen, while it isn't open: Play waits for it, not here.
-  const missing = away(remote);
+  const missing = awayName(remote);
+  const why = away(remote);
   const where = on?.name ?? missing;
   // What became of Play sent to another player, said while it's still
   // where Play goes.
@@ -66,8 +67,8 @@ export function PlayButton(props: {
   const start = (start_ms?: number, here = false) => {
     if (!props.available) return;
     const choice = props.choice ?? {};
-    if (missing && !here) {
-      setSaid(`${missing} isn't open right now. Open Bosh there, or choose This browser in the casting menu.`);
+    if (why && !here) {
+      setSaid(why);
       return;
     }
     if (on && !here) {

@@ -391,13 +391,15 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   a player until it disconnects, then `state` whenever its state changes;
   it's sent `announced` with its id, and `command`s for it, each with an
   `id` it answers with `answer` (`ok`, and a `message` when not); a player
-  that doesn't answer within 5 seconds is reported as not answering. A
+  that doesn't answer within 5 seconds is reported as not answering, and
+  a command still waiting to go to it then isn't sent late. A
   remote sends `command` with its own `id` and a target, answered `done`
   once the player answered, or `error` (the API's codes; a refusal
   carries the command's `id` when it could be read). An account has at
   most 32 players open; a client may send 20 messages a second (bursts of
-  40), up to 64 KiB each, and is closed (1008) after 100 refusals in a
-  row.
+  40), up to 64 KiB each. Only the first refusal of a run is said, and a
+  client is closed (1008) at 100 refusals, each message let through
+  taking one off.
 - **Profiles until phase 1b**: a command reaches a player on the sender's
   own profile only. Another profile's player of the same account is
   listed (`reachable: false`, its name only: its state is shown idle) and
@@ -410,7 +412,8 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   only (a browser's `Origin` must match the address it asked: `Host`, or
   behind a proxy the first `X-Forwarded-Host` or `Forwarded` host); the
   socket checks the sign-in every 30 seconds (without counting as the
-  session being used) and before each `hello` and `command`, and closes
+  session being used) and before each `hello` and `command` (which do
+  count, as a request does), and closes
   with code 4401 when it ends or the profile changes, and 1001 when the
   server stops. A sign-in that can't be checked for the moment (the
   database busy) keeps the socket. Each check also pings, and a client
