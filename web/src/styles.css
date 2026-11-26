@@ -141,6 +141,12 @@
     font-size: var(--text-title);
     line-height: var(--text-title--line-height);
   }
+  /* Placeholders in the muted ink, at full strength, as the mockup has them
+     (preflight's half-strength ink falls below 4.5:1 on paper). */
+  ::placeholder {
+    color: var(--color-muted);
+    opacity: 1;
+  }
   button:not(:disabled) {
     cursor: pointer;
   }
