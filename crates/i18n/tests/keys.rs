@@ -139,19 +139,39 @@ fn errors_are_made_from_keys_not_words() {
 
 /// What follows a key in the code up to the end of what it's part of: the
 /// call chain it starts (`Text::new("…").with("a", …)`), the list it's in
-/// (`t_with(…, "…", &[("a", …)])`) or the struct it's a field of (`why:
-/// "…", most: …`). It ends at a `,` or `;` once the brackets the key is in
-/// are closed, or at a `}`.
-fn statement(after: &str) -> &str {
+/// (`t_with(…, "…", &[("a", …)])`), the struct it's a field of (`why:
+/// "…", most: …`) or the match arm it ends (`… => "…",`). It ends at a `,`
+/// or `;` once the brackets the key is in are closed (at a `,` beside it
+/// too, for an arm), or at a `}`. String literals and comments are passed
+/// over whole.
+fn statement<'a>(before: &str, after: &'a str) -> &'a str {
+    let arm = before.trim_end().ends_with("=>");
+    let bytes = after.as_bytes();
     let mut depth = 0i32;
-    for (at, c) in after.char_indices() {
-        match c {
-            '(' | '[' => depth += 1,
-            ')' | ']' => depth -= 1,
-            ',' | ';' if depth < 0 => return &after[..at],
-            '}' | '{' | ';' if depth <= 0 => return &after[..at],
+    let mut at = 0;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'"' => {
+                at += 1;
+                while at < bytes.len() && bytes[at] != b'"' {
+                    at += if bytes[at] == b'\\' { 2 } else { 1 };
+                }
+            }
+            b'/' if bytes.get(at + 1) == Some(&b'/') => {
+                while at < bytes.len() && bytes[at] != b'\n' {
+                    at += 1;
+                }
+            }
+            b'/' if bytes.get(at + 1) == Some(&b'*') => {
+                at = after[at..].find("*/").map_or(bytes.len(), |end| at + end + 1);
+            }
+            b'(' | b'[' => depth += 1,
+            b')' | b']' => depth -= 1,
+            b',' | b';' if depth < 0 || (arm && depth == 0) => return &after[..at],
+            b'}' | b'{' | b';' if depth <= 0 => return &after[..at],
             _ => {}
         }
+        at += 1;
     }
     after
 }
@@ -174,18 +194,32 @@ fn every_name_in_the_words_is_given_where_the_key_is_used() {
         if wanted.is_empty() {
             continue;
         }
+        // A name is given as a literal (`.with("a", …)`, `("a", …)`), or
+        // as a field beside a key that's a field itself (`why: "…", a: …`).
+        let given: Vec<(String, Regex, Regex)> = wanted
+            .iter()
+            .map(|name| {
+                let literal = Regex::new(&format!(r#""{name}""#)).unwrap();
+                let field = Regex::new(&format!(r"^\s*,(?:[^,]*,)*?\s*{name}\s*:([^:]|$)")).unwrap();
+                (name.clone(), literal, field)
+            })
+            .collect();
         let literal = format!("\"{base}\"");
         for (path, text) in &sources {
             for (at, _) in text.match_indices(&literal) {
-                let window = statement(&text[at + literal.len()..]);
-                for name in &wanted {
-                    let given = if name == "count" {
-                        window.contains(".count(") || window.contains("t_count")
+                let before = &text[..at];
+                let window = statement(before, &text[at + literal.len()..]);
+                let a_field = before.trim_end().ends_with(':');
+                for (name, literal, field) in &given {
+                    let found = if name == "count" {
+                        // `.count(n)` after the key, or `t_count(…, "…", n, …)`
+                        // around it.
+                        let call = &before[before.floor_char_boundary(before.len().saturating_sub(80))..];
+                        window.contains(".count(") || call.contains("t_count(")
                     } else {
-                        let token = Regex::new(&format!(r#""{name}"|\b{name}\s*:([^:]|$)"#)).unwrap();
-                        token.is_match(window)
+                        literal.is_match(window) || (a_field && field.is_match(window))
                     };
-                    if !given {
+                    if !found {
                         missing.push(format!("{key}: {{{{{name}}}}} ({})", short(path)));
                     }
                 }
@@ -197,15 +231,24 @@ fn every_name_in_the_words_is_given_where_the_key_is_used() {
 
 #[test]
 fn a_keys_statement_ends_where_it_does() {
+    let call = "Text::new(";
     assert_eq!(
         statement(
+            call,
             r#").with("name", name),
         SettingsError::Missing(name) => Text::new("x").with("name", name),"#
         ),
         r#").with("name", name)"#
     );
-    assert_eq!(statement(r#", &[("library", &library.name)]);"#), r#", &[("library", &library.name)])"#);
-    assert_eq!(statement(", most: STREAMS_AT_MOST });"), ", most: STREAMS_AT_MOST ");
+    assert_eq!(statement("t_with(l, ", r#", &[("library", &library.name)]);"#), r#", &[("library", &library.name)])"#);
+    assert_eq!(statement("why: ", ", most: STREAMS_AT_MOST });"), ", most: STREAMS_AT_MOST ");
+    assert_eq!(statement("A => ", r#", B => Text::new("x").with("name", n) }"#), "", "an arm ends at its comma");
+    assert_eq!(
+        statement(call, r#").with("a", "x(").with("b", format!("{b}")); later("name")"#),
+        r#").with("a", "x(").with("b", format!("{b}"))"#,
+        "brackets in literals don't count"
+    );
+    assert_eq!(statement(call, ") // (see\n.with(\"a\", a);"), ") // (see\n.with(\"a\", a)");
 }
 
 #[test]

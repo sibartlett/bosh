@@ -131,13 +131,11 @@ pub(crate) fn require(schema: &Schema, has: impl Fn(&str) -> bool) -> Result<(),
 fn check_type(name: &str, prop: &Value, value: &Value) -> Result<(), SettingsError> {
     let types: Vec<&str> = match prop.get("type") {
         Some(Value::String(t)) => vec![t.as_str()],
+        // No type named (`"type": []`) is no constraint.
+        Some(Value::Array(ts)) if ts.is_empty() => return Ok(()),
         Some(Value::Array(ts)) => ts.iter().filter_map(Value::as_str).collect(),
         _ => return Ok(()),
     };
-    // No type named (`"type": []`) is no constraint.
-    if types.is_empty() {
-        return Ok(());
-    }
     let fits = |t: &str| match t {
         "string" => value.is_string(),
         "integer" => value.is_i64() || value.is_u64(),
