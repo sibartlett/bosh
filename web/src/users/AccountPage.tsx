@@ -462,7 +462,7 @@ function Danger(props: { account: Account; manage: boolean; own: boolean; owners
       )}
       {asking === "delete" && (
         <AskFirst
-          title={t("delete.title", { name })}
+          title={t("delete.title", { name, signIn: account.name })}
           confirm={profiles.length > 1 ? t("delete.confirmMany", { sign: account.name, count: profiles.length }) : t("delete.confirm", { sign: account.name })}
           busy={remove.isPending && t("delete.deleting")}
           error={remove.error}

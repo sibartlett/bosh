@@ -178,7 +178,7 @@ function Editor(props: {
   const ids = (part: Part) => partId(props.profile, part);
   return (
     <div className="flex flex-col gap-6">
-      {top && main && <Ceiling top={top} main={main} name={name} systems={systems} libraries={props.libraries} />}
+      {top && main && <Ceiling top={top} main={main} name={name} systems={systems} libraries={props.libraries} mainEditing={!props.admin} />}
       {failedAt && failedAt.part === null && <Problem error={asError(failedAt.error)} />}
       <LibrariesPart
         id={ids("libraries")}
@@ -236,7 +236,7 @@ function Editor(props: {
 }
 
 /** "Priya's own limits are as far as Mila can go." */
-function Ceiling(props: { top: Limits; main: string; name: string; systems: RatingSystem[]; libraries: Library[] }) {
+function Ceiling(props: { top: Limits; main: string; name: string; systems: RatingSystem[]; libraries: Library[]; mainEditing: boolean }) {
   const { t } = useTranslation(["limits", "common"]);
   const age = ageOf(props.top.age, props.systems);
   const parts = [
@@ -255,6 +255,8 @@ function Ceiling(props: { top: Limits; main: string; name: string; systems: Rati
       <p>
         {t("ceiling.theirs", { main: props.main, limits: parts.join(t("common:list.separator")) })} {t("ceiling.grayed")}
       </p>
+      {/* A main profile's save narrows whatever an administrator set wider, not only what it touched. */}
+      {props.mainEditing && <p className="text-sm text-muted">{t("ceiling.saving", { name: props.name })}</p>}
     </Notice>
   );
 }

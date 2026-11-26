@@ -9,7 +9,8 @@
     "libraries": "{{libraries}} only",
     "rating": "rated up to {{rating}}",
     "age": "rated up to age {{age}}",
-    "grayed": "Choices past them are grayed out."
+    "grayed": "Choices past them are grayed out.",
+    "saving": "Saving also brings {{name}} within your account's limits."
   },
   "libraries": {
     "title": "Libraries",

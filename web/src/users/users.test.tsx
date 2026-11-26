@@ -102,12 +102,12 @@ test("the accounts list: two lines each, an account versus a profile, and filter
   expect(screen.getByText(/is a person who signs in/)).toBeTruthy();
   expect(screen.getByText(/is someone watching on an account/)).toBeTruthy();
   expect(screen.getByText("4 accounts, 6 profiles")).toBeTruthy();
-  // Three segments; Away from home network and Disabled in More.
+  // Three segments; Away from home and Disabled in More.
   const filter = screen.getByRole("group", { name: "Show" });
   expect(within(filter).getAllByRole("radio").map((r) => r.closest("label")?.textContent)).toEqual(["Everyone 4", "Administrators 2", "No two-step 2"]);
   await userEvent.click(within(filter).getByLabelText("Administrators 2"));
   expect(screen.getByText("2 of 4 accounts")).toBeTruthy();
-  await userEvent.selectOptions(screen.getByLabelText("More ways to show accounts"), "Away from home network (1)");
+  await userEvent.selectOptions(screen.getByLabelText("More ways to show accounts"), "Away from home (1)");
   expect(within(screen.getByRole("list", { name: "Accounts" })).getByText("Priya")).toBeTruthy();
   expect(screen.getByText("1 of 4 accounts")).toBeTruthy();
   // A household of 3 has no search; one of 30 has.
@@ -180,7 +180,7 @@ test("deleting an account says what goes with it, then goes back to the list", a
   const sent = signedIn({ [`DELETE /api/v1/accounts/${PRIYA_A}`]: () => ({ status: 204 }) });
   start(`/settings/users/a/${PRIYA_A}`);
   await userEvent.click(await screen.findByRole("button", { name: "Delete the account…" }));
-  const dialog = await screen.findByRole("dialog", { name: "Delete Priya's account?" });
+  const dialog = await screen.findByRole("dialog", { name: "Delete Priya's account (priya.n)?" });
   expect(within(dialog).getByText("2 profiles: Priya and Mila")).toBeTruthy();
   expect(within(dialog).getByText(/Requests they made stay/)).toBeTruthy();
   // Cancel has focus: the safe choice.
@@ -277,6 +277,9 @@ test("a profile can't be an administrator while its main profile is a member", a
   expect((within(role).getByLabelText("Administrator") as HTMLInputElement).disabled).toBe(true);
   expect((within(role).getByLabelText("Member") as HTMLInputElement).disabled).toBe(false);
   expect(screen.getByText(/can't be an administrator while Priya, the account's main profile, is a member/)).toBeTruthy();
+  // An administrator's saves aren't narrowed, so the main profile's line isn't theirs.
+  expect(await screen.findByText(/own limits are as far as Mila can go/)).toBeTruthy();
+  expect(screen.queryByText(/Saving also brings/)).toBeNull();
 });
 
 test("handing over ownership asks for the password, and says when it's wrong", async () => {

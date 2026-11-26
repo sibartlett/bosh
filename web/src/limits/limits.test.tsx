@@ -194,6 +194,7 @@ test("a main profile's own limits are as far as its other profiles go: past them
   );
   start(`/account/profiles/${MILA}`);
   expect(await screen.findByText("Priya's own limits are as far as Mila can go.")).toBeTruthy();
+  expect(screen.getByText("Saving also brings Mila within your account's limits.")).toBeTruthy();
   // Libraries past hers, and Every library, are grayed out, not hidden.
   expect((screen.getByLabelText(/Every library/) as HTMLInputElement).disabled).toBe(true);
   expect((screen.getByRole("checkbox", { name: /Not one of Priya's libraries/ }) as HTMLInputElement).disabled).toBe(true);
