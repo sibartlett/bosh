@@ -326,13 +326,19 @@ impl Accounts {
     /// Every account, for administrators.
     pub async fn accounts(&self, viewer: &SessionViewer) -> Result<Vec<Account>, AccountsError> {
         self.administration(viewer).await?;
-        self.accounts_where(None).await
+        let mut accounts = self.accounts_where(None).await?;
+        for account in &mut accounts {
+            hide_sessions_use(viewer, account);
+        }
+        Ok(accounts)
     }
 
     /// One account, for administrators, or its own main profile.
     pub async fn account(&self, viewer: &SessionViewer, id: Uuid) -> Result<Account, AccountsError> {
         self.own_or_administered(viewer, id).await?;
-        self.account_row(id).await
+        let mut account = self.account_row(id).await?;
+        hide_sessions_use(viewer, &mut account);
+        Ok(account)
     }
 
     /// Checks `viewer` may read `account`: it's their own and they're its
@@ -863,8 +869,9 @@ impl Accounts {
             return Err(AccountsError::NotFound);
         }
         self.administration(viewer).await?;
-        sessions_seen(viewer, &target)?;
-        self.manage(viewer, &target).await
+        // `manage`'s owner rule, as not found: the owner's and
+        // administrators' sessions aren't seen by other administrators.
+        sessions_seen(viewer, &target)
     }
 
     /// Changes the account's own password, with the current one, from its
@@ -922,6 +929,14 @@ fn sessions_seen(viewer: &SessionViewer, account: &Account) -> Result<(), Accoun
         return Err(AccountsError::NotFound);
     }
     Ok(())
+}
+
+/// Leaves out when `account`'s sessions were last used where `viewer`
+/// doesn't see them ([`sessions_seen`]); its own account's always shows.
+fn hide_sessions_use(viewer: &SessionViewer, account: &mut Account) {
+    if account.id != viewer.account && sessions_seen(viewer, account).is_err() {
+        account.last_seen = None;
+    }
 }
 
 /// How who asks reaches a profile.

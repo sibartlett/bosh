@@ -72,7 +72,7 @@ Each profile has one role:
 | Role | May |
 |---|---|
 | **Owner** | Everything an administrator may, and make or unmake administrators. One per server: the main profile of the first account |
-| **Administrator** | Manage libraries, connections, Live TV, automation, accounts and invitations, and see everyone's activity |
+| **Administrator** | Manage libraries, connections, Live TV, automation, accounts and invitations, and see everyone's activity, but the owner's and administrators' sessions ([Sessions](#sessions)) |
 | **Member** | Use what their limits allow; want titles (phase 7), and ask for them (phase 8) |
 
 - Administration asks the account's password again, however the session
@@ -427,7 +427,8 @@ The web client's sign-ins:
   sessions in the web client (from the account's main profile);
   administrators see and end members' accounts' sessions. The owner's and
   administrators' accounts' sessions are the owner's alone to see and
-  end: to any other administrator they answer as not there. An
+  end: to any other administrator they answer as not there, and their
+  accounts show no last use (`last_seen`). An
   administrator sees their own account's from its main profile, as anyone
   does.
 - A session that ends, whose account is disabled, or that a password change

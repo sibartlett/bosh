@@ -1174,8 +1174,36 @@ async fn the_owners_and_administrators_sessions_are_the_owners_alone() {
     let (_, sam_sessions) = call(&s, Method::GET, &format!("{sams}/sessions"), Some(&sam), None).await;
     let (_, blake_sessions) = call(&s, Method::GET, &format!("{blakes}/sessions"), Some(&sam), None).await;
 
-    // Another administrator sees members' and its own, not the owner's or
-    // another administrator's, and ends none of them.
+    // Another administrator is asked to confirm first, as for anything of
+    // administration's.
+    s.clock.advance(Duration::from_secs(5 * 3600));
+    for (method, uri) in [
+        (Method::GET, format!("{sams}/sessions")),
+        (Method::DELETE, format!("{blakes}/sessions/{}", session_of(&blake_sessions))),
+        (Method::POST, format!("{blakes}/sign-out-everywhere")),
+    ] {
+        let (status, body) = call(&s, method.clone(), &uri, Some(&alex), None).await;
+        assert_eq!(
+            (status, body["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("confirmation_required")),
+            "{method} {uri}"
+        );
+    }
+    for cookie in [&sam, &alex] {
+        let confirm = json!({ "password": PASSWORD });
+        assert_eq!(
+            call(&s, Method::POST, "/api/v1/auth/confirm", Some(cookie), Some(confirm)).await.0,
+            StatusCode::NO_CONTENT
+        );
+    }
+    // Then sees members' and its own, not the owner's or another
+    // administrator's, nor when they were last used, and ends none of them.
+    let (_, listed) = call(&s, Method::GET, "/api/v1/accounts", Some(&alex), None).await;
+    let last_seen =
+        |name: &str| listed.as_array().unwrap().iter().find(|a| a["name"] == name).unwrap().get("last_seen").is_some();
+    assert_eq!((last_seen("Sam"), last_seen("blake"), last_seen("jo"), last_seen("alex")), (false, false, true, true));
+    let (_, listed_by_sam) = call(&s, Method::GET, &blakes, Some(&sam), None).await;
+    assert!(listed_by_sam.get("last_seen").is_some(), "the owner sees it: {listed_by_sam}");
     let (status, _) = call(&s, Method::GET, &format!("{jos}/sessions"), Some(&alex), None).await;
     assert_eq!(status, StatusCode::OK);
     let (status, _) = call(&s, Method::GET, &format!("{alexs}/sessions"), Some(&alex), None).await;
