@@ -69,20 +69,26 @@ for (const dep of reaches(idOf("transcoder-api"))) found.push(`transcoder-api de
 function lints(path, prefix) {
   const found = new Map();
   let tool = null;
+  // Under `[prefix]` itself, a lint is named with its tool: `clippy.x = …`.
+  let dotted = false;
   for (const raw of readFileSync(new URL(`../${path}`, import.meta.url), "utf8").split("\n")) {
     const line = raw.replace(/#.*/, "").trim();
     if (line.startsWith("[")) {
       // An array of tables (`[[bin]]`) is no lints' table.
       const table = line.match(/^\[([^\[\]]+)\]$/);
-      tool = table?.[1].trim().startsWith(`${prefix}.`) ? table[1].trim().slice(prefix.length + 1) : null;
+      const name = table?.[1].trim();
+      tool = name?.startsWith(`${prefix}.`) ? name.slice(prefix.length + 1) : null;
+      dotted = name === prefix;
       continue;
     }
     // `lint = "level"`, or `lint = { level = "level", priority = n }`.
-    const lint = line.match(/^([\w-]+)\s*=\s*(?:"(\w+)"|\{(.*)\})$/);
-    if (!tool || !lint) continue;
+    const lint = line.match(/^([\w.-]+)\s*=\s*(?:"(\w+)"|\{(.*)\})$/);
+    if (!lint || !(tool || dotted)) continue;
+    const key = dotted ? lint[1] : `${tool}.${lint[1]}`;
+    if (!/^[\w-]+\.[\w-]+$/.test(key)) continue;
     const level = lint[2] ?? lint[3].match(/level\s*=\s*"(\w+)"/)?.[1] ?? "unreadable";
     const priority = Number(lint[3]?.match(/priority\s*=\s*(-?\d+)/)?.[1] ?? 0);
-    found.set(`${tool}.${lint[1]}`, { level, priority });
+    found.set(key, { level, priority });
   }
   return found;
 }

@@ -116,11 +116,17 @@ impl LocationInfo {
 }
 
 /// Of `locations`, those with a scan queued or under way
-/// ([`LocationInfo`]'s `scan_queued`).
-async fn scans_queued(state: &AppState, locations: &[Uuid]) -> Result<HashSet<Uuid>, CatalogError> {
+/// ([`LocationInfo`]'s `scan_queued`). None, when the queue can't be read:
+/// it's a hint, not worth failing what's asked for.
+async fn scans_queued(state: &AppState, locations: &[Uuid]) -> HashSet<Uuid> {
     let subjects: Vec<String> = locations.iter().map(Uuid::to_string).collect();
-    let due = state.jobs.due(scan::SCAN_LOCATION, &subjects).await?;
-    Ok(due.iter().filter_map(|subject| subject.parse().ok()).collect())
+    match state.jobs.due(scan::SCAN_LOCATION, &subjects).await {
+        Ok(due) => due.iter().filter_map(|subject| subject.parse().ok()).collect(),
+        Err(err) => {
+            tracing::warn!("the scans queued can't be read: {err}");
+            HashSet::new()
+        }
+    }
 }
 
 impl LibraryDetailInfo {
@@ -130,7 +136,7 @@ impl LibraryDetailInfo {
         let locations = if viewer.admin {
             let facts = state.catalog.location_facts(detail.library.id).await?;
             let ids: Vec<Uuid> = detail.locations.iter().map(|l| l.id).collect();
-            let queued = scans_queued(state, &ids).await?;
+            let queued = scans_queued(state, &ids).await;
             Some(
                 detail
                     .locations
@@ -755,10 +761,7 @@ pub(crate) async fn scan_status(
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return internal(&err),
     };
-    let queued = match scans_queued(&state, &locations).await {
-        Ok(queued) => !queued.is_empty(),
-        Err(err) => return internal(&err),
-    };
+    let queued = !scans_queued(&state, &locations).await.is_empty();
     let counts = match state.catalog.library_counts(id).await {
         Ok(counts) => counts,
         Err(err) => return internal(&err),
