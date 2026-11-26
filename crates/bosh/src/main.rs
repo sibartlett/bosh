@@ -274,6 +274,9 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         // minute after start.
         let matcher = metadata::Matcher::new(context.clone(), catalog.clone(), connections.clone());
         let fetcher = metadata::Fetcher::new(catalog.clone(), blobs.clone(), picture_client);
+        // A library's matched works, fetched again when its language or
+        // country changes.
+        let refresher = metadata::Refresher::new(catalog.clone(), connections.clone());
         let transcoders = playback::Transcoders::new();
         let prober = playback::Prober::new(catalog.clone(), connections.clone(), transcoders.clone());
         let playback = playback::Playback::new(
@@ -306,6 +309,7 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
             .schedule(scan::watch::walks_schedule())
             .handler(matcher)
             .schedule(metadata::Matcher::schedule())
+            .handler(refresher)
             .handler(fetcher.clone())
             .schedule(metadata::Fetcher::schedule())
             .handler(prober)

@@ -320,6 +320,8 @@ impl Catalog {
                 .execute(&mut *tx)
                 .await?;
         }
+        // A provider's picture it no longer lists was kept only while shown.
+        crate::artwork::drop_unlisted(&mut tx, work).await?;
         let seq = next_seq(&mut tx).await?;
         sqlx::query!("UPDATE works SET revision = revision + 1, seq = ?2 WHERE id = ?1", work, seq)
             .execute(&mut *tx)

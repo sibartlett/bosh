@@ -1067,6 +1067,8 @@ pub(crate) async fn local_artwork(
         }
     }
     if changed {
+        // A provider's picture it no longer lists was kept only while shown.
+        crate::artwork::drop_unlisted(tx, work).await?;
         let seq = next_seq(tx).await?;
         sqlx::query!("UPDATE works SET revision = revision + 1, seq = ?2 WHERE id = ?1", work, seq)
             .execute(&mut **tx)

@@ -38,6 +38,7 @@ fn movies() -> Vec<FakeMovie> {
             crew: &[(638, "Michael Mann", "Director"), (638, "Michael Mann", "Screenplay"), (9, "Grip", "Grip")],
             rating: "R",
             posters: &[("heat-fr.jpg", Some("fr")), ("heat-plain.jpg", None)],
+            titles: &[("fr", "Heat, la traque")],
             ..FakeMovie::new(949, "Heat", "1995-12-15")
         },
         FakeMovie {
@@ -529,12 +530,19 @@ async fn a_match_by_hand_into_a_work_not_yet_matched_matches_it() {
     assert_eq!(by_owner, [false, true], "the copy chosen for it is the owner's choice");
 }
 
+/// The works holding a copy, by the copies' work.
+async fn works_of_copies(s: &Setup) -> Vec<Uuid> {
+    sqlx::query_scalar("SELECT DISTINCT work_id FROM copies ORDER BY work_id").fetch_all(s.db.read()).await.unwrap()
+}
+
 #[tokio::test]
-async fn a_work_whose_refresh_finds_another_has_its_id_isnt_asked_again() {
+async fn a_refresh_doesnt_merge_two_works_matched_to_their_own_entries() {
     let s = setup().await;
     let heat = s.add(1, "Heat", 1995).await;
     let ronin = s.add(2, "Ronin", 1998).await;
     s.run().await;
+    // Ronin came to hold Heat's IMDb id, and Heat's credits are asked for
+    // again: the refresh finds another holding one of its ids.
     let mut tx = s.db.write().await.unwrap();
     sqlx::query("UPDATE work_ids SET work_id = ?2 WHERE work_id = ?1 AND provider = 'imdb'")
         .bind(heat)
@@ -545,31 +553,77 @@ async fn a_work_whose_refresh_finds_another_has_its_id_isnt_asked_again() {
     sqlx::query("UPDATE works SET credits_refreshed = NULL WHERE id = ?1").bind(heat).execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
 
-    let seq = |s: &Setup| {
-        let db = s.db.clone();
-        async move {
-            sqlx::query_scalar::<_, i64>("SELECT seq FROM works WHERE id = ?1")
-                .bind(heat)
-                .fetch_one(db.read())
-                .await
-                .unwrap()
-        }
-    };
-    let before = seq(&s).await;
-    s.run().await;
-    assert_eq!(s.catalog.credits(heat).await.unwrap().len(), 4, "its credits written all the same");
-    assert!(seq(&s).await > before, "and it's marked changed");
-    // A refresh there without credits leaves them.
-    let revision = s.catalog.work_revision(heat).await.unwrap().unwrap();
-    let movie =
-        metadata::provider(&s.connections).await.unwrap().unwrap().movie("949", "en-US").await.unwrap().unwrap();
-    let mut found = metadata::metadata(&movie, "US");
-    found.credits.clear();
-    s.catalog.write_metadata(heat, revision, "tmdb", &found, false).await.unwrap();
-    assert_eq!(s.catalog.credits(heat).await.unwrap().len(), 4);
+    let ran = s.run().await;
+    assert_eq!((ran.merged, ran.credited), (0, 1));
+    assert_eq!(works_of_copies(&s).await.len(), 2, "both stay");
+    let facts = s.catalog.work_facts(&[heat, ronin]).await.unwrap();
+    let tmdb = |work: Uuid| facts[&work].ids.iter().filter(|(p, _)| p == "tmdb").count();
+    assert_eq!((tmdb(heat), tmdb(ronin)), (1, 1), "each keeps its own entry");
+    assert_eq!(s.catalog.credits(heat).await.unwrap().len(), 4, "its credits are written");
     let asked = s.fake.requests();
     s.run().await;
     assert_eq!(s.fake.requests(), asked, "not asked again");
+}
+
+#[tokio::test]
+async fn a_refresh_brings_a_work_waiting_with_its_id_to_it() {
+    let s = setup().await;
+    let heat = s.add(1, "Heat", 1995).await;
+    s.run().await;
+    // A copy whose name gave Heat's IMDb id, not matched yet.
+    let waiting = s.add(2, "Heat Directors Cut", 1995).await;
+    s.sql("UPDATE work_ids SET work_id = ?1 WHERE provider = 'imdb'", waiting).await;
+
+    assert_eq!(s.refresh(heat, "949", |_| {}).await, catalog::Written::Merged { into: heat });
+    assert_eq!(s.catalog.work_revision(waiting).await.unwrap(), None, "the one waiting went");
+    assert_eq!(works_of_copies(&s).await, [heat]);
+    let facts = s.catalog.work_facts(&[heat]).await.unwrap().remove(&heat).unwrap();
+    assert!(facts.ids.contains(&("imdb".into(), "tt0113277".into())), "{:?}", facts.ids);
+    assert_eq!(facts.origin, "provider");
+
+    // One the owner placed stays where they put it.
+    let placed = s.add(3, "Heat Extended", 1995).await;
+    s.sql("UPDATE copies SET work_by_owner = 1 WHERE work_id = ?1", placed).await;
+    s.sql("UPDATE work_ids SET work_id = ?1 WHERE provider = 'imdb'", placed).await;
+    assert_eq!(s.refresh(heat, "949", |_| {}).await, catalog::Written::KeptApart);
+    assert!(s.catalog.work_revision(placed).await.unwrap().is_some());
+}
+
+#[tokio::test]
+async fn a_refresh_of_a_work_kept_apart_is_written_without_the_id_the_other_holds() {
+    let s = setup().await;
+    let heat = s.add(1, "Heat", 1995).await;
+    s.run().await;
+    // One the provider finds nothing for, which waits.
+    let other = s.add(2, "Nothing Like It", 1950).await;
+    assert_eq!(s.run().await.waiting, 1);
+    s.sql("UPDATE work_ids SET work_id = ?1 WHERE provider = 'imdb'", other).await;
+    let (low, high) = if heat < other { (heat, other) } else { (other, heat) };
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("INSERT INTO works_apart (work_a, work_b) VALUES (?1, ?2)")
+        .bind(low)
+        .bind(high)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let written = s.refresh(heat, "949", |found| found.title = "Heat Again".into()).await;
+    assert_eq!(written, catalog::Written::KeptApart);
+    let facts = s.catalog.work_facts(&[heat, other]).await.unwrap();
+    assert!(!facts[&heat].ids.iter().any(|(p, _)| p == "imdb"), "the id stays the other's");
+    assert!(facts[&other].ids.iter().any(|(p, _)| p == "imdb"));
+    let title: String =
+        sqlx::query_scalar("SELECT title FROM works WHERE id = ?1").bind(heat).fetch_one(s.db.read()).await.unwrap();
+    assert_eq!(title, "Heat Again", "the rest is written");
+    // Its credits are written, so they aren't asked for again.
+    assert_eq!(s.catalog.credits(heat).await.unwrap().len(), 4);
+    let asked = s.fake.requests();
+    s.run().await;
+    assert_eq!(s.fake.requests(), asked);
+    // A refresh there without credits leaves them.
+    s.refresh(heat, "949", |found| found.credits.clear()).await;
+    assert_eq!(s.catalog.credits(heat).await.unwrap().len(), 4);
 }
 
 #[tokio::test]
@@ -606,6 +660,167 @@ async fn a_refresh_chooses_the_providers_best_again_and_tries_a_failed_picture_a
     .await
     .unwrap();
     assert_eq!(waiting, 0, "tried again at once");
+}
+
+#[tokio::test]
+async fn the_providers_new_best_picture_takes_over_once_its_fetched() {
+    let s = setup().await;
+    let work = s.add(1, "Heat", 1995).await;
+    s.run().await;
+    let chosen = |s: &Setup| {
+        let catalog = s.catalog.clone();
+        async move {
+            let posters = catalog.artwork_options(work, &["poster"]).await.unwrap();
+            posters.iter().filter(|o| o.chosen).map(|o| o.language.clone()).collect::<Vec<_>>()
+        }
+    };
+    let fetch_all = |s: &Setup| {
+        let catalog = s.catalog.clone();
+        async move {
+            let to_fetch = catalog.artwork_to_fetch(None, 10).await.unwrap();
+            for (n, picture) in to_fetch.iter().enumerate() {
+                let hash = format!("{n:064x}");
+                assert!(catalog.artwork_fetched(picture, &hash, Some(1), Some(1)).await.unwrap());
+            }
+            to_fetch.into_iter().map(|p| (p.kind, p.url.rsplit('/').next().unwrap().to_owned())).collect::<Vec<_>>()
+        }
+    };
+    fetch_all(&s).await;
+    assert_eq!(chosen(&s).await, [Some("en".to_owned())]);
+
+    // TMDB now lists the French poster first: the English one is shown
+    // until the French one is fetched.
+    s.refresh(work, "949", |found| found.artwork.sort_by_key(|a| a.language.as_deref() != Some("fr"))).await;
+    assert_eq!(chosen(&s).await, [Some("en".to_owned())]);
+    assert_eq!(fetch_all(&s).await, [("poster".to_owned(), "heat-fr.jpg".to_owned())]);
+    assert_eq!(chosen(&s).await, [Some("fr".to_owned())], "fetched, it takes over");
+    assert!(s.catalog.artwork_to_fetch(None, 10).await.unwrap().is_empty());
+
+    // Back to the English one first, fetched already: it's chosen at once.
+    s.refresh(work, "949", |_| {}).await;
+    assert_eq!(chosen(&s).await, [Some("en".to_owned())]);
+
+    // The provider no longer lists the one shown (asked in another
+    // language): it stays until the new best is fetched, then goes.
+    s.refresh(work, "949", |found| found.artwork.retain(|a| a.kind != "poster" || a.language.is_none())).await;
+    assert_eq!(chosen(&s).await, [Some("en".to_owned())]);
+    // Its blob lost, the best is fetched all the same, beside it.
+    let shown: String =
+        sqlx::query_scalar("SELECT blob FROM artwork WHERE work_id = ?1 AND kind = 'poster' AND chosen = 1")
+            .bind(work)
+            .fetch_one(s.db.read())
+            .await
+            .unwrap();
+    s.catalog.blob_missing(shown.trim_start_matches("blob:")).await.unwrap();
+    let mut to_fetch: Vec<String> = s
+        .catalog
+        .artwork_to_fetch(None, 10)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|p| p.url.rsplit('/').next().unwrap().to_owned())
+        .collect();
+    to_fetch.sort();
+    assert_eq!(to_fetch, ["heat-plain.jpg", "poster949.jpg"]);
+    let plain = s.catalog.artwork_to_fetch(None, 10).await.unwrap().into_iter().find(|p| p.url.ends_with("plain.jpg"));
+    assert!(s.catalog.artwork_fetched(&plain.unwrap(), &"f".repeat(64), Some(1), Some(1)).await.unwrap());
+    let posters = s.catalog.artwork_options(work, &["poster"]).await.unwrap();
+    assert_eq!(chosen(&s).await, [None]);
+    assert_eq!(posters.len(), 1, "{posters:?}");
+    s.refresh(work, "949", |_| {}).await;
+    fetch_all(&s).await;
+    assert_eq!(chosen(&s).await, [Some("en".to_owned())]);
+
+    // The owner's choice stays.
+    let french = s
+        .catalog
+        .artwork_options(work, &["poster"])
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|o| o.language.as_deref() == Some("fr"))
+        .unwrap();
+    assert!(s.catalog.choose_artwork(work, "poster", Some(french.id)).await.unwrap());
+    s.refresh(work, "949", |found| found.artwork.sort_by_key(|a| a.language.is_some())).await;
+    let to_fetch: Vec<String> =
+        s.catalog.artwork_to_fetch(None, 10).await.unwrap().into_iter().map(|p| p.url).collect();
+    assert!(to_fetch.iter().all(|url| url.ends_with("heat-fr.jpg")), "only the owner's choice: {to_fetch:?}");
+    let posters = s.catalog.artwork_options(work, &["poster"]).await.unwrap();
+    assert!(posters.iter().any(|o| o.chosen && o.by_owner), "{posters:?}");
+}
+
+#[tokio::test]
+async fn a_refresh_leaves_a_picture_that_failed_for_good_to_its_wait() {
+    let s = setup().await;
+    let work = s.add(1, "Heat", 1995).await;
+    s.run().await;
+    let waits = |s: &Setup| {
+        let db = s.db.clone();
+        async move {
+            sqlx::query_as::<_, (String, i64, Option<i64>)>(
+                "SELECT kind, fetch_tries, fetch_retry_at FROM artwork WHERE work_id = ?1 AND chosen = 1 ORDER BY kind",
+            )
+            .bind(work)
+            .fetch_all(db.read())
+            .await
+            .unwrap()
+        }
+    };
+    let to_fetch = s.catalog.artwork_to_fetch(None, 10).await.unwrap();
+    for picture in &to_fetch {
+        // The poster isn't there (a 404); the backdrop's server is down.
+        let for_good = picture.kind == "poster";
+        s.catalog.fetch_later(picture, "why", for_good).await.unwrap();
+    }
+    let before = waits(&s).await;
+    s.refresh(work, "949", |_| {}).await;
+    let after = waits(&s).await;
+    assert_eq!(after[1], before[1], "the poster keeps its wait");
+    assert_eq!(after[0], ("backdrop".to_owned(), 0, None), "the backdrop is tried again at once");
+}
+
+#[tokio::test]
+async fn a_librarys_matched_works_are_fetched_again_in_its_new_language() {
+    let s = setup().await;
+    let heat = s.add(1, "Heat", 1995).await;
+    let ronin = s.add(2, "Ronin", 1998).await;
+    s.run().await;
+    let title = |s: &Setup, work: Uuid| {
+        let db = s.db.clone();
+        async move {
+            sqlx::query_scalar::<_, String>("SELECT title FROM works WHERE id = ?1")
+                .bind(work)
+                .fetch_one(db.read())
+                .await
+                .unwrap()
+        }
+    };
+    assert_eq!(title(&s, heat).await, "Heat");
+    let change = catalog::LibraryChange { name: None, language: Some(Some("fr".into())), country: None };
+    s.catalog.change_library(s.library, change).await.unwrap().unwrap();
+
+    let refresher = metadata::Refresher::new(s.catalog.clone(), s.connections.clone());
+    let mut refreshed = metadata::Refreshed::default();
+    refresher.refresh_library(s.library, None, || false, &mut refreshed).await.unwrap();
+    assert_eq!(refreshed.refreshed, 2);
+    assert_eq!(title(&s, heat).await, "Heat, la traque");
+    assert_eq!(title(&s, ronin).await, "Ronin");
+    let language: String =
+        sqlx::query_scalar("SELECT language FROM works WHERE id = ?1").bind(heat).fetch_one(s.db.read()).await.unwrap();
+    assert_eq!(language, "fr", "its text is in the library's language now");
+
+    // A run that stopped goes on from its checkpoint in the same language…
+    let checkpoint = refreshed.checkpoint().unwrap();
+    let mut again = metadata::Refreshed::default();
+    refresher.refresh_library(s.library, Some(&checkpoint), || false, &mut again).await.unwrap();
+    assert_eq!(again.refreshed, 0, "every work was done");
+    // …and starts again in another.
+    let change = catalog::LibraryChange { name: None, language: Some(Some("en".into())), country: None };
+    s.catalog.change_library(s.library, change).await.unwrap().unwrap();
+    let mut again = metadata::Refreshed::default();
+    refresher.refresh_library(s.library, Some(&checkpoint), || false, &mut again).await.unwrap();
+    assert_eq!(again.refreshed, 2);
+    assert_eq!(title(&s, heat).await, "Heat");
 }
 
 #[tokio::test]

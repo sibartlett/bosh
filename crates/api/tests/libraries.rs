@@ -291,14 +291,32 @@ async fn a_library_is_renamed_and_its_language_changed() {
     let added =
         json(s.add(json!({ "name": "Movies", "kind": "movies", "locations": [{ "root": s.root("Movies") }] })).await)
             .await;
-    let uri = format!("/api/v1/libraries/{}", added["id"].as_str().unwrap());
+    let id = added["id"].as_str().unwrap().to_owned();
+    let uri = format!("/api/v1/libraries/{id}");
+    let refreshes = |s: &Server| {
+        let jobs = s.jobs.clone();
+        let id = id.clone();
+        async move {
+            let jobs = jobs.list(100).await.unwrap();
+            jobs.iter().filter(|j| j.kind == metadata::REFRESH && j.subject == id).count()
+        }
+    };
+    // The same language and country moves nothing.
+    s.send(Method::PATCH, &uri, Some(json!({ "language": "en", "country": "US" }))).await;
+    assert_eq!(refreshes(&s).await, 0);
     let changed =
         s.send(Method::PATCH, &uri, Some(json!({ "name": " Films ", "language": "fr", "country": "FR" }))).await;
+    assert_eq!(refreshes(&s).await, 1, "the works matched are fetched again in the new language");
     assert_eq!(changed.status(), StatusCode::OK);
     let changed = json(changed).await;
     assert_eq!((changed["name"].as_str(), changed["kind"].as_str()), (Some("Films"), Some("movies")));
     assert_eq!((changed["language"].as_str(), changed["country"].as_str()), (Some("fr"), Some("FR")));
-    assert_eq!(changed["locations"], added["locations"], "its folders stay");
+    // As they were, but for what the first scan has done since.
+    let folders = |library: &serde_json::Value| -> Vec<(String, String)> {
+        let locations = library["locations"].as_array().unwrap();
+        locations.iter().map(|l| (l["id"].to_string(), l["root"].to_string())).collect()
+    };
+    assert_eq!(folders(&changed), folders(&added), "its folders stay");
     let renamed = json(s.send(Method::PATCH, &uri, Some(json!({ "name": "Movies" }))).await).await;
     assert_eq!(renamed["language"], "fr", "a field not sent stays");
 

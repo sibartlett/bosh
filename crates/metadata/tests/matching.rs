@@ -267,7 +267,7 @@ async fn a_new_language_or_country_looks_up_whats_waiting_again_at_once() {
 
     // A library that follows the server's country moves with it.
     let following = catalog::LibraryChange { country: Some(None), ..Default::default() };
-    let library = s.catalog.change_library(s.library, following).await.unwrap().unwrap();
+    let (library, _) = s.catalog.change_library(s.library, following).await.unwrap().unwrap();
     let to = if library.country == "GB" { "IE" } else { "GB" };
     let changed = s.catalog.set_defaults(None, Some(to)).await.unwrap();
     assert_eq!(changed.country_followed, [s.library]);

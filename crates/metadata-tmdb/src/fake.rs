@@ -37,6 +37,9 @@ pub struct FakeMovie {
     pub rating: &'static str,
     /// More posters, beside its own: (file name, language).
     pub posters: &'static [(&'static str, Option<&'static str>)],
+    /// Its title in other languages, as asked for by `language`:
+    /// (`fr`, title).
+    pub titles: &'static [(&'static str, &'static str)],
 }
 
 /// A person the fake knows.
@@ -66,6 +69,7 @@ impl FakeMovie {
             crew: &[],
             rating: "",
             posters: &[],
+            titles: &[],
         }
     }
 }
@@ -194,7 +198,7 @@ fn answer(state: &State, head: &str) -> (u16, Value) {
             (200, json!({"id": "not a number", "title": 7}))
         }
         ["3", "movie", id] => match state.movies.iter().find(|m| m.id.to_string() == *id) {
-            Some(movie) => (200, details(movie)),
+            Some(movie) => (200, details(movie, query("language").as_deref())),
             None => not_found(),
         },
         ["3", "person", id] => {
@@ -261,13 +265,15 @@ fn result(movie: &FakeMovie) -> Value {
     })
 }
 
-fn details(movie: &FakeMovie) -> Value {
+fn details(movie: &FakeMovie, language: Option<&str>) -> Value {
+    let primary = language.and_then(|l| l.split('-').next()).unwrap_or("en");
+    let title = movie.titles.iter().find(|(l, _)| *l == primary).map_or(movie.title, |(_, t)| t);
     let genres: Vec<Value> =
         movie.genres.iter().enumerate().map(|(n, name)| json!({"id": n + 1, "name": name})).collect();
     json!({
         "id": movie.id,
         "imdb_id": movie.imdb,
-        "title": movie.title,
+        "title": title,
         "original_title": movie.original_title,
         "overview": movie.overview,
         "tagline": "",

@@ -606,6 +606,8 @@ For an identified work, in the library's language and country
   for a show between seasons; monthly for the rest; spread over the day so
   a big library doesn't refresh at once.
 - **When asked**: a work, a season, a library; and when a match changes.
+- **When a library's language or country changes**: its matched works,
+  in the new one ([catalog.md](catalog.md#languages)).
 - **New episodes** of shows airing now are looked for daily, so they
   appear in the calendar before their files exist.
 - **A show counts as fetched only once its seasons are**: a season the

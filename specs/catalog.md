@@ -311,7 +311,11 @@ lose its edits.
 - **External ids**: each work keeps every provider id it has (`tmdb`,
   `tvdb`, `imdb`, `tvmaze`, `musicbrainz`, `isbn`, `asin`, `openlibrary`,
   `podcast_guid`, `itunes`), unique per provider and kind. Two works with the same external id are the
-  same work: matching merges them.
+  same work: matching merges them. A refresh that finds another work
+  holding one of the ids it brings merges only one still waiting for its
+  match, and not placed by the owner, into the refreshed work; otherwise
+  it leaves both, and the id stays the other's, for the owner to merge
+  or keep apart.
 - **Merging and splitting**: the owner can merge two works (a movie matched
   twice) and split a copy off into a work of its own. A split stays split
   through refreshes, kept by the copy's files.
@@ -351,6 +355,11 @@ sets the year.
   new one when it changes, or is set for the library and stays. A library
   added without its own follows the server's; one set, even to what the
   server has, stays set until it's made to follow again.
+- When a library's language or country changes, its own or the server's
+  it follows, its works are fetched again in the new one, in the
+  background: those waiting for a match, and those matched already as a
+  refresh (Upkeep, going on from where it stopped). A work also in a
+  library of another language or country keeps the text it has.
 - Text in other languages (titles, summaries, taglines) is fetched when a
   person whose language differs opens the work, kept per language, and
   shown to them; listings use the library's language until a person's has
@@ -400,7 +409,15 @@ the administrator turns it off.
   covers), each with its source and language.
 - One of each kind is chosen: the owner's choice, else local artwork, else
   embedded, else the provider's best in the library's language, else a
-  generated frame grab.
+  generated frame grab. When the provider's best changes (a refresh finds
+  it ordering its pictures anew), the new best is fetched first and takes
+  over once it's here, so a picture shown is never swapped for one that
+  may not come.
+- A picture that can't be fetched is tried again later, waiting longer
+  each time, up to a day; one that won't come by trying soon (not there,
+  or not a picture) waits a week. A refresh tries the first kind again at
+  once and leaves the second to its week, as the provider's answer for it
+  hasn't changed.
 - Generated pictures (frame grabs, seek previews, chapter pictures) are
   named by the file's fingerprint together with its probe's duration and
   stream layout, not stored per work, so they follow a file that moves. A

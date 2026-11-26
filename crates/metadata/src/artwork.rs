@@ -1,6 +1,8 @@
 //! Fetching artwork (catalog.md#artwork): the [`FETCH`] job downloads each
-//! work's chosen picture of each kind into the [`Blobs`] store, then the
-//! photos of the people credited (catalog.md#people). A picture an
+//! work's chosen picture of each kind into the [`Blobs`] store, and the
+//! provider's new best where another of its pictures is shown (which takes
+//! over once fetched), then the photos of the people credited
+//! (catalog.md#people). A picture an
 //! administrator looks at to choose is fetched as they wait
 //! ([`Fetcher::fetch_now`]).
 //!

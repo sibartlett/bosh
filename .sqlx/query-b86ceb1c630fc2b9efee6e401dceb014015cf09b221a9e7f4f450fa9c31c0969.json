@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM artwork WHERE work_id = ?1 AND source = 'provider'\n             AND (url IS NULL OR url NOT IN (SELECT value FROM json_each(?2)))\n             AND (?3 OR chosen = 0 OR blob IS NULL)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "b86ceb1c630fc2b9efee6e401dceb014015cf09b221a9e7f4f450fa9c31c0969"
+}
