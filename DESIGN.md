@@ -506,6 +506,8 @@ where it is and the target growing around it.
 
 - A visible label above every field, never a placeholder alone; a hint
   under it; `line-control` edge on `raised`, `radius-sm`; 48px tall.
+- Selects draw a chevron in `ink-soft` at the end, not the browser's own
+  arrow.
 - Passwords have **Show**; codes are mono and formatted as they're typed.
 - An error is drawn beside its field (`danger` text with an icon, the
   field's edge `danger`), linked by `aria-describedby`, with
