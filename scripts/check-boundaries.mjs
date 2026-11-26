@@ -72,8 +72,20 @@ function lints(path, prefix) {
   let tool = null;
   // Under `[prefix]` itself, a lint is named with its tool: `clippy.x = …`.
   let dotted = false;
+  // An inline table may run over several lines (TOML 1.1): its lines are
+  // read as one, from its `{` to the `}` that closes it.
+  let open = "";
   for (const raw of readFileSync(new URL(`../${path}`, import.meta.url), "utf8").split("\n")) {
-    const line = raw.replace(/#.*/, "").trim();
+    let line = raw.replace(/#.*/, "").trim();
+    if (open) {
+      line = `${open} ${line}`;
+      open = "";
+    }
+    const depth = (line.match(/\{/g) ?? []).length - (line.match(/\}/g) ?? []).length;
+    if (depth > 0) {
+      open = line;
+      continue;
+    }
     if (line.startsWith("[")) {
       // An array of tables (`[[bin]]`) is no lints' table.
       const table = line.match(/^\[([^\[\]]+)\]$/);
@@ -82,7 +94,8 @@ function lints(path, prefix) {
       dotted = name === prefix;
       continue;
     }
-    // `lint = "level"`, or `lint = { level = "level", priority = n }`.
+    // `lint = "level"`, or `lint = { level = "level", priority = n }`
+    // (a trailing comma allowed, as TOML 1.1 does).
     const lint = line.match(/^([\w.-]+)\s*=\s*(?:"(\w+)"|\{(.*)\})$/);
     if (!lint || !(tool || dotted)) continue;
     const key = dotted ? lint[1] : `${tool}.${lint[1]}`;
