@@ -4,7 +4,7 @@
 // On phones each is a sheet from the bottom, with Done.
 import { useEffect, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { clock, count, decimal, resolution } from "../format";
+import { channels, clock, count, decimal, resolution } from "../format";
 import { i18n, t as say } from "../i18n";
 import { qualityLabel, type QualityName } from "../quality";
 import type { components } from "../schema";
@@ -382,13 +382,105 @@ function rangeName(range: string): string {
   return i18n.exists(key) ? say(key as `work:ranges.${"sdr" | "hdr10" | "hdr10plus" | "hlg" | "dolby_vision"}`) : range;
 }
 
+type Output = components["schemas"]["OutputAnswer"];
+
+/** A codec by the name people know it by (`player:codecs`); one it doesn't name, by FFmpeg's. */
+function codecName(codec: string): string {
+  const key = `player:codecs.${codec}`;
+  return i18n.exists(key) ? say(key as `player:codecs.${"h264"}`) : codec;
+}
+
+/** Kilobits a second as a quality says them: "12 Mbps", "11.8 Mbps". */
+function mbps(kbps: number): string {
+  const tenths = Math.max(0.1, Math.round(kbps / 100) / 10);
+  return say("common:quality.mbps", { mbps: Number.isInteger(tenths) ? count(tenths) : decimal(tenths, 1) });
+}
+
+/** A size as the qualities name it, by its lines whichever way it stands: "1080p" for a portrait 1080×1920, "480p" for 854×480. */
+function lines(width?: number | null, height?: number | null): string | null {
+  if (!width || !height) return resolution(width, height);
+  const [long, short] = width >= height ? [width, height] : [height, width];
+  const named = resolution(long, short);
+  // A wide film is shorter than its class: its lines by its width, as a 16:9 picture's.
+  return named === "SD" ? `${Math.max(short, Math.round((long * 9) / 16))}p` : named;
+}
+
+/**
+ * How a decision plays, by what the stream sends where the server says it:
+ * a copy the transcoder fell back to converting (its keyframes not read
+ * yet) converts the video though it was decided to copy it.
+ */
+export function playsAs(decision: Decision): string {
+  const { method, output } = decision;
+  // Played as it is, or a way of playing a newer server has: as it says.
+  if (!output || !["remux", "audio", "transcode"].includes(method)) return method;
+  if (output.video && !output.video.copied) return "transcode";
+  if (output.audio && !output.audio.copied) return "audio";
+  return method === "transcode" ? method : "remux";
+}
+
+/** What a stream's video, audio and container come out as, for the Out column; null where the server didn't say (an older one). */
+export function outWords(decision: Decision): { video: string; audio: string; container: string } | null {
+  const output: Output | null | undefined = decision.output;
+  if (decision.method === "direct") {
+    return { video: say("player:details.asItIs"), audio: say("player:details.asItIs"), container: say("player:details.byteRanges") };
+  }
+  if (!output) return null;
+  const { video, audio } = output;
+  const videoWords = !video
+    ? "—"
+    : video.copied
+      ? say("player:details.copied")
+      : [
+          codecName(video.codec),
+          lines(video.width, video.height),
+          video.kbps ? mbps(video.kbps) : null,
+          video.tone_mapped ? say("player:details.toneMapped") : null,
+        ]
+          .filter(Boolean)
+          .join(" · ");
+  const audioWords = !audio
+    ? "—"
+    : audio.copied
+      ? say("player:details.copied")
+      : [codecName(audio.codec), channels(audio.channels)].filter(Boolean).join(" · ");
+  return {
+    video: videoWords,
+    audio: audioWords,
+    container: say("player:details.hls", { segments: output.segments === "fmp4" ? "fMP4" : "TS" }),
+  };
+}
+
+/**
+ * How it plays in a few words, for the badge in the control bar: as the
+ * file is, streamed with the video copied, or with the video converted;
+ * and whether the audio is converted.
+ */
+export function modeWords(decision: Decision): string {
+  // An older server, which doesn't say what it sends, converts the audio of a conversion, as How it plays takes it.
+  const audioConverted = decision.output?.audio ? !decision.output.audio.copied : decision.method !== "remux";
+  switch (playsAs(decision)) {
+    case "direct":
+      return say("player:mode.direct");
+    case "remux":
+      return say("player:mode.remux");
+    case "audio":
+      return say("player:mode.audio");
+    case "transcode":
+      return audioConverted ? say("player:mode.videoAudio") : say("player:mode.video");
+    default:
+      // A way of playing a newer server has, this client doesn't name.
+      return "";
+  }
+}
+
 /** How it plays (specs/web.md#the-player): for the curious, and for troubleshooting. */
 export function Details(props: {
   decision: Decision;
   copy: CopyInfo | undefined;
   audio: string | null;
   subtitles: string | null;
-  /** Automatic's last step down, as it was said. */
+  /** Automatic's last step during this title, down or up, as it was said. */
   lastStep: string | null;
   loadedAhead: number | null;
   waiting: boolean;
@@ -397,17 +489,19 @@ export function Details(props: {
 }) {
   const { decision, copy } = props;
   const { t } = useTranslation(["player", "common"]);
-  const convertsVideo = decision.method === "transcode";
-  const convertsAudio = decision.method === "transcode" || decision.method === "audio";
+  const method = playsAs(decision);
+  const convertsVideo = method === "transcode";
+  const convertsAudio = method === "transcode" || method === "audio";
   const picture = copy
     ? [copy.width && copy.height ? `${copy.width}×${copy.height}` : null, copy.dynamic_range ? rangeName(copy.dynamic_range) : null]
         .filter(Boolean)
         .join(" · ")
     : "";
   const delivery = decision.subtitles?.delivery;
+  const out = outWords(decision);
   const rows: [string, string, string][] = [
-    [t("details.video"), picture || "—", convertsVideo ? t("details.converted") : t("details.asItIs")],
-    [t("details.audio"), props.audio ?? "—", convertsAudio ? t("details.converted") : t("details.asItIs")],
+    [t("details.video"), picture || "—", out?.video ?? (convertsVideo ? t("details.converted") : t("details.asItIs"))],
+    [t("details.audio"), props.audio ?? "—", out?.audio ?? (convertsAudio ? t("details.converted") : t("details.asItIs"))],
     [
       t("details.subtitles"),
       props.subtitles ?? t("details.off"),
@@ -419,12 +513,12 @@ export function Details(props: {
             ? t("details.burned")
             : t("details.inStream"),
     ],
-    [t("details.container"), "—", decision.method === "direct" ? t("details.byteRanges") : "HLS"],
+    [t("details.container"), "—", out?.container ?? (decision.method === "direct" ? t("details.byteRanges") : "HLS")],
   ];
   const { quality } = decision;
   const named = (q: QualityName) => (q === "original" ? t("common:quality.original") : q === "auto" ? t("common:quality.auto") : qualityLabel(q, quality.offered));
   return (
-    <aside className="p-details" data-tv="panel" aria-labelledby="p-details-title">
+    <aside id="p-details" className="p-details" data-tv="panel" aria-labelledby="p-details-title">
       <div className="p-view-head">
         <h3 id="p-details-title">{t("panels.howItPlays")}</h3>
         <button type="button" className="p-button" aria-label={t("details.close")} onClick={props.onClose}>
@@ -435,7 +529,12 @@ export function Details(props: {
         <h4>{t("details.why")}</h4>
         <ul className="p-why">
           {/* A way of playing a newer server has, this client doesn't name. */}
-          {i18n.exists(`player:details.methods.${decision.method}`) && <li>{t(`details.methods.${decision.method}`)}</li>}
+          {method === "transcode" && decision.output?.audio && !decision.output.audio.copied ? (
+            <li>{t("details.methods.transcodeAudio")}</li>
+          ) : (
+            i18n.exists(`player:details.methods.${method}`) && <li>{t(`details.methods.${method}` as "details.methods.direct")}</li>
+          )}
+          {method === "transcode" && decision.method !== "transcode" && <li>{t("details.fellBack")}</li>}
           {decision.reasons.map((reason) => (
             <li key={reason}>{reasonWords(reason)}</li>
           ))}
@@ -495,7 +594,12 @@ export function Details(props: {
           {quality.chosen === "auto" && !decision.original_only && (
             <div>
               <dt>{t("details.lastStep")}</dt>
-              <dd>{props.lastStep ?? t("details.noStep")}</dd>
+              <dd>
+                {props.lastStep ??
+                  (decision.reasons.includes("started_network") && quality.playing !== "original"
+                    ? t("details.startedAt", { label: named(quality.playing) })
+                    : t("details.noStep"))}
+              </dd>
             </div>
           )}
         </dl>

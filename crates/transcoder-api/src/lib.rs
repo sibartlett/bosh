@@ -1140,6 +1140,10 @@ pub enum DolbyVisionMode {
     To81,
 }
 
+/// How a job's warning that it tone maps HDR to SDR ends ([`JobCreated::warnings`]):
+/// what said so before [`VideoPlan::dynamic_range_out`].
+pub const TONE_MAPPED: &str = "is tone-mapped to SDR";
+
 /// The codec converted audio is encoded to.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "lowercase")]

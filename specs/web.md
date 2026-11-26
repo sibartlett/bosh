@@ -508,9 +508,31 @@ reports what it sees and does what the server answers.
   dropped frames ([playback.md](playback.md#automatic)). A step down
   prepares the new stream while the old plays and switches on its last
   picture, saying once "Quality lowered to 8 Mbps 1080p".
-- **Details** (a panel from the menu): how it plays and why (the server's
-  reasons), what goes in and out, the copy and where it comes from ("From
-  Alice's server, through her relay"), and Automatic's last step and why.
+- **Details** (How it plays, a panel from the menu or the badge): how it
+  plays and why (the server's reasons), what goes in and out, the copy
+  and where it comes from ("From Alice's server, through her relay"), and
+  Automatic's last step and why. Out says what a stream sends
+  ([playback.md](playback.md#streams)): "Copied", or for converted video
+  its codec, size and bitrate ("H.264 · 1080p · 11.8 Mbps", "· HDR to
+  SDR" when tone mapped), for converted audio its codec and channels
+  ("AAC · 5.1", "E-AC-3 · 5.1"), the subtitles drawn in or WebVTT beside
+  the stream, and the container ("HLS, fMP4 segments"); "As it is" for a
+  file played as it is. The last step is the step down or up during this
+  title ("Down to 4 Mbps 720p at 12:04, for the connection."); or, where
+  Automatic started below the Original from the network's memory away
+  from home, "Started at 12 Mbps 1080p, what this network carried last
+  time"; or "None yet".
+- **The badge** in the control bar, before audio and subtitles: how it
+  plays in a few words, opening How it plays. "As it is" (the file as it
+  is), "Streamed" (video and audio copied into HLS), "Streamed · Audio
+  converted", "Video converted", "Video and audio converted". Each new
+  stream (a step of Automatic, a quality or track changed) says its own.
+  On phones it shows too, cut short with an ellipsis where it doesn't
+  fit; its name says it whole.
+- **Picture in picture**: subtitles are sized from the picture-in-picture
+  window's height while it's open (the person's size as a share of it:
+  5.5 % for Medium, at least 12 px), following it as it's resized, and
+  go back to the player's sizes when it closes.
 - **Keyboard**: space or K pause, J and L ±10 s, arrows seek 5 s and
   change volume 5 %, Page Up and Page Down seek a minute on the bar,
   F full screen, M mute, C subtitles, N next, Shift+N previous, < and >

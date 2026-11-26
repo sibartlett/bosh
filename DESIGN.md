@@ -533,9 +533,20 @@ All on night (`index.html#play/film-1538251548/resume`), with black (`letterbox`
   thumb, with the intro marked on it as a range of fine
   vertical stripes (`on-night` at 70 %, 2px on, 3px off), so they read
   as a stretch without a second color; then play, ±10 s, volume, the
-  time; at the right, audio and
+  time; at the right, the play-mode badge, audio and
   subtitles, settings (quality, speed, how it plays), picture in picture,
   full screen. Previous and next where there's a show or playlist.
+- **The play-mode badge**: how it plays in a few words ("As it is",
+  "Streamed", "Streamed · Audio converted", "Video converted", "Video and
+  audio converted"), a `full`-cornered outline pill in `text-xs` semibold,
+  `on-night-soft` with a 38 % `on-night` border, `spring` while How it
+  plays is open. It's a quiet status, not a warning: no color says a
+  conversion is bad. The whole 44px row height is its target; the words
+  end in an ellipsis past 42 % of the width (260px at most; on phones,
+  where the left group is empty, past the room the bar has), its focus
+  ring follows the pill, and its
+  accessible name says them whole ("How it plays: Video converted"). It
+  opens How it plays, as Settings does.
 - **Center**: the big play button, and the starting, buffering and error
   cards.
 - Controls hide after 3 s of playing with nothing touched, and come back

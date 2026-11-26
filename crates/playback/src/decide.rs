@@ -117,6 +117,9 @@ pub enum Reason {
     LoweredNetwork,
     /// Automatic lowered the quality for the device, which fell behind.
     LoweredDevice,
+    /// Automatic started below the Original at what this network carried
+    /// last time (its memory), away from home, and hasn't stepped since.
+    StartedNetwork,
     /// The subtitles are pictures the device doesn't show: they're drawn
     /// into the video.
     SubtitlePictures,
@@ -151,6 +154,7 @@ impl Reason {
             Self::AskedStream => "asked_stream",
             Self::Quality => "quality",
             Self::LoweredNetwork => "lowered_network",
+            Self::StartedNetwork => "started_network",
             Self::LoweredDevice => "lowered_device",
             Self::SubtitlePictures => "subtitle_pictures",
             Self::SubtitleFormat => "subtitle_format",

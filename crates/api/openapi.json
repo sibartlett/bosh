@@ -8853,6 +8853,32 @@
           "stream"
         ]
       },
+      "AudioOutput": {
+        "type": "object",
+        "description": "A stream's sound.",
+        "required": [
+          "copied",
+          "codec"
+        ],
+        "properties": {
+          "channels": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Null when not known."
+          },
+          "codec": {
+            "type": "string",
+            "description": "FFmpeg's name: what it's converted to (`aac`, `ac3`, `eac3`), or\nthe file's own when copied; empty when not known."
+          },
+          "copied": {
+            "type": "boolean",
+            "description": "Copied as it is, not converted."
+          }
+        }
+      },
       "AudioTrackInfo": {
         "type": "object",
         "description": "An audio track of a copy.",
@@ -10043,6 +10069,17 @@
             "type": "boolean",
             "description": "The server converts no video: the Original alone is offered."
           },
+          "output": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OutputAnswer",
+                "description": "What the stream sends, as the transcoder was asked for it and made\nit; null for `direct`, which sends the file as it is."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "parts": {
             "type": "array",
             "items": {
@@ -10058,7 +10095,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Why it plays this way, as keys: `container`, `video_codec`,\n`video_profile`, `video_size`, `frame_rate`, `bit_depth`,\n`video_level`, `video_bitrate`, `dynamic_range`, `audio_codec`,\n`audio_track`, `not_probed`, `several_parts` (the copy is several\nfiles, joined into one stream), `no_streams`,\n`asked_direct`, `asked_stream`, `quality` (a quality below the copy\nwas chosen), `lowered_network` and `lowered_device` (Automatic\nlowered it for the connection, or for the device),\n`subtitle_pictures` (the subtitles are pictures, drawn into the\nvideo), `subtitle_format` (the device shows neither the subtitles'\nformat nor WebVTT: drawn in), `subtitles_left_out` (they can't\nshow here), `copy_unreachable` (the copy asked for is offline or\nout of reach: another plays)."
+            "description": "Why it plays this way, as keys: `container`, `video_codec`,\n`video_profile`, `video_size`, `frame_rate`, `bit_depth`,\n`video_level`, `video_bitrate`, `dynamic_range`, `audio_codec`,\n`audio_track`, `not_probed`, `several_parts` (the copy is several\nfiles, joined into one stream), `no_streams`,\n`asked_direct`, `asked_stream`, `quality` (a quality below the copy\nwas chosen), `lowered_network` and `lowered_device` (Automatic\nlowered it for the connection, or for the device),\n`started_network` (Automatic started below the Original at what\nthis network carried last time, away from home, and hasn't stepped\nsince; in place of `lowered_network`),\n`subtitle_pictures` (the subtitles are pictures, drawn into the\nvideo), `subtitle_format` (the device shows neither the subtitles'\nformat nor WebVTT: drawn in), `subtitles_left_out` (they can't\nshow here), `copy_unreachable` (the copy asked for is offline or\nout of reach: another plays)."
           },
           "seekable": {
             "type": "boolean",
@@ -11576,6 +11613,41 @@
             "format": "int32",
             "description": "Its height in lines: 2160, 1080, 720 or 480, or the copy's own\nwhen shorter. Null when the copy's size isn't known: the quality is\nnamed by its bitrate alone.",
             "minimum": 0
+          }
+        }
+      },
+      "OutputAnswer": {
+        "type": "object",
+        "description": "What a stream sends.",
+        "required": [
+          "segments"
+        ],
+        "properties": {
+          "audio": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AudioOutput",
+                "description": "Null when the stream has no sound."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "segments": {
+            "$ref": "#/components/schemas/SegmentsOutput",
+            "description": "How its HLS segments are packaged."
+          },
+          "video": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VideoOutput",
+                "description": "Null when the stream has no video."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -13668,6 +13740,14 @@
           }
         }
       },
+      "SegmentsOutput": {
+        "type": "string",
+        "description": "How a stream's HLS segments are packaged.",
+        "enum": [
+          "ts",
+          "fmp4"
+        ]
+      },
       "ServerInfo": {
         "type": "object",
         "description": "What the server is, so a client can adapt. More fields come with the\nparts that own them: the server's id with its key, what it offers with\nthe features that can be off.",
@@ -14580,6 +14660,60 @@
             },
             "description": "`Main`, `Main 10`, `High`…; empty, every profile.",
             "default": []
+          }
+        }
+      },
+      "VideoOutput": {
+        "type": "object",
+        "description": "A stream's video.",
+        "required": [
+          "copied",
+          "codec",
+          "tone_mapped"
+        ],
+        "properties": {
+          "codec": {
+            "type": "string",
+            "description": "FFmpeg's name: what it's converted to (`h264`, `hevc`), or the\nfile's own when copied; empty when not known."
+          },
+          "copied": {
+            "type": "boolean",
+            "description": "Copied as it is, not converted."
+          },
+          "dynamic_range": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Converted, what it comes out as: `sdr`, `hdr10` or `hlg`. Null\ncopied."
+          },
+          "height": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "kbps": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Converted, the bitrate it aims for and keeps under, kbps: the\nlargest size's in a stream of several (`adaptive`). Null copied.",
+            "minimum": 0
+          },
+          "tone_mapped": {
+            "type": "boolean",
+            "description": "HDR made SDR (tone mapped)."
+          },
+          "width": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Its size as it comes out, turned upright; null when not known."
           }
         }
       },

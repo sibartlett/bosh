@@ -198,6 +198,9 @@ pub struct Automatic {
     /// It started lower for the network's memory, and nothing went wrong
     /// since.
     remembered: bool,
+    /// It started lower for the network's memory, and hasn't stepped
+    /// since.
+    from_memory: bool,
 
     /// Of the wait under way: how much of it counted already, whether it
     /// began with little ahead, came to 2 s, and came on a network nothing
@@ -243,6 +246,7 @@ impl Automatic {
             too_high: Vec::new(),
             calm: CALM,
             remembered,
+            from_memory: remembered,
             wait_counted_ms: 0,
             wait_starved: true,
             wait_long: false,
@@ -266,6 +270,12 @@ impl Automatic {
     /// Why it plays below the Original.
     pub fn lowered(&self) -> Option<Lowered> {
         self.lowered
+    }
+
+    /// It plays where the network's memory started it, below the
+    /// Original, and hasn't stepped since.
+    pub fn from_memory(&self) -> bool {
+        self.from_memory && self.playing.is_some()
     }
 
     /// What it plays on a copy offering `offered`: where it is, or the
@@ -557,6 +567,7 @@ impl Automatic {
             self.calm = (self.calm * 2).min(MOST_CALM);
         }
         self.last_up = None;
+        self.from_memory = false;
         self.playing = Some(target.id);
         self.lowered = Some(why);
         self.last_change = Some(now);
@@ -603,6 +614,7 @@ impl Automatic {
         }
         let to = to?;
         self.remembered = false;
+        self.from_memory = false;
         self.playing = to;
         self.last_change = Some(now);
         self.last_up = Some((now, to));
@@ -779,10 +791,12 @@ mod tests {
         let mut a = Automatic::new(at(100), start, Some(at(60)));
         a.began(start, &hd(), Some(20_000), true, false, true);
         assert_eq!(a.lowered(), Some(Lowered::Network));
+        assert!(a.from_memory(), "started where the network's memory put it");
         assert_eq!(a.observe(at(110), Observed::Playing, &loaded(40_000)), None);
         let up = a.observe(at(125), Observed::Playing, &loaded(40_000)).unwrap();
         // 40 carries 1.6 × 20 = 32: the Original, in one step.
         assert_eq!(up, Step { to: None, why: None });
+        assert!(!a.from_memory(), "stepped since");
         assert_eq!(a.take_remembered(), Some(None), "back to the Original: forgotten");
     }
 

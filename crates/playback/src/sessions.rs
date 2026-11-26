@@ -48,6 +48,7 @@ use crate::automatic::{self, Automatic, Lowered, Measures, Observed};
 use crate::choices;
 use crate::decide::{Asked, Converter, Decision, Delivery, Input, Method, NotPlayable, Reason, Subtitles, decide};
 use crate::network::{NetworkId, NetworkMemory};
+use crate::output::StreamOut;
 use crate::parts;
 use crate::profile::DeviceProfile;
 use crate::quality::{self, CopySize, Offered, Quality, QualityId};
@@ -436,6 +437,8 @@ pub struct Played {
     pub subtitles: Option<PlayedSubtitles>,
     /// The copy's subtitle tracks, for a menu.
     pub subtitle_tracks: Vec<SubtitleTrack>,
+    /// What the stream sends; `None` played as it is.
+    pub output: Option<StreamOut>,
 }
 
 /// A part of the copy a session plays, in the copy's timeline.
@@ -888,7 +891,7 @@ impl Playback {
                 continue;
             }
             match self.start(who, &work, &candidate, request.start_ms).await {
-                Ok((mut started, adaptive)) => {
+                Ok((mut started, adaptive, output)) => {
                     let (quality, mut reasons) = self.quality_of(&mut started, &candidate, &asking, &profile, adaptive);
                     if candidate.decision.subtitles.is_some() && started.subtitles.is_none() {
                         reasons.push(Reason::SubtitlesLeftOut);
@@ -907,6 +910,7 @@ impl Playback {
                     played.reasons = reasons;
                     played.quality = quality;
                     played.adaptive = adaptive;
+                    played.output = output;
                     played.subtitle_tracks = candidate
                         .media
                         .as_ref()
@@ -1010,8 +1014,12 @@ impl Playback {
             let networks = state.networks.as_ref()?;
             Some(networks.id(who.profile, who.device, address))
         });
+        // At home, Automatic starts at the Original: a step down there is
+        // the server or the device falling behind more than the network.
+        let home = request.address.is_some_and(crate::network::home);
         let (remembered, forget) = match (&carried, network, state.networks.as_ref()) {
             (None, Some(id), Some(_)) if picked => (None, Some(id)),
+            (None, Some(_), Some(_)) if home => (None, None),
             (None, Some(id), Some(networks)) => (networks.get(now, id), None),
             _ => (None, None),
         };
@@ -1147,6 +1155,7 @@ impl Playback {
                 // A reason of Automatic's rather than the choice's.
                 reasons.retain(|r| *r != Reason::Quality);
                 reasons.push(match auto.lowered() {
+                    _ if auto.from_memory() => Reason::StartedNetwork,
                     Some(Lowered::Device) => Reason::LoweredDevice,
                     _ => Reason::LoweredNetwork,
                 });
@@ -1288,7 +1297,7 @@ impl Playback {
         work: &WorkToPlay,
         candidate: &Candidate<'_>,
         start_ms: Option<i64>,
-    ) -> Result<(Session, bool), NotStarted> {
+    ) -> Result<(Session, bool, Option<StreamOut>), NotStarted> {
         let copy = candidate.copy;
         if copy.parts.is_empty() {
             return Err(NotStarted::NextCopy(Unplayable::NoFile));
@@ -1356,7 +1365,7 @@ impl Playback {
             parts.push(SessionPart { start: 0, length: None, input, subtitle_file, subtitle_track: track });
         }
         let several = copy.parts.len() > 1;
-        let (stream, lengths, adaptive) = match &decision.stream {
+        let (stream, lengths, adaptive, output) = match &decision.stream {
             None => {
                 // Played as it is, every part's length is known: the
                 // candidate is one only then.
@@ -1381,7 +1390,7 @@ impl Playback {
                     (Some(lengths), true) => lengths.iter().map(|l| Some(*l)).collect(),
                     _ => vec![duration],
                 };
-                (Stream::Files(files), lengths, false)
+                (Stream::Files(files), lengths, false, None)
             }
             Some(_) => {
                 let Some(transcoder) = self.inner.transcoders.current() else {
@@ -1433,6 +1442,8 @@ impl Playback {
                     return Err(NotStarted::NoStream(PlayError::Unavailable(Unplayable::PartStreamFailed)));
                 }
                 let made_parts: Vec<_> = made_parts.into_iter().flatten().collect();
+                // The part it starts in: what plays first.
+                let output = made_parts.get(first).map(|(created, request)| StreamOut::of(request, created));
                 for (index, (created, request)) in made_parts.into_iter().enumerate() {
                     let (media, _) = plans[index];
                     remade.push(Remake::of(request, &created));
@@ -1448,7 +1459,7 @@ impl Playback {
                     remade.clear();
                 }
                 let remake = Arc::new(Remake { parts: remade, ..Remake::default() });
-                (Stream::Hls { transcoder, jobs, variants, remake }, lengths, variants > 0)
+                (Stream::Hls { transcoder, jobs, variants, remake }, lengths, variants > 0, output)
             }
         };
         let starts = parts::starts(&lengths.iter().map(|l| l.unwrap_or(0)).collect::<Vec<_>>());
@@ -1494,7 +1505,7 @@ impl Playback {
             parts,
             cut: watch::channel(false).0,
         };
-        Ok((session, adaptive))
+        Ok((session, adaptive, output))
     }
 
     /// Makes a part's transcoder job: started at `from` (ms in the part),
@@ -1635,6 +1646,7 @@ impl Playback {
                 file: (s.delivery == Delivery::Beside).then_some(SUBTITLES_FILE),
             }),
             subtitle_tracks: Vec::new(),
+            output: None,
         };
         let (hold, jobs) = match &session.stream {
             Stream::Files(_) => (self.inner.transcoders.current(), None),

@@ -19,6 +19,7 @@
     "quality": "A lower quality was chosen.",
     "lowered_network": "Lowered for your connection.",
     "lowered_device": "Lowered for this device.",
+    "started_network": "Started lower, as this network was slow last time.",
     "subtitle_pictures": "The subtitles are pictures and are drawn into the video.",
     "subtitle_format": "This browser doesn't show the subtitles' format, so they're drawn into the video.",
     "subtitles_left_out": "The subtitles chosen can't be shown here."
@@ -180,11 +181,15 @@
       "direct": "Plays as it is.",
       "remux": "Streams the file's video and audio as they are.",
       "audio": "Streams the video as it is, with the audio converted.",
-      "transcode": "Streams the video converted."
+      "transcode": "Streams the video converted.",
+      "transcodeAudio": "Streams the video and audio converted."
     },
+    "fellBack": "The transcoder couldn't copy the video as it is yet, so it's converted for now.",
     "video": "Video",
     "converted": "Converted",
     "asItIs": "As it is",
+    "copied": "Copied",
+    "toneMapped": "HDR to SDR",
     "audio": "Audio",
     "subtitles": "Subtitles",
     "off": "Off",
@@ -193,6 +198,7 @@
     "inStream": "In the stream",
     "container": "Container",
     "byteRanges": "As it is, by byte ranges",
+    "hls": "HLS, {{segments}} segments",
     "close": "Close details",
     "why": "Why",
     "inAndOut": "What goes in and comes out",
@@ -207,6 +213,7 @@
     "playing": "Playing",
     "lastStep": "Last step",
     "noStep": "None yet. Automatic plays the original while it plays well.",
+    "startedAt": "Started at {{label}}, what this network carried last time.",
     "rightNow": "Right now",
     "loaded": "Loaded",
     "waiting": "Waiting for data",
@@ -222,6 +229,7 @@
     "cantChange": "That can't change now: {{why}}",
     "lowered": "Quality lowered to {{label}}.",
     "downTo": "Down to {{label}} at {{at}}, {{why}}.",
+    "upTo": "Up to {{label}} at {{at}}.",
     "volumeAt": "Volume {{level, number}}%",
     "muted": "Muted",
     "soundOn": "Sound on",
@@ -264,5 +272,28 @@
     "openThe": "Open the player:",
     "open": "Open the player",
     "video": "Video"
+  },
+  "mode": {
+    "direct": "As it is",
+    "remux": "Streamed",
+    "audio": "Streamed · Audio converted",
+    "video": "Video converted",
+    "videoAudio": "Video and audio converted",
+    "label": "How it plays: {{mode}}"
+  },
+  "codecs": {
+    "h264": "H.264",
+    "hevc": "HEVC",
+    "av1": "AV1",
+    "vp9": "VP9",
+    "mpeg2video": "MPEG-2",
+    "aac": "AAC",
+    "ac3": "AC-3",
+    "eac3": "E-AC-3",
+    "truehd": "TrueHD",
+    "dts": "DTS",
+    "flac": "FLAC",
+    "opus": "Opus",
+    "mp3": "MP3"
   }
 }

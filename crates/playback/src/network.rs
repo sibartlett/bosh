@@ -18,6 +18,21 @@ pub const STEP_KEPT_FOR: Duration = Duration::from_secs(24 * 60 * 60);
 /// Networks kept at most; the oldest goes first.
 const NETWORKS_AT_MOST: usize = 4096;
 
+/// Whether a player at `address` is on the home network: a local
+/// network's address (private, link-local or unique-local) or this
+/// computer's, as the household's sessions say (`home_network`). A player
+/// through a proxy, or a container's address translation, looks at home
+/// too, until proxies can be named (phase 1d).
+pub fn home(address: IpAddr) -> bool {
+    match address.to_canonical() {
+        IpAddr::V4(v4) => v4.is_private() || v4.is_link_local() || v4.is_loopback(),
+        IpAddr::V6(v6) => {
+            let first = v6.segments()[0];
+            (first & 0xfe00) == 0xfc00 || (first & 0xffc0) == 0xfe80 || v6.is_loopback()
+        }
+    }
+}
+
 /// One profile's device on one network.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct NetworkId([u8; 32]);
@@ -95,6 +110,26 @@ mod tests {
         assert_eq!(memory.id(sam, tv, a), memory.id(sam, tv, b));
         assert_ne!(memory.id(sam, tv, a), memory.id(sam, tv, c));
         assert_ne!(NetworkMemory::new([8; 32]).id(sam, tv, home), memory.id(sam, tv, home), "keyed");
+    }
+
+    #[test]
+    fn local_addresses_and_this_computer_are_home() {
+        for at in [
+            "192.168.1.20",
+            "10.0.0.5",
+            "172.20.1.1",
+            "169.254.3.4",
+            "127.0.0.1",
+            "::1",
+            "fd00::5",
+            "fe80::1",
+            "::ffff:192.168.1.20",
+        ] {
+            assert!(home(at.parse().unwrap()), "{at}");
+        }
+        for at in ["203.0.113.9", "198.51.100.7", "2001:db8::1", "::ffff:203.0.113.9"] {
+            assert!(!home(at.parse().unwrap()), "{at}");
+        }
     }
 
     #[test]

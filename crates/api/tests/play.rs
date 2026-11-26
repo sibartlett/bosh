@@ -177,6 +177,7 @@ async fn a_work_plays_from_its_keyed_address_with_ranges_until_it_stops() {
     assert_eq!(played.status(), StatusCode::OK);
     let decision = json(played).await;
     assert_eq!(decision["method"], "direct");
+    assert!(decision["output"].is_null(), "the file as it is: no stream sent");
     assert_eq!((decision["start_ms"].as_i64(), decision["duration_ms"].as_i64()), (Some(0), Some(600_000)));
     assert_eq!(decision["seekable"], true);
     let url = decision["url"].as_str().unwrap().to_owned();

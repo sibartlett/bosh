@@ -85,3 +85,13 @@ export function offsetLabel(seconds: number, zero = t("player:offset.asInFile"))
   if (seconds === 0) return zero;
   return t("player:offset.seconds", { n: `${seconds > 0 ? "+" : "−"}${decimal(Math.abs(seconds), 1)}` });
 }
+
+/** A subtitle size's share of the picture-in-picture window's height. */
+const PIP_SHARE: Record<SubSize, number> = { Small: 0.045, Medium: 0.055, Large: 0.065, "Extra large": 0.08 };
+/** The least subtitles are drawn at there, in pixels, to stay readable in a small window. */
+export const PIP_LEAST = 12;
+
+/** Subtitles' size in a picture-in-picture window `height` pixels tall: the person's size as a share of it. */
+export function pipCueSize(size: SubSize, height: number): number {
+  return Math.max(PIP_LEAST, Math.round(height * PIP_SHARE[size]));
+}

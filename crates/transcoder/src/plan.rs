@@ -579,7 +579,7 @@ fn hdr_output<'a>(
         return None;
     }
     let mut no = |why: &str| -> Option<(HdrOut, &'a EncoderInfo)> {
-        warnings.push(format!("{why}: {} is tone-mapped to SDR", src.dynamic_range_label()));
+        warnings.push(format!("{why}: {} {}", src.dynamic_range_label(), transcoder_api::TONE_MAPPED));
         None
     };
     if vreq.codec != VideoCodec::Hevc {

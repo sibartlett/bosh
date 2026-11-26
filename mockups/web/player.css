@@ -88,6 +88,15 @@ body.player-full{overflow:hidden}
 .p-preview small{margin-top:2px;font-size:var(--text-xs);color:var(--color-on-night-soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .p-controls{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:2px}
 .p-group{display:flex;align-items:center;gap:4px;min-width:0}
+/* How it plays, in a few words: opens How it plays. The button is the 44px target; the pill inside it is what shows. */
+.p-mode{display:flex;align-items:center;flex:0 1 auto;min-width:0;height:44px;margin-right:4px;padding:0;border:0;background:transparent;color:var(--color-on-night-soft);font:600 var(--text-xs)/1 var(--font-sans);cursor:pointer}
+.p-mode>span{display:block;min-width:0;max-width:min(42vw,260px);padding:8px 12px;border:1px solid color-mix(in srgb,var(--color-on-night) 38%,transparent);border-radius:var(--radius-full);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.p-mode:hover{color:var(--color-on-night)}
+.p-mode:hover>span{background:color-mix(in srgb,var(--color-on-night) 14%,transparent)}
+.p-mode[aria-expanded="true"]{color:var(--color-spring)}
+.p-mode[aria-expanded="true"]>span{border-color:currentColor}
+.p-mode:focus-visible{outline:none}
+.p-mode:focus-visible>span{outline:3px solid var(--color-spring);outline-offset:2px}
 .p-volume{display:flex;align-items:center}
 .p-volume input{width:0;opacity:0;margin:0;accent-color:var(--color-spring);transition:width .2s,opacity .2s,margin .2s}
 .p-volume:hover input,.p-volume:focus-within input{width:88px;opacity:1;margin:0 8px 0 4px}
@@ -247,6 +256,8 @@ body.has-mini:not(.player-full) .mock{bottom:calc(var(--space-gutter) + 280px)}
 }
 /* Phones: the player is the whole screen */
 @media(max-width:680px){
+ .p-controls>.p-group:last-child{flex:1;justify-content:flex-end}
+ .p-mode>span{max-width:none}
  .p-top{padding:12px 8px}
  .p-titles h2{font-size:var(--text-lg);font-family:var(--font-sans);font-weight:600;letter-spacing:0}
  .p-titles p{font-size:var(--text-xs)}

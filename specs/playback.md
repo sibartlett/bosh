@@ -477,11 +477,21 @@ every client steps alike and a new client gets Automatic by reporting.
   player can't measure are left out. A wait under way is reported every
   2 s while it lasts. Dropped frames are a play issue past 1 % of at
   least 100 in a report, as Pley's Android player counts them.
-- **Starting**: at the network's memory (below) where it knows this
-  network and it's slower than the copy; away from home on a network it
-  doesn't know, the decision asks for a speed test first (2 seconds of
-  data at most, `GET /api/v1/playback/speedtest`) and starts at 70 % of
-  it. The server's own network is never tested.
+- **Starting**: on the home network, at the Original, as Pley does: a
+  step down at home is usually the server or the device falling behind,
+  not the bandwidth, so it isn't carried to the next title, and Automatic
+  steps down there only on play issues during the title. The home
+  network is the one the household's sessions are marked by
+  (`home_network`, [accounts.md](accounts.md)): a
+  player at a private, link-local, unique-local or this computer's
+  address; one through a proxy, or a container's address translation,
+  looks at home too until proxies can be named (phase 1d). Away from
+  home, at the network's memory (below) where it knows this network and
+  it's slower than the copy, saying so (`started_network` among the
+  reasons, in place of `lowered_network`, until Automatic steps); on a
+  network it doesn't know, the decision asks for a speed test first (2
+  seconds of data at most, `GET /api/v1/playback/speedtest`) and starts
+  at 70 % of it. The server's own network is never tested.
 - **Stepping down**, **up** and **settling** follow Pley's numbers: play
   issues as QUALITY.md defines them (at the Original played as it is, only
   a stopped picture the network caused); down to the playing bitrate ×
@@ -501,7 +511,8 @@ every client steps alike and a new client gets Automatic by reporting.
   yet made instead, as Pley's `live_bitrate` does, with the same floors.
 - **Memory**: what a network carries, per profile, device and network (a
   keyed hash of the address, never the address): the last step's bitrate
-  for 24 hours, a speed test for 7 days. The next title starts at it.
+  for 24 hours, a speed test for 7 days. The next title away from home
+  starts at it; at home it's not read.
 - **Not offered** where the player chooses its own bitrate: Jellyfin's
   apps ([jellyfin.md](jellyfin.md#playing)).
 
@@ -578,6 +589,15 @@ them:
   transcoder makes segments on demand, from where the player is, and
   restarts at a seek; the layout is the
   transcoder's ([TRANSCODER.md](../docs/TRANSCODER.md#how-hls-jobs-work)).
+- **What a stream sends** (the decision's `output`, null played as it
+  is): what the transcoder was asked for, as it says it made it (a copy
+  it fell back to converting, the size it came to): the video copied, or
+  its codec, size and bitrate (the largest size's where adaptive) and
+  whether HDR was tone mapped to SDR; the audio copied, or its codec and
+  channels; and the segments, MPEG-TS or fMP4. A copy of several parts
+  says what the part it starts in sends, which the others are made alike
+  to. Players show
+  it in How it plays ([web.md](web.md#the-player)).
 - **Copies of several parts** (a stack: `cd1`, `cd2`) play as one
   timeline, from the first part's start to the last one's end: positions,
   reports, progress and the resume point are in it, and the decision's
