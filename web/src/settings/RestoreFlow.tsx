@@ -13,6 +13,8 @@ import { size } from "../format";
 import { serverQuery } from "../signin/session";
 import { Button, cx, Dialog, Field, Icon, Notice, Problem, Spinner } from "../ui";
 import {
+  askEvery,
+  backupsQuery,
   callWithCode,
   codeOf,
   longerAfter,
@@ -162,6 +164,8 @@ export function CheckFailed({ error, live }: { error: unknown; live?: boolean })
 function Question(props: { facts: BackupFacts; error: unknown; passphrase: string; setPassphrase: (passphrase: string) => void; onCancel: () => void; onWithoutKeys: () => void; onRestore: (answer: Answer) => void }) {
   const { t } = useTranslation("backups");
   const { facts, passphrase, setPassphrase } = props;
+  // Who's watching now, as the page has it: their playback stops with the restart.
+  const watching = useQuery(backupsQuery).data?.watching ?? 0;
   const [missing, setMissing] = useState(false);
   const code = codeOf(props.error);
   const wrong = code === "wrong_passphrase";
@@ -224,7 +228,13 @@ function Question(props: { facts: BackupFacts; error: unknown; passphrase: strin
           <li>{t("restore.replacedAccounts")}</li>
           <li>{t("restore.replacedSettings")}</li>
           <li>
-            {t("restore.replacedSignedOut")} <strong className="font-semibold">{t("restore.watchingStops")}</strong>
+            {t("restore.replacedSignedOut")}
+            {watching > 0 && (
+              <>
+                {" "}
+                <strong className="font-semibold">{t("restore.watching", { count: watching })}</strong>
+              </>
+            )}
           </li>
         </ul>
         <p className="mt-3 flex gap-2 border-t border-[color-mix(in_srgb,var(--color-danger)_20%,transparent)] pt-3 text-base">
@@ -245,12 +255,17 @@ function Question(props: { facts: BackupFacts; error: unknown; passphrase: strin
   );
 }
 
+/** The stages a restore reaches, as the server names them (`restoring`), in order. */
+const stages = ["checking", "unlocking", "copying", "backing_up", "ready"];
+
 /**
  * The restore's own screen, over the whole window, since the server goes
- * away under the page: its steps, then the wait while it restarts, then
- * sign-in, where it says the server was restored.
+ * away under the page: its steps, following the stages the server reaches,
+ * then the wait while it restarts, then sign-in, where it says the server
+ * was restored. Without `facts`, it follows a restore already under way
+ * when the page was opened.
  */
-function RestoreScreen(props: { facts: BackupFacts; keys: boolean; restored: boolean; backedUpFirst: string | null }) {
+export function RestoreScreen(props: { facts: BackupFacts | null; keys: boolean | null; restored: boolean; backedUpFirst: string | null }) {
   const { t } = useTranslation("backups");
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -258,6 +273,18 @@ function RestoreScreen(props: { facts: BackupFacts; keys: boolean; restored: boo
   const navigate = useNavigate();
   const server = useQuery({ ...serverQuery, enabled: false });
   const [longer, setLonger] = useState(false);
+  // The stage the server says it's at: from the events, which read the
+  // page again, and asked for meanwhile in case they don't come.
+  const page = useQuery({ ...backupsQuery, refetchInterval: props.restored ? false : askEvery, retry: false });
+  const stage = page.data?.restoring ?? null;
+  const [reached, setReached] = useState({ at: 0, unlocked: false });
+  useEffect(() => {
+    const at = stage ? stages.indexOf(stage) : -1;
+    if (at < 0) return;
+    setReached((was) => ({ at: Math.max(was.at, at), unlocked: was.unlocked || stage === "unlocking" }));
+  }, [stage]);
+  const ready = stages.indexOf("ready");
+  const restored = props.restored || reached.at === ready;
   useEffect(() => {
     const element = dialog.current;
     if (!element) return;
@@ -267,7 +294,7 @@ function RestoreScreen(props: { facts: BackupFacts; keys: boolean; restored: boo
   }, []);
   // Once it's ready, the server restarts: wait for it to come back with no sessions.
   useEffect(() => {
-    if (!props.restored) return;
+    if (!restored) return;
     const stop = new AbortController();
     const slow = setTimeout(() => setLonger(true), longerAfter);
     void waitForRestart(sessionGone, stop.signal).then(() => {
@@ -280,11 +307,14 @@ function RestoreScreen(props: { facts: BackupFacts; keys: boolean; restored: boo
       stop.abort();
       clearTimeout(slow);
     };
-  }, [props.restored, client, navigate]);
+  }, [restored, client, navigate]);
+  // Keys known to be in it, or, following one already under way, seen unlocked or not yet past that.
+  const keys = props.keys ?? (reached.unlocked || reached.at < stages.indexOf("copying"));
   const steps: Step[] = [
-    { title: t("steps.backingUp"), detail: props.backedUpFirst ? t("steps.savedAs", { file: props.backedUpFirst }) : undefined },
-    { title: props.keys ? t("steps.unlocking") : t("steps.keeping") },
+    { title: t("steps.checking") },
+    { title: keys ? t("steps.unlocking") : t("steps.keeping") },
     { title: t("steps.placing") },
+    { title: t("steps.backingUp"), detail: props.backedUpFirst ? t("steps.savedAs", { file: props.backedUpFirst }) : undefined },
     { title: t("steps.restarting"), detail: t("steps.underAMinute") },
   ];
   const name = server.data?.name;
@@ -307,9 +337,9 @@ function RestoreScreen(props: { facts: BackupFacts; keys: boolean; restored: boo
         <h1 id={titleId} tabIndex={-1} className="font-display text-heading focus:outline-none">
           {name ? t("screen.title", { server: name }) : t("screen.titleUnnamed")}
         </h1>
-        <p className="text-lg text-ink-soft">{t("screen.lede", { when: madeAt(props.facts.made) })}</p>
-        <RestoreSteps steps={steps} at={props.restored ? 3 : 0} />
-        {props.restored && <p className="mt-2 w-full rounded-md bg-well px-4 py-3 text-base">{t("screen.wait")}</p>}
+        <p className="text-lg text-ink-soft">{props.facts ? t("screen.lede", { when: madeAt(props.facts.made) }) : t("screen.ledeUnknown")}</p>
+        <RestoreSteps steps={steps} at={restored ? ready : reached.at} />
+        {restored && <p className="mt-2 w-full rounded-md bg-well px-4 py-3 text-base">{t("screen.wait")}</p>}
         {longer && (
           <Notice tone="trouble" title={t("screen.longer")} className="mt-2 w-full">
             {t("screen.longerMore")}
