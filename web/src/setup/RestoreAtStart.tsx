@@ -41,7 +41,10 @@ export function RestoreAtStart() {
   const until = refused !== null && "locked" in refused ? refused.until : null;
   useEffect(() => {
     if (until === null) return;
-    const wait = setTimeout(() => setRefused(null), Math.max(0, until - Date.now()));
+    // At most what a timer can wait (about 24 days); longer, the lock stays.
+    const left = until - Date.now();
+    if (left > 2 ** 31 - 1) return;
+    const wait = setTimeout(() => setRefused(null), Math.max(0, left));
     return () => clearTimeout(wait);
   }, [until]);
   const restore = useMutation({

@@ -18,13 +18,15 @@ import { useHeldOpen } from "./restoring";
 
 /** How often the page asks again while a backup is being made, besides the events. */
 const whileRunning = 2000;
+/** How long after a run is over its backup or failure is waited for. */
+const recordedWithin = 10_000;
 
 export function BackupsArea() {
   const { t } = useTranslation("backups");
   const client = useQueryClient();
   const say = useSay();
   // Back up now was pressed: the backups listed then, and the last failure, to tell when it's done.
-  const [asked, setAsked] = useState<{ ids: ReadonlySet<string>; failed: string | null; seenRunning: boolean } | null>(null);
+  const [asked, setAsked] = useState<{ ids: ReadonlySet<string>; failed: string | null; seenRunning: boolean; overAt?: number } | null>(null);
   const page = useQuery({
     ...backupsQuery,
     refetchInterval: (query) => (query.state.data?.running || asked ? whileRunning : false),
@@ -69,8 +71,13 @@ export function BackupsArea() {
     } else if (failure && failure.at !== asked.failed) {
       setAsked(null);
       say(t("now.failedSaid", { why: failure.error }));
-    } else if (asked.seenRunning) setAsked(null);
-  }, [asked, data, say, t]);
+    } else if (asked.seenRunning) {
+      // Over, with neither yet: the server records how it went just after,
+      // so a few more answers are waited for before giving up quietly.
+      if (asked.overAt === undefined) setAsked({ ...asked, overAt: Date.now() });
+      else if (Date.now() - asked.overAt > recordedWithin) setAsked(null);
+    }
+  }, [asked, data, page.dataUpdatedAt, say, t]);
 
   const running = Boolean(data?.running) || asked !== null || backUp.isPending;
   return (
@@ -385,6 +392,7 @@ function Where({ data }: { data: BackupsPage }) {
     onMutate: () => setSaved(false),
     onSuccess: (answer) => {
       client.setQueryData(backupsQuery.queryKey, answer);
+      setTyped(answer.folder);
       setSaved(true);
       say(t("where.saved"));
     },

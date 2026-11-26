@@ -161,7 +161,7 @@ export function nextAt(time: string, now: Date = new Date()): string {
   const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const days = Math.round((day(then) - day(now)) / 86_400_000);
   const at = date(then, { hour: "numeric", minute: "2-digit" });
-  if (days <= 0) return t("backups:status.today", { time: at });
+  if (days === 0) return t("backups:status.today", { time: at });
   if (days === 1) return t("backups:status.tomorrow", { time: at });
   return t("backups:status.onDay", { day: date(then, { month: "short", day: "numeric" }), time: at });
 }
