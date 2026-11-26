@@ -257,6 +257,14 @@ impl Scanner {
         })
     }
 
+    /// A scan of `location` said to run, with no progress, until what's
+    /// returned is dropped, when it's said to end: for tests of what reads
+    /// the scans running.
+    #[cfg(feature = "test-util")]
+    pub fn pretend(&self, library: Uuid, location: Uuid) -> impl Drop + '_ {
+        Running::start(self, library, location, self.now_ms())
+    }
+
     /// How far each scan running now has got, by location.
     pub fn progress(&self) -> Vec<ScanProgress> {
         let all = self.progresses.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);

@@ -35,6 +35,7 @@ struct Server {
     db: db::Db,
     api: Api,
     jobs: jobs::Jobs,
+    scanner: Arc<scan::Scanner>,
 }
 
 impl Drop for Server {
@@ -66,12 +67,14 @@ async fn server(viewer: Option<Viewer>) -> Server {
         vec![scan::FollowUp::Location(playback::PROBE), scan::FollowUp::Library(metadata::MATCH)],
         None,
     );
-    let jobs = jobs::Jobs::builder(context.clone(), db.clone()).handler(scanner).build();
+    let watcher = scan::watch::Watcher::new(context.clone(), catalog.clone(), connections.clone());
+    let jobs = jobs::Jobs::builder(context.clone(), db.clone()).handler(scanner.clone()).build();
     tokio::spawn({
         let jobs = jobs.clone();
         async move { jobs.run().await.unwrap() }
     });
-    let api = Api::new(context, db.clone(), accounts, catalog, connections, jobs.clone(), Arc::new(Signed(viewer)));
+    let api = Api::new(context, db.clone(), accounts, catalog, connections, jobs.clone(), Arc::new(Signed(viewer)))
+        .with_scans(scanner.clone(), watcher);
     let media = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(media.path().join("Movies")).unwrap();
     std::fs::create_dir_all(media.path().join("Shows")).unwrap();
@@ -82,7 +85,7 @@ async fn server(viewer: Option<Viewer>) -> Server {
     std::fs::write(&film, vec![7; 4096]).unwrap();
     let file = std::fs::File::options().write(true).open(&film).unwrap();
     file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000)).unwrap();
-    Server { _dir: dir, media, db, api, jobs }
+    Server { _dir: dir, media, db, api, jobs, scanner }
 }
 
 impl Server {
@@ -226,6 +229,38 @@ async fn a_scan_is_queued_until_every_folders_has_run() {
         assert_eq!((folder["scan_queued"].as_bool(), folder["scanning"].as_bool()), (Some(false), Some(false)));
         assert!(folder["last_scanned"].is_string(), "{folder}");
     }
+}
+
+#[tokio::test]
+async fn a_scan_under_way_is_queued_whatever_the_queue_said() {
+    let s = server(Some(OWNER)).await;
+    s.jobs.pause(scan::SCAN_LOCATION).await.unwrap();
+    let locations = json!([{ "root": s.root("Movies") }, { "root": s.root("Shows") }]);
+    let added = json(s.add(json!({ "name": "Movies", "kind": "movies", "locations": locations })).await).await;
+    let id = added["id"].as_str().unwrap().to_owned();
+    let library: Uuid = id.parse().unwrap();
+    let movies: Uuid = added["locations"][0]["id"].as_str().unwrap().parse().unwrap();
+    // The queue read before the scan began, and its job taken since: the
+    // queue says nothing of it, but it runs.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("DELETE FROM jobs WHERE kind = ?1").bind(scan::SCAN_LOCATION).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let running = s.scanner.pretend(library, movies);
+    let status = json(s.send(Method::GET, &format!("/api/v1/libraries/{id}/scan"), None).await).await;
+    assert_eq!((status["queued"].as_bool(), status["scanning"].as_bool()), (Some(true), Some(true)), "{status}");
+    let read = json(s.send(Method::GET, &format!("/api/v1/libraries/{id}"), None).await).await;
+    let folders: Vec<_> = read["locations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| (f["id"] == movies.to_string(), f["scan_queued"].as_bool(), f["scanning"].as_bool()))
+        .collect();
+    assert_eq!(folders, [(true, Some(true), Some(true)), (false, Some(false), Some(false))], "{read}");
+
+    // Once it ends, it isn't.
+    drop(running);
+    let status = json(s.send(Method::GET, &format!("/api/v1/libraries/{id}/scan"), None).await).await;
+    assert_eq!((status["queued"].as_bool(), status["scanning"].as_bool()), (Some(false), Some(false)), "{status}");
 }
 
 #[tokio::test]
