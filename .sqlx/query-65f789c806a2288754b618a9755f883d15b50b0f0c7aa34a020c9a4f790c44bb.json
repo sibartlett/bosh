@@ -1,22 +1,11 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT work_id AS \"work!: Uuid\", watched AS \"watched!: bool\", times_watched, last_watched\n               FROM work_states WHERE profile_id = ?1 AND work_id IN (SELECT unhex(value) FROM json_each(?2))",
+  "query": "SELECT watched AS \"watched!: bool\", times_watched, last_watched, seq FROM work_states\n               WHERE profile_id = ?1 AND work_id = ?2",
   "describe": {
     "columns": [
       {
-        "name": "work!: Uuid",
-        "ordinal": 0,
-        "type_info": "Blob",
-        "origin": {
-          "Table": {
-            "table": "work_states",
-            "name": "work_id"
-          }
-        }
-      },
-      {
         "name": "watched!: bool",
-        "ordinal": 1,
+        "ordinal": 0,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -27,7 +16,7 @@
       },
       {
         "name": "times_watched",
-        "ordinal": 2,
+        "ordinal": 1,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -38,12 +27,23 @@
       },
       {
         "name": "last_watched",
-        "ordinal": 3,
+        "ordinal": 2,
         "type_info": "Integer",
         "origin": {
           "Table": {
             "table": "work_states",
             "name": "last_watched"
+          }
+        }
+      },
+      {
+        "name": "seq",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "work_states",
+            "name": "seq"
           }
         }
       }
@@ -54,9 +54,9 @@
     "nullable": [
       false,
       false,
-      false,
-      true
+      true,
+      false
     ]
   },
-  "hash": "230ab1b9eb6d8b476e43b5f7fe2c07bee19d7917cefc4c1c2e0ce65bc8b91018"
+  "hash": "65f789c806a2288754b618a9755f883d15b50b0f0c7aa34a020c9a4f790c44bb"
 }

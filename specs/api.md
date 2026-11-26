@@ -27,7 +27,8 @@ place and watched state in listings, marking a work watched or unwatched
 (`PUT /api/v1/works/{id}/watched`) and taking it off Continue Watching
 (`PUT /api/v1/works/{id}/hidden`), each with Undo by sending the state
 before it back (the answer's `was_watched` and `undo`, or
-`was_hidden`), and the `work_changed` event for each change to the
+`was_hidden`; an Undo is refused once the work's data has changed
+since), and the `work_changed` event for each change to the
 profile's data on a work, searching works
 by their names and people by theirs (`/api/v1/search`), the folders on the
 server's computer to make them from (`/api/v1/folders`), changing a
@@ -316,7 +317,9 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   from any client or a Jellyfin app), that profile alone gets
   `work_changed`, with the `work`, which `fields` changed (`watched`,
   `progress`, `hidden`) and `profile_seq`, the profile's number for the
-  change ([catalog.md](catalog.md#changes)). `home_changed` isn't sent
+  change ([catalog.md](catalog.md#changes)). A play moving on is said
+  only when what shows changes: a place offered or gone, watched, or back
+  on Continue Watching. `home_changed` isn't sent
   yet: a client asks for Home again on `work_changed`.
 - When a connection's health changes, administrators get
   `connection_health`, with the connection's id and its health, or `null`

@@ -6739,7 +6739,7 @@
               "string",
               "null"
             ],
-            "description": "Undo: an earlier answer's `undo`, sent back to put the mark exactly\nas it was before that change. `watched` must be what it was."
+            "description": "Undo: an earlier answer's `undo`, sent back to put the mark exactly\nas it was before that change. `watched` must be what it was. It's\nrefused once the work's data has changed since (another mark, a\nplay), so Undo never takes back what happened after."
           },
           "watched": {
             "type": "boolean",

@@ -93,7 +93,10 @@ export function Events({ children }: { children: ReactNode }) {
           if (typeof library === "string") void client.invalidateQueries({ queryKey: ["works", library], exact: true });
           return;
         case "work_changed":
-          if (typeof data.work === "string") refreshWatchState(client, data.work);
+          if (typeof data.work === "string") {
+            const fields = Array.isArray(data.fields) ? data.fields.filter((f): f is string => typeof f === "string") : undefined;
+            void refreshWatchState(client, data.work, fields);
+          }
           return;
         case "scan_started":
           if (typeof library !== "string" || typeof location !== "string") return;

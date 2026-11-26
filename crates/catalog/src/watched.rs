@@ -55,28 +55,47 @@ pub struct WatchedMark {
     pub last_watched: Option<i64>,
 }
 
+/// The most times watched a mark may say.
+pub const TIMES_AT_MOST: i64 = 1_000_000;
+
 /// What to make a work's watched mark.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mark {
-    /// Watched: once more, now. A work already watched is left as it is.
+    /// Watched: once more, now. A work already watched counts no more
+    /// times, but a rewatch in progress is held as a place marked watched
+    /// is.
     Watched,
     /// Not seen: never watched, and its place, if it was held, back.
     Unwatched,
-    /// Exactly this, as it was before a mark: Undo.
-    Restore(WatchedMark),
+    /// Exactly `mark`, as it was before a change: Undo. Refused when the
+    /// work's data has changed since (`seq` is its number after that
+    /// change), so Undo never takes back a play made since.
+    Restore { mark: WatchedMark, seq: i64 },
 }
 
 impl Mark {
     fn applied_to(self, was: WatchedMark, now: i64) -> WatchedMark {
         match self {
-            Self::Watched if was.watched => was,
-            Self::Watched => {
-                WatchedMark { watched: true, times_watched: was.times_watched + 1, last_watched: Some(now) }
-            }
+            Self::Watched if was.watched => WatchedMark { last_watched: Some(now), ..was },
+            Self::Watched => WatchedMark {
+                watched: true,
+                times_watched: was.times_watched.saturating_add(1).min(TIMES_AT_MOST),
+                last_watched: Some(now),
+            },
             Self::Unwatched => WatchedMark::default(),
-            Self::Restore(mark) => mark,
+            Self::Restore { mark, .. } => mark,
         }
     }
+}
+
+/// What a mark did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Marked {
+    pub was: WatchedMark,
+    pub now: WatchedMark,
+    /// The work's number for the profile now: what Undo gives back with
+    /// `was` ([`Mark::Restore`]). 0 when the profile has no data on it.
+    pub seq: i64,
 }
 
 impl Catalog {
@@ -91,38 +110,45 @@ impl Catalog {
     }
 
     /// Marks `work` watched or unwatched for `profile`, or puts its mark
-    /// back as it was: the mark before and after, or `None` if there's no
-    /// such work. Nothing changes, and nothing is said, when the mark is
-    /// already so. Marking by hand isn't a play: history is untouched.
-    pub async fn mark_watched(
-        &self,
-        profile: Uuid,
-        work: Uuid,
-        mark: Mark,
-    ) -> Result<Option<(WatchedMark, WatchedMark)>, CatalogError> {
-        if let Mark::Restore(m) = mark
-            && (m.times_watched < 0 || m.last_watched.is_some_and(|t| t < 0))
-        {
-            return Err(crate::invalid("watched", "times and dates can't be negative"));
-        }
+    /// back as it was; `None` if there's no such work. Nothing changes,
+    /// and nothing is said, when the mark is already so. Marking by hand
+    /// isn't a play: history is untouched.
+    pub async fn mark_watched(&self, profile: Uuid, work: Uuid, mark: Mark) -> Result<Option<Marked>, CatalogError> {
         let now = now_ms(&self.context);
+        if let Mark::Restore { mark: m, .. } = mark
+            && (!(0..=TIMES_AT_MOST).contains(&m.times_watched)
+                || m.last_watched.is_some_and(|t| !(0..=now).contains(&t))
+                || m.watched != m.last_watched.is_some())
+        {
+            return Err(crate::invalid("restore", "That Undo can't be read: mark it again instead."));
+        }
         let mut tx = self.db.write().await?;
         if !work_exists(&mut tx, work).await? {
             return Ok(None);
         }
-        let was = sqlx::query!(
-            r#"SELECT watched AS "watched!: bool", times_watched, last_watched FROM work_states
+        let row = sqlx::query!(
+            r#"SELECT watched AS "watched!: bool", times_watched, last_watched, seq FROM work_states
                WHERE profile_id = ?1 AND work_id = ?2"#,
             profile,
             work
         )
         .fetch_optional(&mut *tx)
-        .await?
-        .map(|r| WatchedMark { watched: r.watched, times_watched: r.times_watched, last_watched: r.last_watched })
-        .unwrap_or_default();
+        .await?;
+        let was_seq = row.as_ref().map_or(0, |r| r.seq);
+        let was = row
+            .map(|r| WatchedMark { watched: r.watched, times_watched: r.times_watched, last_watched: r.last_watched })
+            .unwrap_or_default();
+        if let Mark::Restore { seq, .. } = mark
+            && seq != was_seq
+        {
+            return Err(crate::invalid(
+                "restore",
+                "It has changed since, so it can't be undone: mark it again instead.",
+            ));
+        }
         let next = mark.applied_to(was, now);
         if next == was {
-            return Ok(Some((was, next)));
+            return Ok(Some(Marked { was, now: next, seq: was_seq }));
         }
         let seq = next_seq(&mut tx, profile).await?;
         sqlx::query!(
@@ -143,7 +169,7 @@ impl Catalog {
         tx.commit().await?;
         // Its place may be held or back: what it resumes changes too.
         self.changed(PeopleChange { profile, work, seq, fields: vec![DataField::Watched, DataField::Progress] });
-        Ok(Some((was, next)))
+        Ok(Some(Marked { was, now: next, seq }))
     }
 
     /// Takes `work` off `profile`'s Continue Watching until it's played
@@ -212,10 +238,12 @@ mod tests {
     #[test]
     fn marking_watched_twice_counts_once() {
         let was = WatchedMark { watched: true, times_watched: 2, last_watched: Some(5) };
-        assert_eq!(Mark::Watched.applied_to(was, 9), was);
+        assert_eq!(Mark::Watched.applied_to(was, 9), WatchedMark { last_watched: Some(9), ..was }, "a rewatch held");
         let fresh = Mark::Watched.applied_to(WatchedMark::default(), 9);
         assert_eq!(fresh, WatchedMark { watched: true, times_watched: 1, last_watched: Some(9) });
         assert_eq!(Mark::Unwatched.applied_to(was, 9), WatchedMark::default());
-        assert_eq!(Mark::Restore(was).applied_to(WatchedMark::default(), 9), was);
+        assert_eq!(Mark::Restore { mark: was, seq: 3 }.applied_to(WatchedMark::default(), 9), was);
+        let most = WatchedMark { watched: false, times_watched: TIMES_AT_MOST, last_watched: None };
+        assert_eq!(Mark::Watched.applied_to(most, 9).times_watched, TIMES_AT_MOST);
     }
 }

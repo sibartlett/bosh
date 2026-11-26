@@ -191,7 +191,9 @@ impl Catalog {
         Ok(Some(WorkToPlay { id: row.id, kind: row.kind, title: row.title, year: row.year, copies }))
     }
 
-    /// Where `profile` was in `work`'s edition `edition_key`, if anywhere.
+    /// Where `profile` was in `work`'s edition `edition_key`, if anywhere:
+    /// a place held by marking it watched isn't (catalog.md#peoples-data),
+    /// so a play that names no start begins at the start.
     pub async fn progress(
         &self,
         profile: Uuid,
@@ -199,8 +201,10 @@ impl Catalog {
         edition_key: &str,
     ) -> Result<Option<Progress>, CatalogError> {
         let row = sqlx::query!(
-            r#"SELECT position, copy_id AS "copy?: Uuid", duration FROM progress
-               WHERE profile_id = ?1 AND work_id = ?2 AND edition_key = ?3"#,
+            r#"SELECT p.position, p.copy_id AS "copy?: Uuid", p.duration FROM progress p
+               LEFT JOIN work_states s ON s.profile_id = p.profile_id AND s.work_id = p.work_id
+               WHERE p.profile_id = ?1 AND p.work_id = ?2 AND p.edition_key = ?3
+                 AND NOT (COALESCE(s.watched, 0) = 1 AND p.updated <= COALESCE(s.last_watched, p.updated))"#,
             profile,
             work,
             edition_key
@@ -225,15 +229,27 @@ impl Catalog {
             return Ok(Kept::Gone);
         }
         let seq = crate::watched::next_seq(&mut tx, played.profile).await?;
-        let (rewatch, was_hidden) = sqlx::query!(
-            r#"SELECT watched AS "w!: bool", hidden AS "h!: bool" FROM work_states
+        let (rewatch, was_hidden, last_watched) = sqlx::query!(
+            r#"SELECT watched AS "w!: bool", hidden AS "h!: bool", last_watched FROM work_states
                WHERE profile_id = ?1 AND work_id = ?2"#,
             played.profile,
             played.work
         )
         .fetch_optional(&mut *tx)
         .await?
-        .map_or((false, false), |r| (r.w, r.h));
+        .map_or((false, false, None), |r| (r.w, r.h, r.last_watched));
+        // Whether the edition offered a place to resume before: a held one
+        // isn't offered.
+        let held = |updated: i64| rewatch && last_watched.is_none_or(|at| updated <= at);
+        let offered_before = sqlx::query_scalar!(
+            "SELECT updated FROM progress WHERE profile_id = ?1 AND work_id = ?2 AND edition_key = ?3",
+            played.profile,
+            played.work,
+            played.edition_key
+        )
+        .fetch_optional(&mut *tx)
+        .await?
+        .is_some_and(|updated| !held(updated));
         let kept = if watched {
             Kept::Watched
         } else if played.position < RESUME_AFTER_MS {
@@ -296,14 +312,21 @@ impl Catalog {
             .await?;
         }
         tx.commit().await?;
-        let mut fields = vec![DataField::Progress];
+        // Said only when what shows changes, not each time a play moves
+        // on: a place offered or gone, watched, back on Continue Watching.
+        let mut fields = Vec::new();
+        if offered_before != (kept == Kept::Resume && !held(now)) {
+            fields.push(DataField::Progress);
+        }
         if kept == Kept::Watched {
             fields.push(DataField::Watched);
         }
         if was_hidden {
             fields.push(DataField::Hidden);
         }
-        self.changed(PeopleChange { profile: played.profile, work: played.work, seq, fields });
+        if !fields.is_empty() {
+            self.changed(PeopleChange { profile: played.profile, work: played.work, seq, fields });
+        }
         Ok(kept)
     }
 }
@@ -322,6 +345,8 @@ pub struct PeopleData {
     /// The latest resume point from before it was marked watched: held,
     /// and back as `resume` once it's marked unwatched.
     pub held: Option<Resume>,
+    /// Taken off Continue Watching until it's played again.
+    pub hidden: bool,
 }
 
 impl PeopleData {
@@ -349,7 +374,8 @@ impl Catalog {
         let wanted = as_json(works);
         let mut read = self.db.read().begin().await?;
         let mut data: HashMap<Uuid, PeopleData> = sqlx::query!(
-            r#"SELECT work_id AS "work!: Uuid", watched AS "watched!: bool", times_watched, last_watched
+            r#"SELECT work_id AS "work!: Uuid", watched AS "watched!: bool", times_watched, last_watched,
+                      hidden AS "hidden!: bool"
                FROM work_states WHERE profile_id = ?1 AND work_id IN (SELECT unhex(value) FROM json_each(?2))"#,
             profile,
             wanted
@@ -364,6 +390,7 @@ impl Catalog {
                 last_watched: row.last_watched,
                 resume: None,
                 held: None,
+                hidden: row.hidden,
             };
             (row.work, data)
         })

@@ -190,3 +190,36 @@ test("a mark made elsewhere updates the badge and the place without a reload", a
   stream.send("work_changed", { work: "w3", fields: ["watched", "progress"], profile_seq: 7 });
   expect(await screen.findByRole("link", { name: "Tenet, 2020, Watched" })).toBeTruthy();
 });
+
+test("a change to a place alone leaves the lists be", async () => {
+  const stream = events();
+  let asked = 0;
+  signedIn({
+    "GET /api/v1/libraries/l1/works": () => {
+      asked += 1;
+      return { status: 200, body: { total: 1, items: [work("w3", "Tenet", 2020)] } };
+    },
+  });
+  start("/libraries/l1");
+  expect(await screen.findByRole("link", { name: "Tenet, 2020" })).toBeTruthy();
+  stream.send("work_changed", { work: "w3", fields: ["progress"], profile_seq: 8 });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(asked).toBe(1);
+});
+
+test("a × refused says why and brings Home back as the server has it", async () => {
+  const resume = { position_ms: 120_000, duration_ms: 600_000 };
+  signedIn({
+    "GET /api/v1/home": () => ({
+      status: 200,
+      body: { rows: [{ kind: "continue_watching", title: "Continue Watching", items: [work("w1", "Heat", 1995, { resume }), work("w2", "Ronin", 1998, { resume })] }] },
+    }),
+    "PUT /api/v1/works/w2/hidden": () => ({ status: 500, body: { code: "internal", message: "The mark couldn't be kept." } }),
+  });
+  const user = userEvent.setup();
+  start();
+  const row = await screen.findByRole("region", { name: "Continue Watching" });
+  await user.click(within(row).getByRole("button", { name: "Remove Ronin from Continue Watching" }));
+  expect(await within(row).findByText("The mark couldn't be kept.")).toBeTruthy();
+  expect(await within(row).findByRole("link", { name: "Ronin, 1998" })).toBeTruthy();
+});

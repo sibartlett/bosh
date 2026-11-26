@@ -469,13 +469,16 @@ Kept per profile, on works, never on copies or files:
 - **Watched** is set at 90 % of the duration, or past the credits marker
   where there is one.
 - **Marking by hand** isn't a play, so history is untouched. Marking
-  watched counts one more time watched, now; a work already watched is
-  left as it is. Marking unwatched makes it not seen: never watched,
+  watched counts one more time watched, now; a work already watched
+  counts no more, but a rewatch in progress is held. Marking unwatched makes it not seen: never watched,
   times watched back to none. A work marked watched part way through
   keeps its place, held: its resume points from before the mark aren't
   offered and leave Continue Watching, and marking it unwatched brings
-  them back. A play after the mark is a rewatch, resumed as usual. Undo
-  puts the mark back exactly as it was, times and when included. The
+  them back. A play after the mark is a rewatch, resumed as usual, and a play
+  that names no start begins at the start, not at a held place. Undo
+  puts the mark back exactly as it was, times and when included, and is
+  refused once the work's data has changed since (a play, another mark),
+  so it never takes back what happened after. The
   server's own API and the Jellyfin-compatible API mark by the same path.
 - A show's progress is its episodes'; Continue Watching and Next Up come
   from them.

@@ -1008,10 +1008,11 @@ progress.scan-bar::-moz-progress-bar {
   min-width: 0;
   scroll-snap-align: start;
 }
+/* On the left: the badges are on the right. */
 .resume-hide {
   position: absolute;
   top: 8px;
-  right: 8px;
+  left: 8px;
   display: grid;
   place-items: center;
   width: 32px;
@@ -1048,6 +1049,9 @@ progress.scan-bar::-moz-progress-bar {
 }
 .row-note:empty {
   margin: 0;
+}
+.row-note:focus {
+  outline: none;
 }
 .row-note .link-button {
   padding: 6px 2px;

@@ -19,12 +19,18 @@ export function hideFromContinue(work: string, hidden: boolean): Promise<HiddenS
   return call(api.PUT("/api/v1/works/{id}/hidden", { params: { path: { id: work } }, body: { hidden } }));
 }
 
-/** Everything that shows `work`'s watched mark or place, asked for again. */
-export function refreshWatchState(client: QueryClient, work: string) {
-  void client.invalidateQueries({ queryKey: ["work", work] });
-  void client.invalidateQueries({ queryKey: ["home"] });
-  // Libraries' lists, search and people's pages show the watched badge.
-  void client.invalidateQueries({ queryKey: ["works"] });
-  void client.invalidateQueries({ queryKey: ["search"] });
-  void client.invalidateQueries({ queryKey: ["person"] });
+/**
+ * Everything that shows `work`'s watched mark or place, asked for again;
+ * done once they're back. A change to its place alone (`fields` of only
+ * `progress`) touches the work and Home, which show it, not the lists.
+ */
+export function refreshWatchState(client: QueryClient, work: string, fields?: readonly string[]): Promise<unknown> {
+  const asked = [client.invalidateQueries({ queryKey: ["work", work] }), client.invalidateQueries({ queryKey: ["home"] })];
+  if (!fields || fields.some((field) => field !== "progress")) {
+    // Libraries' lists, search and people's pages show the watched badge.
+    asked.push(client.invalidateQueries({ queryKey: ["works"] }));
+    asked.push(client.invalidateQueries({ queryKey: ["search"] }));
+    asked.push(client.invalidateQueries({ queryKey: ["person"] }));
+  }
+  return Promise.all(asked);
 }

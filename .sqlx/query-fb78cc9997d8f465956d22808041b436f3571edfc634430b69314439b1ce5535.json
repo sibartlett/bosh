@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT updated FROM progress WHERE profile_id = ?1 AND work_id = ?2 AND edition_key = ?3",
+  "describe": {
+    "columns": [
+      {
+        "name": "updated",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "progress",
+            "name": "updated"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "fb78cc9997d8f465956d22808041b436f3571edfc634430b69314439b1ce5535"
+}

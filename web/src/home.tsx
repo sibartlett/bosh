@@ -5,7 +5,7 @@
 // heading, then each library's Recently Added. While a library is scanned,
 // what it finds arrives as it goes; its end brings the rest
 // (shell/events.tsx).
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { api, call, type HomeRow, type Me, type WorkInfo } from "./api";
@@ -127,48 +127,60 @@ type Removed = { work: string; title: string } | { undone: true } | { problem: s
 function ContinueRow({ row, items, arrived }: { row: HomeRow; items: WorkInfo[]; arrived: (id: string) => boolean }) {
   const client = useQueryClient();
   const [removed, setRemoved] = useState<Removed | null>(null);
-  // Where focus goes once the row has drawn without the work taken off.
+  // Where focus goes once the row has drawn: a work, "" for Undo, or the note.
   const [focusNext, setFocusNext] = useState<string | null>(null);
   const shelf = useRef<HTMLDivElement>(null);
   const undoButton = useRef<HTMLButtonElement>(null);
-  const hide = useMutation({
-    mutationFn: ({ work, hidden }: { work: string; title: string; hidden: boolean }) => hideFromContinue(work, hidden),
-    onMutate: async ({ work, hidden }) => {
-      if (!hidden) return { before: undefined };
-      // Off at once; the server's Home follows.
-      await client.cancelQueries({ queryKey: homeQuery.queryKey });
-      const before = client.getQueryData<{ rows: HomeRow[] }>(homeQuery.queryKey);
-      if (before) {
-        const rows = before.rows.map((r) => (r.kind === "continue_watching" ? { ...r, items: r.items.filter((w) => w.id !== work) } : r));
-        client.setQueryData(homeQuery.queryKey, { ...before, rows });
-      }
-      return { before };
-    },
-    onSuccess: (_, { work, hidden }) => {
-      if (!hidden) setRemoved({ undone: true });
-      refreshWatchState(client, work);
-    },
-    onError: (error, _, context) => {
-      if (context?.before) client.setQueryData(homeQuery.queryKey, context.before);
-      setRemoved({ problem: error.message });
-      setFocusNext(null);
-    },
-  });
+  const noteRef = useRef<HTMLParagraphElement>(null);
+  // Each work's last request, so Undo goes after the × it undoes.
+  const pending = useRef(new Map<string, Promise<unknown>>());
+  const send = (work: string, hidden: boolean) => {
+    const after = (pending.current.get(work) ?? Promise.resolve()).catch(() => undefined);
+    const request = after.then(() => hideFromContinue(work, hidden));
+    pending.current.set(work, request);
+    return request;
+  };
+  const failed = (error: unknown) => {
+    // Home as the server has it, whatever else was taken off meanwhile.
+    void client.invalidateQueries({ queryKey: homeQuery.queryKey });
+    setRemoved({ problem: error instanceof Error ? error.message : String(error) });
+    setFocusNext(null);
+  };
+  const takeOff = (work: WorkInfo, next: string) => {
+    // Off at once; the server's Home follows.
+    void client.cancelQueries({ queryKey: homeQuery.queryKey });
+    client.setQueryData<{ rows: HomeRow[] }>(homeQuery.queryKey, (before) =>
+      before && { ...before, rows: before.rows.map((r) => (r.kind === "continue_watching" ? { ...r, items: r.items.filter((w) => w.id !== work.id) } : r)) },
+    );
+    setRemoved({ work: work.id, title: work.title });
+    setFocusNext(next);
+    send(work.id, true).then(() => refreshWatchState(client, work.id), failed);
+  };
+  const putBack = (work: string) => {
+    send(work, false)
+      .then(() => refreshWatchState(client, work))
+      .then(() => {
+        setRemoved({ undone: true });
+        // On the work once Home has it again; else the note.
+        setFocusNext(work);
+      }, failed);
+  };
   useEffect(() => {
     if (focusNext === null) return;
-    const next = shelf.current?.querySelector<HTMLElement>(`[data-work="${focusNext}"] a`);
-    if (next) {
-      next.focus();
-      setFocusNext(null);
-    } else if (focusNext === "") {
-      undoButton.current?.focus();
-      setFocusNext(null);
-    }
-    // Else a work put back: focus goes to it once Home has it again.
-  }, [focusNext, items]);
+    setFocusNext(null);
+    const find = () => (focusNext ? shelf.current?.querySelector<HTMLElement>(`[data-work="${focusNext}"] a`) : null);
+    const next = find();
+    if (next) return next.focus();
+    if (focusNext === "") return undoButton.current?.focus();
+    // Home drawn again may be a moment behind the answer. Not undone by
+    // `focusNext` going back to null, which is this effect's own doing.
+    setTimeout(() => {
+      if (shelf.current) (find() ?? noteRef.current)?.focus();
+    }, 0);
+  }, [focusNext]);
   if (items.length === 0 && removed === null) return null;
   const note = (
-    <p className="row-note" role="status">
+    <p ref={noteRef} className="row-note" role="status" tabIndex={-1}>
       {removed && "work" in removed && (
         <>
           Removed <bdi>{removed.title}</bdi>.{" "}
@@ -176,11 +188,7 @@ function ContinueRow({ row, items, arrived }: { row: HomeRow; items: WorkInfo[];
             ref={undoButton}
             type="button"
             className="link-button"
-            onClick={() => {
-              hide.mutate({ work: removed.work, title: removed.title, hidden: false });
-              // Back on the row once it's put back; until then, the row.
-              setFocusNext(removed.work);
-            }}
+            onClick={() => putBack(removed.work)}
           >
             Undo
           </button>
@@ -203,9 +211,7 @@ function ContinueRow({ row, items, arrived }: { row: HomeRow; items: WorkInfo[];
               title="Remove from Continue Watching"
               onClick={() => {
                 const next = items[i + 1] ?? items[i - 1];
-                setRemoved({ work: work.id, title: work.title });
-                setFocusNext(next?.id ?? "");
-                hide.mutate({ work: work.id, title: work.title, hidden: true });
+                takeOff(work, next?.id ?? "");
               }}
             >
               <Icon name="close" />

@@ -434,8 +434,18 @@ async fn a_mark_in_an_app_shows_in_the_web_client_and_back() {
     let work = json(s.web(Method::GET, &format!("/api/v1/works/{}", s.work), None).await).await;
     assert_eq!(work["watched"], false);
 
+    // Taken off Continue Watching in the web client: not resumable in the app either.
+    let resumable = json(s.app(Method::GET, "/Items?Recursive=true&Filters=IsResumable", None, &token).await).await;
+    assert_eq!(resumable["TotalRecordCount"], 1);
+    let hide = json!({ "hidden": true });
+    s.web(Method::PUT, &format!("/api/v1/works/{}/hidden", s.work), Some(hide)).await;
+    let resumable = json(s.app(Method::GET, "/Items?Recursive=true&Filters=IsResumable", None, &token).await).await;
+    assert_eq!(resumable["TotalRecordCount"], 0);
+
     // Another user's form, or a work that isn't there, isn't found.
     let other = format!("/Users/{}/PlayedItems/{}", "0".repeat(32), s.id());
+    assert_eq!(s.app(Method::POST, &other, None, &token).await.status(), StatusCode::NOT_FOUND);
+    let other = format!("/UserPlayedItems/{}?userId={}", s.id(), "0".repeat(32));
     assert_eq!(s.app(Method::POST, &other, None, &token).await.status(), StatusCode::NOT_FOUND);
     let missing = format!("/UserPlayedItems/{}", "f".repeat(32));
     assert_eq!(s.app(Method::POST, &missing, None, &token).await.status(), StatusCode::NOT_FOUND);

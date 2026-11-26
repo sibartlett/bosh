@@ -424,7 +424,8 @@ async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
         works.clear();
     }
     if filters.iter().any(|f| f == "isresumable") {
-        works.retain(|w| data.get(&w.id).is_some_and(|d| d.resume.is_some()));
+        // As Continue Watching has it: not a work taken off it.
+        works.retain(|w| data.get(&w.id).is_some_and(|d| d.resume.is_some() && !d.hidden));
     }
     if let Some(played) = played {
         works.retain(|w| data.get(&w.id).is_some_and(|d| d.watched) == played);
@@ -922,6 +923,7 @@ mod tests {
             times_watched: 0,
             last_watched: None,
             held: None,
+            hidden: false,
             resume: Some(Resume { position: 600_000, duration: Some(6_000_000), updated: 1_000 }),
         };
         let read = user_data("ab", Some(&data), None);

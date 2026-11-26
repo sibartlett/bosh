@@ -173,6 +173,8 @@ async fn marking_watched_holds_the_place_and_unwatched_brings_it_back() {
     assert_eq!(work["watched"], true);
     assert!(work.get("resume").is_none());
     assert_eq!(work["held"]["position_ms"], 120_000);
+    // A play that names no start begins at the start, not the held place.
+    assert_eq!(s.catalog.progress(SAM.profile, s.heat, "").await.unwrap(), None);
 
     // Marking again changes nothing.
     let again = s.mark("sam", json!({ "watched": true })).await;
@@ -182,6 +184,49 @@ async fn marking_watched_holds_the_place_and_unwatched_brings_it_back() {
     assert_eq!(unmarked["watched"], false);
     assert_eq!(unmarked["resume"]["position_ms"], 120_000, "Back to Resume");
     assert_eq!(s.continuing("sam").await, ["Heat"]);
+    assert_eq!(s.catalog.progress(SAM.profile, s.heat, "").await.unwrap().map(|p| p.position), Some(120_000));
+}
+
+#[tokio::test]
+async fn marking_a_rewatch_watched_holds_its_place() {
+    let s = server().await;
+    s.play(SAM, 590_000).await;
+    s.clock.advance(Duration::from_secs(60));
+    s.play(SAM, 120_000).await;
+    assert_eq!(s.continuing("sam").await, ["Heat"]);
+    s.clock.advance(Duration::from_secs(60));
+    let marked = s.mark("sam", json!({ "watched": true })).await;
+    assert_eq!(marked["held"]["position_ms"], 120_000);
+    assert!(s.continuing("sam").await.is_empty());
+}
+
+#[tokio::test]
+async fn an_undo_after_a_play_or_out_of_bounds_is_refused() {
+    let s = server().await;
+    let marked = s.mark("sam", json!({ "watched": true })).await;
+    s.clock.advance(Duration::from_secs(60));
+    s.play(SAM, 590_000).await;
+    let uri = format!("/api/v1/works/{}/watched", s.heat);
+    let stale = json!({ "watched": false, "restore": marked["undo"] });
+    let response = s.send(Some("sam"), Method::PUT, &uri, Some(stale)).await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST, "the play since isn't taken back");
+    assert_eq!(s.work("sam").await["watched"], true);
+
+    let seq = marked["undo"].as_str().unwrap().rsplit('.').next().unwrap().to_owned();
+    let unread = s.mark("sam", json!({ "watched": false })).await;
+    let seq_now = unread["undo"].as_str().unwrap().rsplit('.').next().unwrap().to_owned();
+    assert_ne!(seq, seq_now);
+    for restore in [
+        format!("w1.1.99999999999999.{seq_now}"),
+        format!("w1.9999999999.1.{seq_now}"),
+        format!("w1.1.-.{seq_now}"),
+        format!("w0.0.5.{seq_now}"),
+    ] {
+        let watched = restore.starts_with("w1");
+        let body = json!({ "watched": watched, "restore": restore });
+        let response = s.send(Some("sam"), Method::PUT, &uri, Some(body)).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{restore}");
+    }
 }
 
 #[tokio::test]
@@ -216,7 +261,7 @@ async fn undo_puts_the_mark_back_as_it_was() {
     let uri = format!("/api/v1/works/{}/watched", s.heat);
     for body in [
         json!({ "watched": true, "restore": "nonsense" }),
-        json!({ "watched": true, "restore": "w0.0.-" }),
+        json!({ "watched": true, "restore": "w0.0.-.1" }),
         json!({ "watched": "yes" }),
     ] {
         let response = s.send(Some("sam"), Method::PUT, &uri, Some(body.clone())).await;
@@ -289,9 +334,15 @@ async fn each_change_goes_to_the_profiles_event_stream_alone() {
     assert!(hidden.seq > marked.seq, "numbered per profile, in order");
     // Nothing changed, nothing said.
     s.hide("sam", true).await;
+    s.clock.advance(Duration::from_secs(60));
     s.play(SAM, 200_000).await;
     let played = changes.recv().await.unwrap();
-    assert_eq!(played.fields, [DataField::Progress, DataField::Hidden], "playing brings it back");
+    assert_eq!(played.fields, [DataField::Progress, DataField::Hidden], "a rewatch, back on Continue Watching");
+    // A play moving on changes nothing shown: nothing said.
+    s.clock.advance(Duration::from_secs(10));
+    s.play(SAM, 210_000).await;
+    s.mark("sam", json!({ "watched": false })).await;
+    assert_eq!(changes.recv().await.unwrap().fields, [DataField::Watched, DataField::Progress]);
 
     let mut sams = s.send(Some("sam"), Method::GET, "/api/v1/events", None).await.into_body();
     let mut alexs = s.send(Some("alex"), Method::GET, "/api/v1/events", None).await.into_body();

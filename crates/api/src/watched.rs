@@ -10,7 +10,7 @@ use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
-use catalog::{CatalogError, Mark, WatchedMark};
+use catalog::{CatalogError, Mark, PeopleData, WatchedMark};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -26,7 +26,9 @@ pub(crate) struct WatchedChange {
     /// changes nothing.
     watched: bool,
     /// Undo: an earlier answer's `undo`, sent back to put the mark exactly
-    /// as it was before that change. `watched` must be what it was.
+    /// as it was before that change. `watched` must be what it was. It's
+    /// refused once the work's data has changed since (another mark, a
+    /// play), so Undo never takes back what happened after.
     #[serde(default)]
     restore: Option<String>,
 }
@@ -87,7 +89,7 @@ pub(crate) async fn mark(
         None if request.watched => Mark::Watched,
         None => Mark::Unwatched,
         Some(token) => match from_undo(token) {
-            Some(mark) if mark.watched == request.watched => Mark::Restore(mark),
+            Some((mark, seq)) if mark.watched == request.watched => Mark::Restore { mark, seq },
             _ => {
                 return ApiError::new(ErrorCode::BadRequest, "That Undo can't be read: mark it again instead.")
                     .into_response();
@@ -96,24 +98,26 @@ pub(crate) async fn mark(
     };
     let catalog = &state.catalog;
     let marked = match catalog.mark_watched(viewer.profile, work, mark).await {
-        Ok(Some((was, _))) => was,
+        Ok(Some(marked)) => marked,
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return failed(&err),
     };
-    match catalog.people_data(viewer.profile, &[work]).await {
-        Ok(mut data) => {
-            let data = data.remove(&work).unwrap_or_default();
-            Json(WatchedState {
-                watched: data.watched,
-                resume: data.resume.map(ResumeInfo::from),
-                held: data.held.map(ResumeInfo::from),
-                undo: undo(marked),
-                was_watched: marked.watched,
-            })
-            .into_response()
+    // Kept: it's answered, even if its place can't be read back.
+    let data = match catalog.people_data(viewer.profile, &[work]).await {
+        Ok(mut data) => data.remove(&work).unwrap_or_default(),
+        Err(err) => {
+            tracing::warn!("a mark's place can't be read back: {err}");
+            PeopleData { watched: marked.now.watched, ..PeopleData::default() }
         }
-        Err(err) => failed(&err),
-    }
+    };
+    Json(WatchedState {
+        watched: data.watched,
+        resume: data.resume.map(ResumeInfo::from),
+        held: data.held.map(ResumeInfo::from),
+        undo: undo(marked.was, marked.seq),
+        was_watched: marked.was.watched,
+    })
+    .into_response()
 }
 
 /// Whether to take a work off Continue Watching.
@@ -172,15 +176,16 @@ pub(crate) async fn hide(
     }
 }
 
-/// A mark as Undo carries it: `w1.3.1795000000123`, watched or not, times
-/// watched, and when last (`-` for never), to the millisecond, as a place
-/// held is told from a rewatch by it.
-fn undo(mark: WatchedMark) -> String {
+/// A mark as Undo carries it: `w1.3.1795000000123.42`, watched or not,
+/// times watched, when last (`-` for never), to the millisecond, as a
+/// place held is told from a rewatch by it, and the work's number after
+/// the change, so a change since refuses it.
+fn undo(mark: WatchedMark, seq: i64) -> String {
     let last = mark.last_watched.map_or_else(|| "-".to_owned(), |t| t.to_string());
-    format!("w{}.{}.{last}", u8::from(mark.watched), mark.times_watched)
+    format!("w{}.{}.{last}.{seq}", u8::from(mark.watched), mark.times_watched)
 }
 
-fn from_undo(token: &str) -> Option<WatchedMark> {
+fn from_undo(token: &str) -> Option<(WatchedMark, i64)> {
     let mut parts = token.strip_prefix('w')?.split('.');
     let watched = match parts.next()? {
         "0" => false,
@@ -192,10 +197,11 @@ fn from_undo(token: &str) -> Option<WatchedMark> {
         "-" => None,
         t => Some(t.parse::<i64>().ok().filter(|t| *t >= 0)?),
     };
+    let seq: i64 = parts.next()?.parse().ok().filter(|n| *n >= 0)?;
     if parts.next().is_some() {
         return None;
     }
-    Some(WatchedMark { watched, times_watched, last_watched })
+    Some((WatchedMark { watched, times_watched, last_watched }, seq))
 }
 
 fn failed(err: &CatalogError) -> Response {
@@ -216,9 +222,11 @@ mod tests {
             WatchedMark::default(),
             WatchedMark { watched: true, times_watched: 3, last_watched: Some(1_795_000_000_123) },
         ] {
-            assert_eq!(from_undo(&undo(mark)), Some(mark));
+            assert_eq!(from_undo(&undo(mark, 42)), Some((mark, 42)));
         }
-        for bad in ["", "w", "w2.0.-", "w1.-1.-", "w1.1.-5", "w1.1.-.x", "x1.1.-", "w1.1"] {
+        for bad in
+            ["", "w", "w2.0.-.1", "w1.-1.-.1", "w1.1.-5.1", "w1.1.-.1.x", "x1.1.-.1", "w1.1", "w0.0.-", "w0.0.-.-1"]
+        {
             assert_eq!(from_undo(bad), None, "{bad}");
         }
     }

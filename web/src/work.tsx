@@ -870,7 +870,7 @@ function MoreMenu(props: { work: WorkDetail; admin: boolean; onDone: (flash: Fla
     mutationFn: ({ body }: { body: WatchedChange; undoing: boolean }) => markWatched(work.id, body),
     onSuccess: (state: WatchedState, { undoing }) => {
       client.setQueryData<WorkDetail>(["work", work.id], (was) => was && withMark(was, state));
-      refreshWatchState(client, work.id);
+      void refreshWatchState(client, work.id);
       if (undoing) {
         onMarked({ message: "Undone." });
         // The Undo pressed has gone: back to More.

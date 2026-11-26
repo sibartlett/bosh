@@ -49,7 +49,7 @@ pub use scanned::{
 };
 pub use search::{BUILD_EVERY, Found, QUERY_AT_MOST, RESULTS, RESULTS_AT_MOST, Search, fold};
 pub use tracks::{SubtitleChoice, TrackLike};
-pub use watched::{DataField, Mark, PeopleChange, WatchedMark};
+pub use watched::{DataField, Mark, Marked, PeopleChange, TIMES_AT_MOST, WatchedMark};
 
 /// The kinds a library can be (catalog.md#libraries).
 pub const KINDS: &[&str] = &["movies", "shows", "music", "audiobooks", "podcasts", "videos"];
