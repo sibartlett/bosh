@@ -2615,7 +2615,16 @@ impl Job {
             rt.state = if end >= self.plan.segment_count() { JobState::Finished } else { JobState::Idle };
         } else {
             Metrics::inc(&metrics.process_failures);
-            if rt.state != JobState::Failed {
+            // A process making an init ahead that no player has asked for
+            // yet (see [`JobManager::init_ahead`]) is a guess, often run
+            // while other streams hold the GPU's sessions: its failure
+            // doesn't fail the job, count against its segment or give the
+            // hardware encoder up (#143). The player's own process, if it
+            // fails the same way, does. OpenCL's tone mapping and Quick
+            // Sync's decoder still step aside below: that costs the job
+            // nothing, and saves its player a failed start.
+            let speculative = self.making_ahead();
+            if rt.state != JobState::Failed && !speculative {
                 Metrics::inc(&metrics.jobs_failed);
             }
             let lines: Vec<String> = tail.lock().iter().cloned().collect();
@@ -2631,7 +2640,7 @@ impl Job {
             };
             tracing::warn!(job = %self.id, "ffmpeg failed at segment {next}: {message}");
             rt.last_error = Some(message);
-            rt.state = JobState::Failed;
+            rt.state = if speculative { JobState::Idle } else { JobState::Failed };
             let made_nothing = process.as_ref().is_some_and(|p| next == p.start_segment);
             if made_nothing && !rt.opencl_failed && rt.share.is_some_and(|s| s.opencl) {
                 // OpenCL's tone mapping failing before it made anything is
@@ -2647,7 +2656,7 @@ impl Job {
                 // is the encoder's (below).
                 tracing::warn!(job = %self.id, "Quick Sync's decoder failed: FFmpeg's decoder takes the video");
                 rt.qsv_decode_failed = true;
-            } else {
+            } else if !speculative {
                 *rt.failures.entry(next).or_insert(0) += 1;
                 // A hardware encoder failing before it made anything (a
                 // driver update, a GPU gone, a session refused) won't do
@@ -4665,6 +4674,42 @@ mod tests {
         assert_eq!(metrics.process_failures.load(Relaxed), 2);
         assert_eq!(metrics.jobs_failed.load(Relaxed), 1, "a failing job counts once");
         assert_eq!(job.runtime.lock().failures.get(&1), Some(&2), "failures per start segment");
+    }
+
+    /// A process making an init ahead, no player come yet, that fails on
+    /// the GPU before its first segment neither fails the job nor gives the
+    /// hardware encoder up: the player's own process tries it (#143). One
+    /// its player came for counts as before.
+    #[test]
+    fn a_failed_init_made_ahead_counts_for_nothing() {
+        let dir = crate::testing::tempdir();
+        let job = job(dir.path(), vec![0, 4_000, 8_000]);
+        let (metrics, tail) = (Metrics::default(), Mutex::new(VecDeque::new()));
+        let started = || {
+            job.runtime.lock().process = Some(ProcessStatus { start_segment: 0, hardware: true, ..Default::default() });
+        };
+        job.ahead.store(true, Relaxed);
+        started();
+        job.on_exit(0, 2, 0, Ok(exit(1)), false, None, &tail, &metrics);
+        {
+            let rt = job.runtime.lock();
+            assert_eq!(rt.state, JobState::Idle);
+            assert!(!rt.hardware_failed);
+            assert_eq!(rt.failures.get(&0), None);
+            assert!(rt.last_error.is_some(), "what it said is kept");
+        }
+        assert_eq!(metrics.process_failures.load(Relaxed), 1);
+        assert_eq!(metrics.jobs_failed.load(Relaxed), 0);
+
+        // Its player came: the same process failing is the job's.
+        job.asked.store(true, Relaxed);
+        started();
+        job.on_exit(0, 2, 0, Ok(exit(1)), false, None, &tail, &metrics);
+        let rt = job.runtime.lock();
+        assert_eq!(rt.state, JobState::Failed);
+        assert!(rt.hardware_failed);
+        assert_eq!(rt.failures.get(&0), Some(&1));
+        assert_eq!(metrics.jobs_failed.load(Relaxed), 1);
     }
 
     #[test]
