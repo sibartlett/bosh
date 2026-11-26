@@ -64,6 +64,8 @@
     if (limited(id) !== limited(mock.profile.id)) { location.reload(); return; }
     mock.profile = p;
     mock.admin = p.admin;
+    // The page takes the new profile's theme and fonts.
+    window.boshTheme.use(id);
     // A switch is a new profile: its administration asks for the password again.
     mock.confirmed = false;
     // What's playing stops, its progress kept for the profile that watched.

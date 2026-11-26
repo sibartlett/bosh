@@ -56,6 +56,60 @@
 
   /* ---------- Profile ---------- */
 
+  // The user menu's Theme and fonts row says what the profile has chosen.
+  function lookLine() {
+    const look = window.boshTheme.look(mock.profile.id), el = document.querySelector('.um-look-now');
+    if (el) el.textContent = `${named(palettes, look.palette)} · ${named(fontSets, look.fonts)}`;
+  }
+  renderHooks.push(lookLine);
+  queueMicrotask(lookLine);
+
+  // The profile's theme and font set (accounts.md → Appearance). Each is
+  // drawn in itself: data-palette and data-fonts work on any element.
+  const palettes = [['bosh', 'Bosh', 'Deep greens'], ['tide', 'Tide', 'Sea blues'], ['plum', 'Plum', 'Dusky purples'], ['cocoa', 'Cocoa', 'Warm browns'], ['slate', 'Slate', 'Quiet grays']];
+  const fontSets = [['bosh', 'Bosh', 'Bookish titles, rounded text'], ['plain', 'Plain', 'One rounded face throughout'], ['clear', 'Clear', 'Easiest to read: letters that look alike drawn apart'], ['marquee', 'Marquee', 'Tall titles, like a cinema sign']];
+  // A name the client doesn't know (from a newer server) is drawn, and named, as Bosh's.
+  function named(list, value) { return (list.find(x => x[0] === value) || list[0])[1]; }
+  // A little page in the theme: the sidebar, a title, two lines, a button and where you are.
+  const swatchPage = `<span class="lk-rail"><i></i><i class="on"></i><i></i></span><span class="lk-body"><i class="lk-title"></i><i class="lk-text"></i><i class="lk-text short"></i><span class="lk-row"><i class="lk-btn"></i><i class="lk-chip"></i></span></span>`;
+  function appearance(p) {
+    // A name this client doesn't know is drawn, named and checked as Bosh's.
+    const stored = window.boshTheme.look(mock.profile.id), known = (list, v) => list.some(x => x[0] === v) ? v : 'bosh';
+    const look = { ...stored, palette: known(palettes, stored.palette), fonts: known(fontSets, stored.fonts) };
+    // The profile's own hero film: a limited profile's comes from what it may see.
+    const f = featured, credit = filmCredits[f[0]] || {}, mins = credit.minutes;
+    const meta = [f[2], mins && `${Math.floor(mins / 60)} h ${String(mins % 60).padStart(2, '0')} min`, credit.rating].filter(Boolean).join(' · ');
+    return `<section class="pb-section look" id="appearance" aria-labelledby="ap-look-h">
+        <div class="pb-head"><h2 id="ap-look-h">Appearance</h2>${saved('look')}</div>
+        <p class="area-sub">${esc(possessive(p.name))} theme, fonts and text size, wherever ${esc(p.name)} watches: other browsers, phones and the TV. Light or dark is up to each screen.</p>
+        <div class="look-layout">
+          <div class="look-choices">
+            <fieldset class="look-set"><legend>Theme</legend>
+              <div class="look-themes">${palettes.map(([v, name, line]) => `<label class="look-theme"><input type="radio" name="ap-palette" value="${v}"${look.palette === v ? ' checked' : ''}><span class="look-swatch" data-palette="${v}" aria-hidden="true"><span class="look-half is-light">${swatchPage}</span><span class="look-half is-dark">${swatchPage}</span></span><span class="look-check">${svg('check')}</span><span class="look-name">${name}</span><span class="look-line">${line}</span></label>`).join('')}</div>
+            </fieldset>
+            <fieldset class="seg look-size"><legend>Text size</legend><div class="seg-track">${[['standard', 'Standard'], ['larger', 'Larger']].map(([v, t]) => `<label><input type="radio" name="ap-size" value="${v}"${(look.size === 'larger' ? 'larger' : 'standard') === v ? ' checked' : ''}><span>${t}</span></label>`).join('')}</div>
+              <p class="hint">Larger steps up the text everywhere, with any font set. Titles stay as they are.</p></fieldset>
+            <fieldset class="look-set"><legend>Fonts</legend>
+              <div class="look-fonts">${fontSets.map(([v, name, line]) => `<label class="look-font"><input type="radio" name="ap-fonts" value="${v}"${look.fonts === v ? ' checked' : ''}><span class="look-font-sample" data-fonts="${v}" aria-hidden="true"><span class="look-font-title">${esc(f[1])}</span><span class="look-font-text">${esc(meta)}</span></span><span class="look-font-name"><strong>${name}</strong> ${line}</span><span class="look-check">${svg('check')}</span></label>`).join('')}</div>
+            </fieldset>
+            <fieldset class="seg look-mode"><legend>Light or dark, on this browser</legend><div class="seg-track">${[['system', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(([v, t]) => `<label><input type="radio" name="ap-theme" data-theme-choice value="${v}"><span>${t}</span></label>`).join('')}</div>
+              <p class="hint">Kept by this browser only, like the switch in the user menu.</p></fieldset>
+          </div>
+          <div class="look-preview" aria-hidden="true">
+            <div class="look-prev-art" style="background-image:url('backdrops/${f[0].slice(5)}.webp')"><span class="look-prev-art-title">${esc(f[1])}</span><span class="look-prev-bar"><i></i></span></div>
+            <div class="look-prev-body">
+              <p class="look-prev-title">${esc(f[1])}</p>
+              <p class="look-prev-meta">${esc(meta)}</p>
+              <p class="look-prev-text">${esc((f[4] || '').split(/(?<=\.)\s/)[0])}</p>
+              <span class="look-prev-actions"><span class="look-prev-btn primary"><svg class="adm-icon" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z"/></svg>Resume</span><span class="look-prev-btn">My List</span></span>
+              ${credit.director ? `<span class="look-prev-link">${esc(credit.director)}</span>` : ''}
+            </div>
+            <p class="look-prev-cap">As ${esc(possessive(p.name))} film pages look</p>
+          </div>
+        </div>
+      </section>`;
+  }
+
   function profilePage() {
     const p = me(), pr = prefsOf(mock.profile.id), order = libOrder();
     // Only the libraries this profile sees: the others aren't there for it at all.
@@ -69,6 +123,7 @@
           <div class="who-pic"><label class="btn secondary" for="ap-pic">${svg('image')}Choose a picture…</label><input id="ap-pic" type="file" accept="image/*" class="adm-sr"><span class="hint">Square works best. It shows on “Who's watching?” and the user menu.</span></div>
         </div></div>
       </section>
+      ${appearance(p)}
       <section class="pb-section" aria-labelledby="ap-lang-h">
         <div class="pb-head"><h2 id="ap-lang-h">Languages</h2>${saved('lang')}</div>
         <div class="row ap-langs">
@@ -199,6 +254,10 @@
 
   const laterPage = (title, line, what) => `${head(title, line)}<div class="later-note">${svg('clock')}<p>${what}</p></div>`;
 
+  // Appearance's own address scrolls to it once, when it's arrived at.
+  let arrivedAt = '';
+  const toAppearance = () => view.querySelector('#appearance')?.scrollIntoView({ block: 'start' });
+  addEventListener('hashchange', () => { if (!location.hash.startsWith('#account/')) arrivedAt = ''; });
   function render(parts) {
     view.classList.add('adm');
     const [, sec = '', sub] = parts;
@@ -213,8 +272,18 @@
       'quick-connect': () => laterPage('Quick Connect', 'Sign a Jellyfin app in without typing a password.', 'Entering the code a Jellyfin app shows, and choosing which profile it signs in as, comes in phase 1c.'),
       data: () => laterPage('Your data', 'Your history, ratings and lists, to keep.', 'Downloading every profile\'s history, ratings and lists as a file comes in a later phase. Ask an administrator before then.') })[sec]();
     view.innerHTML = `<div class="settings-page account-page${sec ? '' : ' at-index'}">${nav(sec)}<div class="settings-body">${body}</div></div>`;
+    window.boshTheme.show();
+    // On arriving at the address only, not on every redraw of the page,
+    // and after the route's own scroll to the top.
+    if (sec === 'profile' && sub === 'appearance' && location.hash !== arrivedAt) requestAnimationFrame(toAppearance);
+    arrivedAt = location.hash;
     S.flash = '';
   }
+  // The user menu's Theme and fonts link, when the address is already
+  // there and no hashchange will come: scroll to the section anyway.
+  document.addEventListener('click', e => {
+    if (e.target.closest('a.um-look') && location.hash === '#account/profile/appearance') requestAnimationFrame(toAppearance);
+  });
   extraPages.account = { title: parts => { const s = sections.flatMap(g => g[1]).find(x => x[0] === parts[1]); return parts[2] && profiles[parts[2]] ? profiles[parts[2]].name + ' · Account' : s ? s[1] + ' · Account' : 'Account'; }, active: 'account', render };
   matchMedia('(max-width: 680px)').addEventListener('change', () => { if (location.hash === '#account') route(); });
 
@@ -227,6 +296,15 @@
     const pr = prefsOf(mock.profile.id);
     if (t.id === 'ap-name') { if (!t.value.trim()) { t.value = me().name; A.say('A profile needs a name. Kept the old one.'); return; } me().name = mock.profile.name = t.value.trim(); syncProfile(); mark('who'); A.say('Name saved.'); return; }
     if (t.id === 'ap-pic' && t.files?.length) { mark('who'); A.say('Picture saved.'); return; }
+    if (t.name === 'ap-size') {
+      window.boshTheme.save(mock.profile.id, { size: t.value }); mark('look'); lookLine();
+      A.say(`${t.value === 'larger' ? 'Larger' : 'Standard'} text. Saved for ${me().name}.`); return;
+    }
+    if (t.name === 'ap-palette' || t.name === 'ap-fonts') {
+      const which = t.name === 'ap-palette' ? 'palette' : 'fonts', list = which === 'palette' ? palettes : fontSets;
+      window.boshTheme.save(mock.profile.id, { [which]: t.value }); mark('look'); lookLine();
+      A.say(`${named(list, t.value)} ${which === 'palette' ? 'theme' : 'fonts'}. Saved for ${me().name}.`); return;
+    }
     if (t.id === 'ap-language') { pr.language = t.value; mark('lang'); A.say('Saved.'); return; }
     if (t.id === 'ap-audio') { pr.audio = t.value; mark('lang'); A.say('Saved.'); return; }
     if (t.name === 'ap-subs') { pr.subs = t.value; rerender(`[name=ap-subs][value=${t.value}]`); mark('lang'); A.say('Saved.'); return; }
@@ -345,6 +423,7 @@
 
   addMock('Account (phase 1b)', `
     <a href="#account/profile">Profile</a>
+    <a href="#account/profile/appearance">Profile: Appearance (theme and fonts)</a>
     <a href="#account/profiles">Profiles of the account</a>
     <a href="#account/profiles/kids">A profile's limits, as the main profile</a>
     <a href="#account/sign-in">Sign-in: password and two-step</a>

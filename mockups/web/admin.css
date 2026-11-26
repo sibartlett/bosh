@@ -118,7 +118,7 @@ header.area-head{display:block;width:auto;height:auto;margin:0 0 24px}
 .grip .adm-icon{stroke-width:2.8}
 .lib-kind{display:grid;place-items:center;width:40px;height:40px;border-radius:var(--radius-md);background:var(--color-tint-soft);color:var(--color-primary-soft)}
 .lib-title{flex:1 1 140px;min-width:0}
-.lib-title h2{font:normal var(--text-subheading)/var(--text-subheading--line-height) var(--font-display);letter-spacing:-.02em}
+.lib-title h2{font:var(--font-display-weight) var(--text-subheading)/var(--text-subheading--line-height) var(--font-display);letter-spacing:calc(-.02em * var(--font-display-tracking))}
 .lib-title p{font-size:var(--text-sm);color:var(--color-muted)}
 .lib-order{display:flex;gap:2px}
 .lib-actions{display:flex;gap:4px;align-items:center}
@@ -150,7 +150,7 @@ header.area-head{display:block;width:auto;height:auto;margin:0 0 24px}
 .row-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 .adm .row-actions .btn{margin-top:0}
 .bg-work{margin-top:var(--space-section);padding-top:24px;border-top:1px solid var(--color-line)}
-.bg-work h2,.pb-head h2,.files-head h2,.danger-zone h2{font:normal var(--text-subheading)/var(--text-subheading--line-height) var(--font-display);letter-spacing:-.02em}
+.bg-work h2,.pb-head h2,.files-head h2,.danger-zone h2{font:var(--font-display-weight) var(--text-subheading)/var(--text-subheading--line-height) var(--font-display);letter-spacing:calc(-.02em * var(--font-display-tracking))}
 .bg-list{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:12px}
 .bg-list li{display:flex;gap:12px;align-items:flex-start;font-size:var(--text-base)}
 .bg-list .adm-icon{margin-top:2px;color:var(--color-ink-soft)}
@@ -162,7 +162,7 @@ header.area-head{display:block;width:auto;height:auto;margin:0 0 24px}
 /* Needs a match, and the candidate list it shares with Fix the match */
 .match-list{list-style:none;margin:0;padding:0;display:grid;gap:16px}
 .match-item{padding:20px;border:1px solid var(--color-line);border-radius:var(--radius-lg);background:var(--color-raised)}
-.match-name{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font:normal var(--text-subheading)/var(--text-subheading--line-height) var(--font-display);letter-spacing:-.02em}
+.match-name{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font:var(--font-display-weight) var(--text-subheading)/var(--text-subheading--line-height) var(--font-display);letter-spacing:calc(-.02em * var(--font-display-tracking))}
 .match-name .adm-icon{color:var(--color-primary-soft)}
 .match-name .media-meta{font:400 var(--text-base) var(--font-sans);letter-spacing:0}
 .match-head .path{margin-top:8px;color:var(--color-ink)}
@@ -180,7 +180,7 @@ header.area-head{display:block;width:auto;height:auto;margin:0 0 24px}
 .cand-poster{display:block;aspect-ratio:2/3;border-radius:var(--radius-xs);overflow:hidden;background:var(--color-tint-soft);box-shadow:var(--shadow-xs)}
 .cand-poster img{width:100%;height:100%;object-fit:cover;display:block}
 .cand-blank{display:flex;flex-direction:column;justify-content:space-between;height:100%;padding:8px 6px;color:var(--color-primary-soft)}
-.cand-blank span{font:normal 11px/1.1 var(--font-display);color:var(--color-primary-strong);overflow-wrap:anywhere}
+.cand-blank span{font:var(--font-display-weight) 11px/1.1 var(--font-display);color:var(--color-primary-strong);overflow-wrap:anywhere}
 .cand-blank .adm-icon{width:16px;height:16px}
 .cand-title{font:500 var(--text-md)/1.35 var(--font-sans)}
 .cand-meta{font-size:var(--text-xs);color:var(--color-muted)}
@@ -283,7 +283,7 @@ details[open]>summary .chev{transform:rotate(180deg)}
 .adm-files{margin-top:var(--space-section);padding-top:24px;border-top:1px solid var(--color-line)}
 .files-fold>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;list-style:none;border-radius:var(--radius-sm)}
 .files-fold>summary::-webkit-details-marker{display:none}
-.files-fold>summary h2{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font:normal var(--text-subheading)/var(--text-subheading--line-height) var(--font-display);letter-spacing:-.02em}
+.files-fold>summary h2{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font:var(--font-display-weight) var(--text-subheading)/var(--text-subheading--line-height) var(--font-display);letter-spacing:calc(-.02em * var(--font-display-tracking))}
 .files-fold>summary>.chev{width:20px;height:20px;flex:none;color:var(--color-ink-soft)}
 .files-fold>summary:hover h2{color:var(--color-primary-strong)}
 .copy-files{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:8px}
@@ -349,6 +349,9 @@ dialog.adm-dialog.wide{width:min(100% - 24px,760px)}
  .area-back.phone-only{display:inline-flex}
  .lib-tabs{display:flex;overflow-x:auto}
  .lib-tabs a{white-space:nowrap}
+ /* Larger text: a long tab takes two lines rather than running off the
+    phone's edge, its count beside them. */
+ [data-size="larger"] .lib-tabs a{white-space:normal;text-align:center;line-height:1.2}
  .lib-card{padding:12px 12px 4px}
  .grip{display:none}
  .lib-head{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px 12px}

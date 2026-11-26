@@ -41,6 +41,9 @@ const mock = {
   // Whether administration was confirmed in the last 4 hours.
   confirmed: false,
 };
+// theme.js drew the stored profile's look before this ran; draw the one
+// actually chosen, in case the stored one isn't among the samples.
+window.boshTheme?.use(mock.profile.id);
 function setMockState(state) {
   const url = new URL(location.href);
   if (state === 'normal') url.searchParams.delete('state'); else url.searchParams.set('state', state);
