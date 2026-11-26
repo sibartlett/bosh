@@ -21,7 +21,7 @@
     "title": "Backups to restore",
     "fromFile": "Restore from a file…",
     "none": "No backups yet. The first is made at the time below, or now with Back up now.",
-    "manual": "Back up now",
+    "manual": "Made with Back up now",
     "manualLine": "Kept apart until the next backup",
     "daily": "Daily",
     "dailyLine_one": "The last day",

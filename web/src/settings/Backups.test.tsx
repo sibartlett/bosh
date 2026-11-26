@@ -114,10 +114,10 @@ test("Back up now follows the backup to its end, from the events and the list", 
   expect(await screen.findByText("Backed up and checked.")).toBeTruthy();
   expect(screen.getByText("bosh-2026-11-26-1012.backup")).toBeTruthy();
   // Kept apart, in a group of its own, until the next backup (#195).
-  const manual = screen.getByRole("heading", { name: /^Back up now Kept apart until the next backup/ }).parentElement as HTMLElement;
+  const manual = screen.getByRole("heading", { name: /^Made with Back up now Kept apart until the next backup/ }).parentElement as HTMLElement;
   expect(within(manual).getAllByRole("listitem")).toHaveLength(1);
   // Its group says how it was made; the row doesn't again.
-  expect(screen.queryByText("Made with Back up now")).toBeNull();
+  expect(within(within(manual).getByRole("listitem")).queryByText("Made with Back up now")).toBeNull();
   expect(screen.getByRole("button", { name: "Back up now" })).toBeTruthy();
 });
 
