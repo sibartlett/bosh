@@ -260,6 +260,7 @@ pub(crate) fn error(err: AccountsError) -> Response {
                     Text::new("household.tooManyProfiles").with("most", accounts::PROFILES_AT_MOST),
                 ),
                 Clash::InvitationGone => ("invitation_gone", Text::new("invitations.gone")),
+                Clash::InvitationUnreadable => ("invitation_unreadable", Text::new("invitations.unreadable")),
                 Clash::NotAnAdministrator => ("not_an_administrator", Text::new("household.notAnAdministrator")),
                 Clash::Disabled => ("disabled", Text::new("household.disabled")),
             };
@@ -316,6 +317,7 @@ fn forbidden(why: Forbid) -> Text {
         Forbid::MainProfile => "household.mainProfile",
         Forbid::AdminUnderMember => "household.adminUnderMember",
         Forbid::PinNotYours => "household.pinNotYours",
+        Forbid::PasswordChangeNeeded => "auth.passwordChangeNeeded",
     })
 }
 
@@ -333,6 +335,7 @@ fn forbid_reason(why: Forbid) -> &'static str {
         Forbid::MainProfile => "main_profile",
         Forbid::AdminUnderMember => "admin_under_member",
         Forbid::PinNotYours => "pin_not_yours",
+        Forbid::PasswordChangeNeeded => "password_change_needed",
     }
 }
 

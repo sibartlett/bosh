@@ -270,6 +270,9 @@ pub enum Forbid {
     AdminUnderMember,
     /// Only the profile itself or its account's main profile sets its PIN.
     PinNotYours,
+    /// An administrator set the account's password: it's changed before
+    /// anything else (accounts.md#passwords).
+    PasswordChangeNeeded,
 }
 
 /// Why an action can't happen now.
@@ -279,6 +282,9 @@ pub enum Clash {
     TooManyProfiles,
     /// The invitation was used, withdrawn, or it expired.
     InvitationGone,
+    /// The invitation's limits can't be read (kept by another version):
+    /// it makes no account without them.
+    InvitationUnreadable,
     /// Ownership goes to another account's main profile that's an
     /// administrator.
     NotAnAdministrator,
@@ -825,6 +831,30 @@ impl Accounts {
         sqlx::query!("DELETE FROM sessions WHERE token_hash = ?1", hash).execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(())
+    }
+
+    /// Whether the session with `token`, still good, is of an account that
+    /// must change its password first (accounts.md#passwords): an
+    /// administrator set it. A session that ended isn't: the route says
+    /// so itself. Not counted as the session's use.
+    pub async fn password_change_needed(&self, token: &str) -> Result<bool, AccountsError> {
+        if token.len() != TOKEN_LEN * 2 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Ok(false);
+        }
+        let hash = hash_token(token);
+        let row = sqlx::query!(
+            r#"SELECT a.password_change_needed AS "needed: bool", a.disabled AS "disabled: bool", s.created,
+                      s.last_used
+               FROM sessions s JOIN accounts a ON a.id = s.account_id WHERE s.token_hash = ?1"#,
+            hash
+        )
+        .fetch_optional(self.inner.db.read())
+        .await?;
+        let now = self.now();
+        Ok(row.is_some_and(|row| {
+            let ended = now - row.last_used > ms(SESSION_IDLE) || now - row.created > ms(SESSION_AT_MOST);
+            row.needed && !ended && !row.disabled
+        }))
     }
 
     /// Whether `account` is the owner's: the one whose profiles may cast to

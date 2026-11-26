@@ -211,3 +211,38 @@ async fn the_token_and_password_are_never_stored_as_they_are() {
         assert!(password_hash.starts_with("$argon2id$") && !password_hash.contains(PASSWORD));
     }
 }
+
+#[tokio::test]
+async fn a_password_an_administrator_set_holds_the_account_until_its_changed() {
+    let s = setup().await;
+    let owner = with_owner(&s).await;
+    let viewer = s.accounts.session(owner.token.expose()).await.unwrap().unwrap();
+    let given = "cedar-pebble-73-harbor";
+    s.accounts.make_account(&viewer, "grandad", given, None).await.unwrap();
+    let signed_in = s.accounts.sign_in("grandad", given, &device("10.0.0.9")).await.unwrap();
+    let token = signed_in.token.expose().to_owned();
+    assert!(s.accounts.password_change_needed(&token).await.unwrap());
+    assert!(!s.accounts.password_change_needed(owner.token.expose()).await.unwrap(), "the owner's isn't held");
+    // A Jellyfin app can't change it, so it can't sign in with it.
+    let app = accounts::AppDevice::default();
+    assert!(matches!(
+        s.accounts.jellyfin_sign_in("grandad", given, &app, &device("10.0.0.9")).await,
+        Err(AccountsError::Forbidden(accounts::Forbid::PasswordChangeNeeded))
+    ));
+    let grandad = s.accounts.session(&token).await.unwrap().unwrap();
+    s.accounts.change_password(&grandad, given, "a new one of my own", true, &device("10.0.0.9")).await.unwrap();
+    assert!(!s.accounts.password_change_needed(&token).await.unwrap());
+    assert!(s.accounts.jellyfin_sign_in("grandad", "a new one of my own", &app, &device("10.0.0.9")).await.is_ok());
+}
+
+#[tokio::test]
+async fn an_ended_session_is_no_longer_held_for_its_password() {
+    let s = setup().await;
+    let owner = with_owner(&s).await;
+    let viewer = s.accounts.session(owner.token.expose()).await.unwrap().unwrap();
+    s.accounts.make_account(&viewer, "grandad", "cedar-pebble-73-harbor", None).await.unwrap();
+    let signed_in = s.accounts.sign_in("grandad", "cedar-pebble-73-harbor", &device("10.0.0.9")).await.unwrap();
+    s.clock.advance(Duration::from_secs(31 * 24 * 3600));
+    // The route says it ended, not that a password must change.
+    assert!(!s.accounts.password_change_needed(signed_in.token.expose()).await.unwrap());
+}

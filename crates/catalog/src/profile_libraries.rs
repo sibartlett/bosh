@@ -5,7 +5,7 @@
 
 use uuid::Uuid;
 
-use crate::{Catalog, CatalogError, Library, invalid};
+use crate::{Access, Catalog, CatalogError, Library, invalid};
 
 /// A library as a profile lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -13,6 +13,9 @@ pub struct ProfileLibrary {
     pub library: Library,
     /// Left out of the profile's Home and navigation.
     pub hidden: bool,
+    /// The profile placed it in an order of its own; with none placed, it
+    /// follows the shared order.
+    pub placed: bool,
 }
 
 impl Catalog {
@@ -21,7 +24,8 @@ impl Catalog {
     /// order of its own) in the shared order.
     pub async fn profile_libraries(&self, profile: Uuid) -> Result<Vec<ProfileLibrary>, CatalogError> {
         let rows = sqlx::query!(
-            r#"SELECT b.id AS "id!: Uuid", b.name, b.kind, COALESCE(pl.hidden, 0) AS "hidden!: bool"
+            r#"SELECT b.id AS "id!: Uuid", b.name, b.kind, COALESCE(pl.hidden, 0) AS "hidden!: bool",
+                      pl.position IS NOT NULL AS "placed!: bool"
                FROM libraries b LEFT JOIN profile_libraries pl ON pl.library_id = b.id AND pl.profile_id = ?1
                ORDER BY pl.position IS NULL, pl.position, b.position, b.name"#,
             profile
@@ -33,6 +37,7 @@ impl Catalog {
             .map(|row| ProfileLibrary {
                 library: Library { id: row.id, name: row.name, kind: row.kind },
                 hidden: row.hidden,
+                placed: row.placed,
             })
             .collect())
     }
@@ -74,6 +79,45 @@ impl Catalog {
             .execute(&mut *tx)
             .await?;
         }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Sets which of the libraries `profile` sees it hides, keeping its
+    /// order: its own, or the shared one when it has none. Libraries it
+    /// doesn't see now keep whether they're hidden. Each id must be a
+    /// library it sees.
+    pub async fn set_hidden_libraries(
+        &self,
+        profile: Uuid,
+        access: &Access,
+        hidden: &[Uuid],
+    ) -> Result<(), CatalogError> {
+        let mut tx = self.db.write().await?;
+        let known = sqlx::query_scalar!(r#"SELECT id AS "id!: Uuid" FROM libraries"#).fetch_all(&mut *tx).await?;
+        let seen: Vec<Uuid> = known.into_iter().filter(|id| access.sees_library(*id)).collect();
+        if hidden.iter().any(|id| !seen.contains(id)) {
+            return Err(invalid("libraries", "catalog.invalid.notALibrary"));
+        }
+        for id in &seen {
+            let hide = hidden.contains(id);
+            sqlx::query!(
+                "INSERT INTO profile_libraries (profile_id, library_id, position, hidden) VALUES (?1, ?2, NULL, ?3)
+                 ON CONFLICT (profile_id, library_id) DO UPDATE SET hidden = ?3",
+                profile,
+                id,
+                hide
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        // A row neither placed nor hidden says nothing.
+        sqlx::query!(
+            "DELETE FROM profile_libraries WHERE profile_id = ?1 AND position IS NULL AND NOT hidden",
+            profile
+        )
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(())
     }

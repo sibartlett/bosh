@@ -74,7 +74,11 @@ pub struct Invitation {
     pub note: String,
     pub role: Role,
     pub home: bool,
+    /// Its limits; the defaults, never applied, when they can't be read.
     pub limits: InvitationLimits,
+    /// Its limits can't be read (kept by another version): it's listed so
+    /// it can be withdrawn, and accepting it is refused.
+    pub limits_unreadable: bool,
     /// The profile that made it, if it's still here.
     pub made_by: Option<String>,
     pub created: i64,
@@ -179,16 +183,22 @@ impl Accounts {
                     (None, None) if row.expires <= now => InvitationState::Expired,
                     (None, None) => InvitationState::Waiting,
                 };
+                // Listed all the same, so it can be withdrawn, and said to
+                // be unreadable rather than shown with limits that look
+                // real.
+                let role = Role::from_number(row.role);
+                let limits =
+                    if role == Role::Member { read_limits(&row.limits) } else { Ok(InvitationLimits::default()) };
+                let limits = limits.inspect_err(|err| {
+                    tracing::warn!(invitation = %row.id, "an invitation's limits can't be read: {err}");
+                });
                 Invitation {
                     id: row.id,
                     note: row.note,
                     role: Role::from_number(row.role),
                     home: row.home,
-                    // Listed all the same, so it can be withdrawn.
-                    limits: read_limits(&row.limits).unwrap_or_else(|err| {
-                        tracing::warn!(invitation = %row.id, "an invitation's limits can't be read: {err}");
-                        InvitationLimits::default()
-                    }),
+                    limits_unreadable: limits.is_err(),
+                    limits: limits.unwrap_or_default(),
                     made_by: row.made_by,
                     created: row.created,
                     expires: row.expires,
@@ -202,16 +212,21 @@ impl Accounts {
             .collect())
     }
 
-    /// Withdraws a waiting invitation, for administrators: its link stops
-    /// working at once. It stays listed, as withdrawn.
+    /// Withdraws a waiting invitation, for administrators (the owner's
+    /// alone for an administrator's invitation, which only the owner
+    /// makes): its link stops working at once. It stays listed, as
+    /// withdrawn.
     pub async fn withdraw_invitation(&self, viewer: &SessionViewer, id: Uuid) -> Result<Invitation, AccountsError> {
         self.administration(viewer).await?;
         let now = self.now();
         let mut tx = self.inner.db.write().await?;
-        let row = sqlx::query!("SELECT used, withdrawn FROM invitations WHERE id = ?1", id)
+        let row = sqlx::query!("SELECT used, withdrawn, role FROM invitations WHERE id = ?1", id)
             .fetch_optional(&mut *tx)
             .await?
             .ok_or(AccountsError::NotFound)?;
+        if Role::from_number(row.role).is_admin() && viewer.role != Role::Owner {
+            return Err(AccountsError::Forbidden(Forbid::OwnerOnly));
+        }
         if row.used.is_some() {
             return Err(AccountsError::Conflict(Clash::InvitationGone));
         }
@@ -264,7 +279,14 @@ impl Accounts {
             id: row.id,
             role: Role::from_number(row.role),
             home: row.home,
-            limits: read_limits(&row.limits)?,
+            // An administrator's carries none to apply.
+            limits: match Role::from_number(row.role) {
+                Role::Member => read_limits(&row.limits).map_err(|err| {
+                    tracing::warn!(invitation = %row.id, "an invitation's limits can't be read: {err}");
+                    AccountsError::Conflict(Clash::InvitationUnreadable)
+                })?,
+                _ => InvitationLimits::default(),
+            },
             made_by: row.made_by,
             expires: row.expires,
         })
@@ -342,7 +364,8 @@ struct Waiting {
 }
 
 /// An invitation's limits as kept. Unreadable ones (from another version)
-/// refuse it rather than make an account without them.
+/// refuse it ([`Clash::InvitationUnreadable`]) rather than make an account
+/// without them.
 fn read_limits(json: &str) -> Result<InvitationLimits, AccountsError> {
     serde_json::from_str(json).map_err(|err| AccountsError::from(sqlx::Error::Decode(Box::new(err))))
 }

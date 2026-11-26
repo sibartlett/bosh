@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use uuid::Uuid;
 
-use crate::{Accounts, AccountsError, Device, Me, Role, TOKEN_LEN, TOUCH_EVERY, hash_token, ms};
+use crate::{Accounts, AccountsError, Device, Forbid, Me, Role, TOKEN_LEN, TOUCH_EVERY, hash_token, ms};
 
 /// A Jellyfin token ends this long after it was last used.
 pub const JELLYFIN_IDLE: Duration = Duration::from_secs(180 * 24 * 60 * 60);
@@ -82,7 +82,9 @@ impl Accounts {
     /// Signs in to the Jellyfin-compatible API with a name and password,
     /// by the same checks as the web client's sign-in (attempt limits,
     /// disabled accounts), as the account's main profile: a Jellyfin token
-    /// named after `app`.
+    /// named after `app`. An account whose password an administrator set
+    /// is refused until it's changed in the web client, as its sessions
+    /// are (accounts.md#passwords).
     pub async fn jellyfin_sign_in(
         &self,
         name: &str,
@@ -91,6 +93,9 @@ impl Accounts {
         device: &Device,
     ) -> Result<JellyfinSignedIn, AccountsError> {
         let (account, profile) = self.right_password(name, password, device).await?;
+        if account.password_change_needed {
+            return Err(AccountsError::Forbidden(Forbid::PasswordChangeNeeded));
+        }
         let bytes: [u8; TOKEN_LEN] = self.random();
         let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
         let (id, hash, now) = (self.inner.context.new_id(), hash_token(&token), self.now());
@@ -100,6 +105,18 @@ impl Accounts {
         let idle_since = now - ms(JELLYFIN_IDLE);
         let keep = JELLYFIN_TOKENS_AT_MOST - 1;
         let mut tx = self.inner.db.write().await?;
+        // Again in the write, so a password an administrator set since
+        // (which ended the account's tokens) leaves this one unmade.
+        let needed = sqlx::query_scalar!(
+            r#"SELECT password_change_needed AS "needed: bool" FROM accounts WHERE id = ?1"#,
+            account.id
+        )
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(AccountsError::WrongNameOrPassword)?;
+        if needed {
+            return Err(AccountsError::Forbidden(Forbid::PasswordChangeNeeded));
+        }
         // Every account's ended tokens go, not only this one's.
         sqlx::query!("DELETE FROM jellyfin_tokens WHERE last_used < ?1", idle_since).execute(&mut *tx).await?;
         // The profile's least recently used, past the most it may hold.
@@ -138,7 +155,8 @@ impl Accounts {
             profile_name: profile.name,
             role: profile.role,
             main: true,
-            password_change_needed: account.password_change_needed,
+            // Refused above while it's needed.
+            password_change_needed: false,
         };
         Ok(JellyfinSignedIn { token: JellyfinToken(token), id, me })
     }

@@ -137,6 +137,8 @@ pub(crate) struct AccountView {
     last_seen: Option<String>,
     /// Its profiles, the main profile first.
     profiles: Vec<ProfileView>,
+    /// The most profiles an account may have, for "4 of 50".
+    profiles_at_most: i64,
 }
 
 impl From<Account> for AccountView {
@@ -151,6 +153,7 @@ impl From<Account> for AccountView {
             created: rfc3339(a.created),
             last_seen: a.last_seen.map(rfc3339),
             profiles: a.profiles.into_iter().map(ProfileView::from).collect(),
+            profiles_at_most: accounts::PROFILES_AT_MOST,
         }
     }
 }
@@ -171,15 +174,26 @@ pub(crate) struct SessionView {
     user_agent: String,
     /// Where it signed in from.
     address: String,
+    /// It signed in from a local network's address (private, link-local or
+    /// this computer's). Until proxies can be named (phase 1d), a session
+    /// through a proxy, or through a container's address translation
+    /// (Docker Desktop, a published port), looks local too.
+    home_network: bool,
     created: String,
     last_used: String,
     /// It's this session.
     current: bool,
 }
 
+/// Whether `address`, as a session keeps it, is a local network's.
+fn on_home_network(address: &str) -> bool {
+    address.parse::<std::net::IpAddr>().is_ok_and(|ip| cast::network::local(ip.to_canonical(), true))
+}
+
 fn session_view(s: Session, current: Uuid) -> SessionView {
     SessionView {
         current: s.id == current,
+        home_network: on_home_network(&s.address),
         id: s.id,
         profile: SessionProfile { id: s.profile, name: s.profile_name },
         user_agent: s.user_agent,
@@ -962,7 +976,9 @@ pub(crate) async fn add_profile(
     created(state.accounts.add_profile(&viewer, id, &request.name).await)
 }
 
-/// An account's sessions: for administrators, or its own main profile.
+/// An account's sessions: for administrators, or its own main profile. The
+/// owner's and administrators' accounts' sessions are the owner's alone:
+/// not found to other administrators.
 #[utoipa::path(
     get,
     path = "/accounts/{id}/sessions",
@@ -973,7 +989,7 @@ pub(crate) async fn add_profile(
         (status = 200, description = "The sessions", body = Vec<SessionView>),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not allowed, or administration needs confirming", body = ApiError),
-        (status = 404, description = "No such account", body = ApiError),
+        (status = 404, description = "No such account, or the owner's or an administrator's to anyone but the owner", body = ApiError),
     ),
     extensions(("x-access" = json!("admin_session"))),
 )]
@@ -987,7 +1003,7 @@ pub(crate) async fn account_sessions(
 }
 
 /// Signs one of an account's sessions out: for administrators (the owner,
-/// for an account with an administrator).
+/// for an account with an administrator, which is not found to others).
 #[utoipa::path(
     delete,
     path = "/accounts/{id}/sessions/{session}",
@@ -1001,7 +1017,7 @@ pub(crate) async fn account_sessions(
         (status = 204, description = "Signed out"),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not allowed, or administration needs confirming", body = ApiError),
-        (status = 404, description = "No such account or session", body = ApiError),
+        (status = 404, description = "No such account or session, or the owner's or an administrator's to anyone but the owner", body = ApiError),
     ),
     extensions(("x-access" = json!("admin_session"))),
 )]
@@ -1016,7 +1032,8 @@ pub(crate) async fn end_account_session(
 
 /// Signs an account out everywhere: its sessions and Jellyfin apps (but
 /// this session, when it's the account's own). For administrators (the
-/// owner, for an account with an administrator).
+/// owner, for an account with an administrator, which is not found to
+/// others).
 #[utoipa::path(
     post,
     path = "/accounts/{id}/sign-out-everywhere",
@@ -1027,7 +1044,7 @@ pub(crate) async fn end_account_session(
         (status = 204, description = "Signed out everywhere"),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not allowed, or administration needs confirming", body = ApiError),
-        (status = 404, description = "No such account", body = ApiError),
+        (status = 404, description = "No such account, or the owner's or an administrator's to anyone but the owner", body = ApiError),
     ),
     extensions(("x-access" = json!("admin_session"))),
 )]
@@ -1054,7 +1071,10 @@ pub(crate) struct ProfileLibrariesRequest {
 
 /// Sets a profile's own order of the libraries, and those it hides from its
 /// Home and navigation (catalog.md#peoples-data): by the profile itself or
-/// its account's main profile. `GET /libraries` lists them so.
+/// its account's main profile. `GET /libraries` lists them so. An order
+/// of null follows the shared order again ("Use the shared order"); to
+/// show or hide a library alone, keeping the order, use
+/// `PUT /profiles/{id}/libraries/hidden`.
 #[utoipa::path(
     put,
     path = "/profiles/{id}/libraries",
@@ -1065,8 +1085,8 @@ pub(crate) struct ProfileLibrariesRequest {
     responses(
         (status = 204, description = "Set"),
         (status = 401, description = "Not signed in", body = ApiError),
-        (status = 403, description = "Not the profile or its account's main profile", body = ApiError),
-        (status = 404, description = "Not there, or another account's", body = ApiError),
+        (status = 403, description = "Not the profile or its account's main profile (`not_yours`, also to an administrator for another account's)", body = ApiError),
+        (status = 404, description = "Not there, or another account's to anyone but an administrator", body = ApiError),
         (status = 422, description = "Not a library, or one twice", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
@@ -1081,12 +1101,152 @@ pub(crate) async fn set_libraries(
     if let Err(err) = state.accounts.may_set_for(&viewer, id).await {
         return error(err);
     }
-    match state.catalog.set_profile_libraries(id, request.order.as_deref(), &request.hidden).await {
+    if let Some(refused) = too_many(request.order.as_deref().unwrap_or_default(), &request.hidden) {
+        return refused;
+    }
+    libraries_set(state.catalog.set_profile_libraries(id, request.order.as_deref(), &request.hidden).await)
+}
+
+/// More libraries than a request names: refused before any is looked up.
+fn too_many(order: &[Uuid], hidden: &[Uuid]) -> Option<Response> {
+    (order.len() > crate::libraries::LIBRARIES_AT_MOST || hidden.len() > crate::libraries::LIBRARIES_AT_MOST)
+        .then(|| ApiError::invalid("libraries", "libraries.moreThanThereAre").into_response())
+}
+
+fn libraries_set(result: Result<(), catalog::CatalogError>) -> Response {
+    match result {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(catalog::CatalogError::Invalid { field, why }) => ApiError::invalid(field, why).into_response(),
         Err(err) => {
             tracing::error!("a profile's libraries can't be set: {err}");
             ApiError::new(ErrorCode::Internal, "libraries.unreadable").into_response()
+        }
+    }
+}
+
+/// A profile's libraries, as its own page sets them.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ProfileLibrariesView {
+    /// The libraries it sees, in its order, each saying whether it hides
+    /// them from its Home and navigation.
+    items: Vec<crate::libraries::LibraryInfo>,
+    /// It has an order of its own among the libraries it sees; otherwise
+    /// it follows the shared one.
+    own_order: bool,
+}
+
+/// A profile's libraries, those its limits let it see, in its own order
+/// (or the shared one), each saying whether it hides it: for the profile
+/// itself or its account's main profile.
+#[utoipa::path(
+    get,
+    path = "/profiles/{id}/libraries",
+    operation_id = "get_profile_libraries",
+    tag = "account",
+    params(("id" = Uuid, Path, description = "The profile")),
+    responses(
+        (status = 200, description = "Its libraries", body = ProfileLibrariesView),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not the profile or its account's main profile (`not_yours`, also to an administrator for another account's)", body = ApiError),
+        (status = 404, description = "Not there, or another account's to anyone but an administrator", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn get_libraries(State(state): State<AppState>, headers: HeaderMap, Path(id): Path<Uuid>) -> Response {
+    let viewer = with_session!(state, headers);
+    let profile = match state.accounts.may_set_for(&viewer, id).await {
+        Ok(profile) => profile,
+        Err(err) => return error(err),
+    };
+    let target = crate::Viewer { account: profile.account, profile: profile.id, admin: profile.role.is_admin() };
+    let effective = match crate::profile_limits::effective(&state, &target).await {
+        Ok(effective) => effective,
+        Err(response) => return *response,
+    };
+    match state.catalog.profile_libraries(id).await {
+        Ok(libraries) => {
+            let seen: Vec<_> = libraries.into_iter().filter(|l| effective.access.sees_library(l.library.id)).collect();
+            let own_order = seen.iter().any(|l| l.placed);
+            let items = seen.into_iter().map(crate::libraries::LibraryInfo::from).collect();
+            Json(ProfileLibrariesView { items, own_order }).into_response()
+        }
+        Err(err) => {
+            tracing::error!("a profile's libraries can't be read: {err}");
+            ApiError::new(ErrorCode::Internal, "libraries.unreadable").into_response()
+        }
+    }
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct HiddenLibrariesRequest {
+    /// The libraries it hides from its Home and navigation; the rest show.
+    hidden: Vec<Uuid>,
+}
+
+/// Sets which of the libraries it sees a profile hides from its Home and
+/// navigation, keeping its order (its own, or the shared one it follows):
+/// by the profile itself or its account's main profile. Libraries its
+/// limits keep from it keep whether they're hidden.
+#[utoipa::path(
+    put,
+    path = "/profiles/{id}/libraries/hidden",
+    operation_id = "set_profile_hidden_libraries",
+    tag = "account",
+    params(("id" = Uuid, Path, description = "The profile")),
+    request_body = HiddenLibrariesRequest,
+    responses(
+        (status = 204, description = "Set"),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not the profile or its account's main profile (`not_yours`, also to an administrator for another account's)", body = ApiError),
+        (status = 404, description = "Not there, or another account's to anyone but an administrator", body = ApiError),
+        (status = 422, description = "Not a library it sees", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn set_hidden_libraries(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(request): Json<HiddenLibrariesRequest>,
+) -> Response {
+    let viewer = with_session!(state, headers);
+    let profile = match state.accounts.may_set_for(&viewer, id).await {
+        Ok(profile) => profile,
+        Err(err) => return error(err),
+    };
+    if let Some(refused) = too_many(&[], &request.hidden) {
+        return refused;
+    }
+    let target = crate::Viewer { account: profile.account, profile: profile.id, admin: profile.role.is_admin() };
+    let effective = match crate::profile_limits::effective(&state, &target).await {
+        Ok(effective) => effective,
+        Err(response) => return *response,
+    };
+    libraries_set(state.catalog.set_hidden_libraries(id, &effective.access, &request.hidden).await)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_session_from_a_local_address_is_on_the_home_network() {
+        for local in [
+            "192.168.1.20",
+            "10.0.0.5",
+            "172.16.4.1",
+            "169.254.1.1",
+            "127.0.0.1",
+            "::1",
+            "fd00::1",
+            "fe80::1",
+            "::ffff:192.168.1.20",
+        ] {
+            assert!(on_home_network(local), "{local}");
+        }
+        for away in ["8.8.8.8", "2001:db8::1", "::ffff:8.8.8.8", "", "not an address"] {
+            assert!(!on_home_network(away), "{away}");
         }
     }
 }

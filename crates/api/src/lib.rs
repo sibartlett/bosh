@@ -471,7 +471,8 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(household::change_password))
         .routes(routes!(household::get_profile, household::change_profile, household::delete_profile))
         .routes(routes!(household::set_role))
-        .routes(routes!(household::set_libraries))
+        .routes(routes!(household::get_libraries, household::set_libraries))
+        .routes(routes!(household::set_hidden_libraries))
         .routes(routes!(household::set_pin, household::remove_pin))
         .routes(routes!(household::get_picture, household::set_picture, household::remove_picture))
         .routes(routes!(household::hand_over))
@@ -484,7 +485,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(household::account_sign_out_everywhere))
         .routes(routes!(libraries::list, libraries::add))
         .routes(routes!(libraries::get, libraries::change, libraries::remove))
-        .routes(routes!(libraries::order))
+        .routes(routes!(libraries::shared_order, libraries::order))
         .routes(routes!(libraries::add_location))
         .routes(routes!(libraries::remove_location))
         .routes(routes!(libraries::folders))
@@ -612,13 +613,19 @@ async fn ready(State(state): State<AppState>) -> StatusCode {
 struct ServerInfo {
     /// The server's name, once setup or Settings names it.
     name: Option<String>,
+    /// The server's BCP 47 language (Settings → Server's), which a
+    /// profile with none of its own reads titles and summaries in. Left
+    /// out while it can't be read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    language: Option<String>,
     /// The server's version.
     version: &'static str,
     /// The API versions it answers.
     api_versions: &'static [&'static str],
 }
 
-/// What the server is: its name, version and the API versions it answers.
+/// What the server is: its name, language, version and the API versions
+/// it answers.
 #[utoipa::path(
     get,
     path = "/server",
@@ -633,7 +640,14 @@ async fn server(State(state): State<AppState>) -> Json<ServerInfo> {
         tracing::error!("the server's name can't be read: {err}");
         None
     });
-    Json(ServerInfo { name, version: env!("CARGO_PKG_VERSION"), api_versions: API_VERSIONS })
+    let language = match state.catalog.defaults().await {
+        Ok(defaults) => Some(defaults.language),
+        Err(err) => {
+            tracing::error!("the server's language can't be read: {err}");
+            None
+        }
+    };
+    Json(ServerInfo { name, language, version: env!("CARGO_PKG_VERSION"), api_versions: API_VERSIONS })
 }
 
 /// This document.

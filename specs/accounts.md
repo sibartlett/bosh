@@ -44,7 +44,8 @@ approval](#quick-connect-approval) · [Apps and devices](#apps-and-devices) ·
   it has one, its limits, and its own data (progress, watched, ratings, My
   List, history, playlists). Every account has a **main profile**, its
   holder's, and as many more as the household needs (at most 50 in all, a
-  bound only so input stays bounded).
+  bound only so input stays bounded; the account says it,
+  `profiles_at_most`).
 - Tokens and sessions are for one profile of one account. What someone sees
   and does is always their profile's.
 - Friends on paired servers have no account here: a pairing shares with a
@@ -71,7 +72,7 @@ Each profile has one role:
 | Role | May |
 |---|---|
 | **Owner** | Everything an administrator may, and make or unmake administrators. One per server: the main profile of the first account |
-| **Administrator** | Manage libraries, connections, Live TV, automation, accounts and invitations, and see everyone's activity |
+| **Administrator** | Manage libraries, connections, Live TV, automation, accounts and invitations, and see everyone's activity, but the owner's and administrators' sessions ([Sessions](#sessions)) |
 | **Member** | Use what their limits allow; want titles (phase 7), and ask for them (phase 8) |
 
 - Administration asks the account's password again, however the session
@@ -89,9 +90,14 @@ Each profile has one role:
   member's household can't hold one; making a main profile a member makes
   its account's other administrators members too.
 - An account holding an administrator is managed (renamed, disabled,
-  deleted, its password set, its sessions ended) only by the owner; other
-  administrators manage members' accounts. Nobody disables or deletes
-  their own account, or the owner's.
+  deleted, its password set, its sessions seen and ended) only by the
+  owner; other administrators manage members' accounts. Nobody disables
+  or deletes their own account, or the owner's.
+- **The household first**: another profile of one's own account is its
+  main profile's to look after, whatever one's role. An administrator's
+  profile that isn't its account's main one reaches its account's other
+  profiles as any other profile does (`not_yours`), never as an
+  administrator; administration is for other accounts.
 
 ## Limits
 
@@ -234,7 +240,8 @@ so every rule that reads it compares ages.
 - The person opens it, chooses a sign-in name and password, and lands in
   their main profile.
 - Invitations can be listed and withdrawn. They aren't sent by email: the
-  administrator passes the link on however they like.
+  administrator passes the link on however they like. An administrator's
+  invitation is withdrawn only by the owner, who alone makes them.
 - An administrator can also make an account directly, with a password the
   person changes when they first sign in.
 - The link holds a 16-character code (`/invite/XXXX-XXXX-XXXX-XXXX`),
@@ -251,6 +258,10 @@ so every rule that reads it compares ages.
   made, so what's accepted is always within them. A rating Bosh no longer
   knows when it's accepted is kept, and holds the profile to works for all
   ages until the limit is chosen again.
+- Limits kept that can't be read (an invitation made by another version)
+  are listed as unreadable (`limits_unreadable`), never as limits that
+  look real; such an invitation can be withdrawn, and accepting it is
+  refused (`invitation_unreadable`).
 
 ## Passwords
 
@@ -276,7 +287,13 @@ As Pley's:
   `reset-password`) always signs out the account's other sessions, app
   grants, Jellyfin tokens and app passwords, since the person may have lost
   control of it. The account is marked to change it (`password_change_needed`
-  in who is signed in), for the web client to ask at the next sign-in.
+  in who is signed in), and so is an account an administrator makes
+  directly. Until it's changed, the server refuses its sessions everything
+  but who is signed in, changing the password, signing in and out,
+  switching profile, the account and its profiles to pick from with their
+  pictures, and what's public (`forbidden`, `details.reason`
+  `password_change_needed`), and a Jellyfin app's sign-in with it fails;
+  the web client asks for the new one at sign-in.
 - **Tool tokens are never touched by a password change**, whatever API
   they're for: they don't come from the password, and ending them would
   break the tools that hold them. The password dialog lists the account's
@@ -402,9 +419,18 @@ The web client's sign-ins:
   page is on HTTPS. Over plain HTTP, which a server on the local network
   often is, browsers drop a `Secure` cookie.
 - A session lasts 30 days from its last use, and a year at most.
-- Each session is one device: its browser and system, its address, where
-  it was first and last used. The person sees and ends their sessions in
-  the web client; administrators see and end everyone's.
+- Each session is one device: its browser and system, its address,
+  whether that address is a local network's (`home_network`; behind a
+  proxy, or a container's address translation such as Docker Desktop's,
+  every session looks local until proxies can be named, phase 1d),
+  where it was first and last used. The person sees and ends their
+  sessions in the web client (from the account's main profile);
+  administrators see and end members' accounts' sessions. The owner's and
+  administrators' accounts' sessions are the owner's alone to see and
+  end: to any other administrator they answer as not there, and their
+  accounts show no last use (`last_seen`). An
+  administrator sees their own account's from its main profile, as anyone
+  does.
 - A session that ends, whose account is disabled, or that a password change
   signs out, stops working at once, even one being checked at that moment.
   Its event stream and remote connection close within 30 seconds.
@@ -564,8 +590,9 @@ One page in the web client lists, for the person's account:
 - each can be ended, and "Sign out everywhere" ends all but this session
   and the tool tokens.
 
-Administrators see every account's in the account's settings, and end them
-there.
+Administrators see members' accounts' in the account's settings, and end
+them there; the owner's and administrators' accounts' are the owner's
+alone ([Sessions](#sessions)).
 
 ## Disabling and deleting
 

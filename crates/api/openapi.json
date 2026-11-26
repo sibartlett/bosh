@@ -841,7 +841,7 @@
         "tags": [
           "users"
         ],
-        "summary": "An account's sessions: for administrators, or its own main profile.",
+        "summary": "An account's sessions: for administrators, or its own main profile. The\nowner's and administrators' accounts' sessions are the owner's alone:\nnot found to other administrators.",
         "operationId": "list_account_sessions_by_id",
         "parameters": [
           {
@@ -890,7 +890,7 @@
             }
           },
           "404": {
-            "description": "No such account",
+            "description": "No such account, or the owner's or an administrator's to anyone but the owner",
             "content": {
               "application/json": {
                 "schema": {
@@ -908,7 +908,7 @@
         "tags": [
           "users"
         ],
-        "summary": "Signs one of an account's sessions out: for administrators (the owner,\nfor an account with an administrator).",
+        "summary": "Signs one of an account's sessions out: for administrators (the owner,\nfor an account with an administrator, which is not found to others).",
         "operationId": "end_account_session_by_id",
         "parameters": [
           {
@@ -957,7 +957,7 @@
             }
           },
           "404": {
-            "description": "No such account or session",
+            "description": "No such account or session, or the owner's or an administrator's to anyone but the owner",
             "content": {
               "application/json": {
                 "schema": {
@@ -975,7 +975,7 @@
         "tags": [
           "users"
         ],
-        "summary": "Signs an account out everywhere: its sessions and Jellyfin apps (but\nthis session, when it's the account's own). For administrators (the\nowner, for an account with an administrator).",
+        "summary": "Signs an account out everywhere: its sessions and Jellyfin apps (but\nthis session, when it's the account's own). For administrators (the\nowner, for an account with an administrator, which is not found to\nothers).",
         "operationId": "sign_account_out_everywhere",
         "parameters": [
           {
@@ -1014,7 +1014,7 @@
             }
           },
           "404": {
-            "description": "No such account",
+            "description": "No such account, or the owner's or an administrator's to anyone but the owner",
             "content": {
               "application/json": {
                 "schema": {
@@ -1121,7 +1121,7 @@
             }
           },
           "409": {
-            "description": "`invitation_gone`: used, withdrawn or expired",
+            "description": "`invitation_gone`: used, withdrawn or expired; `invitation_unreadable`: made by another version",
             "content": {
               "application/json": {
                 "schema": {
@@ -1194,7 +1194,7 @@
             }
           },
           "409": {
-            "description": "`invitation_gone`: used, withdrawn or expired",
+            "description": "`invitation_gone`: used, withdrawn or expired; `invitation_unreadable`: made by another version",
             "content": {
               "application/json": {
                 "schema": {
@@ -2568,7 +2568,7 @@
         "tags": [
           "libraries"
         ],
-        "summary": "Home's rows for the signed-in profile (catalog.md#home-and-rows):\nContinue Watching, then each library's Recently Added, in the\nlibraries' shared order, leaving out those the profile hides. Rows with\nnothing in them are left out.",
+        "summary": "Home's rows for the signed-in profile (catalog.md#home-and-rows):\nContinue Watching, then each library's Recently Added, in the profile's\nown order of the libraries (or the shared one it follows), leaving out\nthose the profile hides. Rows with nothing in them are left out.",
         "operationId": "get_home",
         "responses": {
           "200": {
@@ -2747,7 +2747,7 @@
         "tags": [
           "users"
         ],
-        "summary": "Withdraws a waiting invitation: its link stops working at once. It\nstays listed, as withdrawn. For administrators.",
+        "summary": "Withdraws a waiting invitation: its link stops working at once. It\nstays listed, as withdrawn. For administrators; an administrator's\ninvitation, the owner's alone.",
         "operationId": "withdraw_invitation",
         "parameters": [
           {
@@ -2783,7 +2783,7 @@
             }
           },
           "403": {
-            "description": "Not an administrator, or administration needs confirming",
+            "description": "Not an administrator, an administrator's invitation and not the owner (`owner_only`), or administration needs confirming",
             "content": {
               "application/json": {
                 "schema": {
@@ -3092,11 +3092,51 @@
       }
     },
     "/api/v1/libraries/order": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Every library in the shared order, for administrators (Settings →\nLibraries): the order people see them in until a profile sets its own,\nwhatever order the administrator's own profile keeps.",
+        "operationId": "get_library_order",
+        "responses": {
+          "200": {
+            "description": "The libraries, in the shared order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
       "put": {
         "tags": [
           "libraries"
         ],
-        "summary": "Puts the libraries in the shared order: the order people see them in,\nuntil a profile sets its own.",
+        "summary": "Puts the libraries in the shared order: the order people see them in,\nuntil a profile sets its own. Answers the libraries as `GET /libraries`\nlists them for the administrator (in their own order, if they keep\none); Settings reads the shared order with `GET /libraries/order`.",
         "operationId": "order_libraries",
         "requestBody": {
           "content": {
@@ -3110,7 +3150,7 @@
         },
         "responses": {
           "200": {
-            "description": "The libraries, in their new order",
+            "description": "The libraries, as the administrator's profile lists them",
             "content": {
               "application/json": {
                 "schema": {
@@ -5281,11 +5321,73 @@
       }
     },
     "/api/v1/profiles/{id}/libraries": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "A profile's libraries, those its limits let it see, in its own order\n(or the shared one), each saying whether it hides it: for the profile\nitself or its account's main profile.",
+        "operationId": "get_profile_libraries",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The profile",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Its libraries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileLibrariesView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the profile or its account's main profile (`not_yours`, also to an administrator for another account's)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not there, or another account's to anyone but an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
       "put": {
         "tags": [
           "account"
         ],
-        "summary": "Sets a profile's own order of the libraries, and those it hides from its\nHome and navigation (catalog.md#peoples-data): by the profile itself or\nits account's main profile. `GET /libraries` lists them so.",
+        "summary": "Sets a profile's own order of the libraries, and those it hides from its\nHome and navigation (catalog.md#peoples-data): by the profile itself or\nits account's main profile. `GET /libraries` lists them so. An order\nof null follows the shared order again (\"Use the shared order\"); to\nshow or hide a library alone, keeping the order, use\n`PUT /profiles/{id}/libraries/hidden`.",
         "operationId": "set_profile_libraries",
         "parameters": [
           {
@@ -5324,7 +5426,7 @@
             }
           },
           "403": {
-            "description": "Not the profile or its account's main profile",
+            "description": "Not the profile or its account's main profile (`not_yours`, also to an administrator for another account's)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5334,7 +5436,7 @@
             }
           },
           "404": {
-            "description": "Not there, or another account's",
+            "description": "Not there, or another account's to anyone but an administrator",
             "content": {
               "application/json": {
                 "schema": {
@@ -5345,6 +5447,83 @@
           },
           "422": {
             "description": "Not a library, or one twice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/profiles/{id}/libraries/hidden": {
+      "put": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Sets which of the libraries it sees a profile hides from its Home and\nnavigation, keeping its order (its own, or the shared one it follows):\nby the profile itself or its account's main profile. Libraries its\nlimits keep from it keep whether they're hidden.",
+        "operationId": "set_profile_hidden_libraries",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The profile",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HiddenLibrariesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Set"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the profile or its account's main profile (`not_yours`, also to an administrator for another account's)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not there, or another account's to anyone but an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not a library it sees",
             "content": {
               "application/json": {
                 "schema": {
@@ -6300,7 +6479,7 @@
         "tags": [
           "server"
         ],
-        "summary": "What the server is: its name, version and the API versions it answers.",
+        "summary": "What the server is: its name, language, version and the API versions\nit answers.",
         "operationId": "get_server",
         "responses": {
           "200": {
@@ -8071,7 +8250,8 @@
           "password_change_needed",
           "two_step",
           "created",
-          "profiles"
+          "profiles",
+          "profiles_at_most"
         ],
         "properties": {
           "created": {
@@ -8113,6 +8293,11 @@
               "$ref": "#/components/schemas/ProfileView"
             },
             "description": "Its profiles, the main profile first."
+          },
+          "profiles_at_most": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The most profiles an account may have, for \"4 of 50\"."
           },
           "two_step": {
             "type": "boolean",
@@ -9977,6 +10162,23 @@
           }
         }
       },
+      "HiddenLibrariesRequest": {
+        "type": "object",
+        "required": [
+          "hidden"
+        ],
+        "properties": {
+          "hidden": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The libraries it hides from its Home and navigation; the rest show."
+          }
+        },
+        "additionalProperties": false
+      },
       "HiddenState": {
         "type": "object",
         "description": "Whether a work is off the profile's Continue Watching, after a change.",
@@ -10226,6 +10428,7 @@
           "role",
           "home",
           "limits",
+          "limits_unreadable",
           "created",
           "expires",
           "state"
@@ -10254,7 +10457,12 @@
             "format": "uuid"
           },
           "limits": {
-            "$ref": "#/components/schemas/InvitationLimitsView"
+            "$ref": "#/components/schemas/InvitationLimitsView",
+            "description": "Its limits; empty, and to be ignored, while `limits_unreadable`."
+          },
+          "limits_unreadable": {
+            "type": "boolean",
+            "description": "Its limits can't be read (kept by another version): it's shown so it\ncan be withdrawn, and accepting it is refused."
           },
           "made_by": {
             "type": [
@@ -11927,6 +12135,27 @@
         },
         "additionalProperties": false
       },
+      "ProfileLibrariesView": {
+        "type": "object",
+        "description": "A profile's libraries, as its own page sets them.",
+        "required": [
+          "items",
+          "own_order"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryInfo"
+            },
+            "description": "The libraries it sees, in its order, each saying whether it hides\nthem from its Home and navigation."
+          },
+          "own_order": {
+            "type": "boolean",
+            "description": "It has an order of its own among the libraries it sees; otherwise\nit follows the shared one."
+          }
+        }
+      },
       "ProfileLimitsInfo": {
         "type": "object",
         "description": "A profile's limits, as an administrator or its main profile reads them.",
@@ -12988,6 +13217,13 @@
             },
             "description": "The API versions it answers."
           },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The server's BCP 47 language (Settings → Server's), which a\nprofile with none of its own reads titles and summaries in. Left\nout while it can't be read."
+          },
           "name": {
             "type": [
               "string",
@@ -13097,6 +13333,7 @@
           "profile",
           "user_agent",
           "address",
+          "home_network",
           "created",
           "last_used",
           "current"
@@ -13112,6 +13349,10 @@
           "current": {
             "type": "boolean",
             "description": "It's this session."
+          },
+          "home_network": {
+            "type": "boolean",
+            "description": "It signed in from a local network's address (private, link-local or\nthis computer's). Until proxies can be named (phase 1d), a session\nthrough a proxy, or through a container's address translation\n(Docker Desktop, a published port), looks local too."
           },
           "id": {
             "type": "string",

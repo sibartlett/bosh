@@ -164,8 +164,9 @@ pub fn picture_type(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
-/// A BCP 47 language tag as people pick them: `en`, `pt-BR`, `zh-Hant`.
-fn check_language(tag: Option<String>) -> Result<Option<String>, AccountsError> {
+/// A BCP 47 language tag as people pick them: `en`, `pt-BR`, `zh-Hant`;
+/// refused as `field`, the one it was sent as.
+fn check_language(field: &'static str, tag: Option<String>) -> Result<Option<String>, AccountsError> {
     let Some(tag) = tag else { return Ok(None) };
     let tag = tag.trim();
     let mut parts = tag.split('-');
@@ -173,7 +174,7 @@ fn check_language(tag: Option<String>) -> Result<Option<String>, AccountsError> 
     let first_ok = (2..=3).contains(&first.len()) && first.bytes().all(|b| b.is_ascii_alphabetic());
     let rest_ok = parts.all(|p| (1..=8).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_alphanumeric()));
     if !first_ok || !rest_ok || tag.len() > 35 {
-        return Err(AccountsError::Invalid { field: "language", why: Refused::Language });
+        return Err(AccountsError::Invalid { field, why: Refused::Language });
     }
     Ok(Some(tag.to_owned()))
 }
@@ -272,21 +273,23 @@ impl Accounts {
     }
 
     /// How `viewer` reaches `profile`: as itself, as its account's main
-    /// profile, or as an administrator (which checks administration).
-    /// Another account's profile is not there for anyone else.
+    /// profile, or as an administrator (which checks administration) for
+    /// another account's. Another profile of its own account is its main
+    /// profile's, whatever `viewer`'s role; another account's profile is
+    /// not there for anyone but administrators.
     async fn reach(&self, viewer: &SessionViewer, profile: &Profile) -> Result<Reach, AccountsError> {
         if viewer.profile == profile.id {
             return Ok(Reach::Itself);
         }
-        if viewer.account == profile.account && viewer.main {
-            return Ok(Reach::Main);
+        if viewer.account == profile.account {
+            // The household first: another profile of the account is its
+            // main profile's to look after, an administrator's profile
+            // that isn't the main one included (accounts.md#roles).
+            return if viewer.main { Ok(Reach::Main) } else { Err(AccountsError::Forbidden(Forbid::NotYours)) };
         }
         if viewer.role.is_admin() {
             self.administration(viewer).await?;
             return Ok(Reach::Administrator);
-        }
-        if viewer.account == profile.account {
-            return Err(AccountsError::Forbidden(Forbid::NotYours));
         }
         Err(AccountsError::NotFound)
     }
@@ -323,13 +326,19 @@ impl Accounts {
     /// Every account, for administrators.
     pub async fn accounts(&self, viewer: &SessionViewer) -> Result<Vec<Account>, AccountsError> {
         self.administration(viewer).await?;
-        self.accounts_where(None).await
+        let mut accounts = self.accounts_where(None).await?;
+        for account in &mut accounts {
+            hide_sessions_use(viewer, account);
+        }
+        Ok(accounts)
     }
 
     /// One account, for administrators, or its own main profile.
     pub async fn account(&self, viewer: &SessionViewer, id: Uuid) -> Result<Account, AccountsError> {
         self.own_or_administered(viewer, id).await?;
-        self.account_row(id).await
+        let mut account = self.account_row(id).await?;
+        hide_sessions_use(viewer, &mut account);
+        Ok(account)
     }
 
     /// Checks `viewer` may read `account`: it's their own and they're its
@@ -624,9 +633,9 @@ impl Accounts {
     ) -> Result<Profile, AccountsError> {
         self.reached_to_change(viewer, id).await?;
         let name = change.name.as_deref().map(|n| check_name("name", n)).transpose()?;
-        let language = change.language.map(check_language).transpose()?;
-        let audio = change.audio_language.map(check_language).transpose()?;
-        let subtitle = change.subtitle_language.map(check_language).transpose()?;
+        let language = change.language.map(|l| check_language("language", l)).transpose()?;
+        let audio = change.audio_language.map(|l| check_language("audio_language", l)).transpose()?;
+        let subtitle = change.subtitle_language.map(|l| check_language("subtitle_language", l)).transpose()?;
         let subtitles = change.subtitles.map(Subtitles::name);
         let mut tx = self.inner.db.write().await?;
         if let Some(name) = name {
@@ -724,12 +733,15 @@ impl Accounts {
     /// Checks `viewer` may change `id`'s own settings that other parts keep
     /// (its order of the libraries): the profile itself or its account's
     /// main profile.
-    pub async fn may_set_for(&self, viewer: &SessionViewer, id: Uuid) -> Result<(), AccountsError> {
-        let (_, reach) = self.reached(viewer, id).await?;
-        if reach == Reach::Administrator {
-            return Err(AccountsError::Forbidden(Forbid::NotYours));
+    pub async fn may_set_for(&self, viewer: &SessionViewer, id: Uuid) -> Result<Profile, AccountsError> {
+        let profile = self.profile_row(id).await?.ok_or(AccountsError::NotFound)?;
+        // Another account's: never administration's, so it isn't asked for.
+        if profile.account != viewer.account {
+            let known = viewer.role.is_admin();
+            return Err(if known { AccountsError::Forbidden(Forbid::NotYours) } else { AccountsError::NotFound });
         }
-        Ok(())
+        self.reach(viewer, &profile).await?;
+        Ok(profile)
     }
 
     /// Sets a profile's picture: by itself or its account's main profile.
@@ -786,9 +798,13 @@ impl Accounts {
     // Sessions and passwords --------------------------------------------------
 
     /// An account's sessions, most recently used first: for its main
-    /// profile, or an administrator.
+    /// profile, or an administrator (the owner, for an account holding an
+    /// administrator).
     pub async fn sessions(&self, viewer: &SessionViewer, account: Uuid) -> Result<Vec<Session>, AccountsError> {
         self.own_or_administered(viewer, account).await?;
+        if viewer.account != account {
+            sessions_seen(viewer, &self.account_row(account).await?)?;
+        }
         let (idle_since, began_after) = (self.now() - ms(crate::SESSION_IDLE), self.now() - ms(crate::SESSION_AT_MOST));
         let rows = sqlx::query!(
             r#"SELECT s.id AS "id: Uuid", s.profile_id AS "profile: Uuid", p.name AS profile_name, s.user_agent,
@@ -817,7 +833,8 @@ impl Accounts {
     }
 
     /// Ends one of an account's sessions: by its main profile, or an
-    /// administrator (the owner, for an account with an administrator).
+    /// administrator (the owner, for an account with an administrator,
+    /// whose sessions others don't see: not found).
     pub async fn end_session(&self, viewer: &SessionViewer, account: Uuid, session: Uuid) -> Result<(), AccountsError> {
         self.may_sign_out(viewer, account).await?;
         let mut tx = self.inner.db.write().await?;
@@ -851,7 +868,10 @@ impl Accounts {
         if !viewer.role.is_admin() {
             return Err(AccountsError::NotFound);
         }
-        self.manage(viewer, &target).await
+        self.administration(viewer).await?;
+        // `manage`'s owner rule, as not found: the owner's and
+        // administrators' sessions aren't seen by other administrators.
+        sessions_seen(viewer, &target)
     }
 
     /// Changes the account's own password, with the current one, from its
@@ -900,6 +920,25 @@ impl Accounts {
     }
 }
 
+/// Checks `viewer`, an administrator of another account, sees
+/// `account`'s sessions: the owner's and administrators' are the
+/// owner's alone to see and end (accounts.md#sessions), and answer as
+/// not there to anyone else.
+fn sessions_seen(viewer: &SessionViewer, account: &Account) -> Result<(), AccountsError> {
+    if account.has_administrator() && viewer.role != Role::Owner {
+        return Err(AccountsError::NotFound);
+    }
+    Ok(())
+}
+
+/// Leaves out when `account`'s sessions were last used where `viewer`
+/// doesn't see them ([`sessions_seen`]); its own account's always shows.
+fn hide_sessions_use(viewer: &SessionViewer, account: &mut Account) {
+    if account.id != viewer.account && sessions_seen(viewer, account).is_err() {
+        account.last_seen = None;
+    }
+}
+
 /// How who asks reaches a profile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Reach {
@@ -935,11 +974,16 @@ mod tests {
 
     #[test]
     fn languages_are_tags() {
-        assert_eq!(check_language(Some(" pt-BR ".into())).unwrap().as_deref(), Some("pt-BR"));
-        assert_eq!(check_language(Some("zh-Hant".into())).unwrap().as_deref(), Some("zh-Hant"));
-        assert_eq!(check_language(None).unwrap(), None);
-        assert!(check_language(Some("english".into())).is_err());
-        assert!(check_language(Some("en-".into())).is_err());
-        assert!(check_language(Some("e".into())).is_err());
+        let check = |tag: Option<&str>| check_language("language", tag.map(str::to_owned));
+        assert_eq!(check(Some(" pt-BR ")).unwrap().as_deref(), Some("pt-BR"));
+        assert_eq!(check(Some("zh-Hant")).unwrap().as_deref(), Some("zh-Hant"));
+        assert_eq!(check(None).unwrap(), None);
+        assert!(check(Some("english")).is_err());
+        assert!(check(Some("en-")).is_err());
+        assert!(check(Some("e")).is_err());
+        assert!(matches!(
+            check_language("audio_language", Some("e".into())),
+            Err(AccountsError::Invalid { field: "audio_language", .. })
+        ));
     }
 }

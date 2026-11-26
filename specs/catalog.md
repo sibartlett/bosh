@@ -473,10 +473,18 @@ Kept per profile, on works, never on copies or files:
   and one added later goes last until it reorders again. A hidden library
   leaves its Home (its Continue Watching and its rows) and its navigation,
   but stays reachable from search, links and Settings, and its works
-  still show in search; it changes what's shown, never access. Home's own
-  row order stays shared ([Home and rows](#home-and-rows)). Built so far: the
-  profile's order and hiding (`PUT /api/v1/profiles/{id}/libraries`, and
-  `hidden` in the libraries list), and Home leaving hidden libraries out.
+  still show in search; it changes what's shown, never access. Home's
+  rows of a library (its Recently Added) follow the profile's order of the
+  libraries; administrators' pinned rows keep the order they chose
+  ([Home and rows](#home-and-rows)). Hiding and showing a library keeps
+  the order the profile follows, its own or the shared one. Built so far:
+  the profile's order and hiding (`GET`/`PUT /api/v1/profiles/{id}/libraries`,
+  read by the profile and its account's main profile, with `own_order`;
+  `PUT /api/v1/profiles/{id}/libraries/hidden` to hide alone; an order of
+  `null` goes back to the shared one; `hidden` in the libraries list), Home
+  leaving hidden libraries out and following the profile's order, and the
+  shared order read on its own (`GET /api/v1/libraries/order`,
+  administrators', whatever their own order; `PUT` sets it).
 - **Resuming by edition**: a work keeps a resume point for each edition
   watched, since 1:30:00 into an extended cut isn't the same scene as in
   the theatrical one. Continue Watching resumes the edition last watched;
@@ -585,7 +593,8 @@ are in each profile's language until an administrator renames them.
   row ("Recently Added" across Movies and Movies 4K), each work once,
   newest first where they share an order, else one collection after the
   other. A built-in Recently Added left untouched is a row of its own,
-  "Recently Added in <library>".
+  "Recently Added in <library>", in the profile's order of the libraries
+  ([People's data](#peoples-data)).
 - A row shows its first 30 works the viewer may see, and opens the whole
   collection.
 

@@ -116,7 +116,11 @@ pub(crate) struct InvitationView {
     role: RoleName,
     /// The new account lives here.
     home: bool,
+    /// Its limits; empty, and to be ignored, while `limits_unreadable`.
     limits: InvitationLimitsView,
+    /// Its limits can't be read (kept by another version): it's shown so it
+    /// can be withdrawn, and accepting it is refused.
+    limits_unreadable: bool,
     /// The profile that made it, while it's here.
     #[serde(skip_serializing_if = "Option::is_none")]
     made_by: Option<String>,
@@ -143,6 +147,7 @@ impl From<Invitation> for InvitationView {
             role: i.role.into(),
             home: i.home,
             limits: i.limits.into(),
+            limits_unreadable: i.limits_unreadable,
             made_by: i.made_by,
             created: rfc3339(i.created),
             expires: rfc3339(i.expires),
@@ -265,7 +270,8 @@ pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> R
 }
 
 /// Withdraws a waiting invitation: its link stops working at once. It
-/// stays listed, as withdrawn. For administrators.
+/// stays listed, as withdrawn. For administrators; an administrator's
+/// invitation, the owner's alone.
 #[utoipa::path(
     delete,
     path = "/invitations/{id}",
@@ -275,7 +281,7 @@ pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> R
     responses(
         (status = 200, description = "Withdrawn", body = InvitationView),
         (status = 401, description = "Not signed in", body = ApiError),
-        (status = 403, description = "Not an administrator, or administration needs confirming", body = ApiError),
+        (status = 403, description = "Not an administrator, an administrator's invitation and not the owner (`owner_only`), or administration needs confirming", body = ApiError),
         (status = 404, description = "No such invitation", body = ApiError),
         (status = 409, description = "`invitation_gone`: it was used", body = ApiError),
     ),
@@ -325,7 +331,7 @@ fn invitation_error(err: accounts::AccountsError) -> Response {
     responses(
         (status = 200, description = "It's waiting", body = InvitationPreviewView),
         (status = 404, description = "The code is wrong", body = ApiError),
-        (status = 409, description = "`invitation_gone`: used, withdrawn or expired", body = ApiError),
+        (status = 409, description = "`invitation_gone`: used, withdrawn or expired; `invitation_unreadable`: made by another version", body = ApiError),
         (status = 429, description = "Too many wrong codes; `Retry-After` says when to try again", body = ApiError),
     ),
     extensions(("x-access" = json!("public"))),
@@ -369,7 +375,7 @@ pub(crate) struct AcceptRequest {
     responses(
         (status = 200, description = "The account is made, and signed in; the session cookie is set", body = MeInfo),
         (status = 404, description = "The code is wrong", body = ApiError),
-        (status = 409, description = "`invitation_gone`: used, withdrawn or expired", body = ApiError),
+        (status = 409, description = "`invitation_gone`: used, withdrawn or expired; `invitation_unreadable`: made by another version", body = ApiError),
         (status = 422, description = "A name or the password can't be used", body = ApiError),
         (status = 429, description = "Too many wrong codes; `Retry-After` says when to try again", body = ApiError),
     ),

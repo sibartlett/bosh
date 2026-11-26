@@ -37,6 +37,12 @@ pub(crate) struct LibraryInfo {
     hidden: bool,
 }
 
+impl From<catalog::ProfileLibrary> for LibraryInfo {
+    fn from(l: catalog::ProfileLibrary) -> Self {
+        Self { id: l.library.id, name: l.library.name, kind: l.library.kind, hidden: l.hidden }
+    }
+}
+
 /// The libraries, in the profile's order.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct LibraryList {
@@ -195,7 +201,7 @@ pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> R
             let items = libraries
                 .into_iter()
                 .filter(|l| effective.access.sees_library(l.library.id))
-                .map(|l| LibraryInfo { id: l.library.id, name: l.library.name, kind: l.library.kind, hidden: l.hidden })
+                .map(LibraryInfo::from)
                 .collect();
             Json(LibraryList { items }).into_response()
         }
@@ -570,8 +576,41 @@ pub(crate) struct LibraryOrderRequest {
     libraries: Vec<Uuid>,
 }
 
+/// Every library in the shared order, for administrators (Settings →
+/// Libraries): the order people see them in until a profile sets its own,
+/// whatever order the administrator's own profile keeps.
+#[utoipa::path(
+    get,
+    path = "/libraries/order",
+    operation_id = "get_library_order",
+    tag = "libraries",
+    responses(
+        (status = 200, description = "The libraries, in the shared order", body = LibraryList),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn shared_order(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Err(response) = manager(&state, &headers).await {
+        return *response;
+    }
+    match state.catalog.libraries().await {
+        Ok(libraries) => {
+            let items = libraries
+                .into_iter()
+                .map(|l| LibraryInfo { id: l.id, name: l.name, kind: l.kind, hidden: false })
+                .collect();
+            Json(LibraryList { items }).into_response()
+        }
+        Err(err) => internal(&err),
+    }
+}
+
 /// Puts the libraries in the shared order: the order people see them in,
-/// until a profile sets its own.
+/// until a profile sets its own. Answers the libraries as `GET /libraries`
+/// lists them for the administrator (in their own order, if they keep
+/// one); Settings reads the shared order with `GET /libraries/order`.
 #[utoipa::path(
     put,
     path = "/libraries/order",
@@ -579,7 +618,7 @@ pub(crate) struct LibraryOrderRequest {
     tag = "libraries",
     request_body = LibraryOrderRequest,
     responses(
-        (status = 200, description = "The libraries, in their new order", body = LibraryList),
+        (status = 200, description = "The libraries, as the administrator's profile lists them", body = LibraryList),
         (status = 400, description = "The body isn't an order", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator", body = ApiError),
@@ -614,7 +653,7 @@ pub(crate) async fn order(
 }
 
 /// More libraries than an order may name.
-const LIBRARIES_AT_MOST: usize = 1000;
+pub(crate) const LIBRARIES_AT_MOST: usize = 1000;
 
 /// Removes a library. Its files leave the catalog; nothing is deleted
 /// from where they are.
