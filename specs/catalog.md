@@ -403,6 +403,11 @@ the administrator turns it off.
 - One of each kind is chosen: the owner's choice, else local artwork, else
   embedded, else the provider's best in the library's language, else a
   generated frame grab.
+- A picture that can't be fetched is tried again later, waiting longer
+  each time, up to a day; one that won't come by trying soon (not there,
+  or not a picture) waits a week. A refresh tries the first kind again at
+  once and leaves the second to its week, as the provider's answer for it
+  hasn't changed.
 - Generated pictures (frame grabs, seek previews, chapter pictures) are
   named by the file's fingerprint together with its probe's duration and
   stream layout, not stored per work, so they follow a file that moves. A

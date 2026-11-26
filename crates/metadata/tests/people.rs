@@ -648,6 +648,36 @@ async fn a_refresh_chooses_the_providers_best_again_and_tries_a_failed_picture_a
 }
 
 #[tokio::test]
+async fn a_refresh_leaves_a_picture_that_failed_for_good_to_its_wait() {
+    let s = setup().await;
+    let work = s.add(1, "Heat", 1995).await;
+    s.run().await;
+    let waits = |s: &Setup| {
+        let db = s.db.clone();
+        async move {
+            sqlx::query_as::<_, (String, i64, Option<i64>)>(
+                "SELECT kind, fetch_tries, fetch_retry_at FROM artwork WHERE work_id = ?1 AND chosen = 1 ORDER BY kind",
+            )
+            .bind(work)
+            .fetch_all(db.read())
+            .await
+            .unwrap()
+        }
+    };
+    let to_fetch = s.catalog.artwork_to_fetch(None, 10).await.unwrap();
+    for picture in &to_fetch {
+        // The poster isn't there (a 404); the backdrop's server is down.
+        let for_good = picture.kind == "poster";
+        s.catalog.fetch_later(picture, "why", for_good).await.unwrap();
+    }
+    let before = waits(&s).await;
+    s.refresh(work, "949", |_| {}).await;
+    let after = waits(&s).await;
+    assert_eq!(after[1], before[1], "the poster keeps its wait");
+    assert_eq!(after[0], ("backdrop".to_owned(), 0, None), "the backdrop is tried again at once");
+}
+
+#[tokio::test]
 async fn people_written_before_their_names_were_folded_are_found_once_credited_again() {
     let s = setup().await;
     let heat = s.add(1, "Heat", 1995).await;

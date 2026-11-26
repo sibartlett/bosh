@@ -17,6 +17,7 @@ use serde_json::{Map, Value};
 use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
 
+use crate::artwork::{FETCH_AGAIN_AT_MOST, FETCH_AGAIN_FOR_GOOD};
 use crate::people::{NewCredit, write_credits};
 use crate::scanned::{availability, sort_title};
 use crate::{Catalog, CatalogError, next_seq, now_ms};
@@ -662,14 +663,23 @@ pub(crate) fn rank(source: &str) -> u8 {
 
 /// Writes `pictures` as `work`'s provider's, in their order. A picture it
 /// had already, by its address, keeps what was fetched of it; those the
-/// provider no longer lists go. The provider's best is then chosen where
-/// nothing else is, or only a picture of the provider's not fetched yet.
+/// provider no longer lists go. One that couldn't be fetched is tried again
+/// at once, as a new one would be, unless it failed for good: it keeps its
+/// wait ([`crate::artwork::FETCH_AGAIN_FOR_GOOD`]), as the provider's answer
+/// for it is the same. The provider's best is then chosen where nothing
+/// else is, or only a picture of the provider's not fetched yet.
 async fn write_provider_artwork(
     tx: &mut Transaction<'static, Sqlite>,
     context: &Context,
     work: Uuid,
     pictures: &[NewArtwork],
+    now: i64,
 ) -> Result<(), CatalogError> {
+    // Only a failure for good waits longer than a passing one can; a wait
+    // longer than any was set by a clock since put back, and is over.
+    let passing = now.saturating_add(i64::try_from(FETCH_AGAIN_AT_MOST.as_millis()).unwrap_or(i64::MAX));
+    let longest =
+        now.saturating_add(i64::try_from((FETCH_AGAIN_FOR_GOOD + FETCH_AGAIN_AT_MOST).as_millis()).unwrap_or(i64::MAX));
     let addresses = Value::from(pictures.iter().map(|p| p.url.clone()).collect::<Vec<_>>()).to_string();
     sqlx::query!(
         "DELETE FROM artwork WHERE work_id = ?1 AND source = 'provider'
@@ -682,18 +692,22 @@ async fn write_provider_artwork(
     let mut kinds: Vec<&str> = Vec::new();
     for (rank, picture) in pictures.iter().enumerate() {
         let rank = i64::try_from(rank).unwrap_or(i64::MAX);
-        // One not fetched yet is tried again at once, as a new one would be.
         let kept = sqlx::query!(
             "UPDATE artwork SET rank = ?5, language = ?4,
-                 fetch_tries = CASE WHEN blob IS NULL THEN 0 ELSE fetch_tries END,
-                 fetch_retry_at = CASE WHEN blob IS NULL THEN NULL ELSE fetch_retry_at END,
-                 fetch_error = CASE WHEN blob IS NULL THEN NULL ELSE fetch_error END
-             WHERE work_id = ?1 AND kind = ?2 AND source = 'provider' AND url = ?3",
+                 fetch_tries = CASE WHEN again THEN 0 ELSE fetch_tries END,
+                 fetch_retry_at = CASE WHEN again THEN NULL ELSE fetch_retry_at END,
+                 fetch_error = CASE WHEN again THEN NULL ELSE fetch_error END
+             FROM (SELECT id AS this, blob IS NULL AND (fetch_retry_at IS NULL OR fetch_retry_at <= ?6
+                                                         OR fetch_retry_at > ?7) AS again
+                   FROM artwork WHERE work_id = ?1 AND kind = ?2 AND source = 'provider' AND url = ?3)
+             WHERE id = this",
             work,
             picture.kind,
             picture.url,
             picture.language,
-            rank
+            rank,
+            passing,
+            longest
         )
         .execute(&mut **tx)
         .await?
@@ -934,7 +948,7 @@ async fn apply(
         }
     }
     if !found.artwork.is_empty() || replace {
-        write_provider_artwork(tx, context, work, &found.artwork).await?;
+        write_provider_artwork(tx, context, work, &found.artwork, now).await?;
     }
     if !locked && (!found.credits.is_empty() || replace) {
         write_credits(tx, context, work, provider, &current.language, &found.credits, seq, now).await?;
