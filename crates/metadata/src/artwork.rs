@@ -129,7 +129,7 @@ impl Fetcher {
         Arc::new(Self { catalog, blobs, http, announcer: Announcer::default() })
     }
 
-    /// Each run that fetched pictures, from now on.
+    /// Each run that fetched works' pictures, from now on.
     pub fn changes(&self) -> tokio::sync::mpsc::UnboundedReceiver<WorksChange> {
         self.announcer.listen()
     }
@@ -149,21 +149,18 @@ impl Fetcher {
     /// photo.
     pub async fn fetch_all(&self, stop: impl Fn() -> bool) -> Result<Fetched, FetchError> {
         let mut fetched = Fetched::default();
-        let result = self.fetch_both(&stop, &mut fetched).await;
-        // Pages showing works without them refresh, though the run ended
-        // early.
+        let works = self.fetch_works(&stop, &mut fetched).await;
+        // Pages showing works without their pictures refresh, though the
+        // run ended early; people's photos aren't on those pages.
         if fetched.fetched > 0 {
             self.announcer.send(WorksChange::Pictures);
         }
-        result.map(|()| fetched)
-    }
-
-    async fn fetch_both(&self, stop: &impl Fn() -> bool, fetched: &mut Fetched) -> Result<(), FetchError> {
-        self.fetch_works(stop, fetched).await?;
+        works?;
         if fetched.stopped || fetched.slowed {
-            return Ok(());
+            return Ok(fetched);
         }
-        self.fetch_photos(stop, fetched).await
+        self.fetch_photos(&stop, &mut fetched).await?;
+        Ok(fetched)
     }
 
     /// Fetches the picture at `url` into the blob store now: its hash, width
