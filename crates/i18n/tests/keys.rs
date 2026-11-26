@@ -141,6 +141,33 @@ fn errors_are_made_from_keys_not_words() {
     );
 }
 
+/// An integration's settings schema (`fn config_schema`) gives each
+/// `title` and `description` as a key, which the API words as it serves
+/// the schema: a word written there would reach people as it is.
+#[test]
+fn settings_schemas_are_made_from_keys_not_words() {
+    let keys = english();
+    let labelled = Regex::new(r#""(?:title|description)"\s*:\s*"([^"]*)""#).unwrap();
+    let mut words = Vec::new();
+    let mut schemas = 0;
+    for (path, text) in sources() {
+        if !text.contains("fn config_schema") {
+            continue;
+        }
+        schemas += 1;
+        for found in labelled.captures_iter(&text) {
+            if !known(&keys, &found[1]) {
+                words.push(format!("{:?} ({})", &found[1], short(&path)));
+            }
+        }
+    }
+    assert!(schemas > 1, "no integration's settings schema was found");
+    assert!(
+        words.is_empty(),
+        "words written into a settings schema where a key of crates/i18n/locales/en.json goes: {words:#?}"
+    );
+}
+
 /// What follows a key in the code up to the end of what it's part of: the
 /// call chain it starts (`Text::new("…").with("a", …)`), the list it's in
 /// (`t_with(…, "…", &[("a", …)])`), the struct it's a field of (`why:

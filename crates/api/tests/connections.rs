@@ -276,6 +276,13 @@ async fn the_integrations_say_which_keys_the_build_carries() {
     // TMDB at a test's address never uses the project's key.
     assert_eq!(listed["items"][1]["built_in"], json!([]));
     assert_eq!(listed["items"][1]["roles"], json!(["metadata_provider"]));
+    // Its settings' form, in the request's words rather than the catalog's
+    // keys.
+    let key = &listed["items"][1]["settings_schema"]["properties"]["api_key"];
+    assert_eq!(key["title"], "API key");
+    assert_eq!(key["description"], "Your TMDB API key or read access token, from your account's API settings.");
+    assert_eq!(key["writeOnly"], true);
+    assert_eq!(listed["items"][0]["settings_schema"]["type"], "object");
 }
 
 #[tokio::test]

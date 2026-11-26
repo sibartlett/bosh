@@ -104,8 +104,10 @@ pub trait Integration: Send + Sync + 'static {
     fn roles(&self) -> &'static [Role];
 
     /// Its settings as JSON Schema: an object whose secret properties are
-    /// marked `"writeOnly": true`. The web app draws the connection's form
-    /// from this, in the person's language.
+    /// marked `"writeOnly": true`. Each `title` and `description` is a key
+    /// of the server's catalogs (`crates/i18n/locales`), never words: the
+    /// API words them in the request's language as it serves the schema,
+    /// and the web app draws the connection's form from that.
     fn config_schema(&self) -> Schema;
 
     /// Its connections' budget, before the service or the owner says

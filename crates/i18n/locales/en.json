@@ -101,7 +101,13 @@
       },
       "either": "{{one}} or {{other}}"
     },
-    "thisComputer": "This computer"
+    "thisComputer": "This computer",
+    "integrations": {
+      "tmdb": {
+        "apiKey": "API key",
+        "apiKeyHelp": "Your TMDB API key or read access token, from your account's API settings."
+      }
+    }
   },
   "catalog": {
     "invalid": {

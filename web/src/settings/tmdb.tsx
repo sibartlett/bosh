@@ -18,8 +18,8 @@ export const KEY = "api_key";
 /**
  * Why TMDB didn't take a key, or isn't working, from the reason the server
  * gives (`tmdb.key_refused`, `cant_connect`): in words from
- * `settings:tmdb.reasons`, kept in the web's catalog until the server
- * says them itself (issue #125); a reason not known here, nothing.
+ * `settings:tmdb.reasons`, as reasons are codes the client words
+ * (specs/integrations.md#health); a reason not known here, nothing.
  */
 export function tmdbReason(reason: string): string | undefined {
   const key = `settings:tmdb.reasons.${reason}`;
