@@ -5,6 +5,7 @@ import { forgetShellShown } from "../shell/Shell";
 import { serve, start, type Handler } from "../testing";
 import { ageOf, birthdayAge, nextBirthday, ratingFor } from "./data";
 import { forgetLabelsOpened, labelsLine } from "./Labels";
+import { withDates } from "./SeesPanel";
 import { limitsServer, ratings } from "./testing";
 
 const ACCOUNT = "a0000000-0000-4000-8000-000000000001";
@@ -271,4 +272,12 @@ test("an administrator's profile has no limits to set", async () => {
   start(kidsPage);
   expect(await screen.findByText(/Kids is an administrator: administrators see every library and every rating/)).toBeTruthy();
   expect(screen.queryByRole("heading", { name: "Libraries" })).toBeNull();
+});
+
+test("What … sees words an age line's dates as the editor does (#200)", () => {
+  expect(withDates("Works for 9 and under, going up to 10 on 2027-04-01. The limit ends at 21.")).toBe(
+    "Works for 9 and under, going up to 10 on April 1, 2027. The limit ends at 21.",
+  );
+  // Not a date: left as it was.
+  expect(withDates("Until 2027-02-30.")).toBe("Until 2027-02-30.");
 });

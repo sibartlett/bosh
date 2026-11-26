@@ -7,7 +7,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { count } from "../format";
+import { count, date } from "../format";
 import { cx, Icon, Problem, Skeleton, type IconName } from "../ui";
 import { checkQuery, seesQuery, type CheckedWork, type SeesLine } from "./data";
 import { partId, type Part } from "./LimitsEditor";
@@ -77,11 +77,24 @@ function Lines({ lines }: { lines: SeesLine[] }) {
       {lines.map((line, n) => (
         <li key={`${line.kind}-${n}`} className="flex items-start gap-2.5 text-sm text-ink">
           <Icon name={lineIcons[line.kind] ?? "info"} className="mt-0.5 size-4 text-ink-soft" />
-          <span>{line.text}</span>
+          <span>{line.kind === "age" ? withDates(line.text) : line.text}</span>
         </li>
       ))}
     </ul>
   );
+}
+
+/**
+ * An age line's dates as the editor writes them ("April 1, 2027", in the
+ * language shown) where the server wrote them as `2027-04-01`. Only an
+ * age line's: a label's name is left as it was given.
+ */
+export function withDates(text: string): string {
+  return text.replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, (written, year: string, month: string, day: string) => {
+    const at = Date.UTC(Number(year), Number(month) - 1, Number(day));
+    if (Number.isNaN(at) || new Date(at).getUTCDate() !== Number(day)) return written;
+    return date(at, { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
+  });
 }
 
 /** On a phone, a line of links to the editor's parts. */
