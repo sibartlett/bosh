@@ -424,7 +424,7 @@ export function Details(props: {
   const { quality } = decision;
   const named = (q: QualityName) => (q === "original" ? t("common:quality.original") : q === "auto" ? t("common:quality.auto") : qualityLabel(q, quality.offered));
   return (
-    <aside className="p-details" aria-labelledby="p-details-title">
+    <aside className="p-details" data-tv="panel" aria-labelledby="p-details-title">
       <div className="p-view-head">
         <h3 id="p-details-title">{t("panels.howItPlays")}</h3>
         <button type="button" className="p-button" aria-label={t("details.close")} onClick={props.onClose}>

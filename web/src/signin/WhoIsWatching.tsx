@@ -29,9 +29,10 @@ export function WhoIsWatchingPage() {
   // It asked for a PIN after all (the household changed meanwhile): its
   // lock shows once the faces are asked for again.
   useEffect(() => {
-    if (refusal?.kind !== "needed" || !chosen) return;
-    void client.invalidateQueries({ queryKey: picksQuery.queryKey });
-    navigate(`/profiles/${chosen}`, { state: { asks: true } });
+    if (!refusal || !chosen) return;
+    // The faces were out of date: asked for again.
+    if (["needed", "gone", "stopped"].includes(refusal.kind)) void client.invalidateQueries({ queryKey: picksQuery.queryKey });
+    if (refusal.kind === "needed") navigate(`/profiles/${chosen}`, { state: { asks: true } });
   }, [refusal?.kind, chosen]);
   const signOut = useMutation({
     mutationFn: () => call(api.POST("/api/v1/auth/sign-out")),

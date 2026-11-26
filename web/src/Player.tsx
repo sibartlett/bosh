@@ -457,7 +457,7 @@ export function PlayerPage(props: {
   } else if (error) {
     card = (
       <ErrorCard
-        problem={visible(problemOf(error), !!info.data, error)}
+        problem={visible(problemOf(error), info.isSuccess, error)}
         title={title}
         admin={admin}
         onRetry={() => {

@@ -6,7 +6,7 @@ import { api, call, type Me } from "../api";
 import { cx, Icon, Menu, menuItemClass, Problem } from "../ui";
 import type { en } from "../locales/en";
 import { Face } from "../signin/Face";
-import { PinPad, pinRefusal, refusedWords, restingFor, usePinSwitch } from "../signin/pin";
+import { PinPad, pinRefusal, refusedWords, restingFor, typeFocus, usePinSwitch } from "../signin/pin";
 import { picksQuery, useSwitchProfile, type Pick } from "../signin/session";
 import { applyTheme, storedTheme, themes, type Theme } from "./theme";
 
@@ -129,6 +129,7 @@ const ROOM = 4;
  */
 function Switcher(props: { picks: Pick[]; onSwitched: (me: Me) => void; onMore: () => void }) {
   const { t } = useTranslation("profiles");
+  const client = useQueryClient();
   const [asking, setAsking] = useState<Pick | null>(null);
   const list = useRef<HTMLUListElement>(null);
   const switching = useSwitchProfile(props.onSwitched);
@@ -136,7 +137,10 @@ function Switcher(props: { picks: Pick[]; onSwitched: (me: Me) => void; onMore: 
   // It asks for a PIN after all.
   useEffect(() => {
     const chosen = props.picks.find((p) => p.id === switching.variables?.profile);
-    if (refusal?.kind === "needed" && chosen) setAsking(chosen);
+    if (!refusal || !chosen) return;
+    // The faces were out of date: asked for again.
+    if (["needed", "gone", "stopped"].includes(refusal.kind)) void client.invalidateQueries({ queryKey: picksQuery.queryKey });
+    if (refusal.kind === "needed") setAsking(chosen);
   }, [refusal?.kind]);
   const others = props.picks.filter((p) => !p.current);
   if (!others.length) return null;
@@ -208,7 +212,7 @@ function AskPin(props: { pick: Pick; main?: Pick; onSwitched: (me: Me) => void; 
   const pin = usePinSwitch(pick.id, props.onSwitched);
   const titleId = useId();
   useEffect(() => {
-    pin.input.current?.focus();
+    typeFocus(pin.input.current);
   }, []);
   return (
     <form className="pin-menu gap-2 px-1 pt-1 pb-2" noValidate aria-labelledby={titleId} aria-busy={pin.pending || undefined} onSubmit={pin.submit}>

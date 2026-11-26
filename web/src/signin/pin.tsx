@@ -52,6 +52,14 @@ export function refusedWords(refusal: PinRefusal, name: string): { title: string
   }
 }
 
+/**
+ * Focus to the PIN field for typing on: not on a touch screen, whose
+ * keyboard would cover the number pad.
+ */
+export function typeFocus(field: HTMLInputElement | null) {
+  if (globalThis.matchMedia?.("(pointer: fine)").matches ?? true) field?.focus();
+}
+
 /** How long a resting PIN still rests, said: "Try again in 14 minutes." */
 export function restingFor(until: number): string {
   return tryAgainIn(Math.max(1, Math.ceil((until - Date.now()) / 1000)));
@@ -74,7 +82,7 @@ export function usePinSwitch(profile: string, done: (me: Me) => void) {
     // A wrong PIN is cleared, for the next try.
     if (refusal.kind === "wrong") {
       setPin("");
-      input.current?.focus();
+      typeFocus(input.current);
     }
     if (refusal.kind === "resting") setRestingUntil(refusal.until);
     // Once for each answer.
@@ -94,7 +102,7 @@ export function usePinSwitch(profile: string, done: (me: Me) => void) {
     if (switching.isPending || restingUntil !== null) return;
     if (!/^\d{4,6}$/.test(pin)) {
       setShort(true);
-      input.current?.focus();
+      typeFocus(input.current);
       return;
     }
     setShort(false);
@@ -154,7 +162,7 @@ export function PinPad(props: {
     if (props.readOnly) return;
     props.onChange(key === "erase" ? props.value.slice(0, -1) : digits(props.value + key));
     // Back to the field for typing on; a touch screen keeps its keyboard away.
-    if (globalThis.matchMedia?.("(pointer: fine)").matches ?? true) props.inputRef.current?.focus();
+    typeFocus(props.inputRef.current);
   };
   return (
     <div className={cx("pin-pad", props.size === "menu" ? "pin-menu" : "pin-page")}>

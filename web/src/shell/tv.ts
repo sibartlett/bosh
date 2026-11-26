@@ -44,21 +44,22 @@ function candidates(from: Element | null): HTMLElement[] {
   return [...scope().querySelectorAll<HTMLElement>(focusable)].filter((el) => el !== from && shown(el));
 }
 
-type Part = "rail" | "bar" | "page";
+type Part = "rail" | "bar" | "panel" | "page";
 
 /**
  * The sidebar and the top bar stay put while the page scrolls under them,
  * so Up and Down keep to the part focus is in: the sidebar is reached
- * with Left, the top bar with Up from the top of the page.
+ * with Left, the top bar with Up from the top of the page. A panel over
+ * the page (the player's details) keeps Up and Down to itself, too.
  */
 function part(el: Element): Part {
-  return el.closest("[data-tv=rail]") ? "rail" : el.closest("[data-tv=bar]") ? "bar" : "page";
+  return el.closest("[data-tv=rail]") ? "rail" : el.closest("[data-tv=bar]") ? "bar" : el.closest("[data-tv=panel]") ? "panel" : "page";
 }
 
 function reachable(from: Element, key: string, all: HTMLElement[]): HTMLElement[][] {
   if (key === "ArrowLeft" || key === "ArrowRight") return [all];
   const here = part(from);
-  if (here === "rail") return [all.filter((el) => part(el) === "rail")];
+  if (here === "rail" || here === "panel") return [all.filter((el) => part(el) === here)];
   if (here === "bar") return key === "ArrowUp" ? [] : [all.filter((el) => part(el) === "page")];
   const page = all.filter((el) => part(el) === "page");
   return key === "ArrowUp" ? [page, all.filter((el) => part(el) === "bar")] : [page];
@@ -214,10 +215,10 @@ function onKey(e: KeyboardEvent) {
     // A dialog closes as Escape closes it (a script's Escape doesn't
     // cancel a modal dialog: its cancel is sent itself); a menu, too; else
     // back a page.
-    const dialog = [...document.querySelectorAll("dialog[open]")].pop();
-    if (dialog) {
-      if (dialog.dispatchEvent(new Event("cancel", { cancelable: true }))) (dialog as HTMLDialogElement).close();
-    } else if (document.querySelector("[role=dialog]")) escape();
+    const open = [...document.querySelectorAll("dialog[open], [role=dialog]")].pop();
+    if (open instanceof HTMLDialogElement) {
+      if (open.dispatchEvent(new Event("cancel", { cancelable: true }))) open.close();
+    } else if (open) escape();
     else history.back();
     return;
   }

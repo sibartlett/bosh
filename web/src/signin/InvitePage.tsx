@@ -204,6 +204,8 @@ function Accept({ code, preview }: { code: string; preview: Preview }) {
     // In to the new account's main profile, its only one; whoever was
     // signed in on this browser before leaves nothing behind.
     (me) => {
+      // Used now: not looked up again (each look counts against the address).
+      client.removeQueries({ queryKey: ["invitation"] });
       nowWatching(client, me);
       navigate("/", { replace: true });
     },

@@ -14,7 +14,7 @@ import { t } from "../i18n";
 import { Button, Field, Notice, type NoticeTone } from "../ui";
 import { forgetRestored, madeAt, restoredFrom } from "../settings/backups";
 import { Door, Panel, Title } from "./Door";
-import { picksQuery, serverQuery, setupQuery, useSignIn, type SignedOutState } from "./session";
+import { nowWatching, picksQuery, serverQuery, setupQuery, useSignIn, type SignedOutState } from "./session";
 
 /** Why a session in use ended, by the reason the server gives. */
 function endedBecause(reason: unknown): [string, string] {
@@ -66,8 +66,10 @@ export function SignInPage() {
   const signIn = useSignIn(
     (fields: { name: string; password: string }) => call(api.POST("/api/v1/auth/sign-in", { body: fields })),
     // With more than one profile on the account, "Who's watching?" first.
-    () => {
+    (me) => {
       forgetRestored();
+      // Whoever was signed in on this browser before leaves nothing behind.
+      nowWatching(client, me);
       return client
         .fetchQuery(picksQuery)
         .catch(() => [])
