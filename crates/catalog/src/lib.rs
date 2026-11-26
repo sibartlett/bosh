@@ -42,7 +42,8 @@ pub use labels::{LABEL_AT_MOST, LABELS_AT_MOST, WorkChecked, clean_labels};
 pub use libraries::{Defaults, DefaultsChanged, Follows, LibraryChange};
 pub use local::{ArtworkSidecar, LocalFields, NameOf, Named, NfoSidecar, SubtitleSidecar};
 pub use matched::{
-    CloseCall, MatchCandidate, MatchReason, MatchedWork, Metadata, NewArtwork, Unmatched, WorkFacts, Written,
+    CloseCall, CopyLengths, MatchCandidate, MatchReason, MatchedWork, Metadata, NewArtwork, Unmatched, WorkFacts,
+    Written,
 };
 pub use people::{
     Credit, NewCredit, PersonDetail, PersonFacts, PersonFound, PersonToFetch, PersonWork, PhotoToFetch, WithoutCredits,

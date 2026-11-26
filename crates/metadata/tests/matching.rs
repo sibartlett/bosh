@@ -192,6 +192,20 @@ async fn a_movie_is_matched_by_its_title_and_year() {
     assert_eq!(s.fake.requests(), asked, "and nothing asked");
 }
 
+/// The probe has tried `work`'s files, and couldn't read how long they are.
+async fn probe_tried(s: &Setup, work: Uuid) {
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "UPDATE files SET probe_tries = 1 WHERE id IN
+           (SELECT p.file_id FROM copies c JOIN copy_parts p ON p.copy_id = c.id WHERE c.work_id = ?1)",
+    )
+    .bind(work)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
 /// The work's TMDB id, if it has one.
 async fn tmdb_of(s: &Setup, work: Uuid) -> Option<String> {
     let facts = s.catalog.work_facts(&[work]).await.unwrap().remove(&work)?;
@@ -202,6 +216,7 @@ async fn tmdb_of(s: &Setup, work: Uuid) -> Option<String> {
 async fn namesakes_of_the_same_year_are_taken_by_votes_and_marked_a_close_call() {
     let s = setup().await;
     let wish = s.add("Wish", Some(2023), &[]).await;
+    probe_tried(&s, wish).await;
     let matched = s.run().await;
     assert_eq!((matched.matched, matched.waiting), (1, 0), "{matched:?}");
     assert_eq!(tmdb_of(&s, wish).await.as_deref(), Some("1022796"), "Disney's, the most voted");
@@ -220,6 +235,12 @@ async fn namesakes_of_the_same_year_are_taken_by_votes_and_marked_a_close_call()
     // The owner says it's right: it's off the list, and stays matched.
     assert!(s.catalog.close_call_right(wish).await.unwrap());
     assert!(!s.catalog.close_call_right(wish).await.unwrap());
+    let by_owner: Vec<bool> = sqlx::query_scalar("SELECT work_by_owner FROM copies WHERE work_id = ?")
+        .bind(wish)
+        .fetch_all(s.db.read())
+        .await
+        .unwrap();
+    assert_eq!(by_owner, [true], "the owner's choice now");
     assert_eq!(s.catalog.close_calls(None).await.unwrap().total, 0);
     assert_eq!(tmdb_of(&s, wish).await.as_deref(), Some("1022796"));
 }
@@ -254,6 +275,34 @@ async fn the_runtime_breaks_a_tie_when_the_copy_is_probed() {
 }
 
 #[tokio::test]
+async fn a_tie_waits_for_the_probe_for_a_while() {
+    let s = setup().await;
+    let wish = s.add("Wish", Some(2023), &[]).await;
+    let matched = s.run().await;
+    assert_eq!((matched.held, matched.matched, matched.waiting), (1, 0, 0), "{matched:?}");
+    assert_eq!(s.catalog.waiting_works(None).await.unwrap().total, 0, "not left waiting either");
+    // Probed meanwhile: the runtime settles it.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE copies SET duration = ?2 WHERE work_id = ?1")
+        .bind(wish)
+        .bind(13 * 60_000_i64)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(s.run().await.matched, 1);
+    assert_eq!(tmdb_of(&s, wish).await.as_deref(), Some("1136496"));
+
+    // A probe that never comes is waited for only so long.
+    let other = s.add("Wish", Some(2023), &[]).await;
+    assert_eq!(s.run().await.held, 1);
+    s.clock.advance(metadata::WAIT_FOR_PROBE);
+    let matched = s.run().await;
+    assert_eq!((matched.held, matched.matched), (0, 1), "{matched:?}");
+    assert_eq!(tmdb_of(&s, other).await.as_deref(), Some("1022796"), "by votes, then");
+}
+
+#[tokio::test]
 async fn a_clear_lead_isnt_a_close_call() {
     let s = setup().await;
     s.add("heat", Some(1995), &[]).await;
@@ -265,6 +314,7 @@ async fn a_clear_lead_isnt_a_close_call() {
 async fn works_waiting_are_decided_again_with_the_rules_of_the_day() {
     let s = setup().await;
     let wish = s.add("Wish", Some(2023), &[]).await;
+    probe_tried(&s, wish).await;
     // As the old rules left it: waiting, tried a moment ago.
     let mut tx = s.db.write().await.unwrap();
     sqlx::query("INSERT INTO match_attempts (work_id, tried, provider) VALUES (?1, ?2, 'tmdb')")
@@ -323,6 +373,7 @@ async fn an_id_tmdb_doesnt_know_waits_for_the_owner() {
 async fn namesakes_without_a_year_wait_and_are_tried_again_later() {
     let s = setup().await;
     let dune = s.add("Dune", None, &[]).await;
+    probe_tried(&s, dune).await;
     let matched = s.run().await;
     assert_eq!((matched.matched, matched.waiting), (0, 1), "{matched:?}");
     assert_eq!(s.works().await, vec![("Dune".into(), None, "unidentified".into())]);
@@ -349,6 +400,7 @@ async fn namesakes_without_a_year_wait_and_are_tried_again_later() {
 async fn a_new_language_or_country_looks_up_whats_waiting_again_at_once() {
     let s = setup().await;
     let dune = s.add("Dune", None, &[]).await;
+    probe_tried(&s, dune).await;
     assert_eq!(s.run().await.waiting, 1);
     let asked = s.fake.requests();
     assert_eq!(s.run().await, Matched::default(), "not asked again at once");

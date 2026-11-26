@@ -97,6 +97,15 @@ pub struct MatchCandidate {
     pub runtime: Option<i64>,
 }
 
+/// How long a work's copies are, as far as the probe has read them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CopyLengths {
+    /// The durations of its copies that have one, in milliseconds.
+    pub durations: Vec<i64>,
+    /// Whether a file of its copies is yet to be probed for the first time.
+    pub probing: bool,
+}
+
 /// A match taken without a clear lead (scanning.md#needs-a-match): listed
 /// beside Needs a match for the owner to check.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -431,15 +440,30 @@ impl Catalog {
         Ok(written)
     }
 
-    /// The durations of `work`'s copies that have one, in milliseconds:
-    /// those whose files are probed.
-    pub async fn copy_durations(&self, work: Uuid) -> Result<Vec<i64>, CatalogError> {
-        Ok(sqlx::query_scalar!(
+    /// How long `work`'s copies are, as far as the probe has read them:
+    /// for telling namesakes apart by their runtime.
+    pub async fn copy_lengths(&self, work: Uuid) -> Result<CopyLengths, CatalogError> {
+        let mut read = self.db.read().begin().await?;
+        let durations = sqlx::query_scalar!(
             r#"SELECT duration AS "d!: i64" FROM copies WHERE work_id = ?1 AND duration IS NOT NULL ORDER BY added, id"#,
             work
         )
-        .fetch_all(self.db.read())
-        .await?)
+        .fetch_all(&mut *read)
+        .await?;
+        // A file the probe hasn't tried yet, and will: not a `.strm` file
+        // (probed at its first play), not missing, its folder online.
+        let probing = sqlx::query_scalar!(
+            r#"SELECT 1 AS "x!: i64" FROM copies c JOIN copy_parts p ON p.copy_id = c.id
+               JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id
+               WHERE c.work_id = ?1 AND f.probe IS NULL AND f.probe_error IS NULL AND f.probe_tries = 0
+                 AND f.strm_address IS NULL AND f.missing_since IS NULL AND l.reachable = 1
+               LIMIT 1"#,
+            work
+        )
+        .fetch_optional(&mut *read)
+        .await?
+        .is_some();
+        Ok(CopyLengths { durations, probing })
     }
 
     /// Writes what `provider` says the work `work` is, if it's still at

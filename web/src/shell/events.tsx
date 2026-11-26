@@ -118,6 +118,7 @@ export function Events({ profile, children }: { profile: string; children: React
           void client.invalidateQueries({ queryKey: ["person"] });
           void client.invalidateQueries({ queryKey: ["search"] });
           void client.invalidateQueries({ queryKey: ["settings", "needs-match"] });
+          void client.invalidateQueries({ queryKey: ["settings", "close-calls"] });
           return;
         case "work_changed":
           if (typeof data.work === "string") {
@@ -153,6 +154,7 @@ export function Events({ profile, children }: { profile: string; children: React
           void client.invalidateQueries({ queryKey: ["scan", library] });
           void client.invalidateQueries({ queryKey: ["settings", "library", library] });
           void client.invalidateQueries({ queryKey: ["settings", "needs-match"] });
+          void client.invalidateQueries({ queryKey: ["settings", "close-calls"] });
           void client.invalidateQueries({ queryKey: ["settings", "problems"] });
           return;
         case "backups_changed":

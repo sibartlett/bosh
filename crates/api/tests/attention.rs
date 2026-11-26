@@ -250,6 +250,8 @@ async fn a_close_call_is_listed_with_what_settled_it_until_its_said_right() {
     };
     let guess = Guess { kind: "movie", title: "Wish".into(), year: Some(2023), ids: Vec::new(), edition: None };
     let wish = s.catalog.add_copy(s.location, vec![part], &guess).await.unwrap();
+    // The probe has tried its file: the tie isn't held for it.
+    s.write("UPDATE files SET probe_tries = 1 WHERE path LIKE 'Wish%'").await;
     assert_eq!(s.matcher.match_library(s.library, || false).await.unwrap().matched, 1);
     assert_eq!(s.get("/api/v1/libraries/needs-match").await["total"], 1, "only Beast waits");
 

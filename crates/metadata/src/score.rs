@@ -169,7 +169,7 @@ pub enum Decision<'a> {
 /// What's known of the copy besides its name, for telling candidates that
 /// score alike apart.
 #[derive(Debug, Clone, Copy, Default)]
-pub struct Copy<'a> {
+pub struct Known<'a> {
     /// Its copies' durations, in milliseconds, where they've been probed.
     pub durations: &'a [i64],
 }
@@ -186,7 +186,7 @@ pub fn decide<'a>(
     title: &str,
     year: Option<i32>,
     candidates: &'a [MovieCandidate],
-    copy: Copy<'_>,
+    copy: Known<'_>,
     runtime: &dyn Fn(&str) -> Option<u32>,
 ) -> Decision<'a> {
     let scored = scored(title, year, candidates);
@@ -240,7 +240,7 @@ pub fn tied<'a>(title: &str, year: Option<i32>, candidates: &'a [MovieCandidate]
 fn break_tie<'a>(
     tied: &[&Scored<'a>],
     sure_enough: bool,
-    copy: Copy<'_>,
+    copy: Known<'_>,
     runtime: &dyn Fn(&str) -> Option<u32>,
 ) -> Option<(&'a MovieCandidate, Settled)> {
     let mut pool: Vec<&'a MovieCandidate> = tied.iter().map(|s| s.candidate).collect();
@@ -283,7 +283,10 @@ fn break_tie<'a>(
     {
         return Some((first, Settled::Popularity));
     }
-    pool.first().map(|first| (*first, if pool.len() > 1 { Settled::Order } else { Settled::Votes }))
+    // Those most popular go on, in the provider's order.
+    let most = by_popularity.first().map_or(0.0, |c| c.popularity);
+    pool.retain(|c| c.popularity.total_cmp(&most).is_eq());
+    pool.first().map(|first| (*first, Settled::Order))
 }
 
 /// Whether a copy `ms` long is within [`RUNTIME_WITHIN`] of a runtime of
@@ -397,7 +400,7 @@ mod tests {
     }
 
     fn decide<'a>(title: &str, year: Option<i32>, candidates: &'a [MovieCandidate]) -> Decision<'a> {
-        super::decide(title, year, candidates, Copy::default(), &|_| None)
+        super::decide(title, year, candidates, Known::default(), &|_| None)
     }
 
     fn taken<'a>(decision: &Decision<'a>) -> Option<&'a str> {
@@ -473,6 +476,14 @@ mod tests {
     #[test]
     fn ties_go_on_to_popularity_then_the_providers_order() {
         let alike = [rated("1", "Twins", Some(1988), 5, 1.0), rated("2", "Twins", Some(1988), 5, 3.0)];
+        // The order chooses only among the most popular.
+        let three = [
+            rated("1", "Twins", Some(1988), 5, 1.0),
+            rated("2", "Twins", Some(1988), 5, 3.0),
+            rated("3", "Twins", Some(1988), 5, 3.0),
+        ];
+        let decision = decide("Twins", Some(1988), &three);
+        assert_eq!((taken(&decision), close(&decision).map(|c| c.0)), (Some("2"), Some(Settled::Order)));
         let decision = decide("Twins", Some(1988), &alike);
         assert_eq!((taken(&decision), close(&decision).map(|c| c.0)), (Some("2"), Some(Settled::Popularity)));
         let twins = [movie("1", "Twins", Some(1988)), movie("2", "Twins", Some(1988))];
@@ -490,19 +501,19 @@ mod tests {
         };
         // A 43-minute copy is the short one, whatever the votes say.
         let durations = [43 * 60_000];
-        let decision = super::decide("Wish", Some(2023), &wish, Copy { durations: &durations }, &runtimes);
+        let decision = super::decide("Wish", Some(2023), &wish, Known { durations: &durations }, &runtimes);
         assert_eq!((taken(&decision), close(&decision).map(|c| c.0)), (Some("2"), Some(Settled::Runtime)));
         // Without the copy's duration, or the candidates', the votes say.
-        let decision = super::decide("Wish", Some(2023), &wish, Copy::default(), &runtimes);
+        let decision = super::decide("Wish", Some(2023), &wish, Known::default(), &runtimes);
         assert_eq!(close(&decision).map(|c| c.0), Some(Settled::Votes));
-        let decision = super::decide("Wish", Some(2023), &wish, Copy { durations: &durations }, &|_| None);
+        let decision = super::decide("Wish", Some(2023), &wish, Known { durations: &durations }, &|_| None);
         assert_eq!(close(&decision).map(|c| c.0), Some(Settled::Votes));
         // One near and one not known isn't settled by the runtime.
         let partly = |id: &str| (id == "2").then_some(42);
-        let decision = super::decide("Wish", Some(2023), &wish, Copy { durations: &durations }, &partly);
+        let decision = super::decide("Wish", Some(2023), &wish, Known { durations: &durations }, &partly);
         assert_eq!(close(&decision).map(|c| c.0), Some(Settled::Votes));
         // Without a year, the runtime settles namesakes too.
-        let decision = super::decide("Wish", None, &wish, Copy { durations: &durations }, &runtimes);
+        let decision = super::decide("Wish", None, &wish, Known { durations: &durations }, &runtimes);
         assert_eq!((taken(&decision), close(&decision).map(|c| c.0)), (Some("2"), Some(Settled::Runtime)));
         assert!(runtime_near(100 * 60_000, 95) && !runtime_near(120 * 60_000, 95) && !runtime_near(0, 95));
     }

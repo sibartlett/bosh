@@ -527,7 +527,7 @@ function WaitingItem(props: { item: Waiting; done?: Done; onDone: (text: ReactNo
           ))}
         </p>
         <p className="text-sm text-ink-soft">
-          {t("attention.itemLine", {
+          {t(new Date(item.tried).getTime() > 0 ? "attention.itemLine" : "attention.itemLineAgain", {
             library: item.library.name,
             files: t("libraries.files", { count: item.files, shown: count(item.files) }),
             when: when(item.tried),

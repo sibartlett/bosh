@@ -40,7 +40,9 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, UNIX_EPOCH};
 
-use catalog::{Catalog, CatalogError, CloseCall, MatchCandidate, Metadata, NewArtwork, NewCredit, Unmatched, Written};
+use catalog::{
+    Catalog, CatalogError, CloseCall, CopyLengths, MatchCandidate, Metadata, NewArtwork, NewCredit, Unmatched, Written,
+};
 use context::Context;
 use futures_util::{StreamExt, stream};
 use integrations::{Connections, Health, Role, StoreError};
@@ -70,6 +72,9 @@ const CANDIDATES_KEPT: usize = 5;
 /// The most candidates scoring alike whose runtimes are asked for, to tell
 /// them apart by the copy's.
 const RUNTIMES_AT_MOST: usize = 5;
+/// How long a work whose candidates tie waits for the probe to read its
+/// files, so its runtime can break the tie, before it's matched without.
+pub const WAIT_FOR_PROBE: Duration = Duration::from_secs(30 * 60);
 
 #[derive(Debug, thiserror::Error)]
 pub enum MatchError {
@@ -120,6 +125,9 @@ pub struct Matched {
     pub waiting: usize,
     /// Works that changed while the provider was asked: left for later.
     pub stale: usize,
+    /// Works whose candidates tie, left until the probe has read their
+    /// files ([`WAIT_FOR_PROBE`]).
+    pub held: usize,
     /// Works matched before that took their credits.
     pub credited: usize,
     /// There's no open TMDB connection: nothing was asked.
@@ -150,6 +158,9 @@ enum Outcome {
     /// The movie, and the close call it was, if it was one.
     Found(Box<Movie>, Option<CloseCall>),
     Waiting(Vec<MatchCandidate>),
+    /// Its candidates tie, and its files are yet to be probed: tried again
+    /// at the next run.
+    Later,
     /// Its answer couldn't be read (logged with why).
     Unreadable,
 }
@@ -255,11 +266,11 @@ impl Matcher {
             after = Some((last.added, last.id));
             // By index, not reference: a closure over a reference isn't
             // general enough for the job's `Send` future.
-            let (works, language, catalog) = (&works, language.as_str(), &self.catalog);
+            let (works, language, catalog, now) = (&works, language.as_str(), &self.catalog, self.now_ms());
             let outcomes: Vec<(usize, Result<Outcome, MatchError>)> = stream::iter(0..works.len())
                 .map(|n| async move {
                     match works.get(n) {
-                        Some(work) => (n, identify(provider, catalog, work, language).await),
+                        Some(work) => (n, identify(provider, catalog, work, language, now).await),
                         None => (n, Ok(Outcome::Waiting(Vec::new()))),
                     }
                 })
@@ -283,6 +294,7 @@ impl Matcher {
                             Written::Stale => matched.stale += 1,
                         }
                     }
+                    Ok(Outcome::Later) => matched.held += 1,
                     Ok(outcome @ (Outcome::Waiting(_) | Outcome::Unreadable)) => {
                         // An answer that couldn't be read keeps the
                         // candidates an earlier try found.
@@ -435,8 +447,9 @@ async fn identify(
     catalog: &Catalog,
     work: &Unmatched,
     language: &str,
+    now: i64,
 ) -> Result<Outcome, MatchError> {
-    match find(provider, catalog, work, language).await {
+    match find(provider, catalog, work, language, now).await {
         Err(MatchError::Provider(ProviderError::Malformed(why))) => {
             tracing::warn!(work = %work.id, "the provider's answer can't be read: {why}");
             Ok(Outcome::Unreadable)
@@ -450,6 +463,7 @@ async fn find(
     catalog: &Catalog,
     work: &Unmatched,
     language: &str,
+    now: i64,
 ) -> Result<Outcome, MatchError> {
     let own = provider.provider();
     let named = |name: &str| work.ids.iter().find(|(p, _)| p == name).map(|(_, v)| v.as_str());
@@ -464,9 +478,10 @@ async fn find(
         Some(Some(id)) => (id, None, HashMap::new()),
         // An id the provider doesn't know waits for the owner.
         Some(None) => return Ok(Outcome::Waiting(Vec::new())),
-        None => match search(provider, catalog, work, language).await? {
+        None => match search(provider, catalog, work, language, now).await? {
             Searched::Found { id, close, known } => (id, close.map(|close| *close), known),
             Searched::Waiting(candidates) => return Ok(Outcome::Waiting(candidates)),
+            Searched::Later => return Ok(Outcome::Later),
         },
     };
     // The movie may have been asked for already, for its runtime.
@@ -487,6 +502,8 @@ enum Searched {
     Found { id: String, close: Option<Box<CloseCall>>, known: HashMap<String, Movie> },
     /// None can be taken: the best candidates.
     Waiting(Vec<MatchCandidate>),
+    /// Candidates tie, and the probe is yet to read the copy: later.
+    Later,
 }
 
 /// Searches for `work` by its title and year, and decides which candidate
@@ -494,18 +511,20 @@ enum Searched {
 /// year is taken at once; otherwise it's searched again without the year,
 /// and candidates that score alike are told apart by the copy's duration
 /// (asking the provider for their runtimes), their votes, popularity and
-/// order.
+/// order. A tie for a work added within [`WAIT_FOR_PROBE`] of `now`, whose
+/// files are yet to be probed, waits for the probe.
 async fn search(
     provider: &dyn MetadataProvider,
     catalog: &Catalog,
     work: &Unmatched,
     language: &str,
+    now: i64,
 ) -> Result<Searched, MatchError> {
     let year = work.year.and_then(|y| i32::try_from(y).ok());
     let mut search = MovieSearch { title: work.title.clone(), year, language: language.to_owned() };
     let mut candidates = provider.search_movies(&search).await?;
     let unknown = |_: &str| None;
-    if let Decision::Take(found) = score::decide(&work.title, year, &candidates, score::Copy::default(), &unknown) {
+    if let Decision::Take(found) = score::decide(&work.title, year, &candidates, score::Known::default(), &unknown) {
         return Ok(Searched::Found { id: found.id.clone(), close: None, known: HashMap::new() });
     }
     // A search by the year misses a release a year off, and the namesakes
@@ -522,7 +541,12 @@ async fn search(
     // probe may not have read its files yet.
     let mut known: HashMap<String, Movie> = HashMap::new();
     let tied = score::tied(&work.title, year, &candidates);
-    let durations = if tied.is_empty() { Vec::new() } else { catalog.copy_durations(work.id).await? };
+    let lengths = if tied.is_empty() { CopyLengths::default() } else { catalog.copy_lengths(work.id).await? };
+    let waited = now.saturating_sub(work.added) >= i64::try_from(WAIT_FOR_PROBE.as_millis()).unwrap_or(i64::MAX);
+    if lengths.durations.is_empty() && lengths.probing && !waited {
+        return Ok(Searched::Later);
+    }
+    let durations = lengths.durations;
     if !durations.is_empty() {
         for candidate in tied.into_iter().take(RUNTIMES_AT_MOST) {
             match provider.movie(&candidate.id, language).await {
@@ -536,7 +560,7 @@ async fn search(
         }
     }
     let runtime = |id: &str| known.get(id).and_then(|movie| movie.runtime);
-    let copy = score::Copy { durations: &durations };
+    let copy = score::Known { durations: &durations };
     let found = match score::decide(&work.title, year, &candidates, copy, &runtime) {
         Decision::Take(found) => (found.id.clone(), None),
         Decision::Close(found, call) => {

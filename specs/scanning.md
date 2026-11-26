@@ -446,8 +446,9 @@ A copy's work is decided by the first of these that answers:
   candidates' runtimes), TMDB's vote count (steadier than its
   popularity), its popularity, and last its own order. The probe runs as
   its own job, so a copy matched soon after its scan often has no
-  duration yet: votes settle most first matches, and the runtime the
-  works decided again later (Tried again).
+  duration yet: a tie whose files the probe is yet to try waits for it,
+  up to 30 minutes after the copy arrived, then is settled without the
+  runtime. A `.strm` copy, probed at its first play, doesn't wait.
 - **Remakes and namesakes** ("Dune" 1984 and 2021) are told apart by the
   year. Without a year, the only candidate with the same title is taken;
   namesakes wait for a match unless the runtime singles one out, or one
@@ -476,8 +477,9 @@ their posters, years and why they scored as they did:
   ahead, the runtime, votes, popularity or the provider's order), the
   candidate taken and the runners-up. The work plays and browses as
   matched. From the list the owner opens the work and uses Fix the match
-  ([web.md](web.md#a-works-page)), or says it's right; either takes it
-  off the list. A close call that matched a work into one already matched
+  ([web.md](web.md#a-works-page)), chooses a runner-up in place, or says
+  it's right; each takes it off the list, and makes the match the owner's
+  (`copies.work_by_owner`), never second-guessed after. A close call that matched a work into one already matched
   (by an id it shares) isn't listed: that work's match was settled.
 - **Tried again**: a work waiting with candidates is tried again after a
   week, with the rules as they are then; an upgrade that changes them

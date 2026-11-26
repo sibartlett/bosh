@@ -8,7 +8,7 @@ use serde_json::Value;
 use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
 
-use crate::matched::{CloseCall, MatchCandidate};
+use crate::matched::{CloseCall, MatchCandidate, owners_copies};
 use crate::{Catalog, CatalogError};
 
 /// The most close calls the list reads; the rest are counted.
@@ -97,13 +97,19 @@ impl Catalog {
         Ok(CloseCallList { items, total })
     }
 
-    /// The owner says `work`'s close call is right: it leaves the list.
-    /// False if it had none.
+    /// The owner says `work`'s close call is right: it leaves the list, and
+    /// its copies are the work's by the owner, as a match chosen by hand's
+    /// are, so no later scan or match second-guesses it. False if it had
+    /// none.
     pub async fn close_call_right(&self, work: Uuid) -> Result<bool, CatalogError> {
         let mut tx = self.db.write().await?;
         let gone = sqlx::query!("DELETE FROM match_close_calls WHERE work_id = ?1", work).execute(&mut *tx).await?;
+        if gone.rows_affected() == 0 {
+            return Ok(false);
+        }
+        owners_copies(&mut tx, work).await?;
         tx.commit().await?;
-        Ok(gone.rows_affected() > 0)
+        Ok(true)
     }
 }
 

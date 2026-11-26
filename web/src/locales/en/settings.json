@@ -328,6 +328,7 @@
       "label": "Parsed from the path"
     },
     "itemLine": "{{library}} · {{files}} · Looked up {{when}}. Meanwhile it's in the library as “{{title}}”, marked as waiting, and plays like any other.",
+    "itemLineAgain": "{{library}} · {{files}} · To be looked up again shortly. Meanwhile it's in the library as “{{title}}”, marked as waiting, and plays like any other.",
     "alsoMatch_one": "Also match the {{shown}} other file named alike in {{folder}}",
     "alsoMatch_other": "Also match the {{shown}} other files named alike in {{folder}}",
     "other": {

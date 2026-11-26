@@ -170,10 +170,20 @@ test("another candidate can be chosen from a close call", async () => {
     "POST /api/v1/works/w9/match": () => ({ status: 200, body: { work: "w9", merged: false, alike: 0 } }),
   });
   start("/settings/libraries/match");
-  await userEvent.click(await screen.findByRole("button", { name: "Choose Wish (2023) · TMDB 1257708 instead" }));
+  const others = await screen.findByRole("list", { name: "The others that came close to Wish (2023)" });
+  await userEvent.click(within(others).getByRole("button", { name: "Choose Wish (2023) · TMDB 1257708 instead" }));
   expect(sentTo(sent, "POST /api/v1/works/w9/match")[0]?.body).toEqual({ provider: "tmdb", id: "1257708", alike: false });
-  expect(await screen.findByText("Matched to Wish (2023) · TMDB 1257708 instead. Bosh is fetching its details.")).toBeTruthy();
-  expect(screen.queryByRole("button", { name: /is right$/ })).toBeNull();
+  const list = screen.getByRole("list", { name: /Matched, worth a look/ });
+  expect(await within(list).findByText("Matched to Wish (2023) · TMDB 1257708 instead. Bosh is fetching its details.")).toBeTruthy();
+  expect(within(list).queryByRole("button", { name: /is right$/ })).toBeNull();
+});
+
+test("a work to be looked up again says so, not when it last was", async () => {
+  signedIn({ "GET /api/v1/libraries/needs-match": () => waiting([{ ...beast, tried: "1970-01-01T00:00:00Z" }]) });
+  start("/settings/libraries/match");
+  const item = await screen.findByRole("listitem", { name: /Beast/ });
+  expect(item.textContent).toContain("To be looked up again shortly.");
+  expect(item.textContent).not.toContain("1970");
 });
 
 test("each way a close call was settled is said", async () => {
