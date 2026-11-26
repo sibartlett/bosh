@@ -133,6 +133,7 @@ main:focus{outline:0}
 .field input.has-toggle{padding-right:80px}
 .reveal{position:absolute;right:6px;height:36px;padding:0 12px;border:0;border-radius:var(--radius-sm);background:transparent;font:500 var(--text-sm) var(--font-sans);color:var(--color-ink-soft);cursor:pointer}
 .reveal:hover{background:var(--color-well);color:var(--color-ink)}
+.field input.sr-only{width:1px;height:1px;padding:0;border:0}
 .field input::placeholder{color:var(--color-muted);opacity:1}
 .hint{margin-top:6px;font-size:var(--text-sm);color:var(--color-muted);text-wrap:pretty}
 .field-error{display:flex;gap:6px;align-items:flex-start;margin-top:6px;font:500 var(--text-sm)/1.45 var(--font-sans);color:var(--color-danger)}
@@ -340,6 +341,37 @@ input.pin{width:min(100%,14rem);height:56px;font:600 24px/1 var(--font-sans);let
  .spinner{animation:none}
  .button,.avatar{transition:none}
 }
+/* Phase 1b: restoring on first start, a password chosen at first sign-in, two-step set up when it's required */
+.facts-list{display:grid;margin:16px 0 0;border-top:1px solid var(--color-line)}
+.facts-list div{display:grid;grid-template-columns:7.5rem minmax(0,1fr);gap:12px;padding:8px 0;border-bottom:1px solid var(--color-line);font-size:var(--text-base)}
+.facts-list dt{color:var(--color-muted);font-size:var(--text-sm)}
+.facts-list dd{margin:0}
+.drop-zone{display:flex;gap:14px;align-items:center;padding:20px;border:1.5px dashed var(--color-line-control);border-radius:var(--radius-md);background:var(--color-sunken);cursor:pointer}
+.drop-zone:hover{border-color:var(--color-ink-soft)}
+.drop-zone:has(+input:focus-visible){outline:3px solid var(--color-focus);outline-offset:2px}
+.drop-zone .icon{width:28px;height:28px;color:var(--color-ink-soft)}
+.drop-zone span{display:grid}.drop-zone small{color:var(--color-muted);font-size:var(--text-sm)}
+.restore-steps{list-style:none;margin:20px 0 0;padding:0;display:grid;gap:14px}
+.restore-steps li{display:flex;gap:12px;align-items:flex-start;color:var(--color-muted)}
+.restore-steps li.done,.restore-steps li.now{color:var(--color-ink)}
+.restore-steps li.done .icon{color:var(--color-accent)}
+.restore-steps li span{display:grid}.restore-steps small{font-size:var(--text-sm);color:var(--color-ink-soft)}
+.restore-steps .dot{width:20px;height:20px;flex:none;border-radius:50%;border:1.5px solid var(--color-line-control)}
+.restore-steps .spinner{width:20px;height:20px}
+.replaces{margin-top:16px;padding:14px 16px;border-radius:var(--radius-md);background:var(--color-well);font-size:var(--text-base)}
+.replaces ul{margin:6px 0 0;padding-left:20px;display:grid;gap:4px;list-style:disc}
+ul.replaces{display:grid;gap:4px;padding-left:36px;list-style:disc}
+.restore-link{margin-top:20px;padding-top:16px;border-top:1px solid var(--color-line);font-size:var(--text-sm);color:var(--color-ink-soft)}
+.restore-link a{color:var(--color-ink);font-weight:500}
+.ts-qr{display:grid;grid-template-columns:repeat(9,1fr);width:120px;height:120px;padding:8px;border-radius:var(--radius-sm);background:var(--color-on-night);box-shadow:inset 0 0 0 1px var(--color-line)}
+.ts-qr i.on{background:var(--color-night)}
+.ts-row{display:flex;gap:16px;align-items:center;margin-top:16px}
+.ts-row .field{flex:1;margin:0;min-width:0}
+.ts-row .code{font-size:var(--text-base);letter-spacing:.08em}
+.ts-row+.field{margin-top:20px}
+.recovery-codes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 24px;margin:20px 0 0;padding:16px 20px;list-style:none;border-radius:var(--radius-md);background:var(--color-well);font-variant-numeric:tabular-nums}
+.recovery-codes code{font-family:var(--font-mono,ui-monospace,monospace);font-size:var(--text-base);letter-spacing:.04em}
+@media(max-width:680px){.ts-row{flex-direction:column;align-items:stretch}.facts-list div{grid-template-columns:1fr;gap:2px}}
 </style>
 </head>
 <body>
@@ -412,6 +444,17 @@ input.pin{width:min(100%,14rem);height:56px;font:600 24px/1 var(--font-sans);let
   <a href="#pin/alex">Profile PIN</a>
   <a href="#pin/alex/wrong">Profile PIN, wrong</a>
   <a href="#invite">Invitation</a>
+  <h2>The household (phase 1b)</h2>
+  <a href="#invite/expired">Invitation, expired</a>
+  <a href="#invite/used">Invitation, already used</a>
+  <a href="#choose-password">An account an administrator made: choosing a password</a>
+  <a href="#two-step/setup">Two-step required: setting it up</a>
+  <a href="#pin/alex/locked">Profile PIN, too many tries</a>
+  <a href="#restore">Restoring a backup on first start</a>
+  <a href="#restore/check">Restoring: the backup checked</a>
+  <a href="#restore/going">Restoring: under way</a>
+  <a href="#restore/keys">Started from a backup copied by hand</a>
+  <a href="#signin/restored">Signing in after a restore</a>
   <h2>Device</h2>
   <label><input type="checkbox" id="mock-tv"> TV browser (remote's arrows)</label>
  </div>
@@ -565,7 +608,8 @@ const notices={
  busy:['trouble','info','The server is checking too many passwords right now. Try again in a moment.'],
  offline:['trouble','info',"Can't reach the server. Check your connection, then try again."],
  elsewhere:['trouble','info','You were signed out because your password was changed. Sign in again with the new one.'],
- 'elsewhere-admin':['trouble','info','An administrator signed you out of this browser. Sign in again to keep watching.']
+ 'elsewhere-admin':['trouble','info','An administrator signed you out of this browser. Sign in again to keep watching.'],
+ restored:['good','check',"The server was restored from its backup of November 24 at 3:00 AM, and everyone was signed out. Sign in again: with the password you had then."]
 };
 const noticeHTML=kind=>{const[,ic,text]=notices[kind];return `${icon(ic)}<p>${text}</p>`;};
 
@@ -589,6 +633,22 @@ const screens={
   </div>`;
  },
  'two-step'(route){
+  if(route.step==='codes') return `<div class="panel wide">
+   <h1 tabindex="-1">Keep these recovery codes</h1>
+   <p class="lede">Two-step sign-in is on. If your phone isn't to hand, each of these signs you in once. This is the only time they're shown.</p>
+   <ol class="recovery-codes">${['4F7K-Q2MD','9XHC-T6LB','2RWN-8JPA','7DVM-K3ZE','5QGT-1YHS','8LBP-6CUW','3MZE-9RFX','6TJA-4WKN','1HVQ-7DPG','0CXR-5BME'].map(c=>`<li><code>${c}</code></li>`).join('')}</ol>
+   <div class="actions"><button type="button" class="button ghost" data-copy-codes>Copy</button><button type="button" class="button ghost" onclick="print()">Print</button><button type="button" class="button" data-go="#profiles">I've kept them</button></div>
+   <p class="sr-only" role="status" id="codes-status"></p></div>`;
+  if(route.step==='setup') return `<div class="panel wide">
+   <h1 tabindex="-1">Set up two-step sign-in</h1>
+   <p class="lede">This server asks everyone for a code from an authenticator app as well as their password. Set it up now to go on.</p>
+   <form id="code-form" novalidate>
+    <div class="ts-row"><span class="ts-qr" role="img" aria-label="A code to scan, for the key beside it">${Array.from({length:81},(_,i)=>`<i${(i*7+(i>>2))%3===0||[0,1,2,9,10,11,18,19,20,6,7,8,15,16,17,24,25,26,54,55,56,63,64,65,72,73,74].includes(i)?' class="on"':''}></i>`).join('')}</span>
+     <div class="field"><label for="ts-key">Or type this key into the app</label><div class="control"><input id="ts-key" class="code" readonly value="JBSW Y3DP EHPK 3PXP"></div></div></div>
+    <div class="field"><label for="otp">The code your app shows</label><div class="control"><input id="otp" class="code" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code"></div><p class="hint">Then Bosh gives you ten recovery codes, for when your phone isn't to hand. The same as turning it on in Account.</p></div>
+    <div class="actions"><button class="button">Continue</button></div>
+   </form>
+   <div class="aside"><a href="#signin" data-signout>Sign out</a></div></div>`;
   const recovery=route.step==='recovery';
   const wrong=route.step==='wrong';
   return `<div class="panel">
@@ -614,6 +674,10 @@ const screens={
  pin(route){
   const p=profiles.find(x=>x.id===route.step)||profiles[1];
   const wrong=route.extra==='wrong';
+  if(route.extra==='locked') return `<div class="panel">
+   <div class="pin-head"><span class="avatar tone-${p.tone}" aria-hidden="true">${p.name[0]}</span><h1 tabindex="-1">${esc(p.name)}'s PIN is resting</h1></div>
+   <p class="lede">Too many wrong PINs. Try again in 14 minutes, or choose another profile.</p>
+   <div class="actions"><a class="button ghost" href="#profiles">Choose another profile</a></div></div>`;
   return `<div class="panel">
    <div class="pin-head"><span class="avatar tone-${p.tone}" aria-hidden="true">${p.name[0]}</span><h1 tabindex="-1">Enter ${esc(p.name)}'s PIN</h1></div>
    <form id="pin-form" novalidate>
@@ -667,10 +731,69 @@ const screens={
     </div>
     <div class="actions"><button class="button"${locked?' aria-disabled="true"':''}>Continue</button></div>
    </form>
+   <p class="restore-link">Moving a server, or starting again after losing one? <a href="#restore">Restore it from a backup</a> instead of setting up afresh.</p>
   </div>`;
  },
+ // Restoring on a new server's first start (ops.md → Restoring): the setup
+ // code proves it's the owner, then the file, its passphrase, and the restart.
+ restore(route){
+  const facts=`<dl class="facts-list"><div><dt>Server</dt><dd>Simon's server</dd></div><div><dt>Made</dt><dd>November 24 at 3:00 AM, by Bosh 0.1.0</dd></div><div><dt>Holds</dt><dd>5 accounts, 3 libraries, and the server's keys</dd></div></dl>`;
+  if(route.step==='going'){
+   const steps=[['Checking the backup','Opens on this version'],['Unlocking the keys',''],['Putting it in place',''],['Starting the restored server','Usually under a minute']];
+   const at=Number(route.extra||1);
+   return `<div class="panel wide"><h1 tabindex="-1">Restoring Simon's server</h1><p class="lede">Back to November 24 at 3:00 AM. Pictures and previews are fetched and made again afterward, in the background.</p>
+    <ol class="restore-steps" aria-live="polite">${steps.map(([t,sub],i)=>`<li class="${i<at?'done':i===at?'now':''}">${i<at?icon('check'):i===at?spinner:'<span class="dot"></span>'}<span><strong>${t}</strong>${i<=at&&sub?`<small>${sub}</small>`:''}</span></li>`).join('')}</ol></div>`;
+  }
+  if(route.step==='keys') return `<div class="panel wide">
+   <h1 tabindex="-1">Unlock the backup's keys</h1>
+   <p class="lede">Bosh started from a backup copied into place: Simon's server, as it was on November 24 at 3:00 AM. The server's keys are in it, locked with the backup's passphrase. Nothing else happens until they're unlocked, or you go on without them.</p>
+   <form id="restore-keys-form" novalidate>
+    <div class="field"><label for="setup-code">Setup code</label><div class="control"><input id="setup-code" class="code" placeholder="XXXX-XXXX-XXXX" autocomplete="off" ${plain.replace('none','characters')} aria-describedby="rk-code-hint"></div><p class="hint" id="rk-code-hint">From the server's log, as at first start. It proves you're the one running it.</p></div>
+    ${field({id:'restore-pass',label:'Backup passphrase',type:'password',auto:'off',toggle:true})}
+    <div class="actions"><button class="button">Unlock and start</button><button class="text-button" name="nokeys" value="1">Start without the keys…</button></div>
+   </form></div>`;
+  if(route.step==='nokeys') return `<div class="panel wide">
+   <h1 tabindex="-1">Start without the keys?</h1>
+   <p class="lede">Everything else in the backup comes back: accounts, libraries, progress and lists. Without its keys, the server gets new ones:</p>
+   <ul class="replaces"><li>Other servers see a new server, and must be paired again</li><li>Connections' passwords and keys must be entered again</li><li>Everyone sets up two-step sign-in again</li></ul>
+   <div class="actions"><button type="button" class="button" data-go="#restore/going">Start without them</button><button type="button" class="button ghost" data-go="#restore/keys">Back to the passphrase</button></div></div>`;
+  if(route.step==='check') return `<div class="panel wide">
+   <h1 tabindex="-1">Restore this backup?</h1>
+   <p class="lede">It checked out: it opens on this version.</p>${facts}
+   <form id="restore-form" novalidate>
+    ${field({id:'restore-pass',label:'Backup passphrase',type:'password',auto:'off',toggle:true,hint:'The one in use when the backup was made. It unlocks the server\'s keys.'})}
+    <div class="replaces"><strong>Afterward</strong><ul><li>Sign in with an account from the backup, with the password it had then</li><li>If your media is at other paths on this computer, change each library's folders in Settings; nothing is lost while they're offline</li></ul></div>
+    <div class="actions"><button class="button">Restore Simon's server</button><button type="button" class="text-button" data-go="#restore/nokeys">I don't have the passphrase</button></div>
+   </form>
+   <a class="back-link" href="#restore">${icon('back')}Choose another file</a></div>`;
+  return `<div class="panel wide">
+   <h1 tabindex="-1">Restore from a backup</h1>
+   <p class="lede">Bring a Bosh server back from its backup file: its accounts, libraries, progress and settings. First the setup code from this server's log, as for a new server.</p>
+   <form id="restore-start-form" novalidate>
+    <div class="field"><label for="setup-code">Setup code</label><div class="control"><input id="setup-code" class="code" placeholder="XXXX-XXXX-XXXX" autocomplete="off" ${plain.replace('none','characters')}></div></div>
+    <div class="field"><span class="label" id="rf-label">Backup file</span><label class="drop-zone" for="restore-file">${icon('fresh')}<span><strong>Choose a .backup file</strong><small id="restore-file-name">From the old server's backup folder, or wherever you copied it</small></span></label><input id="restore-file" type="file" accept=".backup" class="sr-only" aria-labelledby="rf-label"></div>
+    <div class="actions"><button class="button">Check the backup</button></div>
+   </form>
+   <a class="back-link" href="#setup">${icon('back')}Set up a new server instead</a></div>`;
+ },
+ // An account an administrator made with a password: the person chooses their own first.
+ 'choose-password'(){
+  return `<div class="panel">
+   <h1 tabindex="-1">Choose your own password</h1>
+   <p class="lede">Jordan made this account for you with a password to start. Choose one only you know before going on.</p>
+   <form id="account-form" novalidate>
+    <input type="hidden" id="new-name" value="sam">
+    <div class="field"><label for="new-password">New password</label><div class="control"><input id="new-password" type="password" class="has-toggle" autocomplete="new-password" aria-describedby="new-password-rules"><button type="button" class="reveal" data-reveal="new-password" aria-controls="new-password" aria-pressed="false">Show<span class="sr-only"> password</span></button></div><ul class="rules" id="new-password-rules" aria-label="Password rules"></ul></div>
+    <div class="actions"><button class="button" id="account-button">Save and continue</button></div>
+   </form></div>`;
+ },
  invite(){
-  return accountScreen({title:mock.named ? `You've been invited to ${server.name}` : "You've been invited",lede:'Choose a sign-in name and password. This invitation works once, until December 1.',button:'Create account',invite:true});
+  const r=parse();
+  if(r.step==='expired'||r.step==='used') return `<div class="panel">
+   <h1 tabindex="-1">${r.step==='used'?'This invitation has been used':'This invitation has expired'}</h1>
+   <p class="lede">${r.step==='used'?'Each invitation makes one account. If that was you, sign in with the name and password you chose.':'Invitations work for a while, then stop.'} Ask whoever sent it for a new one.</p>
+   <div class="actions"><a class="button ghost" href="#signin">Go to sign in</a></div></div>`;
+  return accountScreen({title:mock.named ? `You've been invited to ${server.name}` : "You've been invited",lede:'Simon invited you. Choose a sign-in name and password. This invitation works once, until December 1.',button:'Create account',invite:true});
  }
 };
 
@@ -815,10 +938,10 @@ function parse(){
 function render(){
  const route=parse();
  renderSide(route);
- screen.classList.toggle('steps-page',route.page==='setup');
+ screen.classList.toggle('steps-page',route.page==='setup'||route.page==='restore');
  screen.innerHTML=screens[route.page](route);
  screen.firstElementChild.classList.add('enter');
- const titles={signin:'Sign in',setup:'Setup','two-step':'Two-step sign-in',profiles:"Who's watching?",pin:'Enter PIN',invite:'Invitation',ready:'Ready'};
+ const titles={signin:'Sign in',setup:'Setup','two-step':'Two-step sign-in',profiles:"Who's watching?",pin:'Enter PIN',invite:'Invitation',ready:'Ready',restore:'Restore','choose-password':'Choose a password'};
  const stepTitle=route.page==='setup'?(route.step==='start'?'How to start':setupSteps[stepIndex(route.step)].name)+' · ':'';
  document.title=`${stepTitle}${titles[route.page]} · ${mock.named&&route.page!=='setup'?server.name:'Bosh'}`;
  const libraryHost=document.getElementById('library-form');
@@ -836,6 +959,8 @@ function render(){
  if(pn) pn.placeholder=document.getElementById('new-name').value.trim();
  if(route.page==='signin'&&route.step==='signing') setSigning(true);
  boshTheme.show();
+ if(route.page==='restore'&&route.step==='going'&&!restoreTimer){const at=Number(route.extra||1);restoreTimer=later(()=>{restoreTimer=null;at<3?go('#restore/going/'+(at+1)):go('#signin/restored');},at<3?1100:2200);}
+ document.getElementById('restore-file')?.addEventListener('change',e=>{if(e.target.files.length)document.getElementById('restore-file-name').textContent=e.target.files[0].name;});
  // On arrival, put the cursor where typing starts; after that, move focus to the new screen's title.
  const invalid=screen.querySelector('[aria-invalid=true]');
  const first=screen.querySelector('input:not([type=radio])');
@@ -877,6 +1002,7 @@ function clearFieldError(input){
 
 const go=hash=>{if(location.hash===hash) render(); else location.hash=hash;};
 const later=(fn,ms=1100)=>setTimeout(fn,ms);
+let restoreTimer=null;
 // After an optional step: on to the next, or Home when it was the last.
 function nextStep(id){
  setup.skipped=setup.skipped.filter(x=>x!==id);
@@ -923,18 +1049,36 @@ screen.addEventListener('submit',e=>{
   });
  }
  if(form.id==='code-form'){
-  const input=form.querySelector('input');
+  const input=form.querySelector('#otp,#recovery');
   clearFieldError(input);
   const v=input.value.replace(/\s/g,'');
   if(input.id==='otp'&&!/^\d{6}$/.test(v)){showFieldError(input,'Enter all 6 digits of the code.');input.focus();return;}
   if(input.id==='recovery'&&!v){showFieldError(input,'Enter a recovery code.');input.focus();return;}
-  setSigning(true,'Checking…');later(()=>go('#profiles'));
+  setSigning(true,'Checking…');later(()=>go(parse().step==='setup'?'#two-step/codes':'#profiles'));
  }
  if(form.id==='pin-form'){
   const input=form.querySelector('#pin');
   clearFieldError(input);
   if(!/^\d{4,6}$/.test(input.value)){showFieldError(input,'Enter your PIN: 4 to 6 digits.');input.focus();return;}
   setSigning(true,'Checking…');later(()=>enterAs(parse().step||'simon'),700);
+ }
+ if(form.id==='restore-start-form'){
+  const input=form.querySelector('#setup-code');clearFieldError(input);
+  const raw=input.value.toUpperCase().replace(/[\s-]/g,'');
+  if(raw.length!==12){showFieldError(input,'Enter all 12 characters of the code.');input.focus();return;}
+  setSigning(true,'Checking the backup…');later(()=>go('#restore/check'));return;
+ }
+ if(form.id==='restore-keys-form'){
+  // The setup code first, whichever way it goes on: it proves who runs the server.
+  const code=form.querySelector('#setup-code');clearFieldError(code);
+  if(code.value.toUpperCase().replace(/[\s-]/g,'').length!==12){showFieldError(code,'Enter all 12 characters of the setup code.');code.focus();return;}
+  if(e.submitter?.name==='nokeys'){go('#restore/nokeys');return;}
+ }
+ if(form.id==='restore-form'||form.id==='restore-keys-form'){
+  const pass=form.querySelector('#restore-pass');clearFieldError(pass);
+  if(!pass.value){showFieldError(pass,'Enter the backup passphrase.');pass.focus();return;}
+  if(pass.value.toLowerCase().includes('wrong')){showFieldError(pass,"That passphrase doesn't open this backup's keys.");pass.focus();return;}
+  go('#restore/going/1');return;
  }
  if(form.id==='setup-form'){
   const input=form.querySelector('#setup-code');
@@ -977,8 +1121,10 @@ screen.addEventListener('submit',e=>{
   else if(n&&p.toLowerCase()===n.toLowerCase()) problems.push([pw,"Your password can't be your sign-in name."]);
   else if(common.includes(p.toLowerCase())){turnedDown=p;updateRules();problems.push([pw,"That's a common password, so it's easy to guess. Choose another."]);}
   if(problems.length){problems.forEach(([i,m])=>showFieldError(i,m));problems[0][0].focus();return;}
-  setSigning(true,'Creating your account…');
-  later(()=>parse().page==='invite'?go('#profiles'):go('#setup/server'));
+  const page=parse().page;
+  setSigning(true,page==='choose-password'?'Saving…':'Creating your account…');
+  // An invitation, or a first password, lands in the account's main profile (the mockup has no new account's data: Robin stands in).
+  later(()=>page==='invite'||page==='choose-password'?enterAs('robin'):go('#setup/server'));
  }
 });
 
@@ -1021,6 +1167,7 @@ screen.addEventListener('click',e=>{
   reveal.firstChild.textContent=shown?'Hide':'Show';
   return;
  }
+ if(e.target.closest('[data-copy-codes]')){navigator.clipboard?.writeText([...screen.querySelectorAll('.recovery-codes code')].map(c=>c.textContent).join('\n')).catch(()=>{});document.getElementById('codes-status').textContent='Copied the 10 codes.';return;}
  const goto=e.target.closest('[data-go]');
  if(goto){go(goto.dataset.go);return;}
  const skip=e.target.closest('[data-skip]');

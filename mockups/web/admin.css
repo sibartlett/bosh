@@ -15,7 +15,7 @@
 .adm .btn.secondary:hover{background:var(--color-well)}
 .adm .btn.quiet{background:transparent;color:var(--color-ink-soft);padding-inline:12px}
 .adm .btn.quiet:hover{background:var(--color-well);color:var(--color-ink)}
-.adm .btn.danger{color:var(--color-danger)}
+.adm .btn.danger{background:transparent;color:var(--color-danger)}
 .adm .btn.danger:hover{background:var(--color-danger-soft);color:var(--color-danger)}
 .adm .btn.danger-fill{background:var(--color-danger);color:var(--color-paper)}
 .adm .btn.danger-fill:hover{background:color-mix(in srgb,var(--color-danger) 86%,var(--color-ink))}

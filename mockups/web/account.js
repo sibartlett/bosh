@@ -1,0 +1,357 @@
+// Account (phase 1b): the person's own pages, under the user menu's top
+// row. Profile for every profile; the account's profiles, sign-in, sessions
+// and apps for its main profile. Notifications, Quick Connect, passkeys,
+// single sign-on and "Your data" show their place, for later phases.
+// Loaded after household.js and users.js.
+(() => {
+  const A = window.boshAdmin, H = window.boshHousehold;
+  const { svg } = A, esc = escapeText;
+  const { profiles, accountOf, mainOf, possessive } = H;
+  const view = document.querySelector('main');
+  const me = () => H.profiles[mock.profile.id] || H.profiles.simon;
+  const myAccount = () => accountOf(me().account);
+  const isMain = () => !!me().main;
+  const isAdmin = () => ['owner', 'admin'].includes(me().role);
+
+  const S = {
+    prefs: {}, // per profile: language, audio, subtitles…
+    order: null,
+    pw: { stage: '' },
+    recoveryLeft: 8,
+    sessions: [
+      { id: 's1', dev: 'Chrome on a Mac', kind: 'computer', where: 'Home network · 192.168.1.34', first: '2026-10-02T09:12', last: 'now', here: true },
+      { id: 's2', dev: 'Safari on an iPhone', kind: 'phone', where: 'Away · 203.0.113.42', first: '2026-10-04T18:30', last: '2026-11-24T07:55' },
+      { id: 's3', dev: 'Samsung TV browser', kind: 'tv', where: 'Home network · 192.168.1.51', first: '2026-10-12T20:05', last: '2026-11-22T21:40' },
+      { id: 's4', dev: 'Firefox on Windows', kind: 'computer', where: 'Away · 198.51.100.23', first: '2026-11-03T13:00', last: '2026-11-03T13:20' },
+    ],
+    apps: [
+      { id: 'a1', kind: 'grant', name: 'Couch Remote', by: 'An app by another developer', profile: 'simon', scopes: 'See libraries, play, control players', approved: 'Simon', first: '2026-11-10T19:00', last: '2026-11-24T20:15' },
+      { id: 'a2', kind: 'jellyfin', name: 'Infuse', by: 'Living Room Apple TV', profile: 'simon', scopes: 'A Jellyfin app', approved: 'Quick Connect, as Simon', first: '2026-10-14T20:00', last: '2026-11-23T21:10' },
+      { id: 'a3', kind: 'jellyfin', name: 'Swiftfin', by: "Alex's iPad", profile: 'alex', scopes: 'A Jellyfin app', approved: 'Quick Connect, as Alex', first: '2026-10-22T08:00', last: '2026-11-20T16:45' },
+      { id: 'a4', kind: 'password', name: 'Home Assistant', by: 'App password', profile: 'simon', scopes: 'Signs in to Jellyfin apps', approved: 'Simon', first: '2026-11-02T11:30', last: '2026-11-24T06:00' },
+      { id: 'a5', kind: 'tool', name: 'Kometa', by: 'Tool token · the Plex-compatible API', profile: 'simon', scopes: 'See libraries, manage metadata', approved: 'Simon', first: '2026-10-30T22:00', last: '2026-11-24T03:00', recent: false },
+    ],
+    newPassword: null,
+    flash: '',
+  };
+  const prefsOf = id => S.prefs[id] ||= { language: 'The server’s (English)', audio: 'The original language', subs: id === 'kids' ? 'always' : 'foreign', subLang: 'English', pic: false };
+  const libOrder = () => S.order ||= serverSample.libraries.map(l => ({ id: l.id, shown: true }));
+
+  const sections = [
+    ['You', [['profile', 'Profile', 'Name, picture, languages and PIN.'], ['notifications', 'Notifications', 'What Bosh tells you, and where.', 'later']]],
+    ['Your account', [['profiles', 'Profiles', 'Everyone watching on this account.', 'main'], ['sign-in', 'Sign-in', 'Password and two-step sign-in.', 'main'], ['sessions', 'Sessions', 'Browsers signed in.', 'main'], ['apps', 'Apps and devices', 'Apps, Jellyfin apps and app passwords.', 'main'], ['quick-connect', 'Quick Connect', 'Sign a Jellyfin app in with a code.', 'later'], ['data', 'Your data', 'Download it.', 'later']]],
+  ];
+  // A profile that isn't the main one has only its own pages.
+  const allowed = s => isMain() || ['profile', 'notifications'].includes(s[0]);
+  function nav(current) {
+    return `<nav class="settings-nav" aria-label="Account">${sections.map(([g, items], i) => {
+      const shown = items.filter(allowed);
+      return shown.length ? `<p class="nav-group" id="acc-group-${i}">${g}</p><ul aria-labelledby="acc-group-${i}">${shown.map(([id, name, line, tag]) => `<li><a href="#account/${id}"${id === current ? ' aria-current="page"' : ''}><span class="nav-name">${name}${tag === 'later' ? `<span class="nav-later">${svg('clock')}<span class="adm-sr">, a later phase</span></span>` : ''}</span><span class="nav-line">${line}</span>${svg('right', 'nav-go')}</a></li>`).join('')}</ul>` : '';
+    }).join('')}${isMain() ? '' : `<p class="acc-owned">${esc(possessive(mainOf(myAccount()).name))} profile looks after the account's sign-in, sessions and apps.</p>`}</nav>`;
+  }
+  const head = (title, line, back = ['#account', 'Account'], extra = '') => `<header class="area-head"><a class="area-back phone-only" href="${back[0]}">${svg('left')}${back[1]}</a><div class="area-title"><h1 tabindex="-1">${esc(title)}</h1>${extra}</div>${line ? `<p class="area-line">${line}</p>` : ''}</header>${S.flash ? `<p class="notice done flash" role="status">${svg('check')}<span>${S.flash}</span></p>` : ''}`;
+  const saved = key => `<span class="saved-note" id="saved-acc-${key}" hidden>${svg('check')}Saved</span>`;
+  const select = (id, label, options, value, hint) => `<div class="field"><label for="${id}">${label}</label><div class="control"><select id="${id}"${hint ? ` aria-describedby="${id}-hint"` : ''}>${options.map(o => `<option${o === value ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select>${svg('down', 'chev')}</div>${hint ? `<p class="hint" id="${id}-hint">${hint}</p>` : ''}</div>`;
+  const avatarBig = p => `<span class="hh-avatar big tone-${p.tone}" aria-hidden="true">${esc(p.name[0])}</span>`;
+
+  /* ---------- Profile ---------- */
+
+  function profilePage() {
+    const p = me(), pr = prefsOf(mock.profile.id), order = libOrder();
+    // Only the libraries this profile sees: the others aren't there for it at all.
+    const reach = H.effective(mock.profile.id).libraries;
+    const mine = reach === 'all' ? order : order.filter(o => reach.includes(o.id));
+    return `${head('Profile', 'How Bosh looks and sounds for you. Only this profile changes.')}
+      <section class="pb-section" aria-labelledby="ap-who-h">
+        <div class="pb-head"><h2 id="ap-who-h">Name and picture</h2>${saved('who')}</div>
+        <div class="who-row">${avatarBig(p)}<div class="who-fields">
+          <div class="field"><label for="ap-name">Name</label><input id="ap-name" value="${esc(p.name)}" autocomplete="nickname"></div>
+          <div class="who-pic"><label class="btn secondary" for="ap-pic">${svg('image')}Choose a picture…</label><input id="ap-pic" type="file" accept="image/*" class="adm-sr"><span class="hint">Square works best. It shows on “Who's watching?” and the user menu.</span></div>
+        </div></div>
+      </section>
+      <section class="pb-section" aria-labelledby="ap-lang-h">
+        <div class="pb-head"><h2 id="ap-lang-h">Languages</h2>${saved('lang')}</div>
+        <div class="row ap-langs">
+          ${select('ap-language', 'Titles and summaries', ['The server’s (English)', 'Deutsch', 'Español', 'Français', '日本語'], pr.language, 'Where a work has them in this language.')}
+          ${select('ap-audio', 'Audio', ['The original language', 'English', 'Deutsch', 'Español', 'Français'], pr.audio, 'Picked first when a copy has it.')}
+        </div>
+        <fieldset class="seg ap-subs"><legend>Subtitles</legend><div class="seg-track">${[['off', 'Off'], ['foreign', 'When it isn’t my language'], ['always', 'Always']].map(([v, t]) => `<label><input type="radio" name="ap-subs" value="${v}"${pr.subs === v ? ' checked' : ''}><span>${t}</span></label>`).join('')}</div></fieldset>
+        ${pr.subs !== 'off' ? select('ap-sublang', 'Subtitle language', ['English', 'Deutsch', 'Español', 'Français'], pr.subLang) : ''}
+        <p class="hint">A film remembers what you choose in How it plays, for that film.</p>
+      </section>
+      <section class="pb-section" aria-labelledby="ap-pin-h">
+        <div class="pb-head"><h2 id="ap-pin-h">PIN</h2>${saved('pin')}</div>
+        <p class="area-sub">${p.main ? (p.pin ? `Asked when someone switches to ${esc(p.name)} from a profile on this account that sees less.` : `Without one, anyone on this account can switch to ${esc(p.name)}.`) : `${p.pin ? `Asked when someone switches to ${esc(p.name)} from a profile on this account that sees less.` : `Without one, anyone on this account can switch to ${esc(p.name)}.`} ${esc(mainOf(myAccount()).name)}, the account's main profile, is never asked, and can change or remove it.`}</p>
+        <div class="row-actions">${p.pin ? `<button type="button" class="btn secondary" data-pin-set>Change the PIN…</button><button type="button" class="btn quiet" data-pin-remove>Remove it</button>` : `<button type="button" class="btn secondary" data-pin-set>Set a PIN…</button>`}</div>
+      </section>
+      <section class="pb-section" aria-labelledby="ap-libs-h">
+        <div class="pb-head"><h2 id="ap-libs-h">Your libraries</h2>${saved('libs')}</div>
+        <p class="area-sub">Their order in the sidebar and on Home, just for you. Hiding one keeps it out of the way; it's still in search.</p>
+        <ol class="my-libs">${mine.map((o, i) => { const lib = serverSample.libraries.find(l => l.id === o.id); return `<li class="my-lib${o.shown ? '' : ' is-hidden'}" data-my-lib="${o.id}">
+          <span class="grip" aria-hidden="true">${svg('grip')}</span><span class="my-lib-name">${svg(lib.kind === 'shows' ? 'tv' : 'film')}${esc(lib.name)}</span>
+          <span class="my-lib-move"><button type="button" class="icon-btn" data-my-move="-1" aria-label="Move ${esc(lib.name)} up"${i === 0 ? ' aria-disabled="true"' : ''}>${svg('up')}</button><button type="button" class="icon-btn" data-my-move="1" aria-label="Move ${esc(lib.name)} down"${i === mine.length - 1 ? ' aria-disabled="true"' : ''}>${svg('down')}</button></span>
+          <label class="switch" for="my-show-${o.id}"><input type="checkbox" role="switch" id="my-show-${o.id}" data-my-show="${o.id}"${o.shown ? ' checked' : ''}><span class="track" aria-hidden="true"></span><span class="switch-label">Show<span class="adm-sr"> ${esc(lib.name)}</span></span></label></li>`; }).join('')}</ol>
+      </section>`;
+  }
+
+  /* ---------- Profiles of the account (main profile) ---------- */
+
+  function profilesPage(sub) {
+    const a = myAccount(), mine = me();
+    if (sub) return profileEdit(sub);
+    const others = a.profiles.filter(id => id !== mock.profile.id);
+    return `${head('Profiles', `Everyone watching on ${mine.role === 'owner' ? 'your' : 'this'} account. Each has its own progress, lists and limits.`)}
+      <ul class="prof-list">${a.profiles.map(id => { const p = profiles[id]; const line = p.main ? 'You · the main profile' : `${p.role === 'admin' ? 'Administrator' : 'Member'}${p.pin ? ' · PIN' : ''} · ${H.short(id)}`; return `<li>${p.main ? `<div class="prof-row is-me">` : `<a class="prof-row" href="#account/profiles/${id}">`}<span class="hh-avatar mid tone-${p.tone}" aria-hidden="true">${esc(p.name[0])}</span><span class="prof-text"><strong>${esc(p.name)}</strong><small>${esc(line)}</small></span>${p.main ? '</div>' : `${svg('right', 'nav-go')}</a>`}</li>`; }).join('')}</ul>
+      <button type="button" class="btn secondary" data-add-own>${svg('plus')}Add a profile</button>
+      <p class="hint ap-room">${others.length + 1} of 50. ${mine.role === 'member' ? `Each one's limits stay within yours.` : 'Limits you set here narrow what each one sees.'}</p>`;
+  }
+  function profileEdit(id) {
+    const p = profiles[id];
+    if (!p || p.account !== me().account || p.main) return `${head('Nobody by that name', '', ['#account/profiles', 'Profiles'])}<p class="area-sub">That profile isn't on your account.</p>`;
+    H.use(id);
+    return `${head(p.name, '', ['#account/profiles', 'Profiles'])}
+      <div class="limits-page">
+        <div class="limits-main">
+          <section class="pb-section" aria-labelledby="pe-h"><div class="pb-head"><h2 id="pe-h">Name</h2></div><div class="field ap-pname"><label for="pe-name">Profile name</label><input id="pe-name" value="${esc(p.name)}"></div>
+            <p class="hint">${esc(p.name)} sets a picture and languages in their own Account.</p></section>
+          <section class="pb-section" aria-labelledby="pe-pin-h"><div class="pb-head"><h2 id="pe-pin-h">PIN</h2></div>
+            <p class="area-sub">${p.pin ? `${esc(p.name)} has a PIN, asked when someone switches to ${esc(p.name)} from a profile that sees less. You're never asked for it.` : `No PIN. ${esc(p.name)} or you can set one; you're never asked for it.`}</p>
+            <div class="row-actions">${p.pin ? `<button type="button" class="btn secondary" data-pin-set="${id}">Change the PIN…</button><button type="button" class="btn quiet" data-pin-remove="${id}">Remove it</button>` : `<button type="button" class="btn secondary" data-pin-set="${id}">Set a PIN…</button>`}</div></section>
+          ${p.role === 'admin' ? `<div class="notice trouble">${svg('alert')}<p>${esc(p.name)} is an administrator, so limits don't apply. Only the owner changes that, in Settings → Users.</p></div>` : `<div id="lim-host">${H.editor(id)}</div>`}
+          <section class="danger-zone" aria-labelledby="pez-h"><h2 id="pez-h">Removing</h2><p>Removing ${esc(p.name)} deletes its progress, ratings, My List, history and playlists.</p><button type="button" class="btn danger" data-remove-own="${id}">Remove ${esc(p.name)}…</button></section>
+        </div>
+        ${p.role === 'admin' ? '' : `<div class="limits-side" id="seen-panel-host">${H.seenPanel(id)}</div>`}
+      </div>`;
+  }
+
+  /* ---------- Sign-in ---------- */
+
+  function signInPage() {
+    const a = myAccount(), required = window.boshUsers?.U.twoStepAll;
+    const tools = isAdmin() ? S.apps.filter(x => x.kind === 'tool') : [];
+    return `${head('Sign-in', `How you sign in as <span class="mono">${esc(a.sign)}</span>. Each change here asks for your password.`)}
+      <section class="pb-section" aria-labelledby="si-pw-h">
+        <div class="pb-head"><h2 id="si-pw-h">Password</h2></div>
+        <form class="pw-form" id="pw-form" novalidate>
+          <div class="field"><label for="pw-now">Current password</label><div class="control"><input id="pw-now" type="password" class="has-toggle" autocomplete="current-password"><button type="button" class="reveal" aria-pressed="false" aria-controls="pw-now">Show</button></div></div>
+          <div class="field"><label for="pw-new">New password</label><div class="control"><input id="pw-new" type="password" class="has-toggle" autocomplete="new-password" aria-describedby="pw-rules"><button type="button" class="reveal" aria-pressed="false" aria-controls="pw-new">Show</button></div>
+            <ul class="rules" id="pw-rules" aria-label="Password rules"><li>${svg('minus')}At least 8 characters</li><li>${svg('minus')}Not your sign-in name</li><li>${svg('minus')}Not a common password</li></ul></div>
+          ${a.twoStep ? `<div class="field"><label for="pw-code">Code from your authenticator app</label><input id="pw-code" class="otp mono" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-describedby="pw-code-hint"><p class="hint" id="pw-code-hint">A recovery code works too.</p></div>` : ''}
+          <label class="check-row"><input type="checkbox" id="pw-out" checked aria-describedby="pw-out-hint"><span><strong>Sign out everywhere else</strong><small id="pw-out-hint">If someone else might know your old password, sign them out: other browsers, apps and app passwords. This browser stays signed in.</small></span></label>
+          ${tools.length ? `<div class="notice trouble pw-tools">${svg('chip')}<div><p><strong>Tool tokens stay signed in either way</strong>, so the tools holding them keep working:</p><ul>${tools.map(t => `<li>${esc(t.name)}, made ${A.when(t.first)}, last used ${A.when(t.last)}</li>`).join('')}</ul><p>End one you don't recognize in <a href="#account/apps">Apps and devices</a>.</p></div></div>` : ''}
+          <div class="pw-said" id="pw-said" role="status"></div>
+          <div class="form-actions"><button class="btn primary">Change password</button></div>
+        </form>
+      </section>
+      <section class="pb-section" aria-labelledby="si-2-h">
+        <div class="pb-head"><h2 id="si-2-h">Two-step sign-in</h2>${a.twoStep ? '<span class="pill ok">On</span>' : '<span class="pill">Off</span>'}</div>
+        ${a.twoStep ? `<p class="area-sub">After your password, Bosh asks for a code from your authenticator app.${required ? ' It\'s required on this server, so it can\'t be turned off, only moved to another app.' : ''}</p>
+          <dl class="facts"><div><dt>Authenticator app</dt><dd>Set up ${A.when('2026-10-02T09:20')}</dd></div><div><dt>Recovery codes</dt><dd>${S.recoveryLeft} of 10 left. Each works once, in place of a code.</dd></div></dl>
+          <div class="row-actions"><button type="button" class="btn secondary" data-2s-move>Move to another app…</button><button type="button" class="btn secondary" data-2s-codes>New recovery codes…</button>${required ? '' : '<button type="button" class="btn quiet danger" data-2s-off>Turn off…</button>'}</div>`
+        : `<p class="area-sub">A code from an authenticator app after your password, so a password alone can't get in.${required ? ' <strong>This server requires it</strong>: you set it up when you signed in.' : ''}</p><button type="button" class="btn primary" data-2s-on>Turn on…</button>`}
+        <p class="hint si-apps">Jellyfin's apps can't ask for a code, so with two-step on, sign them in with Quick Connect or an app password.</p>
+      </section>
+      <section class="pb-section" aria-labelledby="si-pk-h">
+        <div class="pb-head"><h2 id="si-pk-h">Passkeys</h2><span class="pill later-pill">${svg('clock')}Later</span></div>
+        <div class="later-note">${svg('clock')}<p>Signing in with your fingerprint, face or a security key is being considered. If it comes, your passkeys are listed here.</p></div>
+      </section>
+      <section class="pb-section" aria-labelledby="si-sso-h">
+        <div class="pb-head"><h2 id="si-sso-h">Single sign-on</h2><span class="pill later-pill">${svg('clock')}Phase 1d</span></div>
+        <div class="later-note">${svg('clock')}<p>Once the server signs in through a provider like Authentik, link your identity here, or unlink it.</p></div>
+      </section>`;
+  }
+
+  /* ---------- Sessions ---------- */
+
+  const kindIcon = { computer: 'computer', phone: 'phone', tv: 'tv' };
+  function sessionsPage() {
+    return `${head('Sessions', 'Browsers signed in to your account, with where and when. Each lasts 30 days from its last use.')}
+      <ul class="sess-list big">${S.sessions.map(s => `<li id="sess-${s.id}">${svg(kindIcon[s.kind])}<span class="sess-text"><strong>${esc(s.dev)}${s.here ? '<span class="pill ok">This browser</span>' : ''}</strong><small>${esc(s.where)}</small><small>First ${A.when(s.first)} · ${s.last === 'now' ? 'in use now' : 'last used ' + A.when(s.last)}</small></span>${s.here ? '' : `<button type="button" class="btn secondary small" data-sess-end="${s.id}" aria-label="Sign out ${esc(s.dev)}, last used ${A.when(s.last)}">Sign out</button>`}</li>`).join('')}</ul>
+      ${S.sessions.length > 1 ? `<div class="sess-all"><button type="button" class="btn secondary" data-sess-all>Sign out everywhere else…</button><p class="hint">Other browsers, apps and app passwords. Tool tokens are kept.</p></div>` : '<p class="empty-line">Only this browser is signed in.</p>'}`;
+  }
+
+  /* ---------- Apps and devices ---------- */
+
+  function appsPage() {
+    const groups = [
+      ['grant', 'Apps', 'Apps that asked to use your account, and you approved.'],
+      ['jellyfin', 'Jellyfin apps', 'Signed in with Quick Connect or a password. Each profile is its own Jellyfin user.'],
+      ['password', 'App passwords', 'For apps that ask only for a name and password. Each works in Jellyfin apps only, for one profile.'],
+      ...(isAdmin() ? [['tool', 'Tool tokens', 'For tools like Kometa. Only administrators make them; a password change leaves them signed in.']] : []),
+    ];
+    const row = x => `<li id="app-${x.id}"><span class="app-icon">${svg(x.kind === 'tool' ? 'chip' : x.kind === 'password' ? 'key' : x.kind === 'jellyfin' ? 'tv' : 'phone')}</span><span class="sess-text"><strong>${esc(x.name)}</strong><small>${esc(x.by)} · as ${esc(profiles[x.profile]?.name || 'Simon')} · ${esc(x.scopes)}</small><small>Approved by ${esc(x.approved)} · first ${A.when(x.first)} · last used ${A.when(x.last)}</small></span><button type="button" class="btn secondary small" data-app-end="${x.id}" aria-label="End ${esc(x.name)}">End</button></li>`;
+    return `${head('Apps and devices', 'Everything signed in to your account that isn\'t a browser.')}
+      ${S.newPassword ? newPasswordShown() : ''}
+      ${groups.map(([k, t, line]) => { const items = S.apps.filter(x => x.kind === k); return `<section class="pb-section" aria-labelledby="ad-${k}-h"><div class="pb-head"><h2 id="ad-${k}-h">${t}</h2><small class="head-count">${items.length}</small></div><p class="area-sub">${line}</p>
+        ${items.length ? `<ul class="sess-list">${items.map(row).join('')}</ul>` : '<p class="empty-line">None.</p>'}
+        ${k === 'password' ? `<button type="button" class="btn secondary" data-app-new>${svg('plus')}New app password…</button>` : ''}
+        ${k === 'tool' ? `<div class="later-note">${svg('clock')}<p>Making tool tokens, with their scopes and the addresses they work from, comes in phase 1c with the Plex-compatible API.</p></div>` : ''}</section>`; }).join('')}`;
+  }
+  function newPasswordShown() {
+    const n = S.newPassword;
+    return `<div class="np-shown" role="region" aria-labelledby="np-h"><h2 id="np-h">${svg('key')}App password for ${esc(n.name)}</h2>
+      <div class="copy-row"><input id="np-value" class="mono np-value" readonly value="${n.value}" aria-label="The app password"><button type="button" class="btn secondary" data-copy-np>${svg('copy')}Copy</button></div>
+      <p class="copy-said" id="np-said" role="status"></p>
+      <p>In ${esc(n.name)}, sign in to Bosh as a Jellyfin server with the name <span class="mono">${esc(myAccount().sign)}</span> and this as the password. It signs in as ${esc(me().name)}, and only in Jellyfin apps.</p>
+      <p class="np-once"><strong>You won't see it again.</strong> If it's lost, end it below and make another.</p>
+      <button type="button" class="btn primary" data-np-done>Done</button></div>`;
+  }
+
+  const laterPage = (title, line, what) => `${head(title, line)}<div class="later-note">${svg('clock')}<p>${what}</p></div>`;
+
+  function render(parts) {
+    view.classList.add('adm');
+    const [, sec = '', sub] = parts;
+    const isPhone = matchMedia('(max-width: 680px)').matches;
+    if (!sec && !isPhone) { history.replaceState(null, '', '#account/profile'); return render(['account', 'profile']); }
+    const s = sections.flatMap(g => g[1]).find(x => x[0] === sec);
+    let body;
+    if (!sec) body = `<header class="area-head"><h1 tabindex="-1">Account</h1><p class="area-line">${esc(me().name)} · ${me().role === 'owner' ? 'Owner' : me().role === 'admin' ? 'Administrator' : 'Member'}</p></header>`;
+    else if (!s || !allowed(s)) body = emptyState('search', 'Nothing here', 'This address doesn\'t lead to anything in your Account.', '<a class="empty-action" href="#account/profile">Go to your Profile</a>', 'h1');
+    else body = ({ profile: profilePage, profiles: () => profilesPage(sub), 'sign-in': signInPage, sessions: sessionsPage, apps: appsPage,
+      notifications: () => laterPage('Notifications', 'What Bosh tells you, and where.', 'Choosing which alerts come to this browser, email, ntfy or Discord, quiet hours and the daily summary come in a later phase.'),
+      'quick-connect': () => laterPage('Quick Connect', 'Sign a Jellyfin app in without typing a password.', 'Entering the code a Jellyfin app shows, and choosing which profile it signs in as, comes in phase 1c.'),
+      data: () => laterPage('Your data', 'Your history, ratings and lists, to keep.', 'Downloading every profile\'s history, ratings and lists as a file comes in a later phase. Ask an administrator before then.') })[sec]();
+    view.innerHTML = `<div class="settings-page account-page${sec ? '' : ' at-index'}">${nav(sec)}<div class="settings-body">${body}</div></div>`;
+    S.flash = '';
+  }
+  extraPages.account = { title: parts => { const s = sections.flatMap(g => g[1]).find(x => x[0] === parts[1]); return parts[2] && profiles[parts[2]] ? profiles[parts[2]].name + ' · Account' : s ? s[1] + ' · Account' : 'Account'; }, active: 'account', render };
+  matchMedia('(max-width: 680px)').addEventListener('change', () => { if (location.hash === '#account') route(); });
+
+  /* ---------- Events ---------- */
+
+  const rerender = focus => { route(); if (focus) view.querySelector(focus)?.focus(); };
+  const mark = key => { const m = document.getElementById('saved-acc-' + key); if (m) m.hidden = false; };
+  document.addEventListener('change', e => {
+    const t = e.target; if (!t.closest('.account-page')) return;
+    const pr = prefsOf(mock.profile.id);
+    if (t.id === 'ap-name') { if (!t.value.trim()) { t.value = me().name; A.say('A profile needs a name. Kept the old one.'); return; } me().name = mock.profile.name = t.value.trim(); syncProfile(); mark('who'); A.say('Name saved.'); return; }
+    if (t.id === 'ap-pic' && t.files?.length) { mark('who'); A.say('Picture saved.'); return; }
+    if (t.id === 'ap-language') { pr.language = t.value; mark('lang'); A.say('Saved.'); return; }
+    if (t.id === 'ap-audio') { pr.audio = t.value; mark('lang'); A.say('Saved.'); return; }
+    if (t.name === 'ap-subs') { pr.subs = t.value; rerender(`[name=ap-subs][value=${t.value}]`); mark('lang'); A.say('Saved.'); return; }
+    if (t.id === 'ap-sublang') { pr.subLang = t.value; mark('lang'); A.say('Saved.'); return; }
+    if (t.dataset.myShow) { libOrder().find(o => o.id === t.dataset.myShow).shown = t.checked; t.closest('.my-lib').classList.toggle('is-hidden', !t.checked); mark('libs'); A.say(`${serverSample.libraries.find(l => l.id === t.dataset.myShow).name} ${t.checked ? 'shows' : 'is hidden from Home and the sidebar'}. Saved.`); return; }
+    if (t.id === 'pe-name') { const id = location.hash.split('/')[2]; profiles[id].name = t.value.trim() || profiles[id].name; A.say('Saved.'); return; }
+  });
+  document.addEventListener('submit', e => {
+    if (e.target.id !== 'pw-form') return;
+    e.preventDefault();
+    const f = e.target, now = f.querySelector('#pw-now'), nu = f.querySelector('#pw-new');
+    f.querySelectorAll('.field-error').forEach(x => x.remove()); f.querySelectorAll('[aria-invalid]').forEach(x => x.removeAttribute('aria-invalid'));
+    const err = (input, text) => { input.setAttribute('aria-invalid', 'true'); input.closest('.field').insertAdjacentHTML('beforeend', `<p class="field-error" id="${input.id}-error" role="alert">${svg('alert')}${text}</p>`); input.setAttribute('aria-describedby', input.id + '-error'); };
+    if (!now.value) err(now, 'Enter your current password.');
+    if (nu.value.length < 8) err(nu, 'Use at least 8 characters.');
+    const first = f.querySelector('[aria-invalid]'); if (first) { first.focus(); return; }
+    const out = f.querySelector('#pw-out').checked;
+    if (out) S.sessions = S.sessions.filter(s => s.here), S.apps = S.apps.filter(x => x.kind === 'tool');
+    S.flash = out ? 'Password changed. Everything else is signed out; this browser and tool tokens stay.' : 'Password changed. Everything stays signed in.';
+    rerender('h1');
+  });
+  document.addEventListener('click', e => {
+    const t = e.target; if (!t.closest('.account-page') && !t.closest('.adm-dialog')) return;
+    const mv = t.closest('[data-my-move]');
+    if (mv && mv.getAttribute('aria-disabled') !== 'true') {
+      // Moves among the libraries this profile sees, past any it doesn't.
+      const id = mv.closest('[data-my-lib]').dataset.myLib, o = libOrder(), ids = [...view.querySelectorAll('[data-my-lib]')].map(x => x.dataset.myLib);
+      const k = ids.indexOf(id), i = o.findIndex(x => x.id === id), j = o.findIndex(x => x.id === ids[k + Number(mv.dataset.myMove)]);
+      [o[i], o[j]] = [o[j], o[i]]; rerender(`[data-my-lib="${id}"] [data-my-move="${mv.dataset.myMove}"]:not([aria-disabled=true])`) ; view.querySelector(`[data-my-lib="${id}"] .icon-btn:not([aria-disabled=true])`)?.focus?.();
+      mark('libs'); A.say(`${serverSample.libraries.find(l => l.id === id).name} moved to ${k + Number(mv.dataset.myMove) + 1} of ${ids.length}. Saved.`); return;
+    }
+    if (t.closest('[data-pin-set]')) {
+      const who = profiles[t.closest('[data-pin-set]').dataset.pinSet] || me();
+      A.openDialog(`<h2 id="adm-dialog-title">${who.pin ? 'Change' : 'Set'} ${esc(possessive(who.name))} PIN</h2><div class="dialog-lede"><p>4 to 6 digits. ${who === me() ? "Pick one others on the account don't know." : `Tell ${esc(who.name)}; you won't be asked for it.`}</p></div>
+        <form id="pin-form" class="dialog-form" novalidate><div class="row"><div class="field"><label for="pin-a">New PIN</label><input id="pin-a" class="otp mono" type="password" inputmode="numeric" maxlength="6" autocomplete="off"></div><div class="field"><label for="pin-b">Again</label><input id="pin-b" class="otp mono" type="password" inputmode="numeric" maxlength="6" autocomplete="off"></div></div>
+        <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn primary">Save the PIN</button></div></form>`, false);
+      const D = A.dialogEl(); D.querySelector('#pin-a').focus();
+      D.querySelector('#pin-form').onsubmit = ev => { ev.preventDefault(); const a = D.querySelector('#pin-a'), b = D.querySelector('#pin-b'); D.querySelectorAll('.field-error').forEach(x => x.remove());
+        const bad = (i, m) => { i.setAttribute('aria-invalid', 'true'); i.closest('.field').insertAdjacentHTML('beforeend', `<p class="field-error" role="alert">${svg('alert')}${m}</p>`); i.focus(); };
+        if (!/^\d{4,6}$/.test(a.value)) return bad(a, 'Use 4 to 6 digits.'); if (a.value !== b.value) return bad(b, "The two don't match.");
+        A.closeDialog(); who.pin = true; S.flash = 'PIN saved.'; rerender('h1'); };
+      return;
+    }
+    if (t.closest('[data-pin-remove]')) { (profiles[t.closest('[data-pin-remove]').dataset.pinRemove] || me()).pin = false; S.flash = 'PIN removed.'; return rerender('h1'); }
+    if (t.closest('[data-add-own]')) {
+      A.openDialog(`<h2 id="adm-dialog-title">Add a profile</h2><div class="dialog-lede"><p>Someone else watching on your account, with their own progress, lists and limits. ${me().role === 'member' ? 'Its limits start as yours, and can only narrow.' : 'Its limits start as yours (every library and rating), so narrow them on the next page.'}</p></div>
+        <form id="own-form" class="dialog-form" novalidate><div class="field"><label for="own-name">Name</label><input id="own-name" autocomplete="off"></div><div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn primary">Add, then set limits</button></div></form>`, false);
+      const D = A.dialogEl(); D.querySelector('#own-name').focus();
+      D.querySelector('#own-form').onsubmit = ev => { ev.preventDefault(); const n = D.querySelector('#own-name').value.trim(); if (!n) { D.querySelector('#own-name').setAttribute('aria-invalid', 'true'); return; }
+        const a = myAccount(), id = H.freshId(n);
+        profiles[id] = { name: n, role: 'member', tone: 3, account: a.id, limits: me().limits ? structuredClone(me().limits) : H.limits({}) }; a.profiles.push(id);
+        A.closeDialog(); S.flash = `Added ${esc(n)}. Its limits save as you change them.`; location.hash = '#account/profiles/' + id; };
+      return;
+    }
+    const rm = t.closest('[data-remove-own]');
+    if (rm) { const p = profiles[rm.dataset.removeOwn]; return A.askFirst({ title: `Remove ${esc(p.name)}?`, confirm: `Remove ${esc(p.name)}`, body: `<p>${esc(possessive(p.name))} progress, ratings, My List, history and playlists go, for good, with any app signed in as ${esc(p.name)}.</p><p>This can't be undone.</p>`, onConfirm: () => { const a = myAccount(); a.profiles = a.profiles.filter(x => x !== rm.dataset.removeOwn); S.flash = `Removed ${esc(p.name)}.`; location.hash = '#account/profiles'; } }); }
+    const se = t.closest('[data-sess-end]');
+    if (se) { const s = S.sessions.find(x => x.id === se.dataset.sessEnd); S.sessions = S.sessions.filter(x => x !== s); rerender('.sess-list button, h1'); A.say(`Signed out ${s.dev}.`); return; }
+    if (t.closest('[data-sess-all]')) return A.askFirst({ title: 'Sign out everywhere else?', danger: false, confirm: 'Sign out everywhere else', body: `<p>${S.sessions.length - 1} other ${S.sessions.length === 2 ? 'browser' : 'browsers'}, and every app and app password, stop at once. This browser stays signed in, and so do tool tokens.</p>`, onConfirm: () => { S.sessions = S.sessions.filter(s => s.here); S.apps = S.apps.filter(x => x.kind === 'tool'); S.flash = 'Signed out everywhere else.'; rerender('h1'); } });
+    const ae = t.closest('[data-app-end]');
+    if (ae) { const x = S.apps.find(a => a.id === ae.dataset.appEnd); return A.askFirst({ title: `End ${esc(x.name)}?`, confirm: `End ${esc(x.name)}`, danger: x.kind === 'tool', body: `<p>${esc(x.name)} is signed out at once${x.kind === 'password' ? ', with every Jellyfin app this password signed in' : ''}. ${x.kind === 'tool' ? 'The tool stops working until it has a new token.' : 'Signing it in again makes a new one.'}</p>`, onConfirm: () => { S.apps = S.apps.filter(a => a !== x); S.flash = `${esc(x.name)} is signed out.`; rerender('h1'); } }); }
+    if (t.closest('[data-app-new]')) {
+      A.openDialog(`<h2 id="adm-dialog-title">New app password</h2><div class="dialog-lede"><p>For an app that asks only for a name and password, like Home Assistant's Jellyfin sign-in. It works only there, as ${esc(me().name)}, and stands in for your password and two-step code.</p></div>
+        <form id="np-form" class="dialog-form" novalidate><div class="field"><label for="np-name">What's it for?</label><input id="np-name" autocomplete="off" placeholder="Home Assistant" aria-describedby="np-name-hint"><p class="hint" id="np-name-hint">So you know which to end later.</p></div>
+        <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn primary">Make the password</button></div></form>`, false);
+      const D = A.dialogEl(); D.querySelector('#np-name').focus();
+      D.querySelector('#np-form').onsubmit = ev => { ev.preventDefault(); const n = D.querySelector('#np-name'); if (!n.value.trim()) { n.setAttribute('aria-invalid', 'true'); n.closest('.field').insertAdjacentHTML('beforeend', `<p class="field-error" role="alert">${svg('alert')}Name it for the app it's for.</p>`); n.focus(); return; }
+        A.closeDialog(); S.newPassword = { name: n.value.trim(), value: 'h7qk-m2xp-9wtd-r4nb-c8fz-j3vs' }; S.npAt = location.hash; S.apps.push({ id: 'a' + Date.now(), kind: 'password', name: n.value.trim(), by: 'App password', profile: mock.profile.id, scopes: 'Signs in to Jellyfin apps', approved: me().name, first: '2026-11-24T10:00', last: '2026-11-24T10:00' }); rerender('#np-value'); view.querySelector('#np-value')?.select(); A.say('App password made. It is shown only now.'); };
+      return;
+    }
+    if (t.closest('[data-copy-np]')) { const i = document.getElementById('np-value'); i.select(); navigator.clipboard?.writeText(i.value).catch(() => {}); document.getElementById('np-said').textContent = 'Copied.'; return; }
+    if (t.closest('[data-np-done]')) { S.newPassword = null; return rerender('h1'); }
+    if (t.closest('[data-2s-on]')) return twoStepOn();
+    if (t.closest('[data-2s-codes]')) return recoveryCodes(false);
+    if (t.closest('[data-2s-off]')) return passwordAsk('Turn off two-step sign-in?', 'Afterward, your password alone signs you in. Your recovery codes stop working.', 'Turn it off', () => { myAccount().twoStep = false; S.flash = 'Two-step sign-in is off.'; rerender('h1'); }, true);
+    if (t.closest('[data-2s-move]')) return twoStepOn(true);
+  });
+
+  // Asking for the password (and code) in a dialog, before a change to sign-in.
+  function passwordAsk(title, line, action, done, danger) {
+    A.openDialog(`<h2 id="adm-dialog-title">${title}</h2><div class="dialog-lede"><p>${line}</p></div>
+      <form id="ask-form" class="dialog-form" novalidate><div class="field"><label for="ask-pw">Your password</label><input id="ask-pw" type="password" autocomplete="current-password"></div>
+      ${myAccount().twoStep ? '<div class="field"><label for="ask-code">Code from your authenticator app</label><input id="ask-code" class="otp mono" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></div>' : ''}
+      <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn ${danger ? 'danger-fill' : 'primary'}">${action}</button></div></form>`, false);
+    const D = A.dialogEl(); D.querySelector('#ask-pw').focus();
+    D.querySelector('#ask-form').onsubmit = ev => { ev.preventDefault(); const pw = D.querySelector('#ask-pw'); if (!pw.value) { pw.setAttribute('aria-invalid', 'true'); pw.focus(); A.say('Enter your password.'); return; } A.closeDialog(); done(); };
+  }
+  // Turning two-step on: the password, then the app and a first code, then the recovery codes.
+  function twoStepOn(moving) {
+    A.openDialog(`<h2 id="adm-dialog-title">${moving ? 'Move to another app' : 'Turn on two-step sign-in'}</h2>
+      <ol class="steps-line" aria-label="Steps"><li aria-current="step">Your app</li><li>Recovery codes</li></ol>
+      <div class="dialog-lede"><p>In your authenticator app (1Password, Google Authenticator, Aegis…), add an account by scanning this, or typing the key.</p></div>
+      <form id="ts-form" class="dialog-form" novalidate>
+        <div class="ts-pair"><span class="ts-qr" role="img" aria-label="A code to scan, for the key below">${Array.from({ length: 81 }, (_, i) => `<i${(i * 7 + (i >> 2)) % 3 === 0 || [0, 1, 2, 9, 10, 11, 18, 19, 20, 6, 7, 8, 15, 16, 17, 24, 25, 26, 54, 55, 56, 63, 64, 65, 72, 73, 74].includes(i) ? ' class="on"' : ''}></i>`).join('')}</span>
+          <div class="field"><label for="ts-key">Key</label><input id="ts-key" class="mono" readonly value="JBSW Y3DP EHPK 3PXP"></div></div>
+        <div class="field"><label for="ts-pw">Your password</label><input id="ts-pw" type="password" autocomplete="current-password"></div>
+        <div class="field"><label for="ts-code">The code your app shows</label><input id="ts-code" class="otp mono" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></div>
+        <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn primary">Check the code</button></div></form>`, false);
+    const D = A.dialogEl(); D.querySelector('#ts-pw').focus();
+    D.querySelector('#ts-form').onsubmit = ev => { ev.preventDefault(); const c = D.querySelector('#ts-code'); if (!/^\d{6}$/.test(c.value.replace(/\s/g, ''))) { c.setAttribute('aria-invalid', 'true'); c.closest('.field').querySelector('.field-error') || c.closest('.field').insertAdjacentHTML('beforeend', `<p class="field-error" role="alert">${svg('alert')}Enter the 6 digits your app shows now.</p>`); c.focus(); return; } myAccount().twoStep = true; recoveryCodes(true); };
+  }
+  function recoveryCodes(fresh) {
+    const codes = ['4F7K-Q2MX', 'T9WD-H3NB', 'C8ZR-P6LY', 'V2JS-K7EA', 'M5UT-X9QF', 'B3GN-W8RD', 'Y6PL-J4CH', 'E2KV-N7TS', 'R9FA-Z5MB', 'H4XQ-D8WU'];
+    const show = () => { A.openDialog(`<h2 id="adm-dialog-title">${fresh ? 'Two-step sign-in is on' : 'New recovery codes'}</h2>
+      ${fresh ? '<ol class="steps-line" aria-label="Steps"><li>Your app</li><li aria-current="step">Recovery codes</li></ol>' : ''}
+      <div class="dialog-lede"><p>If your phone is lost, each of these signs you in once, in place of a code. Keep them somewhere safe, apart from your password. ${fresh ? '' : 'Your old codes have stopped working.'}</p></div>
+      <ol class="rc-list" id="rc-list">${codes.map(c => `<li class="mono">${c}</li>`).join('')}</ol>
+      <p class="copy-said" id="rc-said" role="status"></p>
+      <div class="dialog-foot"><button type="button" class="btn secondary" data-rc-copy>${svg('copy')}Copy</button><button type="button" class="btn secondary" data-rc-print>Print</button><button type="button" class="btn primary" data-close>I've kept them</button></div>`, false);
+      const D = A.dialogEl(); D.querySelector('[data-rc-copy]').focus();
+      D.onclick = e => { if (e.target.closest('[data-rc-copy]')) { navigator.clipboard?.writeText(codes.join('\n')).catch(() => {}); D.querySelector('#rc-said').textContent = 'Copied.'; } if (e.target.closest('[data-rc-print]')) window.print(); };
+      D.addEventListener('close', () => { S.recoveryLeft = 10; if (location.hash.startsWith('#account/sign-in')) rerender('h1'); }, { once: true });
+    };
+    if (fresh) show(); else passwordAsk('Make new recovery codes?', 'Your 10 new codes replace the old ones, which stop working.', 'Make new codes', show);
+  }
+
+  addMock('Account (phase 1b)', `
+    <a href="#account/profile">Profile</a>
+    <a href="#account/profiles">Profiles of the account</a>
+    <a href="#account/profiles/kids">A profile's limits, as the main profile</a>
+    <a href="#account/sign-in">Sign-in: password and two-step</a>
+    <a href="#account/sessions">Sessions</a>
+    <a href="#account/apps">Apps and devices</a>
+    <a href="#account/notifications">Notifications (later)</a>
+    <p class="mock-note">Switch to Alex or Kids from the user menu to see Account for a profile that isn't the main one.</p>`);
+  // A new app password is shown once: leaving its page forgets it.
+  renderHooks.push(() => { if (S.newPassword && location.hash !== S.npAt) S.newPassword = null; });
+})();

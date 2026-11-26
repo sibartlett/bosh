@@ -177,7 +177,7 @@
       }).sort((a, b) => b[1] - a[1]);
     return found;
   }
-  window.boshAdmin = { candidateList, otherWays };
+  window.boshAdmin = { candidateList, otherWays, svg, P, areaHead, when, say, later, cap, num, askFirst: (...a) => askFirst(...a), openDialog: (...a) => openDialog(...a), closeDialog: () => dialog.close(), dialogEl: () => dialog, closeX: () => closeX, sw };
 
   /* ---------- Settings ---------- */
 
@@ -243,7 +243,7 @@
     return `<div class="confirm-wrap"><form class="confirm-panel" id="adm-confirm-form" novalidate aria-labelledby="confirm-title">
       <span class="confirm-chip">${svg('lock')}</span>
       <h1 id="confirm-title" tabindex="-1">Confirm it's you</h1>
-      <p class="lede">Settings change the whole server, so Bosh asks for your password again. It won't ask again for 4 hours.</p>
+      <p class="lede">Settings change the whole server, so Bosh asks for your password again. It asks again only after 4 hours away from Settings.</p>
       <p class="as">Signed in as <strong>simon</strong></p>
       <div class="notice problem" id="confirm-notice" role="alert">${state.locked ? `${svg('alert')}<span>Too many tries. Try again in 14 minutes.</span>` : ''}</div>
       <div class="field"><label for="confirm-password">Password</label>
@@ -256,6 +256,7 @@
         <input id="confirm-code" class="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-describedby="confirm-code-hint"${err === 'code' ? ' aria-invalid="true"' : ''}>
         <p class="hint" id="confirm-code-hint">6 digits. A recovery code works too.</p></div>` : ''}
       <div class="actions"><button class="btn primary" id="confirm-button"${state.locked ? ' aria-disabled="true"' : ''}>Confirm</button><a class="btn quiet" href="#home">Cancel</a></div>
+      ${S.sso ? `<div class="confirm-or"><span>or</span><button type="button" class="btn secondary" id="confirm-sso">Sign in again through single sign-on</button></div>` : ''}
     </form></div>`;
   }
 
@@ -265,6 +266,8 @@
     if (!mock.admin) { view.innerHTML = `<div class="settings-body"><header class="area-head"><h1 tabindex="-1">Settings</h1><p class="area-line">Settings are for the server's administrators. Ask the owner if something needs changing. Your own profile's settings are under Account.</p></header><a class="btn secondary" href="#account">Go to Account</a></div>`; return; }
     if (!mock.confirmed) {
       view.innerHTML = confirmPanel();
+      // The provider signs the person in again (max_age=0) and sends them back; the mockup skips the trip.
+      view.querySelector('#confirm-sso')?.addEventListener('click', e => { e.target.setAttribute('aria-disabled', 'true'); e.target.textContent = 'Going to single sign-on…'; setTimeout(() => { mock.confirmed = true; route(); }, 900); });
       if (!firstPaint) view.querySelector('#confirm-password')?.focus();
       return;
     }
@@ -275,11 +278,14 @@
     else if (area === 'playback') body = playbackPage();
     else if (area === 'server') body = serverPage();
     else if (area === 'connections') body = connectionsPage();
+    // Areas other scripts draw (users.js, backups.js): boshAreas[id] = { page(parts), mount(parts) }.
+    else if (window.boshAreas?.[area]) body = window.boshAreas[area].page(parts);
     else body = laterPage(area);
     view.innerHTML = `<div class="settings-page${area ? '' : ' at-index'}">${settingsNav(area)}<div class="settings-body">${body}</div></div>`;
     S.flash = '';
     if (area === 'libraries' && sub && sub !== 'match' && sub !== 'problems') mountLibraryForm(sub === 'new' ? null : sub);
     if (area === 'libraries' && !sub) S.scansMounted = true;
+    window.boshAreas?.[area]?.mount?.(parts);
   }
   let firstPaint = true;
   addEventListener('load', () => { firstPaint = false; });
@@ -1260,7 +1266,7 @@
   /* ---------- Wiring into the mockup ---------- */
 
   extraPages.settings = {
-    title: parts => { const a = areaOf(parts[1]); return parts[2] === 'match' ? 'Needs a match' : parts[2] === 'problems' ? 'Files with problems' : parts[2] === 'new' ? 'Add a library' : a ? a[1] + ' · Settings' : 'Settings'; },
+    title: parts => { const a = areaOf(parts[1]); const own = window.boshAreas?.[parts[1]]?.title?.(parts); if (own) return own + ' · Settings'; return parts[2] === 'match' ? 'Needs a match' : parts[2] === 'problems' ? 'Files with problems' : parts[2] === 'new' ? 'Add a library' : a ? a[1] + ' · Settings' : 'Settings'; },
     active: 'settings',
     render: renderSettings,
   };
@@ -1282,10 +1288,11 @@
     <a href="#settings/server">Server: name, language and country</a>
     <a href="#settings/connections">Connections: TMDB</a>
     <label>TMDB key <select id="mock-tmdb-key"><option value="built-in">Built into this copy</option><option value="yours">The owner's own</option><option value="none">None</option></select></label>
-    <a href="#settings/users">An area for a later phase</a>
+    <a href="#settings/sharing">An area for a later phase</a>
     <a href="#title/film-1538251548">Tenet: copies picker and Manage</a>
     <label><input type="checkbox" id="mock-confirmed"> Confirmed in the last 4 hours</label>
     <label><input type="checkbox" id="mock-two-step"> Two-step sign-in is on</label>
+    <label><input type="checkbox" id="mock-sso"> Single sign-on is set up (phase 1d)</label>
     <label>Password check <select id="mock-confirm-outcome"><option value="right">Accepts it</option><option value="wrong">Says it's wrong</option></select></label>
     <label><input type="checkbox" id="mock-admin" checked> Signed in as an administrator</label>`);
   function syncMock() {
@@ -1293,6 +1300,7 @@
   }
   group.querySelector('#mock-confirmed').onchange = e => { mock.confirmed = e.target.checked; if (location.hash.startsWith('#settings')) route(); };
   group.querySelector('#mock-two-step').onchange = e => { S.twoStep = e.target.checked; if (location.hash.startsWith('#settings') && !mock.confirmed) route(); };
+  group.querySelector('#mock-sso').onchange = e => { S.sso = e.target.checked; if (location.hash.startsWith('#settings') && !mock.confirmed) route(); };
   group.querySelector('#mock-confirm-outcome').onchange = e => { S.confirmOutcome = e.target.value; S.confirmTries = 0; };
   group.querySelector('#mock-tmdb-key').onchange = e => { Object.assign(S.tmdb, { key: e.target.value, last: e.target.value === 'yours' ? '7c1e' : '', saved: false }); if (location.hash.startsWith('#settings')) route(); };
   group.querySelector('#mock-admin').onchange = e => { mock.admin = e.target.checked; route(); };

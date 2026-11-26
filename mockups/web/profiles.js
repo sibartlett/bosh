@@ -1,7 +1,8 @@
 // Switching profile from the user menu, without leaving the page. Loaded
 // after player.js, so a switch can stop what's playing.
 // The rules are accounts.md → Switching profile: a PIN is asked only when
-// switching to a profile that can see or do more, and only if it has one.
+// switching to a profile that can see or do more, and only if it has one;
+// never from the account's main profile.
 
 (() => {
   // How much each profile can see or do, for the rule above. The real
@@ -20,7 +21,8 @@
   const lockIcon = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 11V8a4.5 4.5 0 0 1 9 0v3M5.5 11h13v9.5h-13z"/></svg>';
   const eraseIcon = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5h11v14H9l-6-7zM12 9.5l5 5M17 9.5l-5 5"/></svg>';
   const backIcon = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6l-6 6 6 6"/></svg>';
-  const asksPin = id => hasPin[id] && reach[id] > reach[mock.profile.id];
+  // The account's main profile is never asked: it sets and removes the others' PINs.
+  const asksPin = id => hasPin[id] && mock.profile.id !== 'simon' && reach[id] > reach[mock.profile.id];
   const others = () => Object.values(sampleProfiles).filter(p => p.id !== mock.profile.id);
 
   const live = document.createElement('p');
@@ -56,6 +58,10 @@
   function switchTo(id) {
     const p = sampleProfiles[id];
     try { sessionStorage.setItem('bosh-profile', id); } catch {}
+    // The mockup trims its sample catalog for a limited profile (kids.js),
+    // so a switch to or from one loads the page again. The client doesn't.
+    const limited = x => ['kids', 'theo'].includes(x);
+    if (limited(id) !== limited(mock.profile.id)) { location.reload(); return; }
     mock.profile = p;
     mock.admin = p.admin;
     // A switch is a new profile: its administration asks for the password again.

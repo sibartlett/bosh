@@ -43,7 +43,8 @@ approval](#quick-connect-approval) · [Apps and devices](#apps-and-devices) ·
 - An account is **home** when an administrator marks it so: the household
   living with the server, as against friends elsewhere. Home accounts' profiles
   cast to the devices on the server's network ([casting.md](casting.md)).
-  The owner's account is always home.
+  The owner's account is always home. Home is the account's, never a
+  profile's: every profile of a home account is home.
 
 | | Account | Profile |
 |---|---|---|
@@ -77,7 +78,9 @@ Each profile has one role:
 
 Each member profile has limits, set by an administrator (and, for an
 account's other profiles, by its main profile within the main profile's own
-limits):
+limits). A new profile starts with its main profile's limits (an
+administrator's are none: every library and rating), to be narrowed from
+there:
 
 | Limit | Meaning |
 |---|---|
@@ -136,8 +139,10 @@ so every rule that reads it compares ages.
   profile, for its other profiles). The profile itself, its apps and the
   Jellyfin-compatible API get only the effect, never the birthday or the
   limit.
-- **Invitations** carry a fixed limit (a rating or an age); a birthday is
-  set once the person has joined.
+- **Invitations** carry a fixed limit (a rating or an age) and labels; a
+  birthday is set once the person has joined. A birthday limit going up
+  on the first of the month, a few weeks early at most, is intended: the
+  editor says so where the birthday is set.
 - **Moving in from Plex** turns Plex's managed-user restrictions into an age
   limit (Plex's presets as plain ages)
   ([moving-in.md](moving-in.md#people-and-limits)).
@@ -161,7 +166,10 @@ so every rule that reads it compares ages.
 
 - An administrator makes an invitation: a link with a single-use code,
   lasting 7 days by default, with the new account's starting role and
-  limits.
+  limits: libraries, a fixed age limit, and labels hidden and shown, so
+  they apply from the first sign-in however long the invitation waits.
+  The role is Member, or Administrator only when the owner makes the
+  invitation.
 - The person opens it, chooses a sign-in name and password, and lands in
   their main profile.
 - Invitations can be listed and withdrawn. They aren't sent by email: the
@@ -207,6 +215,10 @@ As Pley's:
 
 - A profile may have a PIN of 4 to 6 digits, for switching to it and for
   approving a Quick Connect code for it.
+- A PIN is set, changed or removed only by its own profile or by the
+  account's main profile (and an administrator can remove one). The main
+  profile is never asked for another profile's PIN, so a PIN on a child's
+  profile can't lock a parent out.
 - 5 wrong PINs in 15 minutes per profile; after 100 wrong in a row, the PIN
   stops working until it is set again.
 - A PIN is never a way into an account from outside: it only works within a
@@ -331,6 +343,7 @@ account:
 - To a profile that can see or do **more** (an administrator, a higher age
   limit, other libraries, fewer hidden labels, Live TV where the current one
   has none): its PIN, if it has one. Without one, the switch asks nothing.
+- From the account's **main profile**: never a PIN.
 - So an administrator profile without a PIN opens from the account's other
   profiles, to watch as it (its libraries, no age limit, its history and
   My List); a household that doesn't want that sets a PIN on it. Its

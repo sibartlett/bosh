@@ -642,7 +642,8 @@ the device name and playback protocol.
 Under the profile's picture → Account:
 
 - **Profile**: name, picture, language, subtitle and audio preferences,
-  PIN; the order of its libraries, by dragging, and which to hide from
+  PIN; the order of its libraries, by dragging or by each one's up and
+  down buttons, and which to hide from
   Home and navigation ([catalog.md](catalog.md#peoples-data)).
 - **Profiles** of the account (main profile): add, edit, remove, their
   limits within the main profile's own.
@@ -662,11 +663,16 @@ Under the profile's picture → Account:
 - **Your data**: download it, as
   [accounts.md](accounts.md#disabling-and-deleting) says.
 
+A profile that isn't its account's main profile sees only its own pages
+(Profile, and Notifications when they come), with a line saying the main
+profile looks after the account; it never sees its own limits, nor the
+libraries they leave out.
+
 ## Administration
 
 Settings, for administrators. Opening any of it asks for the account's
 password (and code), a passkey or a single sign-on sign-in, naming who's
-signed in and saying it won't ask again for 4 hours, unless
+signed in and saying it asks again only after 4 hours away from Settings, unless
 administration was confirmed in
 the last 4 hours ([accounts.md](accounts.md#confirming-for-administration));
 the profile's own settings and the account's pages never ask this. Each
@@ -698,6 +704,11 @@ and Upkeep (Automation, Notifications, Backups, Logs).
 - Changes save on their own where they can be undone, and ask first where
   they can't (ending a pairing, deleting an account).
 - A setting that needs a restart says so, and offers it.
+- Restoring a backup names what it replaces (everything since the backup,
+  and who's watching now), says that the server is backed up first, asks
+  for the backup's passphrase, and names its action ("Replace everything
+  with November 24's backup"); then the window shows the restore's steps
+  until the sign-in page returns.
 - Phase 1a has Libraries and Playback whole, and of Server and Connections
   what setup lets you skip: the server's name, language and country, and
   TMDB's key (whether one is built in, yours with its last four

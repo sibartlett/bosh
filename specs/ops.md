@@ -271,6 +271,8 @@ Two places, each for its own kind of setting:
   passphrase if it holds keys (or restores without them, keeping its own),
   makes a backup of the present state, and restarts on the restored one.
   The restart is in the same process, holding the data folder's lock.
+  Its warning says how many people are watching now (their playback
+  stops), never who.
 - **On a new server's first start**, with the setup code from its log, as
   setting up: upload the backup, check it, give its passphrase (or go on
   without the keys, and new ones are made), and it restarts on it.

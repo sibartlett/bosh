@@ -16,7 +16,7 @@ Contents: [Principles](#principles) · [Tokens](#tokens) ·
 [Type and spacing](#type-and-spacing) · [Layout](#layout) ·
 [Components](#components) · [Patterns](#patterns) · [Motion](#motion) ·
 [Focus and keyboard](#focus-and-keyboard) · [Icons and the brand](#icons-and-the-brand) ·
-[Mapping to the stack](#mapping-to-the-stack) · [Open questions](#open-questions)
+[Mapping to the stack](#mapping-to-the-stack) · [Settled with the owner](#settled-with-the-owner) · [Open questions](#open-questions)
 
 ## Principles
 
@@ -218,8 +218,9 @@ and balance; numbers that change in place (times, counts) are tabular.
 - **Sign-in and setup** (`signin.html`): the same sidebar's place holds the
   logo (and setup's steps); the panel sits in the rest, 28rem, or 34rem
   for wide forms; Appearance at the sidebar's foot on setup. Sign-in's
-  panels are centered; setup's start level with the sidebar's step list, so the title
-  stays put from step to step. On phones the sidebar becomes a band at the
+  panels are centered; setup's start level with the sidebar's step list, and
+  restoring's at first start at the same height, so the title stays put
+  from step to step. On phones the sidebar becomes a band at the
   top.
 - **Fields side by side** share their rows, so the controls line up
   however their labels wrap; they stack on phones.
@@ -464,7 +465,13 @@ listed with when they arrive and can't be played; seasons are tabs
 | Secondary | Outline in `line-control`, `ink` text | Other actions beside a primary one |
 | Quiet | Text with an icon, no fill | Actions in a row (My List, More; From the start on a TV), the playback line, "Skip for now" |
 | Danger | `danger` text or outline | Removing and confirming things are gone, always after a question |
+| Danger, filled | `danger` fill, `paper` text (`.btn.danger-fill`) | The one final confirmation inside a dialog that removes or replaces something for good (Restore, Delete, Withdraw); never on a page |
 | Icon | 32–44px circle, a drawn icon, an `aria-label` and a `title` | Shelf arrows, the top bar, the player |
+
+On a touch screen (`pointer: coarse`) every control is at least 44px
+tall: buttons (40px, and 36px small, on the desk), segmented choices,
+checkbox, radio and switch rows, and back links, the drawn size staying
+where it is and the target growing around it.
 
 ### Menus and dialogs
 
@@ -558,9 +565,112 @@ match", "Administrators".
 ### Notices
 
 A box with an icon, a bold first sentence and what to do: **good**
-(`tint`), **trouble** (`well`; busy, offline, waiting), **problem**
-(`danger-soft`; wrong, refused, unavailable). Announced as `role="alert"`
+(`tint`), **trouble** (`well`; busy, offline, waiting, unavailable: a
+work whose folder is out of reach isn't anyone's mistake, so its icon is
+the offline one and never `danger`; on night, `on-night-soft` in a faint
+`on-night` circle), **problem** (`danger-soft`; wrong, refused, failed). Announced as `role="alert"`
 when they report an error the person caused, else `role="status"`.
+
+### The account list
+
+Settings → Users (`index.html#settings/users`): one row per account, cut
+to what an administrator scans for. The main profile's face (the others'
+small beside it on the desk), then the name with a role pill (Owner or
+Administrator; members have none) and a **Two-step** badge where it's on
+(Disabled replaces both); under it one quiet line: sign-in name, how many
+profiles, a small house with **Home network** where the account is on it,
+and last seen ("Watching now" in `primary-strong`). The list never says
+"home" alone: Home is the product's first page. The
+row's **+ Profile** button ends it. Sessions, what Home means and the
+danger zone are on the account's page. The same two lines serve 3
+accounts, 30 and a phone. Above 8 accounts a search field appears; a segmented filter of three
+(Everyone, Administrators, No two-step) and a **More** menu beside it
+(Away from home network, Disabled), each with its count, an empty one left
+out, is there from the first account, so 3 accounts and 30 read the same
+way (the mock's **30 accounts** switch).
+Tabs: Accounts, Invitations (with its count), Sign-in and home.
+
+**Account or profile** is said where people choose. Above the list, two
+short lines: an account is a person who signs in (invite them); a profile
+is someone watching on an account, like a child on a parent's, who doesn't
+sign in. An inline reference to a button in running text ("add one with
++ Profile") is plain bold text on the sentence's baseline, its icon sized
+in `em` and sunk to the baseline: never a chip with its own line box.
+Each account's row ends with its own **+ Profile** button (named "Add a
+profile to Simon's account" for screen readers), beside the
+link to the account, so adding a profile never goes through Invite
+someone. Invite someone's page opens by saying it makes an account and
+offers "Add a profile…" to a chosen account instead; the Make an account
+and Add a profile dialogs each say the other exists.
+
+### The limits editor
+
+A profile's limits, for administrators (`#settings/users/a/simon/kids`) and
+for an account's main profile (`#account/profiles/kids`): the same editor
+in both. Sections, in order: Libraries; Age limit; Labels; Playing (streams,
+away from home, conversion, subtitles); then what later phases add, drawn
+disabled with their phase pill (Live TV, Downloads) or as a line (Wanting
+and requests). Every change saves on its own and says "Saved".
+
+- **Age limit**: a segmented choice (No limit, A rating, An age, A
+  birthday). All three come down to an age, and a readout under it says so
+  in a numeral chip: "Kids is held to age 9. 10 on March 1, 2027, and the
+  limit ends at 21." A birthday is a month and year only.
+- **Labels** (the same component on a profile's limits and on a new
+  invitation): one plain intro says what they're for, and who sees them (an
+administrator reads "your own tags", a main profile "tags your server's
+administrators put on works") ("Labels are your
+  own tags on works, like “Scary” or “School”… Use them to keep some
+  works from Kids, or to let Kids see some past the age limit. Kids never
+  sees the labels."). Below it a summary row, "None" or "Hides 1 label ·
+  Shows 1", with **Add labels**, **Change** or **Done** (a disclosure button:
+focus stays on it). The lists are
+  **collapsed while nothing is set** and open once labels are set, so
+  what applies is in view; toggling is remembered for the visit. Open:
+  "Hide works with these labels" (`danger-soft` chips) and "Also show
+  works with these labels", each with a line on what it does and an Add
+  select; shown labels take **As well as the rest** or **Instead of the
+  rest**; and a closing line: "If a work has labels in both lists, it
+  stays hidden."
+- **Labels follow the age limit.** Hiding works the same with or without
+  one (keeping “Scary” from an adult, say). Showing past the limit means
+  nothing without a limit, so with none the show list becomes **Only show
+  works with these labels** ("Leave it empty to show everything"), the
+  intro says "or to show Grandad only works with certain labels", and
+  labels left from a removed age limit say they change nothing until one
+  is set, with **Show only these works instead**. The summary row and
+  What Grandad sees leave idle labels out. A new invitation follows its
+  own age limit the same way.
+- **Beside it, What Kids sees** (sticky on the desk, first on a phone): the
+  count of works the profile reaches and a bar of it against the whole
+  server, the limits as plain sentences, and **Check a title**, which says
+  whether one work would be shown and why. It's the editor's proof: change
+  a limit and the count moves.
+- **Narrow, never widen**: a member's other profiles are limited within
+  their main profile's limits. Where the main profile has a limit, the
+  editor opens with a notice saying so ("Priya's own limits are as far as
+  Mila can go", then those limits) and choices past them are grayed out,
+  not hidden. That includes the role: a profile can't be made an
+  administrator while its main profile is a member, and the hint says why.
+- **A new profile starts at its main profile's limits**, and the Add a
+  profile dialog says so; under an administrator that's every library and
+  rating, so the dialog says to narrow them on the next page, which it
+  opens.
+- **A PIN on another profile** is set, changed or removed by that profile
+  or by the account's main profile (Account → Profiles → Kids, PIN), and
+  the main profile is never asked for it, so a child's PIN can't lock a
+  parent out.
+- **On a phone** (one column, What Kids sees above the editor), a line of
+  links under the panel jumps to Libraries · Age · Labels · Playing.
+
+### Shown once
+
+A secret Bosh can't show again appears once, with a Copy button and what
+it's for: an invitation's link and an app password on their own page,
+with a trouble notice ("This is the only time the link is shown. Copy it
+now."); two-step's recovery codes in a dialog with Copy and Print, closed
+by **I've kept them**. There's no Show again: a lost one is withdrawn or
+replaced.
 
 ### The candidate list
 
@@ -611,7 +721,67 @@ files are gone, removing a library) asks first in a dialog naming the
 consequence, with the action named for what it does. Where files are
 involved, it says first that nothing on disk is touched ("Forget the 212
 files in Movies?", Forget 212 files): Bosh only reads. Opening Settings asks
-for the password, then not again for 4 hours of use (`index.html#settings`).
+for the password (and the code, with two-step), then again only after 4
+hours away from Settings (`index.html#settings`). Where single sign-on is
+set up, signing in again through it is the other way to confirm (the
+mock's "Single sign-on is set up" switch); a PIN never confirms.
+
+### Restoring
+
+Restoring replaces everything since the backup, so it asks harder than
+other confirmations, without asking anyone to type a name:
+
+- **The dialog** (`#settings/backups`, Restore…) first checks the backup,
+  then gives its facts (made, opens on this version, keys in it), the
+  passphrase field, and a `danger-soft` block: "Everything since November
+  24 at 3:00 AM is replaced", what that covers, how many are watching now,
+  and, last, that Bosh backs up the server as it is first. The action
+  says what it does: **Replace everything with November 24's backup**. A
+  wrong passphrase is a field error with **Restore without the keys
+  instead…**, which says what's lost without them.
+- **While it restores**, the whole window is one screen (`.restore-screen`)
+  with four steps (checking, unlocking the keys, putting it in place,
+  starting the restored server), ticks for each done, a spinner for the
+  current one, announced politely. Then the sign-in page says the server
+  was restored and everyone signs in again (`signin.html#signin/restored`).
+- **On a new server's first start** (`signin.html#restore`): "Restore it
+  from a backup" sits under the setup code. The setup code first, then the
+  file, the same facts and passphrase, and the same steps
+  (`#restore/check`, `#restore/going`). A backup copied into place by hand
+  starts the server asking for the setup code and the passphrase, or to
+  go on without the keys (`#restore/keys`).
+
+### What a limited profile sees
+
+A profile with limits sees a smaller server, never a fenced one. Home, the
+sidebar's libraries, search, collections, playlists and a work's page all
+come from the same works, so their counts agree, and the Availability
+filter and a library's count match. Nothing says what's left out: an
+address the profile can't see, a work's page or its player, answers
+"Nothing here", as one that doesn't exist does, with nothing in the
+sidebar marked as where you are. A copy it can't reach doesn't exist for it either: Toy Story
+5's 4K copy in Movies leaves no trace for Kids, whose only copy is on an
+unplugged disk, so for Kids it's unavailable (with no folder path: that's
+for administrators), and the notice names who can bring it back ("Simon,
+who runs this server"). Only administrators and an account's main profile
+see labels, limits and birthdays; a child's profile never does, in an
+error or anywhere else. A conversion or streams limit can be named in a
+playback error, since it's about the device, not the person; an age limit
+or a label never is. Try it with **See it as Kids** in the mock's
+"A limited profile" group.
+
+### Later phases on today's pages
+
+What a later phase adds is drawn where it will go, so the page doesn't
+reshuffle when it arrives: a disabled fieldset with a phase pill, or a
+`.later-note` (a dashed box with a clock) saying what comes and when.
+Single sign-on (phase 1d), passkeys, Quick Connect, Notifications and Your
+data use these. **More like this in Kids Movies** (a later phase) will sit
+under an unavailable work's notice and on Nothing here, offering works
+the profile can play from the same library; it isn't drawn, since those
+pages face the person watching, where a later-phase note doesn't belong. **Wanting and requests** (phases 7 and 8) get one line at
+the foot of the limits editor, not a drawn section: what they'll limit
+isn't settled enough to draw.
 
 ### Saving on its own
 
@@ -722,9 +892,13 @@ What the mockup uses, and the rules for the client:
   In the sidebar at 118px wide, 100px on phones.
 - **The icon** ([`brand/icon.svg`](mockups/web/brand/icon.svg)): the ticket
   on `primary` with rounded corners, for the favicon and the phone's Home
-  link. **The app icons** (`app-icon.svg`, 192 and 512 PNGs, and the Apple
-  touch icon) are full-bleed for masking, listed in
-  [`manifest.webmanifest`](mockups/web/manifest.webmanifest).
+  link. **The app icons** come as two sets, declared separately in
+  [`manifest.webmanifest`](mockups/web/manifest.webmanifest):
+  `app-icon-any.svg` is the icon as drawn, rounded with clear corners, for
+  `purpose: any`; `app-icon-maskable.svg` is `primary` to every edge with
+  the ticket at 0.7, inside the safe zone's circle (40% of the width), for
+  `purpose: maskable`. Each has 192 and 512 PNGs. The Apple touch icon
+  stays full-bleed, since iOS rounds it.
 - Earlier ideas for the mark are in `mockups/brand/`.
 - **Credits**: TMDB's own logo ([`credits/tmdb.svg`](mockups/web/credits/tmdb.svg),
   its "primary short", unchanged, in its own colors) beside the line its
@@ -761,6 +935,41 @@ What the mockup uses, and the rules for the client:
 - The mockup builds some pieces twice (notices, pills and fields in
   `signin.html` and again under `.adm` in `admin.css`; four spinners); the
   client has one of each.
+
+## Settled with the owner
+
+- **A birthday limit's month**: the limit goes up on the first of the
+  birthday's month, a few weeks early at most, and the editor says so
+  where the birthday is set. Only the month and year are kept.
+- **Invitations' limits**: an invitation carries the role (Member, or
+  Administrator when the owner makes it), libraries, a fixed age limit (a
+  rating or an age) and labels. That's enough; a birthday is set once
+  they've joined.
+- **Home** stays an account's setting, not a profile's: on the account's
+  page and, for all accounts at once, on Sign-in and home.
+- **The restore's notice** says how many people are watching, never who.
+- **The account filter** keeps three segments (Everyone, Administrators,
+  No two-step); Away from home network and Disabled are in More.
+- **A new profile** starts at its main profile's limits, and the dialog
+  says so.
+- **PINs**: a profile's PIN is set only by that profile or the account's
+  main profile, and the main profile is never asked for one.
+- **Home network**, with a house, in the account list and its filter, not
+  "Home" (specs keep "home").
+- **The filled danger button** is the one final confirmation inside a
+  dialog.
+- **Unavailable is trouble**, not a problem: `well` and the offline icon;
+  danger stays for real failures.
+- **Account pages a profile can't open** answer Nothing here, with Go to
+  your Profile.
+- **A jump list** under What … sees on phones: Libraries · Age · Labels ·
+  Playing.
+- **Backups** has no second "Backups" heading, and a row doesn't repeat
+  its group's name (Daily, Weekly).
+- **More like this in a library**, on unavailable and Nothing here, is a
+  later phase, recorded under Later phases on today's pages.
+- **Touch targets** are 44px on touch screens; a switch's hint sits right
+  under it; the no-keys list has bullets.
 
 ## Open questions
 

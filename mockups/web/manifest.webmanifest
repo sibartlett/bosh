@@ -6,23 +6,11 @@
   "display": "standalone",
   "background_color": "#294936",
   "icons": [
-    {
-      "src": "brand/app-icon.svg",
-      "type": "image/svg+xml",
-      "sizes": "any",
-      "purpose": "any maskable"
-    },
-    {
-      "src": "brand/app-192.png",
-      "type": "image/png",
-      "sizes": "192x192",
-      "purpose": "any maskable"
-    },
-    {
-      "src": "brand/app-512.png",
-      "type": "image/png",
-      "sizes": "512x512",
-      "purpose": "any maskable"
-    }
+    { "src": "brand/app-icon-any.svg", "type": "image/svg+xml", "sizes": "any", "purpose": "any" },
+    { "src": "brand/app-icon-any-192.png", "type": "image/png", "sizes": "192x192", "purpose": "any" },
+    { "src": "brand/app-icon-any-512.png", "type": "image/png", "sizes": "512x512", "purpose": "any" },
+    { "src": "brand/app-icon-maskable.svg", "type": "image/svg+xml", "sizes": "any", "purpose": "maskable" },
+    { "src": "brand/app-icon-maskable-192.png", "type": "image/png", "sizes": "192x192", "purpose": "maskable" },
+    { "src": "brand/app-icon-maskable-512.png", "type": "image/png", "sizes": "512x512", "purpose": "maskable" }
   ]
 }

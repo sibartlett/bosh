@@ -11,6 +11,7 @@
 (() => {
 // Drawn icons, 24×24, stroked like the rest of the mockup.
 const P_ICONS = {
+  offline: 'M2 8.5a15 15 0 0 1 4.2-2.6 M10 5.1A15 15 0 0 1 22 8.5 M5 12a10 10 0 0 1 3.2-2 M15.6 10.3A10 10 0 0 1 19 12 M8.5 15.5a5 5 0 0 1 6.2-.7 M12 19h.01 M3 3l18 18',
   play: 'M8 5.6v12.8a.6.6 0 0 0 .9.5l10.2-6.4a.6.6 0 0 0 0-1L8.9 5.1a.6.6 0 0 0-.9.5z',
   pause: 'M7.5 5h2.5v14H7.5zM14 5h2.5v14H14z',
   back10: 'M12 4a8 8 0 1 1-8 8M12 4l2.6-2.4M12 4l2.6 2.4M9.4 10.3l1.5-1v6M15.2 9.3c.9 0 1.5 1.3 1.5 2.9s-.6 2.9-1.5 2.9-1.5-1.3-1.5-2.9.6-2.9 1.5-2.9z',
@@ -427,7 +428,7 @@ function overlay() {
       <div class="p-card-actions">${back.replace('Back to', 'Cancel and go back to')}</div></div>`;
   } else if (P.state === 'error') {
     const e = P.error;
-    html = `<div class="p-card p-error"><span class="p-error-mark">${pIcon('alert')}</span><h3 id="p-overlay-title">${e.title}</h3><p>${e.message}</p>
+    html = `<div class="p-card p-error"><span class="p-error-mark${P.errorKind === 'unavailable' ? ' is-trouble' : ''}">${pIcon(P.errorKind === 'unavailable' ? 'offline' : 'alert')}</span><h3 id="p-overlay-title">${e.title}</h3><p>${e.message}</p>
       ${e.who ? `<p class="p-who">${e.who}</p>` : ''}
       <div class="p-card-actions">${e.actions || ''}${e.retry ? `<button class="p-action" data-p="retry">${pIcon('retry')}${e.retry}</button>` : ''}${back}</div></div>`;
   } else if (P.state === 'ended') {
@@ -485,7 +486,7 @@ function errorFor(kind) {
   return {
     'not-playable': notPlayable(it, name, 'server', '1080p'),
     'not-playable-profile': notPlayable(it, name, 'profile', null),
-    'unavailable': { title: `${name} is unavailable`, message: `Every copy is in a folder that’s offline: ${escapeText(offline?.path || '/mnt/nas/Movies 4K')}. It plays again when the folder is back.`, retry: 'Try again' },
+    'unavailable': { title: `${name} is unavailable`, message: mock.admin ? `Every copy is in a folder that’s offline: ${escapeText(offline?.path || '/mnt/nas/Movies 4K')}. It plays again when the folder is back.` : `Its folder can’t be reached right now. It plays again when the folder is back: ${escapeText((Object.values(sampleProfiles).find(p => p.role === 'Owner') || { name: 'whoever runs this server' }).name)}, who runs this server, can bring it back.`, retry: 'Try again' },
     'no-transcoder': { title: `${name} can’t start right now`, message: 'This copy needs converting for this browser, and the transcoder isn’t answering.', retry: 'Try again' },
     'limit': { title: 'Too many streams', message: 'This server is playing 4 streams, as many as it allows at once. Try again when one ends.', retry: 'Try again' },
     'ended': { title: 'Playback stopped', message: 'This playback session ended on the server. It may have restarted.', retry: `Play again from ${fmt(P.time)}` },
@@ -526,7 +527,10 @@ function fail(kind) {
 let startTimer = 0;
 function start(at) {
   clearTimeout(startTimer);
-  P.time = at; P.playing = false; P.upNext = null; P.stayed = false; P.state = P.item.copy.convertsVideo ? 'converting' : 'starting';
+  P.time = at; P.playing = false; P.upNext = null; P.stayed = false;
+  // A copy the server already knows it can't reach fails at once: no "Starting" or "Converting" first.
+  if (serverSample.unavailable.includes(P.item.id) && !P.hold) return fail('unavailable');
+  P.state = P.item.copy.convertsVideo ? 'converting' : 'starting';
   overlay(); sync();
   if (P.hold) return;
   startTimer = setTimeout(() => {
@@ -604,7 +608,7 @@ function setInert(on) {
 }
 function open(parts) {
   const item = itemFor(parts);
-  if (!item) { location.replace('#home'); return; }
+  if (!item) return; // kids.js answers it: Nothing here
   const same = P.item && P.item.key === item.key && P.state !== 'idle';
   P.open = true; P.mini = false;
   setInert(true);
@@ -799,7 +803,8 @@ root.addEventListener('click', e => {
     stay: () => { P.stayed = true; P.upNext = null; sync(); announce('Staying for the credits'); $('.p-pill[data-p="next-now"]').focus(); },
     resume: () => { root.querySelector('.p-overlay').hidden = true; start(it.resumeAt); },
     'start-over': startOver,
-    retry: () => { P.hold = false; P.item.sample = ''; const t = P.time; if (P.errorKind === 'unavailable') { P.state = 'starting'; overlay(); setTimeout(() => fail('unavailable'), 900); return; } start(t); },
+    // Try again looks for the folder again, so it shows a moment's Starting before saying.
+    retry: () => { P.hold = false; P.item.sample = ''; const t = P.time; if (P.errorKind === 'unavailable') { P.state = 'starting'; overlay(); clearTimeout(startTimer); startTimer = setTimeout(() => fail('unavailable'), 900); return; } start(t); },
     leave: () => leave(), 'leave-to-work': () => { stop(); location.hash = it.back; },
     'other-copy': () => { const q = b.dataset.copy; it.copy = { ...copyFor(q, 'SDR'), path: it.copy.path.replace('2160p', '1080p') }; it.sample = ''; P.hold = false; announce(`Playing the ${q} copy`); start(P.time); },
     // Casting picks its device on the work's page, from its Play button's ▾.
