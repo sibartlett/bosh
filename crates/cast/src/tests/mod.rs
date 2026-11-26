@@ -791,7 +791,8 @@ async fn play_from_the_menu_casts_as_the_sender_and_shows_the_work_only_to_who_m
     let kids = listed(&s, KID, &tv).await.unwrap().state;
     assert_eq!(
         kids,
-        targets::TargetState { playing: kids.playing, volume: kids.volume, ..targets::TargetState::default() }
+        targets::TargetState { playing: kids.playing, ..targets::TargetState::default() },
+        "nor its volume, which it may not change"
     );
     assert_ne!(kids.playing, targets::Playing::Idle);
     // And a kid can't cast it.
@@ -804,6 +805,11 @@ async fn play_from_the_menu_casts_as_the_sender_and_shows_the_work_only_to_who_m
     assert!(matches!(s.targets.send(&who(KID), id, seek).await, Err(targets::TargetError::Failed(_))));
     let mute = targets::Command::Volume { level: Some(40), muted: Some(true) };
     assert!(matches!(s.targets.send(&who(SAM), id, mute).await, Err(targets::TargetError::Failed(_))));
+    // A level, unmuted, is one Cast sets.
+    let level = targets::Command::Volume { level: Some(40), muted: Some(false) };
+    s.targets.send(&who(SAM), id, level).await.unwrap();
+    let (_, volume) = next(&mut sent, "SET_VOLUME").await;
+    assert_eq!(volume["volume"]["level"], 0.4);
     // Playing, it stays listed long after the last look.
     s.clock.advance(Duration::from_secs(6 * 60));
     s.casting.sync_targets().await;
@@ -816,6 +822,33 @@ async fn play_from_the_menu_casts_as_the_sender_and_shows_the_work_only_to_who_m
     s.casts_become(0).await;
     s.casting.sync_targets().await;
     assert!(listed(&s, SAM, &tv).await.is_none(), "stopped, it goes with the look that found it");
+}
+
+#[tokio::test]
+async fn a_device_playing_and_added_by_address_too_is_listed_once() {
+    let setup_port = setup_api(json!({
+        "name": "Bedroom",
+        "ssdp_udn": "9F8E0000-1111-2222-3333-444455556666",
+        "device_info": {"model_name": "Chromecast", "product_name": "sabrina", "capabilities": {"cast_connect_supported": true}},
+    }))
+    .await
+    .port();
+    let s = setup_with("Heat (1995).mkv", here(), setup_port).await;
+    let (address, mut sent, _say, _) = fake_device().await;
+    let tv = cast_device(address, "Chromecast");
+    s.sees(vec![tv.clone()]);
+    s.casting.devices().await.unwrap();
+    let id = crate::menu::target_id(&tv.key());
+    let play =
+        targets::Command::Play { work: s.work, start_ms: None, title: None, copy: None, audio: None, subtitles: None };
+    s.targets.send(&who(SAM), id, play).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    let (_, added) = s.casting.add(&address.to_string()).await.unwrap();
+    assert_ne!(added.key(), tv.key(), "found two ways");
+    s.clock.advance(Duration::from_secs(6 * 60));
+    s.casting.sync_targets().await;
+    let listed = s.targets.list(&who(SAM));
+    assert_eq!(listed.iter().map(|t| t.id).collect::<Vec<_>>(), [id], "the one it plays on, once");
 }
 
 #[tokio::test]

@@ -100,11 +100,12 @@ impl Target for CastTarget {
                     casting.control_device(&self.key, Control::Seek(position_ms), from).await
                 }
                 Command::Stop => casting.control_device(&self.key, Control::Stop, from).await,
-                Command::Volume { muted: Some(_), .. } | Command::Volume { level: None, .. } => {
-                    Err(TargetError::Failed("That device can't be muted from here: set its volume instead.".into()))
-                }
-                Command::Volume { level: Some(level), muted: None } => {
+                // Setting a level unmutes it.
+                Command::Volume { level: Some(level), muted: None | Some(false) } => {
                     casting.control_device(&self.key, Control::Volume(level), from).await
+                }
+                Command::Volume { .. } => {
+                    Err(TargetError::Failed("That device can't be muted from here: set its volume instead.".into()))
                 }
                 other => Err(TargetError::NotSupported(other.needs())),
             }
@@ -152,8 +153,10 @@ impl Casting {
                 PlayerState::Buffering => Playing::Buffering,
             };
             let volume = live.volume.map(|level| Volume { level, muted: false });
+            // Who may not see what plays may not move it or change its
+            // volume either, so sees neither.
             if !sees(&live.shown_to) {
-                return TargetState { playing, volume, problem, ..TargetState::default() };
+                return TargetState { playing, problem, ..TargetState::default() };
             }
             return TargetState {
                 playing,
@@ -281,16 +284,29 @@ impl Casting {
             state.owners = owners.into_iter().collect();
         }
         let mut listed: Vec<Found> = if on { state.kept.listed(now) } else { Vec::new() };
-        // A device a cast plays on stays, however long since a look.
-        let busy: Vec<Found> =
-            if on { state.sessions.values().map(|live| live.device.clone()).collect() } else { Vec::new() };
+        // A device a cast plays or starts on stays, however long since a
+        // look: as it was listed, if it is, so it isn't listed again.
+        let busy: Vec<Found> = if on {
+            let playing = state.sessions.values().map(|live| live.device.clone());
+            playing.chain(state.starting.values().map(|(_, starting)| starting.device.clone())).collect()
+        } else {
+            Vec::new()
+        };
+        let mut kept_busy = HashSet::new();
         for device in busy {
-            if !listed.iter().any(|d| d.key() == device.key()) {
+            let key = device.key();
+            // The busy device stands for the one TV however else it's found.
+            listed.retain(|d| d.key() == key || !same_device(d, &device));
+            if state.registered.contains_key(&key) {
+                kept_busy.insert(key);
+            } else if !listed.iter().any(|d| d.key() == key) {
                 listed.push(device);
             }
         }
         // A device that changed is listed again, under the same id.
-        state.registered.retain(|key, (found, _)| listed.iter().any(|d| d.key() == *key && d == found));
+        state
+            .registered
+            .retain(|key, (found, _)| kept_busy.contains(key) || listed.iter().any(|d| d.key() == *key && d == found));
         for found in listed {
             let key = found.key();
             if state.registered.contains_key(&key) {
@@ -301,6 +317,12 @@ impl Casting {
             state.registered.insert(key, (found, registration));
         }
     }
+}
+
+/// Whether `a` and `b` are one device found two ways (by a look and by
+/// its address, say).
+fn same_device(a: &Found, b: &Found) -> bool {
+    a.protocol == b.protocol && a.address.ip() == b.address.ip()
 }
 
 /// Tells remotes the device of `key` changed, if it's listed.

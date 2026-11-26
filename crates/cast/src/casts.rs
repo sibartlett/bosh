@@ -63,6 +63,8 @@ pub(crate) struct Starting {
     pub title: String,
     /// The household's profiles that may see the work.
     pub shown_to: Arc<HashSet<Uuid>>,
+    /// The device, kept on the menu while the cast starts.
+    pub device: Found,
 }
 
 /// What a cast is asked to play.
@@ -229,7 +231,12 @@ impl Casting {
             if let Some((_, before)) = state.pending.insert(key.clone(), (id, ours.clone())) {
                 before.cancel();
             }
-            let starting = Starting { work: work.id, title: work.title.clone(), shown_to: shown_to.clone() };
+            let starting = Starting {
+                work: work.id,
+                title: work.title.clone(),
+                shown_to: shown_to.clone(),
+                device: device.clone(),
+            };
             state.starting.insert(key.clone(), (id, starting));
             menu::changed(&state, &key);
             id
@@ -807,6 +814,8 @@ impl Following {
         // Whether playback still has the session: it ends it when stopped
         // from elsewhere.
         let mut gone = false;
+        // Commands stop once the cast is no longer the device's.
+        let mut commanded = true;
         let ended = loop {
             tokio::select! {
                 biased;
@@ -855,7 +864,7 @@ impl Following {
                     Some(Event::Ended(ended)) => break Some(ended),
                     None => break Some(Ended::Lost),
                 },
-                command = commands.recv() => match command {
+                command = commands.recv(), if commanded => match command {
                     Some(Control::Play) => { player.play().await; }
                     Some(Control::Pause) => { player.pause().await; }
                     Some(Control::Seek(at)) => { player.seek(at.clamp(0, end)).await; }
@@ -864,7 +873,7 @@ impl Following {
                         player.stop().await;
                         break Some(Ended::Stopped);
                     }
-                    None => {}
+                    None => commanded = false,
                 },
                 _ = ask.tick() => {
                     player.status().await;
