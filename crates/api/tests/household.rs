@@ -877,3 +877,120 @@ async fn a_refused_language_names_its_own_field() {
         assert_eq!(fields.keys().collect::<Vec<_>>(), [field], "{body}");
     }
 }
+
+/// Adds a library, of a folder made for it, as `cookie`: its id.
+async fn library(s: &Server, cookie: &str, name: &str) -> String {
+    let folder = s._dir.path().join(name);
+    std::fs::create_dir_all(&folder).unwrap();
+    let body = json!({ "name": name, "kind": "movies", "locations": [{ "root": folder.to_str().unwrap() }] });
+    let (status, added) = call(s, Method::POST, "/api/v1/libraries", Some(cookie), Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{added}");
+    id(&added)
+}
+
+fn names(list: &Value) -> Vec<&str> {
+    list["items"].as_array().unwrap().iter().map(|l| l["name"].as_str().unwrap()).collect()
+}
+
+#[tokio::test]
+async fn a_profile_hides_libraries_without_pinning_an_order() {
+    let s = server().await;
+    let (sam, _) = owner(&s).await;
+    let (movies, shows) = (library(&s, &sam, "Movies").await, library(&s, &sam, "Shows").await);
+    let (jo, jo_me) = join(&s, &sam, "jo", "member").await;
+    let (_, kid) = call(&s, Method::POST, "/api/v1/account/profiles", Some(&jo), Some(json!({ "name": "Kid" }))).await;
+    let jos = format!("/api/v1/profiles/{}/libraries", id(&jo_me["profile"]));
+    let kids = format!("/api/v1/profiles/{}/libraries", id(&kid));
+
+    let (status, own) = call(&s, Method::GET, &jos, Some(&jo), None).await;
+    assert_eq!(
+        (status, own["own_order"].as_bool(), names(&own)),
+        (StatusCode::OK, Some(false), vec!["Movies", "Shows"])
+    );
+    // Hiding keeps the shared order: a new library comes in its place.
+    let hide = json!({ "hidden": [movies] });
+    assert_eq!(call(&s, Method::PUT, &format!("{jos}/hidden"), Some(&jo), Some(hide)).await.0, StatusCode::NO_CONTENT);
+    let (_, own) = call(&s, Method::GET, &jos, Some(&jo), None).await;
+    assert_eq!((own["own_order"].as_bool(), own["items"][0]["hidden"].as_bool()), (Some(false), Some(true)));
+    let order = json!({ "libraries": [shows, movies] });
+    assert_eq!(call(&s, Method::PUT, "/api/v1/libraries/order", Some(&sam), Some(order)).await.0, StatusCode::OK);
+    let (_, own) = call(&s, Method::GET, &jos, Some(&jo), None).await;
+    assert_eq!((own["own_order"].as_bool(), names(&own)), (Some(false), vec!["Shows", "Movies"]), "{own}");
+    // An order of its own stays through hiding and showing.
+    let set = json!({ "order": [movies, shows], "hidden": [movies] });
+    assert_eq!(call(&s, Method::PUT, &jos, Some(&jo), Some(set)).await.0, StatusCode::NO_CONTENT);
+    let show = json!({ "hidden": [] });
+    assert_eq!(call(&s, Method::PUT, &format!("{jos}/hidden"), Some(&jo), Some(show)).await.0, StatusCode::NO_CONTENT);
+    let (_, own) = call(&s, Method::GET, &jos, Some(&jo), None).await;
+    assert_eq!((own["own_order"].as_bool(), names(&own)), (Some(true), vec!["Movies", "Shows"]));
+    assert!(own["items"].as_array().unwrap().iter().all(|l| l.get("hidden").is_none()), "{own}");
+    // "Use the shared order".
+    let shared = json!({ "order": null, "hidden": [] });
+    assert_eq!(call(&s, Method::PUT, &jos, Some(&jo), Some(shared)).await.0, StatusCode::NO_CONTENT);
+    let (_, own) = call(&s, Method::GET, &jos, Some(&jo), None).await;
+    assert_eq!((own["own_order"].as_bool(), names(&own)), (Some(false), vec!["Shows", "Movies"]));
+
+    // The main profile reads and sets another profile's; that profile
+    // reads its own; nobody else does.
+    assert_eq!(call(&s, Method::GET, &kids, Some(&jo), None).await.0, StatusCode::OK);
+    let unknown = json!({ "hidden": [Uuid::from_u128(5)] });
+    assert_eq!(
+        call(&s, Method::PUT, &format!("{kids}/hidden"), Some(&jo), Some(unknown)).await.0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let (status, body) = call(&s, Method::GET, &kids, Some(&sam), None).await;
+    assert_eq!((status, body["details"]["reason"].as_str()), (StatusCode::FORBIDDEN, Some("not_yours")));
+    let hide = json!({ "hidden": [shows] });
+    let (status, body) = call(&s, Method::PUT, &format!("{kids}/hidden"), Some(&sam), Some(hide.clone())).await;
+    assert_eq!((status, body["details"]["reason"].as_str()), (StatusCode::FORBIDDEN, Some("not_yours")));
+    let (other, _) = join(&s, &sam, "pat", "member").await;
+    assert_eq!(call(&s, Method::GET, &kids, Some(&other), None).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(
+        call(&s, Method::PUT, &format!("{kids}/hidden"), Some(&other), Some(hide)).await.0,
+        StatusCode::NOT_FOUND
+    );
+    let switch = json!({ "profile": id(&kid) });
+    assert_eq!(call(&s, Method::POST, "/api/v1/auth/switch", Some(&jo), Some(switch)).await.0, StatusCode::OK);
+    assert_eq!(call(&s, Method::GET, &kids, Some(&jo), None).await.0, StatusCode::OK, "its own");
+    assert_eq!(call(&s, Method::GET, &jos, Some(&jo), None).await.0, StatusCode::FORBIDDEN, "its main profile's");
+}
+
+#[tokio::test]
+async fn a_profiles_libraries_are_those_its_limits_let_it_see() {
+    let s = server().await;
+    let (sam, _) = owner(&s).await;
+    let (movies, _) = (library(&s, &sam, "Movies").await, library(&s, &sam, "Shows").await);
+    let (jo, _) = join(&s, &sam, "jo", "member").await;
+    let (_, kid) = call(&s, Method::POST, "/api/v1/account/profiles", Some(&jo), Some(json!({ "name": "Kid" }))).await;
+    let kids = format!("/api/v1/profiles/{}", id(&kid));
+    let limits = json!({ "libraries": [movies] });
+    let (status, body) = call(&s, Method::PUT, &format!("{kids}/limits"), Some(&jo), Some(limits)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (_, own) = call(&s, Method::GET, &format!("{kids}/libraries"), Some(&jo), None).await;
+    assert_eq!(names(&own), ["Movies"]);
+}
+
+#[tokio::test]
+async fn settings_orders_the_shared_libraries_whatever_the_administrators_own_order() {
+    let s = server().await;
+    let (sam, sam_profile) = owner(&s).await;
+    let (movies, shows) = (library(&s, &sam, "Movies").await, library(&s, &sam, "Shows").await);
+    let own = json!({ "order": [shows, movies], "hidden": [] });
+    let mine = format!("/api/v1/profiles/{sam_profile}/libraries");
+    assert_eq!(call(&s, Method::PUT, &mine, Some(&sam), Some(own)).await.0, StatusCode::NO_CONTENT);
+    let (status, shared) = call(&s, Method::GET, "/api/v1/libraries/order", Some(&sam), None).await;
+    assert_eq!((status, names(&shared)), (StatusCode::OK, vec!["Movies", "Shows"]));
+    let (_, listed) = call(&s, Method::GET, "/api/v1/libraries", Some(&sam), None).await;
+    assert_eq!(names(&listed), ["Shows", "Movies"], "Sam's own");
+    // Moving one in Settings answers the shared order, not Sam's.
+    let (third, _) = (library(&s, &sam, "Music").await, ());
+    let order = json!({ "libraries": [movies, third, shows] });
+    let (status, answer) = call(&s, Method::PUT, "/api/v1/libraries/order", Some(&sam), Some(order)).await;
+    assert_eq!((status, names(&answer)), (StatusCode::OK, vec!["Movies", "Music", "Shows"]));
+    let (_, listed) = call(&s, Method::GET, "/api/v1/libraries", Some(&sam), None).await;
+    assert_eq!(names(&listed), ["Shows", "Movies", "Music"], "Sam's own, with the new one after");
+    // A member doesn't read it.
+    let (jo, _) = join(&s, &sam, "jo", "member").await;
+    assert_eq!(call(&s, Method::GET, "/api/v1/libraries/order", Some(&jo), None).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(call(&s, Method::GET, "/api/v1/libraries/order", None, None).await.0, StatusCode::UNAUTHORIZED);
+}

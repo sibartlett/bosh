@@ -725,12 +725,12 @@ impl Accounts {
     /// Checks `viewer` may change `id`'s own settings that other parts keep
     /// (its order of the libraries): the profile itself or its account's
     /// main profile.
-    pub async fn may_set_for(&self, viewer: &SessionViewer, id: Uuid) -> Result<(), AccountsError> {
-        let (_, reach) = self.reached(viewer, id).await?;
+    pub async fn may_set_for(&self, viewer: &SessionViewer, id: Uuid) -> Result<Profile, AccountsError> {
+        let (profile, reach) = self.reached(viewer, id).await?;
         if reach == Reach::Administrator {
             return Err(AccountsError::Forbidden(Forbid::NotYours));
         }
-        Ok(())
+        Ok(profile)
     }
 
     /// Sets a profile's picture: by itself or its account's main profile.

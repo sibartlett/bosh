@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT b.id AS \"id!: Uuid\", b.name, b.kind, COALESCE(pl.hidden, 0) AS \"hidden!: bool\"\n               FROM libraries b LEFT JOIN profile_libraries pl ON pl.library_id = b.id AND pl.profile_id = ?1\n               ORDER BY pl.position IS NULL, pl.position, b.position, b.name",
+  "query": "SELECT b.id AS \"id!: Uuid\", b.name, b.kind, COALESCE(pl.hidden, 0) AS \"hidden!: bool\",\n                      pl.position IS NOT NULL AS \"placed!: bool\"\n               FROM libraries b LEFT JOIN profile_libraries pl ON pl.library_id = b.id AND pl.profile_id = ?1\n               ORDER BY pl.position IS NULL, pl.position, b.position, b.name",
   "describe": {
     "columns": [
       {
@@ -41,6 +41,12 @@
         "ordinal": 3,
         "type_info": "Integer",
         "origin": "Expression"
+      },
+      {
+        "name": "placed!: bool",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -50,8 +56,9 @@
       true,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "f270c956c9b9988820c40399dac150d776d4c16cb713eb9c9e9e9501fbc54403"
+  "hash": "ea518e2b8274abd17cef8930cb24189cd278efa21bd712aa3ace146e1db91bd6"
 }

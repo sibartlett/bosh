@@ -184,6 +184,44 @@ async fn home_continues_what_the_profile_was_watching_then_what_arrived() {
 }
 
 #[tokio::test]
+async fn homes_rows_follow_the_profiles_own_order_of_the_libraries() {
+    let s = server().await;
+    let media = tempfile::tempdir().unwrap();
+    std::fs::write(media.path().join("Alien (1979).mkv"), b"alien").unwrap();
+    let connection = sources_local::this_computer(&s.connections).await.unwrap();
+    let films = s
+        .catalog
+        .add_library(NewLibrary {
+            name: "Films".into(),
+            kind: "movies".into(),
+            language: "en".into(),
+            country: "US".into(),
+            locations: vec![NewLocation { connection, root: media.path().to_str().unwrap().to_owned() }],
+        })
+        .await
+        .unwrap();
+    scan::Scanner::new(s.context.clone(), s.catalog.clone(), s.connections.clone())
+        .scan(films.locations[0].id, || false)
+        .await
+        .unwrap();
+    let films = films.library.id;
+    let libraries = |home: &Value| -> Vec<String> {
+        home["rows"].as_array().unwrap().iter().filter_map(|r| r["library"].as_str().map(str::to_owned)).collect()
+    };
+    let shared = vec![s.library.to_string(), films.to_string()];
+    assert_eq!(libraries(&s.json(SAM, "/api/v1/home").await), shared, "the shared order");
+    s.catalog.set_profile_libraries(SAM.profile, Some(&[films, s.library]), &[]).await.unwrap();
+    let own = vec![films.to_string(), s.library.to_string()];
+    assert_eq!(libraries(&s.json(SAM, "/api/v1/home").await), own, "Sam's own order");
+    assert_eq!(libraries(&s.json(ALEX, "/api/v1/home").await), shared, "another profile's stays the shared one");
+    // Hiding keeps the order, and leaves the hidden library's row out.
+    s.catalog.set_hidden_libraries(SAM.profile, &[s.library]).await.unwrap();
+    assert_eq!(libraries(&s.json(SAM, "/api/v1/home").await), [films.to_string()]);
+    s.catalog.set_hidden_libraries(SAM.profile, &[]).await.unwrap();
+    assert_eq!(libraries(&s.json(SAM, "/api/v1/home").await), own, "shown again, in Sam's order still");
+}
+
+#[tokio::test]
 async fn a_watched_work_leaves_continue_watching() {
     let s = server().await;
     let copy: Uuid = sqlx::query_scalar("SELECT id FROM copies WHERE work_id = ?1")

@@ -2568,7 +2568,7 @@
         "tags": [
           "libraries"
         ],
-        "summary": "Home's rows for the signed-in profile (catalog.md#home-and-rows):\nContinue Watching, then each library's Recently Added, in the\nlibraries' shared order, leaving out those the profile hides. Rows with\nnothing in them are left out.",
+        "summary": "Home's rows for the signed-in profile (catalog.md#home-and-rows):\nContinue Watching, then each library's Recently Added, in the profile's\nown order of the libraries (or the shared one it follows), leaving out\nthose the profile hides. Rows with nothing in them are left out.",
         "operationId": "get_home",
         "responses": {
           "200": {
@@ -3092,11 +3092,51 @@
       }
     },
     "/api/v1/libraries/order": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Every library in the shared order, for administrators (Settings →\nLibraries): the order people see them in until a profile sets its own,\nwhatever order the administrator's own profile keeps.",
+        "operationId": "get_library_order",
+        "responses": {
+          "200": {
+            "description": "The libraries, in the shared order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
       "put": {
         "tags": [
           "libraries"
         ],
-        "summary": "Puts the libraries in the shared order: the order people see them in,\nuntil a profile sets its own.",
+        "summary": "Puts the libraries in the shared order: the order people see them in,\nuntil a profile sets its own. Answers the shared order, never the\nadministrator's own.",
         "operationId": "order_libraries",
         "requestBody": {
           "content": {
@@ -3110,7 +3150,7 @@
         },
         "responses": {
           "200": {
-            "description": "The libraries, in their new order",
+            "description": "The libraries, in the new shared order",
             "content": {
               "application/json": {
                 "schema": {
@@ -5281,11 +5321,73 @@
       }
     },
     "/api/v1/profiles/{id}/libraries": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "A profile's libraries, those its limits let it see, in its own order\n(or the shared one), each saying whether it hides it: for the profile\nitself or its account's main profile.",
+        "operationId": "get_profile_libraries",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The profile",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Its libraries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileLibrariesView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the profile or its account's main profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not there, or another account's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
       "put": {
         "tags": [
           "account"
         ],
-        "summary": "Sets a profile's own order of the libraries, and those it hides from its\nHome and navigation (catalog.md#peoples-data): by the profile itself or\nits account's main profile. `GET /libraries` lists them so.",
+        "summary": "Sets a profile's own order of the libraries, and those it hides from its\nHome and navigation (catalog.md#peoples-data): by the profile itself or\nits account's main profile. `GET /libraries` lists them so. An order\nof null follows the shared order again (\"Use the shared order\"); to\nshow or hide a library alone, keeping the order, use\n`PUT /profiles/{id}/libraries/hidden`.",
         "operationId": "set_profile_libraries",
         "parameters": [
           {
@@ -5345,6 +5447,83 @@
           },
           "422": {
             "description": "Not a library, or one twice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/profiles/{id}/libraries/hidden": {
+      "put": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Sets the libraries a profile hides from its Home and navigation,\nkeeping its order (its own, or the shared one it follows): by the\nprofile itself or its account's main profile.",
+        "operationId": "set_profile_hidden_libraries",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The profile",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HiddenLibrariesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Set"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the profile or its account's main profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not there, or another account's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not a library",
             "content": {
               "application/json": {
                 "schema": {
@@ -9983,6 +10162,23 @@
           }
         }
       },
+      "HiddenLibrariesRequest": {
+        "type": "object",
+        "required": [
+          "hidden"
+        ],
+        "properties": {
+          "hidden": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The libraries it hides from its Home and navigation; the rest show."
+          }
+        },
+        "additionalProperties": false
+      },
       "HiddenState": {
         "type": "object",
         "description": "Whether a work is off the profile's Continue Watching, after a change.",
@@ -11932,6 +12128,27 @@
           }
         },
         "additionalProperties": false
+      },
+      "ProfileLibrariesView": {
+        "type": "object",
+        "description": "A profile's libraries, as its own page sets them.",
+        "required": [
+          "items",
+          "own_order"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryInfo"
+            },
+            "description": "The libraries it sees, in its order, each saying whether it hides\nthem from its Home and navigation."
+          },
+          "own_order": {
+            "type": "boolean",
+            "description": "It has an order of its own; otherwise it follows the shared one."
+          }
+        }
       },
       "ProfileLimitsInfo": {
         "type": "object",

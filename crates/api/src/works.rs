@@ -64,9 +64,9 @@ pub(crate) enum RowKind {
 }
 
 /// Home's rows for the signed-in profile (catalog.md#home-and-rows):
-/// Continue Watching, then each library's Recently Added, in the
-/// libraries' shared order, leaving out those the profile hides. Rows with
-/// nothing in them are left out.
+/// Continue Watching, then each library's Recently Added, in the profile's
+/// own order of the libraries (or the shared one it follows), leaving out
+/// those the profile hides. Rows with nothing in them are left out.
 #[utoipa::path(
     get,
     path = "/home",
@@ -86,29 +86,38 @@ pub(crate) async fn home(State(state): State<AppState>, language: Lang, headers:
         Ok(effective) => effective,
         Err(response) => return *response,
     };
-    let access = match without_hidden(&state, viewer.profile, effective.access).await {
-        Ok(access) => access,
+    let libraries = match state.catalog.profile_libraries(viewer.profile).await {
+        Ok(libraries) => libraries,
         Err(err) => return internal(&err),
     };
-    match rows(&state, language, viewer.profile, &access).await {
+    let access = without_hidden(&libraries, effective.access);
+    // The rows' libraries, in the profile's order: those it sees and shows.
+    let shown: Vec<_> =
+        libraries.into_iter().filter(|l| !l.hidden && access.sees_library(l.library.id)).map(|l| l.library).collect();
+    match rows(&state, language, viewer.profile, &access, shown).await {
         Ok(rows) => Json(Home { rows }).into_response(),
         Err(err) => internal(&err),
     }
 }
 
-/// `access` without the libraries `profile` hides from its Home: their
+/// `access` without the libraries the profile hides from its Home: their
 /// rows, and Continue Watching's works found only in them, leave Home,
 /// though they stay open to it (catalog.md#peoples-data).
-async fn without_hidden(state: &AppState, profile: Uuid, access: Access) -> Result<Access, CatalogError> {
-    let libraries = state.catalog.profile_libraries(profile).await?;
+fn without_hidden(libraries: &[catalog::ProfileLibrary], access: Access) -> Access {
     if !libraries.iter().any(|l| l.hidden) {
-        return Ok(access);
+        return access;
     }
     let shown = libraries.iter().filter(|l| !l.hidden && access.sees_library(l.library.id)).map(|l| l.library.id);
-    Ok(Access::new(Some(shown.collect()), access.rules().to_vec()))
+    Access::new(Some(shown.collect()), access.rules().to_vec())
 }
 
-async fn rows(state: &AppState, language: Lang, profile: Uuid, access: &Access) -> Result<Vec<HomeRow>, CatalogError> {
+async fn rows(
+    state: &AppState,
+    language: Lang,
+    profile: Uuid,
+    access: &Access,
+    libraries: Vec<catalog::Library>,
+) -> Result<Vec<HomeRow>, CatalogError> {
     let mut rows = Vec::new();
     let resumable = state.catalog.resumable(access, profile, CONTINUE_AT_MOST).await?;
     let mut found = state.catalog.work_summaries(access, &resumable).await?;
@@ -122,7 +131,7 @@ async fn rows(state: &AppState, language: Lang, profile: Uuid, access: &Access) 
             items,
         });
     }
-    for library in state.catalog.libraries_seen(access).await? {
+    for library in libraries {
         let works = state.catalog.recently_added(access, library.id, ROW_AT_MOST).await?;
         let items = cards(state, profile, works, false).await?;
         if !items.is_empty() {

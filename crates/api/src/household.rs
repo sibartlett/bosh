@@ -1067,7 +1067,10 @@ pub(crate) struct ProfileLibrariesRequest {
 
 /// Sets a profile's own order of the libraries, and those it hides from its
 /// Home and navigation (catalog.md#peoples-data): by the profile itself or
-/// its account's main profile. `GET /libraries` lists them so.
+/// its account's main profile. `GET /libraries` lists them so. An order
+/// of null follows the shared order again ("Use the shared order"); to
+/// show or hide a library alone, keeping the order, use
+/// `PUT /profiles/{id}/libraries/hidden`.
 #[utoipa::path(
     put,
     path = "/profiles/{id}/libraries",
@@ -1094,12 +1097,147 @@ pub(crate) async fn set_libraries(
     if let Err(err) = state.accounts.may_set_for(&viewer, id).await {
         return error(err);
     }
-    match state.catalog.set_profile_libraries(id, request.order.as_deref(), &request.hidden).await {
+    if let Some(refused) = too_many(request.order.as_deref().unwrap_or_default(), &request.hidden) {
+        return refused;
+    }
+    libraries_set(state.catalog.set_profile_libraries(id, request.order.as_deref(), &request.hidden).await)
+}
+
+/// More libraries than a request names: refused before any is looked up.
+fn too_many(order: &[Uuid], hidden: &[Uuid]) -> Option<Response> {
+    (order.len() > crate::libraries::LIBRARIES_AT_MOST || hidden.len() > crate::libraries::LIBRARIES_AT_MOST)
+        .then(|| ApiError::invalid("libraries", "libraries.moreThanThereAre").into_response())
+}
+
+fn libraries_set(result: Result<(), catalog::CatalogError>) -> Response {
+    match result {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(catalog::CatalogError::Invalid { field, why }) => ApiError::invalid(field, why).into_response(),
         Err(err) => {
             tracing::error!("a profile's libraries can't be set: {err}");
             ApiError::new(ErrorCode::Internal, "libraries.unreadable").into_response()
+        }
+    }
+}
+
+/// A profile's libraries, as its own page sets them.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ProfileLibrariesView {
+    /// The libraries it sees, in its order, each saying whether it hides
+    /// them from its Home and navigation.
+    items: Vec<crate::libraries::LibraryInfo>,
+    /// It has an order of its own; otherwise it follows the shared one.
+    own_order: bool,
+}
+
+/// A profile's libraries, those its limits let it see, in its own order
+/// (or the shared one), each saying whether it hides it: for the profile
+/// itself or its account's main profile.
+#[utoipa::path(
+    get,
+    path = "/profiles/{id}/libraries",
+    operation_id = "get_profile_libraries",
+    tag = "account",
+    params(("id" = Uuid, Path, description = "The profile")),
+    responses(
+        (status = 200, description = "Its libraries", body = ProfileLibrariesView),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not the profile or its account's main profile", body = ApiError),
+        (status = 404, description = "Not there, or another account's", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn get_libraries(State(state): State<AppState>, headers: HeaderMap, Path(id): Path<Uuid>) -> Response {
+    let viewer = with_session!(state, headers);
+    let profile = match state.accounts.may_set_for(&viewer, id).await {
+        Ok(profile) => profile,
+        Err(err) => return error(err),
+    };
+    let target = crate::Viewer { account: profile.account, profile: profile.id, admin: profile.role.is_admin() };
+    let effective = match crate::profile_limits::effective(&state, &target).await {
+        Ok(effective) => effective,
+        Err(response) => return *response,
+    };
+    match state.catalog.profile_libraries(id).await {
+        Ok(libraries) => {
+            let own_order = libraries.iter().any(|l| l.placed);
+            let items = libraries
+                .into_iter()
+                .filter(|l| effective.access.sees_library(l.library.id))
+                .map(crate::libraries::LibraryInfo::from)
+                .collect();
+            Json(ProfileLibrariesView { items, own_order }).into_response()
+        }
+        Err(err) => {
+            tracing::error!("a profile's libraries can't be read: {err}");
+            ApiError::new(ErrorCode::Internal, "libraries.unreadable").into_response()
+        }
+    }
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct HiddenLibrariesRequest {
+    /// The libraries it hides from its Home and navigation; the rest show.
+    hidden: Vec<Uuid>,
+}
+
+/// Sets the libraries a profile hides from its Home and navigation,
+/// keeping its order (its own, or the shared one it follows): by the
+/// profile itself or its account's main profile.
+#[utoipa::path(
+    put,
+    path = "/profiles/{id}/libraries/hidden",
+    operation_id = "set_profile_hidden_libraries",
+    tag = "account",
+    params(("id" = Uuid, Path, description = "The profile")),
+    request_body = HiddenLibrariesRequest,
+    responses(
+        (status = 204, description = "Set"),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not the profile or its account's main profile", body = ApiError),
+        (status = 404, description = "Not there, or another account's", body = ApiError),
+        (status = 422, description = "Not a library", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn set_hidden_libraries(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(request): Json<HiddenLibrariesRequest>,
+) -> Response {
+    let viewer = with_session!(state, headers);
+    if let Err(err) = state.accounts.may_set_for(&viewer, id).await {
+        return error(err);
+    }
+    if let Some(refused) = too_many(&[], &request.hidden) {
+        return refused;
+    }
+    libraries_set(state.catalog.set_hidden_libraries(id, &request.hidden).await)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_session_from_a_local_address_is_on_the_home_network() {
+        for local in [
+            "192.168.1.20",
+            "10.0.0.5",
+            "172.16.4.1",
+            "169.254.1.1",
+            "127.0.0.1",
+            "::1",
+            "fd00::1",
+            "fe80::1",
+            "::ffff:192.168.1.20",
+        ] {
+            assert!(on_home_network(local), "{local}");
+        }
+        for away in ["8.8.8.8", "2001:db8::1", "::ffff:8.8.8.8", "", "not an address"] {
+            assert!(!on_home_network(away), "{away}");
         }
     }
 }
