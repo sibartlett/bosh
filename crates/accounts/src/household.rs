@@ -307,9 +307,13 @@ impl Accounts {
         id: Uuid,
     ) -> Result<(Profile, Reach), AccountsError> {
         let (profile, reach) = self.reached(viewer, id).await?;
-        if reach == Reach::Administrator {
-            let account = self.account_row(profile.account).await?;
-            self.manage(viewer, &account).await?;
+        // Administration was checked in reaching it; the owner's rule as
+        // `manage`'s.
+        if reach == Reach::Administrator
+            && viewer.role != Role::Owner
+            && self.account_row(profile.account).await?.has_administrator()
+        {
+            return Err(AccountsError::Forbidden(Forbid::OwnerOnly));
         }
         Ok((profile, reach))
     }
@@ -703,12 +707,10 @@ impl Accounts {
         if profile.main {
             return Err(AccountsError::Forbidden(Forbid::MainProfile));
         }
-        match reach {
-            Reach::Itself => return Err(AccountsError::Forbidden(Forbid::NotYours)),
-            Reach::Administrator if profile.role.is_admin() && viewer.role != Role::Owner => {
-                return Err(AccountsError::Forbidden(Forbid::OwnerOnly));
-            }
-            _ => {}
+        // An administrator's profile is the owner's to delete: its account
+        // holds an administrator, which `reached_to_change` saw to.
+        if reach == Reach::Itself {
+            return Err(AccountsError::Forbidden(Forbid::NotYours));
         }
         // Its sessions end with it: moved to another profile, a child's
         // device would be its parent's without the PIN.

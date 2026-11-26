@@ -736,6 +736,7 @@ async fn an_administrator_reaches_the_owners_household_no_more_than_its_account(
         (Method::DELETE, kids.clone(), None),
         (Method::PATCH, kids.clone(), Some(json!({ "name": "Renamed" }))),
         (Method::DELETE, format!("{kids}/pin"), None),
+        (Method::DELETE, format!("{kids}/picture"), None),
         (Method::POST, format!("/api/v1/accounts/{}/profiles", id(&sam_me["account"])), Some(json!({ "name": "X" }))),
     ] {
         let (status, answer) = call(&s, method.clone(), &uri, Some(&alex), body).await;

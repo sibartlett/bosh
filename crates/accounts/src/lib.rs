@@ -257,8 +257,8 @@ pub enum Forbid {
     TheOwner,
     /// The owner's role changes only by handing over.
     OwnersRole,
-    /// Not done to one's own account from Settings: its password is
-    /// changed in Account.
+    /// Not done to one's own account from Settings (disabling, deleting,
+    /// setting its password): its password is changed in Account.
     Yourself,
     /// The main profile goes only with its account.
     MainProfile,
