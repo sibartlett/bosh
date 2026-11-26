@@ -10,12 +10,14 @@
 // foot. Ratings, My List and seasons come with their parts of the server.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate, useOutletContext, useParams } from "react-router";
 import { api, call, Failure, workQuery, type CopyInfo, type Me, type WorkDetail } from "./api";
 import type { components } from "./schema";
 import { folderOf, useFolders, type Folder } from "./folders";
 import { useWaiting } from "./waiting";
-import { audioLabel, duration, isHdr, resolution, timeLeft } from "./format";
+import { andList, audioLabel, date, decimal, duration, isHdr, resolution, size, timeLeft } from "./format";
+import { i18n, locale, t } from "./i18n";
 import { PlayButton } from "./play";
 import { isAdmin, useSetCurrentLibrary } from "./shell";
 import { languageName, subtitleLabel } from "./subtitles";
@@ -36,12 +38,13 @@ export function WorkPage() {
 }
 
 function Work({ id }: { id: string }) {
+  const { t } = useTranslation("work");
   const work = useQuery(workQuery(id));
   useSetCurrentLibrary(work.data?.library?.id ?? null);
   if (work.error instanceof Failure && work.error.status === 404) {
     return (
-      <EmptyState icon="movie" title="There's nothing here" level={1} action={<Link to="/">Go to Home</Link>}>
-        It may have been merged with another, or its files removed.
+      <EmptyState icon="movie" title={t("notFound.title")} level={1} action={<Link to="/">{t("notFound.home")}</Link>}>
+        {t("notFound.body")}
       </EmptyState>
     );
   }
@@ -68,6 +71,7 @@ function useMe(): Me | undefined {
 }
 
 function Loaded({ work }: { work: WorkDetail }) {
+  const { t } = useTranslation(["work", "common"]);
   const me = useMe();
   const admin = me ? isAdmin(me) : false;
   const [chosen, setChosen] = useState<Chosen>({ copy: "best" });
@@ -86,7 +90,7 @@ function Loaded({ work }: { work: WorkDetail }) {
     work.year,
     work.duration_ms ? duration(work.duration_ms) : null,
     work.original_title && work.original_title !== work.title ? work.original_title : null,
-    admin && waiting ? `Named from its ${work.kind === "show" ? "folder" : "file"}` : null,
+    admin && waiting ? (work.kind === "show" ? t("namedFromFolder") : t("namedFromFile")) : null,
   ].filter((fact) => fact != null);
   const back = work.library;
   const shown = shownCopy(work.copies, chosen.copy);
@@ -124,7 +128,7 @@ function Loaded({ work }: { work: WorkDetail }) {
           )}
           {work.date && (
             <dl>
-              <dt>Released</dt>
+              <dt>{t("released")}</dt>
               <dd>{longDate(work.date)}</dd>
             </dl>
           )}
@@ -139,12 +143,12 @@ function Loaded({ work }: { work: WorkDetail }) {
                 <span key={i}>{fact}</span>
               ))}
               {work.content_rating && (
-                <span className="sheet-rating" aria-label={`Rated ${work.content_rating}`}>
+                <span className="sheet-rating" aria-label={t("rated", { rating: work.content_rating })}>
                   {work.content_rating}
                 </span>
               )}
-              {work.genres.length > 0 && <span>{work.genres.join(", ")}</span>}
-              {work.watched && <span className="watched-mark">Watched</span>}
+              {work.genres.length > 0 && <span>{work.genres.join(t("common:list.separator"))}</span>}
+              {work.watched && <span className="watched-mark">{t("watched")}</span>}
             </p>
           </div>
           {flash && <Notice tone={flash.tone} alert={flash.tone === "problem"} title={flash.title} className="page-flash" />}
@@ -167,7 +171,7 @@ function Loaded({ work }: { work: WorkDetail }) {
                   {note.message}
                   {note.undo && (
                     <button type="button" className="link-button" onClick={note.undo}>
-                      Undo
+                      {t("undo")}
                     </button>
                   )}
                 </>
@@ -176,7 +180,7 @@ function Loaded({ work }: { work: WorkDetail }) {
           </div>
           {unidentified && known !== undefined && <Unmatched work={work} waiting={waiting} />}
           {(work.summary || directors.length > 0) && (
-            <section className="sheet-story" aria-label="Synopsis">
+            <section className="sheet-story" aria-label={t("synopsis")}>
               {work.summary && (
                 <p className="story" dir="auto">
                   {work.summary}
@@ -184,10 +188,10 @@ function Loaded({ work }: { work: WorkDetail }) {
               )}
               {directors.length > 0 && (
                 <p className="sheet-byline">
-                  Directed by{" "}
+                  {t("directedBy")}{" "}
                   {directors.map((d, i) => (
                     <span key={d.person}>
-                      {i > 0 && (i === directors.length - 1 ? " and " : ", ")}
+                      {i > 0 && (i === directors.length - 1 ? t("andLast") : t("common:list.separator"))}
                       <Link className="byline-link" to={`/people/${d.person}`} state={{ from: { href: `/works/${work.id}`, label: work.title } }}>
                         {d.name}
                       </Link>
@@ -207,7 +211,7 @@ function Loaded({ work }: { work: WorkDetail }) {
 
 /** A work's kind in a sentence: "movie", "show". */
 function kindWord(kind: string): string {
-  return kind === "show" ? "show" : kind === "movie" ? "movie" : "video";
+  return kind === "show" ? t("work:kinds.show") : kind === "movie" ? t("work:kinds.movie") : t("work:kinds.video");
 }
 
 /**
@@ -217,12 +221,14 @@ function kindWord(kind: string): string {
  * its details are on the way. That it plays is said only when it does.
  */
 function Unmatched({ work, waiting }: { work: WorkDetail; waiting: boolean }) {
+  const { t } = useTranslation("work");
   const what = kindWord(work.kind);
   if (!waiting) {
     return (
-      <Notice tone="trouble" icon="scan" live={false} title="Details on the way." className="page-flash">
+      <Notice tone="trouble" icon="scan" live={false} title={t("unmatched.onTheWay")} className="page-flash">
         <p>
-          Bosh is fetching this {what}'s poster and summary.{work.available && " It plays already."}
+          {t("unmatched.fetching", { what })}
+          {work.available && ` ${t("unmatched.playsAlready")}`}
         </p>
       </Notice>
     );
@@ -232,13 +238,14 @@ function Unmatched({ work, waiting }: { work: WorkDetail; waiting: boolean }) {
       tone="trouble"
       icon="match"
       live={false}
-      title="Not matched yet."
+      title={t("unmatched.notMatched")}
       className="page-flash"
-      action={<Link to="/settings/libraries/match">See it in Needs a match</Link>}
+      action={<Link to="/settings/libraries/match">{t("unmatched.seeIt")}</Link>}
     >
       <p>
-        Bosh couldn't tell which {what} this is, so it shows the name from {work.kind === "show" ? "its folder" : "its file"}.
-        {work.available && " It plays like any other."} Choose the match from More.
+        {work.kind === "show" ? t("unmatched.fromFolder", { what }) : t("unmatched.fromFile", { what })}
+        {work.available && ` ${t("unmatched.playsLikeAny")}`}
+        {` ${t("unmatched.chooseFromMore")}`}
       </p>
     </Notice>
   );
@@ -251,10 +258,10 @@ function uniqueBy(credits: Credit[]): Credit[] {
 }
 
 /** "July 17, 2020", from `YYYY-MM-DD`, wherever the browser is. */
-function longDate(date: string): string {
-  const day = new Date(`${date}T00:00:00Z`);
-  if (Number.isNaN(day.getTime())) return date;
-  return new Intl.DateTimeFormat("en", { dateStyle: "long", timeZone: "UTC" }).format(day);
+function longDate(given: string): string {
+  const day = new Date(`${given}T00:00:00Z`);
+  if (Number.isNaN(day.getTime())) return given;
+  return date(day, { dateStyle: "long", timeZone: "UTC" });
 }
 
 function BackLink({ library, plain }: { library: NonNullable<WorkDetail["library"]>; plain?: boolean }) {
@@ -282,17 +289,17 @@ function shownCopy(copies: CopyInfo[], chosen: string): CopyInfo | undefined {
 
 /** A copy in a watcher's words: "4K · Director's Cut". */
 function copyName(copy: CopyInfo, editions: boolean): string {
-  return [resolution(copy.width, copy.height) ?? "Not yet read", editions ? copy.edition : null]
+  return [resolution(copy.width, copy.height) ?? t("work:notYetRead"), editions ? copy.edition : null]
     .filter(Boolean)
     .join(" · ");
 }
 
 /** What a copy is like, in a watcher's words: "Best picture, in HDR", "Plays on every device". */
 function plainNote(copy: CopyInfo): string | null {
-  if (resolution(copy.width, copy.height) === "4K") return isHdr(copy.dynamic_range) ? "Best picture, in HDR" : "Best picture";
+  if (resolution(copy.width, copy.height) === "4K") return isHdr(copy.dynamic_range) ? t("work:copies.bestHdr") : t("work:copies.best");
   // Until it's read, what it's like isn't known.
   if (!copy.dynamic_range) return null;
-  return isHdr(copy.dynamic_range) ? "HDR" : "Plays on every device";
+  return isHdr(copy.dynamic_range) ? "HDR" : t("work:copies.everyDevice");
 }
 
 /**
@@ -302,12 +309,11 @@ function plainNote(copy: CopyInfo): string | null {
 function offlineList(copies: CopyInfo[], editions: boolean): string | null {
   if (copies.length === 0) return null;
   if (copies.some((c) => resolution(c.width, c.height) === null)) {
-    return copies.length === 1 ? "another copy offline" : `${copies.length} other copies offline`;
+    return t("work:copies.othersOffline", { count: copies.length });
   }
   // Two copies named alike are named once.
   const names = [...new Set(copies.map((c) => copyName(c, editions)))];
-  const said = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
-  return `${said} offline`;
+  return t("work:copies.offline", { copies: andList(names) });
 }
 
 /** A line under a copy in How it plays; `off` says it's offline. */
@@ -330,10 +336,10 @@ function copyBytes(copy: CopyInfo): { bytes: number; files: number } {
 function copyNotes(copy: CopyInfo, admin: boolean, where: string | null): NoteLine[] {
   if (!admin) {
     const plain = plainNote(copy);
-    return [...(plain ? [{ text: plain }] : []), ...(copy.available ? [] : [{ text: "Offline: its folder can't be reached", off: true }])];
+    return [...(plain ? [{ text: plain }] : []), ...(copy.available ? [] : [{ text: t("work:copies.unreachable"), off: true }])];
   }
-  const audio = copy.audio_tracks.find((t) => t.id === copy.audio) ?? copy.audio_tracks[0];
-  const range = copy.dynamic_range ? (rangeWords[copy.dynamic_range] ?? copy.dynamic_range) : "Not yet read";
+  const audio = copy.audio_tracks.find((track) => track.id === copy.audio) ?? copy.audio_tracks[0];
+  const range = copy.dynamic_range ? rangeWord(copy.dynamic_range) : t("work:notYetRead");
   const { bytes, files } = copyBytes(copy);
   const place = [files > 0 ? size(bytes) : null, where].filter(Boolean).join(" · ");
   const lines: NoteLine[] = [{ text: [range, audio ? audioLabel(audio) : null].filter(Boolean).join(" · ") }];
@@ -347,7 +353,7 @@ function copyNotes(copy: CopyInfo, admin: boolean, where: string | null): NoteLi
           {!copy.available && (
             <>
               {place && " · "}
-              <b className="off">Offline</b>
+              <b className="off">{t("work:copies.offlineMark")}</b>
             </>
           )}
         </>
@@ -372,6 +378,7 @@ function PlaybackLine(props: {
   folders: readonly Folder[];
 }) {
   const { work, chosen, plays, onChoose, admin, folders } = props;
+  const { t } = useTranslation("work");
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const copy = shownCopy(work.copies, chosen.copy);
@@ -379,14 +386,14 @@ function PlaybackLine(props: {
   const ids = { copy: useId(), audio: useId(), subtitles: useId() };
   if (!copy) return null;
   const audioId = chosen.audio ?? copy.audio ?? null;
-  const audio = copy.audio_tracks.find((t) => t.id === audioId);
+  const audio = copy.audio_tracks.find((track) => track.id === audioId);
   // The server's subtitles go with the audio it plays unasked; with other
   // audio, it chooses them again as it plays, so none is claimed here.
   const otherAudio = chosen.audio !== undefined && chosen.audio !== copy.audio;
   const subtitlesId = chosen.subtitles !== undefined ? chosen.subtitles : otherAudio ? undefined : (copy.subtitles ?? null);
-  const subtitles = copy.subtitle_tracks.find((t) => t.id === subtitlesId);
+  const subtitles = copy.subtitle_tracks.find((track) => track.id === subtitlesId);
   const subtitlesWords =
-    subtitlesId === undefined ? "Subtitles as usual" : subtitles ? `${subtitleLabel(subtitles)} subtitles` : "Subtitles off";
+    subtitlesId === undefined ? t("plays.subtitlesAsUsual") : subtitles ? t("plays.subtitlesOf", { track: subtitleLabel(subtitles) }) : t("plays.subtitlesOff");
   // Only administrators can bring an offline copy back, so only they are
   // told of one here. The copy shown is offline when every one is, or
   // when it was chosen and has gone since.
@@ -399,9 +406,9 @@ function PlaybackLine(props: {
   const offlineWords = !admin
     ? null
     : work.copies.length > 1 && work.copies.every((c) => !c.available)
-      ? "every copy offline"
+      ? t("plays.everyCopyOffline")
       : !copy.available
-        ? ["offline", others].filter(Boolean).join("; ")
+        ? [t("plays.offline"), others].filter(Boolean).join("; ")
         : others;
   const line: ReactNode[] = [
     quality || offlineWords ? (
@@ -435,24 +442,24 @@ function PlaybackLine(props: {
                   {part}
                 </Fragment>
               ))
-            : "How it plays"}
+            : t("plays.title")}
         </span>
         <Icon name="down" />
       </button>
       <p className="sr-only" role="status">
         {said}
       </p>
-      <Menu label="How it plays" title="How it plays" open={open} onClose={() => setOpen(false)} trigger={trigger} className="settings-menu">
+      <Menu label={t("plays.title")} title={t("plays.title")} open={open} onClose={() => setOpen(false)} trigger={trigger} className="settings-menu">
         <div className="ps-groups">
           {work.copies.length > 1 && (
             <fieldset>
-              <legend>Copy</legend>
+              <legend>{t("plays.copy")}</legend>
               <Choice
                 name={ids.copy}
                 checked={plays === "best"}
-                label="Best for each device"
-                note="Bosh picks what plays best on each screen."
-                onChoose={() => choose({ copy: "best" }, "Copy: best for each device")}
+                label={t("plays.bestForEach")}
+                note={t("plays.bestNote")}
+                onChoose={() => choose({ copy: "best" }, t("plays.copyBestSaid"))}
               />
               {work.copies.map((c) => (
                 <Choice
@@ -463,48 +470,48 @@ function PlaybackLine(props: {
                   label={copyName(c, editions)}
                   notes={copyNotes(c, admin, admin ? whereOf(c) : null)}
                   // Another copy has its own tracks.
-                  onChoose={() => choose({ copy: c.id }, `Copy: ${copyName(c, editions)}`)}
+                  onChoose={() => choose({ copy: c.id }, t("plays.copySaid", { copy: copyName(c, editions) }))}
                 />
               ))}
             </fieldset>
           )}
           {copy.audio_tracks.length > 0 && (
             <fieldset>
-              <legend>Audio</legend>
-              {copy.audio_tracks.map((t) => (
+              <legend>{t("plays.audio")}</legend>
+              {copy.audio_tracks.map((track) => (
                 <Choice
-                  key={t.id}
+                  key={track.id}
                   name={ids.audio}
-                  checked={t.id === audioId}
-                  label={audioLabel(t)}
-                  onChoose={() => choose({ ...chosen, audio: t.id }, `Audio: ${audioLabel(t)}`)}
+                  checked={track.id === audioId}
+                  label={audioLabel(track)}
+                  onChoose={() => choose({ ...chosen, audio: track.id }, t("plays.audioSaid", { track: audioLabel(track) }))}
                 />
               ))}
             </fieldset>
           )}
           {copy.subtitle_tracks.length > 0 && (
             <fieldset>
-              <legend>Subtitles</legend>
+              <legend>{t("plays.subtitles")}</legend>
               <Choice
                 name={ids.subtitles}
                 checked={subtitlesId === null}
-                label="Off"
-                onChoose={() => choose({ ...chosen, subtitles: null }, "Subtitles off")}
+                label={t("plays.off")}
+                onChoose={() => choose({ ...chosen, subtitles: null }, t("plays.subtitlesOff"))}
               />
-              {copy.subtitle_tracks.map((t) => (
+              {copy.subtitle_tracks.map((track) => (
                 <Choice
-                  key={t.id}
+                  key={track.id}
                   name={ids.subtitles}
-                  checked={t.id === subtitlesId}
-                  label={subtitleLabel(t)}
-                  onChoose={() => choose({ ...chosen, subtitles: t.id }, `Subtitles: ${subtitleLabel(t)}`)}
+                  checked={track.id === subtitlesId}
+                  label={subtitleLabel(track)}
+                  onChoose={() => choose({ ...chosen, subtitles: track.id }, t("plays.subtitlesSaid", { track: subtitleLabel(track) }))}
                 />
               ))}
             </fieldset>
           )}
         </div>
         {(copy.audio_tracks.length > 0 || copy.subtitle_tracks.length > 0) && (
-          <p className="picker-note">Bosh remembers these for this {work.kind === "show" ? "show" : "movie"}.</p>
+          <p className="picker-note">{work.kind === "show" ? t("plays.remembersShow") : t("plays.remembersMovie")}</p>
         )}
       </Menu>
     </div>
@@ -563,16 +570,10 @@ function fromWork(work: WorkDetail) {
 /** How many credits a list has before it offers to search them. */
 const SEARCH_FROM = 24;
 
-const crewWords: Record<string, string> = {
-  director: "Director",
-  writer: "Writer",
-  producer: "Producer",
-  composer: "Music",
-};
-
-/** A crew role in words: "Director", "Music". */
+/** A crew role in words: "Director", "Music"; one the client doesn't know, as the server names it. */
 export function roleWord(role: string): string {
-  return crewWords[role] ?? role.charAt(0).toUpperCase() + role.slice(1);
+  const key = `work:crew.${role}`;
+  return i18n.exists(key) ? t(key as `work:crew.${"director" | "writer" | "producer" | "composer"}`) : role.charAt(0).toLocaleUpperCase(locale()) + role.slice(1);
 }
 
 /** A row in Cast & crew: one person, with every part they had in it. */
@@ -619,32 +620,34 @@ export function initials(name: string): string {
 }
 
 function Credits({ work }: { work: WorkDetail }) {
+  const { t } = useTranslation("work");
   const [find, setFind] = useState("");
   const heading = useId();
   if (work.credits.length === 0) return null;
   const { cast, crew } = entries(work.credits);
   const total = cast.length + crew.length;
-  const words = find.trim().toLocaleLowerCase();
-  const matches = (entry: Entry) => !words || entry.name.toLocaleLowerCase().includes(words) || entry.part.toLocaleLowerCase().includes(words);
+  const lower = (text: string) => text.toLocaleLowerCase(locale());
+  const words = lower(find.trim());
+  const matches = (entry: Entry) => !words || lower(entry.name).includes(words) || lower(entry.part).includes(words);
   const groups = (
     [
-      ["Cast", cast.filter(matches)],
-      ["Crew", crew.filter(matches)],
+      [t("credits.cast"), cast.filter(matches)],
+      [t("credits.crew"), crew.filter(matches)],
     ] as const
   ).filter(([, list]) => list.length > 0);
   const shown = groups.reduce((n, [, list]) => n + list.length, 0);
   return (
     <section className="credits" aria-labelledby={heading}>
       <div className="credit-heading">
-        <h2 id={heading}>Cast &amp; crew</h2>
+        <h2 id={heading}>{t("credits.title")}</h2>
         <span className="credit-count" role="status">
-          {words ? `${shown} of ${total} credits` : total === 1 ? "1 credit" : `${total} credits`}
+          {words ? t("credits.someOf", { count: total, shown, total }) : t("credits.count", { count: total })}
         </span>
       </div>
       {total > SEARCH_FROM && (
         <label className="credit-search">
           <Icon name="search" />
-          <input type="search" aria-label="Find a person or role in these credits" placeholder="Find a person or role" value={find} onChange={(e) => setFind(e.target.value)} />
+          <input type="search" aria-label={t("credits.findLabel")} placeholder={t("credits.find")} value={find} onChange={(e) => setFind(e.target.value)} />
         </label>
       )}
       {groups.map(([label, list]) => (
@@ -674,9 +677,9 @@ function Credits({ work }: { work: WorkDetail }) {
       ))}
       {shown === 0 && (
         <p className="no-credit">
-          No matching credits.{" "}
+          {t("credits.noMatches")}{" "}
           <button type="button" className="link-button" onClick={() => setFind("")}>
-            Clear search
+            {t("credits.clearSearch")}
           </button>
         </p>
       )}
@@ -686,32 +689,17 @@ function Credits({ work }: { work: WorkDetail }) {
 
 /* ---- Copies and files ---- */
 
-const rangeWords: Record<string, string> = {
-  sdr: "SDR",
-  hdr10: "HDR10",
-  hdr10plus: "HDR10+",
-  hlg: "HLG",
-  dolby_vision: "Dolby Vision",
-};
-
-/** Bytes as people say them: "23.4 GB", "812 MB". */
-export function size(bytes: number): string {
-  const units = ["bytes", "KB", "MB", "GB", "TB"];
-  let n = bytes;
-  let unit = 0;
-  while (n >= 1000 && unit < units.length - 1) {
-    n /= 1000;
-    unit += 1;
-  }
-  const shown = unit === 0 ? String(n) : n >= 100 ? n.toFixed(0) : n.toFixed(1);
-  return `${shown}\u00a0${units[unit]}`;
+/** A dynamic range's name: "HDR10", "Dolby Vision"; one the client doesn't know, as the server names it. */
+function rangeWord(range: string): string {
+  const key = `work:ranges.${range}`;
+  return i18n.exists(key) ? t(key as `work:ranges.${"sdr" | "hdr10" | "hdr10plus" | "hlg" | "dolby_vision"}`) : range;
 }
 
 /** A file's video in a line: "hevc · 3840 × 1600 · 52.1 Mbps". */
 function videoLine(file: components["schemas"]["FileInfo"]): string {
-  const rate = file.bit_rate ? `${(file.bit_rate / 1_000_000).toFixed(1)}\u00a0Mbps` : null;
+  const rate = file.bit_rate ? t("common:size.mbps", { n: decimal(file.bit_rate / 1_000_000, 1) }) : null;
   const frame = file.width && file.height ? `${file.width} × ${file.height}` : null;
-  return [file.video_codec, frame, rate].filter(Boolean).join(" · ") || "Not yet read";
+  return [file.video_codec, frame, rate].filter(Boolean).join(" · ") || t("work:notYetRead");
 }
 
 /**
@@ -720,22 +708,23 @@ function videoLine(file: components["schemas"]["FileInfo"]): string {
  * then rather than what the page is for.
  */
 function CopiesAndFiles({ copies }: { copies: CopyInfo[] }) {
+  const { t } = useTranslation("work");
   const heading = useId();
   return (
     <section className="adm-files" aria-labelledby={heading}>
       <details className="files-fold">
         <summary>
           <h2 id={heading}>
-            Copies and files <span className="pill">Administrators</span>
+            <Trans t={t} i18nKey="files.title" components={{ pill: <span className="pill" /> }} />
           </h2>
           <Icon name="down" />
         </summary>
-        <p className="files-sub">Each copy's files, as Bosh read them.</p>
+        <p className="files-sub">{t("files.sub")}</p>
         <ul className="copy-files">
           {copies.map((copy) => {
             const files = copy.files ?? [];
             const { bytes, files: distinct } = copyBytes(copy);
-            const title = [copy.edition, resolution(copy.width, copy.height) ?? "Not yet read", copy.dynamic_range ? rangeWords[copy.dynamic_range] : null]
+            const title = [copy.edition, resolution(copy.width, copy.height) ?? t("notYetRead"), copy.dynamic_range ? rangeWord(copy.dynamic_range) : null]
               .filter(Boolean)
               .join(" · ");
             return (
@@ -746,68 +735,68 @@ function CopiesAndFiles({ copies }: { copies: CopyInfo[] }) {
                     <span className="cf-title">
                       <strong>{title}</strong>
                       <small>
-                        {size(bytes)} · {distinct === 1 ? "1 file" : `${distinct} files`}
+                        {size(bytes)} · {t("files.count", { count: distinct })}
                       </small>
                     </span>
-                    <span className={copy.available ? "pill ok" : "pill bad"}>{copy.available ? "Online" : "Offline"}</span>
+                    <span className={copy.available ? "pill ok" : "pill bad"}>{copy.available ? t("files.online") : t("files.offline")}</span>
                   </summary>
                   <dl className="probe">
                     {files.map((file, i) => (
                       // Parts, in the order it plays them: one file may be two.
                       <Fragment key={i}>
                         <div>
-                          <dt>{files.length > 1 ? `Part ${i + 1}` : "File"}</dt>
+                          <dt>{files.length > 1 ? t("files.part", { n: i + 1 }) : t("files.file")}</dt>
                           <dd className="path">
                             {file.path}
-                            {!file.available && " (can't be reached)"}
+                            {!file.available && ` ${t("files.unreachable")}`}
                           </dd>
                         </div>
                         <div>
-                          <dt>Container</dt>
-                          <dd>{file.container ?? "Not yet read"}</dd>
+                          <dt>{t("files.container")}</dt>
+                          <dd>{file.container ?? t("notYetRead")}</dd>
                         </div>
                         <div>
-                          <dt>Video</dt>
+                          <dt>{t("files.video")}</dt>
                           <dd>{videoLine(file)}</dd>
                         </div>
                         {files.length > 1 && (
                           <div>
-                            <dt>Size</dt>
+                            <dt>{t("files.size")}</dt>
                             <dd>{size(file.size)}</dd>
                           </div>
                         )}
                       </Fragment>
                     ))}
                     <div>
-                      <dt>Audio</dt>
+                      <dt>{t("files.audio")}</dt>
                       <dd>
                         {copy.audio_tracks.length > 0 ? (
                           <ul>
-                            {copy.audio_tracks.map((t) => (
-                              <li key={t.id}>{audioLabel(t)}</li>
+                            {copy.audio_tracks.map((track) => (
+                              <li key={track.id}>{audioLabel(track)}</li>
                             ))}
                           </ul>
                         ) : (
-                          "None"
+                          t("files.none")
                         )}
                       </dd>
                     </div>
                     <div>
-                      <dt>Subtitles</dt>
+                      <dt>{t("files.subtitles")}</dt>
                       <dd>
                         {copy.subtitle_tracks.length > 0 ? (
                           <ul>
-                            {copy.subtitle_tracks.map((t) => (
-                              <li key={t.id}>{subtitleLabel(t)}</li>
+                            {copy.subtitle_tracks.map((track) => (
+                              <li key={track.id}>{subtitleLabel(track)}</li>
                             ))}
                           </ul>
                         ) : (
-                          "None"
+                          t("files.none")
                         )}
                       </dd>
                     </div>
                     <div>
-                      <dt>{distinct > 1 ? "Total size" : "Size"}</dt>
+                      <dt>{distinct > 1 ? t("files.totalSize") : t("files.size")}</dt>
                       <dd>{size(bytes)}</dd>
                     </div>
                   </dl>
@@ -825,19 +814,16 @@ function CopiesAndFiles({ copies }: { copies: CopyInfo[] }) {
 
 /** A provider's name as people know it. */
 function providerName(provider?: string | null): string {
-  const names: Record<string, string> = { tmdb: "TMDB", imdb: "IMDb", tvdb: "TVDB" };
-  return provider ? (names[provider] ?? provider.toUpperCase()) : "the provider";
+  if (!provider) return t("work:providers.unknown");
+  const key = `work:providers.${provider}`;
+  return i18n.exists(key) ? t(key as `work:providers.${"tmdb" | "imdb" | "tvdb"}`) : provider.toLocaleUpperCase(locale());
 }
 
 /** Where a value or a picture came from, in words. */
 function sourceName(source: string, provider?: string | null): string {
-  const names: Record<string, string> = {
-    local: "the files beside it",
-    embedded: "the file",
-    generated: "the file's name",
-    owner: "an edit",
-  };
-  return source === "provider" ? providerName(provider) : (names[source] ?? source);
+  if (source === "provider") return providerName(provider);
+  const key = `work:sources.${source}`;
+  return i18n.exists(key) ? t(key as `work:sources.${"local" | "embedded" | "generated" | "owner"}`) : source;
 }
 
 /** The work as a mark left it: watched or not, and its place, resumed or held. */
@@ -855,15 +841,16 @@ function withMark(work: WorkDetail, state: WatchedState): WorkDetail {
 
 /** What marking it does, under More's item. */
 function markNote(work: WorkDetail): string {
-  if (!work.watched) return work.resume ? "Takes it off Continue Watching" : "Shows it as seen";
+  if (!work.watched) return work.resume ? t("work:mark.takesOff") : t("work:mark.showsSeen");
   const held = work.held;
   const length = held?.duration_ms ?? work.duration_ms;
-  if (held && length) return `Back to Resume, ${timeLeft(held.position_ms, length)}`;
-  return "It shows as not seen again";
+  if (held && length) return t("work:mark.backToResume", { left: timeLeft(held.position_ms, length) });
+  return t("work:mark.notSeenAgain");
 }
 
 function MoreMenu(props: { work: WorkDetail; admin: boolean; onDone: (flash: Flash) => void; onMarked: (note: Note | null) => void }) {
   const { work, onDone, onMarked } = props;
+  const { t } = useTranslation("work");
   const [open, setOpen] = useState(false);
   const [dialog, setDialog] = useState<"fix" | "edit" | "art" | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -874,14 +861,14 @@ function MoreMenu(props: { work: WorkDetail; admin: boolean; onDone: (flash: Fla
       client.setQueryData<WorkDetail>(["work", work.id], (was) => was && withMark(was, state));
       void refreshWatchState(client, work.id);
       if (undoing) {
-        onMarked({ message: "Undone." });
+        onMarked({ message: t("mark.undone") });
         // The Undo pressed has gone: back to More.
         trigger.current?.focus();
         return;
       }
       const undo = { watched: state.was_watched, restore: state.undo };
       onMarked({
-        message: state.watched ? "Marked as watched." : "Marked as unwatched.",
+        message: state.watched ? t("mark.watched") : t("mark.unwatched"),
         undo: () => mark.mutate({ body: undo, undoing: true }),
       });
     },
@@ -893,7 +880,7 @@ function MoreMenu(props: { work: WorkDetail; admin: boolean; onDone: (flash: Fla
   const tmdb = work.ids.find((id) => id.provider === "tmdb")?.value;
   const scan = useMutation({
     mutationFn: () => call(api.POST("/api/v1/works/{id}/scan", { params: { path: { id: work.id } } })),
-    onSuccess: () => onDone({ tone: "good", title: "Scanning its folder. Changed or new files show here as they're found." }),
+    onSuccess: () => onDone({ tone: "good", title: t("more.scanning") }),
     onError: (error) => onDone({ tone: "problem", title: error.message }),
   });
   const openDialog = (which: "fix" | "edit" | "art") => {
@@ -905,14 +892,14 @@ function MoreMenu(props: { work: WorkDetail; admin: boolean; onDone: (flash: Fla
     // Back to More once the dialog has closed: its item has gone with the menu.
     setTimeout(() => trigger.current?.focus(), 0);
   };
-  const matchWord = tmdb ? "Fix the match" : "Choose the match";
+  const matchWord = tmdb ? t("more.fixMatch") : t("more.chooseMatch");
   return (
     <div className="more-group">
       <button ref={trigger} type="button" className="sheet-secondary" aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen(!open)}>
         <Icon name="more" />
-        More
+        {t("more.title")}
       </button>
-      <Menu label={`More for ${work.title}`} title="More" open={open} onClose={() => setOpen(false)} trigger={trigger} className="more-menu">
+      <Menu label={t("more.for", { title: work.title })} title={t("more.title")} open={open} onClose={() => setOpen(false)} trigger={trigger} className="more-menu">
         <button
           type="button"
           disabled={mark.isPending}
@@ -924,30 +911,32 @@ function MoreMenu(props: { work: WorkDetail; admin: boolean; onDone: (flash: Fla
         >
           <Icon name={work.watched ? "minus" : "check"} />
           <span>
-            {work.watched ? "Mark as unwatched" : "Mark as watched"}
+            {work.watched ? t("more.markUnwatched") : t("more.markWatched")}
             <small>{markNote(work)}</small>
           </span>
         </button>
         {props.admin && (
           <>
-            <p className="menu-head">For administrators</p>
+            <p className="menu-head">{t("more.forAdmins")}</p>
             <button type="button" onClick={() => openDialog("fix")}>
           <Icon name="match" />
           <span>
             {matchWord}
-            <small>{tmdb ? `Matched to TMDB ${tmdb}` : "Not matched to a provider yet"}</small>
+            <small>{tmdb ? t("more.matchedTo", { id: tmdb }) : t("more.notMatched")}</small>
           </span>
         </button>
         <button type="button" onClick={() => openDialog("edit")}>
           <Icon name="pencil" />
           <span>
-            Edit details<small>Title, summary, genres and more</small>
+            {t("edit.title")}
+            <small>{t("more.editHint")}</small>
           </span>
         </button>
         <button type="button" onClick={() => openDialog("art")}>
           <Icon name="image" />
           <span>
-            Choose artwork<small>Poster and backdrop</small>
+            {t("art.title")}
+            <small>{t("more.artHint")}</small>
           </span>
         </button>
         <button
@@ -961,7 +950,8 @@ function MoreMenu(props: { work: WorkDetail; admin: boolean; onDone: (flash: Fla
         >
           <Icon name="scan" />
           <span>
-            Scan its folder<small>Look for changed or new files now</small>
+            {t("more.scan")}
+            <small>{t("more.scanHint")}</small>
           </span>
         </button>
           </>
@@ -974,37 +964,35 @@ function MoreMenu(props: { work: WorkDetail; admin: boolean; onDone: (flash: Fla
         className="adm-dialog wide"
         description={
           tmdb ? (
-            <>
-              Now matched to{" "}
-              <strong>
-                {work.title}
-                {work.year != null && ` (${work.year})`}
-              </strong>
-              , TMDB {tmdb}. Another match replaces its details and artwork; your own edits stay.
-            </>
+            <Trans
+              t={t}
+              i18nKey="fix.now"
+              values={{ id: tmdb }}
+              components={{ work: <strong>{work.year != null ? t("fix.titleYear", { title: work.title, year: work.year }) : work.title}</strong> }}
+            />
           ) : (
-            <>Bosh couldn't tell which film this is. The one you choose gives it its details and artwork.</>
+            t("fix.none")
           )
         }
-        actions={<Button onClick={close}>Cancel</Button>}
+        actions={<Button onClick={close}>{t("fix.cancel")}</Button>}
       >
         <FixBody work={work} current={tmdb} onClose={close} onDone={onDone} />
       </Dialog>
       <Dialog
         open={dialog === "edit"}
         onClose={close}
-        title="Edit details"
+        title={t("edit.title")}
         className="adm-dialog wide"
-        description="Each field you change becomes your own and stays through refreshes. The value it replaced is kept, so you can go back to it."
+        description={t("edit.description")}
       >
         <EditBody work={work} onClose={close} />
       </Dialog>
       <Dialog
         open={dialog === "art"}
         onClose={close}
-        title="Choose artwork"
+        title={t("art.title")}
         className="adm-dialog wide"
-        description="Without a choice, Bosh uses local artwork, then the file's own, then the provider's best in the library's language. A choice saves at once."
+        description={t("art.description")}
       >
         <ArtworkBody work={work} onClose={close} />
       </Dialog>
@@ -1014,12 +1002,12 @@ function MoreMenu(props: { work: WorkDetail; admin: boolean; onDone: (flash: Fla
 
 /** Why a candidate scored as it did, for and against. */
 function reasons(candidate: Candidate): [boolean, string][] {
-  const why: [boolean, string][] = [[candidate.same_title, candidate.same_title ? "The title matches" : "The title differs"]];
+  const why: [boolean, string][] = [[candidate.same_title, candidate.same_title ? t("work:fix.titleMatches") : t("work:fix.titleDiffers")]];
   if (candidate.years_off != null) {
     why.push(
       candidate.years_off === 0
-        ? [true, `The year matches: ${candidate.year}`]
-        : [false, `The year is ${candidate.years_off} ${candidate.years_off === 1 ? "year" : "years"} off`],
+        ? [true, t("work:fix.yearMatches", { year: candidate.year })]
+        : [false, t("work:fix.yearOff", { count: candidate.years_off })],
     );
   }
   return why;
@@ -1027,7 +1015,7 @@ function reasons(candidate: Candidate): [boolean, string][] {
 
 /** A candidate's name: "Tenet (2020)". */
 function candidateName(candidate: Candidate): string {
-  return candidate.year != null ? `${candidate.title} (${candidate.year})` : candidate.title;
+  return candidate.year != null ? t("work:fix.titleYear", { title: candidate.title, year: candidate.year }) : candidate.title;
 }
 
 /**
@@ -1036,6 +1024,7 @@ function candidateName(candidate: Candidate): string {
  * entering an id.
  */
 function FixBody({ work, current, onClose, onDone }: { work: WorkDetail; current?: string; onClose: () => void; onDone: (flash: Flash) => void }) {
+  const { t } = useTranslation("work");
   const client = useQueryClient();
   const navigate = useNavigate();
   const [search, setSearch] = useState<{ title: string; year: number | null }>({ title: work.title, year: work.year ?? null });
@@ -1057,12 +1046,12 @@ function FixBody({ work, current, onClose, onDone }: { work: WorkDetail; current
     mutationFn: (to: { provider: string; id: string; name?: string }) =>
       call(api.POST("/api/v1/works/{id}/match", { params: { path: { id: work.id } }, body: { provider: to.provider, id: to.id } })),
     onSuccess: (result, to) => {
-      const said = `Matched to ${to.name ?? `${providerName(to.provider)} ${to.id}`}. Bosh is fetching its artwork.`;
+      const said = t("fix.matched", { name: to.name ?? t("fix.providerId", { provider: providerName(to.provider), id: to.id }) });
       onClose();
       // Its details, its place in lists and searches: all of it changes.
       void client.invalidateQueries();
       if (result.merged) {
-        navigate(`/works/${result.work}`, { state: { flash: `${said} It was already in your libraries, so this copy joined it.` } });
+        navigate(`/works/${result.work}`, { state: { flash: t("fix.merged", { said }) } });
       } else {
         onDone({ tone: "good", title: said });
       }
@@ -1092,9 +1081,9 @@ function FixBody({ work, current, onClose, onDone }: { work: WorkDetail; current
         ) : candidates.error ? (
           <Problem error={candidates.error} retry={() => void candidates.refetch()} />
         ) : list.length === 0 ? (
-          <p className="cand-none">No candidates. Search with another title or year, or enter an id.</p>
+          <p className="cand-none">{t("fix.noCandidates")}</p>
         ) : (
-          <ol className="cand-list" aria-label="Candidates, best first">
+          <ol className="cand-list" aria-label={t("fix.candidates")}>
             {list.map((c, i) => {
               const isCurrent = c.provider === "tmdb" && c.id === current;
               const why = reasons(c);
@@ -1109,7 +1098,7 @@ function FixBody({ work, current, onClose, onDone }: { work: WorkDetail; current
                       {c.year != null && <span>{c.year}</span>}
                     </h3>
                     <p className="cand-meta">
-                      Movie · {providerName(c.provider)} {c.id}
+                      {t("fix.meta", { provider: providerName(c.provider), id: c.id })}
                       {c.original_title && c.original_title !== c.title && ` · ${c.original_title}`}
                     </p>
                     <p className="cand-score">
@@ -1117,17 +1106,17 @@ function FixBody({ work, current, onClose, onDone }: { work: WorkDetail; current
                         <span style={{ width: `${c.score}%` }} />
                       </span>
                       <span>
-                        Score {c.score}
-                        <span className="sr-only"> out of 100</span>
+                        {t("fix.score", { score: c.score })}
+                        <span className="sr-only"> {t("fix.outOf100")}</span>
                       </span>
-                      {i === 0 && !isCurrent && <span className="pill">Best match</span>}
-                      {isCurrent && <span className="pill ok">Current match</span>}
+                      {i === 0 && !isCurrent && <span className="pill">{t("fix.best")}</span>}
+                      {isCurrent && <span className="pill ok">{t("fix.current")}</span>}
                     </p>
-                    <ul className="why" aria-label={`Why it scored ${c.score}`}>
+                    <ul className="why" aria-label={t("fix.why", { score: c.score })}>
                       {why.map(([good, text]) => (
                         <li key={text} className={good ? "for" : "against"}>
                           <Icon name={good ? "check" : "minus"} />
-                          <span className="sr-only">{good ? "For: " : "Against: "}</span>
+                          <span className="sr-only">{good ? t("fix.for") : t("fix.against")} </span>
                           {text}
                         </li>
                       ))}
@@ -1135,15 +1124,15 @@ function FixBody({ work, current, onClose, onDone }: { work: WorkDetail; current
                   </div>
                   {!isCurrent && (
                     <Button
-                      aria-label={`Choose ${candidateName(c)}`}
-                      busy={match.isPending && match.variables?.id === c.id && asked === "list" ? "Choosing…" : false}
+                      aria-label={t("fix.chooseName", { name: candidateName(c) })}
+                      busy={match.isPending && match.variables?.id === c.id && asked === "list" ? t("fix.choosing") : false}
                       disabled={match.isPending}
                       onClick={() => {
                         setAsked("list");
                         match.mutate({ provider: c.provider, id: c.id, name: candidateName(c) });
                       }}
                     >
-                      Choose
+                      {t("fix.choose")}
                     </Button>
                   )}
                 </li>
@@ -1154,37 +1143,37 @@ function FixBody({ work, current, onClose, onDone }: { work: WorkDetail; current
       </div>
       <div className="other-ways">
         <form className="other-way" onSubmit={searchAgain} noValidate>
-          <h4>Search again</h4>
+          <h4>{t("fix.searchAgain")}</h4>
           <div className="row">
-            <Field label="Title" name="title" defaultValue={search.title} autoComplete="off" className="grow" />
-            <Field label="Year (optional)" name="year" defaultValue={search.year ?? ""} inputMode="numeric" autoComplete="off" required={false} className="year" />
+            <Field label={t("fix.title")} name="title" defaultValue={search.title} autoComplete="off" className="grow" />
+            <Field label={t("fix.year")} name="year" defaultValue={search.year ?? ""} inputMode="numeric" autoComplete="off" required={false} className="year" />
             <Button type="submit" icon="search">
-              Search
+              {t("fix.search")}
             </Button>
           </div>
         </form>
         <form className="other-way" onSubmit={lookUp} noValidate>
-          <h4>Enter an id</h4>
+          <h4>{t("fix.enterId")}</h4>
           <div className="row">
-            <Field label="Provider">
+            <Field label={t("fix.provider")}>
               {(control) => (
                 <select {...control} name="provider" defaultValue="tmdb">
-                  <option value="tmdb">TMDB</option>
-                  <option value="imdb">IMDb</option>
+                  <option value="tmdb">{t("providers.tmdb")}</option>
+                  <option value="imdb">{t("providers.imdb")}</option>
                 </select>
               )}
             </Field>
             <Field
-              label="Id"
+              label={t("fix.id")}
               name="id"
               autoComplete="off"
               spellCheck={false}
               className="grow"
-              hint="From the film's address on the provider's site, like 577922 on TMDB or tt6723592 on IMDb."
+              hint={t("fix.idHint")}
               error={asked === "id" ? idError : undefined}
             />
-            <Button type="submit" busy={match.isPending && asked === "id" ? "Looking up…" : false}>
-              Look up
+            <Button type="submit" busy={match.isPending && asked === "id" ? t("fix.lookingUp") : false}>
+              {t("fix.lookUp")}
             </Button>
           </div>
         </form>
@@ -1193,20 +1182,15 @@ function FixBody({ work, current, onClose, onDone }: { work: WorkDetail; current
   );
 }
 
-const fieldLabels: Record<string, string> = {
-  title: "Title",
-  sort_title: "Sort title",
-  original_title: "Original title",
-  date: "Release date",
-  content_rating: "Rating",
-  genres: "Genres",
-  tagline: "Tagline",
-  summary: "Summary",
-};
+/** A field's name: "Sort title"; one the client doesn't know, as the server names it. */
+function fieldLabel(field: string): string {
+  const key = `work:fields.${field}`;
+  return i18n.exists(key) ? t(key as `work:fields.${"title" | "sort_title" | "original_title" | "date" | "content_rating" | "genres" | "tagline" | "summary"}`) : field;
+}
 
 /** A field's value as its control shows it: genres joined by commas. */
 function valueText(value: unknown): string {
-  if (Array.isArray(value)) return value.map(String).join(", ");
+  if (Array.isArray(value)) return value.map(String).join(t("common:list.separator"));
   return value == null ? "" : String(value);
 }
 
@@ -1223,7 +1207,7 @@ function valueOf(field: string, text: string): string[] | string | null {
 
 /** "Nov 24, 2026", from milliseconds since 1970. */
 function shortDay(ms: number): string {
-  return new Intl.DateTimeFormat("en", { dateStyle: "medium" }).format(new Date(ms));
+  return date(ms, { dateStyle: "medium" });
 }
 
 /**
@@ -1232,6 +1216,7 @@ function shortDay(ms: number): string {
  * press goes back to it.
  */
 function EditBody({ work, onClose }: { work: WorkDetail; onClose: () => void }) {
+  const { t } = useTranslation("work");
   const client = useQueryClient();
   const key = ["fields", work.id];
   const fields = useQuery({
@@ -1239,7 +1224,7 @@ function EditBody({ work, onClose }: { work: WorkDetail; onClose: () => void }) 
     queryFn: () => call(api.GET("/api/v1/works/{id}/fields", { params: { path: { id: work.id } } })),
     staleTime: 0,
   });
-  const [said, setSaid] = useState("Changes save as you make them.");
+  const [said, setSaid] = useState(() => t("edit.saveAsYouGo"));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const change = useMutation({
     mutationFn: (body: { field: string; set?: unknown; revert?: true }) =>
@@ -1252,8 +1237,8 @@ function EditBody({ work, onClose }: { work: WorkDetail; onClose: () => void }) 
     onSuccess: (answer: WorkFields, body) => {
       client.setQueryData(key, answer);
       void client.invalidateQueries({ queryKey: ["work", work.id] });
-      const label = fieldLabels[body.field] ?? body.field;
-      setSaid(body.revert ? `${label} went back to the value it replaced.` : `Saved ${label.toLowerCase()}.`);
+      const label = fieldLabel(body.field);
+      setSaid(body.revert ? t("edit.wentBack", { label }) : t("edit.saved", { label: label.toLocaleLowerCase(locale()) }));
       setErrors(({ [body.field]: _, ...rest }) => rest);
     },
     onError: (error, body) => {
@@ -1285,7 +1270,7 @@ function EditBody({ work, onClose }: { work: WorkDetail; onClose: () => void }) 
           {said}
         </p>
         <Button kind="primary" onClick={onClose}>
-          Done
+          {t("done")}
         </Button>
       </div>
     </>
@@ -1294,10 +1279,11 @@ function EditBody({ work, onClose }: { work: WorkDetail; onClose: () => void }) 
 
 function FieldRow(props: { info: FieldInfo; provider?: string | null; error?: string; onSave: (value: unknown) => void; onRevert: () => void }) {
   const { info, provider } = props;
+  const { t } = useTranslation("work");
   const id = useId();
   const shown = valueText(info.value);
   const [draft, setDraft] = useState(shown);
-  const label = fieldLabels[info.field] ?? info.field;
+  const label = fieldLabel(info.field);
   const save = () => {
     const value = valueOf(info.field, draft);
     if (valueText(value) !== shown) props.onSave(value);
@@ -1341,17 +1327,17 @@ function FieldRow(props: { info: FieldInfo; provider?: string | null; error?: st
           <>
             <Icon name="pencil" />
             <span>
-              Your edit{replaced?.on ? `, ${shortDay(replaced.on)}` : ""}.
-              {replaced && from && ` It replaced the value from ${from}: “${valueText(replaced.value) || "nothing"}”.`}
+              {replaced?.on ? t("edit.yourEditOn", { day: shortDay(replaced.on) }) : t("edit.yourEdit")}
+              {replaced && from && ` ${t("edit.replaced", { from, value: valueText(replaced.value) || t("edit.nothing") })}`}
             </span>
             {replaced && (
               <Button kind="quiet" onClick={props.onRevert}>
-                {replaced.source === "provider" ? `Use ${providerName(provider)}'s` : "Go back to it"}
+                {replaced.source === "provider" ? t("edit.useProvider", { provider: providerName(provider) }) : t("edit.goBack")}
               </Button>
             )}
           </>
         ) : (
-          <span>{shown ? `From ${sourceName(info.source, provider)}` : "Not set"}</span>
+          <span>{shown ? t("edit.from", { source: sourceName(info.source, provider) }) : t("edit.notSet")}</span>
         )}
       </p>
     </div>
@@ -1361,10 +1347,10 @@ function FieldRow(props: { info: FieldInfo; provider?: string | null; error?: st
 /** A picture's label: "TMDB · English", "The file · No text". */
 function pictureLabel(option: components["schemas"]["ArtworkOptionInfo"], provider: string): string {
   // A choice whose picture the work no longer lists.
-  if (option.source === "owner") return "Your choice";
+  if (option.source === "owner") return t("work:art.yourChoice");
   const from = sourceName(option.source, provider);
-  const named = from.charAt(0).toUpperCase() + from.slice(1);
-  return `${named} · ${option.language ? languageName(option.language) : "No text"}`;
+  const named = from.charAt(0).toLocaleUpperCase(locale()) + from.slice(1);
+  return `${named} · ${option.language ? languageName(option.language) : t("work:art.noText")}`;
 }
 
 /**
@@ -1373,6 +1359,7 @@ function pictureLabel(option: components["schemas"]["ArtworkOptionInfo"], provid
  * first. A choice saves at once.
  */
 function ArtworkBody({ work, onClose }: { work: WorkDetail; onClose: () => void }) {
+  const { t } = useTranslation("work");
   const client = useQueryClient();
   const art = useQuery({
     queryKey: ["artwork", work.id],
@@ -1389,8 +1376,8 @@ function ArtworkBody({ work, onClose }: { work: WorkDetail; onClose: () => void 
     onSuccess: (_, to) => {
       void art.refetch();
       void client.invalidateQueries({ queryKey: ["work", work.id] });
-      const kind = to.kind === "poster" ? "Poster" : "Backdrop";
-      setSaid(to.option ? `${kind} chosen.` : `${kind} left to Bosh.`);
+      const poster = to.kind === "poster";
+      setSaid(to.option ? (poster ? t("art.posterChosen") : t("art.backdropChosen")) : poster ? t("art.posterLeft") : t("art.backdropLeft"));
     },
     onError: (error) => setSaid(error.message),
   });
@@ -1409,7 +1396,7 @@ function ArtworkBody({ work, onClose }: { work: WorkDetail; onClose: () => void 
   };
   return (
     <>
-      <div className="art-tabs" role="tablist" aria-label="Kind of picture" onKeyDown={move}>
+      <div className="art-tabs" role="tablist" aria-label={t("art.kind")} onKeyDown={move}>
         {kinds.map((k) => (
           <button
             key={k.kind}
@@ -1421,7 +1408,7 @@ function ArtworkBody({ work, onClose }: { work: WorkDetail; onClose: () => void 
             tabIndex={tab === k.kind ? 0 : -1}
             onClick={() => setTab(k.kind)}
           >
-            {k.kind === "poster" ? "Poster" : "Backdrop"}
+            {k.kind === "poster" ? t("art.poster") : t("art.backdrop")}
           </button>
         ))}
       </div>
@@ -1435,7 +1422,7 @@ function ArtworkBody({ work, onClose }: { work: WorkDetail; onClose: () => void 
           {said}
         </p>
         <Button kind="primary" onClick={onClose}>
-          Done
+          {t("done")}
         </Button>
       </div>
     </>
@@ -1444,7 +1431,9 @@ function ArtworkBody({ work, onClose }: { work: WorkDetail; onClose: () => void 
 
 function ArtGrid({ kind, provider, busy, onChoose }: { kind: ArtworkKind; provider: string; busy: boolean; onChoose: (option: string | null) => void }) {
   const name = useId();
-  const label = kind.kind === "poster" ? "Poster" : "Backdrop";
+  const { t } = useTranslation("work");
+  const poster = kind.kind === "poster";
+  const label = poster ? t("art.poster") : t("art.backdrop");
   return (
     <fieldset className={`art-grid art-${kind.kind}`} disabled={busy}>
       <legend className="sr-only">{label}</legend>
@@ -1454,8 +1443,8 @@ function ArtGrid({ kind, provider, busy, onChoose }: { kind: ArtworkKind; provid
           <Icon name="refresh" />
         </span>
         <span>
-          <strong>Automatic choice</strong>
-          <small>Bosh chooses, and keeps it up to date</small>
+          <strong>{t("art.automatic")}</strong>
+          <small>{t("art.automaticHint")}</small>
         </span>
       </label>
       {kind.options.map((option) => (
@@ -1471,14 +1460,14 @@ function ArtGrid({ kind, provider, busy, onChoose }: { kind: ArtworkKind; provid
           <span>
             <strong>{pictureLabel(option, provider)}</strong>
             <small>
-              {[option.width && option.height ? `${option.width} × ${option.height}` : null, !kind.by_owner && option.chosen ? "Shown now" : null]
+              {[option.width && option.height ? `${option.width} × ${option.height}` : null, !kind.by_owner && option.chosen ? t("art.shownNow") : null]
                 .filter(Boolean)
                 .join(" · ")}
             </small>
           </span>
         </label>
       ))}
-      {kind.options.length === 0 && <p className="text-sm text-muted">No {label.toLowerCase()}s yet.</p>}
+      {kind.options.length === 0 && <p className="text-sm text-muted">{poster ? t("art.noPosters") : t("art.noBackdrops")}</p>}
     </fieldset>
   );
 }

@@ -67,6 +67,30 @@ export function audioLabel(track: { id: number; language?: string | null; title?
   return titled ? `${first} · ${track.title}` : first;
 }
 
+/** A list as it's said: "A, B and C". */
+export function andList(items: readonly string[]): string {
+  if (items.length <= 1) return items[0] ?? "";
+  return t("list.and", { items: items.slice(0, -1).join(t("list.separator")), last: items.at(-1) });
+}
+
+/** A number with `digits` after the point: "23.4". */
+export function decimal(n: number, digits: number): string {
+  return n.toLocaleString(locale(), { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+
+/** Bytes as people say them: "23.4 GB", "812 MB". */
+export function size(bytes: number): string {
+  const units = ["bytes", "kb", "mb", "gb", "tb"] as const;
+  let n = bytes;
+  let unit = 0;
+  while (n >= 1000 && unit < units.length - 1) {
+    n /= 1000;
+    unit += 1;
+  }
+  const shown = unit === 0 ? count(n) : decimal(n, n >= 100 ? 0 : 1);
+  return t(`size.${units[unit] ?? "bytes"}`, { n: shown });
+}
+
 /** A count as it's said: "4,810". */
 export function count(n: number): string {
   return n.toLocaleString(locale());

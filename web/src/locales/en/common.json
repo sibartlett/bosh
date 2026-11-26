@@ -65,5 +65,17 @@
     "auto": "Automatic",
     "mbps": "{{mbps}} Mbps",
     "at": "{{mbps}} {{lines}}"
+  },
+  "list": {
+    "and": "{{items}} and {{last}}",
+    "separator": ", "
+  },
+  "size": {
+    "bytes": "{{n}} bytes",
+    "kb": "{{n}} KB",
+    "mb": "{{n}} MB",
+    "gb": "{{n}} GB",
+    "tb": "{{n}} TB",
+    "mbps": "{{n}} Mbps"
   }
 }
