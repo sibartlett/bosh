@@ -216,7 +216,7 @@ impl Casting {
             return Err(CastError::NotCastable);
         }
         let base = self.inner.listening.base_url(device.address).ok_or(CastError::Unreachable)?;
-        let shown_to = Arc::new(self.shown_to(work.id).await);
+        let shown_to = Arc::new(self.shown_to(caster, work.id).await);
         let key = device.key();
         let ours = CancellationToken::new();
         let cast_id = {
@@ -268,6 +268,10 @@ impl Casting {
                     if let Some((_, before)) = state.playing.insert(key.clone(), (cast_id, ours.clone())) {
                         before.cancel();
                     }
+                    // The cast it replaces is no longer the device's, for
+                    // the menu and its commands, as its follower leaves.
+                    state.sessions.retain(|_, live| live.device.key() != key);
+                    state.problems.remove(&key);
                     let played = &loaded.played;
                     state.sessions.insert(
                         played.session,
@@ -348,15 +352,18 @@ impl Casting {
         Ok(Started { session: played.session, device, method: played.method, subtitles_left_out: left_out })
     }
 
-    /// The household's profiles that may see `work`.
-    async fn shown_to(&self, work: Uuid) -> HashSet<Uuid> {
-        let household = store::household(&self.inner.db).await.unwrap_or_default();
-        let mut shown_to = HashSet::new();
-        for profile in household {
-            if self.inner.sees.sees(profile, work).await {
-                shown_to.insert(profile);
-            }
-        }
+    /// The household's profiles that may see `work`: the caster, who was
+    /// let cast it, and the others the rule lets.
+    async fn shown_to(&self, caster: Caster, work: Uuid) -> HashSet<Uuid> {
+        let household = store::household(&self.inner.db).await.unwrap_or_else(|err| {
+            tracing::warn!("the household's profiles couldn't be read: {err}");
+            Vec::new()
+        });
+        let others: Vec<Uuid> = household.into_iter().filter(|p| *p != caster.profile).collect();
+        let seen = futures_util::future::join_all(others.iter().map(|p| self.inner.sees.sees(*p, work))).await;
+        let mut shown_to: HashSet<Uuid> =
+            others.into_iter().zip(seen).filter(|(_, sees)| *sees).map(|(p, _)| p).collect();
+        shown_to.insert(caster.profile);
         shown_to
     }
 

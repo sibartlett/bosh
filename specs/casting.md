@@ -98,8 +98,8 @@ Contents: [Targets](#targets) · [Finding devices](#finding-devices) ·
   limits. Any other household profile sees only the device's name and
   that something plays (no title, poster, work or place), in the device
   menu, its state over the remote socket and everywhere else a cast's
-  state reaches a client; it may still pause or stop it, as the
-  household's. Until profiles' limits (phase 1b), the catalog's rule is
+  state reaches a client; it may still pause, resume or stop it, as the
+  household's, but not move it or change its volume. Until profiles' limits (phase 1b), the catalog's rule is
   every work it has. A profile can't cast what it can't see.
 - The server's own players are listed to profiles of the same account
   only; casting to another account's player is never offered. Casting to a

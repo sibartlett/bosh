@@ -94,15 +94,17 @@ impl Target for CastTarget {
                     let cast = Cast { device: self.key.clone(), work, start_ms, copy, audio, subtitles };
                     casting.play_on(caster, cast).await
                 }
-                Command::Pause => casting.control_device(&self.key, Control::Pause).await,
-                Command::Resume => casting.control_device(&self.key, Control::Play).await,
-                Command::Seek { position_ms } => casting.control_device(&self.key, Control::Seek(position_ms)).await,
-                Command::Stop => casting.control_device(&self.key, Control::Stop).await,
-                Command::Volume { level: Some(level), .. } => {
-                    casting.control_device(&self.key, Control::Volume(level)).await
+                Command::Pause => casting.control_device(&self.key, Control::Pause, from).await,
+                Command::Resume => casting.control_device(&self.key, Control::Play, from).await,
+                Command::Seek { position_ms } => {
+                    casting.control_device(&self.key, Control::Seek(position_ms), from).await
                 }
-                Command::Volume { level: None, .. } => {
+                Command::Stop => casting.control_device(&self.key, Control::Stop, from).await,
+                Command::Volume { muted: Some(_), .. } | Command::Volume { level: None, .. } => {
                     Err(TargetError::Failed("That device can't be muted from here: set its volume instead.".into()))
+                }
+                Command::Volume { level: Some(level), muted: None } => {
+                    casting.control_device(&self.key, Control::Volume(level), from).await
                 }
                 other => Err(TargetError::NotSupported(other.needs())),
             }
@@ -180,7 +182,8 @@ impl Casting {
     }
 
     /// Casts `cast` from a remote: answers once it plays or fails, or once
-    /// [`TAKEN_WITHIN`] has passed with it starting.
+    /// [`TAKEN_WITHIN`] has passed with it starting. A failure no one was
+    /// told of (taken, or the remote gone) shows on the device.
     async fn play_on(&self, caster: Caster, cast: Cast) -> Result<(), TargetError> {
         let key = cast.device.clone();
         {
@@ -189,26 +192,38 @@ impl Casting {
                 changed(&state, &key);
             }
         }
-        let (tell, told) = oneshot::channel();
-        let casting = self.clone();
+        let (tell, mut told) = oneshot::channel();
+        // Whoever takes the sender first: the cast, to answer, or Play,
+        // giving up on the answer.
+        let teller = Arc::new(std::sync::Mutex::new(Some(tell)));
+        let (casting, slot, at) = (self.clone(), teller.clone(), key.clone());
         tokio::spawn(async move {
-            let _ = tell.send(casting.cast(caster, cast).await);
-        });
-        let mut told = told;
-        match tokio::time::timeout(TAKEN_WITHIN, &mut told).await {
-            Ok(Ok(Ok(_))) => Ok(()),
-            Ok(Ok(Err(err))) => Err(target_error(err)),
-            Ok(Err(_)) => Err(TargetError::Failed("It didn't play: it stopped.".into())),
-            Err(_) => {
-                // Taken: what becomes of it shows on the device.
-                let casting = self.clone();
-                tokio::spawn(async move {
-                    if let Ok(Err(err)) = told.await {
-                        casting.problem(&key, &err);
-                    }
-                });
-                Ok(())
+            let cast = casting.cast(caster, cast).await;
+            let tell = slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+            let unheard = match tell {
+                Some(tell) => tell.send(cast).err(),
+                None => Some(cast),
+            };
+            if let Some(Err(err)) = unheard {
+                casting.problem(&at, &err);
             }
+        });
+        let answer = match tokio::time::timeout(TAKEN_WITHIN, &mut told).await {
+            Ok(answer) => answer,
+            Err(_) => {
+                let taken = teller.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+                if taken.is_some() {
+                    // Taken: what becomes of it shows on the device.
+                    return Ok(());
+                }
+                // It answered meanwhile.
+                told.await
+            }
+        };
+        match answer {
+            Ok(Ok(_)) => Ok(()),
+            Ok(Err(err)) => Err(target_error(err)),
+            Err(_) => Err(TargetError::Failed("It didn't play: it stopped.".into())),
         }
     }
 
@@ -233,13 +248,24 @@ impl Casting {
         state.registered.keys().find(|key| target_id(key) == target).cloned().unwrap_or_else(|| id.to_owned())
     }
 
-    /// Sends `control` to the cast playing on the device of `key`.
-    async fn control_device(&self, key: &str, control: Control) -> Result<(), TargetError> {
+    /// Sends `control` from `from` to the cast playing on the device of
+    /// `key`. A profile that may not see what plays may pause, resume or
+    /// stop it, but not move it or change its volume.
+    async fn control_device(&self, key: &str, control: Control, from: Who) -> Result<(), TargetError> {
         let session = {
             let state = self.state();
-            state.sessions.iter().find(|(_, live)| live.device.key() == key).map(|(id, _)| *id)
+            state
+                .sessions
+                .iter()
+                .find(|(_, live)| live.device.key() == key)
+                .map(|(id, live)| (*id, live.shown_to.contains(&from.profile)))
         };
-        let session = session.ok_or_else(|| TargetError::Failed("Nothing plays there now.".into()))?;
+        let (session, sees) = session.ok_or_else(|| TargetError::Failed("Nothing plays there now.".into()))?;
+        if !sees && matches!(control, Control::Seek(_) | Control::Volume(_)) {
+            return Err(TargetError::Failed(
+                "Only who may see what plays there can move it or change its volume.".into(),
+            ));
+        }
         self.control(session, control).await.map_err(target_error)
     }
 
@@ -254,7 +280,15 @@ impl Casting {
         if let Ok(owners) = owners {
             state.owners = owners.into_iter().collect();
         }
-        let listed: Vec<Found> = if on { state.kept.listed(now) } else { Vec::new() };
+        let mut listed: Vec<Found> = if on { state.kept.listed(now) } else { Vec::new() };
+        // A device a cast plays on stays, however long since a look.
+        let busy: Vec<Found> =
+            if on { state.sessions.values().map(|live| live.device.clone()).collect() } else { Vec::new() };
+        for device in busy {
+            if !listed.iter().any(|d| d.key() == device.key()) {
+                listed.push(device);
+            }
+        }
         // A device that changed is listed again, under the same id.
         state.registered.retain(|key, (found, _)| listed.iter().any(|d| d.key() == *key && d == found));
         for found in listed {

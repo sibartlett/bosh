@@ -799,11 +799,23 @@ async fn play_from_the_menu_casts_as_the_sender_and_shows_the_work_only_to_who_m
         targets::Command::Play { work: s.work, start_ms: None, title: None, copy: None, audio: None, subtitles: None };
     assert!(matches!(s.targets.send(&who(KID), id, play).await, Err(targets::TargetError::Failed(_))));
 
+    // The kid may pause or stop it, not move it.
+    let seek = targets::Command::Seek { position_ms: 0 };
+    assert!(matches!(s.targets.send(&who(KID), id, seek).await, Err(targets::TargetError::Failed(_))));
+    let mute = targets::Command::Volume { level: Some(40), muted: Some(true) };
+    assert!(matches!(s.targets.send(&who(SAM), id, mute).await, Err(targets::TargetError::Failed(_))));
+    // Playing, it stays listed long after the last look.
+    s.clock.advance(Duration::from_secs(6 * 60));
+    s.casting.sync_targets().await;
+    assert!(listed(&s, SAM, &tv).await.is_some());
+
     s.targets.send(&who(SAM), id, targets::Command::Pause).await.unwrap();
     next(&mut sent, "PAUSE").await;
     s.targets.send(&who(KID), id, targets::Command::Stop).await.unwrap();
     next(&mut sent, "STOP").await;
     s.casts_become(0).await;
+    s.casting.sync_targets().await;
+    assert!(listed(&s, SAM, &tv).await.is_none(), "stopped, it goes with the look that found it");
 }
 
 #[tokio::test]
