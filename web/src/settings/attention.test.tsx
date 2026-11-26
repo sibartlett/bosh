@@ -92,6 +92,7 @@ function signedIn(more: Record<string, Handler> = {}) {
     "GET /api/v1/libraries/l1": () => ({ status: 200, body: detail() }),
     "GET /api/v1/libraries/l1/scan": () => ({ status: 200, body: idle }),
     "GET /api/v1/libraries/needs-match": () => waiting([]),
+    "GET /api/v1/libraries/close-calls": () => waiting([]),
     "GET /api/v1/libraries/problems": () => ({ status: 200, body: { items: [], total: 0 } }),
     ...more,
   };
@@ -129,6 +130,80 @@ test("Libraries has three tabs, each with what waits in it", async () => {
   await userEvent.click(within(screen.getByRole("navigation", { name: "Libraries sections" })).getByRole("link", { name: /Files with problems/ }));
   expect(at.current).toBe("/settings/libraries/problems");
   expect(await screen.findByRole("heading", { level: 1, name: "Files with problems" })).toBeTruthy();
+});
+
+const wish = {
+  id: "w9",
+  library: { id: "l1", name: "Movies" },
+  title: "Wish",
+  year: 2023,
+  path: "/media/Movies/Wish (2023)/Wish (2023) Remux-1080p.mkv",
+  parsed: { title: "Wish", year: 2023 },
+  matched: "2026-11-24T09:31:00Z",
+  settled: "votes",
+  chosen: { provider: "tmdb", id: "1022796", kind: "movie", title: "Wish", year: 2023, score: 100, same_title: true, votes: 2400, poster: "/api/v1/metadata/posters/tmdb/wish.jpg", reasons: [] },
+  runners_up: [
+    { provider: "tmdb", id: "1136496", kind: "movie", title: "Wish", year: 2023, score: 100, same_title: true, votes: 3, reasons: [] },
+    { provider: "tmdb", id: "1257708", kind: "movie", title: "Wish", year: 2023, score: 100, same_title: true, votes: 1, reasons: [] },
+  ],
+};
+
+test("close calls are listed quietly under the works waiting, and not counted", async () => {
+  signedIn({ "GET /api/v1/libraries/close-calls": () => waiting([wish]) });
+  start("/settings/libraries/match");
+  const list = await screen.findByRole("list", { name: /Matched, worth a look/ });
+  expect(screen.getByRole("heading", { level: 2, name: /Matched, worth a look/ })).toBeTruthy();
+  // Nothing waits: the tab has no count, and the empty state says so.
+  expect(screen.getByRole("link", { name: "Needs a match" })).toBeTruthy();
+  expect(screen.getByText("Nothing needs a match")).toBeTruthy();
+  const row = within(list).getByRole("listitem", { name: "Wish (2023)" });
+  expect(row.textContent).toContain("It has the most votes on TMDB: 2,400, against 3.");
+  const others = within(row).getByRole("list", { name: "The others that came close to Wish (2023)" });
+  expect(within(others).getAllByRole("listitem")[0]?.textContent).toContain("OverWish (2023) · TMDB 1136496· 3 votes");
+  expect(row.textContent).toContain("Wish (2023) Remux-1080p.mkv");
+  expect(within(row).getByRole("link", { name: "Open Wish (2023)" }).getAttribute("href")).toBe("/works/w9");
+});
+
+test("another candidate can be chosen from a close call", async () => {
+  const sent = signedIn({
+    "GET /api/v1/libraries/close-calls": () => waiting([wish]),
+    "POST /api/v1/works/w9/match": () => ({ status: 200, body: { work: "w9", merged: false, alike: 0 } }),
+  });
+  start("/settings/libraries/match");
+  await userEvent.click(await screen.findByRole("button", { name: "Choose Wish (2023) · TMDB 1257708 instead" }));
+  expect(sentTo(sent, "POST /api/v1/works/w9/match")[0]?.body).toEqual({ provider: "tmdb", id: "1257708", alike: false });
+  expect(await screen.findByText("Matched to Wish (2023) · TMDB 1257708 instead. Bosh is fetching its details.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /is right$/ })).toBeNull();
+});
+
+test("each way a close call was settled is said", async () => {
+  const { settledText } = await import("./attention");
+  const said = (more: Record<string, unknown>) => settledText({ ...wish, ...more } as typeof wish);
+  expect(said({ settled: "runtime", chosen: { ...wish.chosen, runtime: 95 } })).toBe("Its runtime, 95 min, is the one close to this copy's.");
+  expect(said({ settled: "popularity" })).toBe("It's the most popular on TMDB of the 2 others that scored the same.");
+  expect(said({ settled: "order", runners_up: [wish.runners_up[0]] })).toBe("TMDB listed it before the 1 other that scored the same.");
+  expect(said({ settled: "score", chosen: { ...wish.chosen, score: 100 }, runners_up: [{ ...wish.runners_up[0], score: 89 }] })).toBe(
+    "It scored 100, a little ahead of the next at 89.",
+  );
+  expect(said({ settled: "something_new" })).toBe("Other candidates scored the same.");
+});
+
+test("saying a close call is right takes it off, said where it was", async () => {
+  let kept = false;
+  const sent = signedIn({
+    "GET /api/v1/libraries/close-calls": () => waiting(kept ? [] : [wish]),
+    "POST /api/v1/libraries/close-calls/w9/right": () => {
+      kept = true;
+      return { status: 204 };
+    },
+  });
+  start("/settings/libraries/match");
+  await userEvent.click(await screen.findByRole("button", { name: "Wish (2023) is right" }));
+  expect(sentTo(sent, "POST /api/v1/libraries/close-calls/w9/right")).toHaveLength(1);
+  const list = screen.getByRole("list", { name: /Matched, worth a look/ });
+  expect(await within(list).findByText("Kept as matched")).toBeTruthy();
+  await waitFor(() => expect(sentTo(sent, "GET /api/v1/libraries/close-calls").length).toBeGreaterThan(1));
+  expect(within(list).getByText("Kept as matched")).toBeTruthy();
 });
 
 test("a work waiting shows its path, what was read from it, and its candidates with why they scored", async () => {

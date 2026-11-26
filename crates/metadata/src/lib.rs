@@ -465,7 +465,7 @@ async fn find(
         // An id the provider doesn't know waits for the owner.
         Some(None) => return Ok(Outcome::Waiting(Vec::new())),
         None => match search(provider, catalog, work, language).await? {
-            Searched::Found { id, close, known } => (id, close, known),
+            Searched::Found { id, close, known } => (id, close.map(|close| *close), known),
             Searched::Waiting(candidates) => return Ok(Outcome::Waiting(candidates)),
         },
     };
@@ -484,7 +484,7 @@ async fn find(
 enum Searched {
     /// The provider's id of the one to take; the close call it was, if it
     /// was one; and the movies asked for meanwhile, by id.
-    Found { id: String, close: Option<CloseCall>, known: HashMap<String, Movie> },
+    Found { id: String, close: Option<Box<CloseCall>>, known: HashMap<String, Movie> },
     /// None can be taken: the best candidates.
     Waiting(Vec<MatchCandidate>),
 }
@@ -551,7 +551,7 @@ async fn search(
                     .map(|s| candidate_with(s, runtimes(s.candidate)))
                     .collect(),
             };
-            (found.id.clone(), Some(close))
+            (found.id.clone(), Some(Box::new(close)))
         }
         Decision::Unsure(scored) => {
             return Ok(Searched::Waiting(

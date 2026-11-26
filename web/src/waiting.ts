@@ -24,3 +24,14 @@ export function useWaiting(admin: boolean): (work: string) => boolean | undefine
   if (admin && waiting.isPending && waiting.failureCount === 0 && waiting.fetchStatus === "fetching") return () => undefined;
   return (work) => !!items?.some((item) => item.id === work);
 }
+
+/**
+ * The close calls (specs/scanning.md#needs-a-match): works matched
+ * without a clear lead, listed under Needs a match for an administrator to
+ * check. They aren't waiting: they play as matched, and the tab's count
+ * leaves them out.
+ */
+export const closeCallsQuery = {
+  queryKey: ["settings", "close-calls"],
+  queryFn: () => call(api.GET("/api/v1/libraries/close-calls")),
+};

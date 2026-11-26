@@ -2,24 +2,26 @@
 // #errors; DESIGN.md#the-candidate-list): Settings → Libraries' tabs, the
 // works Bosh couldn't match with confidence, each with what was read from
 // its path and its best candidates, and the files it couldn't read, with
-// the reason.
+// the reason. Under the works waiting, the close calls: works matched
+// without a clear lead, quiet, for a look.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { NavLink } from "react-router";
+import { Link, NavLink } from "react-router";
 import { api, call } from "../api";
 import { count, when } from "../format";
 import { t as translate } from "../i18n";
 import type { components } from "../schema";
 import { librariesQuery } from "../shell";
-import { needsMatchQuery } from "../waiting";
-import { Badge, Button, cx, EmptyState, Field, Icon, kindIcon, Notice, Problem, Skeleton } from "../ui";
+import { closeCallsQuery, needsMatchQuery } from "../waiting";
+import { Badge, Button, buttonClass, cx, EmptyState, Field, Icon, kindIcon, Notice, Problem, Skeleton } from "../ui";
 import { aboutFields, AreaHead, asError, Choose, fieldError, useSay } from "./common";
 
 type Waiting = components["schemas"]["WaitingInfo"];
 type Candidate = components["schemas"]["CandidateInfo"];
 type Reason = components["schemas"]["ReasonInfo"];
 type ProblemFile = components["schemas"]["ProblemInfo"];
+type CloseCall = components["schemas"]["CloseCallInfo"];
 
 export { needsMatchQuery };
 
@@ -241,7 +243,199 @@ export function NeedsMatchPage() {
         </ol>
       )}
       {more > 0 && <p className="text-sm text-muted">{t("attention.moreWaiting", { more: count(more) })}</p>}
+      <CloseCalls />
     </div>
+  );
+}
+
+/** What settled a close call, in words: what the server says, drawn. */
+export function settledText(item: CloseCall): string {
+  const { chosen, runners_up: others } = item;
+  const alike = others.filter((other) => other.score === chosen.score);
+  const shown = count(alike.length);
+  switch (item.settled) {
+    case "score":
+      return translate("settings:attention.close.settled.score", { score: chosen.score, next: others[0]?.score ?? 0 });
+    case "runtime":
+      return chosen.runtime != null
+        ? translate("settings:attention.close.settled.runtimeIs", { minutes: chosen.runtime })
+        : translate("settings:attention.close.settled.runtime");
+    case "votes": {
+      const next = Math.max(0, ...alike.map((other) => other.votes ?? 0));
+      return chosen.votes != null
+        ? translate("settings:attention.close.settled.votesAre", { votes: count(chosen.votes), next: count(next), count: chosen.votes })
+        : translate("settings:attention.close.settled.votes");
+    }
+    case "popularity":
+      return translate("settings:attention.close.settled.popularity", { count: alike.length, shown });
+    case "order":
+      return translate("settings:attention.close.settled.order", { count: alike.length, shown });
+    default:
+      return translate("settings:attention.close.settled.other");
+  }
+}
+
+/** A candidate as a close call names it: its title, year and id, since namesakes share the rest. */
+function namedWithId(candidate: Candidate): string {
+  return translate("settings:attention.close.runnerUp", {
+    name: titled(candidate),
+    provider: candidate.provider === "tmdb" ? translate("settings:attention.tmdb") : candidate.provider,
+    id: candidate.id,
+  });
+}
+
+/** The close calls: matched, and worth a look. Quiet, and not counted in the tab. */
+function CloseCalls() {
+  const { t } = useTranslation("settings");
+  const list = useQuery(closeCallsQuery);
+  const heading = useId();
+  // Settled here, it stays where it was, said, after the list is read again.
+  const [settled, setSettled] = useState<Record<string, { item: CloseCall; at: number; settled: Settled }>>({});
+  const items = [...(list.data?.items ?? [])];
+  for (const kept of Object.values(settled).sort((a, b) => a.at - b.at)) {
+    if (!items.some((item) => item.id === kept.item.id)) items.splice(Math.min(kept.at, items.length), 0, kept.item);
+  }
+  if (list.isPending) return null;
+  if (list.error) return <Problem error={list.error} retry={() => void list.refetch()} />;
+  if (items.length === 0) return null;
+  const more = list.data.total - list.data.items.length;
+  return (
+    <section aria-labelledby={heading} className="flex max-w-[52rem] flex-col gap-stack">
+      <div className="flex flex-col gap-1">
+        <h2 id={heading} className="flex flex-wrap items-baseline gap-2 font-display text-subheading">
+          {t("attention.close.title")}
+          <span className="font-sans text-md text-muted">{count(list.data.total)}</span>
+        </h2>
+        <p className="max-w-[40rem] text-base text-pretty text-ink-soft">{t("attention.close.line")}</p>
+      </div>
+      <ul aria-labelledby={heading} className="flex flex-col divide-y divide-line rounded-lg border border-line">
+        {items.map((item, n) => (
+          <CloseCallRow
+            key={item.id}
+            item={item}
+            settled={settled[item.id]?.settled}
+            onSettled={(how) => setSettled((was) => ({ ...was, [item.id]: { item, at: n, settled: how } }))}
+          />
+        ))}
+      </ul>
+      {more > 0 && <p className="text-sm text-muted">{t("attention.more", { more: count(more) })}</p>}
+    </section>
+  );
+}
+
+/** What tells a runner-up apart, by what settled the close call: its votes or runtime. */
+function runnerUpFact(item: CloseCall, candidate: Candidate): string | null {
+  if (item.settled === "runtime" && candidate.runtime != null) return translate("settings:attention.close.runtime", { minutes: candidate.runtime });
+  if ((item.settled === "votes" || item.settled === "popularity" || item.settled === "order") && candidate.votes != null) {
+    return translate("settings:attention.close.votes", { count: candidate.votes, shown: count(candidate.votes) });
+  }
+  return null;
+}
+
+/** How a close call ended on this page: kept, or matched to another candidate. */
+type Settled = { kind: "kept" } | { kind: "chosen"; name: string };
+
+function CloseCallRow(props: { item: CloseCall; settled?: Settled; onSettled: (settled: Settled) => void }) {
+  const { t } = useTranslation("settings");
+  const { item } = props;
+  const client = useQueryClient();
+  const say = useSay();
+  const name = titled(item);
+  const done = () => void client.invalidateQueries({ queryKey: closeCallsQuery.queryKey });
+  const ok = useMutation({
+    mutationFn: () => call(api.POST("/api/v1/libraries/close-calls/{work}/right", { params: { path: { work: item.id } } })),
+    onSuccess: () => {
+      props.onSettled({ kind: "kept" });
+      say(t("attention.close.keptSaid", { name }));
+      done();
+    },
+  });
+  // The same match a work page's Fix the match makes: it settles the close call too.
+  const choose = useMutation({
+    mutationFn: (candidate: Candidate) =>
+      call(api.POST("/api/v1/works/{id}/match", { params: { path: { id: item.id } }, body: { provider: candidate.provider, id: candidate.id, alike: false } })),
+    onSuccess: (_, candidate) => {
+      const chosen = namedWithId(candidate);
+      props.onSettled({ kind: "chosen", name: chosen });
+      say(t("attention.close.chosenSaid", { name: chosen }));
+      done();
+    },
+  });
+  const busy = ok.isPending || choose.isPending;
+  const [folder, file] = item.path ? split(item.path) : ["", ""];
+  const chosenFact = runnerUpFact(item, item.chosen);
+  return (
+    <li aria-label={name} className="flex flex-wrap items-start gap-x-4 gap-y-3 p-3">
+      <span className="grid aspect-[2/3] w-10 shrink-0 place-items-center overflow-hidden rounded-sm bg-tint-soft text-primary-soft">
+        {item.chosen.poster ? (
+          <img src={item.chosen.poster} alt="" loading="lazy" className="size-full object-cover" />
+        ) : (
+          <Icon name="movie" className="size-5" />
+        )}
+      </span>
+      <div className="flex min-w-0 flex-1 basis-64 flex-col gap-1">
+        <h3 className="text-md font-semibold">
+          <bdi>{item.title}</bdi>
+          {item.year != null && <span className="ml-2 font-normal text-muted">{item.year}</span>}
+          <span className="ml-2 text-sm font-normal text-muted">
+            {t("attention.candidateLine", { provider: item.chosen.provider === "tmdb" ? t("attention.tmdb") : item.chosen.provider, id: item.chosen.id })}
+          </span>
+        </h3>
+        <p className="text-sm text-pretty text-ink">{settledText(item)}</p>
+        {item.path && (
+          <p className="font-mono text-xs break-all text-muted">
+            {folder}
+            <span className="text-ink-soft">{file}</span>
+          </p>
+        )}
+        {props.settled ? (
+          <p className="mt-1 flex items-center gap-1.5 text-sm text-ink-soft">
+            <Icon name="check" className="size-4 text-primary-strong" />
+            {props.settled.kind === "kept" ? t("attention.close.kept") : t("attention.close.chosen", { name: props.settled.name })}
+          </p>
+        ) : (
+          item.runners_up.length > 0 && (
+            <ul aria-label={t("attention.close.others", { name })} className="mt-1 flex flex-col gap-0.5 text-sm text-ink-soft">
+              {item.runners_up.map((other) => {
+                const fact = runnerUpFact(item, other);
+                const otherName = namedWithId(other);
+                return (
+                  <li key={`${other.provider}-${other.id}`} className="flex flex-wrap items-center gap-x-2">
+                    <span className="text-muted">{t("attention.close.over")}</span>
+                    <bdi>{otherName}</bdi>
+                    {fact && <span className="text-muted">{`· ${fact}`}</span>}
+                    <Button
+                      kind="quiet"
+                      className="min-h-9 text-primary-strong"
+                      aria-label={t("attention.close.chooseNamed", { name: otherName })}
+                      busy={choose.isPending && choose.variables?.id === other.id && t("attention.choosing")}
+                      disabled={busy}
+                      onClick={() => choose.mutate(other)}
+                    >
+                      {t("attention.close.choose")}
+                    </Button>
+                  </li>
+                );
+              })}
+              {chosenFact && <li className="sr-only">{t("attention.close.chosenFact", { fact: chosenFact })}</li>}
+            </ul>
+          )
+        )}
+        {ok.error && <Problem error={asError(ok.error)} />}
+        {choose.error && <Problem error={asError(choose.error)} />}
+      </div>
+      {!props.settled && (
+        <div className="flex shrink-0 items-center gap-1 self-center">
+          <Link to={`/works/${item.id}`} className={buttonClass("secondary")} aria-label={t("attention.close.openNamed", { name })}>
+            <Icon name="right" className="size-5" />
+            {t("attention.close.open")}
+          </Link>
+          <Button kind="quiet" icon="check" aria-label={t("attention.close.rightNamed", { name })} busy={ok.isPending && t("attention.close.keeping")} disabled={choose.isPending} onClick={() => ok.mutate()}>
+            {t("attention.close.right")}
+          </Button>
+        </div>
+      )}
+    </li>
   );
 }
 
