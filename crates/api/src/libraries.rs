@@ -218,6 +218,11 @@ pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> R
         Ok(effective) => effective,
         Err(response) => return *response,
     };
+    listed(&state, &viewer, &effective).await
+}
+
+/// The libraries `viewer` sees, in its order, by its limits (`effective`).
+async fn listed(state: &AppState, viewer: &Viewer, effective: &limits::Effective) -> Response {
     match state.catalog.profile_libraries(viewer.profile).await {
         Ok(libraries) => {
             let seen: Vec<_> = libraries.into_iter().filter(|l| effective.access.sees_library(l.library.id)).collect();
@@ -659,21 +664,28 @@ pub(crate) async fn order(
     headers: HeaderMap,
     request: Result<Json<LibraryOrderRequest>, JsonRejection>,
 ) -> Response {
-    if let Err(response) = admin(&state, &headers).await {
-        return *response;
-    }
+    let viewer = match admin(&state, &headers).await {
+        Ok(viewer) => viewer,
+        Err(response) => return *response,
+    };
     let Ok(Json(request)) = request else {
         return ApiError::new(ErrorCode::BadRequest, "libraries.notAnOrder").into_response();
     };
     if request.libraries.len() > LIBRARIES_AT_MOST {
         return invalid("libraries", "libraries.moreThanThereAre");
     }
+    // What the answer needs is read before the order is saved, so a saved
+    // order isn't answered as an error (#198).
+    let effective = match crate::profile_limits::effective(&state, &viewer).await {
+        Ok(effective) => effective,
+        Err(response) => return *response,
+    };
     match state.catalog.order_libraries(&request.libraries).await {
         Ok(()) => {
             for library in &request.libraries {
                 publish(&state, *library);
             }
-            list(State(state), headers).await
+            listed(&state, &viewer, &effective).await
         }
         Err(CatalogError::Invalid { .. }) => invalid("libraries", "catalog.invalid.notEveryLibrary"),
         Err(err) => internal(&err),
