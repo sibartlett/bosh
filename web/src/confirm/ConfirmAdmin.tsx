@@ -5,27 +5,21 @@
 // while it's open waits on the one answer. The mockup's password prompt
 // (mockups/web/admin.js), in a dialog over the page, on every page:
 // Settings, setup, and a library's Scan or Home's Add library.
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { api, call, Failure, tryAgainIn } from "../api";
+import { api, call, Failure, tryAgainIn, type Me } from "../api";
 import { meQuery } from "../signin/session";
 import { Button, Dialog, Field, Notice } from "../ui";
 import { isAsking, promptMounted, settleConfirmation, subscribe } from "./confirmation";
 
 /** The prompt, open while a request waits on the password. */
 export function ConfirmAdmin() {
-  // Who's signed in, as far as the page knows; not asked for here.
-  const me = useQuery({ ...meQuery, enabled: false }).data;
-  useEffect(promptMounted, []);
-  // Too many tries are the account's: whoever signs in next starts afresh.
-  return <Prompt key={me?.account.id ?? ""} name={me?.account.name} />;
-}
-
-function Prompt({ name }: { name: string | undefined }) {
   const { t } = useTranslation("confirm");
   const open = useSyncExternalStore(subscribe, isAsking);
   const client = useQueryClient();
+  /** Who's signed in, as the page knows it when the prompt opens; not asked for here. */
+  const account = () => client.getQueryData<Me>(meQuery.queryKey)?.account;
   const [password, setPassword] = useState("");
   /** What's wrong with the password: none given, or not the account's. */
   const [fieldError, setFieldError] = useState<"empty" | "wrong" | null>(null);
@@ -39,10 +33,13 @@ function Prompt({ name }: { name: string | undefined }) {
   const [said, setSaid] = useState("");
   const field = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  /** Each opening and each Cancel: an answer to an earlier check is shown only where it still belongs. */
+  /** Each opening and closing: an answer to an earlier check is shown only where it still belongs. */
   const round = useRef(0);
   const locked = useRef(false);
+  /** Too many tries are an account's: whose they were. */
+  const lockedFor = useRef<string | undefined>(undefined);
   const noticeId = useId();
+  useEffect(promptMounted, []);
   useEffect(() => {
     locked.current = lockedUntil !== null;
   }, [lockedUntil]);
@@ -52,12 +49,13 @@ function Prompt({ name }: { name: string | undefined }) {
   // Each time it opens, it starts afresh, with focus in the password;
   // while too many tries still wait, it says so, with focus on its heading.
   useEffect(() => {
-    if (!open) return;
     round.current += 1;
+    if (!open) return;
     setPassword("");
     setFieldError(null);
     setChecking(false);
-    if (locked.current) return heading.current?.focus();
+    if (locked.current && lockedFor.current === account()?.id) return heading.current?.focus();
+    setLockedUntil(null);
     setProblem(null);
     focusPassword();
   }, [open]);
@@ -99,33 +97,32 @@ function Prompt({ name }: { name: string | undefined }) {
       requestAnimationFrame(() => requestAnimationFrame(() => setSaid(t("confirmed"))));
     } catch (error) {
       const failure = error instanceof Failure ? error : null;
-      // Closed (or opened afresh) while the server checked: only what
-      // outlasts this prompt is kept, the session's end or the wait.
-      if (round.current !== mine) {
-        if (failure?.status === 401) void client.invalidateQueries({ queryKey: meQuery.queryKey });
-        if (failure?.status === 429 && failure.retryAfter) {
-          setProblem(t("tooMany", { wait: tryAgainIn(failure.retryAfter) }));
-          setLockedUntil(Date.now() + failure.retryAfter * 1000);
-        }
-        return;
-      }
-      setChecking(false);
-      if (failure?.status === 422) {
-        // The password is cleared, and focus stays with it.
+      // Closed (or opened afresh) while the server checked, only what
+      // outlasts the prompt it was asked in counts: the session's end, or
+      // the wait for too many tries.
+      const current = round.current === mine;
+      if (current) setChecking(false);
+      if (failure?.status === 401) {
+        // The session is over: the page says so, from who's signed in.
         setPassword("");
-        fail("wrong");
+        settleConfirmation(false);
+        void client.invalidateQueries({ queryKey: meQuery.queryKey });
       } else if (failure?.status === 429) {
         setPassword("");
         setFieldError(null);
         const wait = failure.retryAfter;
         setProblem(wait ? t("tooMany", { wait: tryAgainIn(wait) }) : t("tooManyNow"));
-        if (wait) setLockedUntil(Date.now() + wait * 1000);
-        heading.current?.focus();
-      } else if (failure?.status === 401) {
-        // The session is over: the page says so, from who's signed in.
+        if (wait) {
+          setLockedUntil(Date.now() + wait * 1000);
+          lockedFor.current = account()?.id;
+        }
+        if (isAsking()) heading.current?.focus();
+      } else if (!current) {
+        return;
+      } else if (failure?.status === 422) {
+        // The password is cleared, and focus stays with it.
         setPassword("");
-        settleConfirmation(false);
-        void client.invalidateQueries({ queryKey: meQuery.queryKey });
+        fail("wrong");
       } else {
         // No server, or it failed: the password is kept for trying again.
         setFieldError(null);
@@ -138,12 +135,12 @@ function Prompt({ name }: { name: string | undefined }) {
   // Always possible, even while the server checks: the browser may have
   // closed the dialog already (a second Escape).
   const cancel = () => {
-    round.current += 1;
     setChecking(false);
     setPassword("");
     settleConfirmation(false);
   };
 
+  const name = account()?.name;
   const fieldWords = fieldError === "empty" ? t("enterPassword") : fieldError === "wrong" ? t("wrong") : undefined;
 
   return (
