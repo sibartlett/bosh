@@ -7,6 +7,8 @@ export function Switch(props: {
   checked: boolean;
   onChange: (checked: boolean) => void;
   hint?: ReactNode;
+  /** Its name for screen readers, where the label alone says too little ("Show Movies" for "Show"). */
+  name?: string;
   disabled?: boolean;
   className?: string;
 }) {
@@ -27,7 +29,8 @@ export function Switch(props: {
         type="button"
         role="switch"
         aria-checked={props.checked}
-        aria-labelledby={`${id}-label`}
+        aria-labelledby={props.name ? undefined : `${id}-label`}
+        aria-label={props.name}
         aria-describedby={props.hint ? `${id}-hint` : undefined}
         disabled={props.disabled}
         onClick={() => props.onChange(!props.checked)}

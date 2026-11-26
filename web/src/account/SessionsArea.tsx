@@ -1,0 +1,139 @@
+// Account → Sessions, for the account's main profile: the browsers signed
+// in, with where and when, most recently used first; signing one out, or
+// everywhere but this browser.
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { api, call } from "../api";
+import { when } from "../format";
+import { asError, useSay } from "../settings/common";
+import { Badge, Button, Dialog, Icon, Notice, Problem, Skeleton, Stale } from "../ui";
+import { browserOf, sessionsQuery, type Session } from "./data";
+import { AccountHead } from "./parts";
+
+export function SessionsArea() {
+  const { t } = useTranslation("account");
+  const client = useQueryClient();
+  const say = useSay();
+  const sessions = useQuery(sessionsQuery);
+  const [done, setDone] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
+  const end = useMutation({
+    mutationFn: (session: Session) => call(api.DELETE("/api/v1/account/sessions/{id}", { params: { path: { id: session.id } } })),
+    onSuccess: (_answer, session) => {
+      client.setQueryData<Session[]>(sessionsQuery.queryKey, (was) => was?.filter((s) => s.id !== session.id));
+      void client.invalidateQueries({ queryKey: sessionsQuery.queryKey });
+      say(t("sessions.signedOutSaid", { name: browserOf(session.user_agent).name }));
+      // Focus stays in the list: on the next row's button, or the heading.
+      requestAnimationFrame(() => {
+        const next = document.querySelector<HTMLButtonElement>("[data-session-end]");
+        (next ?? document.querySelector<HTMLElement>("main h1"))?.focus();
+      });
+    },
+  });
+  const everywhere = useMutation({
+    mutationFn: () => call(api.POST("/api/v1/account/sign-out-everywhere")),
+    onSuccess: () => {
+      client.setQueryData<Session[]>(sessionsQuery.queryKey, (was) => was?.filter((s) => s.current));
+      void client.invalidateQueries({ queryKey: sessionsQuery.queryKey });
+      setAsking(false);
+      setDone(t("sessions.everywhereSaid"));
+    },
+  });
+  const list = sessions.data ?? [];
+  const others = list.filter((s) => !s.current).length;
+  return (
+    <div className="flex flex-col gap-section" aria-busy={sessions.isPending || undefined}>
+      <AccountHead title={t("areas.sessions.name")} line={t("sessions.line")} />
+      <div role="status">{done && <Notice tone="good" live={false} title={done} className="max-w-[44rem]" />}</div>
+      {sessions.data && <Stale error={sessions.error} retry={() => void sessions.refetch()} className="max-w-[44rem]" />}
+      {sessions.error && !sessions.data && <Problem error={sessions.error} retry={() => void sessions.refetch()} />}
+      {sessions.isPending && <Skeleton className="h-48 w-full max-w-[52rem]" />}
+      {sessions.data && (
+        <div className="flex flex-col items-start gap-4">
+          <ul className="w-full max-w-[52rem] border-t border-line">
+            {list.map((session) => (
+              <Row key={session.id} session={session} busy={end.isPending && end.variables?.id === session.id} onEnd={() => end.mutate(session)} />
+            ))}
+          </ul>
+          {end.error && <Problem error={asError(end.error)} />}
+          {others > 0 ? (
+            <div className="flex flex-col items-start gap-1">
+              <Button onClick={() => setAsking(true)}>{t("sessions.everywhere")}</Button>
+              <p className="text-sm text-muted">{t("sessions.everywhereHint")}</p>
+            </div>
+          ) : (
+            <p className="text-base text-muted">{t("sessions.onlyThis")}</p>
+          )}
+        </div>
+      )}
+      {asking && (
+        <Dialog
+          open
+          onClose={() => {
+            if (!everywhere.isPending) {
+              everywhere.reset();
+              setAsking(false);
+            }
+          }}
+          title={t("sessions.everywhereTitle")}
+          description={t("sessions.everywhereBody", { count: others })}
+          actions={
+            <>
+              <Button
+                kind="quiet"
+                disabled={everywhere.isPending}
+                onClick={() => {
+                  everywhere.reset();
+                  setAsking(false);
+                }}
+              >
+                {t("cancel")}
+              </Button>
+              <Button kind="primary" busy={everywhere.isPending && t("sessions.signingOut")} onClick={() => everywhere.mutate()}>
+                {t("sessions.everywhereConfirm")}
+              </Button>
+            </>
+          }
+        >
+          {everywhere.error && <Problem error={asError(everywhere.error)} />}
+        </Dialog>
+      )}
+    </div>
+  );
+}
+
+function Row({ session, busy, onEnd }: { session: Session; busy: boolean; onEnd: () => void }) {
+  const { t } = useTranslation("account");
+  const browser = browserOf(session.user_agent);
+  const first = when(session.created);
+  const last = when(session.last_used);
+  return (
+    <li className="flex flex-wrap items-center gap-x-3.5 gap-y-2 border-b border-line py-4">
+      <Icon name={browser.icon} className="size-6 shrink-0 text-ink-soft" />
+      <span className="flex min-w-0 flex-1 basis-56 flex-col gap-0.5">
+        <strong className="flex flex-wrap items-center gap-2 font-medium">
+          {browser.name}
+          {session.current && <Badge tone="ok">{t("sessions.thisBrowser")}</Badge>}
+        </strong>
+        <small className="text-sm text-muted">
+          {`${t("sessions.from", { address: session.address })} · ${t("sessions.profile", { name: session.profile.name })}`}
+        </small>
+        <small className="text-sm text-muted">
+          {session.current ? t("sessions.firstNow", { first }) : t("sessions.firstLast", { first, last })}
+        </small>
+      </span>
+      {!session.current && (
+        <Button
+          data-session-end
+          className="max-sm:ml-[2.375rem]"
+          busy={busy && t("sessions.signingOut")}
+          aria-label={t("sessions.signOutNamed", { name: browser.name, last })}
+          onClick={onEnd}
+        >
+          {t("sessions.signOut")}
+        </Button>
+      )}
+    </li>
+  );
+}

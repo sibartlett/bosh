@@ -109,7 +109,8 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
   }, []);
   const reach = useServerReach();
   const { t } = useTranslation("shell");
-  const items = libraries.data?.items ?? [];
+  // Those the profile hides stay out of the way here; search and links still reach them.
+  const items = (libraries.data?.items ?? []).filter((library) => !library.hidden);
   return (
     <PageLibrary.Provider value={pageLibrary}>
       <Events>

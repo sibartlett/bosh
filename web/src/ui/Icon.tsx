@@ -44,6 +44,7 @@ const paths = {
   // Casting and remote control: a screen with waves, and a phone.
   cast: "M3 12V5h18v5M3 16a5 5 0 0 1 5 5M3 20v1h1M7 12a10 10 0 0 1 5 9 M16.5 12h3a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5h-3a1.5 1.5 0 0 1-1.5-1.5v-6a1.5 1.5 0 0 1 1.5-1.5z",
   computer: "M4 4h16v12H4z M4 16l-2 4h20l-2-4",
+  phone: "M7 2.5h10v19H7z M11 18h2",
   play: "M8 5.5v13l10.5-6.5z",
   pause: "M8.5 5.5v13M15.5 5.5v13",
   stop: "M7 7h10v10H7z",

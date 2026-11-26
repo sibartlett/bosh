@@ -49,7 +49,7 @@
   },
   "roles": {
     "owner": "Owner",
-    "admin": "Administrator",
+    "administrator": "Administrator",
     "member": "Member"
   },
   "libraryKinds": {
