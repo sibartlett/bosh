@@ -132,8 +132,8 @@ export function DeviceMenu() {
                   <small className="truncate text-xs text-muted">
                     {target.reachable ? `${kindOf(target)}${line ? ` · ${line}` : ""}` : "On another profile"}
                   </small>
-                  {target.reachable && target.state.problem && !line && (
-                    <small className="truncate text-xs text-danger">{target.state.problem}</small>
+                  {target.reachable && target.problem && !line && (
+                    <small className="truncate text-xs text-danger">{target.problem}</small>
                   )}
                 </span>
                 {chosen && <Icon name="check" className="size-5 text-accent" />}

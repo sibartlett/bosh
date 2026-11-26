@@ -638,7 +638,7 @@ async fn a_cast_starting_as_casting_is_turned_off_gives_up() {
     s.casting.set_casting(false).await.unwrap();
     s.casting.set_casting(true).await.unwrap();
     let answer = tokio::time::timeout(Duration::from_secs(5), starting).await.unwrap().unwrap();
-    assert!(matches!(answer, Err(CastError::Failed("casting was turned off"))), "{answer:?}");
+    assert!(matches!(answer, Err(CastError::Failed("casting.failed.turnedOff"))), "{answer:?}");
     assert!(s.casting.sessions(SAM.account).is_empty());
     // Google's player it opened is closed.
     let (to, stop) = next(&mut sent, "STOP").await;
@@ -798,13 +798,13 @@ async fn play_from_the_menu_casts_as_the_sender_and_shows_the_work_only_to_who_m
     // And a kid can't cast it.
     let play =
         targets::Command::Play { work: s.work, start_ms: None, title: None, copy: None, audio: None, subtitles: None };
-    assert!(matches!(s.targets.send(&who(KID), id, play).await, Err(targets::TargetError::Failed(_))));
+    assert!(matches!(s.targets.send(&who(KID), id, play).await, Err(targets::TargetError::Said(_))));
 
     // The kid may pause or stop it, not move it.
     let seek = targets::Command::Seek { position_ms: 0 };
-    assert!(matches!(s.targets.send(&who(KID), id, seek).await, Err(targets::TargetError::Failed(_))));
+    assert!(matches!(s.targets.send(&who(KID), id, seek).await, Err(targets::TargetError::Said(_))));
     let mute = targets::Command::Volume { level: Some(40), muted: Some(true) };
-    assert!(matches!(s.targets.send(&who(SAM), id, mute).await, Err(targets::TargetError::Failed(_))));
+    assert!(matches!(s.targets.send(&who(SAM), id, mute).await, Err(targets::TargetError::Said(_))));
     // A level, unmuted, is one Cast sets.
     let level = targets::Command::Volume { level: Some(40), muted: Some(false) };
     s.targets.send(&who(SAM), id, level).await.unwrap();

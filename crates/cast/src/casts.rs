@@ -199,7 +199,7 @@ impl Casting {
         let casting = self.clone();
         tokio::spawn(async move { casting.cast_here(caster, cast).await })
             .await
-            .unwrap_or(Err(CastError::Failed("it stopped")))
+            .unwrap_or(Err(CastError::Failed("casting.failed.stopped")))
     }
 
     async fn cast_here(&self, caster: Caster, cast: Cast) -> Result<Started, CastError> {
@@ -224,7 +224,7 @@ impl Casting {
         let cast_id = {
             let mut state = self.state();
             if state.casting != Some(true) || state.turned_off != turned_off {
-                return Err(CastError::Failed("casting was turned off"));
+                return Err(CastError::Failed("casting.failed.turnedOff"));
             }
             state.next_cast += 1;
             let id = state.next_cast;
@@ -333,15 +333,15 @@ impl Casting {
         }
         let Loaded { player, events, played, left_out } = match tried {
             Ok(loaded) => loaded,
-            Err(_) if off => return Err(CastError::Failed("casting was turned off")),
+            Err(_) if off => return Err(CastError::Failed("casting.failed.turnedOff")),
             Err(Tried::Superseded) => {
                 tracing::info!("a cast gave way to a newer one to the same device");
-                return Err(CastError::Failed("a newer cast to the device took its place"));
+                return Err(CastError::Failed("casting.failed.replaced"));
             }
             Err(Tried::Pairing) => return Err(CastError::PairingNeeded),
             Err(Tried::Error(err)) => return Err(err),
             Err(Tried::Refused | Tried::Failed | Tried::Lost | Tried::Off) => {
-                return Err(CastError::Failed("it didn't play"));
+                return Err(CastError::Failed("casting.failed.didntPlay"));
             }
         };
         tracing::info!("a work is cast to a device ({:?})", device.protocol);
@@ -775,9 +775,9 @@ fn play_error(err: PlayError) -> CastError {
         PlayError::NotFound | PlayError::Gone => CastError::NotFound,
         PlayError::NotPlayable(_) => CastError::NotCastable,
         PlayError::TooMany => CastError::TooMany(Duration::from_secs(1)),
-        PlayError::Unavailable(_) => CastError::Failed("it can't play now"),
-        PlayError::LimitReached { .. } => CastError::Failed("the profile's or the server's streams are in use"),
-        PlayError::Catalog(_) => CastError::Failed("the catalog couldn't be read"),
+        PlayError::Unavailable(_) => CastError::Failed("casting.failed.cantPlayNow"),
+        PlayError::LimitReached { .. } => CastError::Failed("casting.failed.streamsInUse"),
+        PlayError::Catalog(_) => CastError::Failed("casting.failed.catalogUnreadable"),
     }
 }
 

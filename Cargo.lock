@@ -561,6 +561,7 @@ dependencies = [
  "db",
  "futures-util",
  "hkdf",
+ "i18n",
  "if-addrs",
  "integrations",
  "num-bigint",
@@ -4436,6 +4437,7 @@ dependencies = [
 name = "targets"
 version = "0.0.0"
 dependencies = [
+ "i18n",
  "serde",
  "serde_json",
  "tokio",

@@ -135,58 +135,40 @@ async fn caster(state: &AppState, headers: &HeaderMap) -> Result<(Casting, Viewe
     };
     match state.accounts.is_owners(viewer.account).await {
         Ok(true) => Ok((casting, viewer)),
-        Ok(false) => Err(Box::new(
-            ApiError::new(ErrorCode::Forbidden, "Casting to the network's devices is for the household's accounts.")
-                .into_response(),
-        )),
+        Ok(false) => Err(Box::new(ApiError::new(ErrorCode::Forbidden, "casting.forHousehold").into_response())),
         Err(err) => {
             tracing::error!("an account couldn't be read: {err}");
-            Err(Box::new(ApiError::new(ErrorCode::Internal, "Your account couldn't be read.").into_response()))
+            Err(Box::new(ApiError::new(ErrorCode::Internal, "casting.accountUnreadable").into_response()))
         }
     }
 }
 
 pub(crate) fn unavailable() -> Response {
-    ApiError::new(ErrorCode::Unavailable, "Casting isn't available yet. Try again.").into_response()
+    ApiError::new(ErrorCode::Unavailable, "casting.unavailable").into_response()
 }
 
 pub(crate) fn cast_error(err: CastError) -> Response {
     match err {
-        CastError::NotFound => ApiError::new(ErrorCode::NotFound, "That device or title isn't here.").into_response(),
-        CastError::NotCastable => {
-            ApiError::new(ErrorCode::NotCastable, "That device doesn't play this.").into_response()
-        }
-        CastError::KeepsVolume => {
-            ApiError::new(ErrorCode::NotCastable, "That device keeps its volume to itself.").into_response()
-        }
-        CastError::PairingNeeded => ApiError::new(
-            ErrorCode::PairingNeeded,
-            "That device wants a PIN. Have it show one, type it, and cast again.",
-        )
-        .into_response(),
-        CastError::Unreachable => ApiError::new(
-            ErrorCode::CastUnreachable,
-            "The server listens on no address the device can reach (Settings → Network).",
-        )
-        .into_response(),
+        CastError::NotFound => ApiError::new(ErrorCode::NotFound, "casting.notHere").into_response(),
+        CastError::NotCastable => ApiError::new(ErrorCode::NotCastable, "casting.notCastable").into_response(),
+        CastError::KeepsVolume => ApiError::new(ErrorCode::NotCastable, "casting.keepsVolume").into_response(),
+        CastError::PairingNeeded => ApiError::new(ErrorCode::PairingNeeded, "casting.pairingNeeded").into_response(),
+        CastError::Unreachable => ApiError::new(ErrorCode::CastUnreachable, "casting.unreachable").into_response(),
         CastError::Failed(why) => {
-            tracing::info!("a cast didn't play: {why}");
-            ApiError::new(ErrorCode::CastFailed, "The device didn't play it.").into_response()
+            tracing::info!("a cast didn't play: {}", i18n::Text::new(why));
+            ApiError::new(ErrorCode::CastFailed, "casting.didntPlay").into_response()
         }
-        CastError::WrongPin => {
-            ApiError::new(ErrorCode::WrongPin, "That isn't the PIN the device shows.").into_response()
-        }
+        CastError::WrongPin => ApiError::new(ErrorCode::WrongPin, "casting.wrongPin").into_response(),
         CastError::TooMany(wait) => {
-            let mut response =
-                ApiError::new(ErrorCode::TooManyRequests, "Too many tries. Wait a moment.").into_response();
+            let mut response = ApiError::new(ErrorCode::TooManyRequests, "casting.tooManyTries").into_response();
             let seconds = wait.as_secs() + u64::from(wait.subsec_nanos() > 0);
             response.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from(seconds.max(1)));
             response
         }
-        CastError::Invalid(why) => crate::libraries::invalid("address", &crate::libraries::sentence(why)),
+        CastError::Invalid(why) => crate::libraries::invalid("address", i18n::Text::new(why)),
         CastError::Store(err) => {
             tracing::error!("casting's settings can't be read or written: {err}");
-            ApiError::new(ErrorCode::Internal, "Casting's settings couldn't be read or written.").into_response()
+            ApiError::new(ErrorCode::Internal, "casting.unreadable").into_response()
         }
     }
 }
@@ -261,7 +243,7 @@ pub(crate) async fn cast(
         Err(response) => return *response,
     };
     let Ok(Json(body)) = body else {
-        return ApiError::new(ErrorCode::BadRequest, "The body isn't a cast.").into_response();
+        return ApiError::new(ErrorCode::BadRequest, "casting.notACast").into_response();
     };
     let request = cast::Cast {
         device: body.device,
@@ -360,11 +342,11 @@ pub(crate) async fn pair(
         return ApiError::not_found().into_response();
     };
     let Ok(Json(body)) = body else {
-        return ApiError::new(ErrorCode::BadRequest, "The body isn't a PIN.").into_response();
+        return ApiError::new(ErrorCode::BadRequest, "casting.notAPin").into_response();
     };
     match casting.pair(&id, &body.pin).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(CastError::Invalid(why)) => crate::libraries::invalid("pin", &crate::libraries::sentence(why)),
+        Err(CastError::Invalid(why)) => crate::libraries::invalid("pin", i18n::Text::new(why)),
         Err(err) => cast_error(err),
     }
 }

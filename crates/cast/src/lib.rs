@@ -91,7 +91,8 @@ pub enum CastError {
     PairingNeeded,
     #[error("the server listens on no address the device can reach")]
     Unreachable,
-    #[error("the device didn't play it: {0}")]
+    /// Why, as a key of the server's catalogs ("casting.failed.…").
+    #[error("the device didn't play it: {}", i18n::Text::new(.0))]
     Failed(&'static str),
     #[error("the device keeps its volume to itself")]
     KeepsVolume,
@@ -99,7 +100,8 @@ pub enum CastError {
     WrongPin,
     #[error("too many tries: wait {0:?}")]
     TooMany(Duration),
-    #[error("{0}")]
+    /// Why, as a key of the server's catalogs ("casting.invalid.…").
+    #[error("{}", i18n::Text::new(.0))]
     Invalid(&'static str),
     #[error(transparent)]
     Store(#[from] StoreError),
@@ -301,7 +303,7 @@ pub(crate) struct State {
     /// The cast starting on each device, by key, with its cast's number.
     starting: HashMap<String, (u64, casts::Starting)>,
     /// Why the last cast a remote sent each device didn't play, by key.
-    problems: HashMap<String, String>,
+    problems: HashMap<String, i18n::Text>,
 }
 
 impl Casting {
@@ -520,11 +522,11 @@ impl Casting {
             Ok(at) => (at.ip(), Some(at.port())),
             Err(_) => {
                 let ip = address.trim_start_matches('[').trim_end_matches(']');
-                (ip.parse::<IpAddr>().map_err(|_| CastError::Invalid("not an IP address"))?, None)
+                (ip.parse::<IpAddr>().map_err(|_| CastError::Invalid("casting.invalid.notAnIp"))?, None)
             }
         };
         if !network::local(ip, self.inner.listening.loopback) {
-            return Err(CastError::Invalid("not an address of a local network"));
+            return Err(CastError::Invalid("casting.invalid.notLocal"));
         }
         let found = match port {
             Some(port) => self.identify(SocketAddr::new(ip, port), None).await,
@@ -533,8 +535,7 @@ impl Casting {
                 None => self.identify(SocketAddr::new(ip, AIRPLAY_PORT), Some(Protocol::AirPlay)).await,
             },
         };
-        let found =
-            found.ok_or(CastError::Invalid("no Google Cast or AirPlay device that shows video answers there"))?;
+        let found = found.ok_or(CastError::Invalid("casting.invalid.noDevice"))?;
         let now = self.millis();
         let id = self.inner.context.new_id();
         store::add(&self.inner.db, id, &found, now).await?;
@@ -636,12 +637,13 @@ impl Casting {
                 state.asked.insert(key.to_owned(), now);
             }
         }
-        let mut channel = Channel::connect(device.address).await.map_err(|_| CastError::Failed("it didn't answer"))?;
+        let mut channel =
+            Channel::connect(device.address).await.map_err(|_| CastError::Failed("casting.failed.noAnswer"))?;
         pairing::ask_for_pin(&mut channel).await.map_err(|err| {
             tracing::warn!("an AirPlay device didn't show a PIN: {err}");
             match err {
                 Failed::Wait(wait) => CastError::TooMany(wait),
-                _ => CastError::Failed("it didn't show a PIN"),
+                _ => CastError::Failed("casting.failed.noPin"),
             }
         })
     }
@@ -651,7 +653,7 @@ impl Casting {
     pub async fn pair(&self, key: &str, pin: &str) -> Result<(), CastError> {
         let pin = pin.trim();
         if pin.is_empty() || pin.chars().count() > PIN_AT_MOST || pin.chars().any(char::is_control) {
-            return Err(CastError::Invalid("a PIN of 1 to 32 characters"));
+            return Err(CastError::Invalid("casting.invalid.pin"));
         }
         let device = self.airplay_device(key).await?;
         // The try counts as a wrong PIN until it finishes otherwise, so
@@ -719,7 +721,8 @@ impl Casting {
     }
 
     async fn pair_with(&self, device: &Found, pin: &str) -> Result<pairing::Paired, CastError> {
-        let mut channel = Channel::connect(device.address).await.map_err(|_| CastError::Failed("it didn't answer"))?;
+        let mut channel =
+            Channel::connect(device.address).await.map_err(|_| CastError::Failed("casting.failed.noAnswer"))?;
         let mut random = [0u8; 32];
         self.inner.context.random().fill(&mut random);
         pairing::pair(&mut channel, &self.inner.identity, pin, random).await.map_err(|err| match err {
@@ -727,7 +730,7 @@ impl Casting {
             Failed::Wait(wait) => CastError::TooMany(wait),
             err => {
                 tracing::warn!("couldn't pair with an AirPlay device: {err}");
-                CastError::Failed("pairing didn't finish")
+                CastError::Failed("casting.failed.pairingUnfinished")
             }
         })
     }

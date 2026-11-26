@@ -27,6 +27,7 @@ use crate::casts::{Cast, Control};
 use crate::devices::{Found, Protocol};
 use crate::player::State as PlayerState;
 use crate::{CastError, Caster, Casting, Inner, KNOWN_AT_MOST, State};
+use i18n::Text;
 
 /// How long Play waits for a cast before it answers that the device took
 /// it: under the web client's 10 seconds for an answer.
@@ -104,9 +105,7 @@ impl Target for CastTarget {
                 Command::Volume { level: Some(level), muted: None | Some(false) } => {
                     casting.control_device(&self.key, Control::Volume(level), from).await
                 }
-                Command::Volume { .. } => {
-                    Err(TargetError::Failed("That device can't be muted from here: set its volume instead.".into()))
-                }
+                Command::Volume { .. } => Err(TargetError::Said(Text::new("casting.cantMute"))),
                 other => Err(TargetError::NotSupported(other.needs())),
             }
         })
@@ -120,22 +119,22 @@ pub(crate) fn target_error(err: CastError) -> TargetError {
         CastError::PairingNeeded => TargetError::PairingNeeded,
         CastError::Unreachable => TargetError::Unreachable,
         CastError::KeepsVolume => TargetError::NotSupported(Capability::Volume),
-        other => TargetError::Failed(said(&other)),
+        other => TargetError::Said(said(&other)),
     }
 }
 
 /// A cast's failure, for people.
-pub(crate) fn said(err: &CastError) -> String {
+pub(crate) fn said(err: &CastError) -> Text {
     match err {
-        CastError::NotFound => "Bosh can't find that device or title now.".into(),
-        CastError::NotCastable => "That device doesn't play this.".into(),
-        CastError::PairingNeeded => "That device wants a PIN first.".into(),
-        CastError::Unreachable => "That device can't reach Bosh, which listens only on its own computer.".into(),
-        CastError::Failed(why) => format!("It didn't play: {why}."),
-        CastError::TooMany(_) => "Too many tries: wait a moment, then try again.".into(),
-        CastError::KeepsVolume => "That device keeps its volume to itself.".into(),
-        CastError::WrongPin | CastError::Invalid(_) => "That didn't work. Try again.".into(),
-        CastError::Store(_) => "Bosh couldn't read what it keeps. Try again.".into(),
+        CastError::NotFound => Text::new("casting.said.notFound"),
+        CastError::NotCastable => Text::new("casting.notCastable"),
+        CastError::PairingNeeded => Text::new("casting.said.pairingNeeded"),
+        CastError::Unreachable => Text::new("casting.said.unreachable"),
+        CastError::Failed(why) => Text::new("casting.said.didntPlay").with_words("why", Text::new(why)),
+        CastError::TooMany(_) => Text::new("casting.tooManyTries"),
+        CastError::KeepsVolume => Text::new("casting.keepsVolume"),
+        CastError::WrongPin | CastError::Invalid(_) => Text::new("casting.said.tryAgain"),
+        CastError::Store(_) => Text::new("casting.unreadable"),
     }
 }
 
@@ -226,14 +225,14 @@ impl Casting {
         match answer {
             Ok(Ok(_)) => Ok(()),
             Ok(Err(err)) => Err(target_error(err)),
-            Err(_) => Err(TargetError::Failed("It didn't play: it stopped.".into())),
+            Err(_) => Err(TargetError::Said(said(&CastError::Failed("casting.failed.stopped")))),
         }
     }
 
     /// Shows why a cast to the device of `key`, already answered for,
     /// didn't play. A cast that gave way to a newer one isn't a problem.
     fn problem(&self, key: &str, err: &CastError) {
-        if matches!(err, CastError::Failed("a newer cast to the device took its place")) {
+        if matches!(err, CastError::Failed("casting.failed.replaced")) {
             return;
         }
         let mut state = self.state();
@@ -263,11 +262,9 @@ impl Casting {
                 .find(|(_, live)| live.device.key() == key)
                 .map(|(id, live)| (*id, live.shown_to.contains(&from.profile)))
         };
-        let (session, sees) = session.ok_or_else(|| TargetError::Failed("Nothing plays there now.".into()))?;
+        let (session, sees) = session.ok_or_else(|| TargetError::Said(Text::new("casting.nothingPlays")))?;
         if !sees && matches!(control, Control::Seek(_) | Control::Volume(_)) {
-            return Err(TargetError::Failed(
-                "Only who may see what plays there can move it or change its volume.".into(),
-            ));
+            return Err(TargetError::Said(Text::new("casting.onlyWhoSees")));
         }
         self.control(session, control).await.map_err(target_error)
     }

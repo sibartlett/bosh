@@ -129,7 +129,7 @@ pub(crate) async fn change_settings(
         Err(response) => return *response,
     };
     let Ok(Json(change)) = change else {
-        return ApiError::new(ErrorCode::BadRequest, "The body isn't settings.").into_response();
+        return ApiError::new(ErrorCode::BadRequest, "casting.network.notSettings").into_response();
     };
     if let Some(on) = change.casting
         && let Err(err) = casting.set_casting(on).await
@@ -196,10 +196,10 @@ pub(crate) async fn add_device(
         Err(response) => return *response,
     };
     let Ok(Json(body)) = body else {
-        return ApiError::new(ErrorCode::BadRequest, "The body isn't a device.").into_response();
+        return ApiError::new(ErrorCode::BadRequest, "casting.network.notADevice").into_response();
     };
     if body.address.len() > 64 {
-        return crate::libraries::invalid("address", "It's too long.");
+        return crate::libraries::invalid("address", "casting.network.tooLong");
     }
     match casting.add(&body.address).await {
         Ok((id, found)) => Json(AddedDevice::new(id, found)).into_response(),

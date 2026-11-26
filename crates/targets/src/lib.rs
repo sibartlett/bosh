@@ -156,10 +156,12 @@ pub struct TargetState {
     /// The subtitle tracks it can be told to show.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub subtitle_tracks: Vec<Track>,
-    /// Why the last thing it was asked to play didn't play, for people: a
-    /// cast device that failed after it took the command.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub problem: Option<String>,
+    /// Why the last thing it was asked to play didn't play, in the
+    /// server's words: a cast device that failed after it took the command.
+    /// Only the server sets it, and the API writes it, in its reader's
+    /// language, beside the state.
+    #[serde(skip)]
+    pub problem: Option<i18n::Text>,
 }
 
 impl TargetState {
@@ -167,7 +169,7 @@ impl TargetState {
     /// lists to [`TRACKS_AT_MOST`], times not below zero, the volume to
     /// 100; a state that names no work has nothing of one.
     pub fn bounded(mut self) -> Self {
-        let problem = self.problem.take().map(cut);
+        let problem = self.problem.take();
         if self.work.is_none() || self.playing == Playing::Idle {
             return Self {
                 playing: Playing::Idle,
