@@ -28,6 +28,7 @@ mod people;
 mod play;
 mod problems;
 mod profile_limits;
+mod quick_connect;
 mod remote;
 mod search;
 mod settings;
@@ -456,8 +457,12 @@ async fn keep_search(search: catalog::Search, mut stopping: watch::Receiver<bool
 )]
 struct Document;
 
-fn routes() -> OpenApiRouter<AppState> {
-    let api = OpenApiRouter::new()
+// The API's routes, in groups of functions of their own: one function
+// chaining them all made a stack frame, in a debug build, past Windows'
+// 1 MiB main thread (each `routes!` keeps its temporaries on it).
+/// The server, setup and signing in, Quick Connect's approval among them.
+fn the_server_and_signing_in() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
         .routes(routes!(server))
         .routes(routes!(settings::get_server, settings::change_server))
         .routes(routes!(settings::get_playback, settings::change_playback))
@@ -471,6 +476,14 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(auth::me))
         .routes(routes!(auth::confirm))
         .routes(routes!(auth::switch))
+        .routes(routes!(quick_connect::look_up))
+        .routes(routes!(quick_connect::approve))
+        .routes(routes!(quick_connect::get_settings, quick_connect::change_settings))
+}
+
+/// Invitations, accounts, profiles and sessions.
+fn people() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
         .routes(routes!(invitations::preview))
         .routes(routes!(invitations::accept))
         .routes(routes!(invitations::list, invitations::make))
@@ -495,6 +508,11 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(household::account_sessions))
         .routes(routes!(household::end_account_session))
         .routes(routes!(household::account_sign_out_everywhere))
+}
+
+/// Libraries, their works, matching and search.
+fn libraries_and_works() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
         .routes(routes!(libraries::list, libraries::add))
         .routes(routes!(libraries::get, libraries::change, libraries::remove))
         .routes(routes!(libraries::shared_order, libraries::order))
@@ -526,6 +544,11 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(people::get))
         .routes(routes!(people::photo))
         .routes(routes!(search::search))
+}
+
+/// Limits, connections, backups, casting and the network.
+fn limits_and_settings() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
         .routes(routes!(profile_limits::get_limits, profile_limits::set_limits))
         .routes(routes!(profile_limits::sees))
         .routes(routes!(profile_limits::check))
@@ -546,6 +569,13 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(network::forget_device))
         .routes(routes!(network::list_pairings))
         .routes(routes!(network::forget_pairing))
+}
+
+fn routes() -> OpenApiRouter<AppState> {
+    let api = the_server_and_signing_in()
+        .merge(people())
+        .merge(libraries_and_works())
+        .merge(limits_and_settings())
         .route_layer(axum::middleware::from_fn(layers::time_limit))
         // Starting a stream waits on the transcoder's job (a remux reads
         // the file's keyframes): a longer limit, around the shorter one.

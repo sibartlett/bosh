@@ -92,6 +92,8 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   forgetShellShown();
+  sessionStorage.clear();
+  vi.useRealTimers();
 });
 
 test("the user menu's top row opens Account, which opens on Profile", async () => {
@@ -109,7 +111,7 @@ test("the main profile has every area; later ones say so", async () => {
   const nav = await screen.findByRole("navigation", { name: "Account" });
   for (const name of ["Profile", "Notifications", "Profiles", "Sign-in", "Sessions", "Apps and devices", "Quick Connect", "Your data"])
     expect(within(nav).getByRole("link", { name: new RegExp(`^${name}(, a later phase)?$`) })).toBeTruthy();
-  expect(within(nav).getByRole("link", { name: "Quick Connect, a later phase" })).toBeTruthy();
+  expect(within(nav).getByRole("link", { name: "Quick Connect" })).toBeTruthy();
   await userEvent.click(within(nav).getByRole("link", { name: "Apps and devices, a later phase" }));
   expect(await screen.findByRole("heading", { level: 1, name: "Apps and devices" })).toBeTruthy();
   expect(screen.getByText(/They come in phase 1c/)).toBeTruthy();
@@ -119,7 +121,7 @@ test("a profile that isn't the main one sees only its own pages, and who looks a
   const sent = signedIn({}, kidsMe);
   start("/account/profile");
   const nav = await screen.findByRole("navigation", { name: "Account" });
-  expect(within(nav).getAllByRole("link").map((l) => l.textContent)).toEqual(["Profile", "Notifications, a later phase"]);
+  expect(within(nav).getAllByRole("link").map((l) => l.textContent)).toEqual(["Profile", "Notifications, a later phase", "Quick Connect"]);
   expect(await within(nav).findByText("Simon's profile looks after the account's sign-in, sessions and apps.")).toBeTruthy();
   // Its PIN says the main profile is never asked.
   expect(await screen.findByText(/Simon, the account's main profile, is never asked, and can change or remove it\./)).toBeTruthy();
@@ -447,4 +449,136 @@ test("browsers are named as people know them", () => {
     icon: "tv",
   });
   expect(browserOf("curl/8.0").name).toBe("A browser");
+});
+
+const waiting = {
+  id: "c0000000-0000-4000-8000-000000000009",
+  app: "Swiftfin",
+  version: "1.3.0",
+  device: "Living Room Apple TV",
+  address: "203.0.113.42",
+  home_network: false,
+  created: new Date().toISOString(),
+  expires: new Date(Date.now() + 9 * 60_000).toISOString(),
+  ends_in: 540,
+};
+
+test("Quick Connect looks a code up, says where it came from, and approves it as a profile", async () => {
+  const sent = signedIn({
+    "POST /api/v1/quick-connect/lookup": (body) =>
+      (body as { code: string }).code === "482913"
+        ? { status: 200, body: waiting }
+        : { status: 404, body: { code: "not_found", message: "No app.", details: { reason: "code_not_waiting" } } },
+    "POST /api/v1/quick-connect/approve": () => ({ status: 200, body: { profile: { id: KIDS, name: "Kids" } } }),
+  });
+  start("/account/quick-connect");
+  expect(await screen.findByText("Only for an app in front of you.")).toBeTruthy();
+  const field = screen.getByLabelText("Code from the app");
+  await userEvent.type(field, "12345");
+  await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+  expect(await screen.findByText("Type the 6 digits the app shows.")).toBeTruthy();
+  expect(sentTo(sent, "POST /api/v1/quick-connect/lookup")).toHaveLength(0);
+  await userEvent.type(field, "0");
+  await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+  expect(await screen.findByText(/No app is waiting with that code/)).toBeTruthy();
+
+  await userEvent.clear(field);
+  await userEvent.type(field, "482 913");
+  await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+  expect(await screen.findByRole("heading", { level: 2, name: /Swiftfin/ })).toBeTruthy();
+  expect(screen.getByText("Says it's on Living Room Apple TV")).toBeTruthy();
+  expect(screen.getByText("This app asked from outside your home.")).toBeTruthy();
+  expect(screen.getByText("Is this code on a screen in front of you right now?")).toBeTruthy();
+  // Kids asks for its PIN even from here, as the server says.
+  await userEvent.click(await screen.findByRole("radio", { name: /Kids/ }));
+  await userEvent.click(screen.getByRole("button", { name: "Approve as Kids" }));
+  expect(await screen.findByText("Type Kids's PIN.")).toBeTruthy();
+  await userEvent.type(screen.getByLabelText("Kids's PIN"), "4321");
+  await userEvent.click(screen.getByRole("button", { name: "Approve as Kids" }));
+  expect(await screen.findByText("Swiftfin on Living Room Apple TV is signing in as Kids.")).toBeTruthy();
+  expect(sentTo(sent, "POST /api/v1/quick-connect/approve")[0]?.body).toEqual({ request: waiting.id, code: "482913", profile: KIDS, pin: "4321" });
+  await userEvent.click(screen.getByRole("button", { name: "Enter another code" }));
+  expect((screen.getByLabelText("Code from the app") as HTMLInputElement).value).toBe("");
+});
+
+test("too many wrong codes lock Quick Connect for a while", async () => {
+  signedIn({
+    "POST /api/v1/quick-connect/lookup": () => ({
+      status: 429,
+      headers: { "Retry-After": "600" },
+      body: { code: "too_many_requests", message: "Too many.", details: { reason: "quick_connect_locked" } },
+    }),
+  });
+  start("/account/quick-connect");
+  await userEvent.type(await screen.findByLabelText("Code from the app"), "111111");
+  await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+  expect(await screen.findByText("Too many wrong codes.")).toBeTruthy();
+  expect(screen.getByText(/Try again in 10 minutes/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
+});
+
+test("Quick Connect's address fills the code in, through signing in", async () => {
+  let signedInYet = false;
+  signedIn({
+    "GET /api/v1/me": () => (signedInYet ? { status: 200, body: mainMe } : { status: 401, body: { code: "unauthorized", message: "Sign in first." } }),
+    "GET /api/v1/server": () => ({ status: 200, body: { version: "1", api_versions: ["v1"], name: "Home" } }),
+    "GET /api/v1/account/profiles": () => ({ status: 200, body: [{ id: SIMON, name: "Simon", role: "owner", main: true, current: true, pin_needed: false }] }),
+    "POST /api/v1/auth/sign-in": () => {
+      signedInYet = true;
+      return { status: 200, body: mainMe };
+    },
+    "POST /api/v1/quick-connect/lookup": () => ({ status: 200, body: { ...waiting, home_network: true } }),
+  });
+  start("/quick-connect/482913");
+  await userEvent.type(await screen.findByLabelText("Sign-in name"), "simon");
+  await userEvent.type(screen.getByLabelText("Password"), "correct horse");
+  await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+  await waitFor(() => expect(at.current).toBe("/account/quick-connect"));
+  const field = (await screen.findByLabelText("Code from the app")) as HTMLInputElement;
+  expect(field.value).toBe("482 913");
+  // Filled in only: looking it up stays the person's step.
+  expect(screen.queryByRole("heading", { level: 2, name: /Swiftfin/ })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+  expect(await screen.findByText("Your home network")).toBeTruthy();
+  expect(screen.queryByText("This app asked from outside your home.")).toBeNull();
+});
+
+test("Quick Connect turned off says so", async () => {
+  signedIn({
+    "POST /api/v1/quick-connect/lookup": () => ({
+      status: 403,
+      body: { code: "forbidden", message: "Off.", details: { reason: "quick_connect_off" } },
+    }),
+  });
+  start("/account/quick-connect");
+  await userEvent.type(await screen.findByLabelText("Code from the app"), "111111");
+  await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+  expect(await screen.findByText("Quick Connect is off on this server.")).toBeTruthy();
+  expect(screen.getByText(/Turn it on in Settings → Other apps/)).toBeTruthy();
+});
+
+test("a lock lifts on its own when it ends, and a code that ends while checked goes back", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  let lookups = 0;
+  signedIn({
+    "POST /api/v1/quick-connect/lookup": () =>
+      ++lookups === 1
+        ? { status: 429, headers: { "Retry-After": "60" }, body: { code: "too_many_requests", message: "Too many.", details: { reason: "quick_connect_locked" } } }
+        : { status: 200, body: { ...waiting, ends_in: 30 } },
+  });
+  start("/account/quick-connect");
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  await user.type(await screen.findByLabelText("Code from the app"), "111111");
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  expect(await screen.findByText("Too many wrong codes.")).toBeTruthy();
+  await vi.advanceTimersByTimeAsync(61_000);
+  expect(await screen.findByRole("button", { name: "Continue" })).toBeTruthy();
+  await user.type(screen.getByLabelText("Code from the app"), "482913");
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  expect(await screen.findByRole("heading", { level: 2, name: /Swiftfin/ })).toBeTruthy();
+  await vi.advanceTimersByTimeAsync(31_000);
+  expect(await screen.findByLabelText("Code from the app")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Approve as/ })).toBeNull();
+  expect(screen.getByText(/That code ended before it was approved/)).toBeTruthy();
+  vi.useRealTimers();
 });

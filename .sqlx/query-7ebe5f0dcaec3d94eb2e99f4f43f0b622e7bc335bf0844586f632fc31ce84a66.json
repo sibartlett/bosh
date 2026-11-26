@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM quick_connect_requests",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "7ebe5f0dcaec3d94eb2e99f4f43f0b622e7bc335bf0844586f632fc31ce84a66"
+}

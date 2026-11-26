@@ -964,6 +964,8 @@ async fn end_everything(tx: &mut Tx, account: Uuid, keep: Option<Uuid>) -> Resul
         .execute(&mut **tx)
         .await?;
     sqlx::query!("DELETE FROM jellyfin_tokens WHERE account_id = ?1", account).execute(&mut **tx).await?;
+    // An app approved but not signed in yet would sign in after it.
+    sqlx::query!("DELETE FROM quick_connect_requests WHERE account_id = ?1", account).execute(&mut **tx).await?;
     Ok(())
 }
 

@@ -1,0 +1,98 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id: Uuid\", app, version, device, address, created, expires\n                   FROM quick_connect_requests WHERE code = ?1 AND expires > ?2 AND approved IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "quick_connect_requests",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "app",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "quick_connect_requests",
+            "name": "app"
+          }
+        }
+      },
+      {
+        "name": "version",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "quick_connect_requests",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "name": "device",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "quick_connect_requests",
+            "name": "device"
+          }
+        }
+      },
+      {
+        "name": "address",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "quick_connect_requests",
+            "name": "address"
+          }
+        }
+      },
+      {
+        "name": "created",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "quick_connect_requests",
+            "name": "created"
+          }
+        }
+      },
+      {
+        "name": "expires",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "quick_connect_requests",
+            "name": "expires"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "5f1d5defccdc96a9964cd22605fa75a0eeb80ddc7a4eb5b61ceb3d73d866e7e4"
+}

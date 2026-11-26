@@ -12,16 +12,16 @@ export type Pick = components["schemas"]["PickView"];
 export type Role = components["schemas"]["RoleName"];
 export type Subtitles = components["schemas"]["SubtitlesName"];
 
-/** Account's areas: every profile has the first group; the account's main profile, both. */
+/** Account's areas: every profile has the first group (Quick Connect too); the account's main profile, both. */
 export type AreaId = "profile" | "notifications" | "profiles" | "sign-in" | "sessions" | "apps" | "quick-connect" | "data";
 
 export const groups: { id: "you" | "account"; areas: AreaId[] }[] = [
-  { id: "you", areas: ["profile", "notifications"] },
-  { id: "account", areas: ["profiles", "sign-in", "sessions", "apps", "quick-connect", "data"] },
+  { id: "you", areas: ["profile", "notifications", "quick-connect"] },
+  { id: "account", areas: ["profiles", "sign-in", "sessions", "apps", "data"] },
 ];
 
 /** The areas a later phase brings: their place is kept, with what comes. */
-export const later = new Set<AreaId>(["notifications", "apps", "quick-connect", "data"]);
+export const later = new Set<AreaId>(["notifications", "apps", "data"]);
 
 /** Whether the area is there for who's signed in: a profile that isn't the main one has only its own. */
 export function opens(me: Me, area: string | undefined): area is AreaId {

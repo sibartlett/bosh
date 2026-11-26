@@ -6,7 +6,7 @@
 use std::convert::Infallible;
 use std::net::{IpAddr, SocketAddr};
 
-use accounts::{AccountsError, AppDevice, Device, Forbid, Me, TokenViewer};
+use accounts::{AccountsError, AppDevice, Device, Forbid, JellyfinSignedIn, Me, TokenViewer};
 use axum::extract::connect_info::ConnectInfo;
 use axum::extract::{FromRequestParts, Path, State};
 use axum::http::request::Parts;
@@ -29,7 +29,6 @@ pub(crate) fn routes() -> Router<Jellyfin> {
         .route("/branding/configuration", get(branding))
         .route("/branding/css", get(css))
         .route("/branding/css.css", get(css))
-        .route("/quickconnect/enabled", get(quick_connect_enabled))
         .route("/plugins", get(none))
         .route("/localization/cultures", get(none))
         .route("/users/authenticatebyname", post(authenticate))
@@ -176,11 +175,6 @@ async fn branding() -> Json<Branding> {
 
 async fn css() -> Response {
     ([(header::CONTENT_TYPE, "text/css")], "").into_response()
-}
-
-/// Quick Connect comes with phase 1c: until then apps offer the password.
-async fn quick_connect_enabled() -> Json<bool> {
-    Json(false)
 }
 
 /// Lists the server has nothing in (plugins, cultures), answered empty so
@@ -359,7 +353,7 @@ struct SessionInfo {
 
 #[derive(Serialize)]
 #[serde(rename_all = "PascalCase")]
-struct AuthenticationResult {
+pub(crate) struct AuthenticationResult {
     user: UserDto,
     session_info: SessionInfo,
     access_token: String,
@@ -367,7 +361,7 @@ struct AuthenticationResult {
 }
 
 /// The address a request came from, when the server knows it.
-pub(crate) struct Peer(Option<IpAddr>);
+pub(crate) struct Peer(pub(crate) Option<IpAddr>);
 
 impl<S: Send + Sync> FromRequestParts<S> for Peer {
     type Rejection = Infallible;
@@ -416,8 +410,18 @@ async fn authenticate(
         }
         Err(err) => return Err(err.into()),
     };
-    let user = user_dto(&jellyfin, &signed_in.me);
-    let now = iso(now_ms(&jellyfin));
+    Ok(signed_in_answer(&jellyfin, client, &signed_in).into_response())
+}
+
+/// A sign-in's answer, by a password or Quick Connect: the user, the
+/// session as the app named itself, and the token.
+pub(crate) fn signed_in_answer(
+    jellyfin: &Jellyfin,
+    client: Client,
+    signed_in: &JellyfinSignedIn,
+) -> Json<AuthenticationResult> {
+    let user = user_dto(jellyfin, &signed_in.me);
+    let now = iso(now_ms(jellyfin));
     let session_info = SessionInfo {
         id: hex(jellyfin.inner.keys.app_target(signed_in.me.account, signed_in.id)),
         user_id: user.id.clone(),
@@ -437,13 +441,12 @@ async fn authenticate(
         supported_commands: [],
         now_playing_queue: [],
     };
-    Ok(Json(AuthenticationResult {
+    Json(AuthenticationResult {
         user,
         session_info,
         access_token: signed_in.token.expose().to_owned(),
         server_id: jellyfin.server_id(),
     })
-    .into_response())
 }
 
 /// Whether the request's body is said to be JSON (`application/json`,

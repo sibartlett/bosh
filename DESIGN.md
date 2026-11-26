@@ -96,7 +96,8 @@ Rules:
 - A problem is `danger` text on `danger-soft`, or `danger-on-night` on
   night. Trouble that isn't the person's (busy, offline, retrying) uses
   `well`, not danger. Something waiting for an administrator's look is
-  `caution` on `caution-soft`.
+  `caution` on `caution-soft`, and so is a warning to stop and check
+  before signing something in (Quick Connect's), drawn with a shield.
 
 ### Themes
 
@@ -872,6 +873,75 @@ now."); two-step's recovery codes in a dialog with Copy and Print, closed
 by **I've kept them**. There's no Show again: a lost one is withdrawn or
 replaced.
 
+### Quick Connect
+
+Account → Quick Connect (`index.html#account/quick-connect`), for every
+profile, in Account's **You** group beside Profile: a Jellyfin app shows
+six digits, and the person approves it here as one of the account's
+profiles. The danger isn't guessing (a code only signs an app in to the
+account of whoever approves it) but being talked into approving someone
+else's code, so the page is built to slow that down. One column at the
+content's measure (44rem). The mock's review jumps:
+`#account/quick-connect/482913/check` (home), `/731052/check` (away),
+`/done`, `/locked`, `/off`.
+
+- **Reached** from Account, and by an address with the code filled in
+  (`/quick-connect/482913`, a link an app or a QR code can give). The code
+  is kept for the tab through signing in, which then lands here, for as
+  long as a code lasts. Filled in, it's only filled in: **Continue** stays
+  the person's step.
+- **Enter**: the warning first, a caution notice with a shield, "Only for
+  an app in front of you." and why ("If someone sent you a code, or asked
+  you to type one in, don't."). Then the [one-time code
+  field](#a-one-time-code-field), labeled "Code from the app", its hint
+  saying where the app shows it and that it lasts 10 minutes, and
+  **Continue** (primary).
+- **The app card**: a `raised` card with a `line` edge, `radius-lg`
+  (`radius-md` and 16px padding on phones). At its head a 48px
+  `tint-soft` tile with the device's icon (a phone, a computer, else a
+  TV, guessed from its name), the app's name at `text-subheading` with its
+  version quiet beside it, and under it **"Says it's on Living Room Apple
+  TV"**: the device's name is the app's own claim, so it's said as one.
+- **From, Asked and Code**: a two-column list under a `line` rule (one
+  column on phones), labels `muted`. From is "Your home network" with the
+  house, or "Away from home", then the address in mono; Asked is the
+  relative time; Code is the code in mono, spaced "482 913", with "ends
+  in 9 minutes", which counts down and, at the end, sends the person back
+  to Enter with "That code ended before it was approved." A request from
+  away adds a caution notice, "This app asked from outside your home."
+- **The profile choice**: "Sign it in as", radios in a `fieldset` whose
+  rows are a face, the name and a quiet line ("You", or "Asks for Kids's
+  PIN" with a lock), 56px tall; the chosen row `tint` with a 1.5px
+  `primary-strong` inset edge, so it shows without color alone. This
+  session's profile is chosen first. Where the server says switching to
+  the chosen profile would ask for its PIN, a PIN field ("Kids's PIN")
+  follows; its errors (wrong, stopped working, resting) are drawn on it.
+  Approving never asks to confirm administration: a Jellyfin token
+  administers nothing.
+- **The last check**, on every request, right above the buttons: a
+  caution notice with a shield, **"Is this code on a screen in front of
+  you right now?"**, "If not, don't approve it: whoever has that screen
+  would be signed in as Kids." Then **Approve as Kids** (primary, naming
+  the profile) and **Don't approve** (quiet), which goes back to Enter.
+- **Outcomes**. Approved: a good notice, "Swiftfin on Living Room Apple
+  TV is signing in as Kids.", that it shows in Apps and devices, and
+  **Enter another code**. A wrong or expired code: drawn on the field,
+  "No app is waiting with that code. Check it against the app, or get a
+  new one there: a code lasts 10 minutes and is used once." Locked (10
+  wrong codes in a minute): the warning's place is taken by a problem
+  notice, "Too many wrong codes.", with the time left counting down and
+  "Only type a code from an app in front of you."; the field empties and
+  turns read-only and **Continue** goes, until the lock lifts on its own.
+  Off: a trouble notice with a lock, "Quick Connect is off on this
+  server.", telling an administrator where to turn it on and anyone else
+  that an administrator can.
+- **Settings → Other apps** (`index.html#settings/other-apps`): under
+  "Jellyfin apps", a Quick Connect switch, on by default, whose hint says
+  what on means ("an app shows a code, and someone signed in to Bosh
+  approves it in Account → Quick Connect") or off means (apps hide their
+  button, codes waiting end), saving on its own. What else the area will
+  hold is a later-phase note under it.
+
 ### The candidate list
 
 Used by Needs a match and a work's Fix the match
@@ -980,13 +1050,41 @@ What a later phase adds is drawn where it will go, so the page doesn't
 reshuffle when it arrives: a disabled fieldset with a phase pill, or a
 `.later-note` (a dashed box with a clock) saying what comes and when.
 Single sign-on and asking everyone for two-step sign-in (phase 1d, on
-Sign-in and home), passkeys, Quick Connect, Notifications and Your
-data use these. **More like this in Kids Movies** (a later phase) will sit
+Sign-in and home), passkeys, Notifications and Your data use these, as
+does Settings → Other apps for what comes after Quick Connect's switch. **More like this in Kids Movies** (a later phase) will sit
 under an unavailable work's notice and on Nothing here, offering works
 the profile can play from the same library; it isn't drawn, since those
 pages face the person watching, where a later-phase note doesn't belong. **Wanting and requests** (phases 7 and 8) get one line at
 the foot of the limits editor, not a drawn section: what they'll limit
 isn't settled enough to draw.
+
+### A one-time code field
+
+For a short code read off another screen (Quick Connect's six digits;
+the same field suits a pairing or two-step code):
+
+- A visible label naming where the code comes from ("Code from the
+  app"), and a hint saying where to find it and how long it lasts.
+- Mono at 32px, 64px tall, sized to the code (`11ch` for "000 000") and
+  not the column, with `tabular-nums` and a little letter spacing; the
+  placeholder "000 000" is the code's shape in `muted` at full opacity,
+  never the label.
+- Formatted as it's typed (digits only, a space after the third),
+  accepting the code pasted with spaces or dashes; `inputmode="numeric"`
+  and `autocomplete="one-time-code"`.
+- Checked for its length before it's sent ("Type the 6 digits the app
+  shows."); the server's answer is drawn on the field.
+- Read-only on `well`, and emptied, while a lock holds.
+
+### Approving another device
+
+Quick Connect's shape, for anything that later signs a device in from
+here: say what asked as its own
+claim ("Says it's on …"), where from (home network or away, and the
+address) and when; let the person choose who it signs in as; put a
+caution notice with a shield right above the approve button, asking
+whether the device is in front of them; name the result in the button
+("Approve as Kids"); and offer a quiet way out beside it.
 
 ### Saving on its own
 

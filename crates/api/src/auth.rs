@@ -366,6 +366,14 @@ pub(crate) fn error(err: AccountsError) -> Response {
         AccountsError::TooManyAttempts { retry_after } => {
             retry(ApiError::new(ErrorCode::TooManyRequests, "auth.tooManyAttempts"), retry_after)
         }
+        AccountsError::CodeNotWaiting => ApiError::new(ErrorCode::NotFound, "quickConnect.notWaiting")
+            .with_details(serde_json::json!({ "reason": "code_not_waiting" }))
+            .into_response(),
+        AccountsError::QuickConnectLocked { retry_after } => retry(
+            ApiError::new(ErrorCode::TooManyRequests, "quickConnect.locked")
+                .with_details(serde_json::json!({ "reason": "quick_connect_locked" })),
+            retry_after,
+        ),
         AccountsError::Hash(HashError::Busy) => {
             retry(ApiError::new(ErrorCode::Unavailable, "auth.busy"), Duration::from_secs(5))
         }
@@ -455,6 +463,7 @@ fn forbidden(why: Forbid) -> Text {
         Forbid::AdminUnderMember => "household.adminUnderMember",
         Forbid::PinNotYours => "household.pinNotYours",
         Forbid::PasswordChangeNeeded => "auth.passwordChangeNeeded",
+        Forbid::QuickConnectOff => "quickConnect.off",
     })
 }
 
@@ -473,6 +482,7 @@ fn forbid_reason(why: Forbid) -> &'static str {
         Forbid::AdminUnderMember => "admin_under_member",
         Forbid::PinNotYours => "pin_not_yours",
         Forbid::PasswordChangeNeeded => "password_change_needed",
+        Forbid::QuickConnectOff => "quick_connect_off",
     }
 }
 

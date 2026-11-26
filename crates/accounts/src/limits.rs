@@ -81,6 +81,64 @@ impl<K: Hash + Eq + Clone> Window<K> {
     }
 }
 
+/// Attempts by key, each counted for a short window, where using them up
+/// locks the key out for longer: wrong Quick Connect codes
+/// (jellyfin.md#quick-connect), 10 in a minute locking for 10 minutes.
+#[derive(Debug)]
+pub(crate) struct Lockout<K> {
+    window: Window<K>,
+    locked_for: Duration,
+    /// Until when each locked key waits.
+    locked: HashMap<K, Duration>,
+}
+
+impl<K: Hash + Eq + Clone> Lockout<K> {
+    pub fn new(window: Duration, allowed: usize, locked_for: Duration) -> Self {
+        Self { window: Window::new(window, allowed), locked_for, locked: HashMap::new() }
+    }
+
+    /// How long until `key` may try again, if it can't now: locked out, or
+    /// with its attempts in flight all used.
+    pub fn wait(&mut self, key: &K, now: Duration) -> Option<Duration> {
+        if let Some(&until) = self.locked.get(key) {
+            if until > now {
+                return Some((until - now).max(Duration::from_secs(1)));
+            }
+            self.locked.remove(key);
+        }
+        self.window.wait(key, now)
+    }
+
+    /// Counts an attempt by `key`, before it's checked.
+    pub fn count(&mut self, key: K, now: Duration) {
+        self.window.count(key, now);
+    }
+
+    /// Takes back one attempt `key` made at `at`.
+    pub fn uncount(&mut self, key: &K, at: Duration) {
+        self.window.uncount(key, at);
+    }
+
+    /// An attempt `key` made at `at` was wrong: with the window's attempts
+    /// used up, the key is locked out from then.
+    pub fn wrong(&mut self, key: &K, at: Duration) {
+        if self.window.wait(key, at).is_none() {
+            return;
+        }
+        if self.locked.len() >= KEYS_AT_MOST {
+            self.locked.retain(|_, until| *until > at);
+            if self.locked.len() >= KEYS_AT_MOST {
+                let soonest = self.locked.iter().min_by_key(|(_, until)| **until).map(|(k, _)| k.clone());
+                if let Some(soonest) = soonest {
+                    self.locked.remove(&soonest);
+                }
+            }
+        }
+        self.locked.insert(key.clone(), at + self.locked_for);
+        self.window.forget(key);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -117,5 +175,24 @@ mod tests {
         }
         assert_eq!(window.seen.len(), KEYS_AT_MOST);
         assert!(!window.seen.contains_key(&0), "the stalest went");
+    }
+
+    #[test]
+    fn using_up_the_attempts_locks_out_for_longer() {
+        let mut lockout = Lockout::new(Duration::from_secs(60), 2, Duration::from_secs(600));
+        let t = Duration::from_secs(1000);
+        lockout.count("a", t);
+        lockout.wrong(&"a", t);
+        assert_eq!(lockout.wait(&"a", t), None, "one wrong attempt isn't enough");
+        lockout.count("a", t + Duration::from_secs(10));
+        lockout.wrong(&"a", t + Duration::from_secs(10));
+        assert_eq!(lockout.wait(&"a", t + Duration::from_secs(10)), Some(Duration::from_secs(600)));
+        assert_eq!(lockout.wait(&"a", t + Duration::from_secs(70)), Some(Duration::from_secs(540)), "past the window");
+        assert_eq!(lockout.wait(&"b", t), None);
+        assert_eq!(lockout.wait(&"a", t + Duration::from_secs(610)), None, "then it's over");
+        lockout.count("a", t + Duration::from_secs(611));
+        lockout.uncount(&"a", t + Duration::from_secs(611));
+        lockout.wrong(&"a", t + Duration::from_secs(612));
+        assert_eq!(lockout.wait(&"a", t + Duration::from_secs(612)), None, "a right one isn't counted");
     }
 }

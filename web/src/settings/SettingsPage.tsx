@@ -3,7 +3,8 @@
 // area open, or on phones the list as a page of its own. Loaded on demand.
 // Phase 1a has Libraries (with Needs a match and Files with problems) and
 // Playback whole, and of Server and Connections
-// what setup lets you skip; phase 1b adds Backups; every other area's entry is here, saying it
+// what setup lets you skip; phase 1b adds Backups; Quick Connect brings
+// Other apps; every other area's entry is here, saying it
 // comes later.
 import { useSyncExternalStore, type ReactNode } from "react";
 import { Navigate, NavLink, Route, Routes, useParams } from "react-router";
@@ -18,6 +19,7 @@ import { BackupsArea } from "./BackupsArea";
 import { ConnectionsArea } from "./ConnectionsArea";
 import { LibrariesArea, LibraryPage } from "./LibrariesArea";
 import { NetworkArea } from "./NetworkArea";
+import { OtherAppsArea } from "./OtherAppsArea";
 import { PlaybackArea } from "./PlaybackArea";
 import { ServerArea } from "./ServerArea";
 import { UsersArea } from "./UsersArea";
@@ -106,6 +108,8 @@ function body(area: AreaId): ReactNode {
       return <NetworkArea />;
     case "backups":
       return <BackupsArea />;
+    case "other-apps":
+      return <OtherAppsArea />;
     default:
       return <Later area={area} />;
   }

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO jellyfin_settings (id, quick_connect) VALUES (1, ?1)\n                      ON CONFLICT (id) DO UPDATE SET quick_connect = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "03926be1783f8d767456ecd808cd890795320898234c883f08488d078dfcdd51"
+}

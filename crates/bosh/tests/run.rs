@@ -32,6 +32,19 @@ fn server(data: &Path) -> Command {
     bosh(data, &["run", "--listen", "127.0.0.1:0"])
 }
 
+/// Where a started server's stderr goes: beside its data folder, so
+/// [`started`] can say why it stopped.
+fn stderr_file(data: &Path) -> std::path::PathBuf {
+    data.with_extension("stderr")
+}
+
+/// [`server`] started, its stdout dropped and its stderr kept in
+/// [`stderr_file`].
+fn spawn_server(data: &Path) -> Child {
+    let stderr = std::fs::File::create(stderr_file(data)).unwrap();
+    server(data).stdout(Stdio::null()).stderr(stderr).spawn().unwrap()
+}
+
 /// Waits (10 s at most) until the log says the server started, and gives
 /// the address it listens on.
 fn started(data: &Path, child: &mut Child) -> SocketAddr {
@@ -42,7 +55,13 @@ fn started(data: &Path, child: &mut Child) -> SocketAddr {
             let listen = line.split_whitespace().find_map(|field| field.strip_prefix("listen=")).unwrap();
             return listen.parse().unwrap();
         }
-        assert!(child.try_wait().unwrap().is_none(), "bosh exited before it started");
+        if let Some(status) = child.try_wait().unwrap() {
+            let stderr = std::fs::read_to_string(stderr_file(data)).unwrap_or_default();
+            panic!(
+                "bosh exited before it started ({status})\n--- stderr ---\n{stderr}\n--- {} ---\n{text}",
+                log.display()
+            );
+        }
         std::thread::sleep(Duration::from_millis(50));
     }
     panic!("bosh didn't start within 10 s");
@@ -56,7 +75,7 @@ fn stderr(output: &Output) -> String {
 fn a_second_server_on_the_same_data_folder_stops_at_once() {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data");
-    let mut first = server(&data).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    let mut first = spawn_server(&data);
     started(&data, &mut first);
     assert!(data.join("identity.key").exists() && data.join("secret.key").exists());
 
@@ -76,7 +95,7 @@ fn a_second_server_on_the_same_data_folder_stops_at_once() {
 fn sigterm_stops_the_server() {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data");
-    let mut child = server(&data).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    let mut child = spawn_server(&data);
     let listen = started(&data, &mut child);
     assert!(get(listen, "/health/ready").starts_with("HTTP/1.1 200"));
     let killed = Command::new("kill").args(["-TERM", &child.id().to_string()]).status().unwrap();
@@ -100,7 +119,7 @@ fn get(addr: SocketAddr, path: &str) -> String {
 fn the_server_answers_on_its_address() {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data");
-    let mut child = server(&data).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    let mut child = spawn_server(&data);
     let listen = started(&data, &mut child);
     let ready = get(listen, "/health/ready");
     let server = get(listen, "/api/v1/server");
@@ -108,6 +127,36 @@ fn the_server_answers_on_its_address() {
     child.wait().unwrap();
     assert!(ready.starts_with("HTTP/1.1 200"), "{ready}");
     assert!(server.starts_with("HTTP/1.1 200") && server.contains("\"api_versions\":[\"v1\"]"), "{server}");
+}
+
+/// Windows gives a program's main thread 1 MiB of stack, against 8 on
+/// Linux and macOS, and a debug build's start once overflowed it there
+/// alone. Here, the same 1 MiB, so it's caught on every system.
+#[cfg(unix)]
+#[test]
+fn the_server_starts_on_a_windows_sized_stack() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let server = server(&data);
+    let mut command = Command::new("sh");
+    command
+        .arg("-c")
+        .arg("ulimit -s 1024 && exec \"$0\" \"$@\"")
+        .arg(server.get_program())
+        .args(server.get_args())
+        .envs(server.get_envs().filter_map(|(key, value)| Some((key, value?))))
+        .env_remove("BOSH_LISTEN")
+        .env_remove("BOSH_LOG")
+        .env_remove("BOSH_LOG_FORMAT")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(std::fs::File::create(stderr_file(&data)).unwrap());
+    let mut child = command.spawn().unwrap();
+    let listen = started(&data, &mut child);
+    let ready = get(listen, "/health/ready");
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert!(ready.starts_with("HTTP/1.1 200"), "{ready}");
 }
 
 #[test]

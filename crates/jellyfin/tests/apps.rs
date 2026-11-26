@@ -629,3 +629,118 @@ async fn a_limited_profile_sees_in_an_app_only_what_its_limits_let_through() {
     s.limits.set(profile, limits::Limits { downloads: true, ..limits::Limits::default() }).await.unwrap();
     assert_eq!(s.app(Method::GET, &download, None, &token).await.status(), StatusCode::OK);
 }
+
+/// Swiftfin's header: unquoted values, in any order (its SDK builds it
+/// from a dictionary).
+const SWIFTFIN: &str = "MediaBrowser DeviceId=ipad-7, Device=Alex's iPad, Client=Swiftfin iOS, Version=1.3.0";
+
+#[tokio::test]
+async fn an_app_signs_in_with_a_quick_connect_code_approved_in_the_web_client() {
+    let s = server().await;
+    let enabled = s.send(Method::GET, "/QuickConnect/Enabled", None, &[]).await;
+    assert_eq!(bytes(enabled).await, b"true", "a bare boolean, as Swiftfin decodes it");
+
+    let nameless = s.send(Method::POST, "/QuickConnect/Initiate", None, &[]).await;
+    assert_eq!(nameless.status(), StatusCode::BAD_REQUEST, "the secret is tied to a device");
+    let started = s.send(Method::POST, "/QuickConnect/Initiate", None, &[("authorization", SWIFTFIN)]).await;
+    assert_eq!(started.status(), StatusCode::OK);
+    let started = json(started).await;
+    shapes::check("QuickConnectResult", &started);
+    let code = started["Code"].as_str().unwrap().to_owned();
+    let secret = started["Secret"].as_str().unwrap().to_owned();
+    assert!(code.len() == 6 && code.bytes().all(|b| b.is_ascii_digit()), "{code}");
+    assert!(secret.len() == 64 && secret.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_lowercase()));
+    assert_eq!(
+        (started["AppName"].as_str(), started["DeviceName"].as_str()),
+        (Some("Swiftfin iOS"), Some("Alex's iPad"))
+    );
+    assert_eq!(started["Authenticated"], false);
+
+    // Swiftfin polls with `secret`, Moonfin with `Secret`: both answer, with
+    // the secret in each (Swiftfin's SDK signs in with the one it reads).
+    for name in ["secret", "Secret"] {
+        let polled = s.send(Method::GET, &format!("/QuickConnect/Connect?{name}={secret}"), None, &[]).await;
+        assert_eq!(polled.status(), StatusCode::OK, "{name}");
+        let polled = json(polled).await;
+        shapes::check("QuickConnectResult", &polled);
+        assert_eq!((polled["Authenticated"].as_bool(), polled["Secret"].as_str()), (Some(false), Some(&*secret)));
+    }
+    let unknown = s.send(Method::GET, &format!("/QuickConnect/Connect?Secret={}", "AB".repeat(32)), None, &[]).await;
+    assert_eq!(unknown.status(), StatusCode::NOT_FOUND, "as Jellyfin answers an unknown secret");
+    let early = json!({ "Secret": secret });
+    let early =
+        s.send(Method::POST, "/Users/AuthenticateWithQuickConnect", Some(early), &[("authorization", SWIFTFIN)]).await;
+    assert_eq!(early.status(), StatusCode::NOT_FOUND, "not approved yet");
+
+    // Approving through Jellyfin's API is refused, whatever the token.
+    let (token, user) = s.sign_in().await;
+    let authorize = format!("/QuickConnect/Authorize?code={code}&userId={user}");
+    assert_eq!(s.app(Method::POST, &authorize, None, &token).await.status(), StatusCode::FORBIDDEN);
+
+    // The web client looks the code up, then approves it as Sam.
+    let me = json(s.web(Method::GET, "/api/v1/me", None).await).await;
+    let profile = me["profile"]["id"].as_str().unwrap().to_owned();
+    let looked = s.web(Method::POST, "/api/v1/quick-connect/lookup", Some(json!({ "code": code }))).await;
+    assert_eq!(looked.status(), StatusCode::OK);
+    let looked = json(looked).await;
+    assert_eq!((looked["app"].as_str(), looked["device"].as_str()), (Some("Swiftfin iOS"), Some("Alex's iPad")));
+    assert_eq!(looked["version"], "1.3.0");
+    let approval = json!({ "request": looked["id"], "code": code, "profile": profile });
+    let approved = s.web(Method::POST, "/api/v1/quick-connect/approve", Some(approval)).await;
+    assert_eq!(approved.status(), StatusCode::OK);
+    assert_eq!(json(approved).await["profile"]["name"], "sam");
+    let polled = json(s.send(Method::GET, &format!("/QuickConnect/Connect?secret={secret}"), None, &[]).await).await;
+    assert_eq!(polled["Authenticated"], true);
+
+    // Another device's sign-in with the secret is refused; the one that
+    // asked gets its token, once.
+    let body = json!({ "Secret": secret });
+    let elsewhere = s
+        .send(Method::POST, "/Users/AuthenticateWithQuickConnect", Some(body.clone()), &[("authorization", APP)])
+        .await;
+    assert_eq!(elsewhere.status(), StatusCode::NOT_FOUND);
+    let answer = s
+        .send(Method::POST, "/users/authenticatewithquickconnect", Some(body.clone()), &[("authorization", SWIFTFIN)])
+        .await;
+    assert_eq!(answer.status(), StatusCode::OK);
+    let answer = json(answer).await;
+    shapes::check("AuthenticationResult", &answer);
+    shapes::check("UserDto", &answer["User"]);
+    assert_eq!(answer["User"]["Name"], "sam");
+    assert_eq!(answer["SessionInfo"]["Client"], "Swiftfin iOS");
+    let token = answer["AccessToken"].as_str().unwrap().to_owned();
+    let mine = json(s.send(Method::GET, "/Users/Me", None, &[("x-emby-token", &token)]).await).await;
+    assert_eq!(mine["Id"], answer["User"]["Id"]);
+    let again =
+        s.send(Method::POST, "/Users/AuthenticateWithQuickConnect", Some(body), &[("authorization", SWIFTFIN)]).await;
+    assert_eq!(again.status(), StatusCode::NOT_FOUND, "used once");
+
+    // A wrong code says so, in words the web client shows.
+    let wrong = if code == "000000" { "000001" } else { "000000" };
+    let refused = s.web(Method::POST, "/api/v1/quick-connect/lookup", Some(json!({ "code": wrong }))).await;
+    assert_eq!(refused.status(), StatusCode::NOT_FOUND);
+    assert_eq!(json(refused).await["details"]["reason"], "code_not_waiting");
+}
+
+#[tokio::test]
+async fn quick_connect_turned_off_in_settings_answers_as_jellyfin_does() {
+    let s = server().await;
+    let settings = s.web(Method::GET, "/api/v1/other-apps/settings", None).await;
+    assert_eq!(settings.status(), StatusCode::OK);
+    assert_eq!(json(settings).await["quick_connect"], true, "on by default");
+    let started = json(s.send(Method::POST, "/QuickConnect/Initiate", None, &[("authorization", APP)]).await).await;
+    let secret = started["Secret"].as_str().unwrap().to_owned();
+
+    let off = s.web(Method::PATCH, "/api/v1/other-apps/settings", Some(json!({ "quick_connect": false }))).await;
+    assert_eq!(off.status(), StatusCode::OK);
+    assert_eq!(json(off).await["quick_connect"], false);
+    assert_eq!(bytes(s.send(Method::GET, "/QuickConnect/Enabled", None, &[]).await).await, b"false");
+    // 401, which Moonfin reads as "Quick Connect is disabled".
+    let initiate = s.send(Method::POST, "/QuickConnect/Initiate", None, &[("authorization", APP)]).await;
+    assert_eq!(initiate.status(), StatusCode::UNAUTHORIZED);
+    let polled = s.send(Method::GET, &format!("/QuickConnect/Connect?Secret={secret}"), None, &[]).await;
+    assert_eq!(polled.status(), StatusCode::UNAUTHORIZED);
+    let looked = s.web(Method::POST, "/api/v1/quick-connect/lookup", Some(json!({ "code": started["Code"] }))).await;
+    assert_eq!(looked.status(), StatusCode::FORBIDDEN);
+    assert_eq!(json(looked).await["details"]["reason"], "quick_connect_off");
+}

@@ -4,10 +4,11 @@
 //! works on that API only: it opens nothing of the server's own, whose
 //! sessions are another table.
 //!
-//! So far they're made by signing in with a name and password; Quick
-//! Connect, app passwords, scopes and the web client's list of them come
-//! with phases 1c and 1d.
+//! They're made by signing in with a name and password, or by Quick
+//! Connect (`quick_connect.rs`); app passwords, scopes and the web
+//! client's list of them come with phases 1c and 1d.
 
+use std::net::IpAddr;
 use std::time::Duration;
 
 use uuid::Uuid;
@@ -31,6 +32,16 @@ pub struct AppDevice {
     /// The app's own id for the device.
     pub device_id: String,
     pub version: String,
+}
+
+/// How a Jellyfin token was made, for Apps and devices.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MadeBy {
+    /// A name and password.
+    Password,
+    /// Quick Connect, approved in the web client by `approved_by`'s
+    /// session ("Quick Connect, as Alex").
+    QuickConnect { approved_by: Uuid },
 }
 
 /// A Jellyfin token: 256 random bits, as hex. Given to the app once, never
@@ -96,14 +107,6 @@ impl Accounts {
         if account.password_change_needed {
             return Err(AccountsError::Forbidden(Forbid::PasswordChangeNeeded));
         }
-        let bytes: [u8; TOKEN_LEN] = self.random();
-        let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-        let (id, hash, now) = (self.inner.context.new_id(), hash_token(&token), self.now());
-        let (app_name, device_name, device_id, version) =
-            (clean(&app.app), clean(&app.device), clean(&app.device_id), clean(&app.version));
-        let address = device.address.map(|a| a.to_string()).unwrap_or_default();
-        let idle_since = now - ms(JELLYFIN_IDLE);
-        let keep = JELLYFIN_TOKENS_AT_MOST - 1;
         let mut tx = self.inner.db.write().await?;
         // Again in the write, so a password an administrator set since
         // (which ended the account's tokens) leaves this one unmade.
@@ -117,35 +120,9 @@ impl Accounts {
         if needed {
             return Err(AccountsError::Forbidden(Forbid::PasswordChangeNeeded));
         }
-        // Every account's ended tokens go, not only this one's.
-        sqlx::query!("DELETE FROM jellyfin_tokens WHERE last_used < ?1", idle_since).execute(&mut *tx).await?;
-        // The profile's least recently used, past the most it may hold.
-        sqlx::query!(
-            "DELETE FROM jellyfin_tokens WHERE id IN (
-                 SELECT id FROM jellyfin_tokens WHERE profile_id = ?1 ORDER BY last_used DESC, id DESC
-                 LIMIT -1 OFFSET ?2)",
-            profile.id,
-            keep
-        )
-        .execute(&mut *tx)
-        .await?;
-        sqlx::query!(
-            "INSERT INTO jellyfin_tokens (id, token_hash, account_id, profile_id, app, device, device_id, version,
-                 created, last_used, address)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10)",
-            id,
-            hash,
-            account.id,
-            profile.id,
-            app_name,
-            device_name,
-            device_id,
-            version,
-            now,
-            address
-        )
-        .execute(&mut *tx)
-        .await?;
+        let made = MadeBy::Password;
+        let (token, id) =
+            self.insert_jellyfin_token(&mut tx, account.id, profile.id, app, device.address, made).await?;
         tx.commit().await?;
         tracing::info!(account = %account.id, token = %id, "an app signed in through the Jellyfin-compatible API");
         let me = Me {
@@ -159,7 +136,66 @@ impl Accounts {
             password_change_needed: false,
             picture: profile.picture,
         };
-        Ok(JellyfinSignedIn { token: JellyfinToken(token), id, me })
+        Ok(JellyfinSignedIn { token, id, me })
+    }
+
+    /// Makes a Jellyfin token for `profile` of `account`, named after
+    /// `app`, within `tx`: the caller has checked the account may have one,
+    /// and commits. Ended tokens go, and the profile's least recently used
+    /// past the most it may hold.
+    pub(crate) async fn insert_jellyfin_token(
+        &self,
+        tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
+        account: Uuid,
+        profile: Uuid,
+        app: &AppDevice,
+        address: Option<IpAddr>,
+        made: MadeBy,
+    ) -> Result<(JellyfinToken, Uuid), AccountsError> {
+        let bytes: [u8; TOKEN_LEN] = self.random();
+        let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+        let (id, hash, now) = (self.inner.context.new_id(), hash_token(&token), self.now());
+        let (app_name, device_name, device_id, version) =
+            (clean(&app.app), clean(&app.device), clean(&app.device_id), clean(&app.version));
+        let address = address.map(|a| a.to_string()).unwrap_or_default();
+        let idle_since = now - ms(JELLYFIN_IDLE);
+        let keep = JELLYFIN_TOKENS_AT_MOST - 1;
+        let (made_by, approved_by) = match made {
+            MadeBy::Password => ("password", None),
+            MadeBy::QuickConnect { approved_by } => ("quick_connect", Some(approved_by)),
+        };
+        // Every account's ended tokens go, not only this one's.
+        sqlx::query!("DELETE FROM jellyfin_tokens WHERE last_used < ?1", idle_since).execute(&mut **tx).await?;
+        // The profile's least recently used, past the most it may hold.
+        sqlx::query!(
+            "DELETE FROM jellyfin_tokens WHERE id IN (
+                 SELECT id FROM jellyfin_tokens WHERE profile_id = ?1 ORDER BY last_used DESC, id DESC
+                 LIMIT -1 OFFSET ?2)",
+            profile,
+            keep
+        )
+        .execute(&mut **tx)
+        .await?;
+        sqlx::query!(
+            "INSERT INTO jellyfin_tokens (id, token_hash, account_id, profile_id, app, device, device_id, version,
+                 created, last_used, address, made_by, approved_by)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10, ?11, ?12)",
+            id,
+            hash,
+            account,
+            profile,
+            app_name,
+            device_name,
+            device_id,
+            version,
+            now,
+            address,
+            made_by,
+            approved_by
+        )
+        .execute(&mut **tx)
+        .await?;
+        Ok((JellyfinToken(token), id))
     }
 
     /// Who the Jellyfin token `token` is for, if it's still good: not ended,

@@ -5,6 +5,7 @@
 // unreachable server said plainly; and why a session that was in use
 // ended. No "remember me" and no reset link: a line says how long the
 // browser stays signed in, and who resets a password.
+import { landing } from "../account/quickConnectLink";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -72,7 +73,7 @@ export function SignInPage() {
       return client
         .fetchQuery(picksQuery)
         .catch(() => [])
-        .then((picks) => navigate(picks.length > 1 ? "/profiles" : "/", { replace: true }));
+        .then((picks) => navigate(picks.length > 1 ? "/profiles" : landing(), { replace: true }));
     },
   );
   const failure = signIn.error instanceof Failure ? signIn.error : null;

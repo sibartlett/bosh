@@ -6,6 +6,7 @@
 // PIN (the server says which) wears a lock, and its PIN is asked on a
 // screen of its own; the main profile is never asked. On a TV it takes the
 // whole screen, and the remote's arrows go from face to face.
+import { landing } from "../account/quickConnectLink";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
@@ -23,7 +24,7 @@ export function WhoIsWatchingPage() {
   const picks = useQuery(picksQuery);
   const navigate = useNavigate();
   const client = useQueryClient();
-  const switching = useSwitchProfile(() => navigate("/", { replace: true }));
+  const switching = useSwitchProfile(() => navigate(landing(), { replace: true }));
   const refusal = switching.error ? pinRefusal(switching.error) : null;
   const chosen = switching.variables?.profile;
   // It asked for a PIN after all (the household changed meanwhile): its
@@ -43,7 +44,7 @@ export function WhoIsWatchingPage() {
   });
   const choose = (pick: Pick) => {
     if (switching.isPending) return;
-    if (pick.current) return navigate("/", { replace: true });
+    if (pick.current) return navigate(landing(), { replace: true });
     if (pick.pin_needed) return navigate(`/profiles/${pick.id}`);
     switching.mutate({ profile: pick.id });
   };
@@ -129,7 +130,7 @@ function PinScreen({ pick, main }: { pick: Pick; main?: Pick }) {
   const { t } = useTranslation("profiles");
   const server = useQuery(serverQuery);
   const navigate = useNavigate();
-  const pin = usePinSwitch(pick.id, () => navigate("/", { replace: true }));
+  const pin = usePinSwitch(pick.id, () => navigate(landing(), { replace: true }));
   const titleId = useId();
   const back = (
     <Link to="/profiles" className="mt-8 inline-flex items-center gap-1.5 text-base font-medium text-primary-strong no-underline hover:underline">

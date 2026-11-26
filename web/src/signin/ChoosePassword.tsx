@@ -10,6 +10,7 @@ import { api, call, Failure, tryAgainIn, type Me } from "../api";
 import { focusFirst, Rules } from "../setup/FirstAccount";
 import { Button, Field, Notice } from "../ui";
 import { Door, Lede, Panel, Title } from "./Door";
+import { landing } from "../account/quickConnectLink";
 import { meQuery, picksQuery } from "./session";
 
 type Problems = { current?: string; new?: string };
@@ -31,7 +32,7 @@ export function ChoosePasswordPage({ me }: { me: Me }) {
       // In, as anyone signing in is: "Who's watching?" when there's a choice.
       const picks = await client.fetchQuery({ ...picksQuery, staleTime: 0 }).catch(() => []);
       await client.invalidateQueries({ queryKey: meQuery.queryKey });
-      navigate(picks.length > 1 ? "/profiles" : "/", { replace: true });
+      navigate(picks.length > 1 ? "/profiles" : landing(), { replace: true });
     },
     onError: (error, body) => {
       if (!(error instanceof Failure) || error.status !== 422) return;

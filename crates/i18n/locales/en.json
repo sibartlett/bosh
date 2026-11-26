@@ -235,7 +235,10 @@
     "noVolume": "Say the volume, with Volume, from 0 to 100.",
     "noIndex": "Say which track, with Index.",
     "titleNotSeen": "That app's profile can't play that title.",
-    "unreadable": "Something failed in the server. Try again in a moment."
+    "unreadable": "Something failed in the server. Try again in a moment.",
+    "quickConnectOff": "Quick Connect is disabled on this server.",
+    "quickConnectWebOnly": "Quick Connect codes are approved in the server's web client, signed in.",
+    "noDeviceId": "The app must name its device (DeviceId in its Authorization header)."
   },
   "remote": {
     "notThere": "That player isn't there any more.",
@@ -464,5 +467,12 @@
       "aboveAge": "It's rated {{rating}}, for {{age}} and over, above {{name}}'s {{limit}}.",
       "mainFirst": "{{main}}'s own limits come first. {{why}}"
     }
+  },
+  "quickConnect": {
+    "notACode": "Send the code the app shows.",
+    "notAnApproval": "Send the code, the profile, and its PIN where it needs one.",
+    "notWaiting": "No app is waiting with that code. Check it, or get a new one from the app: a code lasts 10 minutes and is used once.",
+    "locked": "Too many wrong codes. Try again in a few minutes.",
+    "off": "An administrator turned Quick Connect off."
   }
 }

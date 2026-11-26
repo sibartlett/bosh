@@ -232,9 +232,13 @@ Contents: [Stack](#stack) · [Shape](#shape) · [Signing in](#signing-in) ·
   the server's name (or just "You've been invited" while it has none):
   choose a name and password, or sign in through the single sign-on
   provider, then land in the new main profile.
-- **Quick Connect approval** is a page of its own, reached from Account or
-  by its address with the code filled in: the code, the app and device
-  asking, and which profile it signs in as.
+- **Quick Connect approval** is a page of its own, Account → Quick
+  Connect, reached from Account or by its address (`/quick-connect/<code>`,
+  which signing in first keeps) with the code filled in: a warning never
+  to approve a code someone else gave, the code, then the app and device
+  asking, where from and when, which profile it signs in as (with a PIN
+  where switching would ask), and approved, wrong or expired, and locked.
+  Looking the code up stays the person's step, even filled in.
 
 ## First-run setup
 
@@ -726,12 +730,13 @@ Under the profile's picture → Account:
   this browser's push on or off, an email address (main profile), ntfy and
   Discord targets, and a test
   ([notifications.md](notifications.md#choosing)).
-- **Quick Connect**: enter a code.
+- **Quick Connect**: enter a code, for every profile
+  ([above](#signing-in)).
 - **Your data**: download it, as
   [accounts.md](accounts.md#disabling-and-deleting) says.
 
 A profile that isn't its account's main profile sees only its own pages
-(Profile, and Notifications when they come), with a line saying the main
+(Profile, Quick Connect, and Notifications when they come), with a line saying the main
 profile looks after the account; it never sees its own limits, nor the
 libraries they leave out.
 
@@ -765,7 +770,7 @@ and Upkeep (Automation, Notifications, Backups, Logs).
 | Playback | The transcoder (its address, hardware, limits), video conversion on or off, subtitles |
 | Network | Away from home: the way chosen, its guide and the last check ([remote.md](remote.md)); the server's addresses, the player address, relays (its own, others, n0's with what it means), private networks only for paired servers ([pairing.md](pairing.md#connections)), asking a paired server to check, announcing this server to paired servers on the local network, casting on or off and devices added by address |
 | Users | Accounts and profiles, roles, limits, invitations, requiring two-step sign-in, single sign-on (the provider, linking by group, administrators by group, signing out at the provider), home accounts for casting |
-| Other apps | Jellyfin apps: Quick Connect on or off, answering apps looking for servers, Jellyfin's own port (8096), profiles on the sign-in screen ([jellyfin.md](jellyfin.md)); the Plex-compatible API for tools on or off, and Plex's own port (32400) ([plex.md](plex.md)) |
+| Other apps | Jellyfin apps: Quick Connect on or off (built; the rest later), answering apps looking for servers, Jellyfin's own port (8096), profiles on the sign-in screen ([jellyfin.md](jellyfin.md)); the Plex-compatible API for tools on or off, and Plex's own port (32400) ([plex.md](plex.md)) |
 | Automation (phase 7) | The Radarr and Sonarr connections; from phase 8, whether requests are on and their approval rules |
 | Notifications | The notifier connections for everyone (email's SMTP, ntfy, Discord) and administrators' shared targets ([notifications.md](notifications.md#the-notifier-role)) |
 | Backups | When they run, where, restoring, the passphrase for the keys |

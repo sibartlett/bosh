@@ -100,7 +100,7 @@ impl Accounts {
     }
 
     /// Checks `pin` is `profile`'s, by the PIN limits.
-    async fn right_pin(&self, profile: Uuid, pin: Option<&str>) -> Result<(), AccountsError> {
+    pub(crate) async fn right_pin(&self, profile: Uuid, pin: Option<&str>) -> Result<(), AccountsError> {
         let row = sqlx::query!("SELECT pin_hash, pin_wrong FROM profiles WHERE id = ?1", profile)
             .fetch_optional(self.inner.db.read())
             .await?

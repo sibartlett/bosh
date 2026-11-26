@@ -1,0 +1,146 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT r.id AS \"id: Uuid\", r.app, r.device, r.device_id, r.version, r.address,\n                      r.account_id AS \"account!: Uuid\", r.profile_id AS \"profile!: Uuid\",\n                      r.approved_by AS \"approved_by!: Uuid\",\n                      a.disabled AS \"disabled: bool\", a.password_change_needed AS \"password_change_needed: bool\"\n               FROM quick_connect_requests r JOIN accounts a ON a.id = r.account_id\n               WHERE r.secret_hash = ?1 AND r.expires > ?2 AND r.approved IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "quick_connect_requests",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "app",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "quick_connect_requests",
+            "name": "app"
+          }
+        }
+      },
+      {
+        "name": "device",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "quick_connect_requests",
+            "name": "device"
+          }
+        }
+      },
+      {
+        "name": "device_id",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "quick_connect_requests",
+            "name": "device_id"
+          }
+        }
+      },
+      {
+        "name": "version",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "quick_connect_requests",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "name": "address",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "quick_connect_requests",
+            "name": "address"
+          }
+        }
+      },
+      {
+        "name": "account!: Uuid",
+        "ordinal": 6,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "quick_connect_requests",
+            "name": "account_id"
+          }
+        }
+      },
+      {
+        "name": "profile!: Uuid",
+        "ordinal": 7,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "quick_connect_requests",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "name": "approved_by!: Uuid",
+        "ordinal": 8,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "quick_connect_requests",
+            "name": "approved_by"
+          }
+        }
+      },
+      {
+        "name": "disabled: bool",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "disabled"
+          }
+        }
+      },
+      {
+        "name": "password_change_needed: bool",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "password_change_needed"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "d79f26e5c80613496887cc28d1bb23f2b3573bacdc579d33c5a7651a7a803471"
+}

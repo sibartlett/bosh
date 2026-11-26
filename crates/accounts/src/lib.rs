@@ -17,6 +17,7 @@ mod limits;
 pub mod passwords;
 pub mod pins;
 mod profile_limits;
+pub mod quick_connect;
 mod server_name;
 mod server_zone;
 mod setup_progress;
@@ -31,7 +32,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 pub use jellyfin::{AppDevice, JELLYFIN_IDLE, JELLYFIN_TOKENS_AT_MOST, JellyfinSignedIn, JellyfinToken, TokenViewer};
-use limits::Window;
+use limits::{Lockout, Window};
 pub use passwords::{HashError, Passwords, WeakPassword, check_password};
 pub use profile_limits::{
     AGE_AT_MOST, AgeLimit, InvitationLimits, LABEL_AT_MOST, LABELS_AT_MOST, LimitsFuture, NoLimits, ProfileLimitsSink,
@@ -191,6 +192,13 @@ pub enum AccountsError {
     SetupLocked,
     #[error("too many attempts: try again in {} s", .retry_after.as_secs())]
     TooManyAttempts { retry_after: Duration },
+    /// No Quick Connect request waits with that code: never given, expired,
+    /// or approved already.
+    #[error("no Quick Connect code like that is waiting")]
+    CodeNotWaiting,
+    /// Too many wrong Quick Connect codes: approving is locked for a while.
+    #[error("Quick Connect is locked for {} s after too many wrong codes", .retry_after.as_secs())]
+    QuickConnectLocked { retry_after: Duration },
     /// Not there, or not the asker's to see.
     #[error("not found")]
     NotFound,
@@ -291,6 +299,8 @@ pub enum Forbid {
     /// An administrator set the account's password: it's changed before
     /// anything else (accounts.md#passwords).
     PasswordChangeNeeded,
+    /// Quick Connect is turned off (Settings → Other apps).
+    QuickConnectOff,
 }
 
 /// Why an action can't happen now.
@@ -352,6 +362,11 @@ pub(crate) struct Attempts {
     pins: Window<Uuid>,
     /// Wrong invitation codes from each address.
     invitations: Window<Option<IpAddr>>,
+    /// Wrong Quick Connect codes typed by each account
+    /// (jellyfin.md#quick-connect).
+    quick_connect_codes: Lockout<Uuid>,
+    /// Quick Connect codes started from each address.
+    quick_connect_starts: Window<Option<IpAddr>>,
 }
 
 /// An attempt counted before it's checked, taken back when it's dropped
@@ -438,6 +453,12 @@ impl Accounts {
             from_all: Window::new(ATTEMPTS_WINDOW, FAILURES_FROM_ALL),
             pins: Window::new(ATTEMPTS_WINDOW, pins::WRONG_PINS),
             invitations: Window::new(ATTEMPTS_WINDOW, invitations::WRONG_CODES),
+            quick_connect_codes: Lockout::new(
+                quick_connect::WRONG_CODES_WINDOW,
+                quick_connect::WRONG_CODES,
+                quick_connect::LOCKED_FOR,
+            ),
+            quick_connect_starts: Window::new(quick_connect::STARTS_WINDOW, quick_connect::STARTS_FROM_AN_ADDRESS),
         };
         Self {
             inner: Arc::new(Inner {

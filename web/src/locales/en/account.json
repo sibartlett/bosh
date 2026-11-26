@@ -5,14 +5,38 @@
     "account": "Your account"
   },
   "areas": {
-    "profile": { "name": "Profile", "line": "Name, picture, languages and PIN." },
-    "notifications": { "name": "Notifications", "line": "What Bosh tells you, and where." },
-    "profiles": { "name": "Profiles", "line": "Everyone watching on this account." },
-    "sign-in": { "name": "Sign-in", "line": "Password and two-step sign-in." },
-    "sessions": { "name": "Sessions", "line": "Browsers signed in." },
-    "apps": { "name": "Apps and devices", "line": "Apps, Jellyfin apps and app passwords." },
-    "quick-connect": { "name": "Quick Connect", "line": "Sign a Jellyfin app in with a code." },
-    "data": { "name": "Your data", "line": "Download it." }
+    "profile": {
+      "name": "Profile",
+      "line": "Name, picture, languages and PIN."
+    },
+    "notifications": {
+      "name": "Notifications",
+      "line": "What Bosh tells you, and where."
+    },
+    "profiles": {
+      "name": "Profiles",
+      "line": "Everyone watching on this account."
+    },
+    "sign-in": {
+      "name": "Sign-in",
+      "line": "Password and two-step sign-in."
+    },
+    "sessions": {
+      "name": "Sessions",
+      "line": "Browsers signed in."
+    },
+    "apps": {
+      "name": "Apps and devices",
+      "line": "Apps, Jellyfin apps and app passwords."
+    },
+    "quick-connect": {
+      "name": "Quick Connect",
+      "line": "Sign a Jellyfin app in with a code."
+    },
+    "data": {
+      "name": "Your data",
+      "line": "Download it."
+    }
   },
   "laterPhase": ", a later phase",
   "ownedBy": "{{name}}'s profile looks after the account's sign-in, sessions and apps.",
@@ -198,13 +222,58 @@
   "laterPages": {
     "notifications": "Choosing which alerts come to this browser, email, ntfy or Discord, quiet hours and the daily summary come in a later phase.",
     "apps": "Apps you approved, Jellyfin apps signed in with Quick Connect or a password, and app passwords for apps that ask only for a name and password are listed here, to end any you don't recognize. They come in phase 1c.",
-    "quick-connect": "Entering the code a Jellyfin app shows, and choosing which profile it signs in as, comes in phase 1c.",
     "data": "Downloading every profile's history, ratings and lists as a file comes in a later phase. Ask an administrator before then."
   },
   "laterLines": {
     "notifications": "What Bosh tells you, and where.",
     "apps": "Everything signed in to your account that isn't a browser.",
-    "quick-connect": "Sign a Jellyfin app in without typing a password.",
     "data": "Your history, ratings and lists, to keep."
+  },
+  "quickConnect": {
+    "line": "Sign a Jellyfin app in without typing a password.",
+    "warnTitle": "Only for an app in front of you.",
+    "warn": "Approving a code signs that app in to your account. If someone sent you a code, or asked you to type one in, don't.",
+    "codeLabel": "Code from the app",
+    "codeHint": "In the app, choose Quick Connect. It shows 6 digits, which last 10 minutes.",
+    "sixDigits": "Type the 6 digits the app shows.",
+    "notWaiting": "No app is waiting with that code. Check it against the app, or get a new one there: a code lasts 10 minutes and is used once.",
+    "gone": "That code ended before it was approved. Get a new one from the app.",
+    "continue": "Continue",
+    "lookingUp": "Looking it up…",
+    "lockedTitle": "Too many wrong codes.",
+    "lockedLine": "Only type a code from an app in front of you.",
+    "offTitle": "Quick Connect is off on this server.",
+    "offAdmin": "Turn it on in Settings → Other apps. Until then, sign Jellyfin apps in with a password.",
+    "offAsk": "An administrator can turn it on. Until then, sign Jellyfin apps in with a password.",
+    "anApp": "A Jellyfin app",
+    "aDevice": "a device",
+    "saysOn": "Says it's on {{device}}",
+    "from": "From",
+    "homeNetwork": "Your home network",
+    "away": "Away from home",
+    "asked": "Asked",
+    "code": "Code",
+    "endsIn_one": "ends in {{count}} minute",
+    "endsIn_other": "ends in {{count}} minutes",
+    "awayTitle": "This app asked from outside your home.",
+    "awayLine": "Approve it only if it's yours, wherever you are now.",
+    "signInAs": "Sign it in as",
+    "you": "You",
+    "asksPin": "Asks for {{name}}'s PIN",
+    "pinLabel": "{{name}}'s PIN",
+    "typePin": "Type {{name}}'s PIN.",
+    "wrongPin": "That isn't {{name}}'s PIN.",
+    "pinNeeded": "{{name}} asks for a PIN now. Type it to approve.",
+    "pinStopped": "{{name}}'s PIN stopped working after too many wrong tries. The account's main profile can set it again.",
+    "pinResting": "Too many wrong PINs for {{name}}.",
+    "finalTitle": "Is this code on a screen in front of you right now?",
+    "final": "If not, don't approve it: whoever has that screen would be signed in as {{name}}.",
+    "approveAs": "Approve as {{name}}",
+    "approving": "Approving…",
+    "notThis": "Don't approve",
+    "doneTitle": "{{app}} on {{device}} is signing in as {{name}}.",
+    "doneLine": "It shows in Apps and devices, where it can be ended.",
+    "doneLineMain": "It shows in the account's Apps and devices, where its main profile can end it.",
+    "another": "Enter another code"
   }
 }
