@@ -62,7 +62,6 @@ export function SignInPage() {
   const passwordField = useRef<HTMLDivElement>(null);
   // After too many tries, Sign in waits until the server will listen again.
   const [lockedUntil, setLockedUntil] = useState<number | null>(null);
-  const client = useQueryClient();
   const signIn = useSignIn(
     (fields: { name: string; password: string }) => call(api.POST("/api/v1/auth/sign-in", { body: fields })),
     // With more than one profile on the account, "Who's watching?" first.
