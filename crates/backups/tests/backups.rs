@@ -115,7 +115,8 @@ async fn a_backup_holds_the_database_the_keys_and_uploads_but_no_sessions() {
     // Listed, with how it went.
     let listed = s.backups.list().await.unwrap();
     assert_eq!(listed.len(), 1);
-    assert_eq!(listed[0].kept_as, backups::KeptAs::Daily);
+    assert_eq!(listed[0].kept_as, backups::KeptAs::UntilNextBackup, "asked for: apart from the days'");
+    assert!(s.backups.daily_due().await.unwrap(), "Back up now never stands in for the daily backup");
     let runs = s.backups.runs(10).await.unwrap();
     assert!(runs[0].ok);
     assert_eq!(s.backups.last_good().await.unwrap(), Some(1_795_000_000_000));

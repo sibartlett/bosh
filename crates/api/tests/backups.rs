@@ -275,7 +275,11 @@ async fn a_new_server_restores_a_backup_whole() {
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
     let backup = &page["backups"][0];
-    assert_eq!(backup["kind"], "manual", "{page}");
+    assert_eq!(
+        (backup["kind"].as_str(), backup["kept_as"].as_str()),
+        (Some("manual"), Some("until_next_backup")),
+        "{page}"
+    );
     assert_eq!((backup["health"].as_str(), backup["keys"].as_bool()), (Some("checked"), Some(true)));
     assert_eq!(page["passphrase"]["current"], true);
     assert_eq!(page["daily_at"], "03:00");

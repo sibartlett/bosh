@@ -55,8 +55,11 @@ pub(crate) struct BackupEntry {
     #[serde(skip_serializing_if = "Option::is_none")]
     kind: Option<&'static str>,
     /// Why it's kept: `daily`, `weekly`, `until_next_upgrade`,
-    /// `until_next_restore`, or
-    /// `left_alone` for a file Bosh can't read and doesn't remove.
+    /// `until_next_restore`, `until_next_backup` for the newest when it was
+    /// asked for (`kind` is `manual`: it never takes the day's scheduled
+    /// backup's place, and the next backup's rotation treats it as the
+    /// others), or `left_alone` for a file Bosh can't read and doesn't
+    /// remove.
     kept_as: &'static str,
     /// Its size, in bytes.
     size: u64,
@@ -285,6 +288,7 @@ fn kept_name(kept: KeptAs) -> &'static str {
         KeptAs::Weekly => "weekly",
         KeptAs::UntilNextUpgrade => "until_next_upgrade",
         KeptAs::UntilNextRestore => "until_next_restore",
+        KeptAs::UntilNextBackup => "until_next_backup",
         KeptAs::LeftAlone => "left_alone",
     }
 }

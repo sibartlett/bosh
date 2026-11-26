@@ -182,8 +182,8 @@ Two places, each for its own kind of setting:
 - **Daily**, at a time set in Settings → Backups (03:00 by default; in UTC
   until the server has a time zone of its own): a job looks every hour, the
   first a minute after start, and backs up when that time has passed since
-  the last good daily or asked-for backup, so one missed while the server
-  was off is made then. The database is copied with SQLite's `VACUUM INTO`
+  the last good daily backup, so one missed while the server was off is
+  made then. An asked-for backup never stands in for it. The database is copied with SQLite's `VACUUM INTO`
   while the server runs (one snapshot, read beside the writer, so writes go
   on), then the pictures people uploaded (owner's own artwork, collection
   artwork, profile pictures) and uploaded subtitles are added into the same
@@ -198,8 +198,10 @@ Two places, each for its own kind of setting:
   owner to remove). Backups are 0600 in a 0700 folder (on Windows, they
   take the folder's permissions). One backup a day is kept for
   the last 7 days that have one, then one a week for 4 weeks (both
-  settable); an asked-for backup counts as the day's, so the newest of a
-  day is the one kept. The newest before-restore backup is kept apart,
+  settable); a day's backup is its daily one, or the newest asked-for one
+  on a day with none. An asked-for backup (Back up now, `bosh backup`)
+  never replaces or removes the daily one: the newest is kept apart until
+  the next backup, whose rotation treats it as any other of its day. The newest before-restore backup is kept apart,
   until the next restore, so a restore of the wrong backup can be undone.
   The rotation quick-checks a backup before it keeps it in place of
   another, and leaves one that fails alone. Settings → Backups lists them
@@ -214,7 +216,8 @@ Two places, each for its own kind of setting:
   backup; if it can't be made (a full disk, say), the server doesn't start
   and says why. Kept until the next upgrade's.
 - **On demand**: Settings → Backups → Back up now, or
-  `bosh backup`.
+  `bosh backup`: kept apart from the daily ones until the next backup
+  (the list's `kept_as` says `until_next_backup`).
 - **One file** (`bosh-YYYY-MM-DD-HHMM.backup`), a SQLite database
   itself, so restoring is copying a file (OPS-1).
 - In Settings → Backups, the owner enters the backup passphrase twice (12

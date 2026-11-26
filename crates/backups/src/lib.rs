@@ -9,7 +9,8 @@
 //! - **Making one**: daily at the time set (and at start when the last good
 //!   one is older than the last time it was due), when asked, before an
 //!   upgrade that changes the schema, and before a restore. One file at a
-//!   time ([`file`]); the newest daily ones are kept, then one a week.
+//!   time ([`file`]); the newest daily ones are kept, then one a week. An
+//!   asked-for one never replaces or removes the day's scheduled one.
 //! - **The passphrase** seals the server's keys into the database
 //!   ([`keys`]), so every backup carries them with its copy.
 //! - **Restoring** ([`restore`]) puts a checked backup in place for the
@@ -90,6 +91,10 @@ pub enum KeptAs {
     /// The state before the last restore, until the next: a restore of the
     /// wrong backup can be undone.
     UntilNextRestore,
+    /// The newest, asked for (Back up now, or `bosh backup`): kept until the
+    /// next backup's rotation, then rotated as the others are. It never
+    /// takes the place of the day's scheduled backup.
+    UntilNextBackup,
     /// Not one Bosh rotates (a file it can't read): left alone.
     LeftAlone,
 }
@@ -593,13 +598,13 @@ impl Backups {
 
     /// Whether the daily backup is due at `now`: the last time it was due
     /// has passed since the last good daily one (or there's never been one).
+    /// An asked-for backup never stands in for it.
     pub async fn daily_due(&self) -> Result<bool, BackupError> {
         let settings = self.settings().await?;
-        let last = sqlx::query_scalar!(
-            r#"SELECT MAX(at) AS "at: i64" FROM backup_runs WHERE ok = 1 AND kind IN ('daily', 'manual')"#
-        )
-        .fetch_one(self.inner.db.read())
-        .await?;
+        let last =
+            sqlx::query_scalar!(r#"SELECT MAX(at) AS "at: i64" FROM backup_runs WHERE ok = 1 AND kind = 'daily'"#)
+                .fetch_one(self.inner.db.read())
+                .await?;
         Ok(daily_due(self.now(), settings.daily_at, last))
     }
 
@@ -711,36 +716,40 @@ pub fn daily_due(now: i64, daily_at: u32, last: Option<i64>) -> bool {
     last.is_none_or(|last| last < slot)
 }
 
-/// Marks each backup with why it's kept, and answers those that aren't:
-/// the newest daily or asked-for backup of each of the newest `keep_daily`
-/// days, then the newest of each week for `keep_weekly` weeks; the newest
-/// before-upgrade one, and the newest before-restore one, each in a place
-/// of its own (an older before-restore one counts as the day's backup).
-/// Files that can't be read are left alone. `newest`, the backup just made, counts as the
-/// newest whatever the others' times say, so it's always kept.
+/// Marks each backup with why it's kept, and answers those that aren't.
+///
+/// - One backup a day for the newest `keep_daily` days that have one, then
+///   the newest of each week for `keep_weekly` weeks. A day's backup is
+///   its scheduled daily one when it has one, so Back up now never
+///   replaces or removes it; otherwise the newest asked-for (or older
+///   before-restore) one.
+/// - The newest backup, when it was asked for, in a place of its own until
+///   the next backup's rotation, when it's rotated as the others are.
+/// - The newest before-upgrade one, and the newest before-restore one, each
+///   in a place of its own (an older before-restore one is an ordinary
+///   backup of its day).
+/// - Files that can't be read, or don't say what they are, are left alone.
+///
+/// `newest`, the backup just made, counts as the newest whatever the
+/// others' times say, so it's always kept; without it (the list), the
+/// newest by its time is.
 pub fn plan_rotation(listed: &mut [Listed], keep_daily: u32, keep_weekly: u32, newest: Option<&str>) -> Vec<String> {
     let is_newest = |l: &Listed| newest == Some(l.name.as_str());
     listed.sort_by(|a, b| {
         is_newest(b).cmp(&is_newest(a)).then_with(|| b.made().cmp(&a.made())).then_with(|| b.name.cmp(&a.name))
     });
     let mut gone = Vec::new();
-    let mut days = Vec::new();
-    let mut weeks = Vec::new();
     let mut upgrade = false;
     let mut restore = false;
-    for entry in listed.iter_mut() {
-        let made = entry.made();
+    // The backups that take a day's or a week's place, by index.
+    let mut ordinary = Vec::new();
+    for (index, entry) in listed.iter_mut().enumerate() {
         let kind = match &entry.info {
             Ok(info) => info.kind,
-            Err(_) => {
-                entry.kept_as = KeptAs::LeftAlone;
-                continue;
-            }
+            Err(_) => None,
         };
-        let day = made.div_euclid(DAY_MS);
-        // Weeks from Monday: 1970-01-01 was a Thursday.
-        let week = (day + 3).div_euclid(7);
         entry.kept_as = match kind {
+            Some(Kind::Manual) if index == 0 => KeptAs::UntilNextBackup,
             Some(Kind::BeforeUpgrade) if !upgrade => {
                 upgrade = true;
                 KeptAs::UntilNextUpgrade
@@ -753,26 +762,50 @@ pub fn plan_rotation(listed: &mut [Listed], keep_daily: u32, keep_weekly: u32, n
                 restore = true;
                 KeptAs::UntilNextRestore
             }
-            // A copy that doesn't say what it is: left alone.
+            // Unreadable, or a copy that doesn't say what it is.
             None => KeptAs::LeftAlone,
-            // An older one of a day already kept.
-            Some(Kind::Daily | Kind::Manual | Kind::BeforeRestore) if days.contains(&day) => {
-                gone.push(entry.name.clone());
+            Some(Kind::Daily | Kind::Manual | Kind::BeforeRestore) => {
+                ordinary.push(index);
                 continue;
             }
-            Some(Kind::Daily | Kind::Manual | Kind::BeforeRestore) if days.len() < keep_daily as usize => {
-                days.push(day);
-                KeptAs::Daily
-            }
-            Some(Kind::Daily | Kind::Manual | Kind::BeforeRestore) => {
-                if weeks.contains(&week) || weeks.len() >= keep_weekly as usize {
-                    gone.push(entry.name.clone());
-                    continue;
-                }
-                weeks.push(week);
-                KeptAs::Weekly
-            }
         };
+    }
+    // Each day's backup: its newest daily one, or else its newest.
+    let day_of = |l: &Listed| l.made().div_euclid(DAY_MS);
+    let mut chosen: HashMap<i64, usize> = HashMap::new();
+    for &index in &ordinary {
+        let entry = &listed[index];
+        let daily = entry.info.as_ref().is_ok_and(|info| info.kind == Some(Kind::Daily));
+        match chosen.entry(day_of(entry)) {
+            std::collections::hash_map::Entry::Vacant(place) => {
+                place.insert(index);
+            }
+            std::collections::hash_map::Entry::Occupied(mut place) => {
+                let held = &listed[*place.get()];
+                if daily && !held.info.as_ref().is_ok_and(|info| info.kind == Some(Kind::Daily)) {
+                    place.insert(index);
+                }
+            }
+        }
+    }
+    let mut days = Vec::new();
+    let mut weeks = Vec::new();
+    for index in ordinary {
+        let day = day_of(&listed[index]);
+        // Weeks from Monday: 1970-01-01 was a Thursday.
+        let week = (day + 3).div_euclid(7);
+        let entry = &mut listed[index];
+        if chosen.get(&day) != Some(&index) {
+            gone.push(entry.name.clone());
+        } else if days.len() < keep_daily as usize {
+            days.push(day);
+            entry.kept_as = KeptAs::Daily;
+        } else if weeks.contains(&week) || weeks.len() >= keep_weekly as usize {
+            gone.push(entry.name.clone());
+        } else {
+            weeks.push(week);
+            entry.kept_as = KeptAs::Weekly;
+        }
     }
     gone
 }
@@ -823,20 +856,60 @@ mod tests {
         all.extend((1..8).map(|n| listed(&format!("bosh-d{n}.backup"), Kind::Daily, start - n * DAY_MS)));
         let gone = plan_rotation(&mut all, 7, 0, None);
         all.retain(|l| !gone.contains(&l.name));
-        let kept: Vec<&str> = all.iter().map(|l| l.name.as_str()).collect();
+        let kept: Vec<(&str, KeptAs)> = all.iter().map(|l| (l.name.as_str(), l.kept_as)).collect();
         assert_eq!(
             kept,
             [
-                "bosh-m0.backup",
-                "bosh-d1.backup",
-                "bosh-d2.backup",
-                "bosh-d3.backup",
-                "bosh-d4.backup",
-                "bosh-d5.backup",
-                "bosh-d6.backup"
+                ("bosh-m0.backup", KeptAs::UntilNextBackup),
+                ("bosh-m1.backup", KeptAs::Daily),
+                ("bosh-d1.backup", KeptAs::Daily),
+                ("bosh-d2.backup", KeptAs::Daily),
+                ("bosh-d3.backup", KeptAs::Daily),
+                ("bosh-d4.backup", KeptAs::Daily),
+                ("bosh-d5.backup", KeptAs::Daily),
+                ("bosh-d6.backup", KeptAs::Daily),
             ],
-            "the newest of today, then one a day"
+            "the newest apart, then the newest of today, then one a day"
         );
+    }
+
+    #[test]
+    fn back_up_now_never_replaces_or_removes_the_daily_backup() {
+        let today = 20_000 * DAY_MS;
+        let daily = |n: i64| listed(&format!("bosh-d{n}.backup"), Kind::Daily, today + 3 * HOUR - n * DAY_MS);
+        // Seven days of daily backups, and Back up now later today.
+        let mut all: Vec<Listed> = (0..7).map(daily).collect();
+        all.push(listed("bosh-m1.backup", Kind::Manual, today + 10 * HOUR));
+        let gone = plan_rotation(&mut all, 7, 0, Some("bosh-m1.backup"));
+        assert!(gone.is_empty(), "the oldest daily one stays: {gone:?}");
+        let kept_as = |all: &[Listed], name: &str| all.iter().find(|l| l.name == name).unwrap().kept_as;
+        assert_eq!(kept_as(&all, "bosh-m1.backup"), KeptAs::UntilNextBackup);
+        assert_eq!(kept_as(&all, "bosh-d0.backup"), KeptAs::Daily, "today's is still the daily one");
+
+        // Back up now again: the one before is rotated, and today's daily
+        // one keeps its place.
+        all.push(listed("bosh-m2.backup", Kind::Manual, today + 11 * HOUR));
+        let gone = plan_rotation(&mut all, 7, 0, Some("bosh-m2.backup"));
+        assert_eq!(gone, ["bosh-m1.backup"]);
+        all.retain(|l| !gone.contains(&l.name));
+
+        // Tomorrow's daily backup: the asked-for one goes.
+        all.push(listed("bosh-d-1.backup", Kind::Daily, today + 27 * HOUR));
+        let gone = plan_rotation(&mut all, 7, 0, Some("bosh-d-1.backup"));
+        assert_eq!(gone, ["bosh-m2.backup", "bosh-d6.backup"]);
+
+        // Back up now before the day's daily backup: that daily one, when
+        // it's made, takes the day.
+        let mut all = vec![daily(1), listed("bosh-early.backup", Kind::Manual, today + HOUR)];
+        assert!(plan_rotation(&mut all, 7, 0, Some("bosh-early.backup")).is_empty());
+        all.push(daily(0));
+        assert_eq!(plan_rotation(&mut all, 7, 0, Some("bosh-d0.backup")), ["bosh-early.backup"]);
+
+        // On a day with no daily one, the asked-for one is the day's.
+        let mut all = vec![daily(2), listed("bosh-only.backup", Kind::Manual, today - DAY_MS)];
+        all.push(daily(0));
+        assert!(plan_rotation(&mut all, 7, 0, Some("bosh-d0.backup")).is_empty());
+        assert_eq!(kept_as(&all, "bosh-only.backup"), KeptAs::Daily);
     }
 
     #[test]
