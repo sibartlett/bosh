@@ -201,7 +201,7 @@ pub(crate) struct SessionView {
 }
 
 /// Whether `address`, as a session keeps it, is a local network's.
-fn on_home_network(address: &str) -> bool {
+pub(crate) fn on_home_network(address: &str) -> bool {
     address.parse::<std::net::IpAddr>().is_ok_and(playback::network::home)
 }
 

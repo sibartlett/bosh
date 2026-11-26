@@ -1,0 +1,86 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT app, version, device, address, created, expires FROM quick_connect_requests\n                 WHERE code = ?1 AND expires > ?2 AND approved IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "app",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "quick_connect_requests",
+            "name": "app"
+          }
+        }
+      },
+      {
+        "name": "version",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "quick_connect_requests",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "name": "device",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "quick_connect_requests",
+            "name": "device"
+          }
+        }
+      },
+      {
+        "name": "address",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "quick_connect_requests",
+            "name": "address"
+          }
+        }
+      },
+      {
+        "name": "created",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "quick_connect_requests",
+            "name": "created"
+          }
+        }
+      },
+      {
+        "name": "expires",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "quick_connect_requests",
+            "name": "expires"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "30716cecc7c1c45f91d5d99166b9069cfd5e946e1ddc3ab3ec35df1ce200b49c"
+}

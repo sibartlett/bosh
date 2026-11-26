@@ -113,30 +113,42 @@ Four ways, each giving the app a token of its own:
 Jellyfin's own Quick Connect, so apps that offer it work unchanged.
 
 1. The app asks for a code: `POST /QuickConnect/Initiate`, with its
-   `Authorization` header naming the app and device. The answer has a
-   six-digit `Code` to show and a `Secret` the app keeps.
+   `Authorization` header naming the app and device (a `DeviceId` is
+   needed: without one, `400`). The answer has a six-digit `Code` to show
+   and a `Secret` the app keeps.
 2. The person opens **Quick Connect** in the web client, signed in (two-step
    included), and types the code. The page shows the app, the device and
-   where the request came from (the local network, or the address's
-   country), and asks which profile to sign in
+   where the request came from (the home network, or the address: no
+   country until the server can place addresses), and asks which profile
+   to sign in
    ([Profiles and users](#profiles-and-users)); a profile with a PIN asks
    for it. Approving calls the server's own API, not Jellyfin's.
 3. The app polls `GET /QuickConnect/Connect?Secret=…` until `Authenticated`
    is true, then signs in with `POST /Users/AuthenticateWithQuickConnect`
-   and its secret, and gets its token.
+   and its secret, and gets its token, as a password sign-in answers.
+   Jellyfin's `secret` is matched in any letter case, and every `Connect`
+   answer carries the `Secret` again, as Swiftfin's decoder needs.
 
 Rules:
 
 - A code lasts 10 minutes and is used once; a secret only signs in the
-  device that started it.
+  device that started it (the same `DeviceId`; Jellyfin itself doesn't
+  check). Approved near its end, it waits a minute more for the app's
+  next look. An unknown or used secret answers `404`.
 - Codes are 6 digits, so approving is limited: 10 wrong codes in a
   minute for a person locks Quick Connect for them for 10 minutes. Starting
-  codes is limited per address.
+  codes is limited per address: 20 in 10 minutes. At most 1000 wait at
+  once.
+- The token remembers it came by Quick Connect and which profile
+  approved it, for [Apps and devices](accounts.md#apps-and-devices).
 - A code can only be approved by someone signed in, so guessing one gets
   nothing; the risk is someone being talked into approving another's code,
   which the page's warning and the device's details are there to stop.
-- `GET /QuickConnect/Enabled` says whether it is on. On by default; the
-  administrator can turn it off.
+- `GET /QuickConnect/Enabled` says whether it is on, as a bare `true` or
+  `false`. On by default; the administrator turns it off in Settings →
+  Other apps, which ends the codes waiting. Off, `Initiate` and `Connect`
+  answer `401`, as Jellyfin's do (Moonfin shows "Quick Connect is
+  disabled" from it; Swiftfin hides its button from `Enabled`).
 - Other apps signed in through this API can't approve codes
   (`POST /QuickConnect/Authorize` answers `403`): only the web client,
   where the person is fully signed in, can.

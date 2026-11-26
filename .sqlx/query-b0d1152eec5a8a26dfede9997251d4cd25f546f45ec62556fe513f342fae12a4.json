@@ -1,0 +1,93 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT code, app, device, device_id, version, created, approved IS NOT NULL AS \"approved!: bool\"\n               FROM quick_connect_requests WHERE secret_hash = ?1 AND expires > ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "code",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "quick_connect_requests",
+            "name": "code"
+          }
+        }
+      },
+      {
+        "name": "app",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "quick_connect_requests",
+            "name": "app"
+          }
+        }
+      },
+      {
+        "name": "device",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "quick_connect_requests",
+            "name": "device"
+          }
+        }
+      },
+      {
+        "name": "device_id",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "quick_connect_requests",
+            "name": "device_id"
+          }
+        }
+      },
+      {
+        "name": "version",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "quick_connect_requests",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "name": "created",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "quick_connect_requests",
+            "name": "created"
+          }
+        }
+      },
+      {
+        "name": "approved!: bool",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "b0d1152eec5a8a26dfede9997251d4cd25f546f45ec62556fe513f342fae12a4"
+}

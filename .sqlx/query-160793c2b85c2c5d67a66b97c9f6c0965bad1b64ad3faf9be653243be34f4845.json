@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM quick_connect_requests WHERE expires <= ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "160793c2b85c2c5d67a66b97c9f6c0965bad1b64ad3faf9be653243be34f4845"
+}

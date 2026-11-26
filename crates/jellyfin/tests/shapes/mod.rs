@@ -231,6 +231,19 @@ pub(crate) const MODELS: &[(&str, &[Field])] = &[
         ],
     ),
     (
+        "QuickConnectResult",
+        &[
+            ("AppName", "string", None),
+            ("AppVersion", "string", None),
+            ("Authenticated", "bool", None),
+            ("Code", "string", None),
+            ("DateAdded", "string", None),
+            ("DeviceId", "string", None),
+            ("DeviceName", "string", None),
+            ("Secret", "string", None),
+        ],
+    ),
+    (
         "SessionInfoDto",
         &[
             ("AdditionalUsers", "array", None),

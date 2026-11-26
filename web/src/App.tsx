@@ -4,7 +4,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { lazy, Suspense, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Navigate, Outlet, Route, Routes, useLocation, useOutletContext } from "react-router";
+import { Navigate, Outlet, Route, Routes, useLocation, useOutletContext, useParams } from "react-router";
+import { codeFrom, rememberCode } from "./account/quickConnectLink";
 import type { Me } from "./api";
 import { ConfirmAdmin } from "./confirm/ConfirmAdmin";
 import { HomePage } from "./home";
@@ -84,6 +85,8 @@ function Pages() {
           </LoadBoundary>
         }
       />
+      {/* Quick Connect's address with the code filled in: kept through signing in. */}
+      <Route path="/quick-connect/:code?" element={<QuickConnectLink />} />
       {/* Who's watching?, and a profile's PIN: signed in, before the shell. */}
       <Route path="/profiles" element={<SignedIn>{() => <WhoIsWatchingPage />}</SignedIn>} />
       <Route path="/profiles/:id" element={<SignedIn>{() => <ProfilePinPage />}</SignedIn>} />
@@ -123,6 +126,14 @@ function Pages() {
     </Routes>
   );
 }
+/** `/quick-connect/482913`: the code kept for Account → Quick Connect, which takes it once signed in. */
+function QuickConnectLink() {
+  const { code } = useParams();
+  const digits = codeFrom(code);
+  if (digits) rememberCode(digits);
+  return <Navigate to="/account/quick-connect" replace />;
+}
+
 /**
  * Settings, loaded on demand. A failure shown for one area is left behind
  * on moving to another: the boundary starts afresh at each address.

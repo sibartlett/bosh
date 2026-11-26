@@ -419,5 +419,15 @@
       "chosenSaid": "Matched to {{name}} instead. Bosh is fetching its details.",
       "chosenFact": "The one chosen: {{fact}}."
     }
+  },
+  "otherApps": {
+    "line": "Jellyfin apps, like Swiftfin and Infuse, sign in to Bosh as to a Jellyfin server.",
+    "jellyfin": "Jellyfin apps",
+    "quickConnectLabel": "Quick Connect",
+    "quickConnectOnHint": "On: an app shows a code, and someone signed in to Bosh approves it in Account → Quick Connect. Apps sign in without a password.",
+    "quickConnectOffHint": "Off: apps hide their Quick Connect button, codes waiting end, and apps sign in with a password.",
+    "quickConnectOn": "Quick Connect on. Saved.",
+    "quickConnectOff": "Quick Connect off. Saved.",
+    "later": "Answering apps that look for servers on the network, Jellyfin's own port (8096), profiles on the apps' sign-in screen and the Plex-compatible API for tools come in a later version of Bosh."
   }
 }

@@ -628,7 +628,7 @@ Where each family is specified. Every route is in the OpenAPI document.
 | Signing in, account, profiles, sessions, apps | `/auth/…`, `/account/…`, `/profiles/…`, `/apps/…` | [accounts.md](accounts.md) |
 | Everyone's accounts, invitations | `/accounts/…`, `/invitations/…` | [accounts.md](accounts.md) |
 | Limits and labels | `/profiles/{id}/limits`, `/profiles/{id}/sees`, `/labels`, `/works/{id}/labels`, `/limits/ratings` | [accounts.md](accounts.md#limits) |
-| Quick Connect approval | `/quick-connect/…` | [jellyfin.md](jellyfin.md#quick-connect), [accounts.md](accounts.md) |
+| Quick Connect approval | `/quick-connect/…`, `/other-apps/settings` | [jellyfin.md](jellyfin.md#quick-connect), [accounts.md](accounts.md#quick-connect-approval) |
 | Libraries, works, people, search | `/libraries/…`, `/works/…`, `/people/…`, `/search` | [catalog.md](catalog.md) |
 | Matching by hand | `/metadata/candidates`, `/metadata/posters/…`, `/works/{id}/match`, `/libraries/needs-match/…` | [scanning.md](scanning.md#needs-a-match), [web.md](web.md#a-works-page) |
 | Home and rows | `/home`, `/libraries/{id}/home` | This page; rows in [catalog.md](catalog.md) |

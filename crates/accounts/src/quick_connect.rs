@@ -1,0 +1,452 @@
+//! Quick Connect ([jellyfin.md](../../../specs/jellyfin.md#quick-connect),
+//! [accounts.md](../../../specs/accounts.md#quick-connect-approval)):
+//! a Jellyfin app asks for a code, a person signed in to the web client
+//! approves it as one of the account's profiles, and the app signs in with
+//! the secret it kept, getting a Jellyfin token for that profile.
+//!
+//! A code lasts 10 minutes and is used once; its secret signs in only the
+//! device that asked. Codes are 6 digits, so approving is limited: 10
+//! wrong codes in a minute lock a person out of it for 10 minutes.
+//! Starting codes is limited per address, and in all.
+
+use std::net::IpAddr;
+use std::time::Duration;
+
+use uuid::Uuid;
+
+use crate::jellyfin::{JellyfinSignedIn, MadeBy};
+use crate::{Accounts, AccountsError, AppDevice, Clash, Forbid, Me, Refused, SessionViewer, TOKEN_LEN, hash_token, ms};
+
+/// How long a code lasts from when the app asked.
+pub const QUICK_CONNECT_LASTS: Duration = Duration::from_secs(10 * 60);
+/// An approved code waits at least this long for its app to sign in, so an
+/// approval near the end isn't lost before the app's next look (they look
+/// every 5 seconds).
+const APPROVED_WAITS: Duration = Duration::from_secs(60);
+/// Wrong codes a person may type in [`WRONG_CODES_WINDOW`]...
+pub const WRONG_CODES: usize = 10;
+pub const WRONG_CODES_WINDOW: Duration = Duration::from_secs(60);
+/// ...before approving is locked for them this long.
+pub const LOCKED_FOR: Duration = Duration::from_secs(10 * 60);
+/// Codes an address may start in [`STARTS_WINDOW`].
+pub const STARTS_FROM_AN_ADDRESS: usize = 20;
+pub const STARTS_WINDOW: Duration = Duration::from_secs(10 * 60);
+/// Codes waiting at once, from everywhere: a bound, so a flood from many
+/// addresses can't fill the database or crowd the codes.
+const WAITING_AT_MOST: i64 = 1000;
+/// Digits in a code.
+const CODE_DIGITS: usize = 6;
+
+/// A code an app asked for: the code to show, and the secret it keeps.
+#[derive(Debug)]
+pub struct QuickConnectStarted {
+    pub code: String,
+    pub secret: QuickConnectSecret,
+    /// When it was asked, in milliseconds since 1970.
+    pub created: i64,
+}
+
+/// A request's secret: 256 random bits, as hex. Given to the app once,
+/// never stored, never printed.
+#[derive(Clone, PartialEq, Eq)]
+pub struct QuickConnectSecret(String);
+
+impl QuickConnectSecret {
+    /// The secret, for the one place it goes: the app's answer.
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for QuickConnectSecret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("QuickConnectSecret(…)")
+    }
+}
+
+/// A request as its app polls it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QuickConnectState {
+    pub code: String,
+    pub app: AppDevice,
+    pub created: i64,
+    /// Approved: the app may sign in.
+    pub approved: bool,
+}
+
+/// A request as the person approving it sees it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QuickConnectWaiting {
+    /// As the app names itself ("Swiftfin").
+    pub app: String,
+    pub version: String,
+    /// As the app names its device ("Living room Apple TV").
+    pub device: String,
+    /// Where it was asked from; empty when unknown.
+    pub address: String,
+    pub created: i64,
+    pub expires: i64,
+}
+
+/// A code as people may type it: spaces and dashes left out.
+fn normalize_code(code: &str) -> String {
+    code.chars().filter(|c| !matches!(c, ' ' | '-' | '\u{a0}')).collect()
+}
+
+/// Whether `code` could be a code at all.
+fn is_code(code: &str) -> bool {
+    code.len() == CODE_DIGITS && code.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// A secret as apps send it back: Jellyfin writes them in capitals.
+fn secret_hash(secret: &str) -> Option<Vec<u8>> {
+    let secret = secret.trim();
+    (secret.len() == TOKEN_LEN * 2 && secret.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then(|| hash_token(&secret.to_ascii_lowercase()))
+}
+
+/// A name from an app, as tokens keep them.
+fn clean(text: &str) -> String {
+    text.chars().filter(|c| !c.is_control()).take(128).collect::<String>().trim().to_owned()
+}
+
+impl Accounts {
+    /// Whether Quick Connect is on (Settings → Other apps). On by default.
+    pub async fn quick_connect_on(&self) -> Result<bool, AccountsError> {
+        Ok(sqlx::query_scalar!(r#"SELECT quick_connect AS "on: bool" FROM jellyfin_settings WHERE id = 1"#)
+            .fetch_optional(self.inner.db.read())
+            .await?
+            .unwrap_or(true))
+    }
+
+    /// Turns Quick Connect on or off. Turned off, codes waiting go: none
+    /// can be approved, and none signs in.
+    pub async fn set_quick_connect(&self, on: bool) -> Result<(), AccountsError> {
+        let mut tx = self.inner.db.write().await?;
+        sqlx::query!(
+            "INSERT INTO jellyfin_settings (id, quick_connect) VALUES (1, ?1)
+                      ON CONFLICT (id) DO UPDATE SET quick_connect = ?1",
+            on
+        )
+        .execute(&mut *tx)
+        .await?;
+        if !on {
+            sqlx::query!("DELETE FROM quick_connect_requests").execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// A new code for `app`, asked from `address`. Refused while Quick
+    /// Connect is off, for an app that doesn't name its device (whose
+    /// secret couldn't be tied to it), and past the limits.
+    pub async fn start_quick_connect(
+        &self,
+        app: &AppDevice,
+        address: Option<IpAddr>,
+    ) -> Result<QuickConnectStarted, AccountsError> {
+        if !self.quick_connect_on().await? {
+            return Err(AccountsError::Forbidden(Forbid::QuickConnectOff));
+        }
+        let device_id = clean(&app.device_id);
+        if device_id.is_empty() {
+            return Err(AccountsError::Invalid { field: "device_id", why: Refused::Name });
+        }
+        let at = self.elapsed();
+        let counted = self.count_attempt(
+            |attempts| attempts.quick_connect_starts.wait(&address, at),
+            |attempts| attempts.quick_connect_starts.count(address, at),
+            move |attempts| attempts.quick_connect_starts.uncount(&address, at),
+        )?;
+        let secret_bytes: [u8; TOKEN_LEN] = self.random();
+        let secret: String = secret_bytes.iter().map(|b| format!("{b:02X}")).collect();
+        let hash = hash_token(&secret.to_ascii_lowercase());
+        let (id, now) = (self.inner.context.new_id(), self.now());
+        let expires = now + ms(QUICK_CONNECT_LASTS);
+        let (app_name, device, version) = (clean(&app.app), clean(&app.device), clean(&app.version));
+        let address_text = address.map(|a| a.to_string()).unwrap_or_default();
+        let mut tx = self.inner.db.write().await?;
+        sqlx::query!("DELETE FROM quick_connect_requests WHERE expires <= ?1", now).execute(&mut *tx).await?;
+        let waiting = sqlx::query_scalar!("SELECT COUNT(*) FROM quick_connect_requests").fetch_one(&mut *tx).await?;
+        if waiting >= WAITING_AT_MOST {
+            tracing::warn!("Quick Connect has {waiting} codes waiting, so no more are given out until some end");
+            return Err(AccountsError::TooManyAttempts { retry_after: Duration::from_secs(60) });
+        }
+        // A code no request waiting has: with at most a thousand of a
+        // million waiting, the first try nearly always is.
+        let mut code = String::new();
+        for _ in 0..20 {
+            let candidate = self.random_code();
+            let taken = sqlx::query_scalar!("SELECT COUNT(*) FROM quick_connect_requests WHERE code = ?1", candidate)
+                .fetch_one(&mut *tx)
+                .await?;
+            if taken == 0 {
+                code = candidate;
+                break;
+            }
+        }
+        if code.is_empty() {
+            return Err(AccountsError::TooManyAttempts { retry_after: Duration::from_secs(60) });
+        }
+        sqlx::query!(
+            "INSERT INTO quick_connect_requests (id, code, secret_hash, app, device, device_id, version, address,
+                 created, expires)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            id,
+            code,
+            hash,
+            app_name,
+            device,
+            device_id,
+            version,
+            address_text,
+            now,
+            expires
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        counted.keep();
+        tracing::info!(request = %id, "a Jellyfin app asked for a Quick Connect code");
+        Ok(QuickConnectStarted { code, secret: QuickConnectSecret(secret), created: now })
+    }
+
+    /// Six random digits, every one as likely.
+    fn random_code(&self) -> String {
+        loop {
+            let n = u32::from_le_bytes(self.random::<4>());
+            // The largest multiple of a million a u32 holds: past it, a
+            // remainder would favour the lower codes.
+            if n < 4_294_000_000 {
+                return format!("{:06}", n % 1_000_000);
+            }
+        }
+    }
+
+    /// The request with secret `secret`, as its app polls it: none when
+    /// there's no such request waiting (never asked, expired, or used).
+    pub async fn quick_connect_state(&self, secret: &str) -> Result<Option<QuickConnectState>, AccountsError> {
+        let Some(hash) = secret_hash(secret) else { return Ok(None) };
+        let now = self.now();
+        let row = sqlx::query!(
+            r#"SELECT code, app, device, device_id, version, created, approved IS NOT NULL AS "approved!: bool"
+               FROM quick_connect_requests WHERE secret_hash = ?1 AND expires > ?2"#,
+            hash,
+            now
+        )
+        .fetch_optional(self.inner.db.read())
+        .await?;
+        Ok(row.map(|row| QuickConnectState {
+            code: row.code,
+            app: AppDevice { app: row.app, device: row.device, device_id: row.device_id, version: row.version },
+            created: row.created,
+            approved: row.approved,
+        }))
+    }
+
+    /// Counts a code typed by `viewer`'s account before it's checked, so
+    /// many at once can't all pass the limit.
+    fn count_code(&self, viewer: &SessionViewer) -> Result<(crate::Counted<'_>, Duration), AccountsError> {
+        let (person, at) = (viewer.account, self.elapsed());
+        let counted = self
+            .count_attempt(
+                |attempts| attempts.quick_connect_codes.wait(&person, at),
+                |attempts| attempts.quick_connect_codes.count(person, at),
+                move |attempts| attempts.quick_connect_codes.uncount(&person, at),
+            )
+            .map_err(|err| match err {
+                AccountsError::TooManyAttempts { retry_after } => AccountsError::QuickConnectLocked { retry_after },
+                err => err,
+            })?;
+        Ok((counted, at))
+    }
+
+    /// A wrong code typed by `viewer`'s account at `at`: it stays counted,
+    /// and the tenth in a minute locks approving for 10 minutes.
+    fn wrong_code(&self, viewer: &SessionViewer, counted: crate::Counted<'_>, at: Duration) -> AccountsError {
+        counted.keep();
+        self.attempts().quick_connect_codes.wrong(&viewer.account, at);
+        tracing::info!(account = %viewer.account, "a wrong Quick Connect code was typed");
+        AccountsError::CodeNotWaiting
+    }
+
+    /// The request waiting with `code`, for `viewer` to see before
+    /// approving it. A code that isn't waiting (never given, expired,
+    /// approved already) is wrong, and counts toward the limit.
+    pub async fn look_up_quick_connect(
+        &self,
+        viewer: &SessionViewer,
+        code: &str,
+    ) -> Result<QuickConnectWaiting, AccountsError> {
+        if !self.quick_connect_on().await? {
+            return Err(AccountsError::Forbidden(Forbid::QuickConnectOff));
+        }
+        let (counted, at) = self.count_code(viewer)?;
+        let code = normalize_code(code);
+        let row = if is_code(&code) {
+            let now = self.now();
+            sqlx::query!(
+                "SELECT app, version, device, address, created, expires FROM quick_connect_requests
+                 WHERE code = ?1 AND expires > ?2 AND approved IS NULL",
+                code,
+                now
+            )
+            .fetch_optional(self.inner.db.read())
+            .await?
+        } else {
+            None
+        };
+        let Some(row) = row else { return Err(self.wrong_code(viewer, counted, at)) };
+        drop(counted);
+        Ok(QuickConnectWaiting {
+            app: row.app,
+            version: row.version,
+            device: row.device,
+            address: row.address,
+            created: row.created,
+            expires: row.expires,
+        })
+    }
+
+    /// Approves the request waiting with `code` as `profile`, one of
+    /// `viewer`'s account's, with `profile`'s PIN where switching to it
+    /// from `viewer`'s profile would ask for it
+    /// (accounts.md#switching-profile). Its app then signs in as that
+    /// profile. A code that isn't waiting counts as wrong, as it does
+    /// looked up. Answers who it signs in as.
+    pub async fn approve_quick_connect(
+        &self,
+        viewer: &SessionViewer,
+        code: &str,
+        profile: Uuid,
+        pin: Option<&str>,
+    ) -> Result<Me, AccountsError> {
+        if !self.quick_connect_on().await? {
+            return Err(AccountsError::Forbidden(Forbid::QuickConnectOff));
+        }
+        let target =
+            self.profile_row(profile).await?.filter(|p| p.account == viewer.account).ok_or(AccountsError::NotFound)?;
+        let (counted, at) = self.count_code(viewer)?;
+        let code = normalize_code(code);
+        let now = self.now();
+        let waiting = is_code(&code)
+            && sqlx::query_scalar!(
+                "SELECT COUNT(*) FROM quick_connect_requests WHERE code = ?1 AND expires > ?2 AND approved IS NULL",
+                code,
+                now
+            )
+            .fetch_one(self.inner.db.read())
+            .await?
+                > 0;
+        if !waiting {
+            return Err(self.wrong_code(viewer, counted, at));
+        }
+        drop(counted);
+        if self.asks_pin(viewer, &target).await? {
+            self.right_pin(target.id, pin).await?;
+        }
+        let now = self.now();
+        let waits_until = now + ms(APPROVED_WAITS);
+        let mut tx = self.inner.db.write().await?;
+        // Approved once only, and only while it's waiting: two approvals
+        // at once leave one.
+        let done = sqlx::query!(
+            "UPDATE quick_connect_requests
+             SET account_id = ?2, profile_id = ?3, approved_by = ?4, approved = ?5, expires = MAX(expires, ?6)
+             WHERE code = ?1 AND expires > ?5 AND approved IS NULL",
+            code,
+            viewer.account,
+            target.id,
+            viewer.profile,
+            now,
+            waits_until
+        )
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        if done == 0 {
+            // It ended, or someone else approved it, since it was checked.
+            return Err(AccountsError::CodeNotWaiting);
+        }
+        tx.commit().await?;
+        tracing::info!(account = %viewer.account, profile = %target.id, "a Quick Connect code was approved");
+        self.me(viewer.account, target.id).await?.ok_or(AccountsError::NotFound)
+    }
+
+    /// Signs in the app whose request with `secret` was approved, on the
+    /// device that asked (`device_id`, as its `Authorization` header names
+    /// it): a Jellyfin token for the profile it was approved as, named
+    /// after the app. The request is used up. Anything else (never asked,
+    /// not approved yet, expired, used, another device) isn't found.
+    pub async fn quick_connect_sign_in(
+        &self,
+        secret: &str,
+        device_id: &str,
+    ) -> Result<JellyfinSignedIn, AccountsError> {
+        if !self.quick_connect_on().await? {
+            return Err(AccountsError::Forbidden(Forbid::QuickConnectOff));
+        }
+        let Some(hash) = secret_hash(secret) else { return Err(AccountsError::NotFound) };
+        let device_id = clean(device_id);
+        let now = self.now();
+        let mut tx = self.inner.db.write().await?;
+        let row = sqlx::query!(
+            r#"SELECT r.id AS "id: Uuid", r.app, r.device, r.device_id, r.version, r.address,
+                      r.account_id AS "account!: Uuid", r.profile_id AS "profile!: Uuid",
+                      r.approved_by AS "approved_by!: Uuid",
+                      a.disabled AS "disabled: bool", a.password_change_needed AS "password_change_needed: bool"
+               FROM quick_connect_requests r JOIN accounts a ON a.id = r.account_id
+               WHERE r.secret_hash = ?1 AND r.expires > ?2 AND r.approved IS NOT NULL"#,
+            hash,
+            now
+        )
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(AccountsError::NotFound)?;
+        if device_id.is_empty() || device_id != row.device_id {
+            tracing::warn!(request = %row.id, "a Quick Connect secret was sent from another device, and refused");
+            return Err(AccountsError::NotFound);
+        }
+        // Used once, whatever comes next.
+        sqlx::query!("DELETE FROM quick_connect_requests WHERE id = ?1", row.id).execute(&mut *tx).await?;
+        if row.disabled {
+            tx.commit().await?;
+            return Err(AccountsError::Conflict(Clash::Disabled));
+        }
+        if row.password_change_needed {
+            tx.commit().await?;
+            return Err(AccountsError::Forbidden(Forbid::PasswordChangeNeeded));
+        }
+        let app = AppDevice { app: row.app, device: row.device, device_id: row.device_id, version: row.version };
+        let address = row.address.parse().ok();
+        let made = MadeBy::QuickConnect { approved_by: row.approved_by };
+        let (token, id) = self.insert_jellyfin_token(&mut tx, row.account, row.profile, &app, address, made).await?;
+        tx.commit().await?;
+        tracing::info!(account = %row.account, token = %id, "an app signed in through Quick Connect");
+        let me = self.me(row.account, row.profile).await?.ok_or(AccountsError::NotFound)?;
+        Ok(JellyfinSignedIn { token, id, me })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn codes_are_six_digits_as_typed() {
+        assert_eq!(normalize_code("123 456"), "123456");
+        assert_eq!(normalize_code("123-456"), "123456");
+        assert!(is_code("012345"));
+        assert!(!is_code("12345"));
+        assert!(!is_code("1234567"));
+        assert!(!is_code("١٢٣٤٥٦"), "other digits aren't codes");
+    }
+
+    #[test]
+    fn secrets_are_read_in_any_case() {
+        let secret = "AB".repeat(32);
+        assert_eq!(secret_hash(&secret), secret_hash(&secret.to_ascii_lowercase()));
+        assert_eq!(secret_hash("AB"), None);
+        assert_eq!(secret_hash(&"ZZ".repeat(32)), None);
+    }
+}

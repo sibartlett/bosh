@@ -1,0 +1,237 @@
+//! Quick Connect approval ([accounts.md](../../../specs/accounts.md#quick-connect-approval)):
+//! the web client's side of Jellyfin's Quick Connect. A person signed in
+//! looks up the code a Jellyfin app shows, sees which app and device asked
+//! and from where, and approves it as one of the account's profiles. Only a
+//! web client session approves: no token, of any scope. And Settings →
+//! Other apps, where administrators turn Quick Connect on or off.
+
+use axum::Json;
+use axum::extract::State;
+use axum::extract::rejection::JsonRejection;
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use crate::AppState;
+use crate::auth::{error, session};
+use crate::error::{ApiError, ErrorCode};
+use crate::household::on_home_network;
+use crate::libraries::admin;
+use crate::time::rfc3339;
+
+/// The code a Jellyfin app shows.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct QuickConnectLookup {
+    /// 6 digits; spaces and dashes are left out.
+    code: String,
+}
+
+/// The app waiting with a code, for the person to check before approving.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct QuickConnectRequestView {
+    /// As the app names itself ("Swiftfin").
+    app: String,
+    /// The app's version, as it says.
+    version: String,
+    /// As the app names its device ("Living room Apple TV").
+    device: String,
+    /// The address it asked from; empty when unknown.
+    address: String,
+    /// It asked from a local network's address. Until proxies can be named
+    /// (phase 1d), a request through a proxy looks local too.
+    home_network: bool,
+    /// When it asked.
+    created: String,
+    /// When the code ends, unless approved first.
+    expires: String,
+}
+
+/// Looks up the Jellyfin app waiting with a code, before approving it. A
+/// code that isn't waiting (never given, expired, approved already) counts
+/// toward the limit: 10 in a minute lock approving for 10 minutes.
+#[utoipa::path(
+    post,
+    path = "/quick-connect/lookup",
+    operation_id = "look_up_quick_connect",
+    tag = "account",
+    request_body = QuickConnectLookup,
+    responses(
+        (status = 200, description = "The app waiting", body = QuickConnectRequestView),
+        (status = 400, description = "The body isn't a code", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "`quick_connect_off`: an administrator turned Quick Connect off", body = ApiError),
+        (status = 404, description = "`code_not_waiting`: no app waits with that code", body = ApiError),
+        (status = 429, description = "`quick_connect_locked`: too many wrong codes; `Retry-After` says when to try again", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn look_up(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    request: Result<Json<QuickConnectLookup>, JsonRejection>,
+) -> Response {
+    let viewer = match session(&state, &headers).await {
+        Ok(viewer) => viewer,
+        Err(response) => return *response,
+    };
+    let Ok(Json(request)) = request else {
+        return ApiError::new(ErrorCode::BadRequest, "quickConnect.notACode").into_response();
+    };
+    match state.accounts.look_up_quick_connect(&viewer, &request.code).await {
+        Ok(waiting) => Json(QuickConnectRequestView {
+            home_network: on_home_network(&waiting.address),
+            app: waiting.app,
+            version: waiting.version,
+            device: waiting.device,
+            address: waiting.address,
+            created: rfc3339(waiting.created),
+            expires: rfc3339(waiting.expires),
+        })
+        .into_response(),
+        Err(err) => error(err),
+    }
+}
+
+/// Approving a code as a profile.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct QuickConnectApproval {
+    /// The code the app shows.
+    code: String,
+    /// The profile the app signs in as: one of the account's.
+    profile: Uuid,
+    /// That profile's PIN, where switching to it from this session's
+    /// profile would ask for it (`pin_needed`).
+    pin: Option<String>,
+}
+
+/// Who the app signs in as.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct QuickConnectApproved {
+    profile: QuickConnectProfile,
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct QuickConnectProfile {
+    id: Uuid,
+    name: String,
+}
+
+/// Approves the code as one of the account's profiles, with its PIN where
+/// switching to it would ask (accounts.md#switching-profile). The app then
+/// signs in with a Jellyfin token for that profile. Confirming for
+/// administration doesn't apply: a Jellyfin token administers nothing.
+#[utoipa::path(
+    post,
+    path = "/quick-connect/approve",
+    operation_id = "approve_quick_connect",
+    tag = "account",
+    request_body = QuickConnectApproval,
+    responses(
+        (status = 200, description = "Approved: the app signs in as the profile", body = QuickConnectApproved),
+        (status = 400, description = "The body isn't an approval", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "`pin_needed`, `pin_locked`, or `quick_connect_off`", body = ApiError),
+        (status = 404, description = "`code_not_waiting`, or not a profile of the account", body = ApiError),
+        (status = 422, description = "`wrong_pin`", body = ApiError),
+        (status = 429, description = "`quick_connect_locked`, or too many wrong PINs; `Retry-After` says when to try again", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn approve(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    request: Result<Json<QuickConnectApproval>, JsonRejection>,
+) -> Response {
+    let viewer = match session(&state, &headers).await {
+        Ok(viewer) => viewer,
+        Err(response) => return *response,
+    };
+    let Ok(Json(request)) = request else {
+        return ApiError::new(ErrorCode::BadRequest, "quickConnect.notAnApproval").into_response();
+    };
+    match state.accounts.approve_quick_connect(&viewer, &request.code, request.profile, request.pin.as_deref()).await {
+        Ok(me) => Json(QuickConnectApproved { profile: QuickConnectProfile { id: me.profile, name: me.profile_name } })
+            .into_response(),
+        Err(err) => error(err),
+    }
+}
+
+/// Settings → Other apps: the Jellyfin-compatible API's settings.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct OtherAppsSettings {
+    /// Jellyfin apps may sign in with Quick Connect. On by default.
+    quick_connect: bool,
+}
+
+/// What changes; a field not sent stays.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct OtherAppsSettingsChange {
+    /// Turned off, codes waiting end, and apps hide their Quick Connect
+    /// button.
+    quick_connect: Option<bool>,
+}
+
+/// Settings → Other apps.
+#[utoipa::path(
+    get,
+    path = "/other-apps/settings",
+    operation_id = "get_other_apps_settings",
+    tag = "server",
+    responses(
+        (status = 200, description = "The settings", body = OtherAppsSettings),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator, or administration isn't confirmed", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn get_settings(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Err(response) = admin(&state, &headers).await {
+        return *response;
+    }
+    match state.accounts.quick_connect_on().await {
+        Ok(quick_connect) => Json(OtherAppsSettings { quick_connect }).into_response(),
+        Err(err) => error(err),
+    }
+}
+
+/// Changes Settings → Other apps.
+#[utoipa::path(
+    patch,
+    path = "/other-apps/settings",
+    operation_id = "change_other_apps_settings",
+    tag = "server",
+    request_body = OtherAppsSettingsChange,
+    responses(
+        (status = 200, description = "Saved", body = OtherAppsSettings),
+        (status = 400, description = "The body isn't settings", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator, or administration isn't confirmed", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn change_settings(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    change: Result<Json<OtherAppsSettingsChange>, JsonRejection>,
+) -> Response {
+    if let Err(response) = admin(&state, &headers).await {
+        return *response;
+    }
+    let Ok(Json(change)) = change else {
+        return ApiError::new(ErrorCode::BadRequest, "settings.notSettings").into_response();
+    };
+    if let Some(on) = change.quick_connect
+        && let Err(err) = state.accounts.set_quick_connect(on).await
+    {
+        return error(err);
+    }
+    match state.accounts.quick_connect_on().await {
+        Ok(quick_connect) => (StatusCode::OK, Json(OtherAppsSettings { quick_connect })).into_response(),
+        Err(err) => error(err),
+    }
+}

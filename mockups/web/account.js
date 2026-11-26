@@ -1,6 +1,6 @@
 // Account (phase 1b): the person's own pages, under the user menu's top
-// row. Profile for every profile; the account's profiles, sign-in, sessions
-// and apps for its main profile. Notifications, Quick Connect, passkeys,
+// row. Profile and Quick Connect for every profile; the account's profiles,
+// sign-in, sessions and apps for its main profile. Notifications, passkeys,
 // single sign-on and "Your data" show their place, for later phases.
 // Loaded after household.js and users.js.
 (() => {
@@ -38,11 +38,11 @@
   const libOrder = () => S.order ||= serverSample.libraries.map(l => ({ id: l.id, shown: true }));
 
   const sections = [
-    ['You', [['profile', 'Profile', 'Name, picture, languages and PIN.'], ['notifications', 'Notifications', 'What Bosh tells you, and where.', 'later']]],
-    ['Your account', [['profiles', 'Profiles', 'Everyone watching on this account.', 'main'], ['sign-in', 'Sign-in', 'Password and two-step sign-in.', 'main'], ['sessions', 'Sessions', 'Browsers signed in.', 'main'], ['apps', 'Apps and devices', 'Apps, Jellyfin apps and app passwords.', 'main'], ['quick-connect', 'Quick Connect', 'Sign a Jellyfin app in with a code.', 'later'], ['data', 'Your data', 'Download it.', 'later']]],
+    ['You', [['profile', 'Profile', 'Name, picture, languages and PIN.'], ['notifications', 'Notifications', 'What Bosh tells you, and where.', 'later'], ['quick-connect', 'Quick Connect', 'Sign a Jellyfin app in with a code.']]],
+    ['Your account', [['profiles', 'Profiles', 'Everyone watching on this account.', 'main'], ['sign-in', 'Sign-in', 'Password and two-step sign-in.', 'main'], ['sessions', 'Sessions', 'Browsers signed in.', 'main'], ['apps', 'Apps and devices', 'Apps, Jellyfin apps and app passwords.', 'main'], ['data', 'Your data', 'Download it.', 'later']]],
   ];
   // A profile that isn't the main one has only its own pages.
-  const allowed = s => isMain() || ['profile', 'notifications'].includes(s[0]);
+  const allowed = s => isMain() || ['profile', 'notifications', 'quick-connect'].includes(s[0]);
   function nav(current) {
     return `<nav class="settings-nav" aria-label="Account">${sections.map(([g, items], i) => {
       const shown = items.filter(allowed);
@@ -252,6 +252,78 @@
       <button type="button" class="btn primary" data-np-done>Done</button></div>`;
   }
 
+
+  /* ---------- Quick Connect ---------- */
+
+  // A Jellyfin app shows a code; the person types it here, checks which app
+  // and device asked and from where, and approves it as a profile. Codes in
+  // the mock: 482913 asks from home, 731052 from away; anything else is wrong.
+  A.P.shield ||= 'M12 3l7.5 3v5.5c0 4.5-3.2 8.2-7.5 9.5-4.3-1.3-7.5-5-7.5-9.5V6z';
+  const waitingCodes = {
+    482913: { app: 'Swiftfin', version: '1.3.0', device: 'Living Room Apple TV', home: true, address: '192.168.1.51', asked: 'just now', ends: 9 },
+    731052: { app: 'Infuse', version: '8.1', device: 'iPhone', home: false, address: '203.0.113.42', asked: '2 minutes ago', ends: 7 },
+  };
+  const qc = S.qc = { stage: 'enter', code: '', error: '', wrong: 0, req: null, as: null, pinError: '', done: null };
+  // Switching's rules: never from the main profile; to the main profile, or a profile that sees more, its PIN.
+  const pinAsked = p => !isMain() && p !== me() && !!p.pin && (p.main || p.role === 'admin' || p.role === 'owner');
+  const spaced = c => c.length === 6 ? `${c.slice(0, 3)} ${c.slice(3)}` : c;
+  const warning = `<div class="notice caution qc-warn">${svg('shield')}<p><strong>Only for an app in front of you.</strong> Approving a code signs that app in to your account. If someone sent you a code, or asked you to type one in, don't.</p></div>`;
+  // Its address with the code filled in (#account/quick-connect/482913) fills the field
+  // only: looking it up stays a step the person takes. A fourth part jumps to a stage
+  // for review: /check, /done, /locked, or /off.
+  function quickConnectPage(code, jump) {
+    if (/^\d{6}$/.test(code || '') && qc.stage === 'enter' && !qc.code) {
+      qc.code = code;
+      if (jump === 'check' || jump === 'done') Object.assign(qc, { stage: 'check', req: waitingCodes[code] || waitingCodes[482913], as: Object.keys(profiles).find(k => profiles[k] === me()) });
+      if (jump === 'done') Object.assign(qc, { stage: 'done', done: { app: qc.req.app, device: qc.req.device, as: me().name } });
+      if (jump === 'locked') qc.wrong = 10;
+    }
+    if (jump === 'off') return `${head('Quick Connect', 'Sign a Jellyfin app in without typing a password.')}<div class="notice trouble">${svg('lock')}<p><strong>Quick Connect is off on this server.</strong> ${isAdmin() ? 'Turn it on in <a href="#settings/other-apps">Settings → Other apps</a>.' : 'An administrator can turn it on.'} Until then, sign Jellyfin apps in with a password.</p></div>`;
+    const h = head('Quick Connect', 'Sign a Jellyfin app in without typing a password.');
+    if (qc.stage === 'done') {
+      const d = qc.done;
+      return `${h}<div class="notice done qc-done" role="status">${svg('check')}<div><p><strong>${esc(d.app)} on ${esc(d.device)} is signing in as ${esc(d.as)}.</strong></p><p>It shows in Apps and devices${isMain() ? '' : ` on ${esc(possessive(mainOf(myAccount()).name))} Account`}, where it can be ended.</p><button type="button" class="btn secondary" data-qc-again>Enter another code</button></div></div>`;
+    }
+    if (qc.stage === 'check') {
+      const r = qc.req, mine = myAccount().profiles.map(id => profiles[id]);
+      const as = profiles[qc.as], asks = pinAsked(as);
+      return `${h}
+        <section class="qc-check" aria-labelledby="qc-req-h">
+          <div class="qc-req">
+            <span class="app-icon">${svg(/iphone|phone|pixel|android/i.test(r.device) ? 'phone' : /mac|pc|windows|laptop/i.test(r.device) ? 'computer' : 'tv')}</span>
+            <div class="qc-req-text">
+              <h2 id="qc-req-h">${esc(r.app)} <span class="qc-ver">${esc(r.version)}</span></h2>
+              <p class="qc-device">Says it's on ${esc(r.device)}</p>
+            </div>
+          </div>
+          <dl class="qc-facts">
+            <div><dt>From</dt><dd>${r.home ? `${svg('home')}Your home network · <span class="mono">${r.address}</span>` : `${svg('offline')}<strong>Away from home</strong> · <span class="mono">${r.address}</span>`}</dd></div>
+            <div><dt>Asked</dt><dd>${r.asked}</dd></div>
+            <div><dt>Code</dt><dd><span class="mono qc-code-shown">${spaced(qc.code)}</span> · ends in ${r.ends} minutes</dd></div>
+          </dl>
+          ${r.home ? '' : `<div class="notice caution">${svg('alert')}<p><strong>This app asked from outside your home.</strong> Approve it only if it's yours, wherever you are now.</p></div>`}
+          <form id="qc-approve" class="qc-approve" novalidate>
+            <fieldset class="qc-as"><legend>Sign it in as</legend>
+              ${mine.map(p => { const id = Object.keys(profiles).find(k => profiles[k] === p); return `<label class="qc-as-row"><input type="radio" name="qc-as" value="${id}"${id === qc.as ? ' checked' : ''}><span class="hh-avatar mid tone-${p.tone}" aria-hidden="true">${esc(p.name[0])}</span><span class="qc-as-text"><strong>${esc(p.name)}</strong>${p === me() ? '<small>You</small>' : pinAsked(p) ? `<small>${svg('lock')}Asks for ${esc(possessive(p.name))} PIN</small>` : ''}</span></label>`; }).join('')}
+            </fieldset>
+            ${asks ? `<div class="field qc-pin"><label for="qc-pin">${esc(possessive(as.name))} PIN</label><input id="qc-pin" class="otp mono" type="password" inputmode="numeric" maxlength="6" autocomplete="off"${qc.pinError ? ' aria-invalid="true" aria-describedby="qc-pin-error"' : ''}>${qc.pinError ? `<p class="field-error" id="qc-pin-error" role="alert">${svg('alert')}${qc.pinError}</p>` : ''}</div>` : ''}
+            <div class="notice caution qc-final">${svg('shield')}<p><strong>Is this code on a screen in front of you right now?</strong> If not, don't approve it: whoever has that screen would be signed in as ${esc(as.name)}.</p></div>
+            <div class="actions"><button class="btn primary">Approve as ${esc(as.name)}</button><button type="button" class="btn quiet" data-qc-back>Don't approve</button></div>
+          </form>
+        </section>`;
+    }
+    const locked = qc.wrong >= 10;
+    return `${h}
+      ${locked ? `<div class="notice problem" role="alert">${svg('alert')}<p><strong>Too many wrong codes.</strong> Try again in 10 minutes. Only type a code from an app in front of you.</p></div>` : warning}
+      <form id="qc-form" class="qc-form" novalidate>
+        <div class="field"><label for="qc-code">Code from the app</label>
+          <input id="qc-code" class="otp mono qc-code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000 000" value="${locked ? '' : esc(spaced(qc.code))}" aria-describedby="${qc.error ? 'qc-code-error' : 'qc-code-hint'}"${qc.error ? ' aria-invalid="true"' : ''}${locked ? ' readonly' : ''}>
+          ${qc.error ? `<p class="field-error" id="qc-code-error" role="alert">${svg('alert')}${qc.error}</p>` : `<p class="hint" id="qc-code-hint">In the app, choose Quick Connect. It shows 6 digits, which last 10 minutes.</p>`}
+        </div>
+        ${locked ? '' : '<button class="btn primary">Continue</button>'}
+      </form>`;
+  }
+
   const laterPage = (title, line, what) => `${head(title, line)}<div class="later-note">${svg('clock')}<p>${what}</p></div>`;
 
   // Appearance's own address scrolls to it once, when it's arrived at.
@@ -269,7 +341,7 @@
     else if (!s || !allowed(s)) body = emptyState('search', 'Nothing here', 'This address doesn\'t lead to anything in your Account.', '<a class="empty-action" href="#account/profile">Go to your Profile</a>', 'h1');
     else body = ({ profile: profilePage, profiles: () => profilesPage(sub), 'sign-in': signInPage, sessions: sessionsPage, apps: appsPage,
       notifications: () => laterPage('Notifications', 'What Bosh tells you, and where.', 'Choosing which alerts come to this browser, email, ntfy or Discord, quiet hours and the daily summary come in a later phase.'),
-      'quick-connect': () => laterPage('Quick Connect', 'Sign a Jellyfin app in without typing a password.', 'Entering the code a Jellyfin app shows, and choosing which profile it signs in as, comes in phase 1c.'),
+      'quick-connect': () => quickConnectPage(sub, parts[3]),
       data: () => laterPage('Your data', 'Your history, ratings and lists, to keep.', 'Downloading every profile\'s history, ratings and lists as a file comes in a later phase. Ask an administrator before then.') })[sec]();
     view.innerHTML = `<div class="settings-page account-page${sec ? '' : ' at-index'}">${nav(sec)}<div class="settings-body">${body}</div></div>`;
     window.boshTheme.show();
@@ -310,9 +382,28 @@
     if (t.name === 'ap-subs') { pr.subs = t.value; rerender(`[name=ap-subs][value=${t.value}]`); mark('lang'); A.say('Saved.'); return; }
     if (t.id === 'ap-sublang') { pr.subLang = t.value; mark('lang'); A.say('Saved.'); return; }
     if (t.dataset.myShow) { libOrder().find(o => o.id === t.dataset.myShow).shown = t.checked; t.closest('.my-lib').classList.toggle('is-hidden', !t.checked); mark('libs'); A.say(`${serverSample.libraries.find(l => l.id === t.dataset.myShow).name} ${t.checked ? 'shows' : 'is hidden from Home and the sidebar'}. Saved.`); return; }
+    if (t.name === 'qc-as') { qc.as = t.value; qc.pinError = ''; return rerender(`[name=qc-as][value=${t.value}]`); }
     if (t.id === 'pe-name') { const id = location.hash.split('/')[2]; profiles[id].name = t.value.trim() || profiles[id].name; A.say('Saved.'); return; }
   });
   document.addEventListener('submit', e => {
+    if (e.target.id === 'qc-form') {
+      e.preventDefault();
+      if (qc.wrong >= 10) return;
+      qc.code = view.querySelector('#qc-code').value.replace(/\D/g, '');
+      const r = waitingCodes[qc.code];
+      if (!r) { qc.wrong += 1; qc.error = qc.code.length === 6 ? 'No app is waiting with that code. Check it against the app, or get a new one there: a code lasts 10 minutes and is used once.' : 'Type the 6 digits the app shows.'; return rerender(qc.wrong >= 10 ? '#qc-form .btn' : '#qc-code'); }
+      Object.assign(qc, { stage: 'check', req: r, error: '', as: Object.keys(profiles).find(k => profiles[k] === me()), pinError: '' });
+      return rerender('#qc-req-h');
+    }
+    if (e.target.id === 'qc-approve') {
+      e.preventDefault();
+      const as = profiles[qc.as], pin = view.querySelector('#qc-pin');
+      if (pin && pin.value !== '1234') { qc.pinError = pin.value ? `That isn't ${possessive(as.name)} PIN.` : `Type ${possessive(as.name)} PIN.`; return rerender('#qc-pin'); }
+      qc.done = { app: qc.req.app, device: qc.req.device, as: as.name };
+      S.apps.push({ id: 'a' + Date.now(), kind: 'jellyfin', name: qc.req.app, by: qc.req.device, profile: qc.as, scopes: 'A Jellyfin app', approved: `Quick Connect, as ${as.name}`, first: '2026-11-24T10:00', last: '2026-11-24T10:00' });
+      qc.stage = 'done'; A.say(`${qc.req.app} approved.`);
+      return rerender('.qc-done .btn');
+    }
     if (e.target.id !== 'pw-form') return;
     e.preventDefault();
     const f = e.target, now = f.querySelector('#pw-now'), nu = f.querySelector('#pw-new');
@@ -328,6 +419,7 @@
   });
   document.addEventListener('click', e => {
     const t = e.target; if (!t.closest('.account-page') && !t.closest('.adm-dialog')) return;
+    if (t.closest('[data-qc-back]') || t.closest('[data-qc-again]')) { Object.assign(qc, { stage: 'enter', code: '', error: '', req: null, done: null }); return rerender('#qc-code'); }
     const mv = t.closest('[data-my-move]');
     if (mv && mv.getAttribute('aria-disabled') !== 'true') {
       // Moves among the libraries this profile sees, past any it doesn't.
@@ -433,4 +525,20 @@
     <p class="mock-note">Switch to Alex or Kids from the user menu to see Account for a profile that isn't the main one.</p>`);
   // A new app password is shown once: leaving its page forgets it.
   renderHooks.push(() => { if (S.newPassword && location.hash !== S.npAt) S.newPassword = null; });
+})();
+
+// Settings → Other apps: Quick Connect on or off; the rest comes later.
+(() => {
+  const A = window.boshAdmin, { svg } = A;
+  let on = true;
+  window.boshAreas ||= {};
+  window.boshAreas['other-apps'] = {
+    page: () => `<header class="area-head"><a class="area-back phone-only" href="#settings">${svg('left')}Settings</a><div class="area-title"><h1 tabindex="-1">Other apps</h1></div><p class="area-line">Jellyfin apps, like Swiftfin and Infuse, sign in to Bosh as to a Jellyfin server.</p></header>
+      <section class="pb-section" aria-labelledby="oa-jf-h"><div class="pb-head"><h2 id="oa-jf-h">Jellyfin apps</h2><span class="saved-note" id="saved-oa" hidden>${svg('check')}Saved</span></div>
+        <div class="switch-row"><label class="switch" for="oa-qc"><input type="checkbox" role="switch" id="oa-qc"${on ? ' checked' : ''} aria-describedby="oa-qc-desc"><span class="track" aria-hidden="true"></span><span class="switch-label">Quick Connect</span></label><p class="hint" id="oa-qc-desc">${on ? 'On: an app shows a code, and someone signed in to Bosh approves it in Account → Quick Connect. Apps sign in without a password.' : 'Off: apps hide their Quick Connect button, codes waiting end, and apps sign in with a password.'}</p></div></section>
+      <div class="later-note">${svg('clock')}<p>Answering apps that look for servers on the network, Jellyfin's own port (8096), profiles on the apps' sign-in screen and the Plex-compatible API for tools come in a later version of Bosh.</p></div>`,
+    mount: () => {
+      document.getElementById('oa-qc')?.addEventListener('change', e => { on = e.target.checked; route(); document.getElementById('saved-oa').hidden = false; document.getElementById('oa-qc').focus(); A.say(`Quick Connect ${on ? 'on' : 'off'}. Saved.`); });
+    },
+  };
 })();

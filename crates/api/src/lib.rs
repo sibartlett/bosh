@@ -28,6 +28,7 @@ mod people;
 mod play;
 mod problems;
 mod profile_limits;
+mod quick_connect;
 mod remote;
 mod search;
 mod settings;
@@ -471,6 +472,9 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(auth::me))
         .routes(routes!(auth::confirm))
         .routes(routes!(auth::switch))
+        .routes(routes!(quick_connect::look_up))
+        .routes(routes!(quick_connect::approve))
+        .routes(routes!(quick_connect::get_settings, quick_connect::change_settings))
         .routes(routes!(invitations::preview))
         .routes(routes!(invitations::accept))
         .routes(routes!(invitations::list, invitations::make))

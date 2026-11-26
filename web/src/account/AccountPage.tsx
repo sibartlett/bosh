@@ -1,7 +1,7 @@
 // Account (DESIGN.md#settled-with-the-owner, mockups/web/account.js): the
-// person's own pages, opened from the user menu's top row. Profile for
-// every profile; the account's profiles, sign-in and sessions for its
-// main profile. Notifications, apps and devices, Quick Connect and "Your
+// person's own pages, opened from the user menu's top row. Profile and
+// Quick Connect for every profile; the account's profiles, sign-in and
+// sessions for its main profile. Notifications, apps and devices and "Your
 // data" keep their place for later phases. A side list of the areas
 // beside the one open, or on phones the list as a page of its own, as
 // Settings has. Loaded on demand.
@@ -16,6 +16,7 @@ import { groups, later, opens, picksQuery, roleName, type AreaId } from "./data"
 import { AccountHead } from "./parts";
 import { ProfileArea } from "./ProfileArea";
 import { ProfileEdit, ProfilesArea } from "./ProfilesArea";
+import { QuickConnectArea } from "./QuickConnectArea";
 import { SessionsArea } from "./SessionsArea";
 import { SignInArea } from "./SignInArea";
 
@@ -104,6 +105,8 @@ function body(me: Me, area: AreaId): ReactNode {
       return <SignInArea me={me} />;
     case "sessions":
       return <SessionsArea />;
+    case "quick-connect":
+      return <QuickConnectArea me={me} />;
     default:
       return <Later area={area} />;
   }
@@ -198,7 +201,7 @@ function NothingHere() {
 }
 
 /** An area that comes in a later phase: its place, and what comes. */
-function Later({ area }: { area: Exclude<AreaId, "profile" | "profiles" | "sign-in" | "sessions"> }) {
+function Later({ area }: { area: Exclude<AreaId, "profile" | "profiles" | "sign-in" | "sessions" | "quick-connect"> }) {
   const { t } = useTranslation("account");
   return (
     <div className="flex flex-col gap-6">

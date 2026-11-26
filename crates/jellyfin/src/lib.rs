@@ -22,6 +22,7 @@ mod ids;
 mod items;
 mod play;
 mod profile;
+mod quick_connect;
 mod sessions;
 mod socket;
 mod users;
@@ -268,6 +269,7 @@ impl Jellyfin {
     pub fn router(&self) -> Router {
         let routes = Router::new()
             .merge(users::routes())
+            .merge(quick_connect::routes())
             .merge(items::routes())
             .merge(play::routes())
             .merge(watched::routes())
@@ -381,6 +383,10 @@ async fn every_answer(State(jellyfin): State<Jellyfin>, request: Request, next: 
 pub(crate) enum JfError {
     Unauthorized,
     Forbidden,
+    /// Unauthorized, saying why, as a key of the server's catalogs.
+    UnauthorizedWhy(&'static str),
+    /// Why, as a key of the server's catalogs.
+    ForbiddenWhy(&'static str),
     NotFound,
     /// Why, as a key of the server's catalogs (`crates/i18n/locales`).
     BadRequest(&'static str),
@@ -402,6 +408,8 @@ impl IntoResponse for JfError {
         let (status, words) = match self {
             Self::Unauthorized => (StatusCode::UNAUTHORIZED, None),
             Self::Forbidden => (StatusCode::FORBIDDEN, None),
+            Self::UnauthorizedWhy(why) => (StatusCode::UNAUTHORIZED, Some(Text::new(why))),
+            Self::ForbiddenWhy(why) => (StatusCode::FORBIDDEN, Some(Text::new(why))),
             Self::NotFound => (StatusCode::NOT_FOUND, None),
             Self::BadRequest(why) => (StatusCode::BAD_REQUEST, Some(Text::new(why))),
             Self::TooMany(_) => (StatusCode::TOO_MANY_REQUESTS, Some(Text::new("jellyfin.tooManyAttempts"))),

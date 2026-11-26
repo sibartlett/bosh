@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT quick_connect AS \"on: bool\" FROM jellyfin_settings WHERE id = 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "on: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "jellyfin_settings",
+            "name": "quick_connect"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a1016db8cddc444d623d583b0e50055416f2081ad8fabddc2c2e47c48bb553d0"
+}

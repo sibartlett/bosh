@@ -4877,6 +4877,108 @@
         "x-access": "public"
       }
     },
+    "/api/v1/other-apps/settings": {
+      "get": {
+        "tags": [
+          "server"
+        ],
+        "summary": "Settings → Other apps.",
+        "operationId": "get_other_apps_settings",
+        "responses": {
+          "200": {
+            "description": "The settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OtherAppsSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration isn't confirmed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      },
+      "patch": {
+        "tags": [
+          "server"
+        ],
+        "summary": "Changes Settings → Other apps.",
+        "operationId": "change_other_apps_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OtherAppsSettingsChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OtherAppsSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration isn't confirmed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
     "/api/v1/people/{id}": {
       "get": {
         "tags": [
@@ -6538,6 +6640,180 @@
           },
           "404": {
             "description": "There's no such profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/quick-connect/approve": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Approves the code as one of the account's profiles, with its PIN where\nswitching to it would ask (accounts.md#switching-profile). The app then\nsigns in with a Jellyfin token for that profile. Confirming for\nadministration doesn't apply: a Jellyfin token administers nothing.",
+        "operationId": "approve_quick_connect",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuickConnectApproval"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Approved: the app signs in as the profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuickConnectApproved"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't an approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`pin_needed`, `pin_locked`, or `quick_connect_off`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`code_not_waiting`, or not a profile of the account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`wrong_pin`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`quick_connect_locked`, or too many wrong PINs; `Retry-After` says when to try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/quick-connect/lookup": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Looks up the Jellyfin app waiting with a code, before approving it. A\ncode that isn't waiting (never given, expired, approved already) counts\ntoward the limit: 10 in a minute lock approving for 10 minutes.",
+        "operationId": "look_up_quick_connect",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuickConnectLookup"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The app waiting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuickConnectRequestView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`quick_connect_off`: an administrator turned Quick Connect off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`code_not_waiting`: no app waits with that code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`quick_connect_locked`: too many wrong codes; `Retry-After` says when to try again",
             "content": {
               "application/json": {
                 "schema": {
@@ -11863,6 +12139,33 @@
           }
         }
       },
+      "OtherAppsSettings": {
+        "type": "object",
+        "description": "Settings → Other apps: the Jellyfin-compatible API's settings.",
+        "required": [
+          "quick_connect"
+        ],
+        "properties": {
+          "quick_connect": {
+            "type": "boolean",
+            "description": "Jellyfin apps may sign in with Quick Connect. On by default."
+          }
+        }
+      },
+      "OtherAppsSettingsChange": {
+        "type": "object",
+        "description": "What changes; a field not sent stays.",
+        "properties": {
+          "quick_connect": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Turned off, codes waiting end, and apps hide their Quick Connect\nbutton."
+          }
+        },
+        "additionalProperties": false
+      },
       "OutputAnswer": {
         "type": "object",
         "description": "What a stream sends.",
@@ -12983,6 +13286,118 @@
           "4m",
           "2m"
         ]
+      },
+      "QuickConnectApproval": {
+        "type": "object",
+        "description": "Approving a code as a profile.",
+        "required": [
+          "code",
+          "profile"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The code the app shows."
+          },
+          "pin": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "That profile's PIN, where switching to it from this session's\nprofile would ask for it (`pin_needed`)."
+          },
+          "profile": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The profile the app signs in as: one of the account's."
+          }
+        },
+        "additionalProperties": false
+      },
+      "QuickConnectApproved": {
+        "type": "object",
+        "description": "Who the app signs in as.",
+        "required": [
+          "profile"
+        ],
+        "properties": {
+          "profile": {
+            "$ref": "#/components/schemas/QuickConnectProfile"
+          }
+        }
+      },
+      "QuickConnectLookup": {
+        "type": "object",
+        "description": "The code a Jellyfin app shows.",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "6 digits; spaces and dashes are left out."
+          }
+        },
+        "additionalProperties": false
+      },
+      "QuickConnectProfile": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "QuickConnectRequestView": {
+        "type": "object",
+        "description": "The app waiting with a code, for the person to check before approving.",
+        "required": [
+          "app",
+          "version",
+          "device",
+          "address",
+          "home_network",
+          "created",
+          "expires"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "The address it asked from; empty when unknown."
+          },
+          "app": {
+            "type": "string",
+            "description": "As the app names itself (\"Swiftfin\")."
+          },
+          "created": {
+            "type": "string",
+            "description": "When it asked."
+          },
+          "device": {
+            "type": "string",
+            "description": "As the app names its device (\"Living room Apple TV\")."
+          },
+          "expires": {
+            "type": "string",
+            "description": "When the code ends, unless approved first."
+          },
+          "home_network": {
+            "type": "boolean",
+            "description": "It asked from a local network's address. Until proxies can be named\n(phase 1d), a request through a proxy looks local too."
+          },
+          "version": {
+            "type": "string",
+            "description": "The app's version, as it says."
+          }
+        }
       },
       "RatingInfo": {
         "type": "object",
