@@ -267,7 +267,8 @@ test("played again after it kept failing, any copy may play, from where it was",
   const user = userEvent.setup();
   start("/play/w1", { state: { title: "Heat", copy: "c1", resume: true } });
   let failing: HTMLVideoElement | null = null;
-  for (let failed = 1; ; failed += 1) {
+  // Bounded, so a player that never gives up fails below, not on the test's time limit.
+  for (let failed = 1; failed <= 10; failed += 1) {
     await vi.waitFor(() => expect(plays(sent)).toHaveLength(failed));
     // The video of the stream that failed may not have gone yet.
     const playing = await vi.waitFor(() => {

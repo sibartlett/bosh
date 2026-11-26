@@ -2,7 +2,7 @@
 // routes, and the client started at an address.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render } from "@testing-library/react";
-import { Fragment, StrictMode } from "react";
+import { Fragment, StrictMode, useLayoutEffect } from "react";
 import { vi } from "vitest";
 import { MemoryRouter, useLocation } from "react-router";
 import { App } from "./App";
@@ -31,9 +31,13 @@ export const at: { current: string; state: unknown; visited: string[] } = { curr
 
 function Where() {
   const location = useLocation();
-  at.current = location.pathname + location.search;
+  const path = location.pathname + location.search;
+  at.current = path;
   at.state = location.state;
-  if (at.visited.at(-1) !== at.current) at.visited.push(at.current);
+  // Once shown: a render React drops isn't somewhere the client went.
+  useLayoutEffect(() => {
+    if (at.visited.at(-1) !== path) at.visited.push(path);
+  }, [path]);
   return null;
 }
 

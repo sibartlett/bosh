@@ -150,6 +150,9 @@ export function FirstAccount() {
           // No navigating from here: told setup is no longer needed, the setup
           // page goes on to the first step itself. Sent to /setup/server first,
           // it could get there before hearing so, and be sent back to /setup.
+          // It hears after this returns (useSignIn sets the queries, whose
+          // observers are told on a later tick), so the step it opens reads
+          // the progress started here.
           onMade={(me) => startSetup(me.account.id)}
         />
       )}
