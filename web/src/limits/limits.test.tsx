@@ -223,7 +223,7 @@ test("a main profile's own limits are as far as its other profiles go: past them
 
 test("a refused change says why beside its part, and goes back to what's saved", async () => {
   const server = limitsServer(KIDS, {}, { refuse: (body) => (body.streams > 5 ? { field: "streams", message: "At most 5 here." } : null) });
-  signedIn(server.routes);
+  const sent = signedIn(server.routes);
   start(kidsPage);
   const streams = await screen.findByLabelText("Streams at once");
   await userEvent.clear(streams);
@@ -231,6 +231,9 @@ test("a refused change says why beside its part, and goes back to what's saved",
   await userEvent.tab();
   expect(await screen.findByText("At most 5 here.")).toBeTruthy();
   await waitFor(() => expect((screen.getByLabelText("Streams at once") as HTMLInputElement).value).toBe("3"));
+  // The next change carries only itself, not the refused one.
+  await userEvent.click(screen.getByRole("switch", { name: "Add subtitles to copies" }));
+  await waitFor(() => expect(puts(sent).at(-1)).toMatchObject({ subtitles: false, streams: 3 }));
 });
 
 test("What Kids sees: the count, the limits in words, and Check a title", async () => {

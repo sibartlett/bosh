@@ -18,6 +18,8 @@ import {
   ageOf,
   awayQualities,
   BORN_SINCE,
+  hasLabel,
+  sameLabel,
   clampTo,
   countryName,
   labelsQuery,
@@ -127,8 +129,12 @@ function Editor(props: {
   const save = useMutation({
     // One at a time, in the order they were made.
     scope: { id: `limits-${props.profile}` },
-    mutationFn: ({ next }: { next: Limits; part: Part }) =>
-      call(api.PUT("/api/v1/profiles/{id}/limits", { params: { path: { id: props.profile } }, body: next })),
+    // Each sends only what it changed, onto what the server holds by then:
+    // a refused change ahead of it in the queue isn't carried along.
+    mutationFn: ({ patch }: { patch: Partial<Limits>; part: Part }) => {
+      const base = client.getQueryData<LimitsInfo>(limitsQuery(props.profile).queryKey)?.limits ?? info.limits;
+      return call(api.PUT("/api/v1/profiles/{id}/limits", { params: { path: { id: props.profile } }, body: held({ ...base, ...patch }) }));
+    },
     onSuccess: (answer, { part }) => {
       client.setQueryData(limitsQuery(props.profile).queryKey, answer);
       void client.invalidateQueries({ queryKey: ["limits", props.profile, "sees"] });
@@ -154,7 +160,10 @@ function Editor(props: {
     setSaved(null);
     setFailedAt(null);
     waiting.current += 1;
-    save.mutate({ next, part });
+    const patch = Object.fromEntries(
+      (Object.keys(next) as (keyof Limits)[]).filter((key) => JSON.stringify(next[key]) !== JSON.stringify(limits[key])).map((key) => [key, next[key]]),
+    ) as Partial<Limits>;
+    save.mutate({ patch, part });
   };
   const errorIn = (part: Part): string | undefined => {
     if (failedAt?.part !== part) return undefined;
@@ -437,7 +446,7 @@ function RatingPick(props: {
   const { t } = useTranslation(["limits", "common"]);
   const countries = [...props.systems].sort((a, b) => countryName(a.country).localeCompare(countryName(b.country)));
   const system = props.systems.find((s) => s.country === props.value.country);
-  const held = system?.ratings.find((r) => r.rating === props.value.rating)?.age ?? null;
+  const held = system?.ratings.find((r) => sameLabel(r.rating, props.value.rating))?.age ?? null;
   return (
     <>
       <p className="text-sm text-muted">{t("age.ratingMeans")}</p>
@@ -464,7 +473,9 @@ function RatingSelect(props: { system: RatingSystem | undefined; value: string; 
   const { t } = useTranslation(["limits", "common"]);
   const id = useId();
   const ratings = props.system?.ratings ?? [];
-  const known = ratings.some((r) => r.rating === props.value);
+  // The table's own spelling of it, as the server matches: in any case.
+  const current = ratings.find((r) => sameLabel(r.rating, props.value))?.rating;
+  const known = current !== undefined;
   return (
     <>
       <label htmlFor={id} className="text-sm font-semibold text-ink-soft">
@@ -472,7 +483,7 @@ function RatingSelect(props: { system: RatingSystem | undefined; value: string; 
       </label>
       <select
         id={id}
-        value={props.value}
+        value={current ?? props.value}
         onChange={(event) => props.onChange(event.target.value)}
         className="block h-12 w-full rounded-sm border border-line-control bg-raised px-3 text-md text-ink"
       >
@@ -633,7 +644,8 @@ function LabelsPart(props: {
         scope={`limits:${props.profile}`}
         value={{ hidden: limits.hidden, shown: limits.shown, show: limits.show }}
         hasAge={props.hasAge}
-        locked={props.top?.hidden ?? []}
+        // An administrator may still take the profile's own copy of one off.
+        locked={(props.top?.hidden ?? []).filter((label) => !props.admin || !hasLabel(limits.hidden, label))}
         lockedBy={props.main ?? undefined}
         subject={props.name}
         admin={props.admin}
@@ -656,7 +668,8 @@ function PlayingPart(props: {
 }) {
   const { t } = useTranslation(["limits", "common"]);
   const { limits, top } = props;
-  const most = Math.min(STREAMS_AT_MOST, top?.streams ?? STREAMS_AT_MOST);
+  // An administrator may have set more than the main profile's: shown as it is.
+  const most = Math.max(Math.min(STREAMS_AT_MOST, top?.streams ?? STREAMS_AT_MOST), limits.streams);
   const locked = (key: "away" | "conversion" | "subtitles") => Boolean(top && !top[key]);
   const flag = (key: "away" | "conversion" | "subtitles", label: string, line: string) => (
     <Switch
@@ -685,7 +698,7 @@ function PlayingPart(props: {
             label={t("playing.quality")}
             value={limits.away_quality}
             choices={awayQualities
-              .filter((q) => !top || qualityRank(q) <= qualityRank(top.away_quality))
+              .filter((q) => !top || q === limits.away_quality || qualityRank(q) <= qualityRank(top.away_quality))
               .map((q) => ({ value: q, label: t(`playing.qualities.${q}`) }))}
             onChange={(value) => props.onChange({ ...limits, away_quality: value as Limits["away_quality"] })}
           />

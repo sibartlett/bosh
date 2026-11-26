@@ -12,7 +12,7 @@ import { browserOf, type Account, type Profile } from "../account/data";
 import { Avatar, useHeldOpen } from "../account/parts";
 import { andList, date, when } from "../format";
 import { AreaHead, AskFirst, asError, aboutFields, fieldError, Section, useFlash, useSay } from "../settings/common";
-import { ageOf, limitsQuery, ratingsQuery } from "../limits/data";
+import { ageOf, clampTo, limitsQuery, ratingsQuery } from "../limits/data";
 import { librariesQuery } from "../shell/Shell";
 import { Button, cx, Dialog, Field, Icon, Notice, Problem, Skeleton, Switch } from "../ui";
 import { accountsQuery, accountSessionsQuery, isOwner, mainOf, mayManage, nameOf, newPassword, oneAccountQuery, ownerName } from "./data";
@@ -127,7 +127,9 @@ function ShortLimits({ profile }: { profile: string }) {
   const ratings = useQuery(ratingsQuery);
   const libraries = useQuery(librariesQuery);
   if (!limits.data || !ratings.data) return null;
-  const own = limits.data.limits;
+  // What applies: its own limits within its main profile's.
+  const within = limits.data.within?.limits;
+  const own = within ? clampTo(limits.data.limits, within, ratings.data.items) : limits.data.limits;
   // A deleted library's id counts for nothing.
   const known = libraries.data?.items.map((l) => l.id);
   const count = own.libraries?.filter((l) => !known || known.includes(l)).length ?? 0;

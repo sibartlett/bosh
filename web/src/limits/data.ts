@@ -193,7 +193,8 @@ export function clampTo(own: Limits, top: Limits, systems: readonly RatingSystem
   const topAge = ageOf(top.age, systems, now);
   if (topAge !== null) {
     const ownAge = ageOf(own.age, systems, now);
-    if (ownAge === null || ownAge > topAge) out.age = top.age ? { ...top.age } : null;
+    // A birthday is the main profile's own: the profile is held to the age it gives.
+    if (ownAge === null || ownAge > topAge) out.age = top.age?.how === "birthday" ? { how: "age", age: topAge } : top.age ? { ...top.age } : null;
     if (own.unrated && !top.unrated) out.unrated = false;
   }
   out.streams = Math.min(own.streams, top.streams);

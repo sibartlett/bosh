@@ -235,7 +235,10 @@ function Form(props: { me: Me; systems: RatingSystem[]; labels: string[]; librar
     days: 7,
   }));
   const [problem, setProblem] = useState<string | undefined>();
-  const set = (change: Partial<Draft>) => setDraft((d) => ({ ...d, ...change }));
+  const set = (change: Partial<Draft>) => {
+    setDraft((d) => ({ ...d, ...change }));
+    if ("libraries" in change || "every" in change) setProblem(undefined);
+  };
   const member = draft.role === "member";
   const make = useMutation({
     mutationFn: () => {
