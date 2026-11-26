@@ -273,7 +273,8 @@ Two places, each for its own kind of setting:
   two days without a good one shows in the top bar's indicator for
   administrators ([web.md](web.md#shape)). Built so far: each backup made
   or tried is recorded (the newest 50), the failures since the last good
-  one are listed with why, a failure is logged as an error, and
+  one are listed with why (a code the client words, with the folder and
+  what the system said put in as they are: [api.md](api.md#languages)), a failure is logged as an error, and
   administrators get `backups_changed` on the event stream; health and
   notifications take them up when they're built.
 

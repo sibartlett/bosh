@@ -5,6 +5,7 @@
 //! restores at its first start with the setup code instead
 //! ([ops.md](../../../specs/ops.md#restoring)).
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -82,8 +83,20 @@ pub(crate) struct BackupEntry {
 pub(crate) struct BackupFailure {
     at: String,
     kind: &'static str,
-    /// Why, for people.
+    /// Why, in English with what the system said in it, for logs and
+    /// tools: clients word `reason`, and show this only for a failure
+    /// without one.
     error: String,
+    /// Why, as a code the client words: `no_folder`, `folder_unusable`,
+    /// `cant_write`, `check_failed`, `database`, `uploads`, `no_keys`,
+    /// `busy` or `other`. More may come. None for a failure from before
+    /// codes were kept.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<String>,
+    /// What goes in the reason's words, by name: `folder` or `path`, and
+    /// `said`, what the system said, as it said it.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    reason_values: BTreeMap<String, String>,
 }
 
 /// The passphrase, as far as anyone may know it: never the passphrase.
@@ -340,6 +353,8 @@ async fn page(state: &AppState, backups: &Backups) -> Result<BackupsPage, Backup
             at: rfc3339(r.at),
             kind: kind_name(r.kind),
             error: r.error.clone().unwrap_or_default(),
+            reason: r.reason.as_ref().map(|why| why.code.clone()),
+            reason_values: r.reason.as_ref().map(|why| why.values.clone()).unwrap_or_default(),
         })
         .collect();
     let entries = listed
@@ -916,8 +931,9 @@ pub(crate) async fn setup_restore(
 }
 
 /// Each change on the event stream, to administrators: `backups_changed`
-/// with the `stage` a backup reached, the `file` it made, the `error` it
-/// failed with, the stage a restore reached as `restore`, or nothing when
+/// with the `stage` a backup reached, the `file` it made, why it failed
+/// (`reason` and `reason_values`, which clients word, and `error`, in
+/// English for logs), the stage a restore reached as `restore`, or nothing when
 /// the settings changed.
 pub async fn send_changes(mut changes: tokio::sync::broadcast::Receiver<backups::Change>, hub: crate::Hub) {
     use tokio::sync::broadcast::error::RecvError;
@@ -935,8 +951,12 @@ pub async fn send_changes(mut changes: tokio::sync::broadcast::Receiver<backups:
             backups::Change::Made { file } => {
                 data.insert("file".into(), file.into());
             }
-            backups::Change::Failed { error } => {
+            backups::Change::Failed { error, reason } => {
                 data.insert("error".into(), error.into());
+                data.insert("reason".into(), reason.code.into());
+                if let Ok(values) = serde_json::to_value(reason.values) {
+                    data.insert("reason_values".into(), values);
+                }
             }
             backups::Change::Restore(stage) => {
                 data.insert("restore".into(), stage.as_str().into());

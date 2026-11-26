@@ -11,7 +11,7 @@ import { api, call } from "../api";
 import { date, size, when } from "../format";
 import { locale } from "../i18n";
 import { Badge, Button, cx, Dialog, Field, Icon, Notice, Problem, Skeleton } from "../ui";
-import { backupsQuery, madeAt, nextAt, timeOfDay, type BackupEntry, type BackupsPage, type Uploaded } from "./backups";
+import { backupsQuery, failedBecause, madeAt, nextAt, timeOfDay, type BackupEntry, type BackupsPage, type Uploaded } from "./backups";
 import { AreaHead, asError, Choose, fieldError, LaterNote, Section, useEdited, useSay } from "./common";
 import { FileDialog, RestoreFlow, RestoreScreen, type Target } from "./RestoreFlow";
 import { useHeldOpen } from "./restoring";
@@ -90,7 +90,7 @@ export function BackupsArea() {
       say(t("now.doneSaid"));
     } else if (failure && failure.at !== asked.failed) {
       setAsked(null);
-      say(t("now.failedSaid", { why: failure.error }));
+      say(t("now.failedSaid", { why: failedBecause(failure) }));
     } else if (asked.seenRunning) {
       // Over, with neither yet: the server records how it went just after,
       // so a few more answers are waited for before giving up quietly.
@@ -244,7 +244,7 @@ function Status({ data, running }: { data: BackupsPage; running: boolean }) {
               <li key={`${failure.at}-${failure.kind}`} className="text-sm">
                 <span className="font-semibold">{cap(when(failure.at))}</span>
                 {t("failed.separator")}
-                {failure.error}
+                {failedBecause(failure)}
               </li>
             ))}
           </ul>

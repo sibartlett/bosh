@@ -2258,7 +2258,7 @@
             }
           },
           "422": {
-            "description": "A field can't be used, or it didn't open; `details.reason` says why it didn't",
+            "description": "A field can't be used, or it didn't open; `details.reason` says why it didn't, as a key the client words, with `details.reason_values`",
             "content": {
               "application/json": {
                 "schema": {
@@ -2427,7 +2427,7 @@
             }
           },
           "422": {
-            "description": "A field can't be used, or it didn't open; `details.reason` says why it didn't",
+            "description": "A field can't be used, or it didn't open; `details.reason` says why it didn't, as a key the client words, with `details.reason_values`",
             "content": {
               "application/json": {
                 "schema": {
@@ -8335,7 +8335,7 @@
             "items": {
               "type": "object"
             },
-            "description": "What opening it found, as keys the client translates\n(`tmdb.key` with `which`: `own` or `project`)."
+            "description": "What opening it found, as keys with values that the client words\n(`tmdb.key` with `which`: `own` or `project`)."
           }
         }
       },
@@ -8834,10 +8834,27 @@
           },
           "error": {
             "type": "string",
-            "description": "Why, for people."
+            "description": "Why, in English with what the system said in it, for logs and\ntools: clients word `reason`, and show this only for a failure\nwithout one."
           },
           "kind": {
             "type": "string"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why, as a code the client words: `no_folder`, `folder_unusable`,\n`cant_write`, `check_failed`, `database`, `uploads`, `no_keys`,\n`busy` or `other`. More may come. None for a failure from before\ncodes were kept."
+          },
+          "reason_values": {
+            "type": "object",
+            "description": "What goes in the reason's words, by name: `folder` or `path`, and\n`said`, what the system said, as it said it.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
           }
         }
       },
@@ -10141,7 +10158,17 @@
               "string",
               "null"
             ],
-            "description": "Why it isn't online, as a key the client translates."
+            "description": "Why it isn't online, as a key the client words (`cant_connect`,\n`tmdb.key_refused`, `rate_limited`…)."
+          },
+          "reason_values": {
+            "type": "object",
+            "description": "What goes in the reason's words, by name (`rate_limited`'s\n`seconds`); none when it has nothing.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
           },
           "state": {
             "type": "string",
@@ -10283,7 +10310,8 @@
         "required": [
           "id",
           "roles",
-          "built_in"
+          "built_in",
+          "settings_schema"
         ],
         "properties": {
           "built_in": {
@@ -10303,6 +10331,10 @@
               "type": "string"
             },
             "description": "The roles its connections take."
+          },
+          "settings_schema": {
+            "type": "object",
+            "description": "Its connections' settings as JSON Schema, secrets marked\n`\"writeOnly\": true`, with each `title` and `description` in the\nrequest's language: what a connection's form is drawn from."
           }
         }
       },
@@ -11877,6 +11909,13 @@
           "retrying"
         ],
         "properties": {
+          "cause": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why a `rejected` file couldn't be read, as a code the client words:\n`ffprobe` (FFprobe rejected it: `reason` is what it said),\n`probe_too_long` (what FFprobe found is more than the catalog keeps)\nor `answer_unreadable` (the transcoder's answer wasn't a probe).\nMore may come. None for a file rejected before codes were kept:\n`reason` says what was said."
+          },
           "id": {
             "type": "string",
             "format": "uuid",
@@ -11898,7 +11937,7 @@
               "string",
               "null"
             ],
-            "description": "What FFprobe said, for a file it rejected."
+            "description": "What FFprobe said, as it said it, for a file it rejected."
           },
           "retry_at": {
             "type": [

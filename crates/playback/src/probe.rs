@@ -15,7 +15,7 @@
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use catalog::{Catalog, CatalogError, MediaSummary, PROBE_AT_MOST, Probed, ToProbe, Track, TrackKind};
+use catalog::{Catalog, CatalogError, MediaSummary, PROBE_AT_MOST, ProbeFailure, Probed, ToProbe, Track, TrackKind};
 use integrations::Connections;
 use jobs::{BoxFuture, Claim, Class, Done, Handler, JobCx, JobError, Schedule};
 use sources_api::{Locator, Reader, SourceError, SourcePath};
@@ -188,7 +188,8 @@ impl Prober {
             Ok((info, body)) => {
                 pass.trouble = 0;
                 if body.len() > PROBE_AT_MOST {
-                    return self.failed(file, version, "its probe is longer than 64 KiB", pass).await;
+                    let said = format!("its probe is {} bytes, more than the {PROBE_AT_MOST} kept", body.len());
+                    return self.failed(file, version, ProbeFailure::TooLong, &said, pass).await;
                 }
                 let probed =
                     Probed { probe: String::from_utf8_lossy(&body).into_owned(), version, media: summary(&info) };
@@ -203,12 +204,12 @@ impl Prober {
             // finds the same, until it changes or a scan is asked for.
             Err(err @ TranscoderError::Refused { status: 400 | 500, .. }) if is_rejection(&err) => {
                 pass.trouble = 0;
-                self.failed(file, version, &rejection(&err), pass).await
+                self.failed(file, version, ProbeFailure::Rejected, &rejection(&err), pass).await
             }
             // An answer that isn't a probe: the same again next time.
             Err(err @ TranscoderError::Unreadable(_)) => {
                 pass.trouble = 0;
-                self.failed(file, version, &err.to_string(), pass).await
+                self.failed(file, version, ProbeFailure::AnswerUnreadable, &err.to_string(), pass).await
             }
             // Gone since the scan (it notices), or a share asleep, a probe
             // that timed out: tried again later.
@@ -235,9 +236,18 @@ impl Prober {
         }
     }
 
-    async fn failed(&self, file: &ToProbe, version: u32, why: &str, pass: &mut Pass) -> Result<(), ProbeError> {
-        tracing::warn!(file = %file.id, path = %file.path, "a file can't be probed: {why}");
-        if self.catalog.probe_failed(file, version, why).await? {
+    /// `file` can't be probed, for good: `why`, as a code the client words,
+    /// and `said`, FFprobe's own words or the server's for logs.
+    async fn failed(
+        &self,
+        file: &ToProbe,
+        version: u32,
+        why: ProbeFailure,
+        said: &str,
+        pass: &mut Pass,
+    ) -> Result<(), ProbeError> {
+        tracing::warn!(file = %file.id, path = %file.path, code = why.code(), "a file can't be probed: {said}");
+        if self.catalog.probe_failed(file, version, why, said).await? {
             pass.run.failed += 1;
         } else {
             pass.run.skipped += 1;

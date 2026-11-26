@@ -35,6 +35,31 @@ pub struct ToProbe {
     pub version: Option<String>,
 }
 
+/// Why the transcoder couldn't read a file, for good: kept as a code the
+/// client words ([`ProbeFailure::code`]), beside what was said.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProbeFailure {
+    /// FFprobe rejected it: not media, or damaged. What it said is kept and
+    /// shown as it said it.
+    Rejected,
+    /// Its probe is longer than the catalog keeps ([`PROBE_AT_MOST`]).
+    TooLong,
+    /// The transcoder's answer wasn't a probe.
+    AnswerUnreadable,
+}
+
+impl ProbeFailure {
+    /// The code the API sends: `ffprobe`, `probe_too_long`,
+    /// `answer_unreadable`.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Rejected => "ffprobe",
+            Self::TooLong => "probe_too_long",
+            Self::AnswerUnreadable => "answer_unreadable",
+        }
+    }
+}
+
 /// A probe, and what the catalog keeps from it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Probed {
@@ -167,7 +192,8 @@ impl Catalog {
         let mut tx = self.db.write().await?;
         let seq = next_seq(&mut tx).await?;
         let changed = sqlx::query!(
-            "UPDATE files SET probe = ?4, probe_version = ?5, probe_error = NULL, duration = ?6, container = ?7,
+            "UPDATE files SET probe = ?4, probe_version = ?5, probe_error = NULL, probe_error_code = NULL,
+                 duration = ?6, container = ?7,
                  video_codec = ?8, width = ?9, height = ?10, dynamic_range = ?11, dovi_profile = ?12,
                  bitrate = ?13, change_seq = ?14, probe_tries = 0, probe_retry_at = NULL, probe_retry_seq = NULL
              WHERE id = ?1 AND size = ?2 AND version IS ?3 AND missing_since IS NULL
@@ -216,18 +242,28 @@ impl Catalog {
         Ok(true)
     }
 
-    /// The transcoder couldn't read a file, for good: what an earlier probe
-    /// said of it goes, and it isn't probed again by a prober of `version`
-    /// until it changes, or a scan someone asks for tries it again
-    /// ([`Catalog::retry_failed_probes`]). `false`, writing nothing, when the
-    /// file changed or went since it was read for probing.
-    pub async fn probe_failed(&self, file: &ToProbe, version: u32, error: &str) -> Result<bool, CatalogError> {
+    /// The transcoder couldn't read a file, for good (`why`, with `error`,
+    /// what was said: FFprobe's own words, or the server's in English for
+    /// logs): what an earlier probe said of it goes, and it isn't probed
+    /// again by a prober of `version` until it changes, or a scan someone
+    /// asks for tries it again ([`Catalog::retry_failed_probes`]). `false`,
+    /// writing nothing, when the file changed or went since it was read for
+    /// probing.
+    pub async fn probe_failed(
+        &self,
+        file: &ToProbe,
+        version: u32,
+        why: ProbeFailure,
+        error: &str,
+    ) -> Result<bool, CatalogError> {
         let error = truncated(error, PROBE_ERROR_AT_MOST);
+        let code = why.code();
         let version = i64::from(version);
         let mut tx = self.db.write().await?;
         let seq = next_seq(&mut tx).await?;
         let changed = sqlx::query!(
-            "UPDATE files SET probe = NULL, probe_version = ?4, probe_error = ?5, duration = NULL, container = NULL,
+            "UPDATE files SET probe = NULL, probe_version = ?4, probe_error = ?5, probe_error_code = ?7,
+                 duration = NULL, container = NULL,
                  video_codec = NULL, width = NULL, height = NULL, dynamic_range = NULL, dovi_profile = NULL,
                  bitrate = NULL, change_seq = ?6, probe_tries = 0, probe_retry_at = NULL, probe_retry_seq = NULL
              WHERE id = ?1 AND size = ?2 AND version IS ?3 AND missing_since IS NULL
@@ -237,7 +273,8 @@ impl Catalog {
             file.version,
             version,
             error,
-            seq
+            seq,
+            code
         )
         .execute(&mut *tx)
         .await?

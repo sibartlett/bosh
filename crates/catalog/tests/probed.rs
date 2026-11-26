@@ -5,7 +5,8 @@
 use std::sync::Arc;
 
 use catalog::{
-    Catalog, FileFacts, Guess, MediaSummary, NewLibrary, NewLocation, NewPart, Probed, ToProbe, Track, TrackKind,
+    Catalog, FileFacts, Guess, MediaSummary, NewLibrary, NewLocation, NewPart, ProbeFailure, Probed, ToProbe, Track,
+    TrackKind,
 };
 use context::{Context, ManualClock, SeededRandom};
 use uuid::Uuid;
@@ -149,7 +150,7 @@ async fn a_file_that_changed_since_it_was_read_keeps_no_probe() {
     s.catalog.file_changed(files[0].id, &changed, false).await.unwrap();
 
     assert!(!s.catalog.probed(&files[0], &probed(Some(5), 1)).await.unwrap());
-    assert!(!s.catalog.probe_failed(&files[0], 1, "no").await.unwrap());
+    assert!(!s.catalog.probe_failed(&files[0], 1, ProbeFailure::Rejected, "no").await.unwrap());
     let probe: Option<String> = sqlx::query_scalar("SELECT probe FROM files").fetch_one(s.db.read()).await.unwrap();
     assert_eq!(probe, None);
     let again = s.to_probe(1).await;
@@ -181,9 +182,11 @@ async fn a_failed_probe_waits_for_a_change_or_a_newer_prober() {
         .unwrap();
     let files = s.to_probe(1).await;
     let long = "é".repeat(1000);
-    assert!(s.catalog.probe_failed(&files[0], 1, &long).await.unwrap());
-    let error: String = sqlx::query_scalar("SELECT probe_error FROM files").fetch_one(s.db.read()).await.unwrap();
+    assert!(s.catalog.probe_failed(&files[0], 1, ProbeFailure::Rejected, &long).await.unwrap());
+    let (error, code): (String, String) =
+        sqlx::query_as("SELECT probe_error, probe_error_code FROM files").fetch_one(s.db.read()).await.unwrap();
     assert!(error.len() <= catalog::PROBE_ERROR_AT_MOST && error.starts_with('é'));
+    assert_eq!(code, "ffprobe");
     assert!(s.to_probe(1).await.is_empty());
     assert_eq!(s.to_probe(2).await.len(), 1);
 
@@ -193,9 +196,9 @@ async fn a_failed_probe_waits_for_a_change_or_a_newer_prober() {
     let again = s.to_probe(1).await;
     assert_eq!(again.len(), 1);
     assert!(s.catalog.probed(&again[0], &probed(Some(5), 1)).await.unwrap());
-    let error: Option<String> =
-        sqlx::query_scalar("SELECT probe_error FROM files").fetch_one(s.db.read()).await.unwrap();
-    assert_eq!(error, None);
+    let (error, code): (Option<String>, Option<String>) =
+        sqlx::query_as("SELECT probe_error, probe_error_code FROM files").fetch_one(s.db.read()).await.unwrap();
+    assert_eq!((error, code), (None, None));
 }
 
 #[tokio::test]
@@ -241,7 +244,7 @@ async fn a_failed_probe_takes_what_an_earlier_one_said_with_it() {
     s.catalog.probed(&files[0], &probed(Some(10_200_000), 1)).await.unwrap();
     // A newer prober can't read it.
     let again = s.to_probe(2).await;
-    assert!(s.catalog.probe_failed(&again[0], 2, "no").await.unwrap());
+    assert!(s.catalog.probe_failed(&again[0], 2, ProbeFailure::Rejected, "no").await.unwrap());
     let row: (Option<String>, Option<i64>, Option<String>, i64) =
         sqlx::query_as("SELECT probe, duration, video_codec, probe_version FROM files")
             .fetch_one(s.db.read())
@@ -261,7 +264,7 @@ async fn failed_probes_are_tried_again_when_asked() {
         .await
         .unwrap();
     let files = s.to_probe(1).await;
-    s.catalog.probe_failed(&files[0], 1, "no").await.unwrap();
+    s.catalog.probe_failed(&files[0], 1, ProbeFailure::Rejected, "no").await.unwrap();
     assert!(s.to_probe(1).await.is_empty());
     s.catalog.retry_failed_probes(&[s.location]).await.unwrap();
     assert_eq!(s.to_probe(1).await.len(), 1);

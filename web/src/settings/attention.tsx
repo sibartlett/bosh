@@ -531,6 +531,13 @@ export function ProblemsPage() {
 /** What went wrong with a file, and what to do about it. */
 function problemWords(file: ProblemFile): { reason: string; todo: string } {
   if (file.kind === "rejected") {
+    // Bosh's own reasons by their code; FFprobe's in its own words.
+    if (file.cause === "probe_too_long") {
+      return { reason: translate("settings:attention.problem.probeTooLong"), todo: translate("settings:attention.problem.probeTooLongTodo") };
+    }
+    if (file.cause === "answer_unreadable") {
+      return { reason: translate("settings:attention.problem.answerUnreadable"), todo: translate("settings:attention.problem.answerUnreadableTodo") };
+    }
     return {
       reason: file.reason
         ? translate("settings:attention.problem.rejectedWhy", { reason: file.reason })

@@ -60,9 +60,14 @@ pub struct ProblemFile {
     pub location: Uuid,
     pub root: String,
     pub path: String,
-    /// What FFprobe said, when it rejected the file for good; `None` when
-    /// it couldn't be read now (gone, a share asleep, its permissions).
+    /// What was said when the file couldn't be read for good (FFprobe's
+    /// words when it rejected it); `None` when it couldn't be read now
+    /// (gone, a share asleep, its permissions).
     pub error: Option<String>,
+    /// Why it couldn't be read for good, as a code the client words
+    /// ([`crate::ProbeFailure::code`]); `None` for one that failed before
+    /// codes were kept, or that couldn't be read now.
+    pub error_code: Option<String>,
     /// How many times in a row it couldn't be read now.
     pub tries: i64,
     /// When it's tried again by itself, in milliseconds since 1970.
@@ -336,7 +341,7 @@ impl Catalog {
         .await?;
         let items = sqlx::query!(
             r#"SELECT f.id AS "id!: Uuid", l.library_id AS "library!: Uuid", lib.name AS library_name,
-                      l.id AS "location!: Uuid", l.root, f.path, f.probe_error, f.probe_tries, f.probe_retry_at,
+                      l.id AS "location!: Uuid", l.root, f.path, f.probe_error, f.probe_error_code, f.probe_tries, f.probe_retry_at,
                       (l.reachable = 1 AND f.probe_retry_at IS NULL AND (f.probe_error IS NULL OR f.probe_version IS NULL))
                           AS "retrying!: bool"
                FROM files f JOIN locations l ON l.id = f.location_id JOIN libraries lib ON lib.id = l.library_id
@@ -354,6 +359,8 @@ impl Catalog {
             location: row.location,
             root: row.root,
             path: row.path,
+            // A code is only read with the words it came with.
+            error_code: row.probe_error_code.filter(|_| row.probe_error.is_some()),
             error: row.probe_error,
             tries: row.probe_tries,
             retry_at: row.probe_retry_at,

@@ -143,11 +143,13 @@ async fn a_file_ffprobe_rejects_is_recorded_and_left_and_one_that_times_out_wait
 
     let run = prober.probe(Some(s.location), || false).await.unwrap();
     assert_eq!(run, ProbeRun { probed: 1, failed: 1, skipped: 1, stopped: false });
-    let error: Option<String> = sqlx::query_scalar("SELECT probe_error FROM files WHERE path LIKE 'broken%'")
-        .fetch_one(s.db.read())
-        .await
-        .unwrap();
-    assert_eq!(error.as_deref(), Some("ffmpeg_failed!"));
+    let (error, code): (Option<String>, Option<String>) =
+        sqlx::query_as("SELECT probe_error, probe_error_code FROM files WHERE path LIKE 'broken%'")
+            .fetch_one(s.db.read())
+            .await
+            .unwrap();
+    assert_eq!(error.as_deref(), Some("ffmpeg_failed!"), "FFprobe's own words");
+    assert_eq!(code.as_deref(), Some("ffprobe"));
 
     // Neither is asked about again at once; the one asleep is, after a
     // wait, and then waits twice as long.

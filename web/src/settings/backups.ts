@@ -13,6 +13,7 @@ export type BackupsPage = components["schemas"]["BackupsPage"];
 export type BackupEntry = components["schemas"]["BackupEntry"];
 export type BackupFacts = components["schemas"]["BackupFacts"];
 export type Uploaded = components["schemas"]["Uploaded"];
+export type BackupFailure = components["schemas"]["BackupFailure"];
 type ErrorCode = components["schemas"]["ErrorCode"];
 
 export const backupsQuery = {
@@ -179,4 +180,34 @@ export function timeOfDay(hhmm: string): string {
   const [h, m] = hhmm.split(":").map(Number);
   if (h === undefined || m === undefined || Number.isNaN(h) || Number.isNaN(m)) return hhmm;
   return date(new Date(2000, 0, 1, h, m), { hour: "numeric", minute: "2-digit" });
+}
+
+/**
+ * Why a backup failed, in words: its reason worded here, with the folder
+ * and what the system said put in as they are (specs/api.md#languages);
+ * one without a reason known here, by the server's English.
+ */
+export function failedBecause(failure: BackupFailure): string {
+  const values = failure.reason_values ?? {};
+  const said = values.said ?? "";
+  switch (failure.reason) {
+    case "no_folder":
+      return t("backups:failed.reasons.noFolder", { folder: values.folder ?? "" });
+    case "folder_unusable":
+      return t("backups:failed.reasons.folderUnusable", { folder: values.folder ?? "", said });
+    case "cant_write":
+      return t("backups:failed.reasons.cantWrite", { path: values.path ?? "", said });
+    case "check_failed":
+      return t("backups:failed.reasons.checkFailed", { said });
+    case "database":
+      return t("backups:failed.reasons.database", { said });
+    case "uploads":
+      return t("backups:failed.reasons.uploads", { said });
+    case "no_keys":
+      return t("backups:failed.reasons.noKeys");
+    case "busy":
+      return t("backups:failed.reasons.busy");
+    default:
+      return said || failure.error;
+  }
 }

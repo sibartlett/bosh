@@ -508,9 +508,16 @@ async fn a_chosen_folder_must_be_there_and_backups_rotate_in_it() {
     assert_eq!(names, ["bosh-2026-11-20-1106.backup", "bosh-2026-11-19-1106.backup"], "the oldest goes");
 
     // The folder taken away: the backup fails, and says so.
+    let gone = elsewhere.path().to_owned();
     drop(elsewhere);
     assert!(matches!(s.backups.back_up(Kind::Daily).await, Err(backups::BackupError::NoFolder(_))));
-    assert!(!s.backups.runs(1).await.unwrap()[0].ok);
+    let run = s.backups.runs(1).await.unwrap().remove(0);
+    assert!(!run.ok);
+    // Kept as a code and what goes in its words, for the client to word.
+    let reason = run.reason.unwrap();
+    assert_eq!(reason.code, "no_folder");
+    assert_eq!(reason.values.get("folder").map(String::as_str), Some(gone.to_string_lossy().as_ref()));
+    assert!(run.error.unwrap().contains("isn't there"), "in English, for logs");
 }
 
 #[tokio::test]
