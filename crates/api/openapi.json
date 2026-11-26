@@ -13373,7 +13373,8 @@
           "address",
           "home_network",
           "created",
-          "expires"
+          "expires",
+          "ends_in"
         ],
         "properties": {
           "address": {
@@ -13391,6 +13392,12 @@
           "device": {
             "type": "string",
             "description": "As the app names its device (\"Living room Apple TV\")."
+          },
+          "ends_in": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds until it ends, as the server counts: what the page counts\ndown from, whatever the browser's clock says.",
+            "minimum": 0
           },
           "expires": {
             "type": "string",

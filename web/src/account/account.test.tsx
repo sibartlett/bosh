@@ -93,6 +93,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   forgetShellShown();
   sessionStorage.clear();
+  vi.useRealTimers();
 });
 
 test("the user menu's top row opens Account, which opens on Profile", async () => {
@@ -459,6 +460,7 @@ const waiting = {
   home_network: false,
   created: new Date().toISOString(),
   expires: new Date(Date.now() + 9 * 60_000).toISOString(),
+  ends_in: 540,
 };
 
 test("Quick Connect looks a code up, says where it came from, and approves it as a profile", async () => {
@@ -562,7 +564,7 @@ test("a lock lifts on its own when it ends, and a code that ends while checked g
     "POST /api/v1/quick-connect/lookup": () =>
       ++lookups === 1
         ? { status: 429, headers: { "Retry-After": "60" }, body: { code: "too_many_requests", message: "Too many.", details: { reason: "quick_connect_locked" } } }
-        : { status: 200, body: { ...waiting, expires: new Date(Date.now() + 30_000).toISOString() } },
+        : { status: 200, body: { ...waiting, ends_in: 30 } },
   });
   start("/account/quick-connect");
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });

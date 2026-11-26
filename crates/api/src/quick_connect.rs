@@ -50,6 +50,9 @@ pub(crate) struct QuickConnectRequestView {
     created: String,
     /// When the code ends, unless approved first.
     expires: String,
+    /// Seconds until it ends, as the server counts: what the page counts
+    /// down from, whatever the browser's clock says.
+    ends_in: u64,
 }
 
 /// Looks up the Jellyfin app waiting with a code, before approving it. A
@@ -93,6 +96,7 @@ pub(crate) async fn look_up(
             address: waiting.address,
             created: rfc3339(waiting.created),
             expires: rfc3339(waiting.expires),
+            ends_in: u64::try_from((waiting.expires - waiting.now) / 1000).unwrap_or(0),
         })
         .into_response(),
         Err(err) => error(err),

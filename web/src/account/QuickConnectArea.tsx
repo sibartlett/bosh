@@ -6,7 +6,7 @@
 // approving someone else's code, so the warning comes first, and a request
 // from away says so before Approve.
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 import { api, call, Failure, tryAgainIn, type Me } from "../api";
@@ -23,7 +23,7 @@ type Waiting = components["schemas"]["QuickConnectRequestView"];
 
 type Stage =
   | { kind: "enter" }
-  | { kind: "check"; code: string; request: Waiting }
+  | { kind: "check"; code: string; request: Waiting; endsAt: number }
   | { kind: "done"; request: Waiting; as: string };
 
 /** "482913" as people read it: "482 913". */
@@ -91,7 +91,8 @@ export function QuickConnectArea({ me }: { me: Me }) {
   }, [locked]);
   const lookup = useMutation({
     mutationFn: (typed: string) => call(api.POST("/api/v1/quick-connect/lookup", { body: { code: typed } })),
-    onSuccess: (request, typed) => setStage({ kind: "check", code: typed, request }),
+    // When it ends, by this browser's clock: from the seconds the server says are left, as the clocks may differ.
+    onSuccess: (request, typed) => setStage({ kind: "check", code: typed, request, endsAt: Date.now() + request.ends_in * 1000 }),
     onError: (error) => {
       const until = lockedUntil(error);
       if (until) return setLocked(until);
@@ -104,12 +105,17 @@ export function QuickConnectArea({ me }: { me: Me }) {
   useEffect(() => {
     if (stage.kind !== "enter") heading.current?.focus();
   }, [stage.kind]);
-  const back = (error?: string) => {
-    setStage({ kind: "enter" });
-    setCode("");
-    setCodeError(error ?? null);
-    lookup.reset();
-  };
+  const resetLookup = lookup.reset;
+  const back = useCallback(
+    (error?: string) => {
+      setStage({ kind: "enter" });
+      setCode("");
+      setCodeError(error ?? null);
+      resetLookup();
+    },
+    [resetLookup],
+  );
+  const gone = useCallback(() => back(t("quickConnect.gone")), [back, t]);
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (locked && locked > Date.now()) return;
@@ -155,9 +161,10 @@ export function QuickConnectArea({ me }: { me: Me }) {
           me={me}
           code={stage.code}
           request={stage.request}
+          endsAt={stage.endsAt}
           headingRef={heading}
           onBack={() => back()}
-          onGone={() => back(t("quickConnect.gone"))}
+          onGone={gone}
           onLocked={(until) => {
             setLocked(until);
             back();
@@ -168,14 +175,16 @@ export function QuickConnectArea({ me }: { me: Me }) {
       </div>
     );
   }
-  const isLocked = locked !== null && locked > now;
+  // Just locked, `now` hasn't caught up yet: the time left counts from now itself.
+  const current = locked !== null ? Math.max(now, Date.now()) : now;
+  const isLocked = locked !== null && locked > current;
   const other = lookup.error && !lockedUntil(lookup.error) && !isOff(lookup.error) && !isNotWaiting(lookup.error);
   return (
     <div className="flex flex-col gap-6">
       {head}
       {isLocked ? (
         <Notice tone="problem" alert title={t("quickConnect.lockedTitle")} className="max-w-[44rem]">
-          <p className="text-pretty">{`${tryAgainIn(Math.max(1, Math.ceil((locked - now) / 1000)))} ${t("quickConnect.lockedLine")}`}</p>
+          <p className="text-pretty">{`${tryAgainIn(Math.max(1, Math.ceil((locked - current) / 1000)))} ${t("quickConnect.lockedLine")}`}</p>
         </Notice>
       ) : (
         <Notice tone="trouble" icon="shield" live={false} title={t("quickConnect.warnTitle")} className="max-w-[44rem] bg-caution-soft [&>svg]:text-caution">
@@ -213,6 +222,7 @@ function Check(props: {
   me: Me;
   code: string;
   request: Waiting;
+  endsAt: number;
   headingRef: React.RefObject<HTMLHeadingElement | null>;
   onBack: () => void;
   onGone: () => void;
@@ -260,14 +270,17 @@ function Check(props: {
   };
   const app = request.app || t("quickConnect.anApp");
   const device = request.device || t("quickConnect.aDevice");
-  // The time left moves; when the code ends, it's gone, and Approve with it.
+  // The time left moves; when the code ends, it's gone, and Approve with
+  // it, unless an approval is already on its way (the server says then).
   const now = useNow(true, 15_000);
-  const left = new Date(request.expires).getTime() - now;
-  const { onGone } = props;
+  const minutes = Math.max(1, Math.ceil((props.endsAt - now) / 60_000));
+  const { endsAt, onGone } = props;
+  const approving = approve.isPending;
   useEffect(() => {
-    if (left <= 0) onGone();
-  }, [left, onGone]);
-  const minutes = Math.max(1, Math.ceil(left / 60_000));
+    if (approving) return;
+    const timer = window.setTimeout(onGone, Math.max(0, endsAt - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [endsAt, onGone, approving]);
   const shownError = approve.error && approve.error instanceof Failure && !pinError && !lockedUntil(approve.error) && !isOff(approve.error) && !isNotWaiting(approve.error) ? approve.error : null;
   // A div as a region: the page frame takes the top padding off its first
   // section, which is meant for plain sections, not this card.

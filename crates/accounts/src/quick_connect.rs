@@ -89,6 +89,8 @@ pub struct QuickConnectWaiting {
     pub address: String,
     pub created: i64,
     pub expires: i64,
+    /// When it was looked up, as the server counts.
+    pub now: i64,
 }
 
 /// A code as people may type it: spaces and dashes left out.
@@ -307,8 +309,8 @@ impl Accounts {
         }
         let (counted, at) = self.count_code(viewer)?;
         let code = normalize_code(code);
+        let now = self.now();
         let row = if is_code(&code) {
-            let now = self.now();
             sqlx::query!(
                 r#"SELECT id AS "id: Uuid", app, version, device, address, created, expires
                    FROM quick_connect_requests WHERE code = ?1 AND expires > ?2 AND approved IS NULL"#,
@@ -330,6 +332,7 @@ impl Accounts {
             address: row.address,
             created: row.created,
             expires: row.expires,
+            now,
         })
     }
 
@@ -377,6 +380,14 @@ impl Accounts {
         let now = self.now();
         let waits_until = now + ms(APPROVED_WAITS);
         let mut tx = self.inner.db.write().await?;
+        // The session approving still signed in, checked in the write:
+        // signing out everywhere meanwhile ends this approval too.
+        let signed_in = sqlx::query_scalar!("SELECT COUNT(*) FROM sessions WHERE id = ?1", viewer.session)
+            .fetch_one(&mut *tx)
+            .await?;
+        if signed_in == 0 {
+            return Err(AccountsError::NotFound);
+        }
         // Approved once only, and only while it's waiting: two approvals
         // at once leave one.
         let done = sqlx::query!(
