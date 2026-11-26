@@ -935,13 +935,12 @@ impl Playback {
     async fn still_allowed(&self, who: Who, work: Uuid, played: &Played) -> Result<(), PlayError> {
         let reached = match self.limits_now(who.profile).await {
             Ok(None) => return Ok(()),
-            Ok(Some(access)) => self
-                .inner
-                .catalog
-                .work_to_play(&access, work)
-                .await
-                .map_err(PlayError::from)
-                .map(|found| found.is_some_and(|w| w.copies.iter().any(|c| c.id == played.copy))),
+            // As the copy's work now: the work asked for may have been
+            // merged into another meanwhile.
+            Ok(Some(access)) => self.reaches(&access, played.copy).await.map_err(|err| {
+                tracing::warn!(session = %played.session, %work, "a session can't be checked against its limits: {err}");
+                PlayError::from(err)
+            }),
             Err(err) => Err(err),
         };
         match reached {
@@ -2182,6 +2181,17 @@ impl Playback {
         }
     }
 
+    /// The profiles with a session that limits changed would end, or
+    /// whose files being sent they'd stop: playing now, or ended but not
+    /// yet forgotten nor cut off ([`Playback::end_unseen`]).
+    pub fn profiles_to_check(&self) -> Vec<Uuid> {
+        let state = self.state();
+        let mut profiles: Vec<Uuid> = state.sessions.values().filter(|s| !*s.cut.borrow()).map(|s| s.profile).collect();
+        profiles.sort_unstable();
+        profiles.dedup();
+        profiles
+    }
+
     /// The profiles with a session playing now.
     pub fn live_profiles(&self) -> Vec<Uuid> {
         let state = self.state();
@@ -2255,8 +2265,9 @@ impl Playback {
     async fn reaches(&self, access: &catalog::Access, copy: Uuid) -> Result<bool, CatalogError> {
         let catalog = &self.inner.catalog;
         let Some(work) = catalog.work_of_copy(copy).await? else {
-            // The copy went: there's nothing left of it to play.
-            return Ok(true);
+            // The copy went (its file regrouped into another, maybe out of
+            // reach): it isn't known to be reached.
+            return Ok(false);
         };
         let found = catalog.work_to_play(access, work).await?;
         Ok(found.is_some_and(|w| w.copies.iter().any(|c| c.id == copy)))

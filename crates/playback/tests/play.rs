@@ -1935,8 +1935,10 @@ async fn a_file_of_a_session_ended_already_stops_too() {
     // Ended some other way (the player went quiet), its file still being sent.
     s.playback.discard(SAM, played.session).await;
     let sending = tokio::spawn(cut.guard(futures_util::stream::pending()).try_collect::<Vec<bytes::Bytes>>());
+    assert_eq!(s.playback.profiles_to_check(), [SAM], "checked as limits change, though none plays");
     let none = catalog::Access::new(Some(Vec::new()), Vec::new());
     assert_eq!(s.playback.end_unseen(SAM, &none).await, 0, "none to end");
+    assert!(s.playback.profiles_to_check().is_empty(), "nothing more to stop");
     let ended = tokio::time::timeout(Duration::from_secs(5), sending).await.unwrap().unwrap();
     assert!(ended.is_err(), "cut off all the same");
 }

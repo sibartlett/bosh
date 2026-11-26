@@ -353,11 +353,11 @@ impl Search {
         let seen = Arc::new(self.inner.cpu.run(move || index_.seen_by(&access_)).await?);
         // Kept for the newest index only: one worked out on an index since
         // replaced is used this once.
+        let mut kept = self.inner.seen.lock().unwrap_or_else(PoisonError::into_inner);
         if self.words().is_some_and(|newest| newest.seq > index.seq) {
             return Ok(seen);
         }
-        let mut kept = self.inner.seen.lock().unwrap_or_else(PoisonError::into_inner);
-        kept.retain(|(a, s)| a != access && s.seq >= index.seq);
+        kept.retain(|(a, s)| s.seq >= index.seq && !(a == access && s.seq == index.seq));
         if kept.len() >= SEEN_KEPT {
             kept.remove(0);
         }
