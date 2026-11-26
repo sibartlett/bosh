@@ -1,0 +1,266 @@
+// TV browsers (Samsung's and LG's): a remote's arrows move focus to the
+// nearest control that way, and Back closes a menu or goes back a page
+// (DESIGN.md#focus-and-keyboard, "A TV's remote"; mockups/web/tv.js).
+// On: a TV's browser, or `?tv` in the address (kept for the tab). Styles
+// are tv.css, under `html.tv`.
+import { useEffect } from "react";
+import { useLocation } from "react-router";
+import "./tv.css";
+
+const TV_KEY = "bosh-tv";
+
+/** Whether this browser is a TV's: by its name, or as the address or the tab chose. */
+export function isTv(): boolean {
+  let on = /SMART-TV|Tizen|Web0S|webOS|NetCast|HbbTV/i.test(globalThis.navigator?.userAgent ?? "");
+  try {
+    const saved = sessionStorage.getItem(TV_KEY);
+    if (saved !== null) on = saved === "1";
+    const asked = new URLSearchParams(globalThis.location?.search ?? "").get("tv");
+    if (asked !== null) {
+      on = asked !== "0";
+      sessionStorage.setItem(TV_KEY, on ? "1" : "0");
+    }
+  } catch {
+    // Storage refused: by the browser's name alone.
+  }
+  return on;
+}
+
+const focusable = 'a[href], button:not([disabled]), input:not([type=hidden]):not([disabled]), select, textarea, summary, [tabindex]:not([tabindex="-1"])';
+
+function shown(el: Element): boolean {
+  const r = el.getBoundingClientRect();
+  if (!r.width || !r.height) return false;
+  if (el.closest("[hidden], [inert], [aria-hidden=true]")) return false;
+  return getComputedStyle(el).visibility !== "hidden";
+}
+
+/** Where the arrows can go: the open menu or dialog, else the page. */
+function scope(): ParentNode {
+  return [...document.querySelectorAll("dialog[open], [role=dialog]")].pop() ?? document;
+}
+
+function candidates(from: Element | null): HTMLElement[] {
+  return [...scope().querySelectorAll<HTMLElement>(focusable)].filter((el) => el !== from && shown(el));
+}
+
+type Part = "rail" | "bar" | "panel" | "page";
+
+/**
+ * The sidebar and the top bar stay put while the page scrolls under them,
+ * so Up and Down keep to the part focus is in: the sidebar is reached
+ * with Left, the top bar with Up from the top of the page. A panel over
+ * the page (the player's details) keeps Up and Down to itself, too.
+ */
+function part(el: Element): Part {
+  return el.closest("[data-tv=rail]") ? "rail" : el.closest("[data-tv=bar]") ? "bar" : el.closest("[data-tv=panel]") ? "panel" : "page";
+}
+
+function reachable(from: Element, key: string, all: HTMLElement[]): HTMLElement[][] {
+  if (key === "ArrowLeft" || key === "ArrowRight") return [all];
+  const here = part(from);
+  if (here === "rail" || here === "panel") return [all.filter((el) => part(el) === here)];
+  if (here === "bar") return key === "ArrowUp" ? [] : [all.filter((el) => part(el) === "page")];
+  const page = all.filter((el) => part(el) === "page");
+  return key === "ArrowUp" ? [page, all.filter((el) => part(el) === "bar")] : [page];
+}
+
+/**
+ * The nearest target that way, preferring ones in line with focus. Into
+ * the sidebar from the page, focus lands where you are, not on whatever
+ * sits level with focus.
+ */
+function nearest(from: Element, key: string): HTMLElement | null {
+  for (const set of reachable(from, key, candidates(from))) {
+    const found = closest(from, key, set);
+    if (found && key === "ArrowLeft" && part(from) !== "rail" && part(found) === "rail") {
+      const here = document.querySelector<HTMLElement>("[data-tv=rail] [aria-current]");
+      return here && shown(here) ? here : found;
+    }
+    if (found) return found;
+  }
+  return null;
+}
+
+function closest(from: Element, key: string, set: HTMLElement[]): HTMLElement | null {
+  const c = from.getBoundingClientRect();
+  const cx = c.left + c.width / 2;
+  const cy = c.top + c.height / 2;
+  // Down from a button set in a card's corner goes back to its card.
+  if (key === "ArrowDown") {
+    const card = set.find((el) => {
+      const r = el.getBoundingClientRect();
+      return r.top <= c.top && r.left <= c.left && r.right >= c.right && r.bottom >= c.bottom;
+    });
+    if (card) return card;
+  }
+  let best: HTMLElement | null = null;
+  let bestScore = Infinity;
+  for (const el of set) {
+    const r = el.getBoundingClientRect();
+    const rx = r.left + r.width / 2;
+    const ry = r.top + r.height / 2;
+    // Across, a target lies wholly past focus. Up and down, its middle
+    // need only be past focus's middle, so a button in a card's corner
+    // is reached with Up.
+    let primary: number;
+    let offset: number;
+    let overlap: number;
+    if (key === "ArrowRight") {
+      if (r.left < c.right - 4) continue;
+      [primary, offset, overlap] = [r.left - c.right, Math.abs(ry - cy), Math.min(r.bottom, c.bottom) - Math.max(r.top, c.top)];
+    } else if (key === "ArrowLeft") {
+      if (r.right > c.left + 4) continue;
+      [primary, offset, overlap] = [c.left - r.right, Math.abs(ry - cy), Math.min(r.bottom, c.bottom) - Math.max(r.top, c.top)];
+    } else if (key === "ArrowDown") {
+      if (ry <= cy + 4 || r.top <= c.top + 4) continue;
+      [primary, offset, overlap] = [r.top - c.bottom, Math.abs(rx - cx), Math.min(r.right, c.right) - Math.max(r.left, c.left)];
+    } else {
+      if (ry >= cy - 4 || r.bottom >= c.bottom - 4) continue;
+      [primary, offset, overlap] = [c.top - r.bottom, Math.abs(rx - cx), Math.min(r.right, c.right) - Math.max(r.left, c.left)];
+    }
+    const score = Math.max(0, primary) + (overlap > 0 ? 0 : offset * 2);
+    if (score < bestScore) {
+      bestScore = score;
+      best = el;
+    }
+  }
+  return best;
+}
+
+function move(el: HTMLElement, key: string) {
+  el.focus({ preventScroll: true });
+  const vertical = key === "ArrowUp" || key === "ArrowDown";
+  const smooth = !globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  el.scrollIntoView?.({ block: vertical ? "center" : "nearest", inline: "nearest", behavior: smooth ? "smooth" : "auto" });
+}
+
+/**
+ * Keys a control keeps for itself: choices in a row take Left and Right;
+ * a text field moves its caret until it reaches the end it's moving to; a
+ * closed select keeps none (OK opens it).
+ */
+function owns(el: Element | null, key: string): boolean {
+  if (!el || el === document.body) return false;
+  const across = key === "ArrowLeft" || key === "ArrowRight";
+  if (el.matches("textarea")) return true;
+  if (el.matches("[role=slider], input[type=range], input[type=radio]")) return across;
+  if (el instanceof HTMLInputElement && !["checkbox", "button", "submit"].includes(el.type) && across) {
+    try {
+      return key === "ArrowLeft" ? (el.selectionStart ?? 0) > 0 : (el.selectionEnd ?? 0) < el.value.length;
+    } catch {
+      // A field without a caret (a number's): it keeps them.
+      return true;
+    }
+  }
+  if (el.closest("[role=tablist], [role=radiogroup]") && across) return true;
+  return false;
+}
+
+/** Nowhere in particular: the page, or a title focus went to as the page changed. */
+function nowhere(el: Element | null): boolean {
+  return !el || el === document.body || el.matches("main, h1");
+}
+
+let waiting: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * A page opens with focus on its first action, so the remote has
+ * somewhere to start: once what it's waiting for has come (for a couple
+ * of seconds at most), so it isn't a page's foot.
+ */
+function focusFirst(tries = 0) {
+  clearTimeout(waiting);
+  if (!nowhere(document.activeElement)) return;
+  const first = document.querySelector<HTMLElement>("main .who-choice, main input.pin-input, main .p-action");
+  if (!first && tries < 20 && document.querySelector("main [aria-busy=true]")) {
+    waiting = setTimeout(() => focusFirst(tries + 1), 100);
+    return;
+  }
+  (first ?? candidates(null).find((el) => el.closest("main")))?.focus({ preventScroll: true });
+}
+
+const backKeys = new Set(["GoBack", "BrowserBack"]);
+const arrows = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
+
+function onKey(e: KeyboardEvent) {
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
+  const here = document.activeElement;
+  // Samsung's Back is 10009; LG's 461.
+  const back = backKeys.has(e.key) || e.keyCode === 10009 || e.keyCode === 461;
+  const escape = () => (here ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  const player = document.querySelector("section.player:not(.mini)");
+  if (player) {
+    // Back does what Escape does there: closes a panel, then leaves.
+    if (back) {
+      e.preventDefault();
+      escape();
+      return;
+    }
+    // The player keeps its own keys with nothing focused, and Left and
+    // Right on the seek bar; from its buttons, the arrows move between them.
+    const across = e.key === "ArrowLeft" || e.key === "ArrowRight";
+    if (!arrows.has(e.key) || !here || !player.contains(here) || here === player || (here.matches(".p-bar") && across)) return;
+    e.stopImmediatePropagation();
+    // Moving shows the controls, as the pointer does.
+    player.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
+    if (owns(here, e.key)) return;
+    const next = nearest(here, e.key);
+    e.preventDefault();
+    if (next) move(next, e.key);
+    return;
+  }
+  if (back) {
+    e.preventDefault();
+    // A dialog closes as Escape closes it (a script's Escape doesn't
+    // cancel a modal dialog: its cancel is sent itself); a menu, too; else
+    // back a page.
+    const open = [...document.querySelectorAll("dialog[open], [role=dialog]")].pop();
+    if (open instanceof HTMLDialogElement) {
+      if (open.dispatchEvent(new Event("cancel", { cancelable: true }))) open.close();
+    } else if (open) escape();
+    else history.back();
+    return;
+  }
+  if (!arrows.has(e.key)) return;
+  if (owns(here, e.key)) return;
+  const next = here && !nowhere(here) ? nearest(here, e.key) : candidates(null).find((el) => el.closest("main"));
+  if (!next) return;
+  e.preventDefault();
+  move(next, e.key);
+}
+
+let started = false;
+
+/** Turns TV mode on, where this is a TV's browser: before the page draws. */
+export function startTv() {
+  const on = isTv();
+  document.documentElement.classList.toggle("tv", on);
+  if (!on || started) return;
+  started = true;
+  // Before the page's own listeners, React's among them, so the player's
+  // keys (the seek bar's Up and Down) are kept from it where the arrows
+  // move between its buttons. What a control keeps, it gets (`owns`).
+  document.addEventListener("keydown", onKey, true);
+}
+
+/** Stops TV mode: for tests. */
+export function stopTv() {
+  document.removeEventListener("keydown", onKey, true);
+  document.documentElement.classList.remove("tv");
+  started = false;
+}
+
+/** On a TV, a page opens with focus on its first action. */
+export function useTvFocus() {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    if (!document.documentElement.classList.contains("tv")) return;
+    // After the page has moved focus to its title.
+    const later = setTimeout(focusFirst, 60);
+    return () => {
+      clearTimeout(later);
+      clearTimeout(waiting);
+    };
+  }, [pathname]);
+}

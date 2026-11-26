@@ -18,11 +18,12 @@ import { folderOf, useFolders, type Folder } from "./folders";
 import { useWaiting } from "./waiting";
 import { andList, audioLabel, date, decimal, duration, isHdr, resolution, size, timeLeft } from "./format";
 import { i18n, locale, t } from "./i18n";
+import { NothingHere } from "./nothingHere";
 import { PlayButton } from "./play";
 import { isAdmin, useSetCurrentLibrary } from "./shell";
 import { languageName, subtitleLabel } from "./subtitles";
 import { Picture } from "./browse";
-import { Button, controlClass, Dialog, EmptyState, Field, fieldsOf, Icon, kindIcon, Menu, Notice, Problem, Skeleton, Spinner, Stale, type NoticeTone } from "./ui";
+import { Button, controlClass, Dialog, Field, fieldsOf, Icon, kindIcon, Menu, Notice, Problem, Skeleton, Spinner, Stale, type NoticeTone } from "./ui";
 import { markWatched, refreshWatchState, type WatchedChange, type WatchedState } from "./watchState";
 import "./work.css";
 
@@ -38,16 +39,10 @@ export function WorkPage() {
 }
 
 function Work({ id }: { id: string }) {
-  const { t } = useTranslation("work");
   const work = useQuery(workQuery(id));
   useSetCurrentLibrary(work.data?.library?.id ?? null);
-  if (work.error instanceof Failure && work.error.status === 404) {
-    return (
-      <EmptyState icon="movie" title={t("notFound.title")} level={1} action={<Link to="/">{t("notFound.home")}</Link>}>
-        {t("notFound.body")}
-      </EmptyState>
-    );
-  }
+  // One it doesn't see answers as one that doesn't exist.
+  if (work.error instanceof Failure && work.error.status === 404) return <NothingHere />;
   // A failure after it's shown leaves it shown, and says so above.
   if (work.error && !work.data) return <Problem error={work.error} retry={() => void work.refetch()} />;
   if (!work.data) {

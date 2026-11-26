@@ -19,5 +19,10 @@
     "back": "Back",
     "onIn": "On in {{title}}",
     "on": "On"
+  },
+  "nothingHere": {
+    "title": "Nothing here",
+    "body": "This address doesn't lead to anything in your libraries. Search for what you were after, or go back Home.",
+    "home": "Go to Home"
   }
 }

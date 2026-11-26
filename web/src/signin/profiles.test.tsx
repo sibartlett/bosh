@@ -1,0 +1,348 @@
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { at, serve, start, type Handler } from "../testing";
+import { forgetShellShown } from "../shell/Shell";
+import { forgetDoorShown } from "./Door";
+
+beforeEach(() => {
+  forgetDoorShown();
+  forgetShellShown();
+  vi.stubGlobal("scrollTo", vi.fn());
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+const account = { id: "a", name: "simon", password_change_needed: false };
+const simon = { id: "p-simon", name: "Simon", role: "owner", main: true };
+const kids = { id: "p-kids", name: "Kids", role: "member", main: false };
+const alex = { id: "p-alex", name: "Alex", role: "member", main: false };
+
+type Who = typeof simon;
+
+/** The account's profiles as seen from `current`: Alex asks for a PIN, except from Simon's. */
+function picksFrom(current: Who, more: Who[] = []) {
+  return [simon, alex, { id: "p-robin", name: "Robin", role: "member", main: false }, kids, ...more].map((p) => ({
+    ...p,
+    picture: null,
+    current: p.id === current.id,
+    pin_needed: current.id !== simon.id && p.id === alex.id,
+  }));
+}
+
+/** A signed-in server whose session is on `who`, switching as `switchTo` answers. */
+function household(who: Who, switchTo: (body: { profile: string; pin?: string | null }) => ReturnType<Handler>, more: Record<string, Handler> = {}) {
+  let now = who;
+  const sent = serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: { account, profile: now } }),
+    "GET /api/v1/server": () => ({ status: 200, body: { version: "1", api_versions: ["v1"], name: "Simon's server" } }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
+    "GET /api/v1/account/profiles": () => ({ status: 200, body: picksFrom(now) }),
+    "POST /api/v1/auth/switch": (body) => {
+      const asked = body as { profile: string; pin?: string | null };
+      const answer = switchTo(asked);
+      if (answer.status === 200) now = [simon, alex, kids].find((p) => p.id === asked.profile) ?? now;
+      return answer.status === 200 ? { status: 200, body: { account, profile: now } } : answer;
+    },
+    ...more,
+  });
+  return sent;
+}
+
+const switched = (): ReturnType<Handler> => ({ status: 200 });
+const switches = (sent: { route: string; body: unknown }[]) => sent.filter((s) => s.route === "POST /api/v1/auth/switch").map((s) => s.body);
+
+test("signing in to an account with several profiles asks who's watching, and a choice without a PIN goes Home as it", async () => {
+  let signedIn = false;
+  let now = simon;
+  const sent = household(
+    simon,
+    (body) => {
+      now = body.profile === kids.id ? kids : simon;
+      return switched();
+    },
+    {
+      "GET /api/v1/me": () => (signedIn ? { status: 200, body: { account, profile: now } } : { status: 401, body: { code: "unauthorized", message: "Sign in first." } }),
+      "POST /api/v1/auth/sign-in": () => {
+        signedIn = true;
+        return { status: 200, body: { account, profile: simon } };
+      },
+    },
+  );
+  const user = userEvent.setup();
+  start("/sign-in");
+  await user.type(await screen.findByLabelText("Sign-in name"), "simon");
+  await user.type(screen.getByLabelText("Password"), "a long password");
+  await user.click(screen.getByRole("button", { name: "Sign in" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Who's watching?" })).toBeTruthy();
+  expect(at.current).toBe("/profiles");
+  expect(screen.getByText("On Simon's server")).toBeTruthy();
+  // From the main profile, nothing asks for a PIN.
+  expect(screen.queryByText(/asks for a PIN/)).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Kids" }));
+  await waitFor(() => expect(at.current).toBe("/"));
+  expect(switches(sent)).toEqual([{ profile: "p-kids", pin: null, playback: null }]);
+});
+
+test("signing in to an account with one profile goes straight Home", async () => {
+  let signedIn = false;
+  household(simon, switched, {
+    "GET /api/v1/me": () => (signedIn ? { status: 200, body: { account, profile: simon } } : { status: 401, body: { code: "unauthorized", message: "Sign in first." } }),
+    "POST /api/v1/auth/sign-in": () => {
+      signedIn = true;
+      return { status: 200, body: { account, profile: simon } };
+    },
+    "GET /api/v1/account/profiles": () => ({ status: 200, body: [{ ...simon, picture: null, current: true, pin_needed: false }] }),
+  });
+  const user = userEvent.setup();
+  start("/sign-in");
+  await user.type(await screen.findByLabelText("Sign-in name"), "simon");
+  await user.type(screen.getByLabelText("Password"), "a long password");
+  await user.click(screen.getByRole("button", { name: "Sign in" }));
+  await waitFor(() => expect(at.current).toBe("/"));
+  expect(at.visited).not.toContain("/profiles");
+});
+
+test("a profile with a PIN asks for it: too short, wrong, then right", async () => {
+  let tries = 0;
+  const sent = household(kids, ({ pin }) => {
+    tries += 1;
+    if (!pin) return { status: 403, body: { code: "pin_needed", message: "Enter the profile's PIN." } };
+    return pin === "2468" ? switched() : { status: 422, body: { code: "wrong_pin", message: "That PIN is wrong." } };
+  });
+  const user = userEvent.setup();
+  start("/profiles");
+  const choice = await screen.findByRole("button", { name: "Alex, asks for a PIN" });
+  expect(choice.querySelector(".face-lock")).toBeTruthy();
+  await user.click(choice);
+  expect(at.current).toBe("/profiles/p-alex");
+  expect(await screen.findByRole("heading", { level: 1, name: "Enter Alex's PIN" })).toBeTruthy();
+  const field = screen.getByLabelText("Enter Alex's PIN");
+  // Typing starts at once.
+  expect(document.activeElement).toBe(field);
+  expect(field.getAttribute("type")).toBe("password");
+  expect(field.getAttribute("autocomplete")).toBe("off");
+
+  await user.type(field, "12a");
+  expect((field as HTMLInputElement).value).toBe("12");
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  expect(await screen.findByText("Enter the PIN: 4 to 6 digits.")).toBeTruthy();
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+  expect(tries).toBe(0);
+
+  // The number pad types too, and its Delete takes the last digit away.
+  const pad = screen.getByRole("group", { name: "Number pad" });
+  for (const key of ["1", "3", "5", "7"]) await user.click(within(pad).getByRole("button", { name: key }));
+  expect((field as HTMLInputElement).value).toBe("121357".slice(0, 6));
+  await user.click(within(pad).getByRole("button", { name: "Delete" }));
+  expect((field as HTMLInputElement).value).toBe("12135");
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  expect(await screen.findByText("That PIN didn't work. Try again.")).toBeTruthy();
+  // Cleared, for the next try, with focus back in it.
+  expect((field as HTMLInputElement).value).toBe("");
+  expect(document.activeElement).toBe(field);
+
+  await user.type(field, "2468");
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  await waitFor(() => expect(at.current).toBe("/"));
+  expect(switches(sent).at(-1)).toEqual({ profile: "p-alex", pin: "2468", playback: null });
+});
+
+test("after too many wrong PINs, the PIN rests and says for how long, then asks again", async () => {
+  household(kids, () => ({ status: 429, headers: { "Retry-After": "840" }, body: { code: "too_many_requests", message: "Too many tries." } }));
+  const user = userEvent.setup();
+  start("/profiles/p-alex");
+  await user.type(await screen.findByLabelText("Enter Alex's PIN"), "1111");
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Alex's PIN is resting" })).toBeTruthy();
+  expect(screen.getByText(/Too many wrong PINs\. Try again in 14 minutes\. Or choose another profile\./)).toBeTruthy();
+  expect(screen.queryByLabelText("Enter Alex's PIN")).toBeNull();
+  expect(screen.getByRole("link", { name: "Choose another profile" }).getAttribute("href")).toBe("/profiles");
+  await act(async () => void vi.advanceTimersByTime(841_000));
+  expect(await screen.findByLabelText("Enter Alex's PIN")).toBeTruthy();
+});
+
+test("a PIN stopped after too many wrong in a row says who can set it again", async () => {
+  household(kids, () => ({ status: 403, body: { code: "pin_locked", message: "This PIN is locked." } }));
+  const user = userEvent.setup();
+  start("/profiles/p-alex");
+  await user.type(await screen.findByLabelText("Enter Alex's PIN"), "1111");
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Alex's PIN has stopped working" })).toBeTruthy();
+  expect(screen.getByText(/Simon can set it again in Account\./)).toBeTruthy();
+});
+
+test("the main profile is never asked for a PIN: its PIN page leads back to the faces", async () => {
+  household(simon, switched);
+  start("/profiles/p-alex");
+  expect(await screen.findByRole("heading", { level: 1, name: "Who's watching?" })).toBeTruthy();
+  expect(at.current).toBe("/profiles");
+});
+
+test("the user menu lists the other profiles, and switches to one without a PIN in place", async () => {
+  const sent = household(simon, switched);
+  const user = userEvent.setup();
+  start("/");
+  await user.click(await screen.findByRole("button", { name: /User menu/ }));
+  const row = await screen.findByRole("list", { name: "Switch profile" });
+  const names = within(row)
+    .getAllByRole("button")
+    .map((b) => b.getAttribute("aria-label"));
+  expect(names).toEqual(["Switch to Alex", "Switch to Robin", "Switch to Kids"]);
+  await user.click(within(row).getByRole("button", { name: "Switch to Kids" }));
+  await waitFor(() => expect(switches(sent)).toEqual([{ profile: "p-kids", pin: null, playback: null }]));
+  // The menu closes, focus goes back to its button, and the switch is said.
+  await waitFor(() => expect(screen.queryByRole("list", { name: "Switch profile" })).toBeNull());
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: /User menu/ }));
+  expect(await screen.findByText("Switched to Kids.")).toBeTruthy();
+  expect(at.current).toBe("/");
+});
+
+test("switching in the menu asks for a PIN in place of the profiles, with Back, and the menu drops it as it closes", async () => {
+  const sent = household(kids, ({ pin }) => (pin === "2468" ? switched() : { status: 422, body: { code: "wrong_pin", message: "Wrong." } }));
+  const user = userEvent.setup();
+  start("/");
+  const menuButton = await screen.findByRole("button", { name: /User menu/ });
+  await user.click(menuButton);
+  await user.click(await screen.findByRole("button", { name: "Switch to Alex, asks for a PIN" }));
+  const field = await screen.findByLabelText("Alex's PIN", { selector: "input" });
+  expect(document.activeElement).toBe(field);
+  expect(screen.queryByRole("list", { name: "Switch profile" })).toBeNull();
+  await user.type(field, "1357");
+  await user.click(screen.getByRole("button", { name: "Switch to Alex" }));
+  expect(await screen.findByText("That PIN didn't work. Try again.")).toBeTruthy();
+
+  // Back: the profiles again.
+  await user.click(screen.getByRole("button", { name: "Back" }));
+  expect(await screen.findByRole("list", { name: "Switch profile" })).toBeTruthy();
+
+  // Closing the menu drops a half-typed PIN.
+  await user.click(screen.getByRole("button", { name: "Switch to Alex, asks for a PIN" }));
+  await user.type(await screen.findByLabelText("Alex's PIN", { selector: "input" }), "24");
+  await user.keyboard("{Escape}");
+  await user.click(menuButton);
+  await user.click(await screen.findByRole("button", { name: "Switch to Alex, asks for a PIN" }));
+  const again = (await screen.findByLabelText("Alex's PIN", { selector: "input" })) as HTMLInputElement;
+  expect(again.value).toBe("");
+  await user.type(again, "2468");
+  await user.click(screen.getByRole("button", { name: "Switch to Alex" }));
+  await waitFor(() => expect(switches(sent).at(-1)).toEqual({ profile: "p-alex", pin: "2468", playback: null }));
+  expect(await screen.findByText("Switched to Alex.")).toBeTruthy();
+});
+
+test("with more than four other profiles, the menu shows three and More, which opens Who's watching?", async () => {
+  const extra = ["Jamie", "Sam"].map((name) => ({ id: `p-${name}`, name, role: "member", main: false }));
+  household(simon, switched, {
+    "GET /api/v1/account/profiles": () => ({ status: 200, body: picksFrom(simon, extra) }),
+  });
+  const user = userEvent.setup();
+  start("/");
+  await user.click(await screen.findByRole("button", { name: /User menu/ }));
+  const row = await screen.findByRole("list", { name: "Switch profile" });
+  expect(within(row).getAllByRole("button")).toHaveLength(3);
+  const more = within(row).getByRole("link", { name: "More: all 6 profiles" });
+  await user.click(more);
+  expect(at.current).toBe("/profiles");
+  expect(await screen.findByRole("heading", { level: 1, name: "Who's watching?" })).toBeTruthy();
+});
+
+test("a switch forgets what the old profile saw: a work it can't see answers Nothing here, with no trace of it", async () => {
+  const tenet = {
+    id: "w9",
+    kind: "movie",
+    title: "Tenet",
+    year: 2020,
+    origin: "provider",
+    available: true,
+    watched: false,
+    genres: [],
+    ids: [],
+    credits: [],
+    labels: ["Not for kids"],
+    copies: [],
+  };
+  let profile = simon;
+  household(
+    simon,
+    (body) => {
+      profile = body.profile === kids.id ? kids : simon;
+      return switched();
+    },
+    {
+      // Kids doesn't see it: the server answers as for one that doesn't exist.
+      "GET /api/v1/works/w9": () => (profile === simon ? { status: 200, body: tenet } : { status: 404, body: { code: "not_found", message: "There's nothing here." } }),
+    },
+  );
+  const user = userEvent.setup();
+  start("/works/w9");
+  expect(await screen.findByRole("heading", { name: "Tenet" })).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: /User menu/ }));
+  await user.click(await screen.findByRole("button", { name: "Switch to Kids" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Nothing here" })).toBeTruthy();
+  expect(document.body.textContent).not.toMatch(/Tenet|Not for kids/);
+  expect(document.querySelector("nav [aria-current]")).toBeNull();
+});
+
+test("on a TV, Who's watching? starts on the first face, and the remote's arrows go from face to face", async () => {
+  const { startTv, stopTv } = await import("../shell/tv");
+  window.history.replaceState(null, "", "/?tv");
+  startTv();
+  // Laid out in one row, as the screen draws them.
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const all = [...document.querySelectorAll(".who-choice")];
+    const i = all.indexOf(this);
+    const left = i < 0 ? 0 : 100 + i * 160;
+    const top = i < 0 ? 600 : 300;
+    return { left, right: left + 128, top, bottom: top + 150, width: 128, height: 150, x: left, y: top, toJSON: () => ({}) } as DOMRect;
+  });
+  try {
+    household(simon, switched);
+    start("/profiles");
+    await screen.findByRole("button", { name: "Kids" });
+    const focused = () => (document.activeElement?.matches(".who-choice") ? document.activeElement.querySelector(".who-name")?.textContent : undefined);
+    await waitFor(() => expect(focused()).toBe("Simon"));
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+    expect(focused()).toBe("Alex");
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft" });
+    expect(focused()).toBe("Alex");
+  } finally {
+    stopTv();
+    sessionStorage.clear();
+    window.history.replaceState(null, "", "/");
+    vi.restoreAllMocks();
+  }
+});
+
+test("a profile that asks for its PIN after all, since the faces were shown, asks for it", async () => {
+  let pinSet = false;
+  household(kids, ({ pin }) => {
+    if (!pin) {
+      pinSet = true;
+      return { status: 403, body: { code: "pin_needed", message: "Enter the profile's PIN." } };
+    }
+    return switched();
+  }, {
+    // The faces were shown before Robin's PIN was set.
+    "GET /api/v1/account/profiles": () => ({ status: 200, body: picksFrom(kids).map((p) => ({ ...p, pin_needed: p.name === "Robin" ? pinSet : p.pin_needed })) }),
+  });
+  const user = userEvent.setup();
+  start("/profiles");
+  await user.click(await screen.findByRole("button", { name: "Robin" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Enter Robin's PIN" })).toBeTruthy();
+});
+
+test("a switch refused for a stopped PIN, where none was asked, says so", async () => {
+  household(kids, () => ({ status: 403, body: { code: "pin_locked", message: "Locked." } }));
+  const user = userEvent.setup();
+  start("/profiles");
+  await user.click(await screen.findByRole("button", { name: "Robin" }));
+  expect(await screen.findByText("Robin's PIN has stopped working")).toBeTruthy();
+});

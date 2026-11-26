@@ -113,7 +113,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
   const items = (libraries.data?.items ?? []).filter((library) => !library.hidden);
   return (
     <PageLibrary.Provider value={pageLibrary}>
-      <Events>
+      <Events profile={me.profile.id}>
         <div className="min-h-dvh wide:grid wide:grid-cols-[clamp(170px,17vw,245px)_minmax(0,1fr)]">
           <a
             href="#content"
@@ -159,6 +159,7 @@ function Sidebar({ libraries }: { libraries: Library[] }) {
   const { t } = useTranslation("shell");
   return (
     <aside
+      data-tv="rail"
       aria-label={t("destinations")}
       className="sticky top-0 hidden h-dvh flex-col gap-6 overflow-y-auto bg-sunken px-3 py-5 wide:flex"
     >

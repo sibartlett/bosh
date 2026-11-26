@@ -2,7 +2,8 @@
   "loads": {
     "setup": "Setup",
     "settings": "Settings",
-    "account": "Account"
+    "account": "Account",
+    "invite": "The invitation"
   },
   "loading": "Loading…",
   "skipToContent": "Skip to content",

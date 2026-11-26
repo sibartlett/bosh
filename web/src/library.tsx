@@ -11,10 +11,11 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteD
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useParams } from "react-router";
-import { api, call, type Me } from "./api";
+import { api, call, Failure, type Me } from "./api";
 import { count } from "./format";
 import { isAdmin, librariesQuery, useScanning, useScans } from "./shell";
 import { fillEvery, GridSkeleton, PosterGrid } from "./browse";
+import { NothingHere } from "./nothingHere";
 import { Button, EmptyState, Icon, kindIcon, Problem, Stale } from "./ui";
 
 /** How many works a page asks for. */
@@ -137,9 +138,8 @@ function Library({ id, me }: { id: string; me: Me }) {
     return () => seen.disconnect();
   }, [hasNextPage, isFetchingNextPage, nextFailed, fetchNextPage]);
 
-  if (libraries.data && !library) {
-    return <EmptyState icon="libraries" title={t("noSuchLibrary")} level={1} />;
-  }
+  // One the profile doesn't see answers as one that doesn't exist.
+  if ((libraries.data && !library) || (works.error instanceof Failure && works.error.status === 404)) return <NothingHere />;
   // A work moved from one page to the next while they're refreshed
   // separately shows once.
   const seen = new Set<string>();

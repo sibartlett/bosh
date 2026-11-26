@@ -76,6 +76,8 @@ export class Failure extends Error {
     readonly retryAfter?: number,
     /** Why, as the key the server gives (`details.reason`), where it gives one. */
     readonly reason?: string,
+    /** The server's code for it (`wrong_pin`), where it gave one. */
+    readonly code?: string,
   ) {
     super(message);
   }
@@ -116,7 +118,8 @@ export async function call<T>(request: Promise<{ data?: T; error?: unknown; resp
   const message = body.message ?? t("server.answered", { status: response.status });
   const wait = retryAfter(response);
   const reason = typeof details?.reason === "string" ? details.reason : undefined;
-  throw new Failure(response.status, wait ? t("server.withWait", { message, wait: tryAgainIn(wait) }) : message, details?.fields ?? {}, wait, reason);
+  const code = typeof body.code === "string" ? body.code : undefined;
+  throw new Failure(response.status, wait ? t("server.withWait", { message, wait: tryAgainIn(wait) }) : message, details?.fields ?? {}, wait, reason, code);
 }
 
 /**

@@ -659,9 +659,15 @@ test("copies in several offline folders name each, and since when", async () => 
   expect(await screen.findByText("Still can't play: the folders are still out of reach.")).toBeTruthy();
 });
 
-test("a watcher isn't told which folder, nor offered Settings", async () => {
+test("a watcher isn't told which folder, nor offered Settings, but who can bring it back", async () => {
   signedIn({ "GET /api/v1/works/w1": () => ({ status: 200, body: { ...offlineTenet, copies: [{ ...offlineTenet.copies[0], files: [] }] } }) }, member);
   start("/works/w1");
-  expect(await screen.findByText("Its files are in a folder the server can't reach right now. Nothing has been removed: it plays again when the folder is back.")).toBeTruthy();
+  const said = await screen.findByText(
+    "Its files are in a folder the server can't reach right now. The person who runs this server can bring it back. Nothing has been removed: it plays again when the folder is back.",
+  );
   expect(screen.queryByRole("link", { name: /See the location/ })).toBeNull();
+  // Trouble, not a problem: neutral, with the offline icon.
+  const notice = said.closest(".bg-well");
+  expect(notice).toBeTruthy();
+  expect(notice?.querySelector("path")?.getAttribute("d")).toContain("M3 3l18 18");
 });

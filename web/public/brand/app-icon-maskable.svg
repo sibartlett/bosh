@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Bosh">
+<!-- For "maskable": the tile's green to every edge, since the platform cuts the shape.
+     The ticket, rotated, reaches 28.8 units from the centre; at 0.7 it reaches 20.2,
+     inside the safe zone's circle (radius 25.6, 40% of the width) with room to spare. -->
+<rect width="64" height="64" fill="#294936"/>
+<g fill="#f5f5ed" transform="translate(32 32) scale(.7) translate(-32 -32)"><path fill-rule="evenodd" d="M8 16h48v10a6 6 0 0 0 0 12v10H8V38a6 6 0 0 0 0-12z M32 20c-1 7-4 10-11 12 7 1 10 5 11 12 2-7 5-11 11-12-6-2-9-5-11-12z" transform="rotate(-9 32 32)"/></g>
+</svg>

@@ -7,6 +7,7 @@ import { Link } from "react-router";
 import { clock, duration } from "../format";
 import { t } from "../i18n";
 import { PIcon } from "./icons";
+import { closePlayer } from "./store";
 import { reasonWords, type Problem } from "./problems";
 
 function Card(props: { className?: string; role?: "status" | "alert"; focus?: boolean; children: ReactNode }) {
@@ -88,7 +89,7 @@ export function StartingCard(props: { title: string | null; converting: boolean;
 }
 
 /** What the card says for each problem: its title, its words, who can change it, and its main action. */
-function words(problem: Problem, name: string, admin: boolean): { title: string; message: ReactNode; who?: ReactNode; retry?: string } {
+function words(problem: Problem, name: string, admin: boolean): { title: string; message: ReactNode; who?: ReactNode; retry?: string; home?: boolean } {
   switch (problem.kind) {
     case "not-playable":
       return {
@@ -110,9 +111,12 @@ function words(problem: Problem, name: string, admin: boolean): { title: string;
     case "unavailable":
       return {
         title: t("player:cards.unavailable", { name }),
-        message: t("player:cards.unavailableBody"),
+        // Who can bring it back, to someone who can't.
+        message: admin ? t("player:cards.unavailableBody") : t("player:cards.unavailableWatcher"),
         retry: t("player:cards.tryAgain"),
       };
+    case "nothing-here":
+      return { title: t("player:cards.nothingHere"), message: t("player:cards.nothingHereBody"), home: true };
     case "no-transcoder":
       return {
         title: t("player:cards.cantStart", { name }),
@@ -129,10 +133,12 @@ function words(problem: Problem, name: string, admin: boolean): { title: string;
 export function ErrorCard(props: { problem: Problem; title: string | null; admin: boolean; onRetry: () => void; onBack: () => void }) {
   const said = words(props.problem, props.title ?? t("player:cards.this"), props.admin);
   const reasons = props.problem.kind === "not-playable" ? props.problem.reasons : [];
+  // Unavailable and Nothing here aren't failures: neutral, the offline icon for the one.
+  const trouble = props.problem.kind === "unavailable" || props.problem.kind === "nothing-here";
   return (
     <Card className="p-error" role="alert">
-      <span className="p-error-mark">
-        <PIcon name="alert" />
+      <span className={trouble ? "p-error-mark is-trouble" : "p-error-mark"}>
+        <PIcon name={props.problem.kind === "unavailable" ? "offline" : props.problem.kind === "nothing-here" ? "search" : "alert"} />
       </span>
       <h3 id="p-overlay-title">{said.title}</h3>
       <p>{said.message}</p>
@@ -151,7 +157,14 @@ export function ErrorCard(props: { problem: Problem; title: string | null; admin
             {said.retry}
           </button>
         )}
-        <Back title={props.title} onBack={props.onBack} />
+        {said.home ? (
+          // A title it can't see isn't named, even one the address came with.
+          <Link className="p-action" to="/" onClick={closePlayer}>
+            {t("player:cards.home")}
+          </Link>
+        ) : (
+          <Back title={props.title} onBack={props.onBack} />
+        )}
       </div>
     </Card>
   );

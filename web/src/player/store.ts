@@ -86,3 +86,31 @@ export function usePlaying(): Playing | null {
     () => null,
   );
 }
+
+/** Where the player is: its playback session and position, while one plays. */
+export interface Position {
+  id: string;
+  position_ms: number;
+}
+
+/** How to ask each stream where it is: one while it plays, two while one takes over from another. */
+const positions = new Set<() => Position | null>();
+
+/** The player says how to ask where it is, while it plays; the answer takes it back. */
+export function notePosition(source: () => Position | null): () => void {
+  positions.add(source);
+  return () => void positions.delete(source);
+}
+
+/**
+ * Where the player is now, for a request that ends what it plays
+ * (switching profile): its stop report, which after the request would be
+ * refused. The stream playing answers; one getting ready says nothing.
+ */
+export function lastPosition(): Position | null {
+  for (const source of positions) {
+    const at = source();
+    if (at) return at;
+  }
+  return null;
+}

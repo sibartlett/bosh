@@ -40,7 +40,7 @@ export function TopBar({ me }: { me: Me }) {
     go(typed, !!onSearch, true);
   };
   return (
-    <header className="sticky top-0 z-30 has-[[role=dialog]]:z-40 flex h-[52px] items-center gap-3 bg-paper px-gutter wide:h-[60px]">
+    <header data-tv="bar" className="sticky top-0 z-30 has-[[role=dialog]]:z-40 flex h-[52px] items-center gap-3 bg-paper px-gutter wide:h-[60px]">
       <form role="search" onSubmit={submit} className="relative flex max-w-[34rem] flex-1 items-center">
         <Icon name="search" className="pointer-events-none absolute left-3 size-5 text-muted" />
         <input

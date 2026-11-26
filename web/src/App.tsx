@@ -16,8 +16,11 @@ import { RemoteLink } from "./remote/RemoteLink";
 import { SearchPage } from "./search";
 import { ResumeSetup } from "./setup/progress";
 import { Shell } from "./shell";
+import { useTvFocus } from "./shell/tv";
 import { endedState, meQuery, setupQuery, signedOut } from "./signin/session";
+import { ChoosePasswordPage } from "./signin/ChoosePassword";
 import { SignInPage } from "./signin/SignInPage";
+import { ProfilePinPage, WhoIsWatchingPage } from "./signin/WhoIsWatching";
 import { WorkPage } from "./work";
 import { LoadBoundary, Logo, Problem, Spinner } from "./ui";
 
@@ -30,7 +33,11 @@ const AccountPage = lazy(() => import("./account/AccountPage"));
 // Setup loads on demand: it's seen once.
 const SetupPage = lazy(() => import("./setup/SetupPage"));
 
+// An invitation is opened once, too.
+const InvitePage = lazy(() => import("./signin/InvitePage"));
+
 export function App() {
+  useTvFocus();
   return (
     <>
       <Pages />
@@ -58,6 +65,19 @@ function Pages() {
         }
       />
       <Route path="/sign-in" element={<SignInPage />} />
+      <Route
+        path="/invite/:code?"
+        element={
+          <LoadBoundary what={t("loads.invite")}>
+            <Suspense fallback={<Starting />}>
+              <InvitePage />
+            </Suspense>
+          </LoadBoundary>
+        }
+      />
+      {/* Who's watching?, and a profile's PIN: signed in, before the shell. */}
+      <Route path="/profiles" element={<SignedIn>{() => <WhoIsWatchingPage />}</SignedIn>} />
+      <Route path="/profiles/:id" element={<SignedIn>{() => <ProfilePinPage />}</SignedIn>} />
       <Route
         path="/play/:work"
         element={<SignedIn>{() => <PlayerRoute />}</SignedIn>}
@@ -162,6 +182,9 @@ function SignedIn({ children }: { children: (me: Me) => ReactNode }) {
       </Outside>
     );
   if (!me.data) return <Starting />;
+  // A password an administrator set: the person's own first (the server
+  // refuses the rest until then). Absent from older servers: as false.
+  if (me.data.account.password_change_needed === true) return <ChoosePasswordPage me={me.data} />;
   return <ResumeSetup me={me.data}>{children(me.data)}</ResumeSetup>;
 }
 
