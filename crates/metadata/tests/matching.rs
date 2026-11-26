@@ -173,7 +173,7 @@ async fn a_movie_is_matched_by_its_title_and_year() {
     .unwrap();
     assert_eq!(row, ("heat".into(), "{}".into(), Some(170 * 60_000), Some("1995-12-15".into()), "Crime,Drama".into()));
     let artwork: Vec<(String, String, bool)> =
-        sqlx::query_as("SELECT kind, url, chosen FROM artwork WHERE work_id = ? ORDER BY rank")
+        sqlx::query_as("SELECT kind, url, chosen FROM artwork WHERE work_id = ? ORDER BY kind DESC, rank")
             .bind(work)
             .fetch_all(s.db.read())
             .await

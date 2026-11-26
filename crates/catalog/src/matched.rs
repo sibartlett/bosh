@@ -10,7 +10,7 @@
 //! result that's stale (the work matched or changed meanwhile) is dropped
 //! (overview.md#work-and-the-scheduler).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use context::Context;
 use serde_json::{Map, Value};
@@ -784,13 +784,16 @@ async fn write_provider_artwork(
     let passing = now.saturating_add(i64::try_from(FETCH_AGAIN_AT_MOST.as_millis()).unwrap_or(i64::MAX));
     let longest =
         now.saturating_add(i64::try_from((FETCH_AGAIN_FOR_GOOD + FETCH_AGAIN_AT_MOST).as_millis()).unwrap_or(i64::MAX));
-    let addresses = Value::from(pictures.iter().map(|p| p.url.clone()).collect::<Vec<_>>()).to_string();
+    // Each picture by its kind and address, apart by a character no kind
+    // has: one listed only under another kind isn't listed.
+    let addresses =
+        Value::from(pictures.iter().map(|p| format!("{}\u{1f}{}", p.kind, p.url)).collect::<Vec<_>>()).to_string();
     // One shown stays until the provider's best takes over from it, last
     // (a refresh in another language lists other pictures); another match
     // takes it away at once.
     sqlx::query!(
         "DELETE FROM artwork WHERE work_id = ?1 AND source = 'provider'
-             AND (url IS NULL OR url NOT IN (SELECT value FROM json_each(?2)))
+             AND (url IS NULL OR kind || char(31) || url NOT IN (SELECT value FROM json_each(?2)))
              AND (?3 OR chosen = 0 OR blob IS NULL)",
         work,
         addresses,
@@ -800,16 +803,26 @@ async fn write_provider_artwork(
     .await?;
     sqlx::query!(
         "UPDATE artwork SET rank = ?3 WHERE work_id = ?1 AND source = 'provider'
-             AND url NOT IN (SELECT value FROM json_each(?2))",
+             AND kind || char(31) || url NOT IN (SELECT value FROM json_each(?2))",
         work,
         addresses,
         UNLISTED
     )
     .execute(&mut **tx)
     .await?;
-    let mut kinds: Vec<&str> = Vec::new();
-    for (rank, picture) in pictures.iter().enumerate() {
-        let rank = i64::try_from(rank).unwrap_or(i64::MAX);
+    // Ranked within each kind, so the best of a kind is 0: one shown
+    // that isn't is a picture another may take over from
+    // ([`Catalog::artwork_to_fetch`](crate::Catalog::artwork_to_fetch)).
+    let mut kinds: HashMap<&str, i64> = HashMap::new();
+    let mut seen: HashSet<(&str, &str)> = HashSet::new();
+    for picture in pictures {
+        // An address listed twice keeps its first place.
+        if !seen.insert((&picture.kind, &picture.url)) {
+            continue;
+        }
+        let next = kinds.entry(&picture.kind).or_insert(0);
+        let rank = *next;
+        *next += 1;
         let kept = sqlx::query!(
             "UPDATE artwork SET rank = ?5, language = ?4,
                  fetch_tries = CASE WHEN again THEN 0 ELSE fetch_tries END,
@@ -845,16 +858,13 @@ async fn write_provider_artwork(
             .execute(&mut **tx)
             .await?;
         }
-        if !kinds.contains(&picture.kind.as_str()) {
-            kinds.push(&picture.kind);
-        }
     }
     // The provider's best is chosen, unless the owner's, a local or the
     // file's own picture is, or one of the provider's that's fetched while
     // the best isn't: a picture shown isn't swapped for one that may never
     // come. The best is fetched first, then takes over
     // ([`Catalog::artwork_fetched`]).
-    for kind in kinds {
+    for kind in kinds.into_keys() {
         sqlx::query!(
             "WITH best AS (SELECT id, blob FROM artwork WHERE work_id = ?1 AND kind = ?2 AND source = 'provider'
                            ORDER BY rank, id LIMIT 1)

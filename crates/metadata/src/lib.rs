@@ -297,17 +297,17 @@ impl Matcher {
                 return Err(err.into());
             }
         }
-        self.credit_in(provider, library, (&language, &detail.language), country, stop, matched).await
+        self.credit_in(provider, library, stop, matched).await
     }
 
     /// Asks again for the movies in `library` matched before credits and
-    /// age ratings were fetched, and writes what the provider has of them.
+    /// age ratings were fetched, and writes what the provider has of them:
+    /// each in the language its text is in already, so a work also in a
+    /// library of another language keeps it, as a refresh leaves it.
     async fn credit_in(
         &self,
         provider: &dyn MetadataProvider,
         library: Uuid,
-        (language, written_in): (&str, &str),
-        country: &str,
         stop: &impl Fn() -> bool,
         matched: &mut Matched,
     ) -> Result<(), MatchError> {
@@ -326,9 +326,11 @@ impl Matcher {
             let works = &works;
             let answers: Vec<(usize, Result<Option<Movie>, ProviderError>)> = stream::iter(0..works.len())
                 .map(|n| async move {
-                    let id = works.get(n).and_then(|w| w.ids.iter().find(|(p, _)| p == own)).map(|(_, v)| v.as_str());
-                    match id {
-                        Some(id) => (n, provider.movie(id, language).await),
+                    let Some(work) = works.get(n) else { return (n, Ok(None)) };
+                    match work.ids.iter().find(|(p, _)| p == own) {
+                        Some((_, id)) => {
+                            (n, provider.movie(id, &provider_language(&work.language, &work.country)).await)
+                        }
                         None => (n, Ok(None)),
                     }
                 })
@@ -341,7 +343,9 @@ impl Matcher {
                 // Without the movie, it isn't asked again until it's
                 // refreshed: written with nothing, as fetched.
                 let found = match answer {
-                    Ok(Some(movie)) => Metadata { language: Some(written_in.to_owned()), ..metadata(&movie, country) },
+                    Ok(Some(movie)) => {
+                        Metadata { language: Some(work.language.clone()), ..metadata(&movie, &work.country) }
+                    }
                     Ok(None) | Err(ProviderError::Malformed(_)) => {
                         self.catalog.credits_not_found(work.id).await?;
                         continue;
@@ -387,6 +391,18 @@ pub async fn provider(connections: &Connections) -> Result<Option<Arc<dyn Metada
         }
     }
     Ok(offline)
+}
+
+/// Whether a TMDB connection is saved as a metadata provider, open or
+/// not: one that isn't open yet (the server starting, or it couldn't open
+/// and is tried again) will be.
+pub async fn provider_saved(connections: &Connections) -> Result<bool, StoreError> {
+    Ok(connections
+        .store()
+        .list()
+        .await?
+        .iter()
+        .any(|info| info.integration == "tmdb" && info.roles.contains(&Role::MetadataProvider)))
 }
 
 /// The language a provider is asked in, as TMDB takes it: the library's
@@ -541,9 +557,13 @@ pub async fn queue(jobs: &jobs::Jobs, library: Uuid, class: Class) -> Result<(),
     jobs.queue(MATCH, &library.to_string(), class, class == Class::Waiting).await
 }
 
-/// Queues matching for every library, as when a provider is added.
+/// Queues matching for every library, as when a provider is added or
+/// changed, and wakes each library's refresh that waits for one
+/// ([`refresh`]).
 pub async fn queue_all(jobs: &jobs::Jobs, class: Class) -> Result<(), db::DbError> {
-    jobs.queue(MATCH, "", class, class == Class::Waiting).await
+    jobs.queue(MATCH, "", class, class == Class::Waiting).await?;
+    jobs.hurry(REFRESH, None).await?;
+    Ok(())
 }
 
 impl Handler for Matcher {

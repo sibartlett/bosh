@@ -223,6 +223,82 @@ async fn works_matched_before_credits_are_asked_for_once() {
 }
 
 #[tokio::test]
+async fn credits_are_caught_up_in_the_language_the_works_text_is_in() {
+    let s = setup().await;
+    let heat = s.add(1, "Heat", 1995).await;
+    s.run().await;
+    // Heat is in a French library too, whose run catches up its credits.
+    let films = s
+        .catalog
+        .add_library(NewLibrary {
+            name: "Films".into(),
+            kind: "movies".into(),
+            language: "fr".into(),
+            country: "FR".into(),
+            locations: vec![NewLocation { connection: Uuid::from_u128(2), root: "/films".into() }],
+        })
+        .await
+        .unwrap()
+        .library
+        .id;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO library_works (library_id, work_id, root_id, kind, copies, reachable, added)
+         SELECT ?1, id, id, kind, 1, 1, 0 FROM works WHERE id = ?2",
+    )
+    .bind(films)
+    .bind(heat)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("DELETE FROM credits").execute(&mut *tx).await.unwrap();
+    sqlx::query("UPDATE works SET credits_refreshed = NULL").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+
+    let matched = s.matcher.match_library(films, || false).await.unwrap();
+    assert_eq!(matched.credited, 1, "{matched:?}");
+    assert_eq!(s.catalog.credits(heat).await.unwrap().len(), 4);
+    let (title, language): (String, String) = sqlx::query_as("SELECT title, language FROM works WHERE id = ?1")
+        .bind(heat)
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    assert_eq!((title.as_str(), language.as_str()), ("Heat", "en"), "its text stays in English");
+    let facts = s.catalog.work_facts(&[heat]).await.unwrap().remove(&heat).unwrap();
+    assert_eq!(facts.rating_country.as_deref(), Some("US"), "rated for the English library's country");
+
+    // And in a British library too: it stays rated for the US, as it was.
+    let uk = s
+        .catalog
+        .add_library(NewLibrary {
+            name: "UK".into(),
+            kind: "movies".into(),
+            language: "en".into(),
+            country: "GB".into(),
+            locations: vec![NewLocation { connection: Uuid::from_u128(3), root: "/uk".into() }],
+        })
+        .await
+        .unwrap()
+        .library
+        .id;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO library_works (library_id, work_id, root_id, kind, copies, reachable, added)
+         SELECT ?1, id, id, kind, 1, 1, 0 FROM works WHERE id = ?2",
+    )
+    .bind(uk)
+    .bind(heat)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE works SET credits_refreshed = NULL").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(s.matcher.match_library(uk, || false).await.unwrap().credited, 1);
+    let facts = s.catalog.work_facts(&[heat]).await.unwrap().remove(&heat).unwrap();
+    assert_eq!(facts.rating_country.as_deref(), Some("US"));
+}
+
+#[tokio::test]
 async fn a_persons_facts_are_fetched_once_their_page_is_opened() {
     let s = setup().await;
     s.add(1, "Ronin", 1998).await;
@@ -765,6 +841,124 @@ async fn the_providers_new_best_picture_takes_over_once_its_fetched() {
 }
 
 #[tokio::test]
+async fn each_kinds_best_is_ranked_first_and_takes_over_in_its_kind() {
+    let s = setup().await;
+    let work = s.add(1, "Heat", 1995).await;
+    s.run().await;
+    let fetch_all = |s: &Setup| {
+        let catalog = s.catalog.clone();
+        async move {
+            let to_fetch = catalog.artwork_to_fetch(None, 10).await.unwrap();
+            for (n, picture) in to_fetch.iter().enumerate() {
+                assert!(catalog.artwork_fetched(picture, &format!("{n:064x}"), Some(1), Some(1)).await.unwrap());
+            }
+            to_fetch.into_iter().map(|p| p.url.rsplit('/').next().unwrap().to_owned()).collect::<Vec<_>>()
+        }
+    };
+    let shown = |s: &Setup| {
+        let db = s.db.clone();
+        async move {
+            sqlx::query_as::<_, (String, String, i64)>(
+                "SELECT kind, url, rank FROM artwork WHERE work_id = ?1 AND chosen = 1 ORDER BY kind",
+            )
+            .bind(work)
+            .fetch_all(db.read())
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|(kind, url, rank)| (kind, url.rsplit('/').next().unwrap().to_owned(), rank))
+            .collect::<Vec<_>>()
+        }
+    };
+    fetch_all(&s).await;
+    assert_eq!(
+        shown(&s).await,
+        [("backdrop".into(), "backdrop949.jpg".into(), 0), ("poster".into(), "poster949.jpg".into(), 0)],
+        "the best of each kind is 0, whatever its place among every kind"
+    );
+
+    // TMDB lists a new backdrop first: it's the one fetched, and only it.
+    s.refresh(work, "949", |found| {
+        let mut new = found.artwork.iter().find(|a| a.kind == "backdrop").unwrap().clone();
+        new.url = new.url.replace("backdrop949", "backdrop-new");
+        found.artwork.insert(0, new);
+    })
+    .await;
+    assert_eq!(fetch_all(&s).await, ["backdrop-new.jpg"]);
+    assert_eq!(
+        shown(&s).await,
+        [("backdrop".into(), "backdrop-new.jpg".into(), 0), ("poster".into(), "poster949.jpg".into(), 0)],
+        "fetched, it takes over"
+    );
+    assert!(s.catalog.artwork_to_fetch(None, 10).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_picture_listed_only_under_another_kind_isnt_listed_in_its_own() {
+    let s = setup().await;
+    let work = s.add(1, "Heat", 1995).await;
+    s.run().await;
+    for (n, picture) in s.catalog.artwork_to_fetch(None, 10).await.unwrap().iter().enumerate() {
+        assert!(s.catalog.artwork_fetched(picture, &format!("{n:064x}"), Some(1), Some(1)).await.unwrap());
+    }
+    // TMDB lists the poster shown as a backdrop now, and not as a poster.
+    s.refresh(work, "949", |found| {
+        let poster = found.artwork.iter_mut().find(|a| a.url.ends_with("poster949.jpg")).unwrap();
+        poster.kind = "backdrop".into();
+    })
+    .await;
+    let rows: Vec<(String, i64, bool)> = sqlx::query_as(
+        "SELECT kind, rank, chosen FROM artwork WHERE work_id = ?1 AND url LIKE '%poster949.jpg' ORDER BY kind",
+    )
+    .bind(work)
+    .fetch_all(s.db.read())
+    .await
+    .unwrap();
+    assert_eq!(
+        rows,
+        [("backdrop".into(), 0, false), ("poster".into(), i64::MAX, true)],
+        "the poster shown is unlisted, kept until the best takes over"
+    );
+    let posters = s.catalog.artwork_options(work, &["poster"]).await.unwrap();
+    assert_eq!(posters.len(), 3, "the others listed stay: {posters:?}");
+    let mut to_fetch: Vec<(String, String)> = s
+        .catalog
+        .artwork_to_fetch(None, 10)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|p| (p.kind, p.url.rsplit('/').next().unwrap().to_owned()))
+        .collect();
+    to_fetch.sort();
+    assert_eq!(
+        to_fetch,
+        [("backdrop".into(), "poster949.jpg".into()), ("poster".into(), "heat-fr.jpg".into())],
+        "each kind's new best is fetched to take over"
+    );
+}
+
+#[tokio::test]
+async fn a_picture_shown_stays_when_the_provider_lists_none_of_its_kind() {
+    let s = setup().await;
+    let work = s.add(1, "Heat", 1995).await;
+    s.run().await;
+    for (n, picture) in s.catalog.artwork_to_fetch(None, 10).await.unwrap().iter().enumerate() {
+        assert!(s.catalog.artwork_fetched(picture, &format!("{n:064x}"), Some(1), Some(1)).await.unwrap());
+    }
+    // Asked in a language TMDB has no backdrops in, say.
+    s.refresh(work, "949", |found| found.artwork.retain(|a| a.kind != "backdrop")).await;
+    let backdrops = s.catalog.artwork_options(work, &["backdrop"]).await.unwrap();
+    assert_eq!(backdrops.len(), 1);
+    assert!(backdrops[0].chosen, "it's kept, not swapped for nothing");
+    assert!(s.catalog.chosen_picture(work, "backdrop").await.unwrap().is_some(), "and still shown");
+    assert!(s.catalog.artwork_to_fetch(None, 10).await.unwrap().is_empty(), "with nothing to fetch");
+    // Once the provider lists the kind again, its best is chosen as ever.
+    s.refresh(work, "949", |_| {}).await;
+    let backdrops = s.catalog.artwork_options(work, &["backdrop"]).await.unwrap();
+    assert!(backdrops.iter().any(|o| o.chosen), "{backdrops:?}");
+}
+
+#[tokio::test]
 async fn a_refresh_leaves_a_picture_that_failed_for_good_to_its_wait() {
     let s = setup().await;
     let work = s.add(1, "Heat", 1995).await;
@@ -889,4 +1083,88 @@ async fn a_persons_own_details_name_them_over_their_credits() {
         "Robert De Niro Jr.",
         "the credit's name doesn't win"
     );
+}
+
+#[tokio::test]
+async fn a_refresh_with_no_provider_saved_says_so() {
+    let s = setup().await;
+    let connection = s.connections.store().list().await.unwrap()[0].id;
+    s.connections.close(connection).await;
+    assert!(s.connections.store().delete(connection).await.unwrap());
+    let refresher = metadata::Refresher::new(s.catalog.clone(), s.connections.clone());
+    let mut refreshed = metadata::Refreshed::default();
+    refresher.refresh_library(s.library, None, || false, &mut refreshed).await.unwrap();
+    assert!(refreshed.no_provider && !refreshed.provider_closed, "{refreshed:?}");
+}
+
+#[tokio::test]
+async fn a_refresh_without_a_provider_waits_until_one_is_added() {
+    let s = setup().await;
+    let heat = s.add(1, "Heat", 1995).await;
+    s.run().await;
+    let connection = s.connections.store().list().await.unwrap()[0].id;
+    s.connections.close(connection).await;
+    let change = catalog::LibraryChange { name: None, language: Some(Some("fr".into())), country: None };
+    s.catalog.change_library(s.library, change).await.unwrap().unwrap();
+
+    let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
+    let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(9)));
+    let jobs = jobs::Jobs::builder(context, s.db.clone())
+        .handler(metadata::Refresher::new(s.catalog.clone(), s.connections.clone()))
+        .handler(s.matcher.clone())
+        .build();
+    let runner = jobs.clone();
+    let running = tokio::spawn(async move { runner.run().await.unwrap() });
+    // When it last ended, while it waits; `None` while it's due or running.
+    let parked = async || {
+        let job = jobs.list(10).await.unwrap().into_iter().find(|j| j.kind == metadata::REFRESH)?;
+        let due = jobs.due(metadata::REFRESH, std::slice::from_ref(&job.subject)).await.unwrap();
+        due.is_empty().then_some(job.queued)
+    };
+    let until_parked_after = async |before: i64| {
+        for _ in 0..500 {
+            if parked().await.is_some_and(|at| at > before) {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        panic!("it didn't run and wait again");
+    };
+    metadata::refresh::queue(&jobs, s.library).await.unwrap();
+    until_parked_after(0).await;
+    let first = parked().await.unwrap();
+
+    // Saved but not open: looked for again within the hour.
+    let refresher = metadata::Refresher::new(s.catalog.clone(), s.connections.clone());
+    let mut refreshed = metadata::Refreshed::default();
+    refresher.refresh_library(s.library, None, || false, &mut refreshed).await.unwrap();
+    assert!(refreshed.no_provider && refreshed.provider_closed, "saved, but not open: {refreshed:?}");
+    clock.advance(metadata::refresh::PROVIDER_CLOSED_WAIT - std::time::Duration::from_secs(1));
+    jobs.wake();
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    assert_eq!(parked().await, Some(first), "not before the hour");
+    clock.advance(std::time::Duration::from_secs(1));
+    jobs.wake();
+    until_parked_after(first).await;
+
+    // The library's language changing again wakes it at once.
+    let second = parked().await.unwrap();
+    clock.advance(std::time::Duration::from_secs(1));
+    metadata::refresh::queue(&jobs, s.library).await.unwrap();
+    until_parked_after(second).await;
+
+    s.connections.open(connection).await.unwrap();
+    metadata::queue_all(&jobs, jobs::Class::Waiting).await.unwrap();
+    let title = async || -> String {
+        sqlx::query_scalar("SELECT title FROM works WHERE id = ?1").bind(heat).fetch_one(s.db.read()).await.unwrap()
+    };
+    for _ in 0..500 {
+        if title().await == "Heat, la traque" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert_eq!(title().await, "Heat, la traque", "adding a provider wakes it");
+    jobs.stop();
+    tokio::time::timeout(std::time::Duration::from_secs(15), running).await.unwrap().unwrap();
 }

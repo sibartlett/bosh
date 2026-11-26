@@ -492,3 +492,37 @@ async fn which_jobs_are_due_to_run() {
     s.clock.advance(Duration::from_secs(60));
     assert!(jobs.due("test.step", &subjects).await.unwrap().contains(&"later".to_owned()));
 }
+
+#[tokio::test]
+async fn jobs_of_a_kind_waiting_for_later_are_hurried() {
+    let s = setup().await;
+    let jobs = s.jobs();
+    let running = Running::start(&jobs);
+    jobs.queue("test.step", "later", Class::New, false).await.unwrap();
+    until("it ran, and waits", async || {
+        s.handler.log().len() == 2 && jobs.list(1).await.unwrap().first().is_some_and(|j| !j.running)
+    })
+    .await;
+    assert_eq!(jobs.hurry("test.other", None).await.unwrap(), 0, "only its own kind");
+    assert_eq!(jobs.hurry("test.step", Some("other")).await.unwrap(), 0, "only its own subject");
+    assert_eq!(jobs.hurry("test.step", Some("later")).await.unwrap(), 1);
+    until("it ran again, before its wait", async || s.handler.log().len() == 4).await;
+    let job = jobs.list(1).await.unwrap().remove(0);
+    assert_eq!(job.class, Class::Upkeep, "its class stays");
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn a_job_waiting_out_a_failure_isnt_hurried() {
+    let s = setup().await;
+    s.handler.failing.lock().unwrap().push("x".into());
+    let jobs = s.jobs();
+    let running = Running::start(&jobs);
+    jobs.queue("test.step", "x", Class::New, false).await.unwrap();
+    until("the first failure is recorded", async || {
+        jobs.list(1).await.unwrap().first().is_some_and(|j| j.attempts == 1 && !j.running)
+    })
+    .await;
+    assert_eq!(jobs.hurry("test.step", None).await.unwrap(), 0);
+    running.stop().await;
+}

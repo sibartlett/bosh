@@ -23,7 +23,9 @@ chosen as a work's `local` artwork over providers'. Of
 [people](#people): a movie's cast (at most 50, in order) and crew
 (directors, writers, producers and composers, at most 30) from its
 provider, kept as people unique by their provider's id, replaced on each
-refresh and fetched for works matched before credits were; each person's
+refresh and fetched for works matched before credits were (in the
+language the work's text is in, so one also in a library of another
+language keeps it); each person's
 photo fetched into the blob store as works' pictures are, and their
 biography, dates and birthplace fetched the first time their page is
 opened; their works a profile can see, and people found by name for
@@ -359,7 +361,10 @@ sets the year.
   it follows, its works are fetched again in the new one, in the
   background: those waiting for a match, and those matched already as a
   refresh (Upkeep, going on from where it stopped). A work also in a
-  library of another language or country keeps the text it has.
+  library of another language or country keeps the text it has. With no
+  TMDB connection, the refresh waits until one is added or changed, and
+  runs then; one saved but not open yet (the server starting, or it
+  couldn't open) is looked for again within the hour.
 - Text in other languages (titles, summaries, taglines) is fetched when a
   person whose language differs opens the work, kept per language, and
   shown to them; listings use the library's language until a person's has
@@ -412,7 +417,10 @@ the administrator turns it off.
   generated frame grab. When the provider's best changes (a refresh finds
   it ordering its pictures anew), the new best is fetched first and takes
   over once it's here, so a picture shown is never swapped for one that
-  may not come.
+  may not come. When the provider no longer lists any picture of a kind
+  (asked in a language it has none in, say), the one shown stays, rather
+  than leave the work with nothing; when it lists the kind again, its best
+  takes over as above, and another match replaces it at once.
 - A picture that can't be fetched is tried again later, waiting longer
   each time, up to a day; one that won't come by trying soon (not there,
   or not a picture) waits a week. A refresh tries the first kind again at

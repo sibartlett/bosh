@@ -1,0 +1,64 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.id AS \"id!: Uuid\", w.kind, w.revision,\n                      COALESCE(held.language, this.language) AS \"language!: String\",\n                      COALESCE(held.country, this.country) AS \"country!: String\"\n               FROM works w\n               JOIN libraries this ON this.id = ?1\n               LEFT JOIN libraries held ON held.id = (\n                   SELECT l.id FROM library_works o JOIN libraries l ON l.id = o.library_id\n                   WHERE o.work_id = w.id AND l.language = w.language\n                   ORDER BY l.country IS NOT w.rating_country, l.id != ?1, l.id LIMIT 1)\n               WHERE w.origin = 'provider' AND w.credits_refreshed IS NULL AND w.kind = 'movie'\n                 AND w.refresh_locked = 0\n                 AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.library_id = ?1)\n                 AND (?2 IS NULL OR w.id > ?2)\n               ORDER BY w.id LIMIT ?3",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "kind",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "revision",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "revision"
+          }
+        }
+      },
+      {
+        "name": "language!: String",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "name": "country!: String",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "4c85485da204897494a607cf908bc305249b43d0320116719f74f408664f12da"
+}
