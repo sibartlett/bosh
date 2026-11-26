@@ -1088,3 +1088,40 @@ async fn an_invitation_whose_limits_cant_be_read_says_so() {
     let withdraw = format!("/api/v1/invitations/{}", id(&made["invitation"]));
     assert_eq!(call(&s, Method::DELETE, &withdraw, Some(&sam), None).await.0, StatusCode::OK);
 }
+
+#[tokio::test]
+async fn a_password_an_administrator_set_is_changed_before_anything_else() {
+    let s = server().await;
+    let (sam, _) = owner(&s).await;
+    let body = json!({ "name": "grandad", "password": "cedar-pebble-73-harbor" });
+    assert_eq!(call(&s, Method::POST, "/api/v1/accounts", Some(&sam), Some(body)).await.0, StatusCode::CREATED);
+    let grandad = sign_in(&s, "grandad", "cedar-pebble-73-harbor").await;
+    for (method, uri) in [
+        (Method::GET, "/api/v1/libraries"),
+        (Method::GET, "/api/v1/home"),
+        (Method::GET, "/api/v1/account"),
+        (Method::GET, "/api/v1/account/sessions"),
+        (Method::POST, "/api/v1/account/profiles"),
+    ] {
+        let (status, body) = call(&s, method.clone(), uri, Some(&grandad), Some(json!({ "name": "X" }))).await;
+        assert_eq!(
+            (status, body["details"]["reason"].as_str()),
+            (StatusCode::FORBIDDEN, Some("password_change_needed")),
+            "{method} {uri}"
+        );
+    }
+    // Who it is, the profiles to pick from, and the server stay open.
+    for uri in ["/api/v1/me", "/api/v1/account/profiles", "/api/v1/server"] {
+        assert_eq!(call(&s, Method::GET, uri, Some(&grandad), None).await.0, StatusCode::OK, "{uri}");
+    }
+    // Others aren't held back by it.
+    assert_eq!(call(&s, Method::GET, "/api/v1/account", Some(&sam), None).await.0, StatusCode::OK);
+    let change = json!({ "current": "cedar-pebble-73-harbor", "new": OTHER });
+    assert_eq!(
+        call(&s, Method::POST, "/api/v1/account/password", Some(&grandad), Some(change)).await.0,
+        StatusCode::NO_CONTENT
+    );
+    let (status, me) = call(&s, Method::GET, "/api/v1/me", Some(&grandad), None).await;
+    assert_eq!((status, me["account"]["password_change_needed"].as_bool()), (StatusCode::OK, Some(false)));
+    assert_eq!(call(&s, Method::GET, "/api/v1/account", Some(&grandad), None).await.0, StatusCode::OK);
+}

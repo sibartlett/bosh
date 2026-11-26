@@ -830,6 +830,24 @@ impl Accounts {
         Ok(())
     }
 
+    /// Whether the session with `token` is of an account that must change
+    /// its password first (accounts.md#passwords): an administrator set
+    /// it. Not counted as the session's use.
+    pub async fn password_change_needed(&self, token: &str) -> Result<bool, AccountsError> {
+        if token.len() != TOKEN_LEN * 2 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Ok(false);
+        }
+        let hash = hash_token(token);
+        let needed = sqlx::query_scalar!(
+            r#"SELECT a.password_change_needed AS "needed: bool"
+               FROM sessions s JOIN accounts a ON a.id = s.account_id WHERE s.token_hash = ?1"#,
+            hash
+        )
+        .fetch_optional(self.inner.db.read())
+        .await?;
+        Ok(needed.unwrap_or(false))
+    }
+
     /// Whether `account` is the owner's: the one whose profiles may cast to
     /// the network's devices until accounts can be marked home
     /// (casting.md#who-may-cast).

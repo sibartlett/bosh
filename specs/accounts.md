@@ -287,7 +287,12 @@ As Pley's:
   `reset-password`) always signs out the account's other sessions, app
   grants, Jellyfin tokens and app passwords, since the person may have lost
   control of it. The account is marked to change it (`password_change_needed`
-  in who is signed in), for the web client to ask at the next sign-in.
+  in who is signed in), and so is an account an administrator makes
+  directly. Until it's changed, the server refuses its sessions everything
+  but who is signed in, changing the password, signing in and out,
+  switching profile, the profiles to pick from and their pictures, and
+  what's public (`forbidden`, `details.reason` `password_change_needed`);
+  the web client asks for the new one at sign-in.
 - **Tool tokens are never touched by a password change**, whatever API
   they're for: they don't come from the password, and ending them would
   break the tools that hold them. The password dialog lists the account's

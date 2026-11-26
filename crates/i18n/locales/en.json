@@ -28,6 +28,7 @@
     "passwordCommon": "That password is one of the most common. Choose another.",
     "nameTaken": "That sign-in name is taken. Choose another.",
     "confirmationRequired": "Enter your password again to use Settings.",
+    "passwordChangeNeeded": "Choose a new password before anything else: an administrator set this one.",
     "wrongPassword": "That password is wrong.",
     "pinNeeded": "Enter this profile's PIN to switch to it.",
     "wrongPin": "That PIN is wrong.",
