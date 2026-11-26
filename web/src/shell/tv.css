@@ -18,6 +18,13 @@ html.tv {
   }
 }
 
+/* The sign-in screens from the top, not centered in a height the TV's
+   zoom may have grown (Door's main, holding a panel). */
+html.tv main#content:has(> .door-enter) {
+  align-content: start;
+  padding-top: 64px;
+}
+
 /* Focus: thicker, and on cards it lifts the card as well as ringing it. */
 html.tv :focus-visible {
   outline-width: 4px;

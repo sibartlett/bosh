@@ -3,12 +3,16 @@
 // doesn't see as much as one that doesn't exist, saying nothing of which.
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import { EmptyState } from "./ui";
+import { buttonClass, EmptyState } from "./ui";
 
 export function NothingHere() {
   const { t } = useTranslation("browse");
   return (
-    <EmptyState icon="search" title={t("nothingHere.title")} level={1} action={<Link to="/">{t("nothingHere.home")}</Link>}>
+    <EmptyState icon="search" title={t("nothingHere.title")} level={1} action={
+        <Link to="/" className={buttonClass("secondary", "no-underline")}>
+          {t("nothingHere.home")}
+        </Link>
+      }>
       {t("nothingHere.body")}
     </EmptyState>
   );

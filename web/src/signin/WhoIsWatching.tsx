@@ -152,7 +152,7 @@ function PinScreen({ pick, main }: { pick: Pick; main?: Pick }) {
         {page}
         <Panel className="pin-screen">
           {head(t("pin.restingTitle", { name: pick.name }))}
-          <p className="mt-4 text-lg text-ink-soft [text-wrap:pretty]">
+          <p className="mt-4 max-w-[34rem] text-lg text-ink-soft [text-wrap:pretty]">
             {t("pin.resting")} {restingFor(pin.resting)} {t("pin.orAnother")}
           </p>
           <div className="mt-8">
@@ -170,7 +170,7 @@ function PinScreen({ pick, main }: { pick: Pick; main?: Pick }) {
         {page}
         <Panel className="pin-screen">
           {head(t("pin.stoppedTitle", { name: pick.name }))}
-          <p className="mt-4 text-lg text-ink-soft [text-wrap:pretty]">
+          <p className="mt-4 max-w-[34rem] text-lg text-ink-soft [text-wrap:pretty]">
             {t("pin.stopped")} {main && main.id !== pick.id && t("pin.stoppedWho", { main: main.name })}
           </p>
           {back}

@@ -26,11 +26,17 @@
 
 /* Who's watching?: the warmest screen, under a soft sand light. */
 #content:has(> .who) {
+  /* The faces' row as wide as the comp's: four across. */
+  grid-template-columns: minmax(0, 1fr);
   background: radial-gradient(
     ellipse 55% 50% at 50% 46%,
     color-mix(in srgb, var(--color-profile-sand) 55%, transparent),
     transparent 72%
   );
+}
+/* As wide as the comp's panel: four faces in a row. */
+.who {
+  max-width: 46rem;
 }
 .who-faces {
   display: flex;
@@ -228,15 +234,18 @@ html.tv div:has(> #content > :is(.who, .pin-screen)) > aside {
 }
 html.tv #content:has(> :is(.who, .pin-screen)) {
   grid-column: 1 / -1;
-  /* From the top, not centered in a height the TV's zoom may have grown. */
-  align-content: start;
-  padding-top: 64px;
+}
+/* The light behind the faces, which sit at the top of the TV's screen. */
+html.tv #content:has(> .who) {
+  background-position: 50% 0;
+  background-size: 100% 70vh;
+  background-repeat: no-repeat;
 }
 /* The faces in a row across the screen; the PIN in the middle of it. */
 html.tv .who {
   max-width: none;
 }
-html.tv .pin-screen {
+html.tv .pin-screen:has(form) {
   width: auto;
   max-width: none;
   justify-self: center;
@@ -263,6 +272,8 @@ html.tv .who-choice:focus-visible .who-face {
 html.tv .pin-screen form {
   display: grid;
   grid-template-columns: auto auto;
+  /* The field, its label and its note together; the keys span the rest. */
+  grid-template-rows: auto auto auto 1fr;
   column-gap: 48px;
   align-items: start;
 }
@@ -287,6 +298,21 @@ html.tv .pin-key:focus-visible,
 html.tv .pin-input:focus-visible {
   outline-width: 4px;
   outline-offset: 4px;
+}
+
+/* On a TV the menu's names at the TV's size, and the menu within the window. */
+html.tv .sw-choice {
+  width: 68px;
+}
+html.tv [role="dialog"]:has(.sw-choice, .pin-menu) {
+  max-height: calc(100vh - 80px);
+  overflow-y: auto;
+}
+/* Under the TV's zoom, the window's height is in zoomed pixels. */
+@media (min-width: 1600px) {
+  html.tv [role="dialog"]:has(.sw-choice, .pin-menu) {
+    max-height: calc(100vh / 1.5 - 80px);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
