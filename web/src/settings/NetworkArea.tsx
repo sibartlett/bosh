@@ -5,12 +5,17 @@
 // addresses and relays come later.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import { api, call } from "../api";
 import { date } from "../format";
 import type { components } from "../schema";
 import { Badge, Button, Field, Notice, Problem, Skeleton, Switch } from "../ui";
 import { AreaHead, AskFirst, asError, fieldError, LaterNote, Section, useSay } from "./common";
+
+/** Bosh's option to listen on the network, as it takes it: the same in every language. */
+const LISTEN = "--listen 0.0.0.0:2674";
+/** Docker Compose's setting for the host's network: the same in every language. */
+const HOST_NETWORK = "network_mode: host";
 
 type Status = components["schemas"]["NetworkStatus"];
 type Added = components["schemas"]["AddedDevice"];
@@ -76,12 +81,12 @@ function Casting({ status }: { status: Status }) {
       {save.error != null && <Problem error={asError(save.error)} />}
       {!status.reachable && (
         <Notice tone="problem" title={t("network.unreachable")}>
-          {t("network.unreachableMore")}
+          <Trans t={t} i18nKey="network.unreachableMore" components={{ listen: <code className="font-mono">{LISTEN}</code> }} />
         </Notice>
       )}
       {status.docker_bridge && (
         <Notice tone="trouble" title={t("network.bridge")}>
-          {t("network.bridgeMore")}
+          <Trans t={t} i18nKey="network.bridgeMore" components={{ host: <code className="font-mono">{HOST_NETWORK}</code> }} />
         </Notice>
       )}
       <p className="text-sm text-muted">{t("network.whoCasts")}</p>

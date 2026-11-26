@@ -1,0 +1,11 @@
+{
+  "status": {
+    "lastGood": "Last good backup {{when}}.",
+    "noneYet": "No good backup yet.",
+    "checked": "Checked, and it opens on this version.",
+    "next": "Next: {{when}}.",
+    "today": "today at {{time}}",
+    "tomorrow": "tomorrow at {{time}}",
+    "onDay": "{{day}} at {{time}}"
+  }
+}

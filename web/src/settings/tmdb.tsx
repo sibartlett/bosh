@@ -2,6 +2,7 @@
 // share it: whether this copy has one built in, the owner's connection,
 // saving a key (checked with TMDB before it's kept), why TMDB refused one,
 // and the credit its terms ask for.
+import { useTranslation } from "react-i18next";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, call } from "../api";
 import type { components } from "../schema";
@@ -85,6 +86,7 @@ export function useSaveTmdbKey(connection: Connection | null, onSaved?: () => vo
 
 /** The credit TMDB's terms ask for, with its logo in its own colors. */
 export function TmdbCredit({ className, also }: { className?: string; also?: string }) {
+  const { t } = useTranslation(["common", "settings"]);
   return (
     <p className={className ?? "flex flex-wrap items-center gap-3 text-sm text-muted"}>
       <img src={tmdbLogo} width={96} height={12} alt={t("settings:tmdb.logo")} className="h-auto w-24 shrink-0" />

@@ -7,7 +7,7 @@
 // unless the test was going to fail anyway.
 import { configure } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
-import { i18n } from "./i18n";
+import { i18n, LATER, loadWords } from "./i18n";
 
 /** How long a wait for the page to show something may take, in ms. */
 export const WAIT_MS = 5000;
@@ -24,6 +24,11 @@ const waitFor = vi.waitFor;
 const waitUntil = vi.waitUntil;
 vi.waitFor = ((callback, options?: Options) => waitFor(callback, withLimit(options))) as typeof vi.waitFor;
 vi.waitUntil = ((callback, options?: Options) => waitUntil(callback, withLimit(options))) as typeof vi.waitUntil;
+
+// The words pages loaded on demand bring (i18n.ts), there from the start:
+// a test may draw such a page directly. i18n.test.tsx checks each page
+// asks for those it shows.
+await loadWords(LATER);
 
 // A key the client asks for that English lacks fails the test that asked:
 // `tsc` catches a key written out, this one made at run time

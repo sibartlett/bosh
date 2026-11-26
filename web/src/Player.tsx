@@ -16,6 +16,7 @@
 //
 // Drawn on night over the whole window, with controls that hide while it
 // plays; left while it plays, it carries on small in a corner (player/layer).
+import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useLocation, useNavigate } from "react-router";
@@ -125,6 +126,7 @@ export function PlayerPage(props: {
   /** Brings the small player back over the window. */
   onExpand: (title?: string) => void;
 }) {
+  const { t } = useTranslation(["common", "player"]);
   const { work, mini } = props;
   const location = useLocation();
   const navigate = useNavigate();
@@ -1268,6 +1270,7 @@ function Playing(props: {
   /** The browser wouldn't play it with sound on taking over: it plays muted. */
   onMuted: () => void;
 }) {
+  const { t } = useTranslation(["common", "player"]);
   const { decision, active } = props;
   const ref = useRef<HTMLVideoElement>(null);
   // hls.js has attached and read the playlist: text tracks added now stay.

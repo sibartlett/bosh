@@ -1,0 +1,99 @@
+{
+  "account": {
+    "codeLength": "Enter all 12 characters of the code.",
+    "notACode": "That isn't a setup code. Codes use letters and the numbers 2 to 9.",
+    "wrongCode": "That code doesn't match. The server makes a new one each time it starts, so check the newest line in the log.",
+    "tooMany": "Too many tries. {{wait}}",
+    "checking": "Checking…",
+    "codePageTitle": "Setup code · Setup · Bosh",
+    "accountPageTitle": "Your account · Setup · Bosh",
+    "ways": {
+      "docker": "Docker",
+      "service": "Service",
+      "hand": "Started by hand"
+    },
+    "codeTitle": "Enter the setup code",
+    "codeLede": "Bosh prints a setup code in its log when it starts. It proves you're the one running the server.",
+    "codeLabel": "Setup code",
+    "codeHint": "Dashes and capitals don't matter. You can paste the whole log line.",
+    "continue": "Continue",
+    "whereTitle": "Where to find the code",
+    "howRun": "How do you run Bosh?",
+    "runDocker": "Run <command/>",
+    "copied": "Copied",
+    "copyRefused": "The browser didn't let Bosh copy it. Select the command to copy it.",
+    "copy": "Copy",
+    "inLogFile": "In its log file, <log/> in the server's data folder.",
+    "inTerminal": "In the terminal you started it from.",
+    "lookFor": "Look for this line:",
+    "openLink": "Open the link in that line, or type its code below.",
+    "restartNewCode": "Restarting the server makes a new code, so use the newest line.",
+    "rules": {
+      "label": "Password rules",
+      "atMost": "At most 256 characters",
+      "atLeast": "At least 8 characters",
+      "notName": "Not your sign-in name",
+      "notCommon": "Not a common password",
+      "notCommonChecked": "Not a common password (checked when you continue)",
+      "done": "Done:",
+      "notYet": "Not yet:"
+    },
+    "chooseName": "Choose a sign-in name.",
+    "choosePassword": "Choose a password.",
+    "useAtLeast": "Use at least 8 characters.",
+    "useAtMost": "Use at most 256 characters.",
+    "notYourName": "Your password can't be your sign-in name.",
+    "common": "That's a common password, so it's easy to guess. Choose another.",
+    "title": "Create your account",
+    "lede": "This is the owner's account. It manages the server and everyone you invite.",
+    "fromLink": "The setup code came with the link, so that step is done.",
+    "name": "Sign-in name",
+    "nameHint": "You'll type it to sign in. Capitals don't matter.",
+    "password": "Password",
+    "profile": "Profile name (optional)",
+    "profileHint": "What Home calls you. Leave it empty to use your sign-in name.",
+    "creating": "Creating your account…",
+    "create": "Create account",
+    "codePlaceholder": "XXXX-XXXX-XXXX"
+  },
+  "steps": {
+    "code": {
+      "name": "Setup code",
+      "inSentence": "setup code"
+    },
+    "account": {
+      "name": "Your account",
+      "inSentence": "your account",
+      "rail": "Account"
+    },
+    "server": {
+      "name": "Your server",
+      "inSentence": "your server",
+      "rail": "Server",
+      "later": "Settings → Server"
+    },
+    "libraries": {
+      "name": "Libraries",
+      "inSentence": "libraries",
+      "later": "Settings → Libraries"
+    },
+    "playback": {
+      "name": "Playback",
+      "inSentence": "playback",
+      "later": "Settings → Playback"
+    }
+  },
+  "rail": {
+    "label": "Setup",
+    "done": "Done:",
+    "skippedMark": "Skipped:",
+    "skipped": "Skipped",
+    "stepOf": "Step {{at}} of {{all}}: <name/>",
+    "skipAny": "Skip any of these and find them later in Settings.",
+    "finishLater": "Finish setup later"
+  },
+  "restore": {
+    "instead": "Moving a server, or starting again after losing one?",
+    "insteadLink": "Restore it from a backup"
+  }
+}

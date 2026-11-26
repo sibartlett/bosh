@@ -5,7 +5,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { clock, count, decimal, resolution } from "../format";
-import { i18n, locale, t as say } from "../i18n";
+import { i18n, t as say } from "../i18n";
 import { qualityLabel, type QualityName } from "../quality";
 import type { components } from "../schema";
 import { PIcon } from "./icons";
@@ -166,7 +166,7 @@ export function TracksPanel(props: {
       </div>
       <div className="p-rows">
         <Row
-          value={t("panels.styleValue", { size: named(style.size), color: named(style.color).toLocaleLowerCase(locale()) })}
+          value={t(`panels.styleValue.${style.color}`, { size: named(style.size) })}
           onOpen={() => props.onView("style")}
         >
           {t("panels.style")}

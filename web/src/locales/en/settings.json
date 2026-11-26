@@ -1,76 +1,7 @@
 {
-  "areas": {
-    "libraries": {
-      "name": "Libraries",
-      "line": "Your libraries, the folders each one reads, and their scans."
-    },
-    "playback": {
-      "name": "Playback",
-      "line": "The transcoder, its limits, video conversion and subtitles."
-    },
-    "live-tv": {
-      "name": "Live TV",
-      "line": "Providers, channels, guides and recordings."
-    },
-    "users": {
-      "name": "Users",
-      "line": "Accounts and profiles, invitations, and how people sign in."
-    },
-    "sharing": {
-      "name": "Sharing",
-      "line": "Who this server shares with, and what each one gets."
-    },
-    "server": {
-      "name": "Server",
-      "line": "Its name, language and country, identity, updates, storage, and restarting."
-    },
-    "network": {
-      "name": "Network",
-      "line": "Casting to TVs on your network; later, watching away from home, addresses and relays."
-    },
-    "connections": {
-      "name": "Connections",
-      "line": "The services Bosh talks to, like TMDB, with their health and settings."
-    },
-    "servers": {
-      "name": "Servers",
-      "line": "Other servers this one uses, and how it reaches each."
-    },
-    "other-apps": {
-      "name": "Other apps",
-      "line": "Jellyfin apps and Plex-compatible tools."
-    },
-    "automation": {
-      "name": "Automation",
-      "line": "Radarr and Sonarr, and requests."
-    },
-    "notifications": {
-      "name": "Notifications",
-      "line": "Email, ntfy and Discord, for everyone on the server."
-    },
-    "backups": {
-      "name": "Backups",
-      "line": "When backups run, where they go, and restoring one."
-    },
-    "logs": {
-      "name": "Logs",
-      "line": "The server's log, with secrets already removed."
-    }
-  },
-  "groups": {
-    "media": "Media",
-    "people": "People",
-    "server": "This server",
-    "upkeep": "Upkeep"
-  },
-  "title": "Settings",
   "notAdmin": "Settings are for the server's administrators. Ask the owner if something needs changing.",
   "forAdmins": "For administrators: the whole server's settings.",
   "laterArea": "This area comes in a later version of Bosh. Its entry is here so Settings shows its whole shape.",
-  "saved": "Saved",
-  "wentWrong": "Something went wrong.",
-  "comingLater": "Coming later",
-  "cancel": "Cancel",
   "place": {
     "serversNamed": "The server's ({{named}})",
     "servers": "The server's"
@@ -158,9 +89,9 @@
     "castOnHint": "On: Bosh looks for Google Cast and AirPlay devices when someone opens the cast menu, and plays on them.",
     "castOffHint": "Off: Bosh doesn't look for devices on your network, and lists none.",
     "unreachable": "Devices can't reach Bosh.",
-    "unreachableMore": "Bosh listens only on this computer, behind a reverse proxy, so a TV can't fetch what it plays. Start it listening on the network (--listen 0.0.0.0:2674, or your port) to cast.",
+    "unreachableMore": "Bosh listens only on this computer, behind a reverse proxy, so a TV can't fetch what it plays. Start it listening on the network (<listen/>, or your port) to cast.",
     "bridge": "Bosh runs in Docker without the host's network.",
-    "bridgeMore": "Looking for devices doesn't reach past Docker's own network, and a TV can't fetch what it plays from Bosh's address there. Run the container with the host's network (network_mode: host) to cast.",
+    "bridgeMore": "Looking for devices doesn't reach past Docker's own network, and a TV can't fetch what it plays from Bosh's address there. Run the container with the host's network (<host/>) to cast.",
     "whoCasts": "For now, the profiles of the owner's account cast. Accounts marked as your household's will, once Bosh can mark them.",
     "added": "Added {{name}}.",
     "forgot": "Forgot {{name}}.",

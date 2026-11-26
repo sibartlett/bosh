@@ -9,7 +9,7 @@ import { startTv } from "./shell/tv";
 import "./styles.css";
 
 // English until someone signs in: their profile's then (App.tsx).
-setLanguage("en");
+void setLanguage("en");
 
 // A TV's browser lays out for the sofa, and its remote's arrows move focus.
 startTv();

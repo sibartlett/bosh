@@ -20,6 +20,9 @@ import { Button, cx, Field, Icon, Notice } from "../ui";
 import { startSetup } from "./progress";
 import { Steps } from "./Steps";
 
+/** The server's log, from its data folder: the same in every language. */
+const LOG_FILE = "logs/bosh.log";
+
 /** What setup codes are written with: no 0, O, 1 or I to misread. */
 const codeLetters = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{12}$/;
 
@@ -337,7 +340,7 @@ function WhereToFind() {
           </>
         ) : way === "service" ? (
           <>
-            <Trans t={t} i18nKey="account.inLogFile" components={{ code: <code className="rounded-xs bg-well px-1.5 py-0.5 font-mono text-[.92em] text-ink" /> }} />
+            <Trans t={t} i18nKey="account.inLogFile" components={{ log: <code className="rounded-xs bg-well px-1.5 py-0.5 font-mono text-[.92em] text-ink">{LOG_FILE}</code> }} />
           </>
         ) : (
           t("account.inTerminal")

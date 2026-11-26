@@ -131,6 +131,7 @@ function words(problem: Problem, name: string, admin: boolean): { title: string;
 }
 
 export function ErrorCard(props: { problem: Problem; title: string | null; admin: boolean; onRetry: () => void; onBack: () => void }) {
+  const { t } = useTranslation(["common", "player"]);
   const said = words(props.problem, props.title ?? t("player:cards.this"), props.admin);
   const reasons = props.problem.kind === "not-playable" ? props.problem.reasons : [];
   // Unavailable and Nothing here aren't failures: neutral, the offline icon for the one.

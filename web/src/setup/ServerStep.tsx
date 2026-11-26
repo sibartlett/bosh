@@ -69,7 +69,9 @@ function ServerForm(
   // settings suggest the language and country.
   const confirmed = props.saved.name != null;
   const [guess] = useState(() => (confirmed ? props.saved : browserPlace(props.saved)));
-  const [name, setName] = useState(props.saved.name ?? t("server.suggested", { name: props.me.profile.name }));
+  // Until it's typed in, the name suggested, in the language shown.
+  const [typed, setName] = useState(props.saved.name ?? null);
+  const name = typed ?? t("server.suggested", { name: props.me.profile.name });
   const [language, setLanguage] = useState(guess.language);
   const [country, setCountry] = useState(guess.country);
   const [fromBrowser, setFromBrowser] = useState(!confirmed);

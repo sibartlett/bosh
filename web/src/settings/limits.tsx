@@ -1,8 +1,8 @@
 // The transcoder's limits (DESIGN.md#form-fields-and-errors): a number
 // with − and +, the same in setup's Playback step and Settings → Playback,
 // with the same labels (Video conversions, All streams).
+import { useTranslation } from "react-i18next";
 import { count } from "../format";
-import { t } from "../i18n";
 import type { components } from "../schema";
 import { NumberStepper } from "../ui";
 
@@ -24,6 +24,7 @@ export function LimitStepper(props: {
   value?: number;
   onChange: (n: number) => void;
 }) {
+  const { t } = useTranslation(["common", "settings"]);
   const shown = props.value ?? limitShown(props.limit);
   return (
     <div className="flex flex-col gap-1.5">

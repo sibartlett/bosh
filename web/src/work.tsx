@@ -1182,6 +1182,12 @@ function fieldLabel(field: string): string {
   return i18n.exists(key) ? t(key as `work:fields.${"title" | "sort_title" | "original_title" | "date" | "content_rating" | "genres" | "tagline" | "summary"}`) : field;
 }
 
+/** That a field was saved: "Saved sort title.", a sentence of each field's own; one the client doesn't know, as the server names it. */
+function savedWords(field: string): string {
+  const key = `work:edit.savedField.${field}`;
+  return i18n.exists(key) ? t(key as `work:edit.savedField.${"title" | "sort_title" | "original_title" | "date" | "content_rating" | "genres" | "tagline" | "summary"}`) : t("work:edit.saved", { label: field });
+}
+
 /** A field's value as its control shows it: genres joined by commas, which `valueOf` splits on, in every language. */
 function valueText(value: unknown): string {
   if (Array.isArray(value)) return value.map(String).join(", ");
@@ -1218,7 +1224,9 @@ function EditBody({ work, onClose }: { work: WorkDetail; onClose: () => void }) 
     queryFn: () => call(api.GET("/api/v1/works/{id}/fields", { params: { path: { id: work.id } } })),
     staleTime: 0,
   });
-  const [said, setSaid] = useState(() => t("edit.saveAsYouGo"));
+  // The last change, said in the language shown: none yet, a field saved
+  // or gone back, or nothing after a failure (its field says why).
+  const [said, setSaid] = useState<{ field: string; revert: boolean } | "failed" | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const change = useMutation({
     mutationFn: (body: { field: string; set?: unknown; revert?: true }) =>
@@ -1231,14 +1239,13 @@ function EditBody({ work, onClose }: { work: WorkDetail; onClose: () => void }) 
     onSuccess: (answer: WorkFields, body) => {
       client.setQueryData(key, answer);
       void client.invalidateQueries({ queryKey: ["work", work.id] });
-      const label = fieldLabel(body.field);
-      setSaid(body.revert ? t("edit.wentBack", { label }) : t("edit.saved", { label: label.toLocaleLowerCase(locale()) }));
+      setSaid({ field: body.field, revert: !!body.revert });
       setErrors(({ [body.field]: _, ...rest }) => rest);
     },
     onError: (error, body) => {
       const why = error instanceof Failure ? (Object.values(error.fields)[0] ?? error.message) : error.message;
       setErrors((now) => ({ ...now, [body.field]: why }));
-      setSaid("");
+      setSaid("failed");
     },
   });
   if (fields.error && !fields.data) return <Problem error={fields.error} retry={() => void fields.refetch()} />;
@@ -1261,7 +1268,7 @@ function EditBody({ work, onClose }: { work: WorkDetail; onClose: () => void }) 
       </form>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted" aria-live="polite">
-          {said}
+          {said === null ? t("edit.saveAsYouGo") : said === "failed" ? null : said.revert ? t("edit.wentBack", { label: fieldLabel(said.field) }) : savedWords(said.field)}
         </p>
         <Button kind="primary" onClick={onClose}>
           {t("done")}

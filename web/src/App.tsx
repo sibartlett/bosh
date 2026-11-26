@@ -2,13 +2,13 @@
 // the shell (DESIGN.md#the-shell) around Home, the libraries, a work's
 // page and search; the player covers the whole window.
 import { useQuery } from "@tanstack/react-query";
-import { lazy, Suspense, useEffect, type ReactNode } from "react";
+import { lazy, Suspense, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Navigate, Outlet, Route, Routes, useLocation, useOutletContext } from "react-router";
 import type { Me } from "./api";
 import { ConfirmAdmin } from "./confirm/ConfirmAdmin";
 import { HomePage } from "./home";
-import { setLanguage, type Language } from "./i18n";
+import { useLanguage, withWords, type Language } from "./i18n";
 import { PlayerLayer, PlayerRoute } from "./player/layer";
 import { LibraryPage } from "./library";
 import { PersonPage } from "./person";
@@ -25,16 +25,16 @@ import { WorkPage } from "./work";
 import { LoadBoundary, Logo, Problem, Spinner } from "./ui";
 
 // Settings load on demand (DESIGN.md#mapping-to-the-stack).
-const SettingsPage = lazy(() => import("./settings/SettingsPage"));
+const SettingsPage = lazy(() => withWords(import("./settings/SettingsPage"), ["settings", "backups", "users", "limits", "account"]));
 
 // Account loads on demand, as Settings do.
-const AccountPage = lazy(() => import("./account/AccountPage"));
+const AccountPage = lazy(() => withWords(import("./account/AccountPage"), ["account", "limits", "settings"]));
 
 // Setup loads on demand: it's seen once.
-const SetupPage = lazy(() => import("./setup/SetupPage"));
+const SetupPage = lazy(() => withWords(import("./setup/SetupPage"), ["setup", "backups", "settings"]));
 
 // An invitation is opened once, too.
-const InvitePage = lazy(() => import("./signin/InvitePage"));
+const InvitePage = lazy(() => withWords(import("./signin/InvitePage"), ["setup"]));
 
 export function App() {
   useTvFocus();
@@ -64,13 +64,22 @@ function Pages() {
           </LoadBoundary>
         }
       />
-      <Route path="/sign-in" element={<SignInPage />} />
+      <Route
+        path="/sign-in"
+        element={
+          <SignedOut>
+            <SignInPage />
+          </SignedOut>
+        }
+      />
       <Route
         path="/invite/:code?"
         element={
           <LoadBoundary what={t("loads.invite")}>
             <Suspense fallback={<Starting />}>
-              <InvitePage />
+              <SignedOut>
+                <InvitePage />
+              </SignedOut>
             </Suspense>
           </LoadBoundary>
         }
@@ -162,7 +171,12 @@ function WithMe({ children }: { children: (me: Me) => ReactNode }) {
 function SignedIn({ children }: { children: (me: Me) => ReactNode }) {
   const setup = useQuery(setupQuery);
   const me = useQuery({ ...meQuery, enabled: setup.data?.needed === false });
-  useProfileLanguage(me.data);
+  // Their profile's language, before anything of theirs is drawn; once
+  // drawn, a change redraws the page in place rather than starting it
+  // over. Another profile waits for its own.
+  const shown = useLanguage(me.data ? languageOf(me.data) : undefined);
+  const drawn = useRef<string | null>(null);
+  if (shown && me.data) drawn.current = me.data.profile.id;
   // Only when nothing is known yet: a failure later leaves the page as it
   // is (in the shell, the server bar says when the server is out of reach).
   if (setup.error && !setup.data)
@@ -181,7 +195,7 @@ function SignedIn({ children }: { children: (me: Me) => ReactNode }) {
         <Problem error={me.error} retry={() => void me.refetch()} />
       </Outside>
     );
-  if (!me.data) return <Starting />;
+  if (!me.data || !(shown || drawn.current === me.data.profile.id)) return <Starting />;
   // A password an administrator set: the person's own first (the server
   // refuses the rest until then). Absent from older servers: as false.
   if (me.data.account.password_change_needed === true) return <ChoosePasswordPage me={me.data} />;
@@ -189,19 +203,25 @@ function SignedIn({ children }: { children: (me: Me) => ReactNode }) {
 }
 
 /**
- * The language someone reads Bosh in: their profile's, set as they sign in
- * (specs/web.md#languages). Profiles don't carry one yet, so it's English;
- * when they do, this is the one place that changes.
+ * The language someone reads Bosh in: their profile's, shown before the
+ * pages behind sign-in draw (specs/web.md#languages). Profiles don't
+ * carry one yet, so it's English; when they do, this is the one place
+ * that changes.
  */
 function languageOf(_me: Me): Language {
   return "en";
 }
 
-function useProfileLanguage(me: Me | undefined) {
-  useEffect(() => {
-    if (me) setLanguage(languageOf(me));
-  }, [me]);
+/**
+ * A page of no one signed in (sign-in, an invitation), in English
+ * (main.tsx): the language of whoever was signed in goes as they sign
+ * out. Setup keeps the one shown: English at first, the owner's when
+ * Bosh sends them back from its pages to finish it.
+ */
+function SignedOut({ children }: { children: ReactNode }) {
+  return useLanguage("en") ? children : <Starting />;
 }
+
 /** The pages before signing in: the logo in its corner, the panel centered on the window. */
 function Outside({ children }: { children: ReactNode }) {
   return (

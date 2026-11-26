@@ -3,7 +3,6 @@
 // field, when it failed.
 import { useId, useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { locale } from "../i18n";
 import { cx } from "./cx";
 import { Icon } from "./Icon";
 
@@ -61,7 +60,7 @@ export function Field({ label, hint, error, invalid, describedBy, children, clas
               type="button"
               className="absolute inset-y-1 right-1 cursor-pointer rounded-sm px-3 text-sm font-semibold text-ink-soft hover:text-ink"
               aria-pressed={shown}
-              aria-label={t(shown ? "field.hideLabel" : "field.showLabel", { label: label.toLocaleLowerCase(locale()) })}
+              aria-label={t(shown ? "field.hideLabel" : "field.showLabel", { label })}
               onClick={() => setShown(!shown)}
             >
               {shown ? t("field.hide") : t("field.show")}

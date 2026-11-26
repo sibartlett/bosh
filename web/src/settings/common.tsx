@@ -3,6 +3,7 @@
 // what saved, the quiet "Saved" mark, an area's heading, a section, a
 // choice from a list, and the question before what can't be undone. The
 // look comes from the shared components (web/src/ui).
+import { useTranslation } from "react-i18next";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { call, Failure } from "../api";
@@ -37,6 +38,7 @@ export function useSay() {
 
 /** "Saved", quietly, beside what saved; the live region reads it out. */
 export function SavedMark({ shown }: { shown: boolean }) {
+  const { t } = useTranslation(["common", "settings"]);
   if (!shown) return null;
   return (
     <span className="inline-flex items-center gap-1 text-sm text-primary-strong" aria-hidden="true">
@@ -69,6 +71,7 @@ export function AreaHead(props: {
   line?: ReactNode;
   action?: ReactNode;
 }) {
+  const { t } = useTranslation(["common", "settings"]);
   const back = props.back ?? { to: "/settings", label: t("settings:title") };
   const line = props.line ?? (props.title ? undefined : areaLine(props.area));
   return (
@@ -91,6 +94,7 @@ export function AreaHead(props: {
 
 /** What an area doesn't hold yet, that a later version brings. */
 export function LaterNote({ children }: { children: ReactNode }) {
+  const { t } = useTranslation(["common", "settings"]);
   return <Notice tone="trouble" title={t("settings:comingLater")} className="max-w-[44rem]">{children}</Notice>;
 }
 
@@ -150,6 +154,7 @@ export function AskFirst(props: {
   onConfirm: () => void;
   onCancel: () => void;
 }) {
+  const { t } = useTranslation(["common", "settings"]);
   // The safe choice has focus once the dialog is open (its own effect
   // opens it, before this one runs).
   const cancel = useRef<HTMLButtonElement>(null);

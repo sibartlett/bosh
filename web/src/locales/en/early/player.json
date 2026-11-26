@@ -1,0 +1,41 @@
+{
+  "play": {
+    "resume": "Resume",
+    "play": "Play",
+    "startingOn": "Starting {{title}} on {{name}}…",
+    "playingOn": "Playing {{title}} on {{name}}.",
+    "cantPlayOn": "Can't play on {{name}}: {{why}}",
+    "verbOn": "{{verb}} on {{where}}",
+    "moreWays": "More ways to play",
+    "justThisTime": "Just this time",
+    "fromStart": "From the start",
+    "onWhere": "On {{where}}",
+    "hereInBrowser": "Here, in this browser",
+    "verbHere": "{{verb}} here",
+    "inBrowser": "In this browser",
+    "progress": "Playback progress"
+  },
+  "unavailable": {
+    "unreachableSince": "<root/>, which the server hasn't been able to reach since {{when}}",
+    "unreachable": "<root/>, which the server can't reach right now",
+    "title": "Can't play right now.",
+    "trying": "Trying…",
+    "tryAgain": "Try again",
+    "seeLocation": "See the location in Settings",
+    "seeLocations": "See the locations in Settings",
+    "inAFolder": "Its files are in a folder the server can't reach right now.",
+    "inFolder": "Its files are in <folder/>.",
+    "inFolders": "Its files are in folders the server can't reach:",
+    "since": "since {{when}}",
+    "nothingRemovedFolders": "Nothing has been removed: it plays again when the folders are back.",
+    "nothingRemovedFolder": "Nothing has been removed: it plays again when the folder is back.",
+    "stillFolders": "Still can't play: the folders are still out of reach.",
+    "stillFolder": "Still can't play: the folder is still out of reach.",
+    "whoBrings": "The person who runs this server can bring it back."
+  },
+  "layer": {
+    "what": "The player",
+    "starting": "Starting…"
+  },
+  "andLast": " and "
+}

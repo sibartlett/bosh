@@ -236,6 +236,7 @@ function Biography({ text }: { text: string }) {
 
 /** One of their works: its poster, title, year and their part. */
 function WorkCard({ work: credit }: { work: PersonWork }) {
+  const { t } = useTranslation(["common", "person"]);
   const { work } = credit;
   const part = partIn(credit);
   const label = [work.title, work.year, part, work.available ? null : t("person:unavailable")].filter((x) => x != null && x !== "").join(", ");

@@ -23,41 +23,6 @@
     "subtitle_format": "This browser doesn't show the subtitles' format, so they're drawn into the video.",
     "subtitles_left_out": "The subtitles chosen can't be shown here."
   },
-  "play": {
-    "resume": "Resume",
-    "play": "Play",
-    "startingOn": "Starting {{title}} on {{name}}…",
-    "playingOn": "Playing {{title}} on {{name}}.",
-    "cantPlayOn": "Can't play on {{name}}: {{why}}",
-    "verbOn": "{{verb}} on {{where}}",
-    "moreWays": "More ways to play",
-    "justThisTime": "Just this time",
-    "fromStart": "From the start",
-    "onWhere": "On {{where}}",
-    "hereInBrowser": "Here, in this browser",
-    "verbHere": "{{verb}} here",
-    "inBrowser": "In this browser",
-    "progress": "Playback progress"
-  },
-  "unavailable": {
-    "unreachableSince": "<root/>, which the server hasn't been able to reach since {{when}}",
-    "unreachable": "<root/>, which the server can't reach right now",
-    "title": "Can't play right now.",
-    "trying": "Trying…",
-    "tryAgain": "Try again",
-    "seeLocation": "See the location in Settings",
-    "seeLocations": "See the locations in Settings",
-    "inAFolder": "Its files are in a folder the server can't reach right now.",
-    "inFolder": "Its files are in <folder/>.",
-    "inFolders": "Its files are in folders the server can't reach:",
-    "since": "since {{when}}",
-    "nothingRemovedFolders": "Nothing has been removed: it plays again when the folders are back.",
-    "nothingRemovedFolder": "Nothing has been removed: it plays again when the folder is back.",
-    "stillFolders": "Still can't play: the folders are still out of reach.",
-    "stillFolder": "Still can't play: the folder is still out of reach.",
-    "whoBrings": "The person who runs this server can bring it back."
-  },
-  "andLast": " and ",
   "cards": {
     "cancelBackTo": "Cancel and go back to <title/>",
     "backTo": "Back to <title/>",
@@ -147,10 +112,6 @@
     "value": "{{at}} of {{length}}",
     "valueInChapter": "{{at}} of {{length}}, {{chapter}}"
   },
-  "layer": {
-    "what": "The player",
-    "starting": "Starting…"
-  },
   "upNext": {
     "paused": "Up next, paused",
     "in": "Up next, in {{left, number}} s",
@@ -184,7 +145,11 @@
     "audioUnknown": "The file's own audio. Its tracks aren't known yet.",
     "subtitles": "Subtitles",
     "off": "Off",
-    "styleValue": "{{size}}, {{color}}",
+    "styleValue": {
+      "White": "{{size}}, white",
+      "Yellow": "{{size}}, yellow",
+      "Spring": "{{size}}, spring"
+    },
     "style": "Subtitle style",
     "timing": "Subtitle timing",
     "backToTracks": "Back to audio and subtitles",
