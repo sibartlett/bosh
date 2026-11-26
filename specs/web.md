@@ -810,19 +810,171 @@ and Upkeep (Automation, Notifications, Backups, Logs).
 
 ## Activity
 
-For administrators, confirmed as for [Administration](#administration).
+What's playing, what the server is doing, and what was watched, for
+administrators, confirmed as for [Administration](#administration). Its
+own area at `/activity`, not part of Settings: it's looked at, not
+changed, it updates live, and its cards and charts need the width that
+Settings' side list takes. The user menu gives administrators an
+**Activity** row with what's playing ("5 playing"), on every width.
+Settings → Playback links to it for what's converting now. Four tabs, in
+the address: **Now playing** (the first, with its count), **Tasks**, the
+**Dashboard** and **History**. A quiet "Live" says updates are arriving.
+The design is [DESIGN.md](../DESIGN.md#activity)'s.
 
+**Whose activity.** The owner sees everyone's. Another administrator
+sees members' accounts' sessions and plays, and their own account's, never
+the owner's or other administrators' accounts', which answer as not there
+([accounts.md](accounts.md#sessions)): Now playing, its totals, the menu's
+count and History all leave them out, and nothing says they were left out.
+The server's own numbers (the processor, memory, the transcoder's load,
+free space and the dashboard's charts) are the whole machine's, never
+split by account or person, as `/metrics`'s are
+([ops.md](ops.md#metrics)). So they include sessions the viewer can't
+see, and the difference between them and the cards can show that others
+are playing, and how many, never who or what; that's accepted, as it is
+for `/metrics`. Tasks never names who caused a job ("someone opened it"),
+only who paused a kind; a job caused by a hidden account's playback (its
+previews, its season's markers) is counted in its kind with no subject,
+and its id answers as not there to Run now and Cancel. Visibility is
+decided as each answer or event is made: when a role changes, live cards
+that are now hidden end for that viewer, and History is filtered by the
+roles as they are now. A filter naming a hidden profile or device answers
+as an unknown one does.
+
+- **Now playing**: one card per session, newest first:
+  - the title's picture, its name and episode, the place and length, and
+    progress; Paused or Buffering on the picture;
+  - who: the profile's picture and name; the device's name and the app
+    (Bosh, a Jellyfin app by name and version, Google Cast or AirPlay, and
+    who cast it);
+  - how it plays, in the player's play-mode words ("As it is",
+    "Streamed", "Streamed · Audio converted", "Video converted", "Video
+    and audio converted"); the quality chosen and playing, and what it
+    sends now;
+  - the copy it comes from ("From 4K · Dolby Vision"), and the server
+    when it isn't this one (a paired server by name, phase 2); the
+    library is in How it plays;
+  - home or away, and on demand the way it came (home network, Tailscale,
+    a reverse proxy, the relay) with the address;
+  - **How it plays**, on demand, as the player's panel has it: why, what
+    goes in and comes out, the transcoder that converts it (hardware or
+    the processor), and the last quality step.
+
+  Above the cards, the totals for the sessions shown: playing (and how
+  many paused), what's sent (and how much away from home), and the
+  sessions through the transcoder (and how many convert video). A disk
+  below its threshold also says so here, as a caution with a link to
+  Storage, so what needs a look isn't at the foot of The server. With
+  nothing playing, "Nothing's playing" and a link to History (none on a
+  server that has no plays yet).
+- **Stopping**: Stop… on a card asks first, naming the person, title and
+  device, with an optional message: none, a few ready ones ("The server
+  is restarting in a few minutes.", "Someone else needs the stream.",
+  "Time for bed.") or the administrator's own words, up to 200 characters.
+  The player shows it as it stops ("Simon stopped this: Time for bed.");
+  a Jellyfin app gets it as Jellyfin's message where the app shows
+  messages, then the stop; a cast device can't show one, and the dialog
+  says so. The card leaves and a line says what was stopped. A device that
+  doesn't answer is said to: the session ends by itself 90 seconds after
+  its last report ([playback.md](playback.md#sessions)).
+- **The server**, beside the cards on wide screens and after them on
+  narrow ones: the processor and memory over the last hour as sparklines,
+  for the computer and for Bosh (the server, its transcoder and the FFmpeg
+  it runs), each with its number now; the transcoder's sessions and video
+  conversions against their limits, and how many convert with the
+  hardware and on the processor; and free space, a row per disk, naming
+  what Bosh keeps there (the data folder, transcoding, backups,
+  recordings, the libraries' folders), with a warning under one that's
+  below its threshold ([ops.md](ops.md#disk-space)). A transcoder on
+  another computer adds its own processor and memory.
 - **Tasks**: the server's queue
-  ([overview.md](overview.md#work-and-the-scheduler)): what's running, what
-  waits by class and kind, and why; pause a kind, run one now, cancel a job.
-- **Now playing**: every session, with who, what, on which device, how it
-  plays and why, where the copy comes from, progress and bandwidth; an
-  administrator can stop one with a message.
-- **The dashboard**: streams and conversions over time, the transcoder's
-  load, the network, relayed streams, Live TV connections by provider, and
-  what each pairing uses.
-- **History**: plays across the server, filterable by profile, library and
-  device.
+  ([overview.md](overview.md#work-and-the-scheduler)):
+  - **Running now**: each job, its subject, its progress where it has one,
+    and what it holds (a disk, a transcoder slot, its turn with a
+    service); Cancel, which asks again first when the job is partway
+    ("Yes, cancel": it starts over next time).
+  - **In line**, by class in order (Waiting, Live, New, Upkeep, Idle),
+    each class with its kinds; classes with nothing in them fold into one
+    line at the end. For each kind, how many wait and why ("waiting its
+    turn with TMDB, which limits how fast Bosh asks", "waiting for the
+    disk /volume2", "giving way to playback",
+    "waiting for quiet: quiet hours start at 2:00 AM"). **Pause** and
+    **Resume** a kind (who paused it and when is said; a pause is kept in
+    the database, so it holds across restarts until someone resumes it); **Jobs** lists
+    its next few, each with **Run now** (it moves to the front, with what someone is
+    waiting on) and
+    **Cancel**, and how many more.
+  - **Trying again later**: failed jobs with the reason, the try and the
+    next time; Try now and Cancel.
+  - **Coming up**: the scheduler's next runs (the daily backup, refreshes,
+    walks of locations that can't be watched).
+  - A canceled job is queued again when it's next needed; canceling one
+    that hasn't started asks nothing.
+- **The dashboard**, over the last 24 hours (by hour), 7 days or 30 days
+  (by day): sessions by how they play; the transcoder's video conversions
+  against its limit, with the share converted by hardware; what the network
+  sent, at home and away, and what was relayed; the processor, the
+  computer's and Bosh's. Live TV connections by provider come with Live
+  TV (phase 3), and what each pairing uses with pairing (phases 2 and 4),
+  each said as to come until then. Each chart has a line saying what
+  matters ("Busiest at 9 PM: 8 sessions at once"), a value under the
+  pointer or the arrow keys, and Show as a table.
+- **History**: plays across the server, newest first, by day: when, the
+  title and its picture, who, the device and how it played, how long, and
+  whether it finished or where it stopped; filtered by profile, library and
+  device, each a list of what's in the history; Show earlier plays. A
+  profile deleted takes its history with it. Plays are kept for a year by
+  default, set in Settings → Server → History (3 months, 1 year, 2 years
+  or Forever), and the page's foot says how long and links there
+  ([ops.md](ops.md#history-and-the-dashboards-numbers)).
+- **Live**: the page follows the event stream's activity events, and
+  numbers move in place without redrawing what's under the pointer or
+  focus. When the stream drops, what's shown stays, under "Live updates
+  stopped" with when it was last up to date, and Try now. When
+  administration's confirmation lapses (4 hours without using it), the
+  page asks for it again in the dialog, then carries on.
+- **Phones**: one column; the totals as three short columns; the server
+  after the cards; History's rows on three lines. **TV**: the same page at
+  the TV's sizes, two cards to a row, reached by the remote, Stop's
+  messages chosen from the ready ones without typing.
+
+The routes, all `admin` (confirmed administrators). A tool token with
+`activity` reads them, as its maker's profile may see them, with no
+addresses, and free space and Tasks' subjects with no paths (a disk is
+named by what it holds). Stopping a session takes a confirmed web-client
+session or a `manage` token (as Tautulli stops one through the
+Plex-compatible API, [plex.md](plex.md)), each seeing only what its
+profile may; pausing, Run now and Cancel in the queue take only a
+confirmed web-client session:
+
+- `GET /api/v1/activity/sessions`: the sessions the caller may see, each
+  with its id; the profile (id, name, picture); the device (name, kind:
+  `browser`, `jellyfin`, `cast`, `airplay`, the app and version, who cast
+  it); the work (id, kind, title, episode, picture); position, length,
+  state and when it started; home or away, the way and the address; the
+  decision's method, reasons, `output` and quality ([playback.md](playback.md#asking-to-play));
+  the copy (id, a short description, the source: this server's library,
+  or a paired server's name); what it sends now (kbps, measured over the
+  last 10 seconds); and the transcoder's encoder (`hardware` with its
+  name, or `software`). The totals come with the list.
+- Events on the stream for administrators: `activity_session` (started,
+  changed, ended) with the session, filtered by the same rule, and
+  `activity_server` every 10 seconds with the server's numbers now.
+- `POST /api/v1/activity/sessions/{id}/stop` with an optional `message`
+  (200 characters at most, plain text: never HTML or Markdown, with control
+  and direction-override characters taken out; Jellyfin apps get it as a
+  message's text only): `204`, or `not_found` for a session the caller
+  can't see.
+- `GET /api/v1/activity/server`: now and the last hour, a sample every 10
+  seconds ([ops.md](ops.md#metrics)).
+- `GET /api/v1/activity/dashboard?range=24h|7d|30d`: each chart's series,
+  by hour or day.
+- `GET /api/v1/activity/history?profile=&library=&device=&before=`: plays,
+  newest first, 50 at a time, with the filters' choices.
+- `GET /api/v1/jobs`: running, waiting by class and kind with counts and
+  reasons, retrying, and coming up; `GET /api/v1/jobs?kind=` lists a kind's
+  jobs in order. `POST /api/v1/jobs/kinds/{kind}/pause` and `/resume`;
+  `POST /api/v1/jobs/{id}/run-now`; `DELETE /api/v1/jobs/{id}`.
 
 ## When things go wrong
 
