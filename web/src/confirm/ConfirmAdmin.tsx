@@ -3,7 +3,8 @@
 // answers an administration request with `confirmation_required`, the
 // password again, then the request goes again. Every request refused
 // while it's open waits on the one answer. The mockup's password prompt
-// (mockups/web/admin.js), in a dialog over the page.
+// (mockups/web/admin.js), in a dialog over the page, on every page:
+// Settings, setup, and a library's Scan or Home's Add library.
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -12,38 +13,46 @@ import { meQuery } from "../signin/session";
 import { Button, Dialog, Field, Notice } from "../ui";
 import { isAsking, promptMounted, settleConfirmation, subscribe } from "./confirmation";
 
-/** The prompt, open while a request waits on the password; `say` reads out that it's confirmed. */
-export function ConfirmAdmin({ say }: { say: (words: string) => void }) {
-  const asking = useSyncExternalStore(subscribe, isAsking);
-  useEffect(promptMounted, []);
-  return <Prompt open={asking} say={say} />;
-}
-
-function Prompt({ open, say }: { open: boolean; say: (words: string) => void }) {
+/** The prompt, open while a request waits on the password. */
+export function ConfirmAdmin() {
   const { t } = useTranslation("confirm");
+  const open = useSyncExternalStore(subscribe, isAsking);
   const client = useQueryClient();
   const [password, setPassword] = useState("");
-  const [missing, setMissing] = useState(false);
-  const [wrong, setWrong] = useState(false);
+  /** What's wrong with the password: none given, or not the account's. */
+  const [fieldError, setFieldError] = useState<"empty" | "wrong" | null>(null);
+  /** Each error said again in the alert, though the words are the same. */
+  const [errors, setErrors] = useState(0);
   /** What went wrong that isn't the password: too many tries, or no server. */
   const [problem, setProblem] = useState<string | null>(null);
   const [lockedUntil, setLockedUntil] = useState<number | null>(null);
   const [checking, setChecking] = useState(false);
+  /** That it was confirmed, said where the page hears it once the prompt has gone. */
+  const [said, setSaid] = useState("");
   const field = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  /** Whether the prompt is still open when the server answers. */
+  const opened = useRef(open);
+  const locked = useRef(false);
   const noticeId = useId();
   const me = client.getQueryData<Me>(meQuery.queryKey);
 
+  useEffect(promptMounted, []);
+  opened.current = open;
+  locked.current = lockedUntil !== null;
+
   const focusPassword = () => field.current?.querySelector("input")?.focus();
 
-  // Each time it opens, it starts afresh, with focus in the password.
+  // Each time it opens, it starts afresh, with focus in the password;
+  // while too many tries still wait, it says so, with focus on its heading.
   useEffect(() => {
     if (!open) return;
     setPassword("");
-    setMissing(false);
-    setWrong(false);
-    setProblem(null);
+    setFieldError(null);
     setChecking(false);
+    setSaid("");
+    if (locked.current) return heading.current?.focus();
+    setProblem(null);
     focusPassword();
   }, [open]);
 
@@ -57,92 +66,112 @@ function Prompt({ open, say }: { open: boolean; say: (words: string) => void }) 
     return () => clearTimeout(wait);
   }, [lockedUntil]);
 
-  const locked = lockedUntil !== null;
+  const fail = (error: "empty" | "wrong") => {
+    setFieldError(error);
+    setErrors((n) => n + 1);
+    focusPassword();
+  };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (checking || locked) return;
-    if (!password) {
-      setMissing(true);
-      return focusPassword();
-    }
+    if (checking || lockedUntil !== null) return;
+    if (!password) return fail("empty");
     setChecking(true);
     setProblem(null);
     try {
       await call(api.POST("/api/v1/auth/confirm", { body: { password } }));
       setChecking(false);
+      setPassword("");
       settleConfirmation(true);
-      say(t("confirmed"));
+      setSaid(t("confirmed"));
     } catch (error) {
       setChecking(false);
+      // Closed while the server checked: nothing's left to show it in.
+      if (!opened.current) return setPassword("");
       const failure = error instanceof Failure ? error : null;
       if (failure?.status === 422) {
         // The password is cleared, and focus stays with it.
         setPassword("");
-        setWrong(true);
-        // After the field's readonly is lifted.
-        requestAnimationFrame(focusPassword);
+        fail("wrong");
       } else if (failure?.status === 429) {
-        setWrong(false);
         setPassword("");
+        setFieldError(null);
         const wait = failure.retryAfter;
         setProblem(wait ? t("tooMany", { wait: tryAgainIn(wait) }) : t("tooManyNow"));
         if (wait) setLockedUntil(Date.now() + wait * 1000);
         heading.current?.focus();
       } else if (failure?.status === 401) {
         // The session is over: the page says so, from who's signed in.
+        setPassword("");
         settleConfirmation(false);
         void client.invalidateQueries({ queryKey: meQuery.queryKey });
       } else {
         // No server, or it failed: the password is kept for trying again.
+        setFieldError(null);
         setProblem(error instanceof Error ? error.message : String(error));
-        requestAnimationFrame(focusPassword);
+        focusPassword();
       }
     }
   };
 
+  // Always possible, even while the server checks: the browser may have
+  // closed the dialog already (a second Escape).
   const cancel = () => {
-    if (checking) return;
+    setPassword("");
     settleConfirmation(false);
   };
 
+  const fieldWords = fieldError === "empty" ? t("enterPassword") : fieldError === "wrong" ? t("wrong") : undefined;
+
   return (
-    <Dialog open={open} onClose={cancel} title={t("title")} icon="lock" headingRef={heading} className="w-[min(26rem,calc(100vw-32px))] bg-sunken">
-      <p className="text-base text-ink-soft [text-wrap:pretty]">{t("lede")}</p>
-      {me && (
-        <p className="text-sm text-muted">
-          <Trans t={t} i18nKey="as" values={{ name: me.account.name }} components={{ strong: <strong className="font-medium text-ink" /> }} />
-        </p>
-      )}
-      {/* Always in the dialog, so what fills it is heard. */}
-      <div role="alert" id={noticeId}>
-        {problem && <Notice tone="problem" title={problem} live={false} />}
-      </div>
-      <form onSubmit={(event) => void submit(event)} noValidate aria-busy={checking || undefined} className="flex flex-col gap-6">
-        <div ref={field}>
-          <Field
-            label={t("password")}
-            name="password"
-            type="password"
-            autoComplete="current-password"
-            value={password}
-            readOnly={checking || locked}
-            error={missing ? t("enterPassword") : wrong ? t("wrong") : undefined}
-            onChange={(event) => {
-              setPassword(event.target.value);
-              setMissing(false);
-            }}
-          />
+    <>
+      <Dialog open={open} onClose={cancel} title={t("title")} description={t("lede")} icon="lock" headingRef={heading} narrow>
+        {me && (
+          <p className="text-sm text-muted">
+            <Trans t={t} i18nKey="as" values={{ name: me.account.name }} components={{ strong: <strong className="font-medium text-ink" /> }} />
+          </p>
+        )}
+        {/* Always in the dialog, so what fills it is heard: what's wrong
+            with the password is said here too, as focus stays in it. */}
+        <div role="alert" id={noticeId}>
+          {problem ? (
+            <Notice tone="problem" title={problem} live={false} />
+          ) : (
+            fieldWords && (
+              <span key={errors} className="sr-only">
+                {fieldWords}
+              </span>
+            )
+          )}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button type="submit" kind="primary" busy={checking && t("checking")} aria-disabled={locked || undefined}>
-            {t("confirm")}
-          </Button>
-          <Button kind="quiet" onClick={cancel}>
-            {t("cancel")}
-          </Button>
-        </div>
-      </form>
-    </Dialog>
+        <form onSubmit={(event) => void submit(event)} noValidate aria-busy={checking || undefined} className="flex flex-col gap-6">
+          <div ref={field}>
+            <Field
+              label={t("password")}
+              name="password"
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              readOnly={checking || lockedUntil !== null}
+              error={fieldWords}
+              describedBy={problem ? noticeId : undefined}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="submit" kind="primary" busy={checking && t("checking")} aria-disabled={lockedUntil !== null || undefined}>
+              {t("confirm")}
+            </Button>
+            <Button kind="quiet" onClick={cancel}>
+              {t("cancel")}
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+      {/* Already in the page, so what fills it is heard once the dialog has closed. */}
+      <p className="sr-only" role="status">
+        {said}
+      </p>
+    </>
   );
 }

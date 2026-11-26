@@ -6,7 +6,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { call, Failure } from "../api";
-import { ConfirmAdmin } from "../confirm/ConfirmAdmin";
 import { Button, cx, Dialog, Field, Icon, Notice, Problem } from "../ui";
 import { t } from "../i18n";
 import { areaLine, areaName, type AreaId } from "./areas";
@@ -25,8 +24,6 @@ export function Announcer({ children }: { children: ReactNode }) {
   return (
     <SayContext.Provider value={say}>
       {children}
-      {/* Settings' and setup's requests can be asked to confirm administration first. */}
-      <ConfirmAdmin say={say} />
       <p className="sr-only" role="status" aria-live="polite">
         {said}
       </p>

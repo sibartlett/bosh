@@ -6,8 +6,9 @@
 type Asking = { answer: Promise<boolean>; settle: (confirmed: boolean) => void };
 
 let asking: Asking | null = null;
-/** How many times administration was confirmed since the page loaded. */
+/** How many times administration was confirmed, and the prompt cancelled, since the page loaded. */
 let confirmations = 0;
+let cancellations = 0;
 /** How many prompts are in the page to ask; with none, nothing can answer. */
 let prompts = 0;
 const listeners = new Set<() => void>();
@@ -16,9 +17,9 @@ function changed() {
   for (const listener of listeners) listener();
 }
 
-/** How many times administration was confirmed, to tell a refusal that came after. */
-export function confirmed(): number {
-  return confirmations;
+/** Where the asking stands, as a request is sent: to tell what was answered while it was on its way. */
+export function answers(): { confirmations: number; cancellations: number } {
+  return { confirmations, cancellations };
 }
 
 /**
@@ -36,10 +37,15 @@ export function confirmAdministration(): Promise<boolean> {
   return asking.answer;
 }
 
-/** The prompt's answer: confirmed, or cancelled. Every request waiting hears it. */
+/**
+ * The prompt's answer: confirmed, or cancelled. Every request waiting hears
+ * it. A confirmation counts even when nothing is waiting any more (the
+ * prompt was closed while the password was checked): the server has it.
+ */
 export function settleConfirmation(confirmedNow: boolean) {
-  if (!asking) return;
   if (confirmedNow) confirmations += 1;
+  if (!asking) return;
+  if (!confirmedNow) cancellations += 1;
   const { settle } = asking;
   asking = null;
   settle(confirmedNow);

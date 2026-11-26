@@ -17,6 +17,8 @@ export function Dialog(props: {
   /** The action, then Cancel. */
   actions?: ReactNode;
   className?: string;
+  /** Narrower, for a question with one field. */
+  narrow?: boolean;
   /** A drawn icon in a chip above the heading. */
   icon?: IconName;
   /** The heading, for focus to go to when what the dialog says changes. */
@@ -52,7 +54,8 @@ export function Dialog(props: {
         props.onClose();
       }}
       className={cx(
-        "m-auto w-[min(32rem,calc(100vw-32px))] rounded-lg border border-line bg-raised p-6 text-ink shadow-lg backdrop:bg-night/50",
+        "m-auto rounded-lg border border-line bg-raised p-6 text-ink shadow-lg backdrop:bg-night/50",
+        props.narrow ? "w-[min(26rem,calc(100vw-32px))]" : "w-[min(32rem,calc(100vw-32px))]",
         props.className,
       )}
     >

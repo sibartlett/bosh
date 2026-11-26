@@ -92,12 +92,14 @@ test("a wrong password says so and keeps focus in the field; an empty one isn't 
   const dialog = await screen.findByRole("dialog", { name: "Confirm it's you" });
   const password = within(dialog).getByLabelText("Password");
   await userEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
-  expect(await within(dialog).findByText("Enter your password.")).toBeTruthy();
+  // Under the field, and said in the alert, as focus stays in the field.
+  await waitFor(() => expect(within(dialog).getByRole("alert").textContent).toBe("Enter your password."));
+  expect(within(dialog).getAllByText("Enter your password.")).toHaveLength(2);
   expect(count(sent, "POST /api/v1/auth/confirm")).toBe(0);
   expect(document.activeElement).toBe(password);
   await userEvent.type(password, "wrong");
   await userEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
-  expect(await within(dialog).findByText("That password doesn't match. Try again.")).toBeTruthy();
+  await waitFor(() => expect(within(dialog).getByRole("alert").textContent).toBe("That password doesn't match. Try again."));
   await waitFor(() => expect(document.activeElement).toBe(password));
   expect((password as HTMLInputElement).value).toBe("");
   expect(password.getAttribute("aria-invalid")).toBe("true");
@@ -151,4 +153,46 @@ test("a server that's gone says so, and the password stays for trying again", as
   await userEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
   expect(await screen.findByRole("switch", { name: /Cast to TVs on this network/ })).toBeTruthy();
   expect(count(sent, "POST /api/v1/auth/confirm")).toBe(1);
+});
+
+test("opened again while too many tries still wait, it says so", async () => {
+  asking({
+    "POST /api/v1/auth/confirm": () => ({ status: 429, body: { code: "too_many_requests", message: "Too many attempts." }, headers: { "Retry-After": "840" } }),
+  });
+  start("/settings/network");
+  let dialog = await screen.findByRole("dialog", { name: "Confirm it's you" });
+  await userEvent.type(within(dialog).getByLabelText("Password"), "right");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+  expect(await within(dialog).findByText("Too many tries. Try again in 14 minutes.")).toBeTruthy();
+  await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+  dialog = await screen.findByRole("dialog", { name: "Confirm it's you" });
+  expect(within(dialog).getByText("Too many tries. Try again in 14 minutes.")).toBeTruthy();
+  expect(within(dialog).getByRole("button", { name: "Confirm" }).getAttribute("aria-disabled")).toBe("true");
+  await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByRole("heading", { name: "Confirm it's you" })));
+});
+
+test("a library's Scan, outside Settings, asks too", async () => {
+  const library = { id: "l1", name: "Movies", kind: "movies", locations: [] };
+  let confirmedNow = false;
+  const sent = serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: me }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [library] } }),
+    "GET /api/v1/libraries/l1/works": () => ({ status: 200, body: { items: [], total: 0 } }),
+    "POST /api/v1/libraries/l1/scan": () => (confirmedNow ? { status: 202, body: {} } : refused),
+    "POST /api/v1/auth/confirm": () => {
+      confirmedNow = true;
+      return { status: 204 };
+    },
+  });
+  start("/libraries/l1");
+  await userEvent.click(await screen.findByRole("button", { name: /Scan/ }));
+  const dialog = await screen.findByRole("dialog", { name: "Confirm it's you" });
+  await userEvent.type(within(dialog).getByLabelText("Password"), "right");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+  await waitFor(() => expect(count(sent, "POST /api/v1/libraries/l1/scan")).toBe(2));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(confirmedNow).toBe(true);
 });

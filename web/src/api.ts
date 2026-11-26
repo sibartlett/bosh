@@ -2,7 +2,7 @@
 // (specs/api.md#the-openapi-document): the only way the web client reaches
 // the server.
 import createClient from "openapi-fetch";
-import { confirmAdministration, confirmed } from "./confirm/confirmation";
+import { answers, confirmAdministration } from "./confirm/confirmation";
 import { locale, t } from "./i18n";
 import type { components, paths } from "./schema";
 
@@ -31,11 +31,15 @@ export const api = createClient<paths>({
     request.headers.set("Accept-Language", locale());
     // Kept to send again once administration is confirmed: a body is read once.
     const again = request.clone();
-    const before = confirmed();
+    const before = answers();
     const response = await globalThis.fetch(request);
     if (!(await confirmationRequired(response))) return response;
-    // Confirmed while this one was on its way: it goes again without asking.
-    if (confirmed() === before && !(await confirmAdministration())) return response;
+    const now = answers();
+    // Confirmed while this one was on its way, it goes again without asking;
+    // cancelled, it isn't asked about again.
+    if (now.confirmations === before.confirmations) {
+      if (now.cancellations !== before.cancellations || !(await confirmAdministration())) return response;
+    }
     // Once: a second refusal is the answer.
     return globalThis.fetch(again);
   },
