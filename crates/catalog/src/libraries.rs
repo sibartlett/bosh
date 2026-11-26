@@ -124,9 +124,14 @@ impl Catalog {
         Ok(changed)
     }
 
-    /// Changes a library's name, language or country. `None` when there's
+    /// Changes a library's name, language or country: the library as it is
+    /// now, and whether its language or country moved. `None` when there's
     /// no such library.
-    pub async fn change_library(&self, id: Uuid, change: LibraryChange) -> Result<Option<LibraryDetail>, CatalogError> {
+    pub async fn change_library(
+        &self,
+        id: Uuid,
+        change: LibraryChange,
+    ) -> Result<Option<(LibraryDetail, bool)>, CatalogError> {
         let name = match change.name.as_deref().map(str::trim) {
             Some("") => return Err(invalid("name", "catalog.invalid.nameEmpty")),
             Some(name) if name.chars().count() > NAME_AT_MOST => {
@@ -189,7 +194,7 @@ impl Catalog {
             forget_tries(&mut tx, id).await?;
         }
         tx.commit().await?;
-        self.library(id).await
+        Ok(self.library(id).await?.map(|detail| (detail, moved)))
     }
 
     /// Adds a location to a library, last; its root is checked by the

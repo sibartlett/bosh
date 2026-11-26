@@ -355,8 +355,9 @@ sets the year.
   server has, stays set until it's made to follow again.
 - When a library's language or country changes, its own or the server's
   it follows, its works are fetched again in the new one, in the
-  background: those waiting for a match at once, then those matched
-  already, as a refresh (Upkeep, going on from where it stopped).
+  background: those waiting for a match, and those matched already as a
+  refresh (Upkeep, going on from where it stopped). A work also in a
+  library of another language or country keeps the text it has.
 - Text in other languages (titles, summaries, taglines) is fetched when a
   person whose language differs opens the work, kept per language, and
   shown to them; listings use the library's language until a person's has

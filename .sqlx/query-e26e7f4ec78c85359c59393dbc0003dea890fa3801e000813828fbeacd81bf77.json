@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE artwork SET rank = ?3 WHERE work_id = ?1 AND source = 'provider'\n             AND url NOT IN (SELECT value FROM json_each(?2))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "e26e7f4ec78c85359c59393dbc0003dea890fa3801e000813828fbeacd81bf77"
+}

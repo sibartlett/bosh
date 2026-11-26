@@ -206,7 +206,7 @@ impl Matcher {
                 let Some(work) = works.get(n) else { continue };
                 match outcome {
                     Ok(Outcome::Found(movie)) => {
-                        let found = metadata(&movie, country);
+                        let found = Metadata { language: Some(detail.language.clone()), ..metadata(&movie, country) };
                         let written = self.catalog.write_match(work, provider.provider(), &found).await?;
                         match written {
                             Written::Matched => matched.matched += 1,
@@ -235,7 +235,7 @@ impl Matcher {
                 return Err(err.into());
             }
         }
-        self.credit_in(provider, library, &language, country, stop, matched).await
+        self.credit_in(provider, library, (&language, &detail.language), country, stop, matched).await
     }
 
     /// Asks again for the movies in `library` matched before credits and
@@ -244,7 +244,7 @@ impl Matcher {
         &self,
         provider: &dyn MetadataProvider,
         library: Uuid,
-        language: &str,
+        (language, written_in): (&str, &str),
         country: &str,
         stop: &impl Fn() -> bool,
         matched: &mut Matched,
@@ -279,7 +279,7 @@ impl Matcher {
                 // Without the movie, it isn't asked again until it's
                 // refreshed: written with nothing, as fetched.
                 let found = match answer {
-                    Ok(Some(movie)) => metadata(&movie, country),
+                    Ok(Some(movie)) => Metadata { language: Some(written_in.to_owned()), ..metadata(&movie, country) },
                     Ok(None) | Err(ProviderError::Malformed(_)) => {
                         self.catalog.credits_not_found(work.id).await?;
                         continue;
@@ -470,6 +470,7 @@ pub fn metadata(movie: &Movie, country: &str) -> Metadata {
                 photo_url: c.photo.clone(),
             })
             .collect(),
+        language: None,
     }
 }
 

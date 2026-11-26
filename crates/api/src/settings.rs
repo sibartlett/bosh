@@ -47,7 +47,7 @@ pub(crate) struct ServerSettingsChange {
 
 /// What's looked up again in the background after a change: each
 /// library's works still waiting for a match, at once, in its new language
-/// or country, and then the works matched already, fetched again in it.
+/// or country, and the works matched already, fetched again in it.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct Refetch {
     /// `titles`: the language changed, which titles and summaries are in;
@@ -98,8 +98,8 @@ pub(crate) async fn get_server(State(state): State<AppState>, headers: HeaderMap
 /// Changes the server's name, language or country, all of them or none. A
 /// library that follows the server's language or country takes the new
 /// one, and what's in it is looked up again in it, in the background:
-/// what's waiting for a match first, then what's matched already. The
-/// answer says which libraries.
+/// what's waiting for a match, and what's matched already. The answer
+/// says which libraries.
 #[utoipa::path(
     patch,
     path = "/server/settings",

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT w.id AS \"id!: Uuid\", w.kind, w.revision FROM works w\n               WHERE w.origin = 'provider' AND w.kind = ?2 AND w.refresh_locked = 0\n                 AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.library_id = ?1)\n                 AND (?3 IS NULL OR w.id > ?3)\n               ORDER BY w.id LIMIT ?4",
+  "query": "SELECT w.id AS \"id!: Uuid\", w.kind, w.revision FROM works w\n               WHERE w.origin = 'provider' AND w.kind = ?2 AND w.refresh_locked = 0\n                 AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.library_id = ?1)\n                 AND NOT EXISTS (SELECT 1 FROM library_works o JOIN libraries l ON l.id = o.library_id\n                                 JOIN libraries this ON this.id = ?1\n                                 WHERE o.work_id = w.id AND o.library_id != ?1\n                                   AND (l.language != this.language OR l.country != this.country))\n                 AND (?3 IS NULL OR w.id > ?3)\n               ORDER BY w.id LIMIT ?4",
   "describe": {
     "columns": [
       {
@@ -46,5 +46,5 @@
       false
     ]
   },
-  "hash": "948e6644d491cd30e78b13c3557f474ea6eaf82d028032be7b5f576e686610dd"
+  "hash": "dc8d9b1d7ec3b1d77f9c30257927d0b844e30f65f47d488df62c0537f73e190e"
 }

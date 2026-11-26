@@ -10,12 +10,14 @@
 //! (titles, summaries, age ratings, which pictures are best) and not only
 //! those waiting for a match. It's Upkeep, as refreshes are
 //! (overview.md#work-and-the-scheduler): it gives way to anyone waiting,
-//! and goes on from where it stopped. Not yet: refreshing on a schedule,
-//! or when asked.
+//! and goes on from where it stopped. A work also in a library of
+//! another language or country is left as it is, as its text is one row
+//! for both; without a provider to ask, the run waits and tries again.
+//! Not yet: refreshing on a schedule, or when asked.
 
 use std::sync::Arc;
 
-use catalog::{Catalog, CatalogError, MatchedWork, Written};
+use catalog::{Catalog, CatalogError, MatchedWork, Metadata, Written};
 use futures_util::{StreamExt, stream};
 use integrations::{Connections, StoreError};
 use jobs::{BoxFuture, Claim, Class, Done, Handler, JobCx, JobError};
@@ -29,6 +31,8 @@ use crate::artwork;
 pub const REFRESH: &str = "metadata.refresh";
 /// Works read from the catalog at a time.
 const BATCH: u32 = 32;
+/// How long a run that found no provider to ask waits to try again.
+const NO_PROVIDER_WAIT: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 /// Works asked of the provider at once; its budget holds the rest.
 const AT_ONCE: usize = 8;
 
@@ -124,9 +128,10 @@ impl Refresher {
             let Some(last) = works.last().map(|w| w.id) else {
                 return Ok(());
             };
-            let answers = ask(provider, &works, &language).await;
-            // What was found is written before a failure ends the run, so
-            // a retry doesn't ask again.
+            let mut answers = ask(provider, &works, &language).await;
+            answers.sort_unstable_by_key(|(n, _)| *n);
+            // What was found is written before a failure ends the run, and
+            // the run goes on from just before the first that failed.
             let mut failed = None;
             for (n, answer) in answers {
                 let Some(work) = works.get(n) else { continue };
@@ -144,22 +149,40 @@ impl Refresher {
                         continue;
                     }
                     Err(err) => {
-                        failed = failed.or(Some(err));
+                        failed = failed.or(Some((n, err)));
                         continue;
                     }
                 };
-                let found = crate::metadata(&movie, country);
-                match self.catalog.write_metadata(work.id, work.revision, provider.provider(), &found, false).await? {
+                let found = Metadata { language: Some(detail.language.clone()), ..crate::metadata(&movie, country) };
+                match self.write(work, provider.provider(), &found).await? {
                     Written::Matched | Written::KeptApart => refreshed.refreshed += 1,
                     Written::Merged { .. } => refreshed.merged += 1,
                     Written::Stale => refreshed.stale += 1,
                 }
             }
-            if let Some(err) = failed {
-                // Those after the first that failed are asked again.
+            if let Some((n, err)) = failed {
+                if let Some(before) = n.checked_sub(1).and_then(|n| works.get(n)) {
+                    refreshed.last = Some(before.id);
+                }
                 return Err(err.into());
             }
             refreshed.last = Some(last);
+        }
+    }
+}
+
+impl Refresher {
+    /// Writes what the provider says of `work` now. A work that changed
+    /// while it was asked (edited, or its credits written by matching) is
+    /// written at its new revision: the answer is as new.
+    async fn write(&self, work: &MatchedWork, provider: &str, found: &Metadata) -> Result<Written, CatalogError> {
+        let written = self.catalog.write_metadata(work.id, work.revision, provider, found, false).await?;
+        if written != Written::Stale {
+            return Ok(written);
+        }
+        match self.catalog.work_revision(work.id).await? {
+            Some(revision) => self.catalog.write_metadata(work.id, revision, provider, found, false).await,
+            None => Ok(Written::Stale),
         }
     }
 }
@@ -234,6 +257,11 @@ impl Handler for Refresher {
             }
             if refreshed.stopped {
                 return Ok(Done::Stopped);
+            }
+            if refreshed.no_provider {
+                // The language changed all the same: once there's a
+                // provider, the works follow it.
+                return Ok(Done::After(NO_PROVIDER_WAIT));
             }
             Ok(Done::Finished)
         })

@@ -239,7 +239,7 @@ async fn rematch_one(
     let Some(movie) = provider.movie(&own, &crate::provider_language(&language, &country)).await? else {
         return Ok((Fixed::NotFound, None));
     };
-    let found = crate::metadata(&movie, &country);
+    let found = catalog::Metadata { language: Some(language.clone()), ..crate::metadata(&movie, &country) };
     let fixed = match catalog.write_metadata(work, revision, provider.provider(), &found, true).await? {
         Written::Matched => Fixed::Matched,
         Written::Merged { into } => Fixed::Merged { into },

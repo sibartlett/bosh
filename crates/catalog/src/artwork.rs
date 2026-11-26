@@ -23,6 +23,9 @@ pub const FETCH_AGAIN_AT_MOST: Duration = Duration::from_secs(24 * 60 * 60);
 /// How long one that won't be fetched by trying again soon waits: the
 /// provider doesn't have it, or what it gave isn't a picture.
 pub const FETCH_AGAIN_FOR_GOOD: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+/// The rank of a provider's picture shown that the provider no longer
+/// lists: last, kept until its best takes over, then gone.
+pub(crate) const UNLISTED: i64 = i64::MAX;
 /// The most of a failed fetch's reason kept, in bytes.
 pub const FETCH_ERROR_AT_MOST: usize = 1024;
 
@@ -145,6 +148,7 @@ impl Catalog {
         )
         .execute(&mut *tx)
         .await?;
+        drop_unlisted(&mut tx, picture.work).await?;
         // Its listings show the picture now: the work is read again.
         let seq = next_seq(&mut tx).await?;
         sqlx::query!("UPDATE works SET seq = ?2 WHERE id = ?1", picture.work, seq).execute(&mut *tx).await?;
@@ -309,6 +313,22 @@ fn cut(text: &str, bytes: usize) -> &str {
         end -= 1;
     }
     &text[..end]
+}
+
+/// Drops `work`'s pictures the provider no longer lists that aren't shown
+/// any more.
+pub(crate) async fn drop_unlisted(
+    tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
+    work: Uuid,
+) -> Result<(), CatalogError> {
+    sqlx::query!(
+        "DELETE FROM artwork WHERE work_id = ?1 AND source = 'provider' AND rank = ?2 AND chosen = 0",
+        work,
+        UNLISTED
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 #[cfg(test)]

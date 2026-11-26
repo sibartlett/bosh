@@ -17,7 +17,7 @@ use serde_json::{Map, Value};
 use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
 
-use crate::artwork::{FETCH_AGAIN_AT_MOST, FETCH_AGAIN_FOR_GOOD};
+use crate::artwork::{FETCH_AGAIN_AT_MOST, FETCH_AGAIN_FOR_GOOD, UNLISTED};
 use crate::people::{NewCredit, write_credits};
 use crate::scanned::{availability, sort_title};
 use crate::{Catalog, CatalogError, next_seq, now_ms};
@@ -66,6 +66,9 @@ pub struct Metadata {
     pub content_ratings: Vec<(String, String)>,
     /// Who's in it and who made it.
     pub credits: Vec<NewCredit>,
+    /// The language its text is in (the library's), when it's known: the
+    /// work's becomes it, and new people's.
+    pub language: Option<String>,
 }
 
 /// A provider's picture, not yet fetched.
@@ -172,13 +175,13 @@ pub enum Written {
     /// The work is the provider's now.
     Matched,
     /// Another work had one of its ids: the work's copies (and anything
-    /// people had of it) moved there, and the work went. A refresh that
-    /// finds the other waiting for its match brings that one to the work
-    /// instead: `into` is the work itself.
+    /// people had of it) moved there, and the work went. A refresh brings
+    /// the other to the work instead: `into` is the work itself.
     Merged { into: Uuid },
     /// Another work has one of its ids, but the owner keeps the two apart:
-    /// a match waits in Needs a match, and a refresh is written without
-    /// that id.
+    /// a match waits in Needs a match. A refresh is written without that
+    /// id, as it is when the other is matched to its own entry or is the
+    /// owner's.
     KeptApart,
     /// The work changed or went meanwhile: nothing was written.
     Stale,
@@ -264,7 +267,10 @@ impl Catalog {
     }
 
     /// Works of `kind` in `library` matched to a provider and not locked
-    /// against refreshes, after `after`, in the order of their ids.
+    /// against refreshes, after `after`, in the order of their ids. A work
+    /// also in a library of another language or country is left out: its
+    /// text is the same row, which a refresh for one would take from the
+    /// other.
     pub async fn matched_works(
         &self,
         library: Uuid,
@@ -278,6 +284,10 @@ impl Catalog {
             r#"SELECT w.id AS "id!: Uuid", w.kind, w.revision FROM works w
                WHERE w.origin = 'provider' AND w.kind = ?2 AND w.refresh_locked = 0
                  AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.library_id = ?1)
+                 AND NOT EXISTS (SELECT 1 FROM library_works o JOIN libraries l ON l.id = o.library_id
+                                 JOIN libraries this ON this.id = ?1
+                                 WHERE o.work_id = w.id AND o.library_id != ?1
+                                   AND (l.language != this.language OR l.country != this.country))
                  AND (?3 IS NULL OR w.id > ?3)
                ORDER BY w.id LIMIT ?4"#,
             library,
@@ -363,9 +373,10 @@ impl Catalog {
     /// ids the work had, and the provider's fields even where the new one
     /// has nothing; what the owner set stays. A work another already has
     /// one of the ids of is merged into it, unless they're kept apart
-    /// (catalog.md#identity-and-ids); a refresh that finds the other still
-    /// waiting for its match brings that one here instead, and one kept
-    /// apart is refreshed without the id the other holds.
+    /// (catalog.md#identity-and-ids). A refresh never merges the work
+    /// away: one that finds the other waiting for its match (and not placed
+    /// by the owner) brings that one here, and otherwise is written without
+    /// the id the other holds.
     pub async fn write_metadata(
         &self,
         work: Uuid,
@@ -407,24 +418,26 @@ impl Catalog {
             }
         }
         let written = match other {
-            Some(other) if kept_apart(&mut tx, work, other).await? => {
-                if rematch {
-                    return Ok(Written::KeptApart);
-                }
-                // A refresh writes what it can: the id stays the other's.
-                let seq = next_seq(&mut tx).await?;
-                apply(&mut tx, &self.context, work, &row.kind, provider, found, false, seq, now).await?;
-                Written::KeptApart
-            }
-            // A refresh found the work another holds an id of is still
-            // waiting for its match: that one is this one, and comes here
-            // (catalog.md#identity-and-ids), as matching would bring it.
-            Some(other) if !rematch && origin_of(&mut tx, other).await? == "unidentified" => {
+            Some(other) if rematch && kept_apart(&mut tx, work, other).await? => return Ok(Written::KeptApart),
+            // A refresh found the work another holds an id of waiting for
+            // its match, and not placed by the owner: that one is this one,
+            // and comes here (catalog.md#identity-and-ids), as matching
+            // would bring it.
+            Some(other) if !rematch && !kept_apart(&mut tx, work, other).await? && waiting(&mut tx, other).await? => {
                 let seq = next_seq(&mut tx).await?;
                 merge(&mut tx, other, work, seq, now).await?;
                 crate::local::local_artwork(&mut tx, &self.context, work).await?;
                 apply(&mut tx, &self.context, work, &row.kind, provider, found, false, seq, now).await?;
                 Written::Merged { into: work }
+            }
+            // Otherwise a refresh writes what it can, and the id stays the
+            // other's: two works each matched to their own entry, or the
+            // owner's, are told apart by the owner, not merged by a refresh.
+            Some(other) if !rematch => {
+                tracing::info!(%work, %other, "a refresh found another work holding one of its ids: kept apart");
+                let seq = next_seq(&mut tx).await?;
+                apply(&mut tx, &self.context, work, &row.kind, provider, found, false, seq, now).await?;
+                Written::KeptApart
             }
             Some(into) => {
                 let seq = next_seq(&mut tx).await?;
@@ -575,6 +588,19 @@ pub(crate) async fn ids_of(
         .collect())
 }
 
+/// Whether `work` is waiting for its match, with no copy the owner placed
+/// there.
+async fn waiting(tx: &mut Transaction<'static, Sqlite>, work: Uuid) -> Result<bool, CatalogError> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT 1 AS "x!: i64" FROM works WHERE id = ?1 AND origin = 'unidentified'
+             AND NOT EXISTS (SELECT 1 FROM copies WHERE work_id = ?1 AND work_by_owner = 1)"#,
+        work
+    )
+    .fetch_optional(&mut **tx)
+    .await?
+    .is_some())
+}
+
 async fn origin_of(tx: &mut Transaction<'static, Sqlite>, work: Uuid) -> Result<String, CatalogError> {
     Ok(sqlx::query_scalar!("SELECT origin FROM works WHERE id = ?1", work).fetch_one(&mut **tx).await?)
 }
@@ -706,7 +732,8 @@ pub(crate) fn rank(source: &str) -> u8 {
 
 /// Writes `pictures` as `work`'s provider's, in their order. A picture it
 /// had already, by its address, keeps what was fetched of it; those the
-/// provider no longer lists go. One that couldn't be fetched is tried again
+/// provider no longer lists go, but for one shown, which stays until the
+/// best takes over ([`UNLISTED`]). One that couldn't be fetched is tried again
 /// at once, as a new one would be, unless it failed for good: it keeps its
 /// wait ([`crate::artwork::FETCH_AGAIN_FOR_GOOD`]), as the provider's answer
 /// for it is the same. The provider's best is then chosen where nothing
@@ -716,6 +743,7 @@ async fn write_provider_artwork(
     context: &Context,
     work: Uuid,
     pictures: &[NewArtwork],
+    replace: bool,
     now: i64,
 ) -> Result<(), CatalogError> {
     // Only a failure for good waits longer than a passing one can; a wait
@@ -724,11 +752,25 @@ async fn write_provider_artwork(
     let longest =
         now.saturating_add(i64::try_from((FETCH_AGAIN_FOR_GOOD + FETCH_AGAIN_AT_MOST).as_millis()).unwrap_or(i64::MAX));
     let addresses = Value::from(pictures.iter().map(|p| p.url.clone()).collect::<Vec<_>>()).to_string();
+    // One shown stays until the provider's best takes over from it, last
+    // (a refresh in another language lists other pictures); another match
+    // takes it away at once.
     sqlx::query!(
         "DELETE FROM artwork WHERE work_id = ?1 AND source = 'provider'
-             AND (url IS NULL OR url NOT IN (SELECT value FROM json_each(?2)))",
+             AND (url IS NULL OR url NOT IN (SELECT value FROM json_each(?2)))
+             AND (?3 OR chosen = 0 OR blob IS NULL)",
         work,
-        addresses
+        addresses,
+        replace
+    )
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query!(
+        "UPDATE artwork SET rank = ?3 WHERE work_id = ?1 AND source = 'provider'
+             AND url NOT IN (SELECT value FROM json_each(?2))",
+        work,
+        addresses,
+        UNLISTED
     )
     .execute(&mut **tx)
     .await?;
@@ -794,6 +836,7 @@ async fn write_provider_artwork(
         .execute(&mut **tx)
         .await?;
     }
+    crate::artwork::drop_unlisted(tx, work).await?;
     Ok(())
 }
 
@@ -937,13 +980,14 @@ async fn apply(
     }
     let field_sources = Value::Object(sources).to_string();
     let details = Value::Object(details).to_string();
+    let language = found.language.clone().unwrap_or(current.language);
     let sort = sort_title(&title);
     sqlx::query!(
         "UPDATE works SET title = ?2, sort_title = CASE WHEN json_extract(field_sources, '$.sort_title') = 'owner'
                  THEN sort_title ELSE ?3 END, original_title = ?4, summary = ?5, tagline = ?6, date = ?7,
              year = ?8, runtime = ?9, audience_rating = ?10, audience_votes = ?11, field_sources = ?12,
              origin = 'provider', refreshed = ?13, revision = revision + 1, seq = ?14, content_rating = ?15,
-             rating_country = ?16, details = ?17
+             rating_country = ?16, details = ?17, language = ?18
          WHERE id = ?1",
         work,
         title,
@@ -961,7 +1005,8 @@ async fn apply(
         seq,
         content_rating,
         rating_country,
-        details
+        details,
+        language
     )
     .execute(&mut **tx)
     .await?;
@@ -995,10 +1040,10 @@ async fn apply(
         }
     }
     if !found.artwork.is_empty() || replace {
-        write_provider_artwork(tx, context, work, &found.artwork, now).await?;
+        write_provider_artwork(tx, context, work, &found.artwork, replace, now).await?;
     }
     if !locked && (!found.credits.is_empty() || replace) {
-        write_credits(tx, context, work, provider, &current.language, &found.credits, seq, now).await?;
+        write_credits(tx, context, work, provider, &language, &found.credits, seq, now).await?;
     } else {
         // Asked for: a provider without credits for it isn't asked again
         // until it's refreshed.
