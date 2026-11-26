@@ -133,16 +133,15 @@
     "opensCurrent": "Checked. It opens on this version.",
     "opensOlder": "Checked. It's from an older version, and is brought up to date as it's restored.",
     "holds": "Holds",
-    "holdsWithKeys": "{{things}}, and the server's keys",
     "holdsWithoutKeys": "{{things}}, without the server's keys",
-    "and": " and ",
     "accounts_one": "{{count, number}} account",
     "accounts_other": "{{count, number}} accounts",
     "libraries_one": "{{count, number}} library",
     "libraries_other": "{{count, number}} libraries",
     "leftOut": "Left out",
     "uploadsLeftOut_one": "One upload, past the 2 GB limit",
-    "uploadsLeftOut_other": "{{count, number}} uploads, past the 2 GB limit"
+    "uploadsLeftOut_other": "{{count, number}} uploads, past the 2 GB limit",
+    "theKeys": "the server's keys"
   },
   "check": {
     "newer": "This backup is from a newer Bosh.",
@@ -185,7 +184,8 @@
     "underAMinute": "Usually under a minute",
     "started": "{{step}}.",
     "done": ", done",
-    "now": ", in progress"
+    "now": ", in progress",
+    "placing": "Putting the backup in place"
   },
   "screen": {
     "title": "Restoring {{server}}",

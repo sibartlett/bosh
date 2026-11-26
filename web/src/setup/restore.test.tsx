@@ -89,7 +89,7 @@ test("a checked backup asks for its passphrase, says when it's wrong, and restor
   await chooseAndCheck();
   expect(await screen.findByRole("heading", { level: 1, name: "Restore this backup?" })).toBeTruthy();
   expect(screen.getByText("Sam's server")).toBeTruthy();
-  expect(screen.getByText(/5 accounts and 3 libraries, and the server's keys/)).toBeTruthy();
+  expect(screen.getByText(/5 accounts, 3 libraries and the server.s keys/)).toBeTruthy();
   await userEvent.type(screen.getByLabelText("Backup passphrase"), "the wrong one");
   await userEvent.click(screen.getByRole("button", { name: "Restore Sam's server" }));
   expect(await screen.findByText("That passphrase doesn't open this backup's keys.")).toBeTruthy();

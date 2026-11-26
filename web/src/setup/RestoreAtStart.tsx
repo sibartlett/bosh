@@ -270,7 +270,7 @@ function Check(props: { uploaded: Uploaded; error: unknown; passphrase: string; 
     <Panel width="wide">
       <Title>{t("restore.checkTitle")}</Title>
       <Lede>{facts.opens === "older" ? t("restore.checkLedeOlder") : t("restore.checkLede")}</Lede>
-      <Facts facts={facts} className="mt-4" />
+      <Facts facts={facts} className="mt-4" opens={false} />
       <form onSubmit={submit} noValidate className="mt-6 flex flex-col gap-5">
         {facts.keys ? (
           <div ref={field}>
@@ -288,7 +288,7 @@ function Check(props: { uploaded: Uploaded; error: unknown; passphrase: string; 
             />
           </div>
         ) : (
-          <Notice tone="trouble" icon="alert" title={t("restore.noKeysTitle")}>
+          <Notice tone="trouble" icon="key" title={t("restore.noKeysTitle")}>
             {t("restore.noKeysMore")}
           </Notice>
         )}
@@ -387,7 +387,7 @@ export function Going(props: { facts: Uploaded["backup"]; keys: boolean; ready: 
       <Title>{name ? tb("screen.title", { server: name }) : tb("screen.titleUnnamed")}</Title>
       <Lede>{t("restore.goingLede", { when: madeAt(props.facts.made) })}</Lede>
       <RestoreSteps steps={steps} at={props.ready ? steps.length - 1 : props.from} />
-      {props.ready && <p className="mt-5 text-base text-ink-soft">{tb("screen.wait")}</p>}
+      {props.ready && <p className="mt-5 rounded-md bg-well px-4 py-3 text-base">{tb("screen.wait")}</p>}
       {longer && (
         <Notice tone="trouble" title={tb("screen.longer")} className="mt-5">
           {tb("screen.longerMore")}

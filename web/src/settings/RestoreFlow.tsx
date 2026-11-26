@@ -210,7 +210,7 @@ function Question(props: { facts: BackupFacts; error: unknown; passphrase: strin
           />
         </div>
       ) : (
-        <Notice tone="trouble" icon="alert" title={t("restore.noKeysTitle")}>
+        <Notice tone="trouble" icon="key" title={t("restore.noKeysTitle")}>
           {t("restore.noKeysMore")}
         </Notice>
       )}
@@ -228,7 +228,7 @@ function Question(props: { facts: BackupFacts; error: unknown; passphrase: strin
           </li>
         </ul>
         <p className="mt-3 flex gap-2 border-t border-[color-mix(in_srgb,var(--color-danger)_20%,transparent)] pt-3 text-base">
-          <Icon name="check" className="mt-0.5 size-5 shrink-0 text-primary-strong" />
+          <Icon name="shield" className="mt-0.5 size-5 shrink-0 text-primary-strong" />
           <span>{t("restore.safe")}</span>
         </p>
       </div>
@@ -282,9 +282,9 @@ function RestoreScreen(props: { facts: BackupFacts; keys: boolean; restored: boo
     };
   }, [props.restored, client, navigate]);
   const steps: Step[] = [
-    { title: t("steps.checking") },
-    { title: props.keys ? t("steps.unlocking") : t("steps.keeping") },
     { title: t("steps.backingUp"), detail: props.backedUpFirst ? t("steps.savedAs", { file: props.backedUpFirst }) : undefined },
+    { title: props.keys ? t("steps.unlocking") : t("steps.keeping") },
+    { title: t("steps.placing") },
     { title: t("steps.restarting"), detail: t("steps.underAMinute") },
   ];
   const name = server.data?.name;
@@ -309,7 +309,7 @@ function RestoreScreen(props: { facts: BackupFacts; keys: boolean; restored: boo
         </h1>
         <p className="text-lg text-ink-soft">{t("screen.lede", { when: madeAt(props.facts.made) })}</p>
         <RestoreSteps steps={steps} at={props.restored ? 3 : 0} />
-        {props.restored && <p className="mt-2 text-base text-ink-soft">{t("screen.wait")}</p>}
+        {props.restored && <p className="mt-2 w-full rounded-md bg-well px-4 py-3 text-base">{t("screen.wait")}</p>}
         {longer && (
           <Notice tone="trouble" title={t("screen.longer")} className="mt-2 w-full">
             {t("screen.longerMore")}

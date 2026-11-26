@@ -39,6 +39,9 @@ const paths = {
   skip: "M5 12h10M12 8l4 4-4 4M19 6v12",
   copy: "M9 9h11v11H9zM5 15H4V4h11v1",
   upload: "M12 15V4 M7.5 8.5 12 4l4.5 4.5 M4 15v5h16v-5",
+  // A backup's keys, and what keeps the server safe.
+  key: "M11 15.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0z M10 13 20 3 M16 7l2.5 2.5 M18.5 4.5 21 7",
+  shield: "M12 3l7.5 3v5.5c0 4.5-3.2 8.2-7.5 9.5-4.3-1.3-7.5-5-7.5-9.5V6z",
   external: "M14 5h5v5M19 5l-8 8M17 14v5H5V7h5",
   processor: "M5 5h14v14H5zM9 9h6v6H9z",
   more: "M5 12h.01M12 12h.01M19 12h.01",

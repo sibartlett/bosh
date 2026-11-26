@@ -5,10 +5,20 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { cx, Icon, Spinner } from "../ui";
+import { andList } from "../format";
 import { madeAt, type BackupFacts } from "./backups";
 
 /** What a checked backup is: when it was made and by what, whether it opens here, and what it holds. */
-export function Facts({ facts, className }: { facts: BackupFacts; className?: string }) {
+/** `opens` false where the screen says so already (the first-start check). */
+export function Facts({
+  facts,
+  className,
+  opens = true,
+}: {
+  facts: BackupFacts;
+  className?: string;
+  opens?: boolean;
+}) {
   const { t } = useTranslation("backups");
   const holds = [
     t("facts.accounts", { count: facts.accounts }),
@@ -18,24 +28,38 @@ export function Facts({ facts, className }: { facts: BackupFacts; className?: st
   if (facts.server_name) rows.push([t("facts.server"), facts.server_name]);
   rows.push([
     t("facts.made"),
-    facts.version ? t("facts.madeBy", { when: madeAt(facts.made), version: facts.version }) : madeAt(facts.made),
+    facts.version
+      ? t("facts.madeBy", { when: madeAt(facts.made), version: facts.version })
+      : madeAt(facts.made),
   ]);
-  rows.push([
-    t("facts.opens"),
-    <span key="opens" className="inline-flex items-start gap-1.5">
-      <Icon name="check" className="mt-0.5 size-4 shrink-0 text-accent" />
-      {facts.opens === "older" ? t("facts.opensOlder") : t("facts.opensCurrent")}
-    </span>,
-  ]);
+  if (opens)
+    rows.push([
+      t("facts.opens"),
+      <span key="opens" className="inline-flex items-start gap-1.5">
+        <Icon name="check" className="mt-0.5 size-4 shrink-0 text-accent" />
+        {facts.opens === "older"
+          ? t("facts.opensOlder")
+          : t("facts.opensCurrent")}
+      </span>,
+    ]);
   rows.push([
     t("facts.holds"),
-    facts.keys ? t("facts.holdsWithKeys", { things: holds.join(t("facts.and")) }) : t("facts.holdsWithoutKeys", { things: holds.join(t("facts.and")) }),
+    facts.keys
+      ? andList([...holds, t("facts.theKeys")])
+      : t("facts.holdsWithoutKeys", { things: andList(holds) }),
   ]);
-  if (facts.uploads_left_out > 0) rows.push([t("facts.leftOut"), t("facts.uploadsLeftOut", { count: facts.uploads_left_out })]);
+  if (facts.uploads_left_out > 0)
+    rows.push([
+      t("facts.leftOut"),
+      t("facts.uploadsLeftOut", { count: facts.uploads_left_out }),
+    ]);
   return (
     <dl className={cx("grid border-t border-line text-base", className)}>
       {rows.map(([term, detail]) => (
-        <div key={term} className="grid gap-x-3 gap-y-0.5 border-b border-line py-2 wide:grid-cols-[7.5rem_minmax(0,1fr)]">
+        <div
+          key={term}
+          className="grid gap-x-3 gap-y-0.5 border-b border-line py-2 wide:grid-cols-[7.5rem_minmax(0,1fr)]"
+        >
           <dt className="text-sm text-muted">{term}</dt>
           <dd className="m-0 text-ink">{detail}</dd>
         </div>
@@ -68,20 +92,37 @@ export function RestoreSteps({ steps, at }: { steps: Step[]; at: number }) {
         {steps.map((step, n) => {
           const state = n < at ? "done" : n === at ? "now" : "next";
           return (
-            <li key={step.title} className={cx("flex items-start gap-3", state === "next" ? "text-muted" : "text-ink")}>
+            <li
+              key={step.title}
+              className={cx(
+                "flex items-start gap-3",
+                state === "next" ? "text-muted" : "text-ink",
+              )}
+            >
               {state === "done" ? (
                 <Icon name="check" className="size-5 shrink-0 text-accent" />
               ) : state === "now" ? (
                 <Spinner />
               ) : (
-                <span className="size-5 shrink-0 rounded-full border-[1.5px] border-line-control" aria-hidden="true" />
+                <span
+                  className="size-5 shrink-0 rounded-full border-[1.5px] border-line-control"
+                  aria-hidden="true"
+                />
               )}
               <span className="grid gap-0.5">
                 <strong className="font-medium">
                   {step.title}
-                  <span className="sr-only">{state === "done" ? t("steps.done") : state === "now" ? t("steps.now") : ""}</span>
+                  <span className="sr-only">
+                    {state === "done"
+                      ? t("steps.done")
+                      : state === "now"
+                        ? t("steps.now")
+                        : ""}
+                  </span>
                 </strong>
-                {state !== "next" && step.detail && <small className="text-sm text-ink-soft">{step.detail}</small>}
+                {state !== "next" && step.detail && (
+                  <small className="text-sm text-ink-soft">{step.detail}</small>
+                )}
               </span>
             </li>
           );
@@ -100,7 +141,10 @@ export function RestoreSteps({ steps, at }: { steps: Step[]; at: number }) {
  * shown again, so the answer, or what went wrong, is seen. Its `box` wraps
  * the dialog, keyed by `key`, closed with `close`.
  */
-export function useHeldOpen(busy: boolean, onClose: () => void): { box: RefObject<HTMLDivElement | null>; key: number; close: () => void } {
+export function useHeldOpen(
+  busy: boolean,
+  onClose: () => void,
+): { box: RefObject<HTMLDivElement | null>; key: number; close: () => void } {
   const box = useRef<HTMLDivElement>(null);
   const [key, setKey] = useState(0);
   const close = () => {
@@ -109,7 +153,8 @@ export function useHeldOpen(busy: boolean, onClose: () => void): { box: RefObjec
       return;
     }
     requestAnimationFrame(() => {
-      if (box.current?.querySelector("dialog")?.open === false) setKey((n) => n + 1);
+      if (box.current?.querySelector("dialog")?.open === false)
+        setKey((n) => n + 1);
     });
   };
   return { box, key, close };

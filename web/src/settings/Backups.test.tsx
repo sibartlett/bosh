@@ -194,7 +194,7 @@ test("restoring checks the backup, asks for its passphrase, says what's replaced
   await userEvent.click(rows[1]!);
   const dialog = await screen.findByRole("dialog", { name: /^Restore the backup from November 24/ });
   expect(await within(dialog).findByText("Sam's server")).toBeTruthy();
-  expect(within(dialog).getByText(/5 accounts and 3 libraries, and the server's keys/)).toBeTruthy();
+  expect(within(dialog).getByText(/5 accounts, 3 libraries and the server.s keys/)).toBeTruthy();
   expect(within(dialog).getByText(/Everything since November 24/)).toBeTruthy();
   expect(within(dialog).getByText("Anyone watching now stops.")).toBeTruthy();
   expect(within(dialog).getByText(/First, Bosh backs up the server as it is now/)).toBeTruthy();

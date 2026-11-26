@@ -114,7 +114,7 @@ export function BackupsArea() {
           {!data.passphrase && (
             <Notice
               tone="trouble"
-              icon="alert"
+              icon="key"
               title={t("keys.leftOutTitle")}
               className="max-w-[44rem]"
               action={
@@ -192,7 +192,7 @@ function Status({ data, running }: { data: BackupsPage; running: boolean }) {
   return (
     <div className="grid max-w-[44rem] gap-3">
       <p className={cx("m-0 flex items-start gap-3 rounded-md px-4 py-3.5 text-base", stale ? "bg-well" : "bg-tint-soft")}>
-        <Icon name={stale ? "alert" : "check"} className={cx("mt-0.5 size-5 shrink-0", stale ? "text-caution" : "text-primary-strong")} />
+        <Icon name={stale ? "alert" : "shield"} className={cx("mt-0.5 size-5 shrink-0", stale ? "text-caution" : "text-primary-strong")} />
         <span>
           <strong className="font-semibold">
             {data.last_good ? t("status.lastGood", { when: when(data.last_good) }) : t("status.noneYet")}
@@ -312,10 +312,10 @@ function Row({ entry, fresh, onRestore }: { entry: BackupEntry; fresh: boolean; 
         {kind && <small className="text-sm text-muted">{kind}</small>}
       </span>
       <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5 max-wide:col-start-1 max-wide:row-start-2">
-        {damaged ? <Badge className="bg-danger-soft text-danger">{t("health.damaged")}</Badge> : <Badge tone="ok">{t("health.checked")}</Badge>}
+        {damaged ? <Badge tone="bad">{t("health.damaged")}</Badge> : <Badge tone="ok">{t("health.checked")}</Badge>}
         {!damaged && (
           <small className={cx("inline-flex items-center gap-1 text-xs", entry.keys ? "text-ink-soft" : "text-muted")}>
-            <Icon name={entry.keys ? "check" : "minus"} className="size-3.5" />
+            <Icon name={entry.keys ? "key" : "minus"} className="size-3.5" />
             {entry.keys ? t("health.withKeys") : t("health.withoutKeys")}
           </small>
         )}
