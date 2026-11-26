@@ -11,10 +11,10 @@ import { workQuery, type Me, type WorkInfo } from "../api";
 import { duration } from "../format";
 import { homeQuery } from "../home";
 import { asError, Section, useSay } from "../settings/common";
-import { boshLook, fontSets, known, palettes, showLook, textSizes, type Appearance, type TextSize } from "../shell/look";
-import { applyTheme, storedTheme, type Theme } from "../shell/theme";
+import { boshLook, fontSets, holdLook, known, palettes, showLook, textSizes, type Appearance, type TextSize } from "../shell/look";
+import { applyTheme, useTheme, type Theme } from "../shell/theme";
 import { Icon, Problem } from "../ui";
-import type { Profile } from "./data";
+import { profileQuery, type Profile } from "./data";
 import { Segmented } from "./parts";
 import { useProfileChange } from "./ProfileArea";
 import { meQuery } from "../signin/session";
@@ -29,11 +29,13 @@ export function AppearancePart({ profile }: { profile: Profile }) {
   const client = useQueryClient();
   const change = useProfileChange(profile.id);
   const [saved, setSaved] = useState(false);
-  const [theme, setTheme] = useState<Theme>(storedTheme);
+  const theme = useTheme();
   const section = useArrivedAt();
-  // What's being sent shows at once; the answer replaces it.
-  const sending = change.isPending ? change.variables?.change.appearance : undefined;
-  const look = known({ ...(profile.appearance ?? boshLook), ...sending });
+  // This tab's own choices while they're saved: each shows at once, the
+  // latest over the earlier, and the last answer replaces them.
+  const [chosen, setChosen] = useState<Appearance | null>(null);
+  const saving = useRef(0);
+  const look = chosen ?? known(profile.appearance ?? boshLook);
   const film = useFilm();
   // Drawn as who's signed in, so the shell, the logo and this page redraw in it at once.
   const draw = (drawn: Appearance) => {
@@ -43,21 +45,31 @@ export function AppearancePart({ profile }: { profile: Profile }) {
   const save = (what: Partial<Appearance>, said: string) => {
     const next = { ...look, ...what };
     if (next.theme === look.theme && next.fonts === look.fonts && next.size === look.size) return;
-    const before = look;
     setSaved(false);
-    draw(next);
-    change.mutate(
-      { change: { appearance: what }, said },
-      {
-        onSuccess: (answer) => {
-          if (answer.appearance) draw(known(answer.appearance));
-          setSaved(true);
-          say(said);
-        },
-        // Refused or not sent: drawn as it was.
-        onError: () => draw(before),
-      },
-    );
+    setChosen(next);
+    showLook(next);
+    saving.current += 1;
+    const release = holdLook();
+    // Each change is sent in turn (the profile's scope); only the last one's end redraws and says so.
+    change
+      .mutateAsync({ change: { appearance: what }, said })
+      .then((answer) => {
+        if (saving.current > 1) return;
+        draw(known(answer.appearance));
+        setSaved(true);
+        say(said);
+      })
+      .catch(() => {
+        if (saving.current > 1) return;
+        // Refused or not sent: drawn as the server last said.
+        const kept = client.getQueryData<Profile>(profileQuery(profile.id).queryKey) ?? profile;
+        draw(known(kept.appearance));
+      })
+      .finally(() => {
+        saving.current -= 1;
+        release();
+        if (saving.current === 0) setChosen(null);
+      });
   };
   const name = (list: "palettes" | "fontSets", value: string) => t(`common:${list}.${value}` as "common:palettes.bosh");
   return (
@@ -141,7 +153,6 @@ export function AppearancePart({ profile }: { profile: Profile }) {
                 value={theme}
                 choices={(["system", "light", "dark"] as const).map((value) => ({ value, label: t(`common:themes.${value}`) }))}
                 onChange={(value) => {
-                  setTheme(value);
                   applyTheme(value);
                 }}
               />
@@ -199,7 +210,7 @@ function useFilm(): Film {
   return {
     title: hero.title,
     meta: meta || undefined,
-    summary: hero.summary?.split(/(?<=\.)\s/)[0] ?? undefined,
+    summary: hero.summary ? (hero.summary.match(/^.*?\.(?=\s|$)/)?.[0] ?? hero.summary) : undefined,
     backdrop: hero.backdrop?.address ?? detail.data?.backdrop?.address,
     director,
     // How far in, when the profile is part-way through: the preview says Resume only then.

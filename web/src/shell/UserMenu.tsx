@@ -8,8 +8,8 @@ import type { en } from "../locales/en";
 import { Face } from "../signin/Face";
 import { PinPad, pinRefusal, refusedWords, restingFor, typeFocus, usePinSwitch } from "../signin/pin";
 import { picksQuery, useSwitchProfile, type Pick } from "../signin/session";
-import { known } from "./look";
-import { applyTheme, storedTheme, themes, type Theme } from "./theme";
+import { dropLook, known } from "./look";
+import { applyTheme, themes, useTheme } from "./theme";
 
 type Role = keyof (typeof en)["common"]["roles"];
 
@@ -25,7 +25,7 @@ export function UserMenu({ me }: { me: Me }) {
   const { pathname } = useLocation();
   const { t, i18n } = useTranslation(["shell", "common", "profiles"]);
   const [open, setOpen] = useState(false);
-  const [theme, setTheme] = useState<Theme>(storedTheme);
+  const theme = useTheme();
   const trigger = useRef<HTMLButtonElement>(null);
   const themeLabel = useId();
   // "Switched to Alex.", said once the menu has closed.
@@ -36,6 +36,7 @@ export function UserMenu({ me }: { me: Me }) {
     mutationFn: () => call(api.POST("/api/v1/auth/sign-out")),
     onSuccess: () => {
       client.clear();
+      dropLook();
       navigate("/sign-in", { replace: true });
     },
   });
@@ -103,7 +104,6 @@ export function UserMenu({ me }: { me: Me }) {
                 title={t(`common:themes.${value}`)}
                 className="grid size-9 cursor-pointer place-items-center rounded-sm text-ink-soft aria-checked:border aria-checked:border-line-control aria-checked:bg-raised aria-checked:text-primary-strong aria-checked:shadow-xs"
                 onClick={() => {
-                  setTheme(value);
                   applyTheme(value);
                 }}
               >

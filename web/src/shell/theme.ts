@@ -2,6 +2,7 @@
 // this browser. public/theme.js applies what's kept before the page draws;
 // this changes it while the page is open.
 
+import { useSyncExternalStore } from "react";
 import type { IconName } from "../ui";
 
 export type Theme = "system" | "light" | "dark";
@@ -24,6 +25,20 @@ export function storedTheme(): Theme {
   }
 }
 
+/** Who shows the choice (the user menu, Appearance), told when it changes so they agree. */
+const watchers = new Set<() => void>();
+
+/** This browser's choice, kept in step wherever it's shown. */
+export function useTheme(): Theme {
+  return useSyncExternalStore(
+    (changed) => {
+      watchers.add(changed);
+      return () => watchers.delete(changed);
+    },
+    storedTheme,
+  );
+}
+
 export function applyTheme(theme: Theme) {
   if (theme === "system") delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = theme;
@@ -33,4 +48,5 @@ export function applyTheme(theme: Theme) {
   } catch {
     // Storage refused: kept for this page only.
   }
+  watchers.forEach((changed) => changed());
 }

@@ -4,11 +4,11 @@
 // rest; Light or dark at the sidebar's foot on setup. On phones the sidebar
 // becomes a band at the top. Sign-in lays its card over the whole window,
 // on the server's art.
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
 import { useBeforeProfile } from "../shell/look";
-import { applyTheme, storedTheme, themes, type Theme } from "../shell/theme";
+import { applyTheme, themes, useTheme } from "../shell/theme";
 import { cx, Icon, Logo } from "../ui";
 import "./door.css";
 
@@ -124,7 +124,7 @@ function useMoveFocus(screen: string | undefined) {
 
 /** Light or dark: the system's, or light or dark pinned in this browser. */
 function Appearance() {
-  const [theme, setTheme] = useState<Theme>(storedTheme);
+  const theme = useTheme();
   const name = useId();
   const { t } = useTranslation(["signin", "common"]);
   return (
@@ -149,7 +149,6 @@ function Appearance() {
               checked={theme === value}
               className="sr-only"
               onChange={() => {
-                setTheme(value);
                 applyTheme(value);
               }}
             />

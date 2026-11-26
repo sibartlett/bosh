@@ -200,8 +200,52 @@ test("light or dark on this browser is the user menu's choice too", async () => 
   expect(root.dataset.theme).toBe("dark");
   expect(localStorage.getItem("bosh-theme")).toBe("dark");
   await user.click(screen.getByRole("button", { name: "User menu for Simon" }));
-  expect(within(screen.getByRole("dialog", { name: "User menu" })).getByRole("radiogroup", { name: "Light or dark" })).toBeTruthy();
-  expect(screen.getByRole("radio", { name: "Dark", checked: true })).toBeTruthy();
+  const menu = within(within(screen.getByRole("dialog", { name: "User menu" })).getByRole("radiogroup", { name: "Light or dark" }));
+  expect(menu.getByRole("radio", { name: "Dark" }).getAttribute("aria-checked")).toBe("true");
+  // Chosen in the menu, Appearance says so too.
+  await user.click(menu.getByRole("radio", { name: "Light" }));
+  expect((within(group).getByRole("radio", { name: "Light" }) as HTMLInputElement).checked).toBe(true);
+});
+
+test("quick choices, answered late, draw the latest, whatever the earlier answers and events say", async () => {
+  household("simon", { simon: bosh, kids: bosh });
+  const stream = events();
+  // Each PATCH waits until let go, as a slow server's would.
+  const served = globalThis.fetch;
+  const waiting: (() => void)[] = [];
+  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+    (input instanceof Request ? input.method : init?.method) === "PATCH" ? new Promise<void>((go) => waiting.push(go)).then(() => served(input, init)) : served(input, init),
+  );
+  const user = userEvent.setup();
+  start("/account/profile");
+  const section = await screen.findByRole("region", { name: "Appearance" });
+  await waitFor(() => expect(stream.opened.length).toBeGreaterThan(0));
+  const themes = within(section).getByRole("group", { name: "Theme" });
+  await user.click(within(themes).getByRole("radio", { name: /^Tide/ }));
+  await user.click(within(section).getByRole("radio", { name: /^Clear: / }));
+  // The second choice keeps the first's theme, on the cards and the page.
+  expect((within(themes).getByRole("radio", { name: /^Tide/ }) as HTMLInputElement).checked).toBe(true);
+  expect(drawn()).toEqual({ palette: "tide", fonts: "clear", size: undefined });
+  await waitFor(() => expect(waiting).toHaveLength(1));
+  // The first is answered, and its event comes back: the page stays at the latest.
+  waiting.shift()!();
+  stream.send("profile_changed", { profile: SIMON, appearance: { theme: "tide", fonts: "bosh", size: "standard" } });
+  await waitFor(() => expect(waiting).toHaveLength(1));
+  expect(drawn()).toEqual({ palette: "tide", fonts: "clear", size: undefined });
+  expect((within(section).getByRole("radio", { name: /^Clear: / }) as HTMLInputElement).checked).toBe(true);
+  waiting.shift()!();
+  await waitFor(() => expect(within(section).getByText("Saved")).toBeTruthy());
+  expect(drawn()).toEqual({ palette: "tide", fonts: "clear", size: undefined });
+});
+
+test("signing out forgets the look, so the next page load starts at Bosh's own", async () => {
+  household("simon", { simon: { theme: "plum", fonts: "marquee", size: "larger" }, kids: bosh }, { "POST /api/v1/auth/sign-out": () => ({ status: 204 }) });
+  const user = userEvent.setup();
+  start("/");
+  await waitFor(() => expect(localStorage.getItem("bosh-look")).not.toBeNull());
+  await user.click(await screen.findByRole("button", { name: "User menu for Simon" }));
+  await user.click(screen.getByRole("button", { name: "Sign out" }));
+  await waitFor(() => expect(localStorage.getItem("bosh-look")).toBeNull());
 });
 
 test("the server's answer wins over the look this browser kept", async () => {

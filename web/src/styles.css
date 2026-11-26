@@ -116,13 +116,16 @@
     background: var(--color-paper);
     color: var(--color-ink);
     font-family: var(--font-sans);
-    font-size: var(--text-base);
+    /* A rem stays the Standard size, so Larger text (tokens.css, "Text
+       size") grows the words and not the spacing: pages keep their shape. */
+    font-size: calc(var(--text-base) / var(--size-scale));
     line-height: 1.5;
     -webkit-text-size-adjust: 100%;
   }
 
   body {
     min-height: 100dvh;
+    font-size: var(--text-base);
   }
 
   /* Headings in the display face, at the font set's weight and with as

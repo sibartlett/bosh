@@ -42,6 +42,8 @@ function stored(): Appearance {
 /** The current profile's look, and how many pages before a profile are showing. */
 let current: Appearance = stored();
 let before = 0;
+/** How many of this tab's own choices are still being saved. */
+let saving = 0;
 
 function set(name: "palette" | "fonts" | "size", value: string | null) {
   const root = document.documentElement;
@@ -74,8 +76,30 @@ export function showLook(look: Appearance) {
 export function useProfileLook(look: Appearance | undefined) {
   const { theme, fonts, size } = look ?? {};
   useLayoutEffect(() => {
-    if (theme !== undefined) showLook(known({ theme, fonts, size }));
+    // While this tab's own choices are saved, it draws them itself: an
+    // earlier one's answer or event mustn't draw over a later choice.
+    if (theme !== undefined && saving === 0) showLook(known({ theme, fonts, size }));
   }, [theme, fonts, size]);
+}
+
+/** A choice of this tab's being saved: who's signed in's look is drawn by the chooser until each is released. */
+export function holdLook(): () => void {
+  saving += 1;
+  let held = true;
+  return () => {
+    if (held) saving -= 1;
+    held = false;
+  };
+}
+
+/** Signed out: the next page load starts at Bosh's own, not the last profile's. */
+export function dropLook() {
+  current = boshLook;
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // Nothing kept.
+  }
 }
 
 /** A page before a profile is chosen: Bosh's own while it shows, whatever was drawn before. */
@@ -94,6 +118,7 @@ export function useBeforeProfile() {
 export function forgetLook() {
   current = boshLook;
   before = 0;
+  saving = 0;
   try {
     localStorage.removeItem(key);
   } catch {
