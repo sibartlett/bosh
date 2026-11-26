@@ -57,7 +57,7 @@ export function TopBar({ me }: { me: Me }) {
             setTyped(e.target.value);
             go(e.target.value, !!onSearch);
           }}
-          className="peer h-10 w-full rounded-full border border-line bg-sunken pr-10 pl-10 text-base text-ink placeholder:text-muted"
+          className="peer h-10 w-full rounded-full border border-line bg-sunken pr-4 pl-10 wide:pointer-fine:pr-10 text-base text-ink placeholder:text-muted"
         />
         {/* On desktop, while empty: the key that brings focus here. */}
         <kbd
