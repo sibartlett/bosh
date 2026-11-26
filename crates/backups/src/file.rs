@@ -38,9 +38,20 @@ pub const FORMAT: i64 = 1;
 /// The most the uploads in one backup may add up to; past it, the backup
 /// says how many were left out (ops.md#limits).
 pub const UPLOADS_AT_MOST: u64 = 2 * 1024 * 1024 * 1024;
-/// Who's signed in: never in a backup, nor in a restored server.
-const SIGNED_IN: [(&str, &str); 2] =
-    [("sessions", "DELETE FROM sessions"), ("jellyfin_tokens", "DELETE FROM jellyfin_tokens")];
+/// Who's signed in, and sessions ended: never in a backup, nor in a
+/// restored server (but for [`carry_ended_sessions`]).
+const SIGNED_IN: [(&str, &str); 3] = [
+    ("sessions", "DELETE FROM sessions"),
+    ("jellyfin_tokens", "DELETE FROM jellyfin_tokens"),
+    ("ended_sessions", "DELETE FROM ended_sessions"),
+];
+/// The ended sessions' table, as its migration makes it: a backup from an
+/// older version may not have it yet when they're carried in.
+const ENDED_SESSIONS: &str = "CREATE TABLE IF NOT EXISTS ended_sessions (
+    token_hash BLOB PRIMARY KEY NOT NULL,
+    reason TEXT NOT NULL,
+    last_used INTEGER NOT NULL
+) WITHOUT ROWID";
 /// How long opening a backup waits on a lock: no one else should hold one.
 const BUSY_WAIT: Duration = Duration::from_secs(5);
 
@@ -638,6 +649,60 @@ pub(crate) async fn strip(path: &Path) -> Result<(), FileError> {
     let closed = conn.close().await;
     result.map_err(&fail)?;
     closed.map_err(&fail)
+}
+
+/// Carries the sessions of the server's database at `running` into the
+/// restored one at `path` as ended by the restore, so their sign-in pages
+/// can say the server was restored (accounts.md#sessions): only their
+/// tokens' hashes and when each was last used. Answers how many went. A
+/// server with no database yet has none.
+pub(crate) async fn carry_ended_sessions(running: &Path, path: &Path) -> Result<u64, FileError> {
+    if !running.exists() {
+        return Ok(0);
+    }
+    // Not `immutable`: the running server's latest writes may be in its
+    // write-ahead log still.
+    let mut from = SqliteConnectOptions::new()
+        .filename(running)
+        .read_only(true)
+        .busy_timeout(BUSY_WAIT)
+        .disable_statement_logging()
+        .connect()
+        .await
+        .map_err(sql(running))?;
+    let rows: Result<Vec<(Vec<u8>, i64)>, sqlx::Error> = async {
+        if !has_table(&mut from, "sessions").await? {
+            return Ok(Vec::new());
+        }
+        sqlx::query_as("SELECT token_hash, last_used FROM sessions").fetch_all(&mut from).await
+    }
+    .await;
+    let _ = from.close().await;
+    let rows = rows.map_err(sql(running))?;
+    if rows.is_empty() {
+        return Ok(0);
+    }
+    let mut conn = open_write(path).await?;
+    let result: Result<(), sqlx::Error> = async {
+        let mut tx = conn.begin().await?;
+        sqlx::query(ENDED_SESSIONS).execute(&mut *tx).await?;
+        for (hash, last_used) in &rows {
+            sqlx::query(
+                "INSERT OR REPLACE INTO ended_sessions (token_hash, reason, last_used)
+                 VALUES (?1, 'server_restored', ?2)",
+            )
+            .bind(hash)
+            .bind(last_used)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await
+    }
+    .await;
+    let closed = conn.close().await;
+    result.map_err(sql(path))?;
+    closed.map_err(sql(path))?;
+    Ok(u64::try_from(rows.len()).unwrap_or(u64::MAX))
 }
 
 /// Whether the database at `path` is a backup put in place (by hand, or by

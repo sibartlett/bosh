@@ -424,6 +424,19 @@ async fn a_restore_backs_up_first_and_is_put_in_place_at_the_next_start() {
     s.backups.set_passphrase(Passphrase::new(PASSPHRASE.into())).await.unwrap();
     let made = s.backups.back_up(Kind::Daily).await.unwrap();
     sql(&s.db, "UPDATE server_name SET name = 'Now' WHERE id = 1").await;
+    // Someone signed in now, whom the restore signs out.
+    sql(&s.db, "INSERT INTO accounts (id, name, password_hash, created) VALUES (X'01', 'sam', 'hash', 1)").await;
+    sql(
+        &s.db,
+        "INSERT INTO profiles (id, account_id, name, role, main, created) VALUES (X'02', X'01', 'Sam', 1, 1, 1)",
+    )
+    .await;
+    sql(
+        &s.db,
+        "INSERT INTO sessions (id, token_hash, account_id, profile_id, created, last_used)
+         VALUES (X'03', X'0404', X'01', X'02', 1, 7)",
+    )
+    .await;
     std::fs::remove_file(&blob_path).unwrap();
     s.clock.advance(Duration::from_secs(3600));
 
@@ -447,6 +460,11 @@ async fn a_restore_backs_up_first_and_is_put_in_place_at_the_next_start() {
         .await
         .unwrap();
     assert_eq!(tables, 0, "the backup's own tables are taken out");
+    let sessions: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sessions").fetch_one(db.read()).await.unwrap();
+    assert_eq!(sessions, 0, "everyone signs in again");
+    let ended: Vec<(Vec<u8>, String, i64)> =
+        sqlx::query_as("SELECT token_hash, reason, last_used FROM ended_sessions").fetch_all(db.read()).await.unwrap();
+    assert_eq!(ended, [(vec![4, 4], "server_restored".to_owned(), 7)], "their sign-in pages can say why");
     db.close().await;
 }
 

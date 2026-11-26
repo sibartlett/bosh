@@ -461,6 +461,11 @@ The web client's sign-ins:
   Its event stream and remote connection close within 30 seconds. While
   the sign-in can't be checked (the database not answering) they stay
   open, for 5 minutes at most; then they close as if it had ended.
+- A restore signs everyone out ([ops.md](ops.md#restoring)). The server
+  notes the sessions it ends (their tokens' hashes, as sessions keep
+  them, until they'd have ended anyway), so a request with one answers
+  `unauthorized` with `details.reason` `server_restored`, and the sign-in
+  page can say the server was restored.
 
 ## Switching profile
 

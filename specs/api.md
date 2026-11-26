@@ -198,7 +198,7 @@ Every answer that isn't a success carries:
 |---|---|---|
 | `bad_request` | 400 | The request is malformed |
 | `invalid` | 422 | Fields failed their checks; `details.fields` says which |
-| `unauthorized` | 401 | No token, or it ended |
+| `unauthorized` | 401 | No token, or it ended; `details.reason` `server_restored` when a restore ended the session |
 | `two_step` | 401 | Two-step sign-in needs a code |
 | `forbidden` | 403 | Signed in, but not allowed; `details.reason` may say why (`owner_only`, `main_profile_only`, …) |
 | `insufficient_scope` | 403 | The token's scopes don't open the route |

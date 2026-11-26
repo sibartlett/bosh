@@ -148,6 +148,14 @@ pub struct SignedIn {
     pub me: Me,
 }
 
+/// Why a session ended without its person signing out, for their sign-in
+/// page to say (accounts.md#sessions).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ended {
+    /// The server was restored from a backup, which signs everyone out.
+    ServerRestored,
+}
+
 /// Who a session is for, as each request finds it: read afresh each
 /// time, so a change of role applies at once. The household's rules take
 /// it as who asks.
@@ -610,10 +618,12 @@ impl Accounts {
         let (account, profile) = self.right_password(name, password, device).await?;
         let mut tx = self.inner.db.write().await?;
         let (idle_since, began_after) = (self.now() - ms(SESSION_IDLE), self.now() - ms(SESSION_AT_MOST));
-        // Every account's ended sessions go, not only this one's.
+        // Every account's ended sessions go, not only this one's, and why
+        // others ended once they'd have ended anyway.
         sqlx::query!("DELETE FROM sessions WHERE last_used < ?1 OR created < ?2", idle_since, began_after)
             .execute(&mut *tx)
             .await?;
+        sqlx::query!("DELETE FROM ended_sessions WHERE last_used < ?1", idle_since).execute(&mut *tx).await?;
         let token = self.insert_session(&mut tx, account.id, profile.id, device).await?;
         tx.commit().await?;
         let me = Me {
@@ -872,6 +882,24 @@ impl Accounts {
         sqlx::query!("DELETE FROM sessions WHERE token_hash = ?1", hash).execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(())
+    }
+
+    /// Why the session `token` opened ended, when it ended without its
+    /// person signing out and would still be good otherwise: for a request
+    /// whose session opens nothing.
+    pub async fn ended_why(&self, token: &str) -> Result<Option<Ended>, AccountsError> {
+        if token.len() != TOKEN_LEN * 2 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Ok(None);
+        }
+        let hash = hash_token(token);
+        let row = sqlx::query!("SELECT reason, last_used FROM ended_sessions WHERE token_hash = ?1", hash)
+            .fetch_optional(self.inner.db.read())
+            .await?;
+        let idle_since = self.now() - ms(SESSION_IDLE);
+        Ok(row.filter(|row| row.last_used >= idle_since).and_then(|row| match row.reason.as_str() {
+            "server_restored" => Some(Ended::ServerRestored),
+            _ => None,
+        }))
     }
 
     /// Whether `account` is the owner's: the one whose profiles may cast to

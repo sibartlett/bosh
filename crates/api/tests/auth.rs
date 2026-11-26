@@ -211,6 +211,34 @@ async fn a_made_up_cookie_opens_nothing() {
 }
 
 #[tokio::test]
+async fn a_session_a_restore_ended_says_so() {
+    let (dir, api, accounts) = api().await;
+    let cookie = set_up(&api, &accounts).await;
+    // As a restore leaves it: the session gone, and noted as its doing.
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    let mut tx = db.write().await.unwrap();
+    sqlx::query("INSERT INTO ended_sessions SELECT token_hash, 'server_restored', last_used FROM sessions")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM sessions").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+
+    for uri in ["/api/v1/me", "/api/v1/libraries"] {
+        let after = send(&api, Method::GET, uri, Some(&cookie), None).await;
+        assert_eq!(after.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(json(after).await["details"]["reason"], "server_restored", "{uri}");
+    }
+    let wrong = json!({ "name": "Sam", "password": "wrong password" });
+    let wrong = json(send(&api, Method::POST, "/api/v1/auth/sign-in", Some(&cookie), Some(wrong)).await).await;
+    assert_eq!(wrong["message"], "The sign-in name or password is wrong.", "other refusals stay as they are");
+    assert!(wrong.get("details").is_none(), "{wrong}");
+    let made_up = format!("bosh_session={}", "ab".repeat(32));
+    let made_up = json(send(&api, Method::GET, "/api/v1/me", Some(&made_up), None).await).await;
+    assert!(made_up.get("details").is_none(), "{made_up}");
+}
+
+#[tokio::test]
 async fn the_libraries_need_a_session() {
     let (_dir, api, accounts) = api().await;
     let cookie = set_up(&api, &accounts).await;

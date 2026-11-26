@@ -2,7 +2,7 @@
 //! span, the security headers and `no-store`, the answer while the server
 //! stops, and the time limit ([api.md](../../../specs/api.md#headers)).
 
-use accounts::{AccountsError, Forbid};
+use accounts::{AccountsError, Ended, Forbid};
 use axum::Router;
 use axum::extract::{MatchedPath, Request, State};
 use axum::http::{HeaderName, HeaderValue, Method, StatusCode, Uri, header};
@@ -23,6 +23,7 @@ pub(crate) const HEADERS: [(HeaderName, &str); 4] = [
 pub(crate) fn around(router: Router<AppState>, state: AppState) -> Router<AppState> {
     router
         .route_layer(middleware::from_fn_with_state(state.clone(), password_first))
+        .route_layer(middleware::from_fn_with_state(state.clone(), why_signed_out))
         .route_layer(middleware::from_fn(record_route))
         // On matched routes only: a path or method that isn't there says so.
         .route_layer(middleware::from_fn(only_from_this_site))
@@ -134,6 +135,30 @@ async fn password_first(State(state): State<AppState>, request: Request, next: N
         }
         Ok(found) => crate::auth::with_found(&token, found, next.run(request)).await,
         Err(err) => crate::auth::error(err),
+    }
+}
+
+/// Says why a request's session opens nothing, when it ended without its
+/// person signing out (accounts.md#sessions): the `unauthorized` that
+/// asks to sign in first gets `details.reason` `server_restored`, for the
+/// sign-in page to say. Asked only once a route answered so.
+async fn why_signed_out(State(state): State<AppState>, request: Request, next: Next) -> Response {
+    let token =
+        crate::auth::session_token(request.headers()).filter(|_| is_api(request.uri().path())).map(str::to_owned);
+    let response = next.run(request).await;
+    let sign_in_first = response.extensions().get::<ApiError>().is_some_and(|error| {
+        error.code == ErrorCode::Unauthorized && error.details.is_none() && error.message.key() == "errors.signInFirst"
+    });
+    let Some(token) = token.filter(|_| sign_in_first) else { return response };
+    match state.accounts.ended_why(&token).await {
+        Ok(Some(Ended::ServerRestored)) => {
+            ApiError::unauthorized().with_details(serde_json::json!({ "reason": "server_restored" })).into_response()
+        }
+        Ok(None) => response,
+        Err(err) => {
+            tracing::warn!("can't read why a session ended: {err}");
+            response
+        }
     }
 }
 

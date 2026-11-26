@@ -7,9 +7,10 @@
 //! 1. the backup is checked: whole, from this version or an older one, and
 //!    its passphrase right when it holds keys ([`check_passphrase`]);
 //! 2. it's copied into `restore.pending/` in the data folder, with its
-//!    uploads beside it, its own tables and every session taken out, and
-//!    the keys it holds written beside it when they were unlocked; nothing
-//!    of the running server's is touched;
+//!    uploads beside it, its own tables and every session taken out (the
+//!    running server's are noted in it as ended by the restore, so their
+//!    sign-in pages can say why), and the keys it holds written beside it
+//!    when they were unlocked; nothing of the running server's is touched;
 //! 3. on a running server, the present state is backed up (after the copy,
 //!    so the rotation that follows can't remove the backup being
 //!    restored);
@@ -211,6 +212,11 @@ async fn stage_pending(data: &Path, from: &Path, keys: KeysChoice) -> Result<(),
     crate::fs::make_private(&db).map_err(fail)?;
     file::extract(&db, &pending.join(FILES)).await?;
     file::strip(&db).await?;
+    // Signed out by the restore all the same; a sign-in page that can't say
+    // why is no reason to stop.
+    if let Err(err) = file::carry_ended_sessions(&data.join(DATABASE), &db).await {
+        tracing::warn!("the sessions the restore ends couldn't be noted: {err}");
+    }
     if let KeysChoice::Unlock(keys) = &keys {
         crate::fs::write_private(&pending.join(IDENTITY_KEY), keys.identity.as_ref()).map_err(fail)?;
         crate::fs::write_private(&pending.join(SECRET_KEY), keys.secret.as_ref()).map_err(fail)?;
