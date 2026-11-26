@@ -459,6 +459,11 @@ export function PlayerPage(props: {
         onBack={props.onClose}
       />
     );
+  } else if (error && problemOf(error).kind === "nothing-here" && info.isFetching && !info.isFetchedAfterMount) {
+    // Nothing there to play, while the work is read again: whether it's
+    // gone or only the copy asked for is known once that's answered, so
+    // neither the server's words nor Nothing here shows before (#192).
+    card = <StartingCard title={title} converting={false} onBack={props.onClose} />;
   } else if (error) {
     card = (
       <ErrorCard

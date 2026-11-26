@@ -11,7 +11,8 @@ import { api, call, Failure, type Me } from "../api";
 import { aboutFields, AskFirst, asError, fieldError, Section, useEdited, useFlash, useSay } from "../settings/common";
 import { Button, Dialog, Field, Icon, Notice, Problem, Skeleton } from "../ui";
 import { accountQuery, profileQuery, roleName, type Profile } from "./data";
-import { AccountHead, Avatar, useHeldOpen } from "./parts";
+import { Face } from "../signin/Face";
+import { AccountHead, useHeldOpen } from "./parts";
 import { PinPart } from "./PinPart";
 import { useProfileChange } from "./ProfileArea";
 import { LimitsEditor } from "../limits/LimitsEditor";
@@ -66,7 +67,7 @@ function Row({ profile }: { profile: Profile }) {
   if (profile.main) {
     return (
       <div className="flex min-h-16 items-center gap-3.5 rounded-md bg-sunken px-3 py-2.5">
-        <Avatar id={profile.id} name={profile.name} picture={profile.picture} size="mid" />
+        <Face id={profile.id} name={profile.name} picture={profile.picture} className="size-11 text-[19px]" />
         {text}
       </div>
     );
@@ -76,7 +77,7 @@ function Row({ profile }: { profile: Profile }) {
       to={`/account/profiles/${profile.id}`}
       className="group flex min-h-16 items-center gap-3.5 rounded-md px-3 py-2.5 text-ink no-underline hover:bg-sunken"
     >
-      <Avatar id={profile.id} name={profile.name} picture={profile.picture} size="mid" />
+      <Face id={profile.id} name={profile.name} picture={profile.picture} className="size-11 text-[19px]" />
       {text}
       <Icon name="right" className="ml-auto size-5 shrink-0 text-faint group-hover:text-ink" />
     </Link>

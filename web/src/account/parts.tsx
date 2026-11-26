@@ -1,5 +1,5 @@
 // What Account's pages share: an area's heading with the way back on
-// phones, a profile's face, and a segmented choice.
+// phones, a segmented choice, and a dialog held open while its call is pending.
 import { useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
@@ -26,26 +26,6 @@ export function AccountHead(props: { title: string; line?: ReactNode; back?: { t
       </h1>
       {props.line && <p className="max-w-[44rem] text-base text-ink-soft">{props.line}</p>}
     </header>
-  );
-}
-
-const tones = ["bg-profile-sky", "bg-profile-sand", "bg-profile-heather"];
-
-/** A profile's tone, the same wherever its face shows: from its id. */
-function toneOf(id: string): string {
-  let sum = 0;
-  for (const char of id) sum = (sum + char.charCodeAt(0)) % 997;
-  return tones[sum % tones.length] ?? "bg-tint";
-}
-
-/** A profile's face: its picture, or its initial on its tone. */
-export function Avatar({ id, name, picture, size }: { id: string; name: string; picture?: string | null; size: "mid" | "big" }) {
-  const box = size === "big" ? "size-24 text-[40px] shadow-sm" : "size-11 text-[19px]";
-  if (picture) return <img src={picture} alt="" className={cx("shrink-0 rounded-full object-cover", box)} />;
-  return (
-    <span aria-hidden="true" className={cx("grid shrink-0 place-items-center rounded-full font-brand font-semibold text-ink italic", toneOf(id), box)}>
-      {[...name.trim()][0]?.toUpperCase() ?? "?"}
-    </span>
   );
 }
 
