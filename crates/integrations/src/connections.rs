@@ -436,8 +436,12 @@ impl Connections {
                         let going = self.begin();
                         match store.load(id).await {
                             // What's open opened with what was put back (a
-                            // retry, meanwhile): nothing to open again.
-                            Ok(Some(saved)) if self.opened_with(id, &saved) => {}
+                            // retry, meanwhile): nothing to open again. It
+                            // still decides, so an open that started before
+                            // with the settings put back from is let go.
+                            Ok(Some(saved)) if self.opened_with(id, &saved) => {
+                                self.state().decide(id, going.turn);
+                            }
                             Ok(Some(saved)) => {
                                 let connections = self.clone();
                                 tokio::spawn(async move {
