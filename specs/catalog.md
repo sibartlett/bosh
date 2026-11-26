@@ -239,7 +239,9 @@ people already use for Plex and Jellyfin:
   edition written "é". Keys written before accents were compared so are
   written again at start: a place made in a copy whose key changed moves
   with it, and a place whose copy has gone, or a chosen edition, moves
-  when no copy has the old key any more and it became one key alone.
+  when no copy has the old key any more and it became one key alone. A
+  copy a scan finds under another edition (its file renamed from
+  Director's Cut to Final Cut) takes the places made in it along.
 - **The same work elsewhere**: files matched to the same external id, in
   other folders, libraries, locations or source servers, are copies of one
   work. A file with no match of its own joins the work of a file with the

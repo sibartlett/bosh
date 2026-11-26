@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT edition_key FROM copies WHERE id = ?1 AND NOT edition_by_owner",
+  "describe": {
+    "columns": [
+      {
+        "name": "edition_key",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "copies",
+            "name": "edition_key"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1ca14427ff669a25a67f24ff878db12037d15fdd196e6e665f7bb15192566847"
+}

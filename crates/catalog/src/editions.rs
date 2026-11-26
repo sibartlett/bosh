@@ -93,6 +93,33 @@ impl Catalog {
     }
 }
 
+/// A scan found copy `copy` of `work` under another edition key than
+/// `old`, as `new`: the places made in it move with it, numbered.
+pub(crate) async fn rekey_copy(
+    tx: &mut SqliteConnection,
+    copy: Uuid,
+    work: Uuid,
+    old: &str,
+    new: &str,
+) -> Result<(), CatalogError> {
+    if old == new {
+        return Ok(());
+    }
+    for profile in move_places(tx, work, old, new, Some(copy)).await? {
+        let seq = next_seq(tx, profile).await?;
+        sqlx::query!(
+            "UPDATE progress SET seq = ?4 WHERE profile_id = ?1 AND work_id = ?2 AND edition_key = ?3",
+            profile,
+            work,
+            new,
+            seq
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
+    Ok(())
+}
+
 /// Moves `work`'s places under key `old` to `new` (those made in `copy`,
 /// or all of them): a profile with a place under both keeps the later. The
 /// profiles whose places moved.

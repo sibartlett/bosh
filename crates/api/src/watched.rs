@@ -94,7 +94,11 @@ pub(crate) async fn mark(
         None if request.watched => Mark::Watched,
         None => Mark::Unwatched,
         Some(token) => match from_undo(token) {
-            Some((mark, after, changes)) if mark.watched == request.watched => Mark::Restore { mark, after, changes },
+            // One written before the count was carried: its mark may have
+            // changed since, so it's refused as one that has.
+            Some((mark, after, changes)) if mark.watched == request.watched => {
+                Mark::Restore { mark, after, changes: changes.unwrap_or(-1) }
+            }
             _ => {
                 return ApiError::new(ErrorCode::BadRequest, "catalog.invalid.undoUnreadable").into_response();
             }
@@ -199,7 +203,8 @@ fn undo(was: WatchedMark, after: WatchedMark, changes: i64) -> String {
     format!("{}.{}.{changes}", one(was), one(after))
 }
 
-fn from_undo(token: &str) -> Option<(WatchedMark, WatchedMark, i64)> {
+/// `None` for the count of a token written before it was carried.
+fn from_undo(token: &str) -> Option<(WatchedMark, WatchedMark, Option<i64>)> {
     let mut parts = token.split('.');
     let mut one = || -> Option<WatchedMark> {
         let watched = match parts.next()? {
@@ -216,7 +221,10 @@ fn from_undo(token: &str) -> Option<(WatchedMark, WatchedMark, i64)> {
     };
     let was = one()?;
     let after = one()?;
-    let changes: i64 = parts.next()?.parse().ok().filter(|n| *n >= 0)?;
+    let changes = match parts.next() {
+        Some(n) => Some(n.parse().ok().filter(|n: &i64| *n >= 0)?),
+        None => None,
+    };
     if parts.next().is_some() {
         return None;
     }
@@ -239,7 +247,7 @@ mod tests {
     fn undo_reads_back_what_it_wrote() {
         let watched = WatchedMark { watched: true, times_watched: 3, last_watched: Some(1_795_000_000_123) };
         for (was, after) in [(WatchedMark::default(), watched), (watched, WatchedMark::default())] {
-            assert_eq!(from_undo(&undo(was, after, 4)), Some((was, after, 4)));
+            assert_eq!(from_undo(&undo(was, after, 4)), Some((was, after, Some(4))));
         }
         for bad in [
             "",
@@ -252,10 +260,10 @@ mod tests {
             "w1.1.-.w0.0.-.0.0",
             "x1.1.-.w0.0.-.0",
             "w0.0.-",
-            // Without the count, as before it was carried.
-            "w1.1.-.w0.0.-",
         ] {
             assert_eq!(from_undo(bad), None, "{bad}");
         }
+        // Written before the count was carried.
+        assert_eq!(from_undo("w0.0.-.w0.0.-"), Some((WatchedMark::default(), WatchedMark::default(), None)));
     }
 }

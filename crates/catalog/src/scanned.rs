@@ -525,6 +525,10 @@ impl Catalog {
             works.extend(candidates.iter().map(|c| c.work));
             if !by_owner {
                 let key = edition_key(group.guess.edition.as_deref());
+                let old =
+                    sqlx::query_scalar!("SELECT edition_key FROM copies WHERE id = ?1 AND NOT edition_by_owner", copy)
+                        .fetch_optional(&mut *tx)
+                        .await?;
                 sqlx::query!(
                     "UPDATE copies SET edition = ?2, edition_key = ?3 WHERE id = ?1 AND NOT edition_by_owner",
                     copy,
@@ -533,6 +537,10 @@ impl Catalog {
                 )
                 .execute(&mut *tx)
                 .await?;
+                // A renamed edition keeps the places made in it.
+                if let Some(old) = old {
+                    crate::editions::rekey_copy(&mut tx, copy, work, &old, &key).await?;
+                }
             }
             sqlx::query!("UPDATE copies SET seq = ?2 WHERE id = ?1", copy, seq).execute(&mut *tx).await?;
 
