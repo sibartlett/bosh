@@ -79,7 +79,7 @@ i18next.services.formatter?.add("number", (value: number) => {
 // A word put into a sentence lowercased, where the language's entry says
 // so (`Show {{label, lowercase}}`): whether it changes case is the
 // language's to say, not the code's.
-i18next.services.formatter?.add("lowercase", (value: string) => value.toLocaleLowerCase(locale()));
+i18next.services.formatter?.add("lowercase", (value: string, lng: string | undefined) => value.toLocaleLowerCase(TAGS[supportedLanguage(lng) ?? currentLanguage()]));
 
 /** The later areas asked for so far: a new language fetches them too, before it shows. */
 const wanted = new Set<LaterArea>();
@@ -115,15 +115,17 @@ function fetchIn(language: Language, areas: readonly LaterArea[]): Promise<Promi
 }
 
 /**
- * The words of later areas in the language shown, which a page waits for;
- * and, as they come, in English (standing in) and the language it's
+ * The words of later areas in the language shown (and English's, standing
+ * in), which a page waits for; and, as they come, in the language it's
  * changing to.
  */
 export function loadWords(areas: readonly LaterArea[]): Promise<void> {
   for (const area of areas) wanted.add(area);
-  void fetchIn(currentLanguage(), areas);
   if (changingTo) void fetchIn(changingTo, areas);
-  return Promise.all(areas.map((area) => fetchLater(currentLanguage(), area))).then(() => undefined);
+  const shown = currentLanguage();
+  // English's too, standing in for any the language shown lacks: waited
+  // for, so they're there as the page draws, but not needed to draw it.
+  return Promise.all(areas.flatMap((area) => [fetchLater(shown, area), shown === "en" ? undefined : fetchLater("en", area).catch(() => {})])).then(() => undefined);
 }
 
 /**

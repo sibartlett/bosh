@@ -17,7 +17,13 @@ export default [
     rules: {
       "bosh/no-literal-words": ["error", { allow: ["Bosh"] }],
       // The client runs in a browser: Node's modules are the tests' alone (src/node.d.ts).
-      "no-restricted-imports": ["error", { patterns: [{ group: ["node:*", "fs", "fs/*", "path", "url", "os", "child_process", "crypto", "stream", "buffer", "process"], message: "The client runs in a browser; only tests read files." }] }],
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: ["fs", "path", "url", "os", "child_process", "crypto", "stream", "buffer", "process"].map((name) => ({ name, message: "The client runs in a browser; only tests read files." })),
+          patterns: [{ group: ["node:*", "fs/*"], message: "The client runs in a browser; only tests read files." }],
+        },
+      ],
     },
   },
 ];
