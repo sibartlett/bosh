@@ -200,21 +200,23 @@ impl Slots {
                 let ahead = self.ahead.lock();
                 // Any frees a slot; only a holder of one a hardware session,
                 // when it's that that's wanted and none is free.
-                let hw_holder = want_hw && !hw_free && (slot_free || needs_hw);
-                let helps = |a: &&Ahead| a.yields() && (!hw_holder || a.hw);
-                let mut helping = ahead.iter().filter(helps).peekable();
-                if helping.peek().is_none() {
-                    drop(ahead);
-                    return self.take(want_hw);
-                }
-                // One stopping already: waited for. Else the one whose
-                // session matches what's wanted: a hardware init is the
-                // costlier to lose.
-                if !ahead.iter().filter(helps).any(|a| a.stop.is_cancelled())
-                    && let Some(a) = helping.min_by_key(|a| a.hw != want_hw)
-                {
-                    tracing::debug!("a process making an init ahead gives its slot up to a stream starting");
-                    a.stop.cancel();
+                let session = want_hw && !hw_free;
+                let hw_holder = session && (slot_free || needs_hw);
+                let helps = |a: &&Ahead| (!hw_holder || a.hw) && (a.stop.is_cancelled() || a.yields());
+                // One stopping already: waited for.
+                if !ahead.iter().filter(helps).any(|a| a.stop.is_cancelled()) {
+                    // Else a software one when that will do: a hardware
+                    // init is the costlier to lose.
+                    match ahead.iter().filter(helps).min_by_key(|a| a.hw != session) {
+                        Some(a) => {
+                            tracing::debug!("a process making an init ahead gives its slot up to a stream starting");
+                            a.stop.cancel();
+                        }
+                        None => {
+                            drop(ahead);
+                            return self.take(want_hw);
+                        }
+                    }
                 }
             }
             if tokio::time::timeout_at(deadline, freed).await.is_err() {
@@ -256,10 +258,14 @@ impl Slots {
         *self.used.lock()
     }
 
-    /// Whether a process starting now would get a hardware session.
+    /// Whether a process a player waits for, starting now, would get a
+    /// hardware session: one held for an init made ahead would give way
+    /// ([`Slots::take_yielding`]).
     fn hw_free(&self) -> bool {
-        let used = self.used.lock();
-        used.0 < self.max && used.1 < self.max_hw
+        let (all, hw) = *self.used.lock();
+        let ahead = self.ahead.lock();
+        let giving = |hw_only: bool| ahead.iter().filter(|a| (a.hw || !hw_only) && a.yields()).count() as u32;
+        all.saturating_sub(giving(false)) < self.max && hw.saturating_sub(giving(true)) < self.max_hw
     }
 }
 
@@ -279,6 +285,14 @@ impl Slot {
     /// Cancelled when a stream wants it ([`Slots::take_yielding`]).
     fn yielded(&self) -> Option<CancellationToken> {
         self.ahead.as_ref().map(|(_, stop)| stop.clone())
+    }
+
+    /// Keeps it whatever a stream wants: its process is a player's now.
+    fn keep(&mut self) {
+        if let Some((id, _)) = self.ahead.take() {
+            self.slots.ahead.lock().retain(|a| a.id != id);
+            self.slots.freed.notify_waiters();
+        }
     }
 }
 
@@ -1220,6 +1234,9 @@ impl JobManager {
         if !again {
             job.ahead.store(true, SeqCst);
         }
+        // The stale init, kept until a slot for its replacement is, and put
+        // back when that isn't made (#142).
+        let mut stale = None;
         {
             let mut guard = job.process.lock().await;
             if parent.came.load(SeqCst) || job.asked.load(Relaxed) || job.closed.load(Relaxed) {
@@ -1232,9 +1249,7 @@ impl JobManager {
             if again && running {
                 return false;
             }
-            // The stale init, kept until a slot for its replacement is
-            // (#142), and that slot.
-            let (mut stale, mut slot) = (None, None);
+            let mut slot = None;
             if again {
                 if !self.stale_ahead(parent, job) || job.remade.load(Relaxed) >= MAX_REMADE {
                     return false;
@@ -1242,7 +1257,10 @@ impl JobManager {
                 let Some(now) = self.would_encode(job) else { return false };
                 // The last slot or hardware session will do: a stream
                 // starting takes it back (see [`Slots::take_yielding`]).
-                let Some(taken) = self.slots.take_ahead(now.hardware, job).filter(|slot| slot.hw == now.hardware)
+                let Some(taken) = self
+                    .slots
+                    .take_ahead(now.hardware, job)
+                    .filter(|slot| slot.hw == now.hardware && !slot.yielded().is_some_and(|stop| stop.is_cancelled()))
                 else {
                     return false;
                 };
@@ -1264,7 +1282,7 @@ impl JobManager {
                 }
                 let slot = match slot {
                     Some(slot) => slot,
-                    None => match self.slots.take_ahead(self.wants_hw(job).0, job) {
+                    None => match self.wants_hw(job).ok().and_then(|(hw, _)| self.slots.take_ahead(hw, job)) {
                         Some(slot) => slot,
                         None => {
                             tracing::debug!(job = %job.id, "a deferred job's init can't be made ahead: no slot");
@@ -1275,15 +1293,8 @@ impl JobManager {
                 match self.spawn(job, 0, None, slot) {
                     Ok(process) => *guard = Some(process),
                     Err(err) if again => {
-                        // The stale one back, forgotten at the player's
-                        // first request as it would have been, and not
-                        // tried again.
-                        if let Some((init, made)) = stale {
-                            let generation = job.runtime.lock().generation;
-                            if let Err(back) = job.store_init(&init, generation, &made) {
-                                tracing::warn!(job = %job.id, "a stale init made ahead couldn't be put back: {back}");
-                            }
-                        }
+                        // Not tried again.
+                        job.put_back(stale.take());
                         job.remade.store(MAX_REMADE, Relaxed);
                         tracing::warn!(job = %job.id, "a stale init made ahead can't be made again: {err:?}");
                         return false;
@@ -1325,6 +1336,12 @@ impl JobManager {
             && let Some(process) = guard.take()
         {
             process.stop().await;
+        }
+        // Made again, or not: its process failed, or gave its slot up to a
+        // stream. Its player hasn't come (`stop_ahead` and `settle_ahead`
+        // take the process lock): the stale one back.
+        if !job.has_init() && job.making_ahead() && !parent.came.load(SeqCst) {
+            job.put_back(stale);
         }
         true
     }
@@ -1594,7 +1611,8 @@ impl JobManager {
     /// taken for an init made ahead is given up to it, when that's what
     /// stands in its way ([`Slots::take_yielding`], #141).
     async fn start(self: &Arc<Self>, job: &Arc<Job>, start: u32, preset: Option<usize>) -> ApiResult<Proc> {
-        let (want_hw, needs_hw) = self.wants_hw(job);
+        // An encoder that can't start stops no one's init.
+        let (want_hw, needs_hw) = self.wants_hw(job)?;
         let slot = self
             .slots
             .take_yielding(want_hw, needs_hw)
@@ -1604,17 +1622,17 @@ impl JobManager {
     }
 
     /// Whether `job`'s process starting now would want a hardware session
-    /// (see [`JobManager::spawn`]), and whether it can't start without one.
-    fn wants_hw(&self, job: &Job) -> (bool, bool) {
-        let Some(planned) = job.plan.encoder().filter(|e| e.hardware) else { return (false, false) };
+    /// (see [`JobManager::spawn`]), and whether it can't start without one;
+    /// an error when it can't start at all.
+    fn wants_hw(&self, job: &Job) -> ApiResult<(bool, bool)> {
+        let planned_hw = job.plan.encoder().is_some_and(|e| e.hardware);
         let pinned = job.init_encoder.lock().clone();
         let stand_in = job.plan.software_stand_in(&self.ff);
         let hardware_failed = job.runtime.lock().hardware_failed;
-        let encoder = |hw_slot| {
-            restart_encoder(pinned.as_ref(), planned.hardware, stand_in.is_some(), hardware_failed, None, hw_slot)
-        };
-        let want = encoder(true).is_ok_and(|(choice, _)| choice == EncoderChoice::Planned);
-        (want, want && encoder(false).is_err())
+        let encoder =
+            |hw_slot| restart_encoder(pinned.as_ref(), planned_hw, stand_in.is_some(), hardware_failed, None, hw_slot);
+        let want = planned_hw && encoder(true)?.0 == EncoderChoice::Planned;
+        Ok((want, want && encoder(false).is_err()))
     }
 
     /// A job's hardware encoder failed: after [`HARDWARE_FAILURES`], the
@@ -1941,6 +1959,11 @@ impl JobManager {
             };
             let Some(have) = have else { continue };
             let Some(want) = self.gpu_share(&job, hardware).filter(|want| !want.same_work(have)) else { continue };
+            // One making an init ahead stops once it's made, and its slot
+            // must stay one that gives way (see `Slots::take_ahead`).
+            if job.making_ahead() {
+                continue;
+            }
             let Ok(mut guard) = job.process.try_lock() else { continue };
             // A paused process is far ahead already: it moves once it goes on.
             let Some(proc) = guard.as_ref().filter(|p| p.running() && !p.paused()) else { continue };
@@ -2144,7 +2167,8 @@ impl JobManager {
         let (exit_tx, exit_rx) = watch::channel(false);
         let (kill_tx, mut kill_rx) = oneshot::channel::<()>();
         // A stream wants the slot of one making an init ahead.
-        let yielded = slot.yielded();
+        let mut yielded = slot.yielded();
+        let mut slot = slot;
         let metrics = self.metrics.clone();
         let job_ref = job.clone();
         let next_ref = next.clone();
@@ -2160,7 +2184,14 @@ impl JobManager {
                             Some(stop) => stop.cancelled().await,
                             None => std::future::pending().await,
                         }
-                    } => break None,
+                    } => {
+                        // Its player came meanwhile: the process is its.
+                        if job_ref.making_ahead() {
+                            break None;
+                        }
+                        slot.keep();
+                        yielded = None;
+                    }
                     // Between polls of `wait`: the pid is still the child's.
                     Ok(()) = pause_rx.changed() => {
                         let on = *pause_rx.borrow_and_update();
@@ -2287,7 +2318,9 @@ impl JobManager {
         let Some(old) = guard.take_if(|p| p.running() && p.place == Place::Memory) else { return };
         let (next, end, paused) = (old.next.load(Relaxed), old.end, old.paused());
         old.stop().await;
-        if !paused && next < end {
+        // One making an init ahead isn't started again: its slot must stay
+        // one that gives way (see `Slots::take_ahead`).
+        if !paused && next < end && !job.making_ahead() {
             let preset = job.runtime.lock().preset.map(|(i, _)| i);
             match self.start(&job, next, preset).await {
                 Ok(process) => *guard = Some(process),
@@ -2484,6 +2517,17 @@ impl Job {
     /// it anything yet (see [`JobManager::init_ahead`]).
     fn making_ahead(&self) -> bool {
         self.ahead.load(Relaxed) && !self.asked.load(Relaxed)
+    }
+
+    /// Puts back a stale init made ahead that was forgotten for one made
+    /// again that wasn't made ([`JobManager::init_ahead`]): forgotten at
+    /// its player's first request, as it would have been (#142).
+    fn put_back(&self, stale: Option<(Arc<[u8]>, InitEncoder)>) {
+        let Some((init, made)) = stale else { return };
+        let generation = self.runtime.lock().generation;
+        if let Err(err) = self.store_init(&init, generation, &made) {
+            tracing::warn!(job = %self.id, "a stale init made ahead couldn't be put back: {err}");
+        }
     }
 
     /// Forgets an init no player has (one made ahead and not kept), and the
@@ -4393,9 +4437,22 @@ mod tests {
         let stream = slots.take_yielding(true, false).await.expect("given way");
         assert!(stream.hw, "with the session");
         made.await.unwrap();
-        drop(stream);
+        drop((stream, playing));
+
+        // A session free and no slot: a software one gives way first.
+        let slots = Arc::new(Slots::new(&Limits { max_jobs: 3, max_hw_jobs: 3 }, Background::new()));
+        let cancelled = || slots.ahead.lock().iter().filter(|a| a.stop.is_cancelled()).count();
+        let on_gpu = slots.take(true).unwrap();
+        let (hw_ahead, sw_ahead) = (slots.take_ahead(true, &ahead).unwrap(), slots.take_ahead(false, &ahead).unwrap());
+        assert!(hw_ahead.hw && !sw_ahead.hw);
+        let (hw_stop, made) = (hw_ahead.yielded().unwrap(), run(sw_ahead));
+        let stream = slots.take_yielding(true, false).await.expect("given way");
+        assert!(stream.hw && !hw_stop.is_cancelled());
+        made.await.unwrap();
+        drop((stream, hw_ahead, on_gpu));
 
         // Its player came: the process is the player's.
+        let playing = slots.take(false).unwrap();
         let made = run(slots.take_ahead(false, &ahead).unwrap());
         let other = slots.take(false).unwrap();
         ahead.asked.store(true, Relaxed);
