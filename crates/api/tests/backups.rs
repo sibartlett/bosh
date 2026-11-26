@@ -283,6 +283,7 @@ async fn a_new_server_restores_a_backup_whole() {
     assert_eq!((backup["health"].as_str(), backup["keys"].as_bool()), (Some("checked"), Some(true)));
     assert_eq!(page["passphrase"]["current"], true);
     assert_eq!(page["daily_at"], "03:00");
+    assert_eq!(page["watching"], 0, "no one's watching: a count, never who");
     let file = old.backups.folder().await.unwrap().join(backup["id"].as_str().unwrap());
     let before = everything(&old.db).await;
 

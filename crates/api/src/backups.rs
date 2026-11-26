@@ -127,6 +127,10 @@ pub(crate) struct BackupsPage {
     backups: Vec<BackupEntry>,
     /// The failures since the last good backup, newest first.
     failures: Vec<BackupFailure>,
+    /// How many people are watching now, for the restore's warning: their
+    /// playback stops when the server restarts on a backup. A count, never
+    /// who.
+    watching: u32,
 }
 
 /// What a backup is, checked, before restoring it.
@@ -379,6 +383,7 @@ async fn page(state: &AppState, backups: &Backups) -> Result<BackupsPage, Backup
         next: rfc3339(next_daily(now_ms(state), settings.daily_at)),
         backups: entries,
         failures,
+        watching: state.playback.get().map_or(0, |p| u32::try_from(p.watching()).unwrap_or(u32::MAX)),
     })
 }
 

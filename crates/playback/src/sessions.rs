@@ -2157,6 +2157,14 @@ impl Playback {
         self.state().sessions.values().filter(|s| s.ended.is_none()).count()
     }
 
+    /// How many people are watching now: the profiles with a live session,
+    /// each once, for a restore's warning. A count, never who.
+    pub fn watching(&self) -> usize {
+        let state = self.state();
+        let live = state.sessions.values().filter(|s| s.ended.is_none());
+        live.map(|s| s.profile).collect::<std::collections::HashSet<_>>().len()
+    }
+
     /// After a session ends: its position written, its job ended. In a
     /// task of its own, so a request given up on doesn't leave it undone.
     async fn finish(&self, ended: Ended) {
