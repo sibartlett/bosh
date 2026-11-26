@@ -2,12 +2,12 @@
 // Kept in this browser, and applied before the page draws so it never flashes.
 // Any radio group named "theme", or marked data-theme-choice, shows and changes it.
 //
-// The profile's theme and font set (accounts.md → Appearance) are kept on
+// The profile's theme, font set and text size (accounts.md → Appearance) are kept on
 // the server and follow the profile everywhere. The mockup has no server, so
 // it keeps them in local storage, per profile, standing in for it; the client
 // keeps the last profile's in local storage too, only to draw them before the
 // server answers. Applied here, before the page draws, as data-palette and
-// data-fonts on the root. Pages before a profile is chosen (sign-in, "Who's
+// data-fonts and data-size on the root. Pages before a profile is chosen (sign-in, "Who's
 // watching?", setup) say so with data-before-profile and stay Bosh's.
 (() => {
   const key = 'bosh-theme';
@@ -25,13 +25,14 @@
   // The profile's theme and font set. Two sample profiles start with their own,
   // so switching profile shows them following the profile.
   const lookKey = 'bosh-mock-looks';
-  const starting = { alex: { palette: 'tide', fonts: 'bosh' }, kids: { palette: 'plum', fonts: 'clear' } };
+  const starting = { alex: { palette: 'tide', fonts: 'bosh' }, kids: { palette: 'plum', fonts: 'clear', size: 'larger' } };
   let looks = {};
   try { looks = JSON.parse(localStorage.getItem(lookKey)) || {}; } catch {}
-  const lookOf = id => ({ palette: 'bosh', fonts: 'bosh', ...starting[id], ...looks[id] });
+  const lookOf = id => ({ palette: 'bosh', fonts: 'bosh', size: 'standard', ...starting[id], ...looks[id] });
   const paint = look => {
     if (look.palette && look.palette !== 'bosh') root.dataset.palette = look.palette; else delete root.dataset.palette;
     if (look.fonts && look.fonts !== 'bosh') root.dataset.fonts = look.fonts; else delete root.dataset.fonts;
+    if (look.size === 'larger') root.dataset.size = 'larger'; else delete root.dataset.size;
   };
   let profile = 'simon';
   try { profile = sessionStorage.getItem('bosh-profile') || 'simon'; } catch {}

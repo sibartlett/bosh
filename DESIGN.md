@@ -53,16 +53,18 @@ Three choices shape how Bosh looks, kept in two places:
 | Light or dark | System, Light, Dark | This browser (`bosh-theme` in local storage) | It depends on the screen and the room, not the person |
 | Theme | Bosh, Tide, Plum, Cocoa, Slate | The profile, on the server | It's the person's: it follows them to every browser, phone and TV, and differs between family members |
 | Font set | Bosh, Plain, Clear, Marquee | The profile, on the server | The same |
+| Text size | Standard, Larger | The profile, on the server | The same; it goes with any font set |
 
 - Each paper color is `light-dark(light, dark)`, with `color-scheme: light
   dark` on the root, so the page follows the system. Every theme has both.
-- Light or dark is pinned under **Appearance** (System, Light, Dark): in the
-  user menu, at the foot of the setup pages, and in Account → Profile →
+- Light or dark is pinned under **Light or dark** (System, Light, Dark): in
+  the user menu, at the foot of the setup pages, and in Account → Profile →
   Appearance; sign-in shows none and follows the system, or what was
   pinned before. `theme.js` runs first in `<head>`, reads `bosh-theme` and
   sets `data-theme` on the root, which pins `color-scheme`; nothing flashes.
-- The profile's theme and font set are `data-palette` and `data-fonts` on
-  the root (absent for Bosh's own). `theme.js` sets them too, before the
+- The profile's theme, font set and text size are `data-palette`,
+  `data-fonts` and `data-size` on the root (absent for Bosh's own and
+  Standard). `theme.js` sets them too, before the
   page draws, from the last profile's choice that the client keeps in
   local storage; when `/api/v1/me` answers with something else (changed
   on another device), it sets that. Pages before a profile is chosen
@@ -123,9 +125,17 @@ still reads as Bosh.
   theme's own pale color: sky in Tide, lilac in Plum, cream-peach in
   Cocoa, a cool gray in Slate. Without that, a brown or purple app kept a
   green core and read as half applied.
+- **The logo follows the theme.** In the app (the sidebar, the TV's icon,
+  the phone's Home link) the ticket takes the theme's `brand`, its
+  `primary` in light and `primary-soft` in dark, and the icon's tile its
+  `primary`; the wordmark's letters stay `ink`, as they are in Bosh's own
+  logo, so the logo keeps its shape of one colored mark and dark letters.
+  Measured, the ticket is 8.5:1 or more on the sidebar's `sunken` and the
+  page in every theme, light and dark. Bosh's green stays where no profile
+  is chosen yet: sign-in, setup and Who's watching?.
 - Nothing else changes. `focus` (burnt orange, coral in dark), `danger`,
-  `danger-on-night`, `caution`, `on-night`, the profile tones and the logo
-  stay Bosh's, so a problem and the focus ring read the same everywhere,
+  `danger-on-night`, `caution`, `on-night` and the profile tones stay
+  Bosh's, so a problem and the focus ring read the same everywhere,
   and none of the five is orange, red or amber, so none can be mistaken
   for them.
 - Each theme was derived from Bosh's palette in OKLCH: the same lightness
@@ -182,7 +192,7 @@ as a sample line in its own faces:
 |---|---|---|---|
 | **Bosh** | Newsreader, 400 | Figtree | The default: bookish titles, round text |
 | **Plain** | Figtree, 600 | Figtree | All sans; nothing more to fetch |
-| **Clear** | Atkinson Hyperlegible Next, 650 | Atkinson Hyperlegible Next, a size larger | Low vision, early readers, a TV across the room: made by the Braille Institute so letters that look alike (I l 1, O 0, b d p q) can't be mistaken |
+| **Clear** | Atkinson Hyperlegible Next, 650 | Atkinson Hyperlegible Next | Low vision, early readers, a TV across the room: made by the Braille Institute so letters that look alike (I l 1, O 0, b d p q) can't be mistaken |
 | **Marquee** | Big Shoulders, 700 | Figtree | Character: tall and narrow like a cinema's sign, so long titles take fewer lines |
 
 - All open (SIL OFL 1.1; `fonts/OFL-*.txt`), variable, self-hosted and
@@ -196,13 +206,29 @@ as a sample line in its own faces:
   as every heading's `font` names it) and `--font-display-tracking` (how
   much of each heading's tight letter-spacing it keeps: 1 for Newsreader,
   .6 Figtree, .3 Atkinson, 0 for Big Shoulders, which is already narrow).
-  Line heights stay the same, and so do sizes, except in Clear: its
-  interface sizes are each a pixel up (`text-2xs` 12 to `text-lg` 17), and
-  on a TV a pixel above the TV's (`html.tv[data-fonts="clear"]`). The
-  display sizes are large enough already. Arabic and Hebrew keep their
-  own scaled sizes.
+  Line heights and sizes stay the same in every set: the size is its own
+  choice ([Text size](#text-size)), so Clear's face can be had at the
+  standard sizes and any set can be had larger.
 - `data-fonts` works on any element, as `data-palette` does; the sample
   lines use it.
+
+### Text size
+
+Standard or Larger, the profile's, beside the font set and kept with it.
+
+- **Larger** multiplies every interface size, `text-2xs` to `text-lg`, by
+  1.08 (`--size-scale` in `tokens.css`, set by `[data-size="larger"]`):
+  14px text becomes about 15px, a 17px row about 18px, the reading text
+  (16px) 17.3px. A step the eye notices without the layout reflowing: rows,
+  cards and the sidebar keep their widths. The display sizes (titles,
+  headings) are large enough already and stay.
+- **It multiplies, so it composes.** A TV's own step up (`2xs` 13px to `lg`
+  20px, `tv.css`) is times the same scale, so Larger on a TV is a step
+  above the TV's: 17px becomes 18.4px, 20px 21.6px. Arabic's and Hebrew's
+  scale (1.18, 1.10) is times it too: 14px Arabic in Larger is 14 × 1.18 ×
+  1.08, about 17.8px. Never added, so no combination jumps.
+- Any element can carry `data-size`, as it can `data-palette` and
+  `data-fonts`.
 
 ### Other writing systems
 
@@ -324,11 +350,11 @@ and balance; numbers that change in place (times, counts) are tabular.
   behind the logo. The backdrop is blurred heavily (36px) so it reads as
   color and light, not as a face or a scene, under a light `night` tint
   that deepens toward the edges; the logo turns white over it. Without a
-  backdrop, or with the owner's switch off, plain `night`. No Appearance
-  here: the page follows the system.
+  backdrop, or with the owner's switch off, plain `night`. No Light or
+  dark here: the page follows the system.
 - **Sign-in and setup** (`signin.html`): the same sidebar's place holds the
   logo (and setup's steps); the panel sits in the rest, 28rem, or 34rem
-  for wide forms; Appearance at the sidebar's foot on setup. Sign-in's
+  for wide forms; Light or dark at the sidebar's foot on setup. Sign-in's
   panels are centered; setup's start level with the sidebar's step list, and
   restoring's at first start at the same height, so the title stays put
   from step to step. On phones the sidebar becomes a band at the
@@ -344,8 +370,8 @@ and balance; numbers that change in place (times, counts) are tabular.
 | 681px and up | Sidebar; grids fill the width (`minmax(165px, 1fr)`) |
 | to 900px | A work's credits drop to one column |
 | 1310px and up | Library grids hold six posters |
-| TV browsers | Samsung's and LG's (by their browser's name, or the mockup's switch): text a step larger (`2xs` 13px to `lg` 20px, titles unchanged); a 1920-wide screen lays out as 1280, half as large again; the sidebar keeps to its icons (88px), a library whose icon another shares adding its initial, and opens over the page when focus reaches it, on the page you're in (Left from a film lands on Movies, never on the logo); no casting (the cast menu and Play's ▾ are hidden: it's the TV; From the start, which the ▾ holds elsewhere, is a button of its own); the Home hero is shorter, its title a step smaller and its story two lines, so Continue Watching shows on the first screen; Continue Watching's × appears only on the card with focus; Who's watching? takes the whole screen (no sidebar or Appearance) in one row of 120px faces. See [Focus and keyboard](#focus-and-keyboard) |
-| Container queries | Components that sit in narrow places (Appearance in the setup foot, the scan status) reflow by their own width |
+| TV browsers | Samsung's and LG's (by their browser's name, or the mockup's switch): text a step larger (`2xs` 13px to `lg` 20px, titles unchanged); a 1920-wide screen lays out as 1280, half as large again; the sidebar keeps to its icons (88px), a library whose icon another shares adding its initial, and opens over the page when focus reaches it, on the page you're in (Left from a film lands on Movies, never on the logo); no casting (the cast menu and Play's ▾ are hidden: it's the TV; From the start, which the ▾ holds elsewhere, is a button of its own); the Home hero is shorter, its title a step smaller and its story two lines, so Continue Watching shows on the first screen; Continue Watching's × appears only on the card with focus; Who's watching? takes the whole screen (no sidebar or Light or dark) in one row of 120px faces. See [Focus and keyboard](#focus-and-keyboard) |
+| Container queries | Components that sit in narrow places (Light or dark in the setup foot, the scan status) reflow by their own width |
 
 ### The player
 
@@ -595,12 +621,13 @@ where it is and the target growing around it.
      the fourth is **More**: a quiet `well` circle with "+4", opening
      "Who's watching?" (`signin.html#profiles`), never a fifth avatar or a
      second row.
-  2. Settings (on phones), and Appearance on one line: its label, and the
-     three choices as icons, each named for screen readers and in a
-     tooltip. The setup pages keep the labeled choices. Under it, **Theme
-     and fonts**, a row with the profile's choice ("Plum · Clear") and a
-     chevron, opening Account → Profile → Appearance
-     (`#account/profile/appearance`).
+  2. Settings (on phones), and **Light or dark** on one line: its label,
+     and the three choices as icons, each named for screen readers and in
+     a tooltip. The setup pages keep the labeled choices. Under it,
+     **Theme and fonts**, a row with the profile's choice ("Plum · Clear")
+     and a chevron, opening Account → Profile → Appearance
+     (`#account/profile/appearance`), where the text size is too; the row
+     leaves it out so it stays one short line.
   3. Sign out.
   A PIN is asked inside the menu, in place of the profiles, with Back, the
   field and a number pad; closing the menu drops it. No uppercase labels,
@@ -714,9 +741,13 @@ itself is the preview.
   `primary-strong` edge on `tint-soft` and a check badge at its corner, so it
   doesn't lean on the color alone.
 - **Fonts**: four rows, each the profile's hero film's title and a line
-  of its meta in that set's faces and sizes, then the
+  of its meta in that set's faces, at the profile's text size, then the
   set's name and what it's for, in plain words rather than the faces'
   names; the chosen one is marked as a theme card is.
+- **Text size**, between Theme and Fonts so its effect shows in the
+  samples right under it: Standard and Larger, a two-part segmented
+  control, with a hint that it goes with any font set. Choosing Larger
+  redraws the page, samples and preview included, a step up.
 - **Light or dark, on this browser**: the same three choices as the user
   menu's (System, Light, Dark), labeled, with a hint that only this
   browser keeps them.
@@ -729,9 +760,11 @@ itself is the preview.
   the profile's own hero, so a limited profile sees one it may watch. It shows
   what Account's own page has none of: art, the primary button, the
   display face at size.
-- A main profile setting up another profile's limits doesn't see its
-  Appearance: like the picture and languages, each profile chooses its
-  own, Kids too.
+- **Only the profile itself sets them.** A main profile setting up
+  another profile's limits doesn't see its Appearance, and can neither set
+  nor lock its theme, fonts or text size: unlike limits, they protect
+  no one, and a child who wants Larger, or Plum, should have it. Kids
+  profiles choose their own too.
 
 ### The account list
 
@@ -1054,8 +1087,11 @@ What the mockup uses, and the rules for the client:
 - **The logo** ([`brand/logo.svg`](mockups/web/brand/logo.svg)): the
   ticket mark and the italic "bosh" wordmark, `brand` and `ink`, lighter
   in dark. The client draws it in the page (`Logo` in `web/src/ui/`)
-  colored by the tokens, so it follows Appearance as the page does, pinned
-  or not; the mockup's file switches itself by the system's setting only.
+  colored by the tokens, so it follows light or dark as the page does,
+  pinned or not, and the profile's theme ([Themes](#themes)); the mockup's
+  sidebar draws it inline the same way. The file, which sign-in and setup
+  use, stays Bosh's green and switches itself by the system's setting
+  only.
   In the sidebar at 118px wide, 100px on phones.
 - **The icon** ([`brand/icon.svg`](mockups/web/brand/icon.svg)): the ticket
   on `primary` with rounded corners, for the favicon and the phone's Home
@@ -1084,7 +1120,7 @@ What the mockup uses, and the rules for the client:
   inline script.
 - **First components**, the ones phase 1a needs, in about this order:
   1. The shell: `Sidebar`, `TopBar`, `BottomBar`, `UserMenu` (with
-     Appearance), `AdminIndicator`.
+     Light or dark), `AdminIndicator`.
   2. `Button`, `IconButton`, `Field` (with its error and hint), `Switch`,
      `NumberStepper`, `Notice`, `Badge`, `Dialog`, `Menu`, `Skeleton`,
      `Spinner`, `EmptyState`, `ServerBar`.
@@ -1141,10 +1177,6 @@ What the mockup uses, and the rules for the client:
   under it; the no-keys list has bullets.
 
 ## Open questions
-
-- **Themes and font sets**: the five themes and four sets, their names
-  (the same for Kids profiles), and that Who's watching? stays in Bosh's
-  own theme, are for the owner to approve (the pull request lists them).
 
 - **Picture in picture** couldn't be shown with a still; it's the
   browser's own window.

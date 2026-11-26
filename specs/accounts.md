@@ -61,7 +61,7 @@ approval](#quick-connect-approval) · [Apps and devices](#apps-and-devices) ·
 | Sign-in name, password, two-step | Yes | No |
 | Email address (optional, confirmed by a link; for notifications only) | Yes | No |
 | Name, picture, language, PIN | – | Yes |
-| Theme and font set ([Appearance](#appearance)) | – | Yes |
+| Theme, font set and text size ([Appearance](#appearance)) | – | Yes |
 | Role, limits | – | Yes |
 | Watch state, lists, history, playlists | – | Yes |
 | Sessions, app tokens | Belong to the account, act as one profile | – |
@@ -478,21 +478,24 @@ The web client's sign-ins:
 How Bosh looks is partly the profile's and partly the screen's:
 
 - **The profile's**: a **theme** (`bosh`, `tide`, `plum`, `cocoa` or
-  `slate`) and a **font set** (`bosh`, `plain`, `clear` or `marquee`), kept
-  on the server with the profile, so they follow it to every browser,
-  phone and TV, and each person in a household has their own. Both start
-  as `bosh`. The lists are the server's, fixed for a version; what each
+  `slate`), a **font set** (`bosh`, `plain`, `clear` or `marquee`) and a
+  **text size** (`standard` or `larger`, with any font set), kept on the
+  server with the profile, so they follow it to every browser, phone and
+  TV, and each person in a household has their own. They start as `bosh`,
+  `bosh` and `standard`. The lists are the server's, fixed for a version; what each
   looks like is the client's ([DESIGN.md](../DESIGN.md#themes)).
 - **The screen's**: light, dark or the system's, kept by each browser or
   app, never on the server: the same person wants dark on the TV at night
   and light on a laptop at noon.
-- **Who sets them**: the profile itself, as an everyday setting (no PIN,
-  no password), Kids profiles too. The account's main profile doesn't set
-  another profile's, as it doesn't set its picture or languages. An
-  administrator never does.
+- **Who sets them**: only the profile itself, as an everyday setting (no
+  PIN, no password), Kids profiles too. The account's main profile can't
+  set another profile's, or lock them, as it can its limits: they protect
+  no one, and the person looking at the screen knows best what they can
+  read. The server refuses a `PATCH` of them from any other profile's
+  session. An administrator never sets them either.
 - **The API, in words**: `/api/v1/me` answers with the profile's
-  `appearance`, an object with `theme` and `fonts`, each a name from the
-  lists above. A `PATCH` of the profile, from its own session, names only
+  `appearance`, an object with `theme`, `fonts` and `size`, each a name
+  from the lists above. A `PATCH` of the profile, from its own session, names only
   what changes, `{ "appearance": { "theme": "tide" } }`,
   and answers with the whole `appearance`; a name not in the list is
   refused with the usual error, naming the field. The change goes out on
@@ -550,7 +553,7 @@ the account's identity confirmed recently, not only its profile:
 - **Ends early** when the session switches to another profile and back,
   or when the account's password changes.
 - **Everyday settings never ask**: the profile's own (language, tracks,
-  theme and fonts, notifications, library order), and the account's own pages, which ask
+  theme, fonts and text size, notifications, library order), and the account's own pages, which ask
   for the password where they always do (changing it, two-step, passkeys).
 - **Apps** that switch to an administrator's profile (the native apps,
   later) confirm the same way before a token with the `server` scope opens

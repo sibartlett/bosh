@@ -66,7 +66,7 @@
   --color-primary-strong: light-dark(#183829, #cfe6bf); /* text on tints and raised segments */
   --color-primary-soft: light-dark(#365742, #a9c99d);   /* icons in chips */
   --color-accent: light-dark(#317252, #8ccfa5);         /* link hover, what's coming */
-  --color-brand: light-dark(#294936, #a9c99d);          /* the logo's ticket */
+  --color-brand: light-dark(#294936, #a9c99d);          /* the logo's ticket: primary in light, primary-soft in dark */
   --color-forest: #244236;   /* behind artwork while it loads: the theme's darkest hue, dark in both */
 
   /* Night: under and over pictures (the hero, the player), dark in both
@@ -118,12 +118,15 @@
   --font-display-tracking: 1;  /* scales each heading's negative letter-spacing */
   --font-brand: Georgia, serif; /* profile initials */
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace; /* commands and file paths */
-  --text-2xs: 11px;  /* rating marks, counts */
-  --text-xs: 12px;   /* meta under posters, badges */
-  --text-sm: 13px;   /* controls, captions */
-  --text-base: 14px; /* body copy in the interface */
-  --text-md: 15px;
-  --text-lg: 16px;   /* reading text: synopses */
+  /* The interface sizes, times the profile's text size: 1 for Standard,
+     1.08 for Larger (the end of this file). */
+  --size-scale: 1;
+  --text-2xs: calc(11px * var(--size-scale));  /* rating marks, counts */
+  --text-xs: calc(12px * var(--size-scale));   /* meta under posters, badges */
+  --text-sm: calc(13px * var(--size-scale));   /* controls, captions */
+  --text-base: calc(14px * var(--size-scale)); /* body copy in the interface */
+  --text-md: calc(15px * var(--size-scale));
+  --text-lg: calc(16px * var(--size-scale));   /* reading text: synopses */
   /* Display sizes, in the display face. Each grows with the window from its
      phone size to its desktop size. */
   --text-display: clamp(56px, 6.7vw, 96px);    /* the Home hero only */
@@ -232,12 +235,12 @@
 :lang(ar), :lang(fa), :lang(ur), :lang(ps), :lang(ckb), :lang(ug), :lang(sd) { --script-scale: 1.18; }
 :lang(he), :lang(yi) { --script-scale: 1.1; }
 :lang(ar), :lang(fa), :lang(ur), :lang(ps), :lang(ckb), :lang(ug), :lang(sd), :lang(he), :lang(yi) {
-  --text-2xs: calc(11px * var(--script-scale));
-  --text-xs: calc(12px * var(--script-scale));
-  --text-sm: calc(13px * var(--script-scale));
-  --text-base: calc(14px * var(--script-scale));
-  --text-md: calc(15px * var(--script-scale));
-  --text-lg: calc(16px * var(--script-scale));
+  --text-2xs: calc(11px * var(--script-scale) * var(--size-scale));
+  --text-xs: calc(12px * var(--script-scale) * var(--size-scale));
+  --text-sm: calc(13px * var(--script-scale) * var(--size-scale));
+  --text-base: calc(14px * var(--script-scale) * var(--size-scale));
+  --text-md: calc(15px * var(--script-scale) * var(--size-scale));
+  --text-lg: calc(16px * var(--script-scale) * var(--size-scale));
   --text-display: calc(clamp(56px, 6.7vw, 96px) * var(--script-scale));
   --text-title: calc(clamp(36px, 4.45vw, 64px) * var(--script-scale));
   --text-heading: calc(clamp(26px, 2.8vw, 40px) * var(--script-scale));
@@ -259,8 +262,9 @@
    lines, text and the primary and accent tokens, in light and in dark;
    tints night, night-raised and forest toward its hue, barely, so they
    stay dark; and gives progress and the light button on art (spring) its
-   own pale color. Nothing else: focus, danger, caution, the profile tones,
-   on-night and the logo stay Bosh's, so a problem and the focus ring read
+   own pale color; and draws the app's logo in its brand color (sign-in and
+   setup keep Bosh's green file). Nothing else: focus, danger, caution, the
+   profile tones and on-night stay Bosh's, so a problem and the focus ring read
    the same in every theme. Each was derived from Bosh's palette in OKLCH (same
    lightness, the theme's hue, its own chroma) and every text and control
    pair measured at 4.5:1 and 3:1 against every surface, light and dark;
@@ -286,6 +290,7 @@
   --color-primary-hover: light-dark(#163449, #246289);
   --color-primary-strong: light-dark(#163449, #b0e7fd);
   --color-primary-soft: light-dark(#2e536a, #88c8e5);
+  --color-brand: light-dark(#23455b, #88c8e5);
   --color-accent: light-dark(#296993, #7ec6f6);
   --color-forest: #2b3d4a;
   --color-night: #111c23;
@@ -316,6 +321,7 @@
   --color-primary-hover: light-dark(#3c283e, #724d77);
   --color-primary-strong: light-dark(#3c283e, #e7d4fc);
   --color-primary-soft: light-dark(#5b4560, #cbb2e0);
+  --color-brand: light-dark(#4d3851, #cbb2e0);
   --color-accent: light-dark(#7a527f, #d8aae1);
   --color-forest: #443547;
   --color-night: #201722;
@@ -346,6 +352,7 @@
   --color-primary-hover: light-dark(#3f2d16, #785428);
   --color-primary-strong: light-dark(#3f2d16, #f7d7b8);
   --color-primary-soft: light-dark(#604a30, #dbb691);
+  --color-brand: light-dark(#513c24, #dbb691);
   --color-accent: light-dark(#805b2b, #e1b480);
   --color-forest: #463828;
   --color-night: #22190f;
@@ -376,6 +383,7 @@
   --color-primary-hover: light-dark(#29313b, #4e5e71);
   --color-primary-strong: light-dark(#29313b, #cee0ed);
   --color-primary-soft: light-dark(#45505b, #acc1d0);
+  --color-brand: light-dark(#38424d, #acc1d0);
   --color-accent: light-dark(#546579, #aac0d7);
   --color-forest: #383b3f;
   --color-night: #191b1d;
@@ -395,10 +403,12 @@
    (var(--face-display), var(--face-sans)) and goes on to the system faces
    for that script. A set whose titles are sans follows the language's sans
    list for titles too, rather than its serif. */
+/* Its title list at no specificity, so the writing systems' lists above
+   (which build from --face-display too) still win in a Bosh sample. */
+:where([data-fonts="bosh"]) { --font-display: var(--face-display), Georgia, serif; }
 [data-fonts="bosh"] {
   --face-display: Newsreader, "Newsreader Fallback";
   --face-sans: Figtree, "Figtree Fallback";
-  --font-display: var(--face-display), Georgia, serif;
   --font-display-weight: 400;
   --font-display-tracking: 1;
 }
@@ -410,19 +420,15 @@
   --font-display-tracking: .6;
 }
 /* Clear: Atkinson Hyperlegible Next, made by the Braille Institute so
-   letters that look alike (I l 1, O 0, b d p q) can't be mistaken, with
-   the interface text a step larger; for low vision, early readers, or a
-   TV across the room. Arabic and Hebrew keep their own scaled sizes. */
+   letters that look alike (I l 1, O 0, b d p q) can't be mistaken; for low
+   vision, early readers, or a TV across the room. At the standard sizes:
+   Larger text is its own choice, with any set. */
 [data-fonts="clear"] {
   --face-display: "Atkinson Hyperlegible Next", "Atkinson Fallback";
   --face-sans: "Atkinson Hyperlegible Next", "Atkinson Fallback";
   --font-display-weight: 650;
   --font-display-tracking: .3;
-  /* and the interface text a step larger; titles are large already */
-  --text-2xs: 12px; --text-xs: 13px; --text-sm: 14px; --text-base: 15px; --text-md: 16px; --text-lg: 17px;
 }
-/* On a TV, a step above the TV's own sizes (tv.css). */
-html.tv[data-fonts="clear"] { --text-2xs: 14px; --text-xs: 16px; --text-sm: 17px; --text-base: 18px; --text-md: 19px; --text-lg: 21px; }
 /* Marquee: Big Shoulders titles, tall and narrow like a cinema's sign, over
    Figtree's text. Long titles fit in fewer lines. */
 [data-fonts="marquee"] {
@@ -434,24 +440,31 @@ html.tv[data-fonts="clear"] { --text-2xs: 14px; --text-xs: 16px; --text-sm: 17px
 /* Titles in a sans set follow the language's sans list, not its serif one:
    Chinese, Japanese and Korean keep the set's face for Latin and digits;
    Cyrillic and Greek, which none of the faces have, move whole to the
-   system sans; Vietnamese too, unless the face has it (Big Shoulders does). */
+   system sans; Vietnamese too, unless the face has it (Big Shoulders does).
+   A Bosh sample inside such a page keeps its serif lists. */
 :is([data-fonts="plain"], [data-fonts="clear"], [data-fonts="marquee"]),
 :is([data-fonts="plain"], [data-fonts="clear"], [data-fonts="marquee"]):is(:lang(ja), :lang(zh), :lang(ko)),
-:is([data-fonts="plain"], [data-fonts="clear"], [data-fonts="marquee"]) :is(:lang(ja), :lang(zh), :lang(ko)) {
+:is([data-fonts="plain"], [data-fonts="clear"], [data-fonts="marquee"]) :is(:lang(ja), :lang(zh), :lang(ko)):not([data-fonts="bosh"], [data-fonts="bosh"] *) {
   --font-display: var(--face-display), var(--font-sans);
 }
 :is([data-fonts="plain"], [data-fonts="clear"], [data-fonts="marquee"]):is(:lang(ru), :lang(uk), :lang(be), :lang(bg), :lang(mk), :lang(kk), :lang(ky), :lang(mn), :lang(tg), :lang(el)),
-:is([data-fonts="plain"], [data-fonts="clear"], [data-fonts="marquee"]) :is(:lang(ru), :lang(uk), :lang(be), :lang(bg), :lang(mk), :lang(kk), :lang(ky), :lang(mn), :lang(tg), :lang(el)),
+:is([data-fonts="plain"], [data-fonts="clear"], [data-fonts="marquee"]) :is(:lang(ru), :lang(uk), :lang(be), :lang(bg), :lang(mk), :lang(kk), :lang(ky), :lang(mn), :lang(tg), :lang(el)):not([data-fonts="bosh"], [data-fonts="bosh"] *),
 :is([data-fonts="plain"], [data-fonts="clear"]):lang(vi),
-:is([data-fonts="plain"], [data-fonts="clear"]) :lang(vi) {
+:is([data-fonts="plain"], [data-fonts="clear"]) :lang(vi):not([data-fonts="bosh"], [data-fonts="bosh"] *) {
   --font-display: var(--font-sans);
 }
 /* An element drawn in another set (a sample) builds its own text list from
    its faces, as a list resolves where it's declared and is inherited
    resolved; :where keeps the other writing systems' lists above it. It
-   takes its text face itself for the same reason, and its own sizes: a
-   sample of Bosh inside a Clear page is drawn at Bosh's. */
+   takes its text face itself for the same reason. */
 :where([data-fonts]:not(html)) { --font-sans: var(--face-sans), "Helvetica Neue", Arial, sans-serif; font-family: var(--font-sans); }
-:where([data-fonts]:not(html, [data-fonts="clear"])) { --text-2xs: 11px; --text-xs: 12px; --text-sm: 13px; --text-base: 14px; --text-md: 15px; --text-lg: 16px; }
-:where(html.tv) :where([data-fonts]:not(html, [data-fonts="clear"])) { --text-2xs: 13px; --text-xs: 15px; --text-sm: 16px; --text-base: 17px; --text-md: 18px; --text-lg: 20px; }
-:where(html.tv) [data-fonts="clear"]:not(html) { --text-2xs: 14px; --text-xs: 16px; --text-sm: 17px; --text-base: 18px; --text-md: 19px; --text-lg: 21px; }
+
+/* ---------- Text size ----------
+   The profile's third choice, kept with its theme and font set, and
+   independent of both: Standard, or Larger, which multiplies every
+   interface size (text-2xs to text-lg) by 1.08, about a pixel at each, so
+   14px body text draws at 15.1px. The display sizes stay: titles are large
+   already. Because it multiplies, it composes with everything else that
+   sets the sizes: a TV's own step (tv.css; 17px becomes 18.4px), and
+   Arabic's and Hebrew's scale (14px × 1.18 × 1.08). */
+[data-size="larger"] { --size-scale: 1.08; }
