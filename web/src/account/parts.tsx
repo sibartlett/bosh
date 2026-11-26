@@ -60,8 +60,8 @@ function toneOf(id: string): string {
 }
 
 /** A profile's face: its picture, or its initial on its tone. */
-export function Avatar({ id, name, picture, size }: { id: string; name: string; picture?: string | null; size: "mid" | "big" }) {
-  const box = size === "big" ? "size-24 text-[40px] shadow-sm" : "size-11 text-[19px]";
+export function Avatar({ id, name, picture, size }: { id: string; name: string; picture?: string | null; size: "small" | "mid" | "big" }) {
+  const box = size === "big" ? "size-24 text-[40px] shadow-sm" : size === "small" ? "size-[30px] text-[13px] ring-2 ring-paper" : "size-11 text-[19px]";
   if (picture) return <img src={picture} alt="" className={cx("shrink-0 rounded-full object-cover", box)} />;
   return (
     <span aria-hidden="true" className={cx("grid shrink-0 place-items-center rounded-full font-brand font-semibold text-ink italic", toneOf(id), box)}>
@@ -74,7 +74,7 @@ export function Avatar({ id, name, picture, size }: { id: string; name: string; 
 export function Segmented<T extends string>(props: {
   legend: string;
   value: T;
-  choices: { value: T; label: string }[];
+  choices: { value: T; label: string; disabled?: boolean }[];
   onChange: (value: T) => void;
 }) {
   const name = useId();
@@ -89,6 +89,7 @@ export function Segmented<T extends string>(props: {
               "relative flex min-h-10 cursor-pointer items-center justify-center rounded-sm border px-4 py-1 text-center text-sm font-semibold pointer-coarse:min-h-11 max-sm:px-2",
               "has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus",
               props.value === choice.value ? "border-line-control bg-raised text-ink shadow-xs" : "border-transparent text-ink-soft hover:text-ink",
+              choice.disabled && "cursor-default opacity-50 hover:text-ink-soft",
             )}
           >
             <input
@@ -96,6 +97,7 @@ export function Segmented<T extends string>(props: {
               name={name}
               value={choice.value}
               checked={props.value === choice.value}
+              disabled={choice.disabled}
               onChange={() => props.onChange(choice.value)}
               className="sr-only"
             />

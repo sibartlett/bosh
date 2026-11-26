@@ -1,0 +1,96 @@
+// Settings → Users' area-wide settings: asking everyone for two-step
+// sign-in and single sign-on come in phase 1d, so their place is drawn
+// with the later-phase note (DESIGN.md#later-phases-on-todays-pages);
+// Home network, for all accounts at once, is here now.
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { api, call } from "../api";
+import type { Account } from "../account/data";
+import { Avatar, LaterBox, PhasePill } from "../account/parts";
+import { AreaHead, asError, Section, useSay } from "../settings/common";
+import { Problem, Skeleton, Switch } from "../ui";
+import { accountsQuery, mainOf, nameOf, rank } from "./data";
+import { UsersTabs } from "./parts";
+
+export function SignInHome() {
+  const { t } = useTranslation("users");
+  return (
+    <div className="flex flex-col gap-section">
+      <AreaHead area="users" />
+      <div className="flex flex-col gap-6">
+        <UsersTabs />
+        <Section id="users-two-step" title={t("signIn.twoStep")} badge={<PhasePill>{t("signIn.phase")}</PhasePill>}>
+          <LaterBox>{t("signIn.twoStepLater")}</LaterBox>
+          <fieldset disabled className="flex flex-col gap-3 opacity-80">
+            <Switch label={t("signIn.twoStepAll")} checked={false} disabled hint={t("signIn.twoStepAllLine")} onChange={() => undefined} />
+          </fieldset>
+        </Section>
+        <Section id="users-sso" title={t("signIn.sso")} badge={<PhasePill>{t("signIn.phase")}</PhasePill>}>
+          <LaterBox>{t("signIn.ssoLater")}</LaterBox>
+          <fieldset disabled className="flex flex-col gap-3 opacity-80">
+            <legend className="sr-only">{t("signIn.ssoLegend")}</legend>
+            <Switch label={t("signIn.ssoMake")} checked={false} disabled hint={t("signIn.ssoMakeLine")} onChange={() => undefined} />
+            <Switch label={t("signIn.ssoOut")} checked={false} disabled hint={t("signIn.ssoOutLine")} onChange={() => undefined} />
+          </fieldset>
+        </Section>
+        <HomeAccounts />
+      </div>
+    </div>
+  );
+}
+
+function HomeAccounts() {
+  const { t } = useTranslation("users");
+  const accounts = useQuery(accountsQuery);
+  const [saved, setSaved] = useState(false);
+  const list = (accounts.data ?? []).filter((a) => !a.disabled).sort((a, b) => rank(a) - rank(b) || nameOf(a).localeCompare(nameOf(b)));
+  return (
+    <Section id="users-home" title={t("signIn.home")} saved={saved}>
+      <p className="text-base text-ink-soft">{t("signIn.homeLine")}</p>
+      {accounts.error && !accounts.data && <Problem error={accounts.error} retry={() => void accounts.refetch()} />}
+      {accounts.isPending && <Skeleton className="h-32 w-full" />}
+      <ul className="flex flex-col">
+        {list.map((account) => (
+          <li key={account.id} className="border-b border-line py-2 last:border-b-0">
+            <HomeRow account={account} onSaved={() => setSaved(true)} onSaving={() => setSaved(false)} />
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
+function HomeRow({ account, onSaved, onSaving }: { account: Account; onSaved: () => void; onSaving: () => void }) {
+  const { t } = useTranslation("users");
+  const client = useQueryClient();
+  const say = useSay();
+  const main = mainOf(account);
+  const name = nameOf(account);
+  const owners = main?.role === "owner";
+  const change = useMutation({
+    mutationFn: (home: boolean) => call(api.PATCH("/api/v1/accounts/{id}", { params: { path: { id: account.id } }, body: { home } })),
+    onSuccess: (answer) => {
+      void client.invalidateQueries({ queryKey: ["accounts"] });
+      onSaved();
+      say(answer.home ? t("home.onSaid", { name }) : t("home.offSaid", { name }));
+    },
+  });
+  return (
+    <div className="flex items-center gap-3">
+      {main && <Avatar id={main.id} name={main.name} picture={main.picture} size="small" />}
+      <Switch
+        className="flex-1"
+        label={owners ? t("signIn.ownerAlways", { name }) : name}
+        name={t("signIn.homeNamed", { name })}
+        checked={change.isPending ? Boolean(change.variables) : account.home}
+        disabled={owners || change.isPending}
+        hint={change.error ? asError(change.error).message : undefined}
+        onChange={(on) => {
+          onSaving();
+          change.mutate(on);
+        }}
+      />
+    </div>
+  );
+}

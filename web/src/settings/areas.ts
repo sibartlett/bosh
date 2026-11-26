@@ -30,7 +30,7 @@ export const areas: Record<AreaId, Area> = {
   libraries: { id: "libraries", built: true },
   playback: { id: "playback", built: true },
   "live-tv": { id: "live-tv", built: false },
-  users: { id: "users", built: false },
+  users: { id: "users", built: true },
   sharing: { id: "sharing", built: false },
   server: { id: "server", built: true },
   network: { id: "network", built: true },

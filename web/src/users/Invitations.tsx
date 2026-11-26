@@ -1,0 +1,545 @@
+// Invitations (specs/accounts.md#invitations): a link that makes one
+// account, with the role, libraries, a fixed age limit and labels it
+// starts with. Its link is shown once (DESIGN.md#shown-once); the list
+// keeps each as waiting, used, expired or withdrawn, and a waiting one
+// can be withdrawn.
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useId, useState, type FormEvent } from "react";
+import { useTranslation } from "react-i18next";
+import { Link, useNavigate } from "react-router";
+import { api, call, type Library, type Me } from "../api";
+import type { Account, Role } from "../account/data";
+import { Segmented } from "../account/parts";
+import { date, when } from "../format";
+import { t as tText } from "../i18n";
+import { Labels, labelsLine } from "../limits/Labels";
+import { AGE_AT_MOST, countryName, labelsQuery, ratingFor, ratingsQuery, startingCountry, type RatingSystem, type ShowMode } from "../limits/data";
+import { AreaHead, AskFirst, aboutFields, asError, Choose, fieldError, useFlash, useSay } from "../settings/common";
+import { librariesQuery } from "../shell/Shell";
+import { Badge, Button, buttonClass, cx, Field, Icon, Notice, NumberStepper, Problem, Skeleton, Switch } from "../ui";
+import { accountsQuery, invitationsQuery, isOwner, nameOf, ownerName, type Invitation, type InvitationLimits } from "./data";
+import { AddProfileDialog, UsersTabs } from "./parts";
+
+const back = (label: string) => ({ to: "/settings/users/invitations", label });
+
+/** "Every library", or their names. */
+function librariesText(ids: readonly string[] | null | undefined, libraries: readonly Library[]): string {
+  if (!ids) return tText("users:invitations.everyLibrary");
+  const names = libraries.filter((l) => ids.includes(l.id)).map((l) => l.name);
+  return names.length ? names.join(tText("common:list.separator")) : tText("users:invitations.librariesGone", { count: ids.length });
+}
+
+
+/** "No age limit", "Up to age 12", "Up to 15 (United Kingdom)". */
+function ageText(limits: InvitationLimits): string {
+  const age = limits.age_limit;
+  if (!age) return tText("users:invitations.noAge");
+  if (age.kind === "age") return tText("users:invitations.upToAge", { age: age.age });
+  return tText("users:invitations.upToRating", { rating: age.rating, country: countryName(age.country) });
+}
+
+function labelsText(limits: InvitationLimits): string {
+  const value = { hidden: limits.labels_hidden ?? [], shown: limits.labels_shown ?? [], show: limits.show_mode ?? "as_well" };
+  return labelsLine(value, Boolean(limits.age_limit)) ?? "";
+}
+
+export function InvitationsPage() {
+  const { t } = useTranslation(["users", "common", "limits"]);
+  const invitations = useQuery(invitationsQuery);
+  const libraries = useQuery(librariesQuery);
+  const flash = useFlash();
+  const [withdrawing, setWithdrawing] = useState<Invitation | null>(null);
+  const items = invitations.data ?? [];
+  const waiting = items.filter((i) => i.state === "waiting");
+  const done = items.filter((i) => i.state !== "waiting");
+  const row = (i: Invitation) => <Row key={i.id} invitation={i} libraries={libraries.data?.items ?? []} onWithdraw={() => setWithdrawing(i)} />;
+  return (
+    <div className="flex flex-col gap-section" aria-busy={invitations.isPending || undefined}>
+      <AreaHead
+        area="users"
+        action={
+          <Link to="/settings/users/invitations/new" className={buttonClass("primary")}>
+            <Icon name="plus" className="size-5" />
+            {t("invite")}
+          </Link>
+        }
+      />
+      {flash && <Notice tone="good" title={flash} className="max-w-[44rem]" />}
+      <div className="flex flex-col gap-5">
+        <UsersTabs />
+        <p className="max-w-[44rem] text-base text-ink-soft">{t("invitations.lede")}</p>
+        {invitations.error && !invitations.data && <Problem error={invitations.error} retry={() => void invitations.refetch()} />}
+        {invitations.isPending && <Skeleton className="h-40 w-full" />}
+        {invitations.data && (
+          <>
+            <section aria-labelledby="inv-waiting" className="flex flex-col gap-2">
+              <h2 id="inv-waiting" className="flex items-center gap-2 font-display text-subheading">
+                {t("invitations.waiting")} <span className="font-sans text-md text-muted">{waiting.length}</span>
+              </h2>
+              {waiting.length ? <ul className="flex flex-col border-t border-line">{waiting.map(row)}</ul> : <p className="text-base text-muted">{t("invitations.noneWaiting")}</p>}
+            </section>
+            {done.length > 0 && (
+              <details className="group flex flex-col gap-2">
+                <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden">
+                  <h2 className="flex items-center gap-2 font-display text-subheading">
+                    {t("invitations.done")} <span className="font-sans text-md text-muted">{done.length}</span>
+                  </h2>
+                  <Icon name="down" className="size-5 transition-transform group-open:rotate-180" />
+                </summary>
+                <ul className="flex flex-col border-t border-line">{done.map(row)}</ul>
+              </details>
+            )}
+          </>
+        )}
+      </div>
+      {withdrawing && <Withdraw invitation={withdrawing} onClose={() => setWithdrawing(null)} />}
+    </div>
+  );
+}
+
+function Row({ invitation: i, libraries, onWithdraw }: { invitation: Invitation; libraries: Library[]; onWithdraw: () => void }) {
+  const { t } = useTranslation(["users", "common", "limits"]);
+  const facts = [t(`common:roles.${i.role}`)];
+  if (i.role === "member") {
+    facts.push(librariesText(i.limits.libraries, libraries), ageText(i.limits));
+    const labels = labelsText(i.limits);
+    if (labels) facts.push(labels);
+  }
+  if (i.home) facts.push(t("homeNetwork"));
+  const state =
+    i.state === "waiting" ? (
+      <>
+        <Badge tone="ok">{t("invitations.states.waiting")}</Badge>
+        <small className="text-sm text-muted">{t("invitations.until", { when: when(i.expires) })}</small>
+      </>
+    ) : (
+      <>
+        <Badge tone="state">{t(`invitations.states.${i.state}`)}</Badge>
+        <small className="text-sm text-muted">
+          {i.state === "used"
+            ? i.used_by
+              ? t("invitations.usedBy", { name: i.used_by, when: when(i.used) })
+              : when(i.used)
+            : i.state === "withdrawn"
+              ? when(i.withdrawn)
+              : when(i.expires)}
+        </small>
+      </>
+    );
+  return (
+    <li className={cx("grid gap-x-4 gap-y-1 border-b border-line py-3 wide:grid-cols-[minmax(0,1fr)_auto_auto] wide:items-center", i.state !== "waiting" && "text-ink-soft")}>
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <strong className="font-semibold">{i.note || t("invitations.noNote")}</strong>
+        <small className="text-sm text-muted">{facts.join(" · ")}</small>
+        <small className="text-xs text-muted">{i.made_by ? t("invitations.madeBy", { name: i.made_by, when: when(i.created) }) : t("invitations.made", { when: when(i.created) })}</small>
+      </div>
+      <div className="flex items-center gap-2">{state}</div>
+      <div>
+        {i.state === "waiting" && (
+          <Button kind="quiet" onClick={onWithdraw} aria-label={i.note ? t("invitations.withdrawNamed", { note: i.note }) : undefined}>
+            {t("invitations.withdraw")}
+          </Button>
+        )}
+      </div>
+    </li>
+  );
+}
+
+function Withdraw({ invitation, onClose }: { invitation: Invitation; onClose: () => void }) {
+  const { t } = useTranslation(["users", "common", "limits"]);
+  const client = useQueryClient();
+  const say = useSay();
+  const withdraw = useMutation({
+    mutationFn: () => call(api.DELETE("/api/v1/invitations/{id}", { params: { path: { id: invitation.id } } })),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: invitationsQuery.queryKey });
+      say(t("invitations.withdrawn"));
+      onClose();
+    },
+  });
+  return (
+    <AskFirst
+      title={invitation.note ? t("invitations.askNamed", { note: invitation.note }) : t("invitations.ask")}
+      confirm={t("invitations.askConfirm")}
+      busy={withdraw.isPending && t("invitations.withdrawing")}
+      error={withdraw.error}
+      onConfirm={() => withdraw.mutate()}
+      onCancel={() => {
+        withdraw.reset();
+        onClose();
+      }}
+    >
+      <p>{t("invitations.askBody")}</p>
+    </AskFirst>
+  );
+}
+
+type Draft = {
+  note: string;
+  role: Role;
+  every: boolean;
+  libraries: string[];
+  how: "none" | "rating" | "age";
+  country: string;
+  rating: string;
+  age: number;
+  hidden: string[];
+  shown: string[];
+  show: ShowMode;
+  home: boolean;
+  days: number;
+};
+
+/** Invite someone: what the new account starts with, and the link, shown once. */
+export function NewInvitation({ me }: { me: Me }) {
+  const { t } = useTranslation(["users", "common", "limits"]);
+  const ratings = useQuery(ratingsQuery);
+  const labels = useQuery(labelsQuery);
+  const libraries = useQuery(librariesQuery);
+  const [made, setMade] = useState<{ link: string; invitation: Invitation } | null>(null);
+  if (made) return <Made made={made} libraries={libraries.data?.items ?? []} />;
+  const failed = ratings.error ?? labels.error ?? libraries.error;
+  const ready = ratings.data && labels.data && libraries.data;
+  return (
+    <div className="flex flex-col gap-section">
+      <AreaHead area="users" title={t("new.title")} back={back(t("tabs.invitations"))} line={t("new.lede")} />
+      {failed && !ready && <Problem error={failed} />}
+      {!ready && !failed && <Skeleton className="h-96 w-full max-w-[44rem]" />}
+      {ready && <Form me={me} systems={ratings.data.items} labels={labels.data.items} libraries={libraries.data.items} onMade={setMade} />}
+    </div>
+  );
+}
+
+function Form(props: { me: Me; systems: RatingSystem[]; labels: string[]; libraries: Library[]; onMade: (made: { link: string; invitation: Invitation }) => void }) {
+  const { t } = useTranslation(["users", "common", "limits"]);
+  const client = useQueryClient();
+  const owner = isOwner(props.me);
+  const accounts = useQuery(accountsQuery);
+  const country = startingCountry(props.systems);
+  const [draft, setDraft] = useState<Draft>(() => ({
+    note: "",
+    role: "member",
+    every: true,
+    libraries: props.libraries.map((l) => l.id),
+    how: "none",
+    country,
+    rating: ratingFor(
+      props.systems.find((s) => s.country === country),
+      12,
+    ) ?? "",
+    age: 12,
+    hidden: [],
+    shown: [],
+    show: "as_well",
+    home: false,
+    days: 7,
+  }));
+  const [problem, setProblem] = useState<string | undefined>();
+  const set = (change: Partial<Draft>) => setDraft((d) => ({ ...d, ...change }));
+  const member = draft.role === "member";
+  const make = useMutation({
+    mutationFn: () => {
+      const limits: InvitationLimits | undefined = member
+        ? {
+            libraries: draft.every ? null : draft.libraries,
+            age_limit: draft.how === "none" ? null : draft.how === "age" ? { kind: "age", age: draft.age } : { kind: "rating", country: draft.country, rating: draft.rating },
+            labels_hidden: draft.hidden,
+            labels_shown: draft.shown,
+            show_mode: draft.show,
+          }
+        : undefined;
+      return call(api.POST("/api/v1/invitations", { body: { note: draft.note.trim(), role: draft.role, home: draft.home, days: draft.days, limits } }));
+    },
+    onSuccess: (answer) => {
+      void client.invalidateQueries({ queryKey: invitationsQuery.queryKey });
+      props.onMade({ link: `${globalThis.location?.origin ?? ""}${answer.path}`, invitation: answer.invitation });
+    },
+  });
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (member && !draft.every && draft.libraries.length === 0) {
+      setProblem(t("new.oneLibrary"));
+      return;
+    }
+    setProblem(undefined);
+    make.mutate();
+  };
+  const expiry = (days: number) => date(Date.now() + days * 86_400_000, { month: "long", day: "numeric" });
+  return (
+    <form noValidate onSubmit={submit} className="flex max-w-[44rem] flex-col gap-6">
+      <OrAddProfile accounts={accounts.data?.filter((a) => !a.disabled) ?? []} />
+      <Field
+        label={t("new.note")}
+        required={false}
+        maxLength={64}
+        hint={t("new.noteHint")}
+        autoComplete="off"
+        value={draft.note}
+        error={fieldError(make.error, "note")}
+        onChange={(event) => set({ note: event.target.value })}
+      />
+      <div className="flex flex-col gap-1.5">
+        <Segmented<Role>
+          legend={t("new.role")}
+          value={draft.role}
+          onChange={(role) => set({ role })}
+          choices={[
+            { value: "member", label: t("common:roles.member") },
+            { value: "administrator", label: t("common:roles.administrator"), disabled: !owner },
+          ]}
+        />
+        {!owner && <p className="text-sm text-muted">{t("new.ownerInvitesAdmins", { owner: ownerName(accounts.data) ?? t("theOwner") })}</p>}
+      </div>
+      {member ? (
+        <>
+          <InviteLibraries draft={draft} libraries={props.libraries} error={problem ?? fieldError(make.error, "libraries")} onChange={set} />
+          <InviteAge draft={draft} systems={props.systems} error={fieldError(make.error, "age_limit") ?? fieldError(make.error, "age")} onChange={set} />
+          <Labels
+            scope="invitation"
+            value={{ hidden: draft.hidden, shown: draft.shown, show: draft.show }}
+            hasAge={draft.how !== "none"}
+            subject={null}
+            admin
+            available={props.labels}
+            error={fieldError(make.error, "labels_hidden") ?? fieldError(make.error, "labels_shown")}
+            onChange={(next) => set(next)}
+          />
+        </>
+      ) : (
+        <p className="text-sm text-muted">{t("new.adminsSeeAll")}</p>
+      )}
+      <Switch label={t("home.lives")} checked={draft.home} hint={t("new.homeHint")} onChange={(home) => set({ home })} />
+      <Choose
+        label={t("new.expires")}
+        value={String(draft.days)}
+        hint={t("new.expiresHint")}
+        choices={[
+          { value: "1", label: t("new.tomorrow") },
+          { value: "7", label: t("new.inAWeek", { date: expiry(7) }) },
+          { value: "30", label: t("new.inThirty", { date: expiry(30) }) },
+        ]}
+        onChange={(days) => set({ days: Number(days) })}
+      />
+      {make.error && !aboutFields(make.error) && <Problem error={asError(make.error)} />}
+      <div className="flex flex-wrap gap-3">
+        <Button type="submit" kind="primary" busy={make.isPending && t("new.making")}>
+          {t("new.confirm")}
+        </Button>
+        <Link to="/settings/users/invitations" className={buttonClass("quiet")}>
+          {t("cancel")}
+        </Link>
+      </div>
+    </form>
+  );
+}
+
+/** Someone who'll watch on an account that's here needs a profile, not an invitation. */
+function OrAddProfile({ accounts }: { accounts: Account[] }) {
+  const { t } = useTranslation(["users", "common", "limits"]);
+  const id = useId();
+  const [chosen, setChosen] = useState("");
+  const [adding, setAdding] = useState(false);
+  const account = accounts.find((a) => a.id === (chosen || accounts[0]?.id));
+  if (!accounts.length) return null;
+  return (
+    <Notice tone="trouble" icon="users" live={false} title={t("new.orTitle")}>
+      <p>{t("new.orLine")}</p>
+      <div className="mt-1 flex flex-wrap items-end gap-3">
+        <label htmlFor={id} className="sr-only">
+          {t("new.orAccount")}
+        </label>
+        <select
+          id={id}
+          value={account?.id ?? ""}
+          onChange={(event) => setChosen(event.target.value)}
+          className="block h-11 min-w-[12rem] rounded-sm border border-line-control bg-raised px-3 text-md text-ink"
+        >
+          {accounts.map((a) => (
+            <option key={a.id} value={a.id}>
+              {t("new.orOption", { name: nameOf(a) })}
+            </option>
+          ))}
+        </select>
+        <Button kind="secondary" icon="plus" onClick={() => setAdding(true)}>
+          {t("new.orAdd")}
+        </Button>
+      </div>
+      {adding && account && <AddProfileDialog account={account} onClose={() => setAdding(false)} />}
+    </Notice>
+  );
+}
+
+function InviteLibraries(props: { draft: Draft; libraries: Library[]; error?: string; onChange: (change: Partial<Draft>) => void }) {
+  const { t } = useTranslation(["users", "common", "limits"]);
+  const name = useId();
+  const { draft } = props;
+  return (
+    <fieldset className="flex flex-col gap-1">
+      <legend className="mb-1.5 text-sm font-semibold text-ink-soft">{t("new.libraries")}</legend>
+      {[
+        { every: true, label: t("invitations.everyLibrary"), line: t("new.everyLine") },
+        { every: false, label: t("new.onlyThese") },
+      ].map((choice) => (
+        <label key={String(choice.every)} className="flex min-h-11 cursor-pointer items-start gap-3 py-1.5">
+          <input
+            type="radio"
+            name={name}
+            checked={draft.every === choice.every}
+            onChange={() => props.onChange({ every: choice.every })}
+            className="mt-1 size-4 accent-primary"
+          />
+          <span className="flex flex-col">
+            <span className="text-md">{choice.label}</span>
+            {choice.line && <small className="text-sm text-muted">{choice.line}</small>}
+          </span>
+        </label>
+      ))}
+      <ul className="ml-7 flex flex-col">
+        {props.libraries.map((library) => (
+          <li key={library.id}>
+            <label className={cx("flex min-h-11 items-center gap-3", draft.every ? "cursor-default opacity-60" : "cursor-pointer")}>
+              <input
+                type="checkbox"
+                disabled={draft.every}
+                checked={draft.every || draft.libraries.includes(library.id)}
+                onChange={(event) =>
+                  props.onChange({ libraries: event.target.checked ? [...draft.libraries, library.id] : draft.libraries.filter((l) => l !== library.id) })
+                }
+                className="size-4 accent-primary"
+              />
+              <span className="text-md">{library.name}</span>
+            </label>
+          </li>
+        ))}
+      </ul>
+      {props.error && (
+        <p role="alert" className="flex items-center gap-1.5 text-sm text-danger">
+          <Icon name="alert" className="size-4" />
+          {props.error}
+        </p>
+      )}
+    </fieldset>
+  );
+}
+
+function InviteAge(props: { draft: Draft; systems: RatingSystem[]; error?: string; onChange: (change: Partial<Draft>) => void }) {
+  const { t } = useTranslation(["users", "common", "limits"]);
+  const { draft, systems } = props;
+  const system = systems.find((s) => s.country === draft.country);
+  return (
+    <div className="flex flex-col gap-3">
+      <Segmented<Draft["how"]>
+        legend={t("new.age")}
+        value={draft.how}
+        onChange={(how) => props.onChange({ how })}
+        choices={[
+          { value: "none", label: t("limits:age.none") },
+          { value: "rating", label: t("limits:age.rating") },
+          { value: "age", label: t("limits:age.age") },
+        ]}
+      />
+      {draft.how === "rating" && (
+        <div className="flex flex-wrap gap-4">
+          <Choose
+            label={t("limits:age.country")}
+            value={draft.country}
+            choices={[...systems]
+              .sort((a, b) => countryName(a.country).localeCompare(countryName(b.country)))
+              .map((s) => ({ value: s.country, label: countryName(s.country) }))}
+            onChange={(next) => props.onChange({ country: next, rating: ratingFor(systems.find((s) => s.country === next), draft.age) ?? "" })}
+          />
+          <Choose
+            label={t("limits:age.upTo")}
+            value={draft.rating}
+            choices={(system?.ratings ?? []).map((r) => ({
+              value: r.rating,
+              label: r.age === 0 ? t("limits:age.ratingAll", { rating: r.rating }) : t("limits:age.ratingAge", { rating: r.rating, age: r.age }),
+            }))}
+            onChange={(rating) => props.onChange({ rating })}
+          />
+        </div>
+      )}
+      {draft.how === "age" && (
+        <NumberStepper label={t("limits:age.ageLabel")} value={draft.age} min={0} max={AGE_AT_MOST} onChange={(age) => props.onChange({ age })} />
+      )}
+      <p className="text-sm text-muted">{t("new.birthdayLater")}</p>
+      {props.error && (
+        <p role="alert" className="flex items-center gap-1.5 text-sm text-danger">
+          <Icon name="alert" className="size-4" />
+          {props.error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** The invitation just made: its link, this once. Leaving the page forgets it. */
+function Made({ made, libraries }: { made: { link: string; invitation: Invitation }; libraries: Library[] }) {
+  const { t } = useTranslation(["users", "common", "limits"]);
+  const navigate = useNavigate();
+  const id = useId();
+  const [copied, setCopied] = useState("");
+  const i = made.invitation;
+  const copy = async () => {
+    const field = document.getElementById(id) as HTMLInputElement | null;
+    field?.select();
+    try {
+      await navigator.clipboard.writeText(made.link);
+      setCopied(t("made.copied"));
+    } catch {
+      setCopied(t("made.copyByHand"));
+    }
+  };
+  return (
+    <div className="flex flex-col gap-section">
+      <AreaHead area="users" title={t("made.title")} back={back(t("tabs.invitations"))} />
+      <div className="flex max-w-[44rem] flex-col gap-5">
+        <p className="text-md">{i.note ? t("made.lineFor", { note: i.note, when: date(new Date(i.expires), { month: "long", day: "numeric" }) }) : t("made.line", { when: date(new Date(i.expires), { month: "long", day: "numeric" }) })}</p>
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor={id} className="text-sm font-semibold text-ink-soft">
+            {t("made.link")}
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <input
+              id={id}
+              readOnly
+              value={made.link}
+              onFocus={(event) => event.currentTarget.select()}
+              className="block h-12 min-w-0 flex-1 rounded-sm border border-line-control bg-raised px-3 font-mono text-md text-ink"
+            />
+            <Button kind="secondary" icon="copy" onClick={() => void copy()}>
+              {t("made.copy")}
+            </Button>
+          </div>
+          <p role="status" className="min-h-5 text-sm text-primary-strong">
+            {copied}
+          </p>
+        </div>
+        <Notice tone="trouble" icon="alert" live={false} title={t("made.once")}>
+          <p>{t("made.onceLine")}</p>
+        </Notice>
+        <dl className="grid gap-x-6 gap-y-2 text-base sm:grid-cols-[10rem_1fr]">
+          <dt className="text-ink-soft">{t("made.startAs")}</dt>
+          <dd>{t(`common:roles.${i.role}`)}</dd>
+          {i.role === "member" && (
+            <>
+              <dt className="text-ink-soft">{t("new.libraries")}</dt>
+              <dd>{librariesText(i.limits.libraries, libraries)}</dd>
+              <dt className="text-ink-soft">{t("new.age")}</dt>
+              <dd>{ageText(i.limits)}</dd>
+              <dt className="text-ink-soft">{t("made.labels")}</dt>
+              <dd>{labelsText(i.limits) || t("limits:labels.none")}</dd>
+            </>
+          )}
+          <dt className="text-ink-soft">{t("homeNetwork")}</dt>
+          <dd>{i.home ? t("made.yes") : t("made.no")}</dd>
+        </dl>
+        <div>
+          <Button kind="primary" onClick={() => navigate("/settings/users/invitations", { state: { flash: t("made.waiting") } })}>
+            {t("made.done")}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
