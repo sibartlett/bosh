@@ -674,12 +674,15 @@ libraries they leave out.
 
 ## Administration
 
-Settings, for administrators. Opening any of it asks for the account's
-password (and code), a passkey or a single sign-on sign-in, naming who's
-signed in and saying it asks again only after 4 hours away from Settings, unless
-administration was confirmed in
-the last 4 hours ([accounts.md](accounts.md#confirming-for-administration));
-the profile's own settings and the account's pages never ask this. Each
+Settings, for administrators. Opening it doesn't ask anything: when an
+administration request is refused because administration hasn't been
+confirmed in the last 4 hours
+([accounts.md](accounts.md#confirming-for-administration)), the client asks
+for the account's password (and code), a passkey or a single sign-on
+sign-in in a dialog naming who's signed in, then sends the request again
+once. Requests refused together share one prompt, and the same prompt
+serves administration outside Settings (Scan, Add a library). The
+profile's own settings and the account's pages never ask this. Each
 area says what it does in a line, and
 its forms are drawn from the server's schemas where it has them (a
 connection's settings from its integration's schema;

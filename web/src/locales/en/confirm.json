@@ -1,6 +1,6 @@
 {
   "title": "Confirm it's you",
-  "lede": "Settings change the whole server, so Bosh asks for your password again. It asks again only after 4 hours away from Settings.",
+  "lede": "This changes the whole server, so Bosh asks for your password again. It asks again only after 4 hours without changing the server.",
   "as": "Signed in as <strong>{{name}}</strong>",
   "password": "Password",
   "enterPassword": "Enter your password.",
