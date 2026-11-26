@@ -1,5 +1,11 @@
 //! Files and folders only the server's account can read, as the data
-//! folder's are ([ops.md](../../../specs/ops.md#security)).
+//! folder's are ([ops.md](../../../specs/ops.md#security)): 0600 and 0700 on
+//! Unix. On Windows the data folder's permissions, inherited, keep what's
+//! in it private, and a backup, which may go to any folder, has an access
+//! list of its own ([`acl`]).
+
+#[cfg(windows)]
+pub mod acl;
 
 use std::fs::{File, OpenOptions};
 use std::io;
@@ -29,6 +35,27 @@ pub fn private_file(path: &Path) -> io::Result<File> {
 pub fn private_file(path: &Path) -> io::Result<File> {
     let _ = std::fs::remove_file(path);
     OpenOptions::new().write(true).create_new(true).open(path)
+}
+
+/// A new backup file, replacing a partial one left by a crash: as
+/// [`private_file`], and on Windows, where it may be in a folder others
+/// read on a local disk, the server's account's (and the system's and
+/// administrators') alone from the start ([`acl`]). On a share it takes the
+/// share's permissions: the share's server doesn't know this computer's
+/// accounts.
+#[cfg(windows)]
+pub fn backup_file(path: &Path) -> io::Result<File> {
+    let folder = path.parent().unwrap_or_else(|| Path::new("."));
+    if acl::remote(folder) {
+        return private_file(path);
+    }
+    let _ = std::fs::remove_file(path);
+    acl::create(path)
+}
+
+#[cfg(not(windows))]
+pub fn backup_file(path: &Path) -> io::Result<File> {
+    private_file(path)
 }
 
 /// A file to lock, made private if it isn't there; one already there

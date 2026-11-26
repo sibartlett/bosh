@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT MAX(at) AS \"at: i64\" FROM backup_runs WHERE ok = 1 AND kind IN ('daily', 'manual')",
+  "query": "SELECT MAX(at) AS \"at: i64\" FROM backup_runs WHERE ok = 1 AND kind = 'daily'",
   "describe": {
     "columns": [
       {
@@ -17,5 +17,5 @@
       true
     ]
   },
-  "hash": "c2c80d8d8517bc06ff5a18ed54bffaedb7928bcfe1a36398723a600e0f5a7513"
+  "hash": "4ef773156e8cfbbe9b1783a78a035b143cc60487cdaccfffcf8063055bf05fc6"
 }

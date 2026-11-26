@@ -182,8 +182,8 @@ Two places, each for its own kind of setting:
 - **Daily**, at a time set in Settings → Backups (03:00 by default; in UTC
   until the server has a time zone of its own): a job looks every hour, the
   first a minute after start, and backs up when that time has passed since
-  the last good daily or asked-for backup, so one missed while the server
-  was off is made then. The database is copied with SQLite's `VACUUM INTO`
+  the last good daily backup, so one missed while the server was off is
+  made then. An asked-for backup never stands in for it. The database is copied with SQLite's `VACUUM INTO`
   while the server runs (one snapshot, read beside the writer, so writes go
   on), then the pictures people uploaded (owner's own artwork, collection
   artwork, profile pictures) and uploaded subtitles are added into the same
@@ -195,14 +195,26 @@ Two places, each for its own kind of setting:
   stops part-way; the run holds a lock beside it while it works, and the
   next backup removes a partial whose lock no one holds, which a crash
   left; on a share that can't lock files, a crash's partial stays for the
-  owner to remove). Backups are 0600 in a 0700 folder (on Windows, they
-  take the folder's permissions). One backup a day is kept for
+  owner to remove). Backups are 0600 in a 0700 folder. On Windows, a
+  backup on a local disk is made with an access list of its own, taking
+  nothing from the folder it's in: full control for the account that made
+  it (the server's, or whoever ran `bosh backup`), the system and
+  administrators (who, like root, can take any file anyway), and nothing
+  for anyone else. A backup on a share takes the share's permissions,
+  since its server doesn't know this computer's accounts. The data
+  folder's own files keep its permissions, inherited. One backup a day is kept for
   the last 7 days that have one, then one a week for 4 weeks (both
-  settable); an asked-for backup counts as the day's, so the newest of a
-  day is the one kept. The newest before-restore backup is kept apart,
+  settable); a day's backup is its daily one, or the newest asked-for one
+  on a day with none. An asked-for backup (Back up now, `bosh backup`)
+  never replaces or removes the daily one: the newest is kept apart until
+  the next backup, whose rotation treats it as any other of its day. The newest before-restore backup is kept apart,
   until the next restore, so a restore of the wrong backup can be undone.
   The rotation quick-checks a backup before it keeps it in place of
-  another, and leaves one that fails alone. Settings → Backups lists them
+  another, and leaves one that fails alone. What it learns is kept by each
+  file's size and time until the server stops, so only the first rotation
+  after a start checks every backup; it checks before it takes the
+  backups' lock, which it holds only to remove files, so a restore or Back
+  up now isn't refused while a big folder on a slow share is checked. Settings → Backups lists them
   from what each says of itself; a backup is checked whole before it's
   restored. Built so far, uploads are the owner's own artwork
   (an owner's choice with no address to fetch it from again); the other
@@ -214,7 +226,8 @@ Two places, each for its own kind of setting:
   backup; if it can't be made (a full disk, say), the server doesn't start
   and says why. Kept until the next upgrade's.
 - **On demand**: Settings → Backups → Back up now, or
-  `bosh backup`.
+  `bosh backup`: kept apart from the daily ones until the next backup
+  (the list's `kept_as` says `until_next_backup`).
 - **One file** (`bosh-YYYY-MM-DD-HHMM.backup`), a SQLite database
   itself, so restoring is copying a file (OPS-1).
 - In Settings → Backups, the owner enters the backup passphrase twice (12
@@ -272,7 +285,12 @@ Two places, each for its own kind of setting:
   makes a backup of the present state, and restarts on the restored one.
   The restart is in the same process, holding the data folder's lock.
   Its warning says how many people are watching now (their playback
-  stops), never who.
+  stops), never who: the profiles with a live session, each once. The
+  screen follows the restore as it goes: checking the backup, unlocking
+  its keys, copying it into place, backing up first, then ready as the
+  server restarts (`backups_changed` events, and the list's `restoring`);
+  one that stops part-way says so, with nothing changed (a restore ready
+  before it still happens, and says `ready` again).
 - **On a new server's first start**, with the setup code from its log, as
   setting up: upload the backup, check it, give its passphrase (or go on
   without the keys, and new ones are made), and it restarts on it.

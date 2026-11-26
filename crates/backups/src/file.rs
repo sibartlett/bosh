@@ -202,8 +202,8 @@ pub async fn write_staged(
     }
     let mut guard = PartialGuard { partial: Some(partial.clone()), lock: lock.clone(), held: Some(held) };
     // Empty and private: `VACUUM INTO` takes an empty file, and the copy
-    // is never readable by others, even in a shared folder.
-    crate::fs::private_file(&partial).map_err(failed)?;
+    // is never readable by others, even in a shared folder (on Windows too).
+    crate::fs::backup_file(&partial).map_err(failed)?;
     let info = write_partial(&source, &partial, checking).await?;
     let (from, dir, name) = (partial.clone(), dir.to_owned(), name.to_owned());
     let to = tokio::task::spawn_blocking(move || -> io::Result<PathBuf> {

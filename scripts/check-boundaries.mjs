@@ -10,9 +10,10 @@
 //    API and never depends on it: both are made of the same parts;
 //  - `cast`, casting to the network's devices, is one of those parts: it
 //    depends on neither API, which call it;
-//  - `scan` copies the workspace's lints rather than taking them, so its
-//    test build's counting allocator may use `unsafe`: its copy is the
-//    workspace's, but for `unsafe_code` denied rather than forbidden.
+//  - `scan` and `backups` copy the workspace's lints rather than taking
+//    them, so scan's test build's counting allocator, and backups' Windows
+//    access lists, may use `unsafe`: each copy is the workspace's, but for
+//    `unsafe_code` denied rather than forbidden.
 //
 // Licenses are cargo deny's (deny.toml). Development dependencies don't
 // count: tests may reach across.
@@ -94,19 +95,23 @@ function lints(path, prefix) {
 }
 
 const workspaceLints = lints("Cargo.toml", "workspace.lints");
-const scanLints = lints("crates/scan/Cargo.toml", "lints");
-const scanShould = new Map(workspaceLints);
-const unsafe = scanShould.get("rust.unsafe_code");
-if (unsafe?.level === "forbid") scanShould.set("rust.unsafe_code", { ...unsafe, level: "deny" });
+const copyShould = new Map(workspaceLints);
+const unsafe = copyShould.get("rust.unsafe_code");
+if (unsafe?.level === "forbid") copyShould.set("rust.unsafe_code", { ...unsafe, level: "deny" });
 const shown = (lint) => (lint ? `${lint.level}${lint.priority ? ` (priority ${lint.priority})` : ""}` : "missing");
 if (!workspaceLints.size) found.push("the workspace's lints weren't found in Cargo.toml: update scripts/check-boundaries.mjs");
-for (const [lint, should] of scanShould) {
-  const is = scanLints.get(lint);
-  if (is?.level !== should.level || is?.priority !== should.priority)
-    found.push(`scan's ${lint} is ${shown(is)}, not ${shown(should)}: keep crates/scan/Cargo.toml's lints the workspace's`);
+for (const crate of ["scan", "backups"]) {
+  const copied = lints(`crates/${crate}/Cargo.toml`, "lints");
+  for (const [lint, should] of copyShould) {
+    const is = copied.get(lint);
+    if (is?.level !== should.level || is?.priority !== should.priority)
+      found.push(
+        `${crate}: ${lint} is ${shown(is)}, not ${shown(should)}: keep crates/${crate}/Cargo.toml's lints the workspace's`,
+      );
+  }
+  for (const lint of copied.keys())
+    if (!copyShould.has(lint)) found.push(`${crate}: has ${lint}, which the workspace's lints don't: keep them the same`);
 }
-for (const lint of scanLints.keys())
-  if (!scanShould.has(lint)) found.push(`scan has ${lint}, which the workspace's lints don't: keep them the same`);
 
 if (found.length) {
   console.error(found.join("\n"));

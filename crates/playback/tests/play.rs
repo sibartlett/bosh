@@ -296,6 +296,19 @@ async fn a_file_the_device_plays_is_read_as_it_is_and_resumed_where_it_was_left(
 }
 
 #[tokio::test]
+async fn watching_counts_people_not_sessions() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    assert_eq!(s.playback.watching(), 0);
+    let tv = s.play(sam_on(TV), plays_it_all()).await.unwrap();
+    s.play(sam_on(PHONE), plays_it_all()).await.unwrap();
+    assert_eq!((s.playback.sessions(), s.playback.watching()), (2, 1), "one person, on two devices");
+    s.play(Who { profile: ALEX, device: Uuid::from_u128(12) }, plays_it_all()).await.unwrap();
+    assert_eq!(s.playback.watching(), 2);
+    s.report(sam_on(TV), &tv, 0, PlayState::Stopped).await.unwrap();
+    assert_eq!((s.playback.sessions(), s.playback.watching()), (2, 2), "still on the phone");
+}
+
+#[tokio::test]
 async fn a_file_the_device_doesnt_play_is_converted_by_the_transcoder() {
     let fake = Fake::new(TOKEN);
     let s = setup(Some(fake.clone())).await;

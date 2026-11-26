@@ -6469,7 +6469,7 @@
         "tags": [
           "server"
         ],
-        "summary": "Restores a backup, replacing everything: checks it and its passphrase,\nbacks up the server as it is now, then restarts on the backup.\nEveryone signs in again afterwards.",
+        "summary": "Restores a backup, replacing everything: checks it and its passphrase,\nbacks up the server as it is now, then restarts on the backup.\nEveryone signs in again afterwards. Each stage it reaches is on the\nevent stream (`backups_changed` with `restore`) and in the list's\n`restoring`, for a screen to follow while this answers.",
         "operationId": "restore_backup",
         "requestBody": {
           "content": {
@@ -8532,7 +8532,7 @@
           },
           "kept_as": {
             "type": "string",
-            "description": "Why it's kept: `daily`, `weekly`, `until_next_upgrade`,\n`until_next_restore`, or\n`left_alone` for a file Bosh can't read and doesn't remove."
+            "description": "Why it's kept: `daily`, `weekly`, `until_next_upgrade`,\n`until_next_restore`, `until_next_backup` for the newest when it was\nasked for (`kind` is `manual`: it never takes the day's scheduled\nbackup's place, and the next backup's rotation treats it as the\nothers), or `left_alone` for a file Bosh can't read and doesn't\nremove."
           },
           "keys": {
             "type": "boolean",
@@ -8707,7 +8707,8 @@
           "keep_weekly",
           "next",
           "backups",
-          "failures"
+          "failures",
+          "watching"
         ],
         "properties": {
           "backups": {
@@ -8768,6 +8769,13 @@
               }
             ]
           },
+          "restoring": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "While a restore is prepared, where it is: `checking` the backup,\n`unlocking` its keys, `copying` it into place, `backing_up` the\nserver first (with `running` saying that backup's stage), then\n`ready` as the server restarts on it. Left out when none is (or the\nlast stopped part-way: its answer says why). `backups_changed`\nevents carry each as `restore`, with `failed` for one that stopped.\nMore may come."
+          },
           "running": {
             "type": [
               "string",
@@ -8778,6 +8786,12 @@
           "time_zone": {
             "type": "string",
             "description": "The time zone `daily_at` is in: `UTC` until the server has one."
+          },
+          "watching": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many people are watching now, for the restore's warning: their\nplayback stops when the server restarts on a backup. A count, never\nwho.",
+            "minimum": 0
           }
         }
       },

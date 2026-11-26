@@ -55,8 +55,11 @@ pub(crate) struct BackupEntry {
     #[serde(skip_serializing_if = "Option::is_none")]
     kind: Option<&'static str>,
     /// Why it's kept: `daily`, `weekly`, `until_next_upgrade`,
-    /// `until_next_restore`, or
-    /// `left_alone` for a file Bosh can't read and doesn't remove.
+    /// `until_next_restore`, `until_next_backup` for the newest when it was
+    /// asked for (`kind` is `manual`: it never takes the day's scheduled
+    /// backup's place, and the next backup's rotation treats it as the
+    /// others), or `left_alone` for a file Bosh can't read and doesn't
+    /// remove.
     kept_as: &'static str,
     /// Its size, in bytes.
     size: u64,
@@ -115,6 +118,15 @@ pub(crate) struct BackupsPage {
     /// `checking` it whole with the uploads added. More may come.
     #[serde(skip_serializing_if = "Option::is_none")]
     running: Option<&'static str>,
+    /// While a restore is prepared, where it is: `checking` the backup,
+    /// `unlocking` its keys, `copying` it into place, `backing_up` the
+    /// server first (with `running` saying that backup's stage), then
+    /// `ready` as the server restarts on it. Left out when none is (or the
+    /// last stopped part-way: its answer says why). `backups_changed`
+    /// events carry each as `restore`, with `failed` for one that stopped.
+    /// More may come.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    restoring: Option<&'static str>,
     /// When the last good backup was made.
     #[serde(skip_serializing_if = "Option::is_none")]
     last_good: Option<String>,
@@ -124,6 +136,10 @@ pub(crate) struct BackupsPage {
     backups: Vec<BackupEntry>,
     /// The failures since the last good backup, newest first.
     failures: Vec<BackupFailure>,
+    /// How many people are watching now, for the restore's warning: their
+    /// playback stops when the server restarts on a backup. A count, never
+    /// who.
+    watching: u32,
 }
 
 /// What a backup is, checked, before restoring it.
@@ -285,6 +301,7 @@ fn kept_name(kept: KeptAs) -> &'static str {
         KeptAs::Weekly => "weekly",
         KeptAs::UntilNextUpgrade => "until_next_upgrade",
         KeptAs::UntilNextRestore => "until_next_restore",
+        KeptAs::UntilNextBackup => "until_next_backup",
         KeptAs::LeftAlone => "left_alone",
     }
 }
@@ -371,10 +388,12 @@ async fn page(state: &AppState, backups: &Backups) -> Result<BackupsPage, Backup
         keep_weekly: settings.keep_weekly,
         passphrase: backups.passphrase().await?.map(|p| PassphraseInfo { set: rfc3339(p.set_at), current: p.current }),
         running: backups.stage().map(backups::Stage::as_str),
+        restoring: backups.restore_stage().map(backups::RestoreStage::as_str),
         last_good: backups.last_good().await?.map(rfc3339),
         next: rfc3339(next_daily(now_ms(state), settings.daily_at)),
         backups: entries,
         failures,
+        watching: state.playback.get().map_or(0, |p| u32::try_from(p.watching()).unwrap_or(u32::MAX)),
     })
 }
 
@@ -711,7 +730,9 @@ pub(crate) async fn upload(State(state): State<AppState>, headers: HeaderMap, bo
 
 /// Restores a backup, replacing everything: checks it and its passphrase,
 /// backs up the server as it is now, then restarts on the backup.
-/// Everyone signs in again afterwards.
+/// Everyone signs in again afterwards. Each stage it reaches is on the
+/// event stream (`backups_changed` with `restore`) and in the list's
+/// `restoring`, for a screen to follow while this answers.
 #[utoipa::path(
     post,
     path = "/server/backups/restore",
@@ -896,7 +917,8 @@ pub(crate) async fn setup_restore(
 
 /// Each change on the event stream, to administrators: `backups_changed`
 /// with the `stage` a backup reached, the `file` it made, the `error` it
-/// failed with, or nothing when the settings changed.
+/// failed with, the stage a restore reached as `restore`, or nothing when
+/// the settings changed.
 pub async fn send_changes(mut changes: tokio::sync::broadcast::Receiver<backups::Change>, hub: crate::Hub) {
     use tokio::sync::broadcast::error::RecvError;
     loop {
@@ -915,6 +937,9 @@ pub async fn send_changes(mut changes: tokio::sync::broadcast::Receiver<backups:
             }
             backups::Change::Failed { error } => {
                 data.insert("error".into(), error.into());
+            }
+            backups::Change::Restore(stage) => {
+                data.insert("restore".into(), stage.as_str().into());
             }
             backups::Change::Settings => {}
         }

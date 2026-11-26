@@ -275,10 +275,15 @@ async fn a_new_server_restores_a_backup_whole() {
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
     let backup = &page["backups"][0];
-    assert_eq!(backup["kind"], "manual", "{page}");
+    assert_eq!(
+        (backup["kind"].as_str(), backup["kept_as"].as_str()),
+        (Some("manual"), Some("until_next_backup")),
+        "{page}"
+    );
     assert_eq!((backup["health"].as_str(), backup["keys"].as_bool()), (Some("checked"), Some(true)));
     assert_eq!(page["passphrase"]["current"], true);
     assert_eq!(page["daily_at"], "03:00");
+    assert_eq!(page["watching"], 0, "no one's watching: a count, never who");
     let file = old.backups.folder().await.unwrap().join(backup["id"].as_str().unwrap());
     let before = everything(&old.db).await;
 
@@ -376,6 +381,8 @@ async fn restoring_on_a_running_server_backs_up_first_and_restarts() {
     let mut restart = s.restart.clone();
     tokio::time::timeout(std::time::Duration::from_secs(5), restart.wait_for(|&r| r)).await.unwrap().unwrap();
     assert!(dir.path().join(backups::restore::READY).join("bosh.db").exists());
+    let page = json(s.send(Method::GET, "/api/v1/server/backups", None, None).await).await;
+    assert_eq!(page["restoring"], "ready", "until the restart, the list says where the restore is");
 
     let settings = s
         .send(
