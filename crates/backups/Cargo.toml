@@ -28,5 +28,17 @@ sha2.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 
-[lints]
-workspace = true
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Threading"] }
+
+# The workspace's lints, but for `unsafe_code`: denied, not forbidden, so
+# that src/fs/acl.rs, on Windows alone, may call Windows' security API to
+# make backups owner-only. src/lib.rs forbids it again elsewhere. The rest
+# are the workspace's, as scripts/check-boundaries.mjs checks.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+disallowed_methods = "deny"

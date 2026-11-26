@@ -16,6 +16,9 @@
 //! - **Restoring** ([`restore`]) puts a checked backup in place for the
 //!   next start, which takes it up before anything else.
 
+// No `unsafe` but Windows' security calls, for owner-only files (Cargo.toml).
+#![cfg_attr(not(windows), forbid(unsafe_code))]
+
 pub mod file;
 pub mod fs;
 pub mod jobs;
