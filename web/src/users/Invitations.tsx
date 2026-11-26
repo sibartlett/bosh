@@ -35,6 +35,8 @@ function ageText(limits: InvitationLimits): string {
   const age = limits.age_limit;
   if (!age) return tText("users:invitations.noAge");
   if (age.kind === "age") return tText("users:invitations.upToAge", { age: age.age });
+  // Made through the API until the form offers it: the server takes one now (#199).
+  if (age.kind === "birthday") return tText("limits:age.birthday");
   return tText("users:invitations.upToRating", { rating: age.rating, country: countryName(age.country) });
 }
 
