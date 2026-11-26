@@ -1442,7 +1442,8 @@ impl Playback {
                     return Err(NotStarted::NoStream(PlayError::Unavailable(Unplayable::PartStreamFailed)));
                 }
                 let made_parts: Vec<_> = made_parts.into_iter().flatten().collect();
-                let output = made_parts.first().map(|(created, request)| StreamOut::of(request, created));
+                // The part it starts in: what plays first.
+                let output = made_parts.get(first).map(|(created, request)| StreamOut::of(request, created));
                 for (index, (created, request)) in made_parts.into_iter().enumerate() {
                     let (media, _) = plans[index];
                     remade.push(Remake::of(request, &created));

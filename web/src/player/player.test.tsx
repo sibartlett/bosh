@@ -411,6 +411,21 @@ test("each way of playing has its own words on the badge", async () => {
   expect(as("transcode", output(false, true))).toBe("Video and audio converted");
   // An older server, which doesn't say what it sends.
   expect(as("transcode", null)).toBe("Video converted");
+  // A copy the transcoder fell back to converting.
+  expect(as("remux", output(false, false))).toBe("Video converted");
+});
+
+test("the Out column names a size by its lines, whichever way it stands", async () => {
+  const { outWords } = await import("./panels");
+  const video = (width: number, height: number, kbps: number) => ({
+    ...decision,
+    method: "transcode",
+    output: { video: { copied: false, codec: "h264", width, height, kbps, dynamic_range: "sdr", tone_mapped: false }, audio: null, segments: "ts" },
+  });
+  expect(outWords(video(1080, 1920, 11_808) as never)?.video).toBe("H.264 · 1080p · 11.8 Mbps");
+  expect(outWords(video(854, 480, 1_808) as never)?.video).toBe("H.264 · 480p · 1.8 Mbps");
+  expect(outWords(video(1920, 800, 11_950) as never)?.video).toBe("H.264 · 1080p · 12 Mbps");
+  expect(outWords(video(1920, 1080, 11_808) as never)?.audio).toBe("—");
 });
 
 test("a start below the Original from the network's memory says so, not that it was lowered", async () => {
@@ -457,6 +472,29 @@ test("subtitles in picture in picture are sized from its window, and back after"
     video().dispatchEvent(new Event("leavepictureinpicture"));
   });
   expect(player.style.getPropertyValue("--p-cue-size")).toBe("");
+  expect(player.classList.contains("p-in-pip")).toBe(false);
+});
+
+test("a new stream taking over in picture in picture gives subtitles back the player's sizes", async () => {
+  let n = 0;
+  signedIn({
+    "POST /api/v1/play": () => {
+      n += 1;
+      return { status: 200, body: n === 1 ? direct : { ...decision, session: "s2", url: "/api/v1/streams/n3w/file.mp4", method: "direct", quality: { ...decision.quality, chosen: "4m", playing: "4m" } } };
+    },
+  });
+  const user = userEvent.setup();
+  start("/play/w1");
+  await streaming();
+  const player = document.querySelector(".player") as HTMLElement;
+  const window = Object.assign(new EventTarget(), { width: 480, height: 270 });
+  act(() => {
+    video().dispatchEvent(Object.assign(new Event("enterpictureinpicture"), { pictureInPictureWindow: window }));
+  });
+  expect(player.style.getPropertyValue("--p-cue-size")).toBe("15px");
+  await pickQuality(user, /^4 Mbps 720p/);
+  await takeOver();
+  await vi.waitFor(() => expect(player.style.getPropertyValue("--p-cue-size")).toBe(""));
   expect(player.classList.contains("p-in-pip")).toBe(false);
 });
 

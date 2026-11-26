@@ -591,7 +591,9 @@ export function PlayerPage(props: {
     return () => {
       video.removeEventListener("enterpictureinpicture", enter);
       video.removeEventListener("leavepictureinpicture", leave);
-      window?.removeEventListener("resize", resized);
+      // A new stream takes over in a new video, and the old one's window
+      // closes with it, unheard: the player's sizes come back.
+      if (window) leave();
     };
   }, [handle]);
   const togglePip = () => {

@@ -595,7 +595,7 @@ them:
   its codec, size and bitrate (the largest size's where adaptive) and
   whether HDR was tone mapped to SDR; the audio copied, or its codec and
   channels; and the segments, MPEG-TS or fMP4. A copy of several parts
-  says its first part's, which the others are made alike to. Players show
+  says the part it starts in's, which the others are made alike to. Players show
   it in How it plays ([web.md](web.md#the-player)).
 - **Copies of several parts** (a stack: `cd1`, `cd2`) play as one
   timeline, from the first part's start to the last one's end: positions,

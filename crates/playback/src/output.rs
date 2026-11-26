@@ -7,8 +7,8 @@ use transcoder_api::{
 
 pub use transcoder_api::SegmentFormat;
 
-/// What a stream sends: its first part's job, which the others are made
-/// alike to.
+/// What a stream sends: the job of the part it starts in, which the
+/// others are made alike to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StreamOut {
     /// `None`: the stream has no video.
@@ -78,7 +78,10 @@ impl StreamOut {
                 Some((Some(w), Some(h))) => (Some(w), Some(h)),
                 _ => source.map_or((None, None), |s| fitted(shown(s), asked.max_width, asked.max_height)),
             };
-            let range = made.and_then(|m| m.dynamic_range_out).unwrap_or(if hdr {
+            // An older transcoder doesn't say the range it made, but warns
+            // when it tone maps what was asked to keep HDR.
+            let warned = created.warnings.iter().any(|w| w.contains("tone-mapped to SDR"));
+            let range = made.and_then(|m| m.dynamic_range_out).unwrap_or(if hdr && !warned {
                 asked.dynamic_range.dynamic_range()
             } else {
                 OutputRange::Sdr.dynamic_range()
@@ -88,7 +91,7 @@ impl StreamOut {
                 codec,
                 width,
                 height,
-                kbps: asked.max_bitrate_kbps.or_else(|| made.and_then(|m| m.bitrate_kbps)),
+                kbps: made.and_then(|m| m.bitrate_kbps).or(asked.max_bitrate_kbps),
                 dynamic_range: Some(range),
                 tone_mapped: hdr && range == DynamicRange::Sdr,
             }
@@ -220,6 +223,22 @@ mod tests {
         assert_eq!((video.copied, video.codec.as_str()), (false, "h264"));
         assert_eq!((video.width, video.height, video.kbps), (Some(1920), Some(800), Some(11_808)));
         assert!(video.tone_mapped, "HDR10 made SDR");
+        // Asked to keep HDR, an older transcoder that tone maps says so
+        // only in a warning.
+        let keep = JobRequest {
+            video: request.video.clone().map(|v| VideoRequest {
+                codec: VideoCodec::Hevc,
+                dynamic_range: OutputRange::Hdr10,
+                ..v
+            }),
+            ..request.clone()
+        };
+        let warned = JobCreated {
+            warnings: vec!["no Main 10 encoder: HDR10 is tone-mapped to SDR".into()],
+            ..JobCreated::default()
+        };
+        assert!(StreamOut::of(&keep, &warned).video.unwrap().tone_mapped);
+        assert!(!StreamOut::of(&keep, &JobCreated::default()).video.unwrap().tone_mapped, "kept HDR10");
         let audio = out.audio.unwrap();
         assert_eq!((audio.copied, audio.codec.as_str(), audio.channels), (false, "aac", Some(6)));
         assert_eq!(out.segments, SegmentFormat::Fmp4);
@@ -258,6 +277,7 @@ mod tests {
             ..JobCreated::default()
         };
         let fell_back = StreamOut::of(&request, &created);
+        assert!(!fell_back.video.as_ref().unwrap().tone_mapped, "SDR already");
         let video = fell_back.video.unwrap();
         assert_eq!((video.copied, video.codec.as_str(), video.height), (false, "h264", Some(1600)));
         let audio = fell_back.audio.unwrap();

@@ -392,8 +392,29 @@ function codecName(codec: string): string {
 
 /** Kilobits a second as a quality says them: "12 Mbps", "11.8 Mbps". */
 function mbps(kbps: number): string {
-  const whole = kbps % 1000 === 0;
-  return say("common:quality.mbps", { mbps: whole ? count(kbps / 1000) : decimal(kbps / 1000, 1) });
+  const tenths = Math.round(kbps / 100) / 10;
+  return say("common:quality.mbps", { mbps: Number.isInteger(tenths) ? count(tenths) : decimal(tenths, 1) });
+}
+
+/** A size as the qualities name it, by its lines whichever way it stands: "1080p" for a portrait 1080×1920, "480p" for 854×480. */
+function lines(width?: number | null, height?: number | null): string | null {
+  if (!width || !height) return resolution(width, height);
+  const [long, short] = width >= height ? [width, height] : [height, width];
+  const named = resolution(long, short);
+  return named === "SD" ? `${short}p` : named;
+}
+
+/**
+ * How a decision plays, by what the stream sends where the server says it:
+ * a copy the transcoder fell back to converting (its keyframes not read
+ * yet) converts the video though it was decided to copy it.
+ */
+export function playsAs(decision: Decision): string {
+  const { method, output } = decision;
+  if (method === "direct" || !output) return method;
+  if (output.video && !output.video.copied) return "transcode";
+  if (output.audio && !output.audio.copied) return "audio";
+  return method === "transcode" ? method : "remux";
 }
 
 /** What a stream's video, audio and container come out as, for the Out column; null where the server didn't say (an older one). */
@@ -410,7 +431,7 @@ export function outWords(decision: Decision): { video: string; audio: string; co
       ? say("player:details.copied")
       : [
           codecName(video.codec),
-          resolution(video.width, video.height),
+          lines(video.width, video.height),
           video.kbps ? mbps(video.kbps) : null,
           video.tone_mapped ? say("player:details.toneMapped") : null,
         ]
@@ -435,7 +456,7 @@ export function outWords(decision: Decision): { video: string; audio: string; co
  */
 export function modeWords(decision: Decision): string {
   const audioConverted = decision.output?.audio ? !decision.output.audio.copied : decision.method === "audio";
-  switch (decision.method) {
+  switch (playsAs(decision)) {
     case "direct":
       return say("player:mode.direct");
     case "remux":
@@ -453,7 +474,7 @@ export function Details(props: {
   copy: CopyInfo | undefined;
   audio: string | null;
   subtitles: string | null;
-  /** Automatic's last step down, as it was said. */
+  /** Automatic's last step during this title, down or up, as it was said. */
   lastStep: string | null;
   loadedAhead: number | null;
   waiting: boolean;
@@ -462,8 +483,9 @@ export function Details(props: {
 }) {
   const { decision, copy } = props;
   const { t } = useTranslation(["player", "common"]);
-  const convertsVideo = decision.method === "transcode";
-  const convertsAudio = decision.method === "transcode" || decision.method === "audio";
+  const method = playsAs(decision);
+  const convertsVideo = method === "transcode";
+  const convertsAudio = method === "transcode" || method === "audio";
   const picture = copy
     ? [copy.width && copy.height ? `${copy.width}×${copy.height}` : null, copy.dynamic_range ? rangeName(copy.dynamic_range) : null]
         .filter(Boolean)
@@ -501,7 +523,7 @@ export function Details(props: {
         <h4>{t("details.why")}</h4>
         <ul className="p-why">
           {/* A way of playing a newer server has, this client doesn't name. */}
-          {i18n.exists(`player:details.methods.${decision.method}`) && <li>{t(`details.methods.${decision.method}`)}</li>}
+          {i18n.exists(`player:details.methods.${method}`) && <li>{t(`details.methods.${method}` as "details.methods.direct")}</li>}
           {decision.reasons.map((reason) => (
             <li key={reason}>{reasonWords(reason)}</li>
           ))}
