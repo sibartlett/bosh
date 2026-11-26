@@ -130,7 +130,7 @@ impl Catalog {
         let name = match change.name.as_deref().map(str::trim) {
             Some("") => return Err(invalid("name", "catalog.invalid.nameEmpty")),
             Some(name) if name.chars().count() > NAME_AT_MOST => {
-                return Err(invalid("name", "catalog.invalid.tooLong"));
+                return Err(invalid("name", "catalog.invalid.nameTooLong"));
             }
             name => name,
         };

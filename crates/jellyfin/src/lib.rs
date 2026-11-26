@@ -135,6 +135,8 @@ struct Inner {
     plays: Mutex<play::Plays>,
     /// Held while a stream starts a play, so requests at once start one.
     starting: tokio::sync::Mutex<()>,
+    /// The server's language, shared with the server's own API.
+    server_language: i18n::ServerLanguage,
 }
 
 impl Jellyfin {
@@ -159,6 +161,7 @@ impl Jellyfin {
                 keys: Keys::new(secret_key),
                 plays: Mutex::default(),
                 starting: tokio::sync::Mutex::new(()),
+                server_language: i18n::ServerLanguage::default(),
             }),
         }
     }
@@ -169,19 +172,30 @@ impl Jellyfin {
 
     /// The language of a request whose answer has words: as the server's
     /// own API chooses it (api.md#languages), from the app's
-    /// `Accept-Language`, as Jellyfin apps have no profile language here.
-    /// Read only for an error, so the server's language is read then.
+    /// `Accept-Language`, as Jellyfin apps have no profile language here,
+    /// else the server's.
     async fn language(&self, accept_language: Option<&str>) -> &'static str {
         if let Some(language) = i18n::asked(None, accept_language) {
             return language;
         }
+        let reading = match self.inner.server_language.get() {
+            Ok(language) => return language,
+            Err(reading) => reading,
+        };
         match self.inner.catalog.defaults().await {
-            Ok(defaults) => i18n::server_language(&defaults.language),
+            Ok(defaults) => self.inner.server_language.read(reading, &defaults.language),
             Err(err) => {
                 tracing::warn!("the server's language can't be read, so English is used: {err}");
                 i18n::ENGLISH
             }
         }
+    }
+
+    /// The server's language once read, to share with the server's own API
+    /// (`api::Api::with_server_language`), which forgets it when it
+    /// changes.
+    pub fn server_language(&self) -> i18n::ServerLanguage {
+        self.inner.server_language.clone()
     }
 
     /// The server's id, as Jellyfin writes ids.

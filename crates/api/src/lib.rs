@@ -162,14 +162,18 @@ pub(crate) struct Inner {
     /// Held while a backup to restore from is uploaded: one at a time.
     pub(crate) receiving: tokio::sync::Mutex<()>,
     /// The server's language as the catalogs have it, once read
-    /// ([`language`]).
-    server_language: std::sync::RwLock<Option<&'static str>>,
+    /// ([`language`]): set by [`Api::with_server_language`] to share it.
+    server_language: OnceLock<i18n::ServerLanguage>,
     pub(crate) stopping: watch::Sender<bool>,
     stop_called: AtomicBool,
     openapi: String,
 }
 
 impl Inner {
+    pub(crate) fn server_language(&self) -> &i18n::ServerLanguage {
+        self.server_language.get_or_init(i18n::ServerLanguage::default)
+    }
+
     /// The client candidates' posters are fetched with: the public internet
     /// only. `None` if it can't be made.
     pub(crate) fn pictures(&self) -> Option<&integrations::OutsideClient> {
@@ -232,7 +236,7 @@ impl Api {
             backups: OnceLock::new(),
             restart: OnceLock::new(),
             receiving: tokio::sync::Mutex::new(()),
-            server_language: std::sync::RwLock::new(None),
+            server_language: OnceLock::new(),
             stopping: watch::Sender::new(false),
             stop_called: AtomicBool::new(false),
             openapi: openapi_json(),
@@ -297,6 +301,15 @@ impl Api {
     /// targets.
     pub fn targets(&self) -> &targets::Targets {
         &self.state.targets
+    }
+
+    /// Shares `language`, the server's language once read, with what else
+    /// writes words (the Jellyfin-compatible API): when Settings → Server
+    /// changes it, both read it again.
+    pub fn with_server_language(self, language: i18n::ServerLanguage) -> Self {
+        // Set once, as the API is made.
+        let _ = self.state.server_language.set(language);
+        self
     }
 
     /// Where the server's parts publish events.

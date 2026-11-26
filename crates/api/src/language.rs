@@ -4,7 +4,6 @@
 //! the way out ([`localized`]).
 
 use std::convert::Infallible;
-use std::sync::PoisonError;
 
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
@@ -61,15 +60,12 @@ pub(crate) async fn choose(state: &AppState, headers: &HeaderMap) -> Lang {
 /// The server's language, as the catalogs have it: read once, and again
 /// after Settings → Server changes it ([`forget_server_language`]).
 async fn server_language(state: &AppState) -> &'static str {
-    if let Some(language) = *state.server_language.read().unwrap_or_else(PoisonError::into_inner) {
-        return language;
-    }
+    let reading = match state.server_language().get() {
+        Ok(language) => return language,
+        Err(reading) => reading,
+    };
     match state.catalog.defaults().await {
-        Ok(defaults) => {
-            let language = i18n::server_language(&defaults.language);
-            *state.server_language.write().unwrap_or_else(PoisonError::into_inner) = Some(language);
-            language
-        }
+        Ok(defaults) => state.server_language().read(reading, &defaults.language),
         Err(err) => {
             tracing::warn!("the server's language can't be read, so English is used: {err}");
             i18n::ENGLISH
@@ -79,7 +75,7 @@ async fn server_language(state: &AppState) -> &'static str {
 
 /// Reads the server's language again at the next request that needs it.
 pub(crate) fn forget_server_language(state: &AppState) {
-    *state.server_language.write().unwrap_or_else(PoisonError::into_inner) = None;
+    state.server_language().forget();
 }
 
 /// `response`, with an error's words written in `language`.

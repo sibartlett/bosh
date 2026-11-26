@@ -21,7 +21,7 @@
 
 use std::collections::HashMap;
 use std::fmt;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 /// The languages the server has; English first, the fallback.
 pub const LANGUAGES: [&str; 1] = ["en"];
@@ -79,8 +79,10 @@ pub fn from_accept_language(value: &str) -> Option<&'static str> {
         .filter_map(|(i, part)| {
             let mut pieces = part.split(';');
             let tag = pieces.next()?.trim();
-            let weight =
-                pieces.find_map(|p| p.trim().strip_prefix("q=")).map_or(Some(1.0), |q| q.trim().parse::<f32>().ok())?;
+            // `q` in any case (RFC 9110's parameter names are).
+            let weight = pieces
+                .find_map(|p| p.split_once('=').filter(|(name, _)| name.trim().eq_ignore_ascii_case("q")))
+                .map_or(Some(1.0), |(_, q)| q.trim().parse::<f32>().ok())?;
             (weight > 0.0).then_some((weight, i, tag))
         })
         .collect();
@@ -101,6 +103,53 @@ pub fn asked(profile: Option<&str>, accept_language: Option<&str>) -> Option<&'s
 /// it, else English.
 pub fn server_language(setting: &str) -> &'static str {
     supported(setting).unwrap_or(ENGLISH)
+}
+
+/// The server's language as the catalogs have it, once read: shared by the
+/// API and the Jellyfin-compatible API, and forgotten when Settings →
+/// Server changes it. Cheap to clone.
+#[derive(Clone, Default)]
+pub struct ServerLanguage(Arc<Mutex<Cached>>);
+
+#[derive(Default)]
+struct Cached {
+    language: Option<&'static str>,
+    /// One more at each [`ServerLanguage::forget`]: a read that began
+    /// before it isn't kept.
+    generation: u64,
+}
+
+/// A read of the server's language under way: see [`ServerLanguage::get`].
+#[must_use]
+pub struct Reading {
+    generation: u64,
+}
+
+impl ServerLanguage {
+    /// The language, if it's been read since it last changed; else what
+    /// to give [`ServerLanguage::read`] once the setting is read.
+    pub fn get(&self) -> Result<&'static str, Reading> {
+        let cached = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        cached.language.ok_or(Reading { generation: cached.generation })
+    }
+
+    /// The language for `setting`, the server's language as saved: kept,
+    /// unless it changed while it was read.
+    pub fn read(&self, reading: Reading, setting: &str) -> &'static str {
+        let language = server_language(setting);
+        let mut cached = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if cached.generation == reading.generation {
+            cached.language = Some(language);
+        }
+        language
+    }
+
+    /// Reads it again next time: the setting changed.
+    pub fn forget(&self) {
+        let mut cached = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        cached.language = None;
+        cached.generation += 1;
+    }
 }
 
 /// The words for `key` in `language`, English's where it has none, or the
@@ -127,11 +176,31 @@ pub fn t_count(language: &str, key: &str, count: u64, values: &[(&str, &str)]) -
     t_with(language, &key, &all)
 }
 
-fn fill(mut text: String, values: &[(&str, &str)]) -> String {
-    for (name, value) in values {
-        text = text.replace(&format!("{{{{{name}}}}}"), value);
+/// Puts each value where its `{{name}}` is, in one pass, as i18next does:
+/// a value is never read again for names of its own. A name not given is
+/// left as it is.
+fn fill(text: String, values: &[(&str, &str)]) -> String {
+    if values.is_empty() {
+        return text;
     }
-    text
+    let mut filled = String::with_capacity(text.len());
+    let mut rest = text.as_str();
+    while let Some(start) = rest.find("{{") {
+        filled.push_str(&rest[..start]);
+        let after = &rest[start + 2..];
+        let Some(end) = after.find("}}") else {
+            rest = &rest[start..];
+            break;
+        };
+        let name = after[..end].trim();
+        match values.iter().find(|(given, _)| *given == name) {
+            Some((_, value)) => filled.push_str(value),
+            None => filled.push_str(&rest[start..start + 2 + end + 2]),
+        }
+        rest = &after[end + 2..];
+    }
+    filled.push_str(rest);
+    filled
 }
 
 fn lookup(language: &str, key: &str) -> Option<&'static str> {
@@ -251,6 +320,7 @@ mod tests {
         assert_eq!(from_accept_language("de, en-US;q=0.5"), Some("en"));
         assert_eq!(from_accept_language("en;q=0, de"), None);
         assert_eq!(from_accept_language("en;q=x"), None, "a weight that can't be read drops its language");
+        assert_eq!(from_accept_language("en;Q=0, de"), None, "`q` in any case");
         assert_eq!(from_accept_language("*"), None);
         assert_eq!(from_accept_language(""), None);
     }
@@ -271,5 +341,26 @@ mod tests {
         assert_eq!(Text::new("rows.recentlyAddedIn").with("library", "Films").render("de"), "Recently Added in Films");
         assert_eq!(Text::new("rows.continueWatching").to_string(), "Continue Watching");
         assert_eq!(t("en", "no.such.key"), "no.such.key");
+    }
+
+    #[test]
+    fn values_go_in_once_and_are_never_read_again() {
+        assert_eq!(fill("{{a}} and {{b}}".into(), &[("a", "{{b}}"), ("b", "x")]), "{{b}} and x");
+        assert_eq!(fill("{{ a }}, {{missing}}, {{".into(), &[("a", "1")]), "1, {{missing}}, {{");
+        assert_eq!(fill("no names".into(), &[("a", "1")]), "no names");
+    }
+
+    #[test]
+    fn a_language_read_as_it_changed_is_not_kept() {
+        let cache = ServerLanguage::default();
+        let Err(reading) = cache.get() else { panic!("nothing is read yet") };
+        assert_eq!(cache.read(reading, "en-US"), "en");
+        assert_eq!(cache.get().ok(), Some("en"));
+
+        cache.forget();
+        let Err(stale) = cache.get() else { panic!("forgotten") };
+        cache.forget();
+        assert_eq!(cache.read(stale, "en"), "en", "the reader still gets what it read");
+        assert!(cache.get().is_err(), "but it isn't kept: the setting changed meanwhile");
     }
 }

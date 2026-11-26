@@ -451,7 +451,9 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   `_one`/`_other` for counts), built into the binary; a word a language
   lacks is English's. What clients decide by is never translated: `code`,
   reason and fact keys (`tmdb.key_refused`), `details.why`
-  (`offline`, `transcoder_down`…), enum values. Each key the code uses is
+  (`offline`, `transcoder_down`…), enum values. What an outside program
+  said is shown as it said it (FFprobe's reason for a file it rejected).
+  Each key the code uses is
   in the English catalog, and each key in it is used: a test fails
   otherwise, and when an error is made from words rather than a key.
 - Metadata comes in the language the catalog has for the profile

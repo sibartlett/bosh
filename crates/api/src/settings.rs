@@ -376,7 +376,7 @@ pub(crate) async fn change_playback(
         .await;
     match saved {
         Ok(saved) => Json(playback_view(playback, saved)).into_response(),
-        Err(SettingsError::Invalid { field, why }) => invalid(field, why),
+        Err(SettingsError::Invalid { field, why, most }) => invalid(field, Text::new(why).with("most", most)),
         Err(err) => {
             tracing::error!("the playback settings can't be saved: {err}");
             ApiError::new(ErrorCode::Internal, "settings.playbackNotSaved").into_response()

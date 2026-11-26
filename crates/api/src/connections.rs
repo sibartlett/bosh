@@ -473,6 +473,26 @@ fn name_length() -> Text {
     Text::new("connections.nameLength").with("most", integrations::NAME_AT_MOST)
 }
 
+/// JSON Schema's types, as `SettingsError::WrongType` gives them ("string
+/// or null"), for people.
+fn types(expected: &str) -> Text {
+    let mut words = expected.split(" or ").map(|name| match name {
+        "string" => Text::new("connections.settings.types.string"),
+        "number" => Text::new("connections.settings.types.number"),
+        "integer" => Text::new("connections.settings.types.integer"),
+        "boolean" => Text::new("connections.settings.types.boolean"),
+        "null" => Text::new("connections.settings.types.null"),
+        "object" => Text::new("connections.settings.types.object"),
+        "array" => Text::new("connections.settings.types.array"),
+        // A type JSON Schema hasn't: shown as it's named.
+        other => Text::new("connections.settings.types.other").with("name", other),
+    });
+    let first = words.next().unwrap_or_else(|| Text::new("connections.settings.types.null"));
+    words.fold(first, |one, other| {
+        Text::new("connections.settings.either").with_words("one", one).with_words("other", other)
+    })
+}
+
 /// Why settings are refused, for people.
 fn settings_refused(err: &SettingsError) -> Text {
     match err {
@@ -480,7 +500,7 @@ fn settings_refused(err: &SettingsError) -> Text {
         SettingsError::Unknown(name) => Text::new("connections.settings.unknown").with("name", name),
         SettingsError::Missing(name) => Text::new("connections.settings.missing").with("name", name),
         SettingsError::WrongType { name, expected } => {
-            Text::new("connections.settings.wrongType").with("name", name).with("expected", expected)
+            Text::new("connections.settings.wrongType").with("name", name).with_words("expected", types(expected))
         }
         SettingsError::SecretNotText(name) => Text::new("connections.settings.secretNotText").with("name", name),
     }

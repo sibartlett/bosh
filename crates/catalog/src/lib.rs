@@ -113,7 +113,7 @@ impl NewLibrary {
             return Err(invalid("name", "catalog.invalid.nameEmpty"));
         }
         if name.chars().count() > NAME_AT_MOST {
-            return Err(invalid("name", "catalog.invalid.tooLong"));
+            return Err(invalid("name", "catalog.invalid.nameTooLong"));
         }
         if !KINDS.contains(&self.kind.as_str()) {
             return Err(invalid("kind", "catalog.invalid.noSuchKind"));
@@ -160,7 +160,7 @@ pub enum CatalogError {
     Cpu(#[from] jobs::CpuError),
     /// A field that can't be used: which, and why, for people (a key of
     /// the server's catalogs, `crates/i18n/locales`).
-    #[error("{field} can't be used: {why}")]
+    #[error("{field} can't be used: {}", i18n::t(i18n::ENGLISH, why))]
     Invalid { field: &'static str, why: &'static str },
 }
 

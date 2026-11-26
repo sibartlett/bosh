@@ -79,7 +79,18 @@
       "unknown": "There's no setting called “{{name}}”.",
       "missing": "The setting “{{name}}” is needed.",
       "wrongType": "The setting “{{name}}” must be {{expected}}.",
-      "secretNotText": "The secret “{{name}}” must be text, or null to remove it."
+      "secretNotText": "The secret “{{name}}” must be text, or null to remove it.",
+      "types": {
+        "string": "text",
+        "number": "a number",
+        "integer": "a whole number",
+        "boolean": "true or false",
+        "null": "null",
+        "object": "an object",
+        "array": "a list",
+        "other": "{{name}}"
+      },
+      "either": "{{one}} or {{other}}"
     },
     "thisComputer": "This computer"
   },
@@ -89,6 +100,7 @@
       "notACountry": "That isn't a two-letter country code.",
       "nameEmpty": "A name can't be empty.",
       "tooLong": "That's too long.",
+      "nameTooLong": "That name is too long.",
       "noSuchKind": "There's no such kind of library.",
       "badRoot": "A folder's path is empty, too long, or has a NUL.",
       "tooManyFolders": "The library has as many folders as it can.",
@@ -111,8 +123,8 @@
     }
   },
   "settings": {
-    "videoConversions": "Video conversions at once are 1 to 32.",
-    "streams": "Streams at once are 1 to 64.",
+    "videoConversions": "Video conversions at once are 1 to {{most}}.",
+    "streams": "Streams at once are 1 to {{most}}.",
     "notSettings": "The body isn't the server's settings.",
     "noPlayback": "This server doesn't play anything yet.",
     "notPlaybackSettings": "The body isn't playback settings.",

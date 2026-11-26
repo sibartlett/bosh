@@ -137,6 +137,47 @@ fn errors_are_made_from_keys_not_words() {
     );
 }
 
+/// Each `{{name}}` in a key's English words is given where the key is
+/// used: its name is a literal soon after the key (`.with("name", …)`,
+/// `&[("name", …)]`) or a field beside it that the API puts in
+/// (`why: "…", most: …`), or `{{count}}`'s a count. A name renamed in the
+/// catalog or the code would otherwise show people `{{name}}`.
+#[test]
+fn every_name_in_the_words_is_given_where_the_key_is_used() {
+    let keys = english();
+    let names = Regex::new(r"\{\{\s*(\w+)\s*\}\}").unwrap();
+    let sources = sources();
+    let mut missing = Vec::new();
+    for key in &keys {
+        let base = key.strip_suffix("_one").or_else(|| key.strip_suffix("_other")).unwrap_or(key);
+        let wanted: BTreeSet<String> =
+            names.captures_iter(&i18n::t("en", key)).map(|found| found[1].to_owned()).collect();
+        if wanted.is_empty() {
+            continue;
+        }
+        let literal = format!("\"{base}\"");
+        for (path, text) in &sources {
+            for (at, _) in text.match_indices(&literal) {
+                // From the key to the end of its statement, or a few lines.
+                let after = &text[at + literal.len()..];
+                let end = after.find(';').unwrap_or(after.len()).min(400);
+                let window = &after[..after.floor_char_boundary(end)];
+                for name in &wanted {
+                    let given = if name == "count" {
+                        window.contains(".count(") || window.contains("t_count")
+                    } else {
+                        window.contains(&format!("\"{name}\"")) || window.contains(&format!("{name}:"))
+                    };
+                    if !given {
+                        missing.push(format!("{key}: {{{{{name}}}}} ({})", short(path)));
+                    }
+                }
+            }
+        }
+    }
+    assert!(missing.is_empty(), "names in the words that aren't given where the key is used: {missing:#?}");
+}
+
 #[test]
 fn the_checks_see_words_and_keys() {
     let keys = english();

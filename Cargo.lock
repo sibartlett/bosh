@@ -553,6 +553,7 @@ version = "0.0.0"
 dependencies = [
  "context",
  "db",
+ "i18n",
  "jobs",
  "serde_json",
  "sqlx",
@@ -3128,6 +3129,7 @@ dependencies = [
  "db",
  "futures-util",
  "hmac",
+ "i18n",
  "integrations",
  "jobs",
  "reqwest",

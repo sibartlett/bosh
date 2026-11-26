@@ -40,7 +40,11 @@ async fn every_answer(State(state): State<AppState>, mut request: Request, next:
     let started = state.context.clock().elapsed();
     let path = request.uri().path().to_owned();
     // Only the API writes words; the web client's files have none.
-    let language = if is_api(&path) { Some(language::choose(&state, request.headers()).await) } else { None };
+    let language = if is_api(&path) {
+        Some(language::choose(&state, request.headers()).instrument(span.clone()).await)
+    } else {
+        None
+    };
     let mut response = if is_api(&path) && *state.stopping.borrow() {
         ApiError::unavailable_stopping().into_response()
     } else {
