@@ -3136,7 +3136,7 @@
         "tags": [
           "libraries"
         ],
-        "summary": "Puts the libraries in the shared order: the order people see them in,\nuntil a profile sets its own. Answers the shared order, never the\nadministrator's own.",
+        "summary": "Puts the libraries in the shared order: the order people see them in,\nuntil a profile sets its own. Answers the libraries as `GET /libraries`\nlists them for the administrator (in their own order, if they keep\none); Settings reads the shared order with `GET /libraries/order`.",
         "operationId": "order_libraries",
         "requestBody": {
           "content": {
@@ -3150,7 +3150,7 @@
         },
         "responses": {
           "200": {
-            "description": "The libraries, in the new shared order",
+            "description": "The libraries, as the administrator's profile lists them",
             "content": {
               "application/json": {
                 "schema": {
@@ -12152,7 +12152,7 @@
           },
           "own_order": {
             "type": "boolean",
-            "description": "It has an order of its own; otherwise it follows the shared one."
+            "description": "It has an order of its own among the libraries it sees; otherwise\nit follows the shared one."
           }
         }
       },
@@ -13352,7 +13352,7 @@
           },
           "home_network": {
             "type": "boolean",
-            "description": "It signed in from a local network's address (private, link-local or\nthis computer's). Until proxies can be named (phase 1d), a session\nthrough a proxy on the server's computer or network looks local too."
+            "description": "It signed in from a local network's address (private, link-local or\nthis computer's). Until proxies can be named (phase 1d), a session\nthrough a proxy, or through a container's address translation\n(Docker Desktop, a published port), looks local too."
           },
           "id": {
             "type": "string",

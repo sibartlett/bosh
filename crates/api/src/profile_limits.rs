@@ -85,8 +85,15 @@ impl Asking {
 
 /// Whether `viewer` may read `profile`'s limits: an administrator, or its
 /// account's main profile. A profile it can't know of answers `not_found`.
+/// Another profile of the viewer's own account is its main profile's,
+/// whatever the viewer's role (accounts.md#roles).
 async fn asking(state: &AppState, viewer: &Viewer, profile: Uuid) -> Result<Asking, Box<Response>> {
     let target = state.accounts.household_profile(profile).await.map_err(|err| Box::new(unreadable(err)))?;
+    let household = target.as_ref().is_some_and(|t| t.account == viewer.account && t.id != viewer.profile);
+    let main = target.as_ref().and_then(|t| t.main_profile.as_ref()).is_some_and(|(id, _, _)| *id == viewer.profile);
+    if viewer.admin && household && !main {
+        return Err(Box::new(may_not()));
+    }
     if viewer.admin {
         return target
             .map(|target| Asking { target, admin: true })

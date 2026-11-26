@@ -317,6 +317,7 @@ fn forbidden(why: Forbid) -> Text {
         Forbid::MainProfile => "household.mainProfile",
         Forbid::AdminUnderMember => "household.adminUnderMember",
         Forbid::PinNotYours => "household.pinNotYours",
+        Forbid::PasswordChangeNeeded => "auth.passwordChangeNeeded",
     })
 }
 
@@ -334,6 +335,7 @@ fn forbid_reason(why: Forbid) -> &'static str {
         Forbid::MainProfile => "main_profile",
         Forbid::AdminUnderMember => "admin_under_member",
         Forbid::PinNotYours => "pin_not_yours",
+        Forbid::PasswordChangeNeeded => "password_change_needed",
     }
 }
 

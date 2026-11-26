@@ -290,8 +290,9 @@ As Pley's:
   in who is signed in), and so is an account an administrator makes
   directly. Until it's changed, the server refuses its sessions everything
   but who is signed in, changing the password, signing in and out,
-  switching profile, the profiles to pick from and their pictures, and
-  what's public (`forbidden`, `details.reason` `password_change_needed`);
+  switching profile, the account and its profiles to pick from with their
+  pictures, and what's public (`forbidden`, `details.reason`
+  `password_change_needed`), and a Jellyfin app's sign-in with it fails;
   the web client asks for the new one at sign-in.
 - **Tool tokens are never touched by a password change**, whatever API
   they're for: they don't come from the password, and ending them would
@@ -420,7 +421,8 @@ The web client's sign-ins:
 - A session lasts 30 days from its last use, and a year at most.
 - Each session is one device: its browser and system, its address,
   whether that address is a local network's (`home_network`; behind a
-  proxy every session looks local until proxies can be named, phase 1d),
+  proxy, or a container's address translation such as Docker Desktop's,
+  every session looks local until proxies can be named, phase 1d),
   where it was first and last used. The person sees and ends their
   sessions in the web client (from the account's main profile);
   administrators see everyone's, as everyone's activity is theirs to see

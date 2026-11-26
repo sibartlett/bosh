@@ -595,11 +595,6 @@ pub(crate) async fn shared_order(State(state): State<AppState>, headers: HeaderM
     if let Err(response) = manager(&state, &headers).await {
         return *response;
     }
-    shared(&state).await
-}
-
-/// Every library, in the shared order.
-async fn shared(state: &AppState) -> Response {
     match state.catalog.libraries().await {
         Ok(libraries) => {
             let items = libraries
@@ -613,8 +608,9 @@ async fn shared(state: &AppState) -> Response {
 }
 
 /// Puts the libraries in the shared order: the order people see them in,
-/// until a profile sets its own. Answers the shared order, never the
-/// administrator's own.
+/// until a profile sets its own. Answers the libraries as `GET /libraries`
+/// lists them for the administrator (in their own order, if they keep
+/// one); Settings reads the shared order with `GET /libraries/order`.
 #[utoipa::path(
     put,
     path = "/libraries/order",
@@ -622,7 +618,7 @@ async fn shared(state: &AppState) -> Response {
     tag = "libraries",
     request_body = LibraryOrderRequest,
     responses(
-        (status = 200, description = "The libraries, in the new shared order", body = LibraryList),
+        (status = 200, description = "The libraries, as the administrator's profile lists them", body = LibraryList),
         (status = 400, description = "The body isn't an order", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator", body = ApiError),
@@ -649,7 +645,7 @@ pub(crate) async fn order(
             for library in &request.libraries {
                 publish(&state, *library);
             }
-            shared(&state).await
+            list(State(state), headers).await
         }
         Err(CatalogError::Invalid { .. }) => invalid("libraries", "catalog.invalid.notEveryLibrary"),
         Err(err) => internal(&err),

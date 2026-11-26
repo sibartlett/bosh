@@ -983,13 +983,13 @@ async fn settings_orders_the_shared_libraries_whatever_the_administrators_own_or
     assert_eq!((status, names(&shared)), (StatusCode::OK, vec!["Movies", "Shows"]));
     let (_, listed) = call(&s, Method::GET, "/api/v1/libraries", Some(&sam), None).await;
     assert_eq!(names(&listed), ["Shows", "Movies"], "Sam's own");
-    // Moving one in Settings answers the shared order, not Sam's.
-    let (third, _) = (library(&s, &sam, "Music").await, ());
+    // Moving one in Settings moves the shared order, not Sam's.
+    let third = library(&s, &sam, "Music").await;
     let order = json!({ "libraries": [movies, third, shows] });
     let (status, answer) = call(&s, Method::PUT, "/api/v1/libraries/order", Some(&sam), Some(order)).await;
-    assert_eq!((status, names(&answer)), (StatusCode::OK, vec!["Movies", "Music", "Shows"]));
-    let (_, listed) = call(&s, Method::GET, "/api/v1/libraries", Some(&sam), None).await;
-    assert_eq!(names(&listed), ["Shows", "Movies", "Music"], "Sam's own, with the new one after");
+    assert_eq!((status, names(&answer)), (StatusCode::OK, vec!["Shows", "Movies", "Music"]), "as Sam lists them");
+    let (_, shared) = call(&s, Method::GET, "/api/v1/libraries/order", Some(&sam), None).await;
+    assert_eq!(names(&shared), ["Movies", "Music", "Shows"]);
     // A member doesn't read it.
     let (jo, _) = join(&s, &sam, "jo", "member").await;
     assert_eq!(call(&s, Method::GET, "/api/v1/libraries/order", Some(&jo), None).await.0, StatusCode::FORBIDDEN);
@@ -1022,6 +1022,7 @@ async fn an_administrators_other_profile_is_its_main_profiles_to_look_after() {
         (Method::DELETE, format!("{kids}/picture"), None),
         (Method::GET, mains.clone(), None),
         (Method::PATCH, mains, Some(json!({ "name": "Renamed" }))),
+        (Method::GET, format!("{kids}/libraries"), None),
     ] {
         let (status, answer) = call(&s, method.clone(), &uri, Some(&alex), body).await;
         assert_eq!(
@@ -1029,6 +1030,15 @@ async fn an_administrators_other_profile_is_its_main_profiles_to_look_after() {
             (StatusCode::FORBIDDEN, Some("not_yours")),
             "{method} {uri}: {answer}"
         );
+    }
+    // Nor its limits, which are its main profile's to set.
+    for (method, uri, body) in [
+        (Method::GET, format!("{kids}/limits"), None),
+        (Method::PUT, format!("{kids}/limits"), Some(json!({ "age": null }))),
+        (Method::GET, format!("{kids}/sees"), None),
+    ] {
+        let (status, answer) = call(&s, method.clone(), &uri, Some(&alex), body).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{method} {uri}: {answer}");
     }
     // Teen is an administrator all the same, for another account's.
     let (jo, jo_me) = join(&s, &sam, "jo", "member").await;
@@ -1099,19 +1109,18 @@ async fn a_password_an_administrator_set_is_changed_before_anything_else() {
     for (method, uri) in [
         (Method::GET, "/api/v1/libraries"),
         (Method::GET, "/api/v1/home"),
-        (Method::GET, "/api/v1/account"),
+        (Method::HEAD, "/api/v1/libraries"),
         (Method::GET, "/api/v1/account/sessions"),
         (Method::POST, "/api/v1/account/profiles"),
     ] {
         let (status, body) = call(&s, method.clone(), uri, Some(&grandad), Some(json!({ "name": "X" }))).await;
-        assert_eq!(
-            (status, body["details"]["reason"].as_str()),
-            (StatusCode::FORBIDDEN, Some("password_change_needed")),
-            "{method} {uri}"
-        );
+        assert_eq!(status, StatusCode::FORBIDDEN, "{method} {uri}");
+        if method != Method::HEAD {
+            assert_eq!(body["details"]["reason"], "password_change_needed", "{method} {uri}");
+        }
     }
     // Who it is, the profiles to pick from, and the server stay open.
-    for uri in ["/api/v1/me", "/api/v1/account/profiles", "/api/v1/server"] {
+    for uri in ["/api/v1/me", "/api/v1/account", "/api/v1/account/profiles", "/api/v1/server"] {
         assert_eq!(call(&s, Method::GET, uri, Some(&grandad), None).await.0, StatusCode::OK, "{uri}");
     }
     // Others aren't held back by it.

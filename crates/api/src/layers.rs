@@ -2,6 +2,7 @@
 //! span, the security headers and `no-store`, the answer while the server
 //! stops, and the time limit ([api.md](../../../specs/api.md#headers)).
 
+use accounts::{AccountsError, Forbid};
 use axum::Router;
 use axum::extract::{MatchedPath, Request, State};
 use axum::http::{HeaderName, HeaderValue, Method, StatusCode, Uri, header};
@@ -102,33 +103,31 @@ async fn only_from_this_site(request: Request, next: Next) -> Response {
 
 /// What a session whose account must change its password may still
 /// reach: who it is, the password's change, signing in and out, switching
-/// to the main profile, the profiles to pick from with their pictures, and
-/// what's public.
+/// to the main profile, the account and its profiles to pick from with
+/// their pictures, and what's public. Streams opened by their key take no
+/// session, so they aren't looked at either.
 fn open_before_the_password(method: &Method, route: &str) -> bool {
+    let reading = matches!(*method, Method::GET | Method::HEAD);
     route.starts_with("/api/v1/auth/")
         || matches!(route, "/api/v1/me" | "/api/v1/server" | "/api/v1/openapi.json" | "/api/v1/account/password")
-        || (method == Method::GET && matches!(route, "/api/v1/account/profiles" | "/api/v1/profiles/{id}/picture"))
+        || matches!(route, "/api/v1/streams/{key}/{file}" | "/api/v1/cast/streams/{key}/{file}")
+        || (reading
+            && matches!(route, "/api/v1/account" | "/api/v1/account/profiles" | "/api/v1/profiles/{id}/picture"))
 }
 
 /// Refuses the API to a session whose account must change its password
 /// (accounts.md#passwords), but [`open_before_the_password`]: `forbidden`,
-/// with `details.reason` `password_change_needed`. Tokens aren't sessions:
-/// the account's were ended when its password was set.
+/// with `details.reason` `password_change_needed`. Jellyfin tokens aren't
+/// sessions: the account's were ended when its password was set, and none
+/// is made until it's changed.
 async fn password_first(State(state): State<AppState>, request: Request, next: Next) -> Response {
     let route = request.extensions().get::<MatchedPath>().map(|m| m.as_str().to_owned());
     let checked = route.as_deref().is_some_and(|r| is_api(r) && !open_before_the_password(request.method(), r));
     if let (true, Some(token)) = (checked, crate::auth::session_token(request.headers())) {
         match state.accounts.password_change_needed(token).await {
             Ok(false) => {}
-            Ok(true) => {
-                return ApiError::new(ErrorCode::Forbidden, "auth.passwordChangeNeeded")
-                    .with_details(serde_json::json!({ "reason": "password_change_needed" }))
-                    .into_response();
-            }
-            Err(err) => {
-                tracing::error!("can't read whether a password must change: {err}");
-                return ApiError::new(ErrorCode::Internal, "errors.internal").into_response();
-            }
+            Ok(true) => return crate::auth::error(AccountsError::Forbidden(Forbid::PasswordChangeNeeded)),
+            Err(err) => return crate::auth::error(err),
         }
     }
     next.run(request).await

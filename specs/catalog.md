@@ -483,8 +483,8 @@ Kept per profile, on works, never on copies or files:
   `PUT /api/v1/profiles/{id}/libraries/hidden` to hide alone; an order of
   `null` goes back to the shared one; `hidden` in the libraries list), Home
   leaving hidden libraries out and following the profile's order, and the
-  shared order read and set on its own (`GET`/`PUT /api/v1/libraries/order`,
-  administrators', answering the shared order whatever their own).
+  shared order read on its own (`GET /api/v1/libraries/order`,
+  administrators', whatever their own order; `PUT` sets it).
 - **Resuming by edition**: a work keeps a resume point for each edition
   watched, since 1:30:00 into an extended cut isn't the same scene as in
   the theatrical one. Continue Watching resumes the edition last watched;

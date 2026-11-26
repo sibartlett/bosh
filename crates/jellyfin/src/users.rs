@@ -6,7 +6,7 @@
 use std::convert::Infallible;
 use std::net::{IpAddr, SocketAddr};
 
-use accounts::{AccountsError, AppDevice, Device, Me, TokenViewer};
+use accounts::{AccountsError, AppDevice, Device, Forbid, Me, TokenViewer};
 use axum::extract::connect_info::ConnectInfo;
 use axum::extract::{FromRequestParts, Path, State};
 use axum::http::request::Parts;
@@ -407,7 +407,11 @@ async fn authenticate(
     let device = Device { user_agent, address: peer };
     let signed_in = match jellyfin.inner.accounts.jellyfin_sign_in(name, password, &app, &device).await {
         Ok(signed_in) => signed_in,
-        Err(AccountsError::WrongNameOrPassword | AccountsError::Invalid { .. }) => return Err(JfError::Unauthorized),
+        Err(
+            AccountsError::WrongNameOrPassword
+            | AccountsError::Invalid { .. }
+            | AccountsError::Forbidden(Forbid::PasswordChangeNeeded),
+        ) => return Err(JfError::Unauthorized),
         Err(AccountsError::TooManyAttempts { retry_after }) => return Err(JfError::TooMany(retry_after.as_secs())),
         Err(AccountsError::Hash(_)) => {
             return Err(JfError::Unavailable("jellyfin.busy".into()));

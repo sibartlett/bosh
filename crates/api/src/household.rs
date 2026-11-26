@@ -176,7 +176,8 @@ pub(crate) struct SessionView {
     address: String,
     /// It signed in from a local network's address (private, link-local or
     /// this computer's). Until proxies can be named (phase 1d), a session
-    /// through a proxy on the server's computer or network looks local too.
+    /// through a proxy, or through a container's address translation
+    /// (Docker Desktop, a published port), looks local too.
     home_network: bool,
     created: String,
     last_used: String,
@@ -1126,7 +1127,8 @@ pub(crate) struct ProfileLibrariesView {
     /// The libraries it sees, in its order, each saying whether it hides
     /// them from its Home and navigation.
     items: Vec<crate::libraries::LibraryInfo>,
-    /// It has an order of its own; otherwise it follows the shared one.
+    /// It has an order of its own among the libraries it sees; otherwise
+    /// it follows the shared one.
     own_order: bool,
 }
 
@@ -1160,12 +1162,9 @@ pub(crate) async fn get_libraries(State(state): State<AppState>, headers: Header
     };
     match state.catalog.profile_libraries(id).await {
         Ok(libraries) => {
-            let own_order = libraries.iter().any(|l| l.placed);
-            let items = libraries
-                .into_iter()
-                .filter(|l| effective.access.sees_library(l.library.id))
-                .map(crate::libraries::LibraryInfo::from)
-                .collect();
+            let seen: Vec<_> = libraries.into_iter().filter(|l| effective.access.sees_library(l.library.id)).collect();
+            let own_order = seen.iter().any(|l| l.placed);
+            let items = seen.into_iter().map(crate::libraries::LibraryInfo::from).collect();
             Json(ProfileLibrariesView { items, own_order }).into_response()
         }
         Err(err) => {

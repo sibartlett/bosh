@@ -728,10 +728,13 @@ impl Accounts {
     /// (its order of the libraries): the profile itself or its account's
     /// main profile.
     pub async fn may_set_for(&self, viewer: &SessionViewer, id: Uuid) -> Result<Profile, AccountsError> {
-        let (profile, reach) = self.reached(viewer, id).await?;
-        if reach == Reach::Administrator {
-            return Err(AccountsError::Forbidden(Forbid::NotYours));
+        let profile = self.profile_row(id).await?.ok_or(AccountsError::NotFound)?;
+        // Another account's: never administration's, so it isn't asked for.
+        if profile.account != viewer.account {
+            let known = viewer.role.is_admin();
+            return Err(if known { AccountsError::Forbidden(Forbid::NotYours) } else { AccountsError::NotFound });
         }
+        self.reach(viewer, &profile).await?;
         Ok(profile)
     }
 
