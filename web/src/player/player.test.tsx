@@ -1153,3 +1153,32 @@ test("an unavailable work's card is neutral, with the offline icon, and tells a 
   const own = await screen.findByRole("alert");
   expect(within(own).queryByText(/who runs this server/)).toBeNull();
 });
+
+test("a cached work gone since shows Nothing here once it's read again, not the server's words first (#192)", async () => {
+  let reads = 0;
+  let asked = 0;
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  signedIn({
+    "GET /api/v1/works/w1": () => (reads++ === 0 ? { status: 200, body: heat } : { status: 404, body: { code: "not_found", message: "There's nothing here." } }),
+    "POST /api/v1/play": () => ({ status: 404, body: { code: "not_found", message: "That copy is gone." } }),
+  });
+  // The work read again as the player opens comes after the stream's answer.
+  const answer = globalThis.fetch;
+  vi.stubGlobal("fetch", async (request: Request) => {
+    if (new URL(request.url).pathname === "/api/v1/works/w1" && asked++ > 0) await held;
+    return answer(request);
+  });
+  const user = userEvent.setup();
+  start("/works/w1");
+  await user.click(await screen.findByRole("button", { name: "Play" }));
+  await vi.waitFor(() => expect(document.querySelector("section.player")).toBeTruthy());
+  // The stream has answered; the work hasn't yet.
+  await vi.waitFor(() => expect(asked).toBe(2));
+  await new Promise((done) => setTimeout(done, 50));
+  expect(screen.queryByText("That copy is gone.")).toBeNull();
+  release();
+  const card = await screen.findByRole("alert");
+  expect(within(card).getByRole("heading", { name: "Nothing here" })).toBeTruthy();
+  expect(screen.queryByText("That copy is gone.")).toBeNull();
+});

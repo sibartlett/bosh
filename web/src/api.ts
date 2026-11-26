@@ -31,20 +31,36 @@ export const api = createClient<paths>({
     request.headers.set("Accept-Language", locale());
     // Kept to send again once administration is confirmed: a body is read once.
     const again = request.clone();
-    const before = answers();
-    const response = await globalThis.fetch(request);
-    if (!(await confirmationRequired(response))) return response;
-    const now = answers();
-    // Confirmed while this one was on its way, it goes again without asking;
-    // cancelled, it isn't asked about again, unless another asking is open.
-    if (now.confirmations === before.confirmations) {
-      if (now.cancellations !== before.cancellations && !isAsking()) return response;
-      if (!(await confirmAdministration())) return response;
-    }
-    // Once: a second refusal is the answer.
-    return globalThis.fetch(again);
+    let sent = false;
+    return confirming(() => {
+      const first = !sent;
+      sent = true;
+      return globalThis.fetch(first ? request : again);
+    });
   },
 });
+
+/**
+ * Sends a request, and once more if the server refused it for
+ * administration to be confirmed (specs/accounts.md#confirming-for-administration)
+ * and it then was. `send` makes the request each time it's called: `api`
+ * sends a copy it kept; an upload, whose body can be gigabytes, reads its
+ * file again rather than keeping a copy.
+ */
+export async function confirming(send: () => Promise<Response>): Promise<Response> {
+  const before = answers();
+  const response = await send();
+  if (!(await confirmationRequired(response))) return response;
+  const now = answers();
+  // Confirmed while this one was on its way, it goes again without asking;
+  // cancelled, it isn't asked about again, unless another asking is open.
+  if (now.confirmations === before.confirmations) {
+    if (now.cancellations !== before.cancellations && !isAsking()) return response;
+    if (!(await confirmAdministration())) return response;
+  }
+  // Once: a second refusal is the answer.
+  return send();
+}
 
 /** Whether the server refused because administration needs confirming. */
 async function confirmationRequired(response: Response): Promise<boolean> {

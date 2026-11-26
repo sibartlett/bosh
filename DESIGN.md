@@ -506,6 +506,8 @@ where it is and the target growing around it.
 
 - A visible label above every field, never a placeholder alone; a hint
   under it; `line-control` edge on `raised`, `radius-sm`; 48px tall.
+- Selects draw a chevron in `ink-soft` at the end, not the browser's own
+  arrow.
 - Passwords have **Show**; codes are mono and formatted as they're typed.
 - An error is drawn beside its field (`danger` text with an icon, the
   field's edge `danger`), linked by `aria-describedby`, with
@@ -544,6 +546,8 @@ All on night (`index.html#play/film-1538251548/resume`), with black (`letterbox`
 - Subtitles beside the stream are the browser's own text track, drawn in
   the person's size, color and background through `::cue` (kept in the
   browser, as the volume is); a browser that ignores `::cue` draws its own.
+  While the controls show, subtitles the file doesn't place itself rise
+  above the seek bar, and go back down as the controls hide.
 
 ### Progress and status bars
 
@@ -741,9 +745,12 @@ other confirmations, without asking anyone to type a name:
   wrong passphrase is a field error with **Restore without the keys
   instead…**, which says what's lost without them.
 - **While it restores**, the whole window is one screen (`.restore-screen`)
-  with four steps (checking, unlocking the keys, putting it in place,
-  starting the restored server), ticks for each done, a spinner for the
-  current one, announced politely. Then the sign-in page says the server
+  with its steps (checking, unlocking the keys, putting it in place,
+  backing up the server as it is now, starting the restored server),
+  following the stages the server reaches: ticks for each done, a spinner
+  for the current one, announced politely. Settings opened meanwhile, or
+  reloaded, follows a restore already under way on the same screen, and
+  says so if it stopped part-way. Then the sign-in page says the server
   was restored and everyone signs in again (`signin.html#signin/restored`).
 - **On a new server's first start** (`signin.html#restore`): "Restore it
   from a backup" sits under the setup code. The setup code first, then the

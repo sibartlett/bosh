@@ -12,7 +12,8 @@ import { aboutFields, asError, Choose, fieldError, Section, useEdited, useSay } 
 import { librariesQuery } from "../shell";
 import { Button, Field, Icon, IconButton, kindIcon, Problem, Skeleton, Switch } from "../ui";
 import { picksQuery, profileQuery, type Profile, type Subtitles } from "./data";
-import { AccountHead, Avatar, Segmented } from "./parts";
+import { Face } from "../signin/Face";
+import { AccountHead, Segmented } from "./parts";
 import { PinPart } from "./PinPart";
 
 type Change = { name?: string; language?: string | null; audio_language?: string | null; subtitles?: Subtitles; subtitle_language?: string | null };
@@ -110,7 +111,7 @@ function WhoPart({ profile }: { profile: Profile }) {
   return (
     <Section id="account-who" title={t("profile.who")} saved={saved && !change.isPending && !picture.isPending}>
       <div className="flex flex-col gap-6 sm:flex-row sm:items-start">
-        <Avatar id={profile.id} name={profile.name} picture={profile.picture} size="big" />
+        <Face id={profile.id} name={profile.name} picture={profile.picture} className="size-24 text-[40px] shadow-sm" />
         <div className="flex max-w-[26rem] flex-1 flex-col gap-4">
           <Field
             label={t("profile.name")}

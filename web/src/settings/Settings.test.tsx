@@ -23,12 +23,15 @@ const member = { account: { id: "b", name: "Alex" }, profile: { id: "q", name: "
 
 /** Signed in as `who`, with the shell's own routes, and `more`. */
 function signedIn(more: Record<string, Handler> = {}, who: unknown = me) {
-  return serve({
+  const routes: Record<string, Handler> = {
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: who }),
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [movies] } }),
     ...more,
-  });
+  };
+  // The shared order Settings reads: the same as the list, unless a test says otherwise.
+  routes["GET /api/v1/libraries/order"] ??= routes["GET /api/v1/libraries"]!;
+  return serve(routes);
 }
 
 const sentTo = (sent: { route: string; body: unknown }[], route: string) => sent.filter((s) => s.route === route);
@@ -222,13 +225,15 @@ test("playback's limits stay within what they can be, and video conversion turns
 test("libraries move in order, and removing one asks first and says so once", async () => {
   let order = [movies, shows];
   const sent = signedIn({
-    "GET /api/v1/libraries": () => ({ status: 200, body: { items: order } }),
+    // The administrator keeps their own order, which Settings neither shows nor moves from (#172).
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [...order].reverse() } }),
+    "GET /api/v1/libraries/order": () => ({ status: 200, body: { items: order } }),
     "GET /api/v1/libraries/l1": () => ({ status: 200, body: detail(movies, "/media/Movies") }),
     "GET /api/v1/libraries/l2": () => ({ status: 200, body: detail(shows, "/media/Shows") }),
     "PUT /api/v1/libraries/order": (body) => {
       const ids = (body as { libraries: string[] }).libraries;
       order = ids.map((id) => (id === "l1" ? movies : shows));
-      return { status: 200, body: { items: order } };
+      return { status: 200, body: { items: [...order].reverse() } };
     },
     "DELETE /api/v1/libraries/l1": () => {
       order = [shows];
@@ -508,10 +513,10 @@ test("an order the server refuses goes back, and the list is read again", async 
   });
   start("/settings/libraries");
   await screen.findByText("/media/Movies");
-  const reads = sentTo(sent, "GET /api/v1/libraries").length;
+  const reads = sentTo(sent, "GET /api/v1/libraries/order").length;
   await userEvent.click(screen.getByRole("button", { name: "Move Movies down" }));
   expect(await screen.findByText("Send every library once.")).toBeTruthy();
-  await waitFor(() => expect(sentTo(sent, "GET /api/v1/libraries").length).toBeGreaterThan(reads));
+  await waitFor(() => expect(sentTo(sent, "GET /api/v1/libraries/order").length).toBeGreaterThan(reads));
 });
 
 test("a TMDB key saved a second time changes the connection the first made", async () => {

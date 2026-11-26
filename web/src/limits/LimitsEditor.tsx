@@ -8,11 +8,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call, Failure, type Library } from "../api";
-import { LaterBox, PhasePill, Segmented } from "../account/parts";
+import { Segmented } from "../account/parts";
 import { date } from "../format";
 import { aboutFields, asError, Choose, Section, useSay } from "../settings/common";
 import { librariesQuery } from "../shell/Shell";
-import { cx, Icon, Notice, NumberStepper, Problem, Skeleton, Switch } from "../ui";
+import { cx, Icon, LaterBox, Notice, NumberStepper, PhasePill, Problem, Skeleton, Switch } from "../ui";
 import {
   AGE_AT_MOST,
   ageOf,

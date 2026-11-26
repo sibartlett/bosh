@@ -85,7 +85,7 @@ const rejected = {
 
 /** An owner signed in, with Movies, nothing waiting, and `more`. */
 function signedIn(more: Record<string, Handler> = {}) {
-  return serve({
+  const routes: Record<string, Handler> = {
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: me }),
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [movies] } }),
@@ -94,7 +94,10 @@ function signedIn(more: Record<string, Handler> = {}) {
     "GET /api/v1/libraries/needs-match": () => waiting([]),
     "GET /api/v1/libraries/problems": () => ({ status: 200, body: { items: [], total: 0 } }),
     ...more,
-  });
+  };
+  // The shared order Settings reads: the same as the list, unless a test says otherwise.
+  routes["GET /api/v1/libraries/order"] ??= routes["GET /api/v1/libraries"]!;
+  return serve(routes);
 }
 
 const sentTo = (sent: { route: string; body: unknown }[], route: string) => sent.filter((s) => s.route === route);

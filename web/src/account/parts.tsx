@@ -1,6 +1,5 @@
 // What Account's pages share: an area's heading with the way back on
-// phones, a later phase's place (DESIGN.md#later-phases-on-todays-pages),
-// a profile's face, and a segmented choice.
+// phones, a segmented choice, and a dialog held open while its call is pending.
 import { useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
@@ -27,46 +26,6 @@ export function AccountHead(props: { title: string; line?: ReactNode; back?: { t
       </h1>
       {props.line && <p className="max-w-[44rem] text-base text-ink-soft">{props.line}</p>}
     </header>
-  );
-}
-
-/** What a later phase brings, where it will go: a dashed box with a clock. */
-export function LaterBox({ children }: { children: ReactNode }) {
-  return (
-    <div className="flex max-w-[62ch] items-start gap-3 rounded-md border border-dashed border-line-strong p-4 text-base text-muted">
-      <Icon name="clock" className="mt-0.5 size-5 shrink-0" />
-      <p>{children}</p>
-    </div>
-  );
-}
-
-/** A later phase's pill beside a section's heading: "Later", "Phase 1d". */
-export function PhasePill({ children }: { children: ReactNode }) {
-  return (
-    <span className="inline-flex items-center gap-1 rounded-full border border-dashed border-line-strong px-2.5 py-0.5 text-xs font-medium text-muted">
-      <Icon name="clock" className="size-3.5" />
-      {children}
-    </span>
-  );
-}
-
-const tones = ["bg-profile-sky", "bg-profile-sand", "bg-profile-heather"];
-
-/** A profile's tone, the same wherever its face shows: from its id. */
-function toneOf(id: string): string {
-  let sum = 0;
-  for (const char of id) sum = (sum + char.charCodeAt(0)) % 997;
-  return tones[sum % tones.length] ?? "bg-tint";
-}
-
-/** A profile's face: its picture, or its initial on its tone. */
-export function Avatar({ id, name, picture, size }: { id: string; name: string; picture?: string | null; size: "mid" | "big" }) {
-  const box = size === "big" ? "size-24 text-[40px] shadow-sm" : "size-11 text-[19px]";
-  if (picture) return <img src={picture} alt="" className={cx("shrink-0 rounded-full object-cover", box)} />;
-  return (
-    <span aria-hidden="true" className={cx("grid shrink-0 place-items-center rounded-full font-brand font-semibold text-ink italic", toneOf(id), box)}>
-      {[...name.trim()][0]?.toUpperCase() ?? "?"}
-    </span>
   );
 }
 

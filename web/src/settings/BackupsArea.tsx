@@ -13,7 +13,7 @@ import { locale } from "../i18n";
 import { Badge, Button, cx, Dialog, Field, Icon, Notice, Problem, Skeleton } from "../ui";
 import { backupsQuery, madeAt, nextAt, timeOfDay, type BackupEntry, type BackupsPage, type Uploaded } from "./backups";
 import { AreaHead, asError, Choose, fieldError, LaterNote, Section, useEdited, useSay } from "./common";
-import { FileDialog, RestoreFlow, type Target } from "./RestoreFlow";
+import { FileDialog, RestoreFlow, RestoreScreen, type Target } from "./RestoreFlow";
 import { useHeldOpen } from "./restoring";
 
 /** How often the page asks again while a backup is being made, besides the events. */
@@ -38,10 +38,13 @@ export function BackupsArea() {
   const [passphrase, setPassphrase] = useState(false);
   const [file, setFile] = useState<false | "choose" | "gone">(false);
   const [target, setTarget] = useState<Target | null>(null);
+  const [following, setFollowing] = useState(false);
+  const [stopped, setStopped] = useState(false);
   const backUp = useMutation({
     mutationFn: () => call(api.POST("/api/v1/server/backups")),
     onMutate: () => {
       setFlash(null);
+      setStopped(false);
       setAsked({ ids: new Set(page.data?.backups.map((b) => b.id)), failed: page.data?.failures[0]?.at ?? null, seenRunning: false, askedAt: Date.now() });
     },
     onSuccess: () => {
@@ -51,6 +54,21 @@ export function BackupsArea() {
     onError: () => setAsked(null),
   });
   const data = page.data;
+  // A restore under way that this page didn't start (opened, or reloaded,
+  // meanwhile): followed on its screen; one that stops part-way says so.
+  const restoring = data?.restoring ?? null;
+  useEffect(() => {
+    if (target) return;
+    // Only as read now, not a stage left from a restore of this page's that failed.
+    if (page.isFetching) return;
+    if (restoring && !following) {
+      setFollowing(true);
+      setStopped(false);
+    } else if (!restoring && following && page.isSuccess) {
+      setFollowing(false);
+      setStopped(true);
+    }
+  }, [restoring, following, target, page.isSuccess, page.isFetching]);
   // Back up now's end: a backup that wasn't listed before, or a new failure;
   // or, failing both, the run seen under way and over.
   useEffect(() => {
@@ -106,6 +124,7 @@ export function BackupsArea() {
         {flash}
       </div>
       {backUp.error != null && <Problem error={asError(backUp.error)} className="max-w-[44rem]" />}
+      {stopped && <Notice tone="problem" title={t("screen.stopped")} className="max-w-[44rem]" />}
       {page.error && !data && <Problem error={page.error} retry={() => void page.refetch()} />}
       {page.isPending && <Skeleton className="h-64 w-full max-w-[44rem]" />}
       {data && (
@@ -140,7 +159,15 @@ export function BackupsArea() {
               {t("keys.notCurrentMore")}
             </Notice>
           )}
-          <List data={data} fresh={fresh} onRestore={(entry) => setTarget({ backup: entry })} onFile={() => setFile("choose")} />
+          <List
+            data={data}
+            fresh={fresh}
+            onRestore={(entry) => {
+              setStopped(false);
+              setTarget({ backup: entry });
+            }}
+            onFile={() => setFile("choose")}
+          />
           <When data={data} />
           <Where data={data} />
           <Keys data={data} onSet={() => setPassphrase(true)} />
@@ -164,10 +191,12 @@ export function BackupsArea() {
           onClose={() => setFile(false)}
           onChecked={(uploaded: Uploaded) => {
             setFile(false);
+            setStopped(false);
             setTarget({ upload: uploaded });
           }}
         />
       )}
+      {following && !target && <RestoreScreen facts={null} keys={null} restored={false} backedUpFirst={null} />}
       {target && (
         <RestoreFlow
           target={target}
@@ -237,6 +266,7 @@ function List(props: { data: BackupsPage; fresh: string | null; onRestore: (entr
   const { t } = useTranslation("backups");
   const { data } = props;
   const groups: Group[] = [
+    { id: "manual", keptAs: ["until_next_backup"], title: t("list.manual"), line: t("list.manualLine") },
     { id: "daily", keptAs: ["daily"], title: t("list.daily"), line: t("list.dailyLine", { count: data.keep_daily }) },
     { id: "weekly", keptAs: ["weekly"], title: t("list.weekly"), line: t("list.weeklyLine", { count: data.keep_weekly }) },
     { id: "upgrade", keptAs: ["until_next_upgrade"], title: t("list.upgrade"), line: t("list.upgradeLine") },
@@ -287,7 +317,10 @@ function Row({ entry, fresh, onRestore }: { entry: BackupEntry; fresh: boolean; 
   const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const time = Math.round((day(new Date()) - day(then)) / 86_400_000) > 1 ? date(then, { hour: "numeric", minute: "2-digit" }) : "";
   const kind =
-    entry.kind === "manual"
+    // Its group says it was made with Back up now.
+    entry.kept_as === "until_next_backup"
+      ? null
+      : entry.kind === "manual"
       ? t("kind.manual")
       : entry.kind === "before_upgrade"
         ? entry.version

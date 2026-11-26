@@ -7,7 +7,7 @@ import { useTranslation } from "react-i18next";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { call, Failure } from "../api";
-import { Button, cx, Dialog, Field, Icon, Notice, Problem } from "../ui";
+import { Button, cx, Dialog, Field, Icon, LaterBox, Problem } from "../ui";
 import { t } from "../i18n";
 import { areaLine, areaName, type AreaId } from "./areas";
 
@@ -94,8 +94,7 @@ export function AreaHead(props: {
 
 /** What an area doesn't hold yet, that a later version brings. */
 export function LaterNote({ children }: { children: ReactNode }) {
-  const { t } = useTranslation(["common", "settings"]);
-  return <Notice tone="trouble" title={t("settings:comingLater")} className="max-w-[44rem]">{children}</Notice>;
+  return <LaterBox width="max-w-[44rem]">{children}</LaterBox>;
 }
 
 /** A part of an area: its heading, the "Saved" mark beside it, and what's in it. */

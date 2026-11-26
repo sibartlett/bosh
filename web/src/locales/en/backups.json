@@ -21,6 +21,8 @@
     "title": "Backups to restore",
     "fromFile": "Restore from a file…",
     "none": "No backups yet. The first is made at the time below, or now with Back up now.",
+    "manual": "Made with Back up now",
+    "manualLine": "Kept apart until the next backup",
     "daily": "Daily",
     "dailyLine_one": "The last day",
     "dailyLine_other": "The last {{count, number}} days",
@@ -57,7 +59,7 @@
     "inUtc": "In UTC, until the server has a time zone of its own.",
     "inZone": "In the server's time zone ({{zone}}).",
     "also": "If the server was off then, the backup is made once it's back. Bosh also backs up before an upgrade that changes the database.",
-    "manual": "Back up now counts as that day's backup: the newest of a day is the one kept, so it takes the place of one made earlier that day.",
+    "manual": "Back up now makes a backup kept apart until the next one. It never takes the place of the day's backup.",
     "saved": "Backups run each day at {{time}}. Saved."
   },
   "where": {
@@ -155,7 +157,9 @@
     "replacedAccounts": "Accounts, profiles and invitations, as they were then",
     "replacedSettings": "Settings, libraries and matches, as they were then",
     "replacedSignedOut": "Everyone is signed out, and the server restarts.",
-    "watchingStops": "Anyone watching now stops.",
+    "watchingAny": "Anyone watching now stops.",
+    "watching_one": "One person is watching now: their playback stops.",
+    "watching_other": "{{count, number}} people are watching now: their playback stops.",
     "safe": "First, Bosh backs up the server as it is now, so you can come back to today. Your media isn't touched.",
     "confirm": "Replace everything with {{day}}'s backup",
     "withoutTitle": "Restore without the keys?",
@@ -169,6 +173,7 @@
     "checking": "Checking the backup",
     "unlocking": "Unlocking the keys",
     "keeping": "Keeping this server's keys",
+    "unlockingIfAny": "Unlocking the keys, if it holds them",
     "backingUp": "Backing up the server as it is now",
     "savedAs": "Saved as {{file}}",
     "restarting": "Restarting on the backup",
@@ -182,9 +187,11 @@
     "title": "Restoring {{server}}",
     "titleUnnamed": "Restoring the server",
     "lede": "Back to {{when}}. It carries on if you close this page.",
+    "ledeUnknown": "It carries on if you close this page.",
     "wait": "The server can't be reached while it restarts. This page waits for it and goes on by itself.",
     "longer": "It's taking longer than usual.",
-    "longerMore": "The restore carries on at the server. If it doesn't come back, its log says why."
+    "longerMore": "The restore carries on at the server. If it doesn't come back, its log says why.",
+    "stopped": "The restore stopped part-way. Nothing was changed."
   },
   "file": {
     "title": "Restore from a file",

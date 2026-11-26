@@ -7,8 +7,8 @@ import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { api, call, Failure, type Me } from "../api";
 import { asError, Section } from "../settings/common";
-import { Button, cx, Field, Icon, Notice, Problem } from "../ui";
-import { AccountHead, LaterBox, PhasePill } from "./parts";
+import { Button, cx, Field, Icon, LaterBox, Notice, PhasePill, Problem } from "../ui";
+import { AccountHead } from "./parts";
 
 export function SignInArea({ me }: { me: Me }) {
   const { t } = useTranslation("account");

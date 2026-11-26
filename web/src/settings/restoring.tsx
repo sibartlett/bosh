@@ -78,14 +78,16 @@ export type Step = { title: string; detail?: string };
 export function RestoreSteps({ steps, at }: { steps: Step[]; at: number }) {
   const { t } = useTranslation("backups");
   // The live region is in the page before its words, so they're heard.
-  const [said, setSaid] = useState("");
+  // The step said is kept, and worded as it's drawn, so a new language
+  // words it again (#206).
+  const [said, setSaid] = useState<number | null>(null);
   const last = useRef(-1);
   useEffect(() => {
     if (at === last.current) return;
     last.current = at;
-    const now = steps[at];
-    if (now) setSaid(t("steps.started", { step: now.title }));
-  }, [at, steps, t]);
+    if (at < steps.length) setSaid(at);
+  }, [at, steps.length]);
+  const saying = said === null ? undefined : steps[said];
   return (
     <>
       <ol className="mt-5 grid w-full gap-3.5">
@@ -129,7 +131,7 @@ export function RestoreSteps({ steps, at }: { steps: Step[]; at: number }) {
         })}
       </ol>
       <p className="sr-only" role="status" aria-live="polite">
-        {said}
+        {saying ? t("steps.started", { step: saying.title }) : ""}
       </p>
     </>
   );

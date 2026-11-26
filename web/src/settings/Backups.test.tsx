@@ -33,6 +33,7 @@ function page(more: object = {}) {
     last_good: day(25),
     passphrase: { set: day(2, 14), current: true },
     running: null,
+    watching: 0,
     backups: [
       entry("bosh-2026-11-25-0300.backup", day(25)),
       entry("bosh-2026-11-24-0300.backup", day(24)),
@@ -85,7 +86,7 @@ test("the list groups backups as rotation keeps them, with each one's size and h
   expect(screen.getByText("It doesn't open: the file is cut short.")).toBeTruthy();
   const restores = screen.getAllByRole("button", { name: /^Restore the backup from/ });
   expect(restores).toHaveLength(4);
-  expect(screen.getByText(/takes the place of one made earlier that day/)).toBeTruthy();
+  expect(screen.getByText(/never takes the place of the day's backup/)).toBeTruthy();
 });
 
 test("Back up now follows the backup to its end, from the events and the list", async () => {
@@ -108,11 +109,15 @@ test("Back up now follows the backup to its end, from the events and the list", 
   stream.send("backups_changed", { stage: "checking" });
   expect(await screen.findByText("Adding uploads and checking it opens…")).toBeTruthy();
   running = null;
-  backups = [entry("bosh-2026-11-26-1012.backup", day(26, 10), { kind: "manual" }), ...backups];
+  backups = [entry("bosh-2026-11-26-1012.backup", day(26, 10), { kind: "manual", kept_as: "until_next_backup" }), ...backups];
   stream.send("backups_changed", { file: "bosh-2026-11-26-1012.backup" });
   expect(await screen.findByText("Backed up and checked.")).toBeTruthy();
   expect(screen.getByText("bosh-2026-11-26-1012.backup")).toBeTruthy();
-  expect(screen.getByText("Made with Back up now")).toBeTruthy();
+  // Kept apart, in a group of its own, until the next backup (#195).
+  const manual = screen.getByRole("heading", { name: /^Made with Back up now Kept apart until the next backup/ }).parentElement as HTMLElement;
+  expect(within(manual).getAllByRole("listitem")).toHaveLength(1);
+  // Its group says how it was made; the row doesn't again.
+  expect(within(within(manual).getByRole("listitem")).queryByText("Made with Back up now")).toBeNull();
   expect(screen.getByRole("button", { name: "Back up now" })).toBeTruthy();
 });
 
@@ -180,6 +185,7 @@ test("restoring checks the backup, asks for its passphrase, says what's replaced
   let restored = false;
   let reachable = true;
   const sent = signedIn({
+    "GET /api/v1/server/backups": () => ({ status: 200, body: page({ watching: 2 }) }),
     "GET /api/v1/server/backups/bosh-2026-11-24-0300.backup/check": () => ({ status: 200, body: facts }),
     "POST /api/v1/server/backups/restore": (body) => {
       if ((body as { passphrase?: string }).passphrase !== "right one here")
@@ -196,7 +202,7 @@ test("restoring checks the backup, asks for its passphrase, says what's replaced
   expect(await within(dialog).findByText("Sam's server")).toBeTruthy();
   expect(within(dialog).getByText(/5 accounts, 3 libraries and the server.s keys/)).toBeTruthy();
   expect(within(dialog).getByText(/Everything since November 24/)).toBeTruthy();
-  expect(within(dialog).getByText("Anyone watching now stops.")).toBeTruthy();
+  expect(within(dialog).getByText("2 people are watching now: their playback stops.")).toBeTruthy();
   expect(within(dialog).getByText(/First, Bosh backs up the server as it is now/)).toBeTruthy();
   const confirm = within(dialog).getByRole("button", { name: "Replace everything with November 24's backup" });
   // Asked for first: no passphrase, nothing sent.
@@ -299,4 +305,62 @@ test("an upload the server wants confirmed asks for the password, then sends the
   const uploads = sent.filter((s) => s.route === "POST /api/v1/server/backups/uploads");
   expect(uploads).toHaveLength(2);
   expect(uploads.map((s) => s.body)).toEqual(["SQLite format 3", "SQLite format 3"]);
+});
+
+test("a restore's steps follow the stages the server reaches, not the answer alone (#195)", async () => {
+  let restoring: string | null = null;
+  let answer: () => void = () => {};
+  const stream = events();
+  signedIn({
+    "GET /api/v1/server/backups": () => ({ status: 200, body: page({ restoring }) }),
+    "GET /api/v1/server/backups/bosh-2026-11-24-0300.backup/check": () => ({ status: 200, body: facts }),
+  });
+  // The restore's answer comes only once it's ready.
+  const served = globalThis.fetch;
+  vi.stubGlobal("fetch", async (request: Request) => {
+    if (new URL(request.url).pathname === "/api/v1/server/backups/restore") {
+      await new Promise<void>((done) => (answer = done));
+      return new Response(JSON.stringify({ backed_up_first: "bosh-2026-11-26-1014.backup" }), { status: 202, headers: { "Content-Type": "application/json" } });
+    }
+    return served(request);
+  });
+  start("/settings/backups");
+  const rows = await screen.findAllByRole("button", { name: /^Restore the backup from/ });
+  await userEvent.click(rows[1]!);
+  const dialog = await screen.findByRole("dialog", { name: /^Restore the backup from November 24/ });
+  await userEvent.type(await within(dialog).findByLabelText("Backup passphrase"), "right one here");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Replace everything with November 24's backup" }));
+  const restoreScreen = await screen.findByRole("dialog", { name: "Restoring Sam's server" });
+  const step = (name: RegExp) => within(restoreScreen).getByText(name, { selector: "strong" }).textContent;
+  expect(step(/^Checking the backup/)).toBe("Checking the backup, in progress");
+  for (const [stage, now] of [
+    ["unlocking", /^Unlocking the keys/],
+    ["copying", /^Putting the backup in place/],
+    ["backing_up", /^Backing up the server as it is now/],
+  ] as const) {
+    restoring = stage;
+    stream.send("backups_changed", { restore: stage });
+    await waitFor(() => expect(step(now)).toMatch(/in progress$/));
+  }
+  expect(step(/^Checking the backup/)).toBe("Checking the backup, done");
+  expect(step(/^Restarting on the backup/)).toBe("Restarting on the backup");
+  answer();
+  await waitFor(() => expect(step(/^Restarting on the backup/)).toBe("Restarting on the backup, in progress"));
+  expect(within(restoreScreen).getByText("Saved as bosh-2026-11-26-1014.backup")).toBeTruthy();
+});
+
+test("a restore under way when the page opens is followed on its screen, and one that stops says so (#195)", async () => {
+  let restoring: string | null = "copying";
+  const stream = events();
+  signedIn({ "GET /api/v1/server/backups": () => ({ status: 200, body: page({ restoring }) }) });
+  start("/settings/backups");
+  const restoreScreen = await screen.findByRole("dialog", { name: "Restoring Sam's server" });
+  expect(within(restoreScreen).getByText("It carries on if you close this page.")).toBeTruthy();
+  expect(within(restoreScreen).getByText(/^Putting the backup in place/, { selector: "strong" }).textContent).toBe("Putting the backup in place, in progress");
+  // Whether it unlocked keys wasn't seen here: it doesn't say which.
+  expect(within(restoreScreen).getByText(/^Unlocking the keys, if it holds them/, { selector: "strong" })).toBeTruthy();
+  restoring = null;
+  stream.send("backups_changed", { restore: "failed" });
+  expect(await screen.findByText("The restore stopped part-way. Nothing was changed.")).toBeTruthy();
+  expect(screen.queryByRole("dialog", { name: "Restoring Sam's server" })).toBeNull();
 });
