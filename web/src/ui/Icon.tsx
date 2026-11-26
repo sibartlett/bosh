@@ -40,6 +40,12 @@ const paths = {
   external: "M14 5h5v5M19 5l-8 8M17 14v5H5V7h5",
   processor: "M5 5h14v14H5zM9 9h6v6H9z",
   more: "M5 12h.01M12 12h.01M19 12h.01",
+  // Casting and remote control: a screen with waves, and a phone.
+  cast: "M3 12V5h18v5M3 16a5 5 0 0 1 5 5M3 20v1h1M7 12a10 10 0 0 1 5 9 M16.5 12h3a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5h-3a1.5 1.5 0 0 1-1.5-1.5v-6a1.5 1.5 0 0 1 1.5-1.5z",
+  computer: "M4 4h16v12H4z M4 16l-2 4h20l-2-4",
+  play: "M8 5.5v13l10.5-6.5z",
+  pause: "M8.5 5.5v13M15.5 5.5v13",
+  stop: "M7 7h10v10H7z",
   match: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1 M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
   pencil: "M4 20h4L19 9l-4-4L4 16z M13.5 6.5l4 4",
   image: "M3.5 5h17v14h-17z M3.5 16l5-5 4 4 3-3 5 5 M15.5 9.5h.01",

@@ -1,0 +1,661 @@
+//! Playback targets ([api.md](../../../specs/api.md#remote-control),
+//! [casting.md](../../../specs/casting.md#targets)): everything a remote can
+//! play on and control, as one model with one interface.
+//!
+//! A **target** has an id, a name, a [kind](TargetKind), what it
+//! [can](Capability) be told to do, and its [state](TargetState): what plays,
+//! where, paused or not, its tracks and volume. Every target takes the same
+//! [commands](Command) through [`Target::send`].
+//!
+//! Today the targets are the server's own players: the web client, open
+//! somewhere, announcing itself on the remote socket (`api`'s `remote`
+//! module implements [`Target`] for it). Cast devices join later: a cast
+//! session implements [`Target`] the same way, registers itself with
+//! [`Targets::add`], calls [`Targets::changed`] when its state moves, and
+//! drops its [`Registration`] when it ends. Jellyfin apps' sessions join as
+//! players with phase 1c (jellyfin.md#sessions-and-remote-control).
+//!
+//! **Who reaches what** is each target's own rule ([`Target::reach`]), and
+//! [`Targets`] enforces it for every listing and every command:
+//!
+//! - a player is listed to its own account only, never another's;
+//! - a command reaches a player on the sender's own profile; another
+//!   profile's player is listed but refused ([`TargetError::OtherProfile`])
+//!   until switching profile lands with phase 1b
+//!   (accounts.md#switching-profile);
+//! - a cast device is the household's (casting.md#who-may-cast): the casting
+//!   crate decides who sees it.
+//!
+//! **Progress** isn't this crate's: a target plays through playback's
+//! sessions (the server's own player asks to play with its own session, a
+//! cast is a playback session of the caster's profile), so the place and
+//! watched state are kept by the session's reports, as for anything else.
+
+use std::collections::HashMap;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use serde::{Deserialize, Serialize};
+use tokio::sync::broadcast;
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+/// The longest name, title or track label kept, in characters: longer
+/// ones are cut.
+pub const TEXT_AT_MOST: usize = 200;
+/// The most tracks of a kind a state lists: more are left out.
+pub const TRACKS_AT_MOST: usize = 64;
+/// How many changes a listener may fall behind before it's told it lagged
+/// (and lists again).
+const CHANGES_KEPT: usize = 256;
+
+/// Who is asking: a profile of an account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Who {
+    pub account: Uuid,
+    pub profile: Uuid,
+}
+
+/// What a target is. More kinds come (Jellyfin apps' sessions are players;
+/// a client ignores a kind it doesn't know).
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum TargetKind {
+    /// One of the server's own players: the web client open in a browser,
+    /// and the native apps later.
+    Player,
+    /// A Google Cast device the server casts to.
+    GoogleCast,
+    /// An AirPlay device the server casts to.
+    Airplay,
+}
+
+/// What a target can be told to do.
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum Capability {
+    /// Play a work ([`Command::Play`]).
+    Play,
+    /// Pause and resume what plays.
+    Pause,
+    /// Move within what plays.
+    Seek,
+    /// Move to what comes next.
+    Next,
+    /// Change the audio or subtitles.
+    Tracks,
+    /// Stop what plays.
+    Stop,
+    /// Change the volume, or mute.
+    Volume,
+}
+
+/// Where a target's playing is.
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Playing {
+    /// Nothing plays.
+    #[default]
+    Idle,
+    /// Asked to play, not playing yet.
+    Starting,
+    Playing,
+    Paused,
+    /// Playing, waiting for the stream.
+    Buffering,
+}
+
+/// A target's volume.
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Volume {
+    /// 0 to 100.
+    pub level: u8,
+    pub muted: bool,
+}
+
+/// An audio or subtitle track a target can be told to play.
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq)]
+pub struct Track {
+    /// Its stream index, as playing names it.
+    pub id: i64,
+    /// As the target shows it: "English · 5.1".
+    pub label: String,
+}
+
+/// What a target plays now, as it last said.
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq, Default)]
+pub struct TargetState {
+    #[serde(default)]
+    pub playing: Playing,
+    /// The work playing; left out when nothing does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work: Option<Uuid>,
+    /// Its title, as the target shows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Where it is, in milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position_ms: Option<i64>,
+    /// How long it is, in milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<i64>,
+    /// Left out where the target keeps its volume to itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume: Option<Volume>,
+    /// The audio track playing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio: Option<i64>,
+    /// The subtitles showing; left out for none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subtitles: Option<i64>,
+    /// The audio tracks it can be told to play.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub audio_tracks: Vec<Track>,
+    /// The subtitle tracks it can be told to show.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subtitle_tracks: Vec<Track>,
+}
+
+impl TargetState {
+    /// The state within the crate's limits: text cut to [`TEXT_AT_MOST`],
+    /// lists to [`TRACKS_AT_MOST`], times not below zero, the volume to
+    /// 100; a state that names no work has nothing of one.
+    pub fn bounded(mut self) -> Self {
+        if self.work.is_none() || self.playing == Playing::Idle {
+            return Self { playing: Playing::Idle, volume: self.volume.map(Volume::bounded), ..Self::default() };
+        }
+        self.title = self.title.map(cut);
+        self.position_ms = self.position_ms.map(|ms| ms.max(0));
+        self.duration_ms = self.duration_ms.map(|ms| ms.max(0));
+        self.volume = self.volume.map(Volume::bounded);
+        for tracks in [&mut self.audio_tracks, &mut self.subtitle_tracks] {
+            tracks.truncate(TRACKS_AT_MOST);
+            for track in tracks.iter_mut() {
+                track.label = cut(std::mem::take(&mut track.label));
+            }
+        }
+        self
+    }
+}
+
+impl Volume {
+    fn bounded(self) -> Self {
+        Self { level: self.level.min(100), muted: self.muted }
+    }
+}
+
+/// `text` cut to [`TEXT_AT_MOST`] characters, with no control characters.
+pub fn cut(text: String) -> String {
+    if text.chars().count() <= TEXT_AT_MOST && !text.chars().any(char::is_control) {
+        return text;
+    }
+    text.chars().filter(|c| !c.is_control()).take(TEXT_AT_MOST).collect()
+}
+
+/// A command a target is sent. Each needs its [`Capability`]
+/// ([`Command::needs`]).
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Command {
+    /// Play a work, as the target's own Play would: from `start_ms`, else
+    /// the resume point.
+    Play {
+        work: Uuid,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        start_ms: Option<i64>,
+        /// The work's title, for the target to show while it starts.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        /// The copy chosen on the work's page; left out, the server
+        /// chooses.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        copy: Option<Uuid>,
+        /// The audio track chosen, by its stream index.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        audio: Option<i64>,
+        /// The subtitles chosen, by stream index, or null for none; left
+        /// out, the profile's choice.
+        #[serde(default, skip_serializing_if = "Option::is_none", with = "present")]
+        #[schema(value_type = Option<i64>)]
+        subtitles: Option<Option<i64>>,
+    },
+    Pause,
+    Resume,
+    /// Move to `position_ms`.
+    Seek {
+        position_ms: i64,
+    },
+    /// Move to what comes next.
+    Next,
+    /// Change the audio, the subtitles, or both: a field left out stays as
+    /// it is; `subtitles` null turns them off.
+    Tracks {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        audio: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none", with = "present")]
+        #[schema(value_type = Option<i64>)]
+        subtitles: Option<Option<i64>>,
+    },
+    Stop,
+    /// Change the level (0 to 100), mute or unmute: a field left out stays.
+    Volume {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        level: Option<u8>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        muted: Option<bool>,
+    },
+}
+
+/// A field that may be null, told apart from one left out: `Some(None)` for
+/// null.
+mod present {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S: Serializer>(value: &Option<Option<i64>>, serializer: S) -> Result<S::Ok, S::Error> {
+        value.flatten().serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Option<i64>>, D::Error> {
+        Option::<i64>::deserialize(deserializer).map(Some)
+    }
+}
+
+impl Command {
+    /// The capability a target needs to take this command.
+    pub fn needs(&self) -> Capability {
+        match self {
+            Self::Play { .. } => Capability::Play,
+            Self::Pause | Self::Resume => Capability::Pause,
+            Self::Seek { .. } => Capability::Seek,
+            Self::Next => Capability::Next,
+            Self::Tracks { .. } => Capability::Tracks,
+            Self::Stop => Capability::Stop,
+            Self::Volume { .. } => Capability::Volume,
+        }
+    }
+
+    /// The command within the crate's limits: a place not below zero, a
+    /// level not above 100, a title cut.
+    pub fn bounded(self) -> Self {
+        match self {
+            Self::Play { work, start_ms, title, copy, audio, subtitles } => Self::Play {
+                work,
+                start_ms: start_ms.map(|ms| ms.max(0)),
+                title: title.map(cut),
+                copy,
+                audio,
+                subtitles,
+            },
+            Self::Seek { position_ms } => Self::Seek { position_ms: position_ms.max(0) },
+            Self::Volume { level, muted } => Self::Volume { level: level.map(|l| l.min(100)), muted },
+            other => other,
+        }
+    }
+}
+
+/// A target as described: everything but its id and state is fixed while
+/// it's registered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Description {
+    pub name: String,
+    pub kind: TargetKind,
+    /// What it can be told to do.
+    pub can: Vec<Capability>,
+    /// The profile it plays as, where it has one (a player's session's);
+    /// a cast device has none until it's cast to.
+    pub profile: Option<Uuid>,
+    /// A player's own id for its device, as it plays with: its other tabs
+    /// know it by this.
+    pub device: Option<Uuid>,
+}
+
+/// Whether a target is listed to someone, and whether their commands reach
+/// it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reach {
+    /// Listed, and commands reach it.
+    Yes,
+    /// Listed, but its commands are refused: a player on another profile of
+    /// the same account.
+    OtherProfile,
+    /// Never listed, and never reached: as if it weren't there.
+    Never,
+}
+
+/// Why a command didn't reach its target.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TargetError {
+    /// No such target, or not the sender's to see.
+    NotFound,
+    /// A player on another profile of the sender's account.
+    OtherProfile,
+    /// The target can't do that.
+    NotSupported(Capability),
+    /// The target went meanwhile.
+    Gone,
+    /// The target refused or failed: why, for people.
+    Failed(String),
+}
+
+impl std::fmt::Display for TargetError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotFound => f.write_str("no such player"),
+            Self::OtherProfile => f.write_str("the player is on another profile"),
+            Self::NotSupported(c) => write!(f, "the player can't {c:?}"),
+            Self::Gone => f.write_str("the player went"),
+            Self::Failed(why) => f.write_str(why),
+        }
+    }
+}
+
+impl std::error::Error for TargetError {}
+
+/// What [`Target::send`] gives back.
+pub type Sent<'a> = Pin<Box<dyn Future<Output = Result<(), TargetError>> + Send + 'a>>;
+
+/// A playback target: one of the server's own players, or (later) a cast
+/// session. Registered with [`Targets::add`].
+///
+/// An implementation keeps its own state and calls [`Targets::changed`]
+/// whenever it moves, so remotes are told; [`Targets`] checks [`reach`]
+/// and [`Description::can`] before [`send`] is called, so `send` only
+/// carries the command out.
+///
+/// [`reach`]: Target::reach
+/// [`send`]: Target::send
+pub trait Target: Send + Sync + 'static {
+    /// What it is: fixed while it's registered.
+    fn describe(&self) -> Description;
+
+    /// What it plays now.
+    fn state(&self) -> TargetState;
+
+    /// Whether `who` sees it, and whether their commands reach it. A player
+    /// is its account's ([`player_reach`]); a cast device the household's.
+    fn reach(&self, who: &Who) -> Reach;
+
+    /// Carries out `command`, sent by `from` (whose profile a cast plays
+    /// as). Answers once the command is passed on (a player) or taken (a
+    /// device); a target that went answers [`TargetError::Gone`].
+    fn send(&self, command: Command, from: Who) -> Sent<'_>;
+}
+
+/// The rule for the server's own players: listed to their own account only,
+/// and reached from its profile only, until switching profile comes
+/// (phase 1b).
+pub fn player_reach(owner: Who, who: &Who) -> Reach {
+    if owner.account != who.account {
+        Reach::Never
+    } else if owner.profile != who.profile {
+        Reach::OtherProfile
+    } else {
+        Reach::Yes
+    }
+}
+
+/// A target as listed to someone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listed {
+    pub id: Uuid,
+    pub description: Description,
+    pub state: TargetState,
+    /// Whether their commands reach it ([`Reach::Yes`]).
+    pub reachable: bool,
+}
+
+/// A change to the targets: listeners ask again for the one named (it may
+/// be gone, or not theirs to see).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Change {
+    /// It was added, or its state changed.
+    Changed(Uuid),
+    /// It's gone.
+    Gone(Uuid),
+}
+
+/// Every target, by its id: where they register, and where remotes list
+/// them and send commands. Cheap to clone.
+#[derive(Clone)]
+pub struct Targets {
+    all: Arc<Mutex<HashMap<Uuid, Arc<dyn Target>>>>,
+    changes: broadcast::Sender<Change>,
+}
+
+impl Default for Targets {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Targets {
+    pub fn new() -> Self {
+        Self { all: Arc::new(Mutex::new(HashMap::new())), changes: broadcast::Sender::new(CHANGES_KEPT) }
+    }
+
+    fn all(&self) -> std::sync::MutexGuard<'_, HashMap<Uuid, Arc<dyn Target>>> {
+        // The map stays whole whatever panicked while holding it.
+        self.all.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Registers `target` under `id` (a new id: one made for it), until the
+    /// registration is dropped.
+    pub fn add(&self, id: Uuid, target: Arc<dyn Target>) -> Registration {
+        self.all().insert(id, target);
+        let _ = self.changes.send(Change::Changed(id));
+        Registration { targets: self.clone(), id }
+    }
+
+    /// Tells listeners `id`'s state changed.
+    pub fn changed(&self, id: Uuid) {
+        let _ = self.changes.send(Change::Changed(id));
+    }
+
+    /// Changes from now on.
+    pub fn changes(&self) -> broadcast::Receiver<Change> {
+        self.changes.subscribe()
+    }
+
+    fn get(&self, id: Uuid) -> Option<Arc<dyn Target>> {
+        self.all().get(&id).cloned()
+    }
+
+    fn listed(id: Uuid, target: &dyn Target, who: &Who) -> Option<Listed> {
+        let reach = target.reach(who);
+        (reach != Reach::Never).then(|| Listed {
+            id,
+            description: target.describe(),
+            state: target.state(),
+            reachable: reach == Reach::Yes,
+        })
+    }
+
+    /// The targets `who` sees, by name.
+    pub fn list(&self, who: &Who) -> Vec<Listed> {
+        let all: Vec<_> = self.all().iter().map(|(id, t)| (*id, t.clone())).collect();
+        let mut listed: Vec<_> = all.iter().filter_map(|(id, t)| Self::listed(*id, t.as_ref(), who)).collect();
+        listed.sort_by(|a, b| a.description.name.cmp(&b.description.name).then(a.id.cmp(&b.id)));
+        listed
+    }
+
+    /// `id` as `who` sees it; `None` when it's gone or isn't theirs to see.
+    pub fn find(&self, who: &Who, id: Uuid) -> Option<Listed> {
+        let target = self.get(id)?;
+        Self::listed(id, target.as_ref(), who)
+    }
+
+    /// Sends `command` from `who` to `id`, if it's theirs to reach and it
+    /// can do it.
+    pub async fn send(&self, who: &Who, id: Uuid, command: Command) -> Result<(), TargetError> {
+        let target = self.get(id).ok_or(TargetError::NotFound)?;
+        match target.reach(who) {
+            Reach::Never => return Err(TargetError::NotFound),
+            Reach::OtherProfile => return Err(TargetError::OtherProfile),
+            Reach::Yes => {}
+        }
+        let needs = command.needs();
+        if !target.describe().can.contains(&needs) {
+            return Err(TargetError::NotSupported(needs));
+        }
+        target.send(command.bounded(), *who).await
+    }
+}
+
+/// A target's place among [`Targets`]: dropping it takes the target away,
+/// and listeners are told.
+pub struct Registration {
+    targets: Targets,
+    id: Uuid,
+}
+
+impl Registration {
+    pub fn id(&self) -> Uuid {
+        self.id
+    }
+
+    /// Tells listeners the target's state changed.
+    pub fn changed(&self) {
+        self.targets.changed(self.id);
+    }
+}
+
+impl Drop for Registration {
+    fn drop(&mut self) {
+        self.targets.all().remove(&self.id);
+        let _ = self.targets.changes.send(Change::Gone(self.id));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use std::sync::Mutex;
+
+    use super::*;
+
+    const SAM: Who = Who { account: Uuid::from_u128(1), profile: Uuid::from_u128(2) };
+    const SAMS_CHILD: Who = Who { account: Uuid::from_u128(1), profile: Uuid::from_u128(3) };
+    const ALEX: Who = Who { account: Uuid::from_u128(4), profile: Uuid::from_u128(5) };
+
+    struct Fake {
+        owner: Who,
+        name: &'static str,
+        can: Vec<Capability>,
+        got: Mutex<Vec<Command>>,
+    }
+
+    impl Target for Fake {
+        fn describe(&self) -> Description {
+            Description {
+                name: self.name.into(),
+                kind: TargetKind::Player,
+                can: self.can.clone(),
+                profile: Some(self.owner.profile),
+                device: None,
+            }
+        }
+        fn state(&self) -> TargetState {
+            TargetState::default()
+        }
+        fn reach(&self, who: &Who) -> Reach {
+            player_reach(self.owner, who)
+        }
+        fn send(&self, command: Command, _: Who) -> Sent<'_> {
+            self.got.lock().unwrap().push(command);
+            Box::pin(std::future::ready(Ok(())))
+        }
+    }
+
+    fn fake(owner: Who, name: &'static str) -> Arc<Fake> {
+        Arc::new(Fake {
+            owner,
+            name,
+            can: vec![Capability::Play, Capability::Pause, Capability::Seek],
+            got: Mutex::default(),
+        })
+    }
+
+    #[tokio::test]
+    async fn a_player_is_its_accounts_and_reached_from_its_profile() {
+        let targets = Targets::new();
+        let laptop = fake(SAM, "Firefox on Linux");
+        let tv = fake(SAMS_CHILD, "Chrome on Android");
+        let _a = targets.add(Uuid::from_u128(10), laptop.clone());
+        let _b = targets.add(Uuid::from_u128(11), tv.clone());
+
+        let sams: Vec<_> = targets.list(&SAM).into_iter().map(|l| (l.description.name, l.reachable)).collect();
+        assert_eq!(sams, vec![("Chrome on Android".to_owned(), false), ("Firefox on Linux".to_owned(), true)]);
+        assert!(targets.list(&ALEX).is_empty(), "another account's players are never listed");
+        assert!(targets.find(&ALEX, Uuid::from_u128(10)).is_none());
+
+        assert_eq!(targets.send(&SAM, Uuid::from_u128(10), Command::Pause).await, Ok(()));
+        assert_eq!(targets.send(&SAM, Uuid::from_u128(11), Command::Pause).await, Err(TargetError::OtherProfile));
+        assert_eq!(targets.send(&ALEX, Uuid::from_u128(10), Command::Pause).await, Err(TargetError::NotFound));
+        assert_eq!(targets.send(&SAM, Uuid::from_u128(12), Command::Pause).await, Err(TargetError::NotFound));
+        assert_eq!(
+            targets.send(&SAM, Uuid::from_u128(10), Command::Stop).await,
+            Err(TargetError::NotSupported(Capability::Stop)),
+            "what it can't do isn't sent"
+        );
+        assert_eq!(*laptop.got.lock().unwrap(), vec![Command::Pause]);
+        assert!(tv.got.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn commands_go_bounded() {
+        let targets = Targets::new();
+        let laptop = fake(SAM, "Safari on Mac");
+        let _a = targets.add(Uuid::from_u128(10), laptop.clone());
+        targets.send(&SAM, Uuid::from_u128(10), Command::Seek { position_ms: -5 }).await.unwrap();
+        assert_eq!(*laptop.got.lock().unwrap(), vec![Command::Seek { position_ms: 0 }]);
+    }
+
+    #[test]
+    fn dropping_the_registration_takes_it_away_and_says_so() {
+        let targets = Targets::new();
+        let mut changes = targets.changes();
+        let registration = targets.add(Uuid::from_u128(10), fake(SAM, "Edge on Windows"));
+        assert_eq!(changes.try_recv().unwrap(), Change::Changed(Uuid::from_u128(10)));
+        registration.changed();
+        assert_eq!(changes.try_recv().unwrap(), Change::Changed(Uuid::from_u128(10)));
+        drop(registration);
+        assert_eq!(changes.try_recv().unwrap(), Change::Gone(Uuid::from_u128(10)));
+        assert!(targets.list(&SAM).is_empty());
+    }
+
+    #[test]
+    fn a_state_is_bounded() {
+        let long = "x".repeat(TEXT_AT_MOST + 10);
+        let state = TargetState {
+            playing: Playing::Playing,
+            work: Some(Uuid::from_u128(1)),
+            title: Some(format!("A\u{7}{long}")),
+            position_ms: Some(-1),
+            volume: Some(Volume { level: 200, muted: false }),
+            audio_tracks: (0..100).map(|id| Track { id, label: long.clone() }).collect(),
+            ..TargetState::default()
+        }
+        .bounded();
+        assert_eq!(state.title.as_ref().map(|t| t.chars().count()), Some(TEXT_AT_MOST));
+        assert!(!state.title.unwrap_or_default().contains('\u{7}'));
+        assert_eq!(state.position_ms, Some(0));
+        assert_eq!(state.volume, Some(Volume { level: 100, muted: false }));
+        assert_eq!(state.audio_tracks.len(), TRACKS_AT_MOST);
+
+        let idle =
+            TargetState { playing: Playing::Playing, title: Some("Heat".into()), ..TargetState::default() }.bounded();
+        assert_eq!(idle, TargetState::default(), "no work, nothing playing");
+    }
+
+    #[test]
+    fn commands_read_as_json() {
+        let tracks: Command = serde_json::from_str(r#"{"type":"tracks","subtitles":null}"#).unwrap();
+        assert_eq!(tracks, Command::Tracks { audio: None, subtitles: Some(None) });
+        let left: Command = serde_json::from_str(r#"{"type":"tracks","audio":2}"#).unwrap();
+        assert_eq!(left, Command::Tracks { audio: Some(2), subtitles: None });
+        assert_eq!(serde_json::to_string(&Command::Pause).unwrap(), r#"{"type":"pause"}"#);
+        assert!(serde_json::from_str::<Command>(r#"{"type":"self_destruct"}"#).is_err());
+    }
+}

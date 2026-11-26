@@ -6,6 +6,7 @@ import { Fragment, StrictMode, useLayoutEffect } from "react";
 import { vi } from "vitest";
 import { MemoryRouter, useLocation } from "react-router";
 import { App } from "./App";
+import { forgetRemote } from "./remote/socket";
 
 export type Handler = (body: unknown, url: URL) => { status: number; body?: unknown; raw?: string; headers?: Record<string, string> };
 
@@ -46,6 +47,10 @@ function Where() {
  * runs it in StrictMode, as `bun run dev` does, effects twice on mount.
  */
 export function start(path = "/", { strict = false, state }: { strict?: boolean; state?: unknown } = {}) {
+  // A page newly loaded: no socket from a test before, and a stand-in for
+  // one unless the test set its own (`remoteSockets`).
+  forgetRemote();
+  if (!(globalThis.WebSocket as unknown as { fake?: boolean } | undefined)?.fake) remoteSockets();
   const Wrap = strict ? StrictMode : Fragment;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   at.visited = [];
@@ -111,4 +116,59 @@ export function events() {
       act(() => stream.onerror?.(new Event("error")));
     },
   };
+}
+
+/** A stand-in for the remote socket's server side (specs/api.md#remote-control). */
+export class FakeSocket {
+  static readonly fake = true;
+  static readonly CONNECTING = 0;
+  static readonly OPEN = 1;
+  static readonly CLOSED = 3;
+  readyState = 0;
+  /** What the client sent, as JSON. */
+  sent: Record<string, unknown>[] = [];
+  closedWith: number | null = null;
+  onopen: ((event: Event) => void) | null = null;
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  onclose: ((event: CloseEvent) => void) | null = null;
+  onerror: ((event: Event) => void) | null = null;
+  constructor(
+    readonly url: string,
+    opened: FakeSocket[],
+  ) {
+    opened.push(this);
+  }
+  send(text: string) {
+    this.sent.push(JSON.parse(text) as Record<string, unknown>);
+  }
+  close(code = 1000) {
+    this.readyState = 3;
+    this.closedWith = code;
+  }
+  /** The server takes the connection. */
+  accept() {
+    this.readyState = 1;
+    act(() => this.onopen?.(new Event("open")));
+  }
+  /** The server says `message`. */
+  say(message: Record<string, unknown>) {
+    act(() => this.onmessage?.(new MessageEvent("message", { data: JSON.stringify(message) })));
+  }
+  /** The server closes it with `code`. */
+  drop(code = 1006) {
+    this.readyState = 3;
+    act(() => this.onclose?.(new CloseEvent("close", { code })));
+  }
+}
+
+/** Stands in for WebSocket: the sockets the client opened, newest last. */
+export function remoteSockets(): FakeSocket[] {
+  const opened: FakeSocket[] = [];
+  class Socket extends FakeSocket {
+    constructor(url: string) {
+      super(url, opened);
+    }
+  }
+  vi.stubGlobal("WebSocket", Socket);
+  return opened;
 }

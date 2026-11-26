@@ -34,6 +34,7 @@ import { loadStyle, loadVolume, saveStyle, saveVolume, SPEEDS, speedLabel, type 
 import { askToPlay, problemOf } from "./player/problems";
 import { SeekBar } from "./player/SeekBar";
 import { notePlaying, type Opened } from "./player/store";
+import { obey, reportState, type PlayerCommand, type TargetState } from "./remote/socket";
 import { deviceId, deviceProfile } from "./profile";
 import { qualityLabel, type QualityName } from "./quality";
 import type { components } from "./schema";
@@ -721,6 +722,59 @@ export function PlayerPage(props: {
   const quiet = volume.muted || volume.level === 0;
   const frames = handle?.video.getVideoPlaybackQuality?.();
   const intro = live && inIntro(markers, media.time);
+
+  // ---- A remote's commands, and what it's told (specs/api.md#remote-control) ----
+  const told = useRef<(command: PlayerCommand) => boolean>(() => false);
+  told.current = (command) => {
+    switch (command.type) {
+      case "pause":
+        if (!handle || (blocked && !converting)) return false;
+        handle.video.pause();
+        return true;
+      case "resume":
+        if (!handle || blocked) return false;
+        void handle.video.play()?.catch(() => undefined);
+        return true;
+      case "seek":
+        if (!handle || !decision?.seekable || blocked) return false;
+        seekTo(command.position_ms, true);
+        return true;
+      case "volume": {
+        const level = typeof command.level === "number" ? Math.max(0, Math.min(100, command.level)) : volume.level;
+        setVolume({ level, muted: command.muted ?? (typeof command.level === "number" ? false : volume.muted) });
+        return true;
+      }
+      case "tracks":
+        if (command.subtitles !== undefined) return changeSubtitles(command.subtitles ?? null);
+        if (typeof command.audio === "number") return change({ audio: command.audio });
+        return false;
+      case "stop":
+        props.onClose();
+        return true;
+      case "next":
+        return false;
+    }
+  };
+  useEffect(() => obey((command) => told.current(command)), []);
+  const remoteState: TargetState = decision
+    ? {
+        playing: paused ? "paused" : media.waiting ? "buffering" : "playing",
+        work,
+        title: title ?? null,
+        position_ms: Math.round(media.time),
+        duration_ms: length > 0 ? Math.round(length) : null,
+        volume: { level: volume.level, muted: volume.muted },
+        audio: audioPlaying,
+        subtitles: decision.subtitles?.track ?? null,
+        audio_tracks: audioTracks,
+        subtitle_tracks: subtitleTracks,
+      }
+    : ended || error || prompt
+      ? { playing: "idle", volume: { level: volume.level, muted: volume.muted } }
+      : { playing: "starting", work, title: title ?? null, volume: { level: volume.level, muted: volume.muted } };
+  useEffect(() => reportState(remoteState));
+  // Closed: nothing plays here.
+  useEffect(() => () => reportState({ playing: "idle" }), []);
 
   return (
     <section

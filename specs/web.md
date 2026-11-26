@@ -55,7 +55,17 @@ subtitles, the subtitles' style and timing, and How it plays, from its
 panels; the keys, listed with `?`; the system's media controls; Resume from
 the place or Start over when it opens without being told where to start;
 cards for a work that can't play here, is unavailable, can't start, or
-meets a limit; and the small player in a corner once it's left. A work that
+meets a limit; and the small player in a corner once it's left. Remote
+control ([below](#casting-and-remote-control)): every signed-in page is a
+player of the account on the remote socket, named from its browser and
+system ("Chrome on Mac"), reporting what its player plays and obeying
+play, pause, resume, seek, tracks, volume and stop; the casting and remote
+control menu in the top bar lists this browser and the account's other
+players under "Play and Resume go to" (another profile's are listed but
+can't be chosen until switching profile), with Now playing (Pause or
+Resume, and Stop) for the one chosen, whose name the trigger shows; and
+Play, Resume and From the start on a work go there, saying so, while Play
+here (in Play's ▾) stays in this browser. A work that
 can't be reached says beneath Play that nothing has been removed, with Try
 again. Chapters, the seek bar's preview pictures, Skip intro, Up Next and
 next and previous are built, and show once the play answer carries them:
@@ -74,7 +84,10 @@ a show's and a season's marks, seasons and episodes, collections, playlists; "St
 match's works under People in search; candidates' posters (the page's
 policy loads pictures only from the server); uploading artwork;
 splitting copies, merging works and editions; sorts,
-filters and the alphabet bar; virtualized grids; casting; profiles'
+filters and the alphabet bar; virtualized grids; casting to devices;
+choosing a player moving what plays here there; Now playing for players
+other than the one chosen, and its seek, tracks and volume; the bar
+under a work's Play saying where it plays now; profiles'
 switching; the administrator's indicator; the player's Play on… and the
 copy that plays here as it is, offered when the one asked for can't;
 the works a finished first scan made ready, by kind (the scan's status
@@ -613,7 +626,12 @@ the device name and playback protocol.
   unmute each ([playback.md](playback.md#watching-together)).
 - **Being controlled**: an open web client player is itself a player
   others of the account can control, and a receiver: "Play on this
-  browser" from another device starts here.
+  browser" from another device starts here. Every signed-in page holds the
+  remote socket, hidden or not, so a tab in the background still obeys
+  (a browser may still refuse to start sound without a tap there). A
+  remote's Play opens the player at the work as this browser's own Play
+  would, with this browser's session, so the place is kept as for any
+  play ([playback.md](playback.md#sessions)).
 
 ## Account
 
