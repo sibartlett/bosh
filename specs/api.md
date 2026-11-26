@@ -452,7 +452,10 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   lacks is English's. What clients decide by is never translated: `code`,
   reason and fact keys (`tmdb.key_refused`), `details.why`
   (`offline`, `transcoder_down`…), enum values. What an outside program
-  said is shown as it said it (FFprobe's reason for a file it rejected).
+  said is shown as it said it (FFprobe's reason for a file it rejected, a
+  player's own reason for refusing a command). The remote control
+  socket's refusals are in the language chosen as it opened; its close
+  reasons are diagnostics, in English, and clients go by the close code.
   Each key the code uses is
   in the English catalog, and each key in it is used: a test fails
   otherwise, and when an error is made from words rather than a key.

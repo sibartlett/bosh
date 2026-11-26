@@ -26,6 +26,8 @@ const CONSTRUCTORS: &[&str] = &[
     r#"Invalid \{\s*field:\s*"[^"]*",\s*why:\s*"([^"]*)""#,
     r#"\bText::new\(\s*"([^"]*)""#,
     r#"\bText::from\(\s*"([^"]*)""#,
+    // The remote control socket's refusals.
+    r#"RemoteOut::error\(\s*[\w.]+,\s*\w+,\s*ErrorCode::\w+,\s*"([^"]*)""#,
     // The Jellyfin-compatible API's plain-text errors.
     r#"JfError::\w+\(\s*"([^"]*)""#,
     // Looking words up by hand.
@@ -258,7 +260,8 @@ fn the_checks_see_words_and_keys() {
         PathBuf::from("sample.rs"),
         r#"ApiError::new(ErrorCode::NotFound, "There's nothing here.");
            ApiError::new(ErrorCode::NotFound, "errors.notFound");
-           invalid("name", "it's empty");"#
+           invalid("name", "it's empty");
+           RemoteOut::error(self.language, None, ErrorCode::Conflict, "Close one first.");"#
             .to_owned(),
     );
     let used: Vec<String> = keys_used(std::slice::from_ref(&sample), &keys).into_iter().map(|(k, _)| k).collect();
@@ -266,5 +269,7 @@ fn the_checks_see_words_and_keys() {
     let constructors: Vec<Regex> = CONSTRUCTORS.iter().map(|pattern| Regex::new(pattern).unwrap()).collect();
     let literals: Vec<&str> =
         constructors.iter().flat_map(|c| c.captures_iter(&sample.1).map(|m| m.get(1).unwrap().as_str())).collect();
-    assert!(literals.contains(&"There's nothing here.") && literals.contains(&"it's empty"), "{literals:?}");
+    for words in ["There's nothing here.", "it's empty", "Close one first."] {
+        assert!(literals.contains(&words), "{words:?} isn't seen in {literals:?}");
+    }
 }

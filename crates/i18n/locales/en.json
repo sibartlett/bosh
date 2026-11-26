@@ -203,5 +203,25 @@
     "noVideoConversion": "This server doesn't convert video, and no copy plays as it is.",
     "tooManyStreams": "Too many streams play at once.",
     "tooManyAttempts": "Too many attempts. Try again later."
+  },
+  "remote": {
+    "notThere": "That player isn't there any more.",
+    "otherProfile": "That player is on another profile. Switch it to this profile to control it from here.",
+    "notSupported": "That player can't do that.",
+    "wentAway": "That player went away.",
+    "busy": "That player is busy. Try again in a moment.",
+    "noAnswer": "That player didn't answer. Try again.",
+    "refused": "That player can't do that now.",
+    "notFromThisServer": "Remote control opens only from this server's own pages.",
+    "notAWebSocket": "This address takes a WebSocket.",
+    "notText": "Messages are JSON text.",
+    "tooManyMessages": "Too many messages. Slow down.",
+    "unreadable": "That message can't be read: {{why}}",
+    "notJson": "Messages are JSON.",
+    "tooManyCommands": "Too many commands at once. Wait for them.",
+    "alreadyAnnounced": "This connection already announced its player.",
+    "tooManyPlayers": "The account has {{most}} players open already. Close one first.",
+    "aBrowser": "A browser",
+    "helloFirst": "Say hello as a player before its state."
   }
 }
