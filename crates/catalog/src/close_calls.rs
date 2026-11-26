@@ -99,17 +99,23 @@ impl Catalog {
 
     /// The owner says `work`'s close call is right: it leaves the list, and
     /// its copies are the work's by the owner, as a match chosen by hand's
-    /// are, so no later scan or match second-guesses it. False if it had
-    /// none.
-    pub async fn close_call_right(&self, work: Uuid) -> Result<bool, CatalogError> {
+    /// are, so no later scan or match second-guesses it. The libraries it's
+    /// in; none if it had no close call.
+    pub async fn close_call_right(&self, work: Uuid) -> Result<Vec<Uuid>, CatalogError> {
         let mut tx = self.db.write().await?;
         let gone = sqlx::query!("DELETE FROM match_close_calls WHERE work_id = ?1", work).execute(&mut *tx).await?;
         if gone.rows_affected() == 0 {
-            return Ok(false);
+            return Ok(Vec::new());
         }
         owners_copies(&mut tx, work).await?;
+        let libraries = sqlx::query_scalar!(
+            r#"SELECT library_id AS "l!: Uuid" FROM library_works WHERE work_id = ?1 ORDER BY library_id"#,
+            work
+        )
+        .fetch_all(&mut *tx)
+        .await?;
         tx.commit().await?;
-        Ok(true)
+        Ok(libraries)
     }
 }
 

@@ -36,7 +36,7 @@ pub mod picture;
 pub mod refresh;
 pub mod score;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -151,6 +151,9 @@ pub struct Matcher {
     catalog: Catalog,
     connections: Connections,
     announcer: Announcer,
+    /// Works whose candidates tied while their files were yet to be probed:
+    /// not searched again until the probe has read them or the wait is over.
+    held: Mutex<HashSet<Uuid>>,
 }
 
 /// What the provider said of one work.
@@ -167,7 +170,7 @@ enum Outcome {
 
 impl Matcher {
     pub fn new(context: Context, catalog: Catalog, connections: Connections) -> Arc<Self> {
-        Arc::new(Self { context, catalog, connections, announcer: Announcer::default() })
+        Arc::new(Self { context, catalog, connections, announcer: Announcer::default(), held: Mutex::default() })
     }
 
     /// Each library whose works a run changed, from now on.
@@ -267,9 +270,17 @@ impl Matcher {
             // By index, not reference: a closure over a reference isn't
             // general enough for the job's `Send` future.
             let (works, language, catalog, now) = (&works, language.as_str(), &self.catalog, self.now_ms());
+            let held: HashSet<Uuid> = self.held.lock().unwrap_or_else(PoisonError::into_inner).clone();
+            let held = &held;
             let outcomes: Vec<(usize, Result<Outcome, MatchError>)> = stream::iter(0..works.len())
                 .map(|n| async move {
                     match works.get(n) {
+                        // Held for the probe still: not asked of the provider again.
+                        Some(work) if held.contains(&work.id) => match catalog.copy_lengths(work.id).await {
+                            Ok(lengths) if waits_for_probe(&lengths, now) => (n, Ok(Outcome::Later)),
+                            Ok(_) => (n, identify(provider, catalog, work, language, now).await),
+                            Err(err) => (n, Err(err.into())),
+                        },
                         Some(work) => (n, identify(provider, catalog, work, language, now).await),
                         None => (n, Ok(Outcome::Waiting(Vec::new()))),
                     }
@@ -282,6 +293,13 @@ impl Matcher {
             let mut failed = None;
             for (n, outcome) in outcomes {
                 let Some(work) = works.get(n) else { continue };
+                {
+                    let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+                    match &outcome {
+                        Ok(Outcome::Later) => held.insert(work.id),
+                        _ => held.remove(&work.id),
+                    };
+                }
                 match outcome {
                     Ok(Outcome::Found(movie, close)) => {
                         let found = Metadata { language: Some(detail.language.clone()), ..metadata(&movie, country) };
@@ -495,6 +513,14 @@ async fn find(
     })
 }
 
+/// Whether a work whose candidates tie waits for the probe: none of its
+/// copies has a duration yet, one of its files will be probed, and that
+/// file's copy arrived within [`WAIT_FOR_PROBE`] of `now`.
+fn waits_for_probe(lengths: &CopyLengths, now: i64) -> bool {
+    let wait = i64::try_from(WAIT_FOR_PROBE.as_millis()).unwrap_or(i64::MAX);
+    lengths.durations.is_empty() && lengths.probing_since.is_some_and(|since| now.saturating_sub(since) < wait)
+}
+
 /// What a search found.
 enum Searched {
     /// The provider's id of the one to take; the close call it was, if it
@@ -542,8 +568,7 @@ async fn search(
     let mut known: HashMap<String, Movie> = HashMap::new();
     let tied = score::tied(&work.title, year, &candidates);
     let lengths = if tied.is_empty() { CopyLengths::default() } else { catalog.copy_lengths(work.id).await? };
-    let waited = now.saturating_sub(work.added) >= i64::try_from(WAIT_FOR_PROBE.as_millis()).unwrap_or(i64::MAX);
-    if lengths.durations.is_empty() && lengths.probing && !waited {
+    if waits_for_probe(&lengths, now) {
         return Ok(Searched::Later);
     }
     let durations = lengths.durations;
@@ -692,13 +717,14 @@ impl Handler for Matcher {
                 Ok(matched) => matched,
                 Err(err) => return Err(JobError::retry(err.to_string())),
             };
-            if matched.matched + matched.merged + matched.waiting + matched.credited > 0 {
+            if matched.matched + matched.merged + matched.waiting + matched.credited + matched.held > 0 {
                 tracing::info!(
                     subject = job.subject,
                     matched = matched.matched,
                     merged = matched.merged,
                     waiting = matched.waiting,
                     stale = matched.stale,
+                    held = matched.held,
                     credited = matched.credited,
                     "works were matched"
                 );

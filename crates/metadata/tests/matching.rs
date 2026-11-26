@@ -233,8 +233,8 @@ async fn namesakes_of_the_same_year_are_taken_by_votes_and_marked_a_close_call()
     assert_eq!(call.path.as_deref(), Some("Wish 1.mkv"));
 
     // The owner says it's right: it's off the list, and stays matched.
-    assert!(s.catalog.close_call_right(wish).await.unwrap());
-    assert!(!s.catalog.close_call_right(wish).await.unwrap());
+    assert_eq!(s.catalog.close_call_right(wish).await.unwrap(), [s.library]);
+    assert!(s.catalog.close_call_right(wish).await.unwrap().is_empty());
     let by_owner: Vec<bool> = sqlx::query_scalar("SELECT work_by_owner FROM copies WHERE work_id = ?")
         .bind(wish)
         .fetch_all(s.db.read())
@@ -281,6 +281,9 @@ async fn a_tie_waits_for_the_probe_for_a_while() {
     let matched = s.run().await;
     assert_eq!((matched.held, matched.matched, matched.waiting), (1, 0, 0), "{matched:?}");
     assert_eq!(s.catalog.waiting_works(None).await.unwrap().total, 0, "not left waiting either");
+    let asked = s.fake.requests();
+    assert_eq!(s.run().await.held, 1);
+    assert_eq!(s.fake.requests(), asked, "held, it isn't searched for again");
     // Probed meanwhile: the runtime settles it.
     let mut tx = s.db.write().await.unwrap();
     sqlx::query("UPDATE copies SET duration = ?2 WHERE work_id = ?1")

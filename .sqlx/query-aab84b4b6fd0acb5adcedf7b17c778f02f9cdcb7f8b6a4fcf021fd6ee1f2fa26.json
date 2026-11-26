@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT MAX(c.added) AS \"a: i64\" FROM copies c JOIN copy_parts p ON p.copy_id = c.id\n               JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id\n               WHERE c.work_id = ?1 AND f.probe IS NULL AND f.probe_error IS NULL\n                 AND (f.probe_tries = 0 OR f.probe_retry_at IS NOT NULL)\n                 AND f.strm_address IS NULL AND f.missing_since IS NULL AND l.reachable = 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "a: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "aab84b4b6fd0acb5adcedf7b17c778f02f9cdcb7f8b6a4fcf021fd6ee1f2fa26"
+}

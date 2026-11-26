@@ -182,7 +182,7 @@ test("a work to be looked up again says so, not when it last was", async () => {
   signedIn({ "GET /api/v1/libraries/needs-match": () => waiting([{ ...beast, tried: "1970-01-01T00:00:00Z" }]) });
   start("/settings/libraries/match");
   const item = await screen.findByRole("listitem", { name: /Beast/ });
-  expect(item.textContent).toContain("To be looked up again shortly.");
+  expect(item.textContent).toContain("To be looked up again.");
   expect(item.textContent).not.toContain("1970");
 });
 

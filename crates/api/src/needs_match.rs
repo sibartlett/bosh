@@ -271,7 +271,8 @@ pub(crate) async fn close_calls(
 }
 
 /// Says a close call is right: it leaves the list, and the work keeps its
-/// match. Fixing the match from the work's page takes it off too.
+/// match as the owner's, never second-guessed by a scan or a match after.
+/// Fixing the match from the work's page takes it off too.
 #[utoipa::path(
     post,
     path = "/libraries/close-calls/{work}/right",
@@ -298,8 +299,15 @@ pub(crate) async fn close_call_right(
         return ApiError::not_found().into_response();
     };
     match state.catalog.close_call_right(work).await {
-        Ok(true) => StatusCode::NO_CONTENT.into_response(),
-        Ok(false) => ApiError::new(ErrorCode::NotFound, "needsMatch.noCloseCall").into_response(),
+        Ok(libraries) if libraries.is_empty() => {
+            ApiError::new(ErrorCode::NotFound, "needsMatch.noCloseCall").into_response()
+        }
+        Ok(libraries) => {
+            for library in libraries {
+                publish(&state, library);
+            }
+            StatusCode::NO_CONTENT.into_response()
+        }
         Err(err) => internal(&err.to_string()),
     }
 }

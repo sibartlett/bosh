@@ -3094,7 +3094,7 @@
         "tags": [
           "libraries"
         ],
-        "summary": "Says a close call is right: it leaves the list, and the work keeps its\nmatch. Fixing the match from the work's page takes it off too.",
+        "summary": "Says a close call is right: it leaves the list, and the work keeps its\nmatch as the owner's, never second-guessed by a scan or a match after.\nFixing the match from the work's page takes it off too.",
         "operationId": "close_call_right",
         "parameters": [
           {

@@ -102,8 +102,9 @@ pub struct MatchCandidate {
 pub struct CopyLengths {
     /// The durations of its copies that have one, in milliseconds.
     pub durations: Vec<i64>,
-    /// Whether a file of its copies is yet to be probed for the first time.
-    pub probing: bool,
+    /// When the newest copy with a file the probe is yet to read arrived,
+    /// in milliseconds since 1970; `None` when there's no such file.
+    pub probing_since: Option<i64>,
 }
 
 /// A match taken without a clear lead (scanning.md#needs-a-match): listed
@@ -450,20 +451,20 @@ impl Catalog {
         )
         .fetch_all(&mut *read)
         .await?;
-        // A file the probe hasn't tried yet, and will: not a `.strm` file
+        // A file the probe is yet to read, and will: not tried yet, or
+        // tried again later (couldn't be read now); not a `.strm` file
         // (probed at its first play), not missing, its folder online.
-        let probing = sqlx::query_scalar!(
-            r#"SELECT 1 AS "x!: i64" FROM copies c JOIN copy_parts p ON p.copy_id = c.id
+        let probing_since = sqlx::query_scalar!(
+            r#"SELECT MAX(c.added) AS "a: i64" FROM copies c JOIN copy_parts p ON p.copy_id = c.id
                JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id
-               WHERE c.work_id = ?1 AND f.probe IS NULL AND f.probe_error IS NULL AND f.probe_tries = 0
-                 AND f.strm_address IS NULL AND f.missing_since IS NULL AND l.reachable = 1
-               LIMIT 1"#,
+               WHERE c.work_id = ?1 AND f.probe IS NULL AND f.probe_error IS NULL
+                 AND (f.probe_tries = 0 OR f.probe_retry_at IS NOT NULL)
+                 AND f.strm_address IS NULL AND f.missing_since IS NULL AND l.reachable = 1"#,
             work
         )
-        .fetch_optional(&mut *read)
-        .await?
-        .is_some();
-        Ok(CopyLengths { durations, probing })
+        .fetch_one(&mut *read)
+        .await?;
+        Ok(CopyLengths { durations, probing_since })
     }
 
     /// Writes what `provider` says the work `work` is, if it's still at
