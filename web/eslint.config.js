@@ -14,6 +14,10 @@ export default [
     linterOptions: { reportUnusedDisableDirectives: "error" },
     plugins: { bosh: { rules: { "no-literal-words": noLiteralWords } } },
     // The product's name is the same in every language.
-    rules: { "bosh/no-literal-words": ["error", { allow: ["Bosh"] }] },
+    rules: {
+      "bosh/no-literal-words": ["error", { allow: ["Bosh"] }],
+      // The client runs in a browser: Node's modules are the tests' alone (src/node.d.ts).
+      "no-restricted-imports": ["error", { patterns: [{ group: ["node:*"], message: "The client runs in a browser; only tests read files." }] }],
+    },
   },
 ];

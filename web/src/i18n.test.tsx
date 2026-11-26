@@ -10,6 +10,7 @@
 // bundler's import (`import.meta.glob`) can be answered from Vite's cache,
 // with files as they were before a rebase.
 import { readdirSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { Trans, useTranslation } from "react-i18next";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -30,8 +31,8 @@ function merged(a: Tree, b: Tree): Tree {
   return both;
 }
 
-/** `src`, as a path: this file's folder (jsdom's `URL` is no use to Node's fs). */
-const here = decodeURIComponent(import.meta.url.replace(/^file:\/\//, "").replace(/[^/]*$/, ""));
+/** `src`, as a path: this file's folder. */
+const here = fileURLToPath(import.meta.url).replace(/[^/\\]*$/, "");
 /** Each file under `src`, as a path from it: "settings/SettingsPage.tsx". */
 const files = readdirSync(here, { recursive: true, encoding: "utf8" }).map((path) => path.replaceAll("\\", "/"));
 const read = (path: string) => readFileSync(here + path, "utf8");
@@ -266,7 +267,11 @@ describe("the language", () => {
 
   // The client has only English, so another language here is i18next's
   // "cimode", which shows each key instead of its words.
-  const other = () => act(() => i18n.changeLanguage("cimode"));
+  const other = () =>
+    act(async () => {
+      await i18n.changeLanguage("cimode");
+      document.documentElement.lang = "x-keys";
+    });
 
   it("redraws what's shown when it changes", async () => {
     function Broken(): never {

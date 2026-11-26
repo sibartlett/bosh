@@ -85,12 +85,16 @@ i18next.services.formatter?.add("lowercase", (value: string) => value.toLocaleLo
 const wanted = new Set<LaterArea>();
 /** Each language's later area fetched, or being fetched: "en/settings". */
 const fetched = new Map<string, Promise<void>>();
+/** The language being changed to, while its words are fetched. */
+let changingTo: Language | undefined;
 
 function fetchLater(language: Language, area: LaterArea): Promise<void> {
   const name = `${language}/${area}`;
   let fetching = fetched.get(name);
   if (!fetching) {
     const load = LATER_WORDS[`./locales/${name}.json`];
+    // English has every area; another language may lack one, and has English's instead.
+    if (!load && language === "en") return Promise.reject(new Error(`LATER_WORDS lacks ${name}`));
     fetching = (load ? load() : Promise.resolve({})).then(
       (words) => void i18next.addResourceBundle(language, area, words, true, true),
       (error: unknown) => {
@@ -104,10 +108,16 @@ function fetchLater(language: Language, area: LaterArea): Promise<void> {
   return fetching;
 }
 
-/** The words of later areas, in the language shown (and in any it changes to). */
+/** Areas' words in a language and in English, which stands in for any it lacks. */
+function fetchIn(language: Language, areas: readonly LaterArea[]): Promise<void> {
+  const languages = new Set<Language>([language, "en"]);
+  return Promise.all([...languages].flatMap((each) => areas.map((area) => fetchLater(each, area)))).then(() => undefined);
+}
+
+/** The words of later areas, in the language shown, and in the one it's changing to. */
 export function loadWords(areas: readonly LaterArea[]): Promise<void> {
   for (const area of areas) wanted.add(area);
-  return Promise.all(areas.map((area) => fetchLater(currentLanguage(), area))).then(() => undefined);
+  return Promise.all([fetchIn(currentLanguage(), areas), changingTo && fetchIn(changingTo, areas)]).then(() => undefined);
 }
 
 /**
@@ -126,13 +136,22 @@ let asked = 0;
  * The single place the language is chosen: English until someone signs
  * in, their profile's then (`useLanguage`, App.tsx). Any later area's
  * words already wanted are fetched in it first, so nothing shows half
- * in one language; until then, the one before stays.
+ * in one language; until then, the one before stays. Words that don't
+ * come (the network's down) don't hold it back: English's stand in, as
+ * for any a language lacks.
  */
 export async function setLanguage(language: Language): Promise<void> {
   const mine = ++asked;
-  if (i18next.language !== language) {
-    await Promise.all([...wanted].map((area) => fetchLater(language, area)));
+  changingTo = i18next.language !== language ? language : undefined;
+  if (changingTo) {
+    // Until no area is wanted that it hasn't fetched: a page may ask for one meanwhile.
+    for (let done = 0; done < wanted.size && mine === asked; ) {
+      const areas = [...wanted];
+      done = areas.length;
+      await fetchIn(language, areas).catch(() => {});
+    }
     if (mine !== asked) return;
+    changingTo = undefined;
     await i18next.changeLanguage(language);
   }
   if (mine === asked && typeof document !== "undefined") document.documentElement.lang = TAGS[language];
@@ -146,11 +165,13 @@ export async function setLanguage(language: Language): Promise<void> {
  */
 export function useLanguage(language: Language | undefined): boolean {
   // Drawn again once the language changes.
-  useTranslation();
+  const { i18n: shown } = useTranslation();
+  const now = shown.language;
   useEffect(() => {
-    if (language) void setLanguage(language);
-  }, [language]);
-  return !language || i18next.language === language;
+    // Asked again if something else changes it meanwhile.
+    if (language && now !== language) void setLanguage(language);
+  }, [language, now]);
+  return !language || now === language;
 }
 
 /** The language shown. */

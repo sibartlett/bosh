@@ -2,7 +2,7 @@
 // the shell (DESIGN.md#the-shell) around Home, the libraries, a work's
 // page and search; the player covers the whole window.
 import { useQuery } from "@tanstack/react-query";
-import { lazy, Suspense, type ReactNode } from "react";
+import { lazy, Suspense, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Navigate, Outlet, Route, Routes, useLocation, useOutletContext } from "react-router";
 import type { Me } from "./api";
@@ -59,9 +59,7 @@ function Pages() {
         element={
           <LoadBoundary what={t("loads.setup")}>
             <Suspense fallback={<Starting />}>
-              <SignedOut>
-                <SetupPage />
-              </SignedOut>
+              <SetupPage />
             </Suspense>
           </LoadBoundary>
         }
@@ -173,8 +171,11 @@ function WithMe({ children }: { children: (me: Me) => ReactNode }) {
 function SignedIn({ children }: { children: (me: Me) => ReactNode }) {
   const setup = useQuery(setupQuery);
   const me = useQuery({ ...meQuery, enabled: setup.data?.needed === false });
-  // Their profile's language, before anything of theirs is drawn.
+  // Their profile's language, before anything of theirs is drawn; once
+  // drawn, a change redraws the page in place rather than starting it over.
   const shown = useLanguage(me.data ? languageOf(me.data) : undefined);
+  const drawn = useRef(false);
+  if (shown && me.data) drawn.current = true;
   // Only when nothing is known yet: a failure later leaves the page as it
   // is (in the shell, the server bar says when the server is out of reach).
   if (setup.error && !setup.data)
@@ -193,7 +194,7 @@ function SignedIn({ children }: { children: (me: Me) => ReactNode }) {
         <Problem error={me.error} retry={() => void me.refetch()} />
       </Outside>
     );
-  if (!me.data || !shown) return <Starting />;
+  if (!me.data || !(shown || drawn.current)) return <Starting />;
   // A password an administrator set: the person's own first (the server
   // refuses the rest until then). Absent from older servers: as false.
   if (me.data.account.password_change_needed === true) return <ChoosePasswordPage me={me.data} />;
@@ -211,8 +212,10 @@ function languageOf(_me: Me): Language {
 }
 
 /**
- * A page of no one signed in (sign-in, setup, an invitation), in English
- * (main.tsx): the language of whoever was signed in goes as they sign out.
+ * A page of no one signed in (sign-in, an invitation), in English
+ * (main.tsx): the language of whoever was signed in goes as they sign
+ * out. Setup keeps the one shown: English at first, the owner's when
+ * they come back to finish it.
  */
 function SignedOut({ children }: { children: ReactNode }) {
   return useLanguage("en") ? children : <Starting />;
