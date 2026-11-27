@@ -749,16 +749,18 @@ one set of rows (`queue.js`, `queue.css`; **Mockup states → Queue**).
      columns stay put.
   3. **Next in Slow Horses** (or the playlist's name): the source's next
      three, still and "S5 E5 · Circus" with its length, with no controls,
-     and a hint: "These play in order once Up next is done."
+     and a hint: "These play in order once Up next is done." While an
+     extra plays, one hint at the end says instead: "Nothing plays after
+     an extra: these wait for the next title you play."
   4. At the foot, under a rule, **Autoplay**: the profile's switch, on
      `spring-soft` when on, with what it does beneath ("The next one plays
      after a 10-second count. For your profile, on every device.").
 - **Removing, clearing and shuffling** say so at the panel's top in a
   faint note, "Removed The Sheep Detectives." with **Undo** (underlined,
-  `spring`); focus moves to the next row, or to Up next's heading (after
-  Shuffle, it stays on Shuffle). Moves are said to screen readers only; focus stays on the button pressed, now
-  in its new row. A drag let go outside the list, or ended with Escape,
-  puts the row back.
+  `spring`); focus moves to the next row, or to Up next's heading
+  (after Shuffle, it stays on Shuffle). Moves are said to screen readers
+  only; focus stays on the button pressed, now in its new row. A drag
+  let go outside the list, or ended with Escape, puts the row back.
 - **Empty**: Up next with nothing in it shows the empty pattern small,
   inside the section: the queue icon in a faint chip, "Nothing added
   yet", and how to add ("To add a film or episode, choose Add to queue in

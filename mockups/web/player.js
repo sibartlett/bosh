@@ -741,7 +741,8 @@ function minimize() {
   setInert(false);
   if (document.fullscreenElement) document.exitFullscreen?.();
   P.open = false;
-  if (!keep) { stop(); return; }
+  // After the route that's drawing now, which still saw something playing.
+  if (!keep) { stop(); setTimeout(dropQueueActions, 0); return; }
   P.mini = true; P.idle = false;
   document.body.classList.add('has-mini');
   sync();

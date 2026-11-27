@@ -171,9 +171,10 @@ BQ.body = (t, now, pre) => {
   const head = `<div class="q-head"><h4 id="${pre}-next" tabindex="-1">Up next${l.length ? ` <span class="q-count">${l.length}</span>` : ''}</h4>
     ${l.length > 1 ? `<button type="button" class="q-link" data-q="shuffle">${qIcon('shuffle')}Shuffle</button>` : ''}${l.length ? `<button type="button" class="q-link" data-q="clear">Clear</button>` : ''}</div>`;
   const source = src.length ? `<section class="q-section" aria-labelledby="${pre}-src"><h4 id="${pre}-src">Next in ${esc(name)}</h4>
-    <ol class="q-list is-source">${src.map(sourceRow).join('')}</ol>${now?.alone && l.length ? '' : `<p class="q-hint">${now?.alone ? 'They wait: nothing plays after an extra.' : l.length ? 'These play in order once Up next is done.' : 'These play in order.'}</p>`}</section>` : '';
-  const wait = now?.alone && l.length ? '<p class="q-hint">They wait: nothing plays after an extra.</p>' : '';
-  return `${nowRow}<section class="q-section" aria-labelledby="${pre}-next">${head}${upNext}${wait}</section>${source}`;
+    <ol class="q-list is-source">${src.map(sourceRow).join('')}</ol>${now?.alone ? '' : `<p class="q-hint">${l.length ? 'These play in order once Up next is done.' : 'These play in order.'}</p>`}</section>` : '';
+  // An extra plays on its own: one hint, after both lists, says they wait.
+  const wait = now?.alone && (l.length || src.length) ? '<p class="q-hint">Nothing plays after an extra: these wait for the next title you play.</p>' : '';
+  return `${nowRow}<section class="q-section" aria-labelledby="${pre}-next">${head}${upNext}</section>${source}${wait}`;
 };
 BQ.autoplaySwitch = pre => `<div class="q-foot"><label class="q-switch" for="${pre}-auto"><input type="checkbox" role="switch" id="${pre}-auto" data-q-autoplay${BQ.autoplay ? ' checked' : ''} aria-describedby="${pre}-auto-hint"><span class="q-track" aria-hidden="true"></span><span>Autoplay</span></label>
   <p class="q-hint" id="${pre}-auto-hint">${BQ.autoplay ? 'The next one plays after a 10-second count. For your profile, on every device.' : 'Off: when one ends, the next waits for you. For your profile, on every device.'}</p></div>`;
@@ -205,7 +206,8 @@ document.addEventListener('click', e => {
   if (act === 'clear') { const was = BQ.clear(t); undo = () => { BQ.list(t).push(...was); BQ.changed(t); }; host.dispatchEvent(new CustomEvent('queue-said', { detail: { focus: '.q-head h4', note: 'Up next is clear.', undo: true } })); return; }
   if (act === 'shuffle') { const was = BQ.shuffle(t); undo = () => {
     // The order before, for the entries still here; any added since stay last.
-    const l = BQ.list(t), ids = new Set(l.map(x => x.id)), before = was.filter(x => ids.has(x.id)), since = l.filter(x => !was.includes(x));
+    const l = BQ.list(t), byId = new Map(l.map(x => [x.id, x])), wasIds = new Set(was.map(x => x.id));
+    const before = was.filter(x => byId.has(x.id)).map(x => byId.get(x.id)), since = l.filter(x => !wasIds.has(x.id));
     l.splice(0, Infinity, ...before, ...since); BQ.changed(t);
   }; host.dispatchEvent(new CustomEvent('queue-said', { detail: { focus: '[data-q="shuffle"]', note: 'Up next is shuffled.', undo: true } })); return; }
   if (act === 'undo' && undo) { const u = undo; undo = null; u(); host.dispatchEvent(new CustomEvent('queue-said', { detail: { focus: '.q-head h4', say: 'Undone.' } })); return; }
@@ -223,7 +225,7 @@ document.addEventListener('change', e => {
 let dragging = null, dragHome = null;
 document.addEventListener('dragstart', e => { const r = e.target.closest?.('.q-row[data-entry]'); if (!r) return; dragging = r; dragHome = r.nextSibling; r.classList.add('is-dragging'); e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', r.dataset.entry); } catch {} });
 document.addEventListener('dragover', e => {
-  if (!dragging || e.target.closest?.('.q-list') !== dragging.parentElement) return;
+  if (!dragging?.isConnected || e.target.closest?.('.q-list') !== dragging.parentElement) return;
   e.preventDefault(); // anywhere in its own list, the row can be let go
   const over = e.target.closest('.q-row[data-entry]'); if (!over || over === dragging) return;
   const r = over.getBoundingClientRect(); over.parentElement.insertBefore(dragging, e.clientY < r.top + r.height / 2 ? over : over.nextSibling);
@@ -302,7 +304,7 @@ function drawCastQueue(focus, note) {
   v.dataset.qTarget = i;
   v.innerHTML = `<div class="cq-head"><button type="button" class="cq-back" data-cast-queue-back aria-label="Back to Casting">${qIcon('back', '')}</button><h2 id="cq-title">Queue on ${esc(devices[i][0])}</h2><button type="button" class="dp-done" popovertarget="device-picker" popovertargetaction="hide">Done</button></div>
     ${note?.note ? `<p class="q-note">${esc(note.note)}${note.undo ? ` <button type="button" class="q-link" data-q="undo">Undo</button>` : ''}</p>` : ''}
-    <div class="cq-body">${BQ.body(i, { spec: c.spec || c.title[0], left: c.paused ? 'Paused' : 'Playing' }, 'cq')}</div>`;
+    <div class="cq-body">${BQ.body(i, { spec: c.spec || c.title[0], left: c.paused ? 'Paused' : 'Playing', alone: /\/extra-/.test(c.spec || '') }, 'cq')}</div>`;
   v.setAttribute('aria-labelledby', 'cq-title');
   picker.classList.add('showing-queue');
   const say = note?.say || note?.note; if (say) { const s = document.getElementById('work-status'); s.textContent = ''; setTimeout(() => { s.textContent = say; }, 60); }
