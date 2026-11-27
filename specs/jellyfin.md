@@ -265,7 +265,8 @@ same limits as the server's own API: an episode is seen where its show is.
   `SortName`, `PremiereDate`, `DateCreated`, `DatePlayed` or
   `ProductionYear`; filtered by `IsPlayed` (a season is played when
   every episode here is; a show, every one here but its specials, as
-  [catalog.md](catalog.md#next-up) counts) and `IsResumable`. Items named by `Ids`
+  [catalog.md](catalog.md#next-up) counts, or its specials when they're
+  all it has here) and `IsResumable`. Items named by `Ids`
   come in the order asked unless a sort is.
 - **`/Shows/{id}/Seasons`**, with `IsMissing`, `IsSpecialSeason` and
   `AdjacentTo`; **`/Shows/{id}/Episodes`**, with `SeasonId` (Swiftfin
@@ -275,7 +276,8 @@ same limits as the server's own API: an episode is seen where its show is.
   come in its run's order, specials after.
 - **Missing and to-air episodes** and seasons with nothing here are
   listed only with `IsMissing=true`, with `LocationType` `Virtual`, as
-  Jellyfin does with missing episodes not shown.
+  Jellyfin does with missing episodes not shown; named by `Ids`, or
+  opened by id, they're there unless `IsMissing=false`.
 - **Specials** are season 0. `AirsBeforeSeasonNumber` and the like aren't
   sent: the catalog has no such data yet.
 - **A file of two episodes** is one item, the first's, with

@@ -79,7 +79,7 @@ async fn mark(jellyfin: &Jellyfin, caller: &Caller, id: &str, mark: Mark) -> JfR
     if let Some(kind @ ("show" | "season")) = kind.as_deref() {
         return mark_episodes(jellyfin, caller, work, kind == "show", mark).await;
     }
-    // Read before the first mark, so a failure leaves none.
+    // Read before the first mark, so a failed read leaves no mark.
     let joined = if kind.as_deref() == Some("episode") { joined(jellyfin, caller, work).await? } else { Vec::new() };
     let marked = catalog.mark_watched(profile, work, mark).await?.ok_or(JfError::NotFound)?;
     for joined in joined {
