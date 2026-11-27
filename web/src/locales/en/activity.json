@@ -1,0 +1,127 @@
+{
+  "title": "Activity",
+  "line": "What's playing, what the server is doing, and what was watched.",
+  "notAdmin": "Activity is for the server's administrators: what's playing, what the server is doing and what was watched. Ask the owner if you need something from it.",
+  "goHome": "Go to Home",
+  "tabs": {
+    "label": "Activity",
+    "dashboard": "Dashboard",
+    "history": "History"
+  },
+  "methods": {
+    "direct": "As it is",
+    "remux": "Streamed",
+    "audio": "Streamed · Audio converted",
+    "transcode": "Video converted"
+  },
+  "dashboard": {
+    "over": "Over",
+    "ranges": {
+      "24h": "24 hours",
+      "7d": "7 days",
+      "30d": "30 days"
+    },
+    "spoken": {
+      "24h": "The last 24 hours",
+      "7d": "The last 7 days",
+      "30d": "The last 30 days"
+    },
+    "nothingYet": "Nothing yet. The charts fill in as people watch.",
+    "noSamples": "Nothing yet. The charts fill in as Bosh runs.",
+    "now": "Now",
+    "thisHour": "This hour",
+    "hour": "Hour",
+    "day": "Day",
+    "total": "Total",
+    "showTable": "Show as a table",
+    "readEach_hour": "{{label}}. Use the left and right arrows to read each hour.",
+    "readEach_day": "{{label}}. Use the left and right arrows to read each day.",
+    "streams": {
+      "title": "Sessions, by how they play",
+      "busiestHour": "Busiest at <b>{{when}}</b>: <b>{{count, number}}</b> sessions at once. Ordered by how much the server does for each.",
+      "busiestDay": "Busiest on <b>{{when}}</b>: <b>{{count, number}}</b> plays. Ordered by how much the server does for each.",
+      "direct": "As it is",
+      "streamed": "Streamed, or audio converted",
+      "video": "Video converted",
+      "spoken": "Sessions by how they play, {{range, lowercase}}"
+    },
+    "conversions": {
+      "title": "The transcoder's video conversions",
+      "atLimit": "At the limit of <b>{{limit, number}}</b> for <b>{{duration}}</b> in all.",
+      "underLimit": "Never at the limit of <b>{{limit, number}}</b>.",
+      "most": "At most <b>{{count, number}}</b> at once.",
+      "none": "No video was converted.",
+      "hardware": "<b>{{share}}</b> converted with the hardware, the rest on the processor.",
+      "limit": "Limit: {{limit, number}}",
+      "series": "Most at once",
+      "spoken": "Video conversions at once, {{range, lowercase}}",
+      "spokenLimit": "Video conversions at once, {{range, lowercase}}, against the limit of {{limit, number}}"
+    },
+    "memory": {
+      "title": "Memory",
+      "averaged": "Bosh averaged <b>{{bosh}}</b>; the whole computer <b>{{computer}}</b> of {{total}}.",
+      "computer": "This computer",
+      "bosh": "Bosh",
+      "spoken": "Memory in use, this computer and Bosh, {{range, lowercase}}",
+      "inAll": "{{total}} in all"
+    },
+    "processor": {
+      "title": "The processor",
+      "averaged": "Bosh averaged <b>{{bosh}}</b>; the whole computer <b>{{computer}}</b>.",
+      "computer": "This computer",
+      "bosh": "Bosh",
+      "spoken": "Processor use, this computer and Bosh, {{range, lowercase}}"
+    },
+    "disks": {
+      "title": "Free space",
+      "line": "A row per disk, naming what Bosh keeps on it.",
+      "free": "{{free}} free of {{total}}",
+      "data": "the data folder",
+      "transcoding": "transcoding",
+      "backups": "backups",
+      "none": "Bosh couldn't read its disks.",
+      "low": "Under 5 GB or 5% free.",
+      "lowData": "Background work pauses until there's room.",
+      "lowTranscoding": "The transcoder clears old segments first.",
+      "lowBackups": "Backups older than the newest three are removed.",
+      "lowLibrary": "New files may not fit: make room, or move the library to a bigger disk.",
+      "lowTitle_one": "Space is low on the disk with {{names}}.",
+      "lowTitle_other": "Space is low on the disks with {{names}}.",
+      "lowLine": "Under 5 GB or 5% free. Each disk's row in Free space says what Bosh does about it."
+    },
+    "later": {
+      "title": "Later phases",
+      "network": "<b>The network</b>: what was sent, at home and away, and what was relayed, in a later version.",
+      "liveTv": "<b>Live TV connections, by provider</b>, with Live TV in phase 3: each provider's connections in use against its limit, over time.",
+      "paired": "<b>Paired servers</b>, with pairing in phases 2 and 4: what each one's viewers use here, what this server uses of theirs, and what was relayed."
+    }
+  },
+  "history": {
+    "filters": "Filter plays",
+    "profile": "Profile",
+    "library": "Library",
+    "device": "Device",
+    "all": "All",
+    "clear": "Clear filters",
+    "today": "Today",
+    "yesterday": "Yesterday",
+    "plays_one": "{{count, number}} play",
+    "plays_other": "{{count, number}} plays",
+    "episode": "S{{season}} E{{episode}} · “{{title}}”",
+    "watchingNow": "Watching now",
+    "finished": "Finished",
+    "stoppedAt": "Stopped at {{share}}",
+    "more": "Show earlier plays",
+    "noneTitle": "No plays yet",
+    "none": "Every play shows here: who watched what, on which device, for how long and how it played.",
+    "noMatchTitle": "No plays match",
+    "noMatch": "Nothing was played with these filters. Try fewer of them.",
+    "kept": {
+      "3m": "Plays are kept for 3 months.",
+      "1y": "Plays are kept for a year.",
+      "2y": "Plays are kept for 2 years.",
+      "forever": "Plays are kept forever."
+    },
+    "change": "Change in Settings → Server"
+  }
+}

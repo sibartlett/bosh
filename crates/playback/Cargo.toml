@@ -24,11 +24,22 @@ serde_json.workspace = true
 sha2.workspace = true
 sources-api.workspace = true
 sqlx.workspace = true
+# The computer's and Bosh's processor and memory, for Activity
+# (ops.md#metrics): its processor and memory parts only.
+sysinfo = { version = "0.40.4", default-features = false, features = ["system"] }
 thiserror.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "process", "sync", "time"] }
 tracing.workspace = true
 transcoder-api.workspace = true
 uuid.workspace = true
+
+# Free space by disk (ops.md#metrics): the disk a folder is on, read
+# directly on Unix, and from the system's list of disks on Windows.
+[target.'cfg(unix)'.dependencies]
+rustix.workspace = true
+
+[target.'cfg(not(unix))'.dependencies]
+sysinfo = { version = "0.40.4", default-features = false, features = ["system", "disk"] }
 
 [dev-dependencies]
 axum.workspace = true

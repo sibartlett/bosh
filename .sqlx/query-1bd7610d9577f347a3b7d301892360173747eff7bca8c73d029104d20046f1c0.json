@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO history_settings (id, keep_months) VALUES (1, ?1)\n             ON CONFLICT (id) DO UPDATE SET keep_months = excluded.keep_months",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "1bd7610d9577f347a3b7d301892360173747eff7bca8c73d029104d20046f1c0"
+}

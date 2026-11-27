@@ -29,6 +29,7 @@ mod connections;
 mod error;
 pub mod events;
 pub mod gate;
+mod history;
 mod household;
 mod invitations;
 mod language;
@@ -44,6 +45,7 @@ mod profile_limits;
 mod quick_connect;
 mod remote;
 mod search;
+mod server_numbers;
 mod settings;
 mod setup;
 mod time;
@@ -184,6 +186,8 @@ pub(crate) struct Inner {
     pub(crate) fetcher: OnceLock<Arc<metadata::Fetcher>>,
     /// Set once the server has playback ([`Api::with_playback`]).
     pub(crate) playback: OnceLock<playback::Playback>,
+    /// The server's numbers, for Activity ([`Api::with_machine`]).
+    pub(crate) machine: OnceLock<playback::Machine>,
     /// Set once the server casts ([`Api::with_casting`]).
     pub(crate) casting: OnceLock<cast::Casting>,
     /// The scanner and the watcher, for scans' progress and how each
@@ -272,6 +276,7 @@ impl Api {
             blobs: OnceLock::new(),
             fetcher: OnceLock::new(),
             playback: OnceLock::new(),
+            machine: OnceLock::new(),
             casting: OnceLock::new(),
             scans: OnceLock::new(),
             pictures: OnceLock::new(),
@@ -308,6 +313,14 @@ impl Api {
         playback.set_limits(Arc::new(profile_limits::LimitsNow(self.state.seer.clone())));
         // Set once, as the API is made.
         let _ = self.state.playback.set(playback);
+        self
+    }
+
+    /// Reads the server's numbers from `machine`, for Activity: without it,
+    /// they answer `unavailable`.
+    pub fn with_machine(self, machine: playback::Machine) -> Self {
+        // Set once, as the API is made.
+        let _ = self.state.machine.set(machine);
         self
     }
 
@@ -465,6 +478,7 @@ async fn keep_search(search: catalog::Search, mut stopping: watch::Receiver<bool
         (name = "remote", description = "Remote control: the account's players, and commands to them"),
         (name = "household", description = "Profiles' limits, labels on works, and what a profile sees"),
         (name = "cast", description = "Casting to the network's Google Cast and AirPlay devices, and Settings → Network"),
+        (name = "activity", description = "Activity, for administrators: the server's numbers, the dashboard and History"),
     ),
     components(schemas(ErrorCode, EventType, remote::RemoteIn, remote::RemoteOut)),
 )]
@@ -593,8 +607,19 @@ fn limits_and_settings() -> OpenApiRouter<AppState> {
         .routes(routes!(network::forget_pairing))
 }
 
+/// Activity's numbers and History, and how long History is kept.
+fn activity_numbers_and_history() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(server_numbers::server))
+        .routes(routes!(server_numbers::dashboard))
+        .routes(routes!(history::list))
+        .routes(routes!(history::get_kept, history::set_kept))
+        .routes(routes!(history::kept_out))
+}
+
 fn routes() -> OpenApiRouter<AppState> {
     let api = the_server_and_signing_in()
+        .merge(activity_numbers_and_history())
         .merge(people())
         .merge(apps_and_devices())
         .merge(libraries_and_works())

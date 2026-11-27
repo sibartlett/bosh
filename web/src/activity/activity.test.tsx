@@ -1,0 +1,253 @@
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { forgetShellShown } from "../shell/Shell";
+import { at, me, serve, start, type Handler } from "../testing";
+
+const hour = 3_600_000;
+
+/** 24 hours' buckets ending this hour: quiet nights, busy evenings, one hour at the limit. */
+function day24() {
+  const now = new Date();
+  now.setMinutes(0, 0, 0);
+  return Array.from({ length: 24 }, (_, i) => {
+    const busy = i === 20;
+    return {
+      start: new Date(now.getTime() - (23 - i) * hour).toISOString(),
+      plays: { direct: busy ? 3 : 1, streamed: busy ? 2 : 0, video: busy ? 3 : 0 },
+      video_conversions: busy ? 4 : 0,
+      cpu_computer: i < 2 ? null : busy ? 62 : 12,
+      cpu_bosh: i < 2 ? null : busy ? 41 : 3,
+      memory_used: 6e9,
+      memory_total: 16e9,
+      memory_bosh: 1.2e9,
+    };
+  });
+}
+
+const disks = [
+  { free_bytes: 2.1e12, total_bytes: 4e12, low: false, holds: [{ what: "data", path: "/var/lib/bosh" }, { what: "transcoding", path: "/var/lib/bosh/transcode" }] },
+  { free_bytes: 3e9, total_bytes: 8e12, low: true, holds: [{ what: "library", name: "Movies", path: "/volume1/movies" }] },
+];
+const numbers = { hour: [], transcoder: { up: true, streams: 0, video: 0, hardware: 0, software: 0 }, disks };
+
+const play = (id: string, started: number, more: object = {}) => ({
+  id,
+  profile: { id: "pp", name: "Priya" },
+  work: { id: `w${id}`, kind: "movie", title: `Film ${id}`, year: 2020 },
+  library: { id: "lm", name: "Movies" },
+  device: { name: "Living Room Apple TV", kind: "jellyfin", app: "Swiftfin", version: "1.3" },
+  method: "transcode",
+  started: new Date(started).toISOString(),
+  ended: new Date(started + 47 * 60_000).toISOString(),
+  played_ms: 47 * 60_000,
+  position_ms: 47 * 60_000,
+  duration_ms: 47 * 60_000,
+  finished: true,
+  ...more,
+});
+const choices = {
+  profiles: [
+    { id: "pp", name: "Priya" },
+    { id: "pk", name: "Kids" },
+  ],
+  libraries: [{ id: "lm", name: "Movies" }],
+  devices: ["Kitchen TV", "Living Room Apple TV"],
+};
+
+function signedIn(more: Record<string, Handler> = {}, who: object = me) {
+  const asked: string[] = [];
+  const sent = serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: who }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/activity/server": () => ({ status: 200, body: numbers }),
+    "GET /api/v1/activity/dashboard": (_, url) => {
+      asked.push(url.search);
+      return { status: 200, body: { range: url.searchParams.get("range") ?? "24h", buckets: day24(), video_limit: 4, hardware_share: 0.91, minutes_at_limit: 12 } };
+    },
+    ...Object.fromEntries(
+      Object.entries(more).map(([route, handler]) => [
+        route,
+        (body: unknown, url: URL) => {
+          asked.push(url.search);
+          return handler(body, url);
+        },
+      ]),
+    ),
+  });
+  return { sent, asked };
+}
+
+beforeEach(() => {
+  vi.stubGlobal("scrollTo", vi.fn());
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  forgetShellShown();
+});
+
+test("the dashboard's charts say what matters, read out under the arrow keys, and change range", async () => {
+  const { asked } = signedIn();
+  start("/activity");
+  await waitFor(() => expect(at.current).toBe("/activity/dashboard"));
+  expect(await screen.findByRole("heading", { level: 1, name: "Activity" })).toBeTruthy();
+  const streams = await screen.findByRole("region", { name: "Sessions, by how they play" });
+  expect(within(streams).getByText(/at once\. Ordered by how much the server does/).textContent).toMatch(/Busiest at .+: 8 sessions at once/);
+  // A legend, as there's more than one series.
+  for (const key of ["As it is", "Streamed, or audio converted", "Video converted"]) expect(within(streams).getAllByText(key).length).toBeGreaterThan(0);
+
+  const conversions = screen.getByRole("region", { name: "The transcoder's video conversions" });
+  expect(conversions.textContent).toMatch(/At the limit of 4 for 12 min in all\. 91% converted with the hardware/);
+  expect(screen.getByRole("region", { name: "The processor" }).textContent).toMatch(/Bosh averaged \d+%; the whole computer \d+%/);
+  expect(screen.getByRole("region", { name: "Memory" }).textContent).toMatch(/Bosh averaged 1\.2\sGB; the whole computer 6\sGB of 16\sGB/);
+
+  // The arrow keys read each hour; End is this hour.
+  const plot = within(streams).getByRole("group", { name: /Use the left and right arrows to read each hour/ });
+  fireEvent.focus(plot);
+  fireEvent.keyDown(plot, { key: "Home" });
+  fireEvent.keyDown(plot, { key: "ArrowRight" });
+  fireEvent.keyDown(plot, { key: "End" });
+  await waitFor(() => expect(plot.textContent).toMatch(/This hour.*As it is: 1.*Total: 1/));
+
+  // Show as a table: a row an hour.
+  expect(within(streams).getAllByRole("row")).toHaveLength(25);
+
+  await userEvent.click(screen.getByRole("radio", { name: "The last 7 days" }));
+  await waitFor(() => expect(asked).toContain("?range=7d"));
+  expect(at.current).toBe("/activity/dashboard?range=7d");
+});
+
+test("free space names what each disk holds, and a low one says what Bosh does about it", async () => {
+  signedIn();
+  start("/activity/dashboard");
+  const free = await screen.findByRole("region", { name: "Free space" });
+  await waitFor(() => expect(within(free).getAllByRole("listitem")).toHaveLength(2));
+  const [first, second] = within(free).getAllByRole("listitem");
+  expect(first?.textContent).toMatch(/The data folder and transcoding.*2\.1\sTB free of 4\.0\sTB/);
+  expect(first?.textContent).not.toMatch(/Under 5 GB/);
+  expect(second?.textContent).toMatch(/Movies.*3\.0\sGB free of 8\.0\sTB.*Under 5 GB or 5% free\..*New files may not fit/);
+  expect(screen.getByText("Space is low on the disk with Movies.")).toBeTruthy();
+});
+
+test("History lists plays by day, filters them in the address, shows earlier ones and says how long they're kept", async () => {
+  const now = Date.now();
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  const today = Math.max(startOfToday.getTime() + 60_000, now - hour);
+  const yesterday = startOfToday.getTime() - 3 * hour;
+  const { asked } = signedIn({
+    "GET /api/v1/activity/history": (_, url) => {
+      if (url.searchParams.get("before"))
+        return { status: 200, body: { items: [play("3", yesterday - 30 * hour)], choices, kept: "1y" } };
+      if (url.searchParams.get("profile") === "pk") return { status: 200, body: { items: [], choices, kept: "1y" } };
+      return {
+        status: 200,
+        body: {
+          items: [
+            play("1", today, { ended: null, finished: false, position_ms: 10 * 60_000 }),
+            play("2", yesterday, {
+              work: { id: "w2", kind: "episode", title: "Bad Dates", season: 5, episode: 1, show: { id: "s", name: "Slow Horses" } },
+              library: { id: "ls", name: "Shows" },
+              method: "direct",
+              finished: false,
+              position_ms: 41 * 60_000,
+              duration_ms: 100 * 60_000,
+            }),
+          ],
+          next: "1700000000000.abc",
+          choices,
+          kept: "1y",
+        },
+      };
+    },
+  });
+  start("/activity/history");
+  expect(await screen.findByRole("heading", { level: 2, name: "Today" })).toBeTruthy();
+  expect(screen.getByRole("heading", { level: 2, name: "Yesterday" })).toBeTruthy();
+  const rows = screen.getAllByRole("listitem");
+  expect(rows[0]?.textContent).toMatch(/Film 1.*2020 · Movies.*Priya.*Living Room Apple TV.*Video converted.*47 min.*Watching now/);
+  expect(rows[1]?.textContent).toMatch(/Slow Horses.*S5 E1 · “Bad Dates” · Shows.*As it is.*Stopped at 41%/);
+  expect(screen.getByText("Plays are kept for a year.")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Change in Settings → Server" }).getAttribute("href")).toBe("/settings/server#server-history");
+
+  await userEvent.click(screen.getByRole("button", { name: "Show earlier plays" }));
+  expect(await screen.findByText("Film 3")).toBeTruthy();
+  expect(asked).toContain("?before=1700000000000.abc");
+  expect(screen.queryByRole("button", { name: "Show earlier plays" })).toBeNull();
+
+  await userEvent.selectOptions(screen.getByLabelText("Profile"), "pk");
+  expect(await screen.findByRole("heading", { name: "No plays match" })).toBeTruthy();
+  expect(at.current).toBe("/activity/history?profile=pk");
+  await userEvent.click(screen.getAllByRole("button", { name: "Clear filters" })[0]!);
+  await waitFor(() => expect(at.current).toBe("/activity/history"));
+  expect(await screen.findByText("Film 1")).toBeTruthy();
+});
+
+test("a server with no plays yet says what History will show", async () => {
+  signedIn({ "GET /api/v1/activity/history": () => ({ status: 200, body: { items: [], choices: { profiles: [], libraries: [], devices: [] }, kept: "forever" } }) });
+  start("/activity/history");
+  expect(await screen.findByRole("heading", { name: "No plays yet" })).toBeTruthy();
+  expect(screen.getByText("Plays are kept forever.")).toBeTruthy();
+  expect(screen.queryByLabelText("Profile")).toBeNull();
+});
+
+test("a member reaching Activity reads who it's for, and asks nothing of the server", async () => {
+  const { sent } = signedIn({}, { ...me, profile: { ...me.profile, role: "member" } });
+  start("/activity/history");
+  expect(await screen.findByRole("heading", { level: 1, name: "Activity" })).toBeTruthy();
+  expect(screen.getByText(/Activity is for the server's administrators/)).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Go to Home" })).toBeTruthy();
+  expect(sent.some((s) => s.route.startsWith("GET /api/v1/activity"))).toBe(false);
+});
+
+test("Settings → Server → History asks before a shorter time, naming the plays that go; a longer one just saves", async () => {
+  let keep = "1y";
+  const { sent, asked } = signedIn({
+    "GET /api/v1/server/settings": () => ({
+      status: 200,
+      body: { name: "Den", language: "en", country: "US", time_zone: "Europe/London", time_zone_set: false, host_time_zone: "Europe/London" },
+    }),
+    "GET /api/v1/server/history": () => ({ status: 200, body: { keep } }),
+    "PUT /api/v1/server/history": (body) => {
+      keep = (body as { keep: string }).keep;
+      return { status: 200, body: { keep } };
+    },
+    "GET /api/v1/server/history/kept-out": () => ({ status: 200, body: { plays: 1204, any: true, before: "2026-08-26T00:00:00Z" } }),
+  });
+  start("/settings/server");
+  const select = await screen.findByLabelText("Keep plays for");
+  expect((select as HTMLSelectElement).value).toBe("1y");
+
+  await userEvent.selectOptions(select, "3m");
+  const dialog = await screen.findByRole("dialog", { name: /Remove 1,204 plays from before Aug 2\d, 2026\?/ });
+  expect(asked).toContain("?keep=3m");
+  expect(sent.some((s) => s.route === "PUT /api/v1/server/history")).toBe(false);
+  await userEvent.click(within(dialog).getByRole("button", { name: "Keep 3 months" }));
+  await waitFor(() => expect(sent.filter((s) => s.route === "PUT /api/v1/server/history").map((s) => s.body)).toEqual([{ keep: "3m" }]));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+  await userEvent.selectOptions(screen.getByLabelText("Keep plays for"), "forever");
+  await waitFor(() => expect(sent.filter((s) => s.route === "PUT /api/v1/server/history").map((s) => s.body)).toEqual([{ keep: "3m" }, { keep: "forever" }]));
+  expect(sent.filter((s) => s.route === "GET /api/v1/server/history/kept-out")).toHaveLength(1);
+});
+
+test("another administrator shortening how long plays are kept is told every account's go, with no count", async () => {
+  signedIn(
+    {
+      "GET /api/v1/server/settings": () => ({
+        status: 200,
+        body: { name: "Den", language: "en", country: "US", time_zone: "Europe/London", time_zone_set: false, host_time_zone: "Europe/London" },
+      }),
+      "GET /api/v1/server/history": () => ({ status: 200, body: { keep: "1y" } }),
+      "GET /api/v1/server/history/kept-out": () => ({ status: 200, body: { any: true, before: "2026-08-26T00:00:00Z" } }),
+    },
+    { ...me, profile: { ...me.profile, role: "admin" } },
+  );
+  start("/settings/server");
+  await userEvent.selectOptions(await screen.findByLabelText("Keep plays for"), "3m");
+  const dialog = await screen.findByRole("dialog", { name: /^Remove the plays from before Aug 2\d, 2026\?$/ });
+  expect(within(dialog).getByText(/Every account's plays from before then go/)).toBeTruthy();
+});

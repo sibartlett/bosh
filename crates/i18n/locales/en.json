@@ -479,5 +479,12 @@
     "notWaiting": "No app is waiting with that code. Check it, or get a new one from the app: a code lasts 10 minutes and is used once.",
     "locked": "Too many wrong codes. Try again in a few minutes.",
     "off": "An administrator turned Quick Connect off."
+  },
+  "activity": {
+    "noNumbers": "The server isn't reading its numbers.",
+    "notARange": "The dashboard shows 24 hours, 7 days or 30 days.",
+    "notAFilter": "History's filters couldn't be read.",
+    "notAKeep": "Plays are kept for 3 months, 1 year, 2 years or for good.",
+    "unreadable": "History and the server's numbers couldn't be read."
   }
 }

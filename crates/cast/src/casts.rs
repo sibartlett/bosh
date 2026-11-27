@@ -662,6 +662,23 @@ impl Attempt<'_> {
         // goes on until this one plays.
         let who = Who { profile: self.caster.profile, device: self.casting.inner.context.new_id() };
         let playback = &self.casting.inner.playback;
+        // Named for History as the device's owner named it.
+        let about = playback::DeviceAbout {
+            kind: match self.device.protocol {
+                Protocol::Cast => playback::DeviceKind::Cast,
+                Protocol::AirPlay => playback::DeviceKind::Airplay,
+            },
+            name: self.device.name.clone(),
+            app: match self.device.protocol {
+                Protocol::Cast => "Google Cast",
+                Protocol::AirPlay => "AirPlay",
+            }
+            .to_owned(),
+            version: String::new(),
+        };
+        if let Err(err) = playback.describe_device(who.device, &about).await {
+            tracing::warn!("a cast device can't be named for History: {err}");
+        }
         let played = match playback.play(who, request.clone()).await {
             Err(PlayError::LimitReached { sessions, .. }) if self.make_room(&sessions).await => {
                 playback.play(who, request).await

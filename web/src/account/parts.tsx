@@ -35,7 +35,8 @@ export function Segmented<T extends string>(props: {
   /** The legend for screen readers only, where what's around it says it. */
   quietLegend?: boolean;
   value: T;
-  choices: { value: T; label: string; disabled?: boolean }[];
+  /** Each choice's label, and, where the label is short ("24 hours"), what it says in full to screen readers. */
+  choices: { value: T; label: string; spoken?: string; disabled?: boolean }[];
   onChange: (value: T) => void;
 }) {
   const name = useId();
@@ -59,6 +60,7 @@ export function Segmented<T extends string>(props: {
               value={choice.value}
               checked={props.value === choice.value}
               disabled={choice.disabled}
+              aria-label={choice.spoken}
               onChange={() => props.onChange(choice.value)}
               className="sr-only"
             />

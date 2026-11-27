@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM server_minutes WHERE minute < ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "fedc67669034a3b6947f52dfdb0130684f4e30f9283053200ef00ffff0a1bc5f"
+}

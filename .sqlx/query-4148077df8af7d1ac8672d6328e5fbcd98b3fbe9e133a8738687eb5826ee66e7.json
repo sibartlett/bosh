@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT t.id AS \"id: Uuid\", t.account_id AS \"account: Uuid\", t.profile_id AS \"profile: Uuid\",\n                      t.device_id, t.last_used, p.role, a.disabled AS \"disabled: bool\",\n                      a.password_change_needed AS \"password_change_needed: bool\"\n               FROM jellyfin_tokens t JOIN accounts a ON a.id = t.account_id JOIN profiles p ON p.id = t.profile_id\n               WHERE t.token_hash = ?1",
+  "query": "SELECT t.id AS \"id: Uuid\", t.account_id AS \"account: Uuid\", t.profile_id AS \"profile: Uuid\",\n                      t.device_id, t.app, t.version, t.device, t.last_used, p.role, a.disabled AS \"disabled: bool\",\n                      a.password_change_needed AS \"password_change_needed: bool\"\n               FROM jellyfin_tokens t JOIN accounts a ON a.id = t.account_id JOIN profiles p ON p.id = t.profile_id\n               WHERE t.token_hash = ?1",
   "describe": {
     "columns": [
       {
@@ -48,8 +48,41 @@
         }
       },
       {
-        "name": "last_used",
+        "name": "app",
         "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "jellyfin_tokens",
+            "name": "app"
+          }
+        }
+      },
+      {
+        "name": "version",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "jellyfin_tokens",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "name": "device",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "jellyfin_tokens",
+            "name": "device"
+          }
+        }
+      },
+      {
+        "name": "last_used",
+        "ordinal": 7,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -60,7 +93,7 @@
       },
       {
         "name": "role",
-        "ordinal": 5,
+        "ordinal": 8,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -71,7 +104,7 @@
       },
       {
         "name": "disabled: bool",
-        "ordinal": 6,
+        "ordinal": 9,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -82,7 +115,7 @@
       },
       {
         "name": "password_change_needed: bool",
-        "ordinal": 7,
+        "ordinal": 10,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -103,8 +136,11 @@
       false,
       false,
       false,
+      false,
+      false,
+      false,
       false
     ]
   },
-  "hash": "f41070faac37e441a197f524c6ffcf36b66455bf387b8fbdacb1ec1995f737ef"
+  "hash": "4148077df8af7d1ac8672d6328e5fbcd98b3fbe9e133a8738687eb5826ee66e7"
 }

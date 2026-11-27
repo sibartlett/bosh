@@ -59,7 +59,7 @@ pub(crate) async fn choose(state: &AppState, headers: &HeaderMap) -> Lang {
 
 /// The server's language, as the catalogs have it: read once, and again
 /// after Settings → Server changes it ([`forget_server_language`]).
-async fn server_language(state: &AppState) -> &'static str {
+pub(crate) async fn server_language(state: &AppState) -> &'static str {
     let reading = match state.server_language().get() {
         Ok(language) => return language,
         Err(reading) => reading,

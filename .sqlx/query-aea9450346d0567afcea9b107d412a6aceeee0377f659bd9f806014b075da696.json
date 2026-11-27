@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT keep_months FROM history_settings WHERE id = 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "keep_months",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "history_settings",
+            "name": "keep_months"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "aea9450346d0567afcea9b107d412a6aceeee0377f659bd9f806014b075da696"
+}

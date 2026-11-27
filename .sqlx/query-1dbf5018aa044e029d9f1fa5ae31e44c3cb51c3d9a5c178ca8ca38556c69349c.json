@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM history WHERE ended IS NOT NULL AND ended < ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "1dbf5018aa044e029d9f1fa5ae31e44c3cb51c3d9a5c178ca8ca38556c69349c"
+}

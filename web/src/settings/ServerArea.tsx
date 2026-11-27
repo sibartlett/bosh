@@ -12,6 +12,7 @@ import type { components } from "../schema";
 import { librariesQuery } from "../shell";
 import { Field, Notice, Problem, Skeleton } from "../ui";
 import { aboutFields, AreaHead, asError, Choose, fieldError, LaterNote, Section, useEdited, useSay } from "./common";
+import { HistoryKept } from "./HistoryKept";
 import { countryChoices, countryName, languageChoices, languageNameShown, timeZoneChoices, timeZoneName } from "./places";
 
 type Saved = components["schemas"]["ServerSettingsSaved"];
@@ -31,6 +32,7 @@ export function ServerArea() {
       {settings.error && <Problem error={settings.error} retry={() => void settings.refetch()} />}
       {settings.isPending && <Skeleton className="h-40 w-full max-w-[44rem]" />}
       {settings.data && <ServerForm {...settings.data} name={settings.data.name ?? ""} />}
+      <HistoryKept />
       <LaterNote>{t("server.later")}</LaterNote>
     </div>
   );

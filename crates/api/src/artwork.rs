@@ -32,7 +32,7 @@ pub(crate) const IMMUTABLE: &str = "private, max-age=31536000, immutable";
 const CHECKED: &str = "private, no-cache";
 
 /// A picture, as a listing gives it.
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, ToSchema, Clone)]
 pub(crate) struct PictureInfo {
     /// Where to fetch it.
     address: String,

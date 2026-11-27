@@ -1,0 +1,314 @@
+{
+  "db_name": "SQLite",
+  "query": "WITH me AS (SELECT account_id, role FROM profiles WHERE id = ?1)\n               SELECT h.id AS \"id!: Uuid\", h.profile_id AS \"profile!: Uuid\", p.name AS profile_name,\n                      (SELECT pp.updated FROM profile_pictures pp WHERE pp.profile_id = p.id) AS \"profile_picture?: i64\",\n                      w.id AS \"work!: Uuid\", w.kind, w.title, w.year,\n                      s.id AS \"show_id?: Uuid\", s.title AS \"show_title?\",\n                      (SELECT n.season FROM episode_numbers n WHERE n.work_id = w.id ORDER BY n.\"order\" = 'aired' DESC, n.\"order\" LIMIT 1) AS \"season?: i64\",\n                      (SELECT n.number FROM episode_numbers n WHERE n.work_id = w.id ORDER BY n.\"order\" = 'aired' DESC, n.\"order\" LIMIT 1) AS \"episode?: f64\",\n                      b.id AS \"library_id?: Uuid\", b.name AS \"library_name?\",\n                      h.device, h.device_kind, h.app, h.app_version, h.method, h.started, h.ended, h.played,\n                      h.position, h.duration, h.finished AS \"finished!: bool\"\n               FROM history h\n               JOIN profiles p ON p.id = h.profile_id\n               JOIN works w ON w.id = h.work_id\n               LEFT JOIN works s ON w.kind = 'episode' AND s.id = w.root_id AND s.id != w.id\n               LEFT JOIN libraries b ON b.id = h.library_id\n               WHERE ((SELECT role FROM me) = 1 OR p.account_id = (SELECT account_id FROM me)\n                      OR NOT EXISTS (SELECT 1 FROM profiles q WHERE q.account_id = p.account_id AND q.role IN (1, 2)))\n                 AND (SELECT role FROM me) IN (1, 2)\n                 AND (?2 IS NULL OR h.profile_id = ?2)\n                 AND (?3 IS NULL OR h.library_id = ?3)\n                 AND (?4 IS NULL OR h.device = ?4)\n                 AND (?5 IS NULL OR h.started < ?5 OR (h.started = ?5 AND h.id < ?6))\n               ORDER BY h.started DESC, h.id DESC\n               LIMIT ?7",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "history",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "profile!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "history",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "name": "profile_name",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "profile_picture?: i64",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "profile_pictures",
+            "name": "updated"
+          }
+        }
+      },
+      {
+        "name": "work!: Uuid",
+        "ordinal": 4,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "kind",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "title",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "year",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "year"
+          }
+        }
+      },
+      {
+        "name": "show_id?: Uuid",
+        "ordinal": 8,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "show_title?",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "season?: i64",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "episode_numbers",
+            "name": "season"
+          }
+        }
+      },
+      {
+        "name": "episode?: f64",
+        "ordinal": 11,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "episode_numbers",
+            "name": "number"
+          }
+        }
+      },
+      {
+        "name": "library_id?: Uuid",
+        "ordinal": 12,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "libraries",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "library_name?",
+        "ordinal": 13,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "libraries",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "device",
+        "ordinal": 14,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "history",
+            "name": "device"
+          }
+        }
+      },
+      {
+        "name": "device_kind",
+        "ordinal": 15,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "history",
+            "name": "device_kind"
+          }
+        }
+      },
+      {
+        "name": "app",
+        "ordinal": 16,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "history",
+            "name": "app"
+          }
+        }
+      },
+      {
+        "name": "app_version",
+        "ordinal": 17,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "history",
+            "name": "app_version"
+          }
+        }
+      },
+      {
+        "name": "method",
+        "ordinal": 18,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "history",
+            "name": "method"
+          }
+        }
+      },
+      {
+        "name": "started",
+        "ordinal": 19,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "history",
+            "name": "started"
+          }
+        }
+      },
+      {
+        "name": "ended",
+        "ordinal": 20,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "history",
+            "name": "ended"
+          }
+        }
+      },
+      {
+        "name": "played",
+        "ordinal": 21,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "history",
+            "name": "played"
+          }
+        }
+      },
+      {
+        "name": "position",
+        "ordinal": 22,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "history",
+            "name": "position"
+          }
+        }
+      },
+      {
+        "name": "duration",
+        "ordinal": 23,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "history",
+            "name": "duration"
+          }
+        }
+      },
+      {
+        "name": "finished!: bool",
+        "ordinal": 24,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "history",
+            "name": "finished"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "cde53dab9f2b888cdb9fee477901d07ed6dcda7be730b273192260d5488a34e7"
+}

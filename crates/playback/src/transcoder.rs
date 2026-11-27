@@ -219,6 +219,12 @@ impl Transcoder {
         answer(response).await.map(drop)
     }
 
+    /// What it's doing now: its processes, how many use the hardware, and
+    /// its jobs, for Activity's numbers (ops.md#metrics).
+    pub async fn status(&self) -> Result<transcoder_api::TranscoderStatus, TranscoderError> {
+        self.get_json("v1/status", SHORT_TIMEOUT).await
+    }
+
     /// Whether `other` is this transcoder, at the same address: the managed
     /// transcoder moves to a new one when it restarts.
     pub fn same_as(&self, other: &Transcoder) -> bool {

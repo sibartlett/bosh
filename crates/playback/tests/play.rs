@@ -2017,3 +2017,236 @@ async fn a_work_merged_into_one_out_of_reach_ends_its_sessions() {
     assert_eq!(s.playback.end_unseen(SAM, &catalog::Access::new(None, vec![twelve])).await, 1);
     assert!(matches!(s.playback.stream(&played.key, "file.mkv").await, Err(StreamError::Gone)));
 }
+
+/// The household History is tested with: an owner, another
+/// administrator, and a member, each an account of their own; SAM is
+/// the member's main profile.
+async fn household(s: &Setup) -> (Uuid, Uuid) {
+    let (owner, admin) = (Uuid::from_u128(901), Uuid::from_u128(902));
+    let mut tx = s.db.write().await.unwrap();
+    for (account, profile, name, role) in [
+        (Uuid::from_u128(801), owner, "Simon", 1),
+        (Uuid::from_u128(802), admin, "Jordan", 2),
+        (Uuid::from_u128(803), SAM, "Sam", 3),
+    ] {
+        sqlx::query("INSERT INTO accounts (id, name, created) VALUES (?1, ?2, 0)")
+            .bind(account)
+            .bind(name)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO profiles (id, account_id, name, role, main, created) VALUES (?1, ?2, ?3, ?4, 1, 0)")
+            .bind(profile)
+            .bind(account)
+            .bind(name)
+            .bind(role)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    (owner, admin)
+}
+
+async fn history_rows(s: &Setup) -> Vec<(Uuid, String, i64, Option<i64>, String)> {
+    sqlx::query_as("SELECT id, device, played, ended, method FROM history ORDER BY started")
+        .fetch_all(s.db.read())
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_play_is_written_once_it_plays_kept_up_to_date_and_closed_as_it_ends() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let (owner, _) = household(&s).await;
+    let about = playback::DeviceAbout {
+        kind: playback::DeviceKind::Jellyfin,
+        name: "Living Room Apple TV".into(),
+        app: "Swiftfin".into(),
+        version: "1.3".into(),
+    };
+    s.playback.describe_device(TV, &about).await.unwrap();
+    let played = s.play(sam_on(TV), plays_it_all()).await.unwrap();
+    s.playback.tick().await;
+    assert!(history_rows(&s).await.is_empty(), "asked for, never played: no play");
+    s.report(sam_on(TV), &played, 0, PlayState::Playing).await.unwrap();
+    s.later(10);
+    s.report(sam_on(TV), &played, 10_000, PlayState::Playing).await.unwrap();
+    s.later(5);
+    s.playback.tick().await;
+    let rows = history_rows(&s).await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        (rows[0].1.as_str(), rows[0].2, rows[0].3, rows[0].4.as_str()),
+        ("Living Room Apple TV", 15_000, None, "direct")
+    );
+    // A pause doesn't count; the stop ends it.
+    s.report(sam_on(TV), &played, 15_000, PlayState::Paused).await.unwrap();
+    s.later(60);
+    s.report(sam_on(TV), &played, 15_000, PlayState::Stopped).await.unwrap();
+    let rows = history_rows(&s).await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].2, 15_000);
+    assert!(rows[0].3.is_some(), "ended");
+    let page = s.playback.history(owner, &playback::HistoryFilter::default()).await.unwrap();
+    let play = &page.plays[0];
+    assert_eq!((play.profile_name.as_str(), play.app.as_str(), play.app_version.as_str()), ("Sam", "Swiftfin", "1.3"));
+    assert_eq!((play.device_kind.as_str(), play.library.as_ref().map(|l| l.1.as_str())), ("jellyfin", Some("Movies")));
+    assert_eq!(play.position_ms, Some(15_000));
+}
+
+#[tokio::test]
+async fn a_play_whose_copy_a_scan_took_away_still_ends() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let played = s.play(sam_on(TV), plays_it_all()).await.unwrap();
+    s.report(sam_on(TV), &played, 0, PlayState::Playing).await.unwrap();
+    s.later(10);
+    s.playback.tick().await;
+    assert_eq!(history_rows(&s).await.len(), 1);
+    // A rescan regroups the files: the copy it played goes.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("DELETE FROM copies").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    s.later(10);
+    s.report(sam_on(TV), &played, 20_000, PlayState::Stopped).await.unwrap();
+    let rows = history_rows(&s).await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].2, 20_000);
+    assert!(rows[0].3.is_some(), "ended");
+}
+
+#[tokio::test]
+async fn a_session_replacing_another_on_the_same_work_carries_its_play_on() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let played = s.play(sam_on(TV), plays_it_all()).await.unwrap();
+    s.report(sam_on(TV), &played, 0, PlayState::Playing).await.unwrap();
+    s.later(20);
+    let request = PlayRequest { start_ms: Some(20_000), replaces: Some(played.session), ..s.request(plays_it_all()) };
+    let again = s.playback.play(sam_on(TV), request).await.unwrap();
+    s.report(sam_on(TV), &again, 20_000, PlayState::Playing).await.unwrap();
+    s.later(10);
+    s.report(sam_on(TV), &again, 30_000, PlayState::Stopped).await.unwrap();
+    s.playback.tick().await;
+    let rows = history_rows(&s).await;
+    assert_eq!(rows.len(), 1, "one play: {rows:?}");
+    assert_eq!(rows[0].2, 30_000);
+    assert!(rows[0].3.is_some());
+}
+
+#[tokio::test]
+async fn plays_left_open_by_a_stop_are_closed_at_the_next_start() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let played = s.play(sam_on(TV), plays_it_all()).await.unwrap();
+    s.report(sam_on(TV), &played, 0, PlayState::Playing).await.unwrap();
+    s.later(10);
+    s.playback.tick().await;
+    assert_eq!(history_rows(&s).await[0].3, None);
+    // The server stops without ending it: a new run closes it.
+    assert_eq!(s.playback.close_open_plays().await.unwrap(), 1);
+    assert!(history_rows(&s).await[0].3.is_some());
+}
+
+/// A play of `profile`'s, ended `days_ago`.
+async fn old_play(s: &Setup, profile: Uuid, days_ago: i64, device: &str) -> Uuid {
+    let id = Uuid::from_u128(0x7000 + u128::try_from(days_ago).unwrap() * 16 + u128::from(profile.as_u128() as u8));
+    let now = 1_795_000_000_000i64;
+    let at = now - days_ago * 86_400_000;
+    let insert = sqlx::query(
+        "INSERT INTO history (id, profile_id, work_id, device, started, played, ended, updated, method)
+         VALUES (?1, ?2, ?3, ?4, ?5, 60000, ?6, ?6, 'transcode')",
+    )
+    .bind(id)
+    .bind(profile)
+    .bind(s.work)
+    .bind(device)
+    .bind(at - 60_000)
+    .bind(at);
+    let mut tx = s.db.write().await.unwrap();
+    insert.execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    id
+}
+
+#[tokio::test]
+async fn the_owner_sees_every_play_and_another_administrator_only_members_and_their_own() {
+    let s = setup(None).await;
+    let (owner, admin) = household(&s).await;
+    old_play(&s, owner, 1, "Owner's Mac").await;
+    old_play(&s, admin, 2, "Jordan's phone").await;
+    old_play(&s, SAM, 3, "Kitchen TV").await;
+    let names = |page: playback::HistoryPage| page.plays.into_iter().map(|p| p.profile_name).collect::<Vec<_>>();
+    let all = playback::HistoryFilter::default();
+    assert_eq!(names(s.playback.history(owner, &all).await.unwrap()), ["Simon", "Jordan", "Sam"]);
+    assert_eq!(names(s.playback.history(admin, &all).await.unwrap()), ["Jordan", "Sam"]);
+    // A filter naming a hidden profile answers as an unknown one does.
+    let owners = playback::HistoryFilter { profile: Some(owner), ..playback::HistoryFilter::default() };
+    assert!(s.playback.history(admin, &owners).await.unwrap().plays.is_empty());
+    let choices = s.playback.history_choices(admin).await.unwrap();
+    assert_eq!(choices.profiles.iter().map(|p| p.1.as_str()).collect::<Vec<_>>(), ["Jordan", "Sam"]);
+    assert_eq!(choices.devices, ["Jordan's phone", "Kitchen TV"]);
+    // A member isn't shown anyone's, their own included: History is for
+    // administrators.
+    assert!(s.playback.history(SAM, &all).await.unwrap().plays.is_empty());
+    assert!(s.playback.history_choices(SAM).await.unwrap().profiles.is_empty());
+    // By device.
+    let kitchen = playback::HistoryFilter { device: Some("Kitchen TV".into()), ..playback::HistoryFilter::default() };
+    assert_eq!(names(s.playback.history(owner, &kitchen).await.unwrap()), ["Sam"]);
+}
+
+#[tokio::test]
+async fn history_comes_in_pages_newest_first() {
+    let s = setup(None).await;
+    let (owner, _) = household(&s).await;
+    for day in 0..(playback::history::PAGE as i64 + 5) {
+        old_play(&s, SAM, day + 1, "Kitchen TV").await;
+    }
+    let first = s.playback.history(owner, &playback::HistoryFilter::default()).await.unwrap();
+    assert_eq!(first.plays.len(), playback::history::PAGE as usize);
+    assert!(first.plays.windows(2).all(|w| w[0].started >= w[1].started));
+    let next = playback::HistoryFilter { before: first.next, ..playback::HistoryFilter::default() };
+    let second = s.playback.history(owner, &next).await.unwrap();
+    assert_eq!(second.plays.len(), 5);
+    assert_eq!(second.next, None);
+}
+
+#[tokio::test]
+async fn pruning_removes_plays_older_than_the_setting_and_minutes_older_than_30_days() {
+    let s = setup(None).await;
+    let (owner, admin) = household(&s).await;
+    old_play(&s, SAM, 10, "TV").await;
+    old_play(&s, SAM, 200, "TV").await;
+    old_play(&s, SAM, 500, "TV").await;
+    old_play(&s, owner, 400, "TV").await;
+    old_play(&s, SAM, 1000, "TV").await;
+    let mut tx = s.db.write().await.unwrap();
+    for (minute, days) in [(1, 31), (2, 29)] {
+        sqlx::query(
+            "INSERT INTO server_minutes (minute, cpu_computer, cpu_bosh, memory_used, memory_total, memory_bosh,
+                 streams, video, hardware) VALUES (?1, 1, 1, 1, 1, 1, 0, 0, 0)",
+        )
+        .bind(1_795_000_000_000i64 - days * 86_400_000 + minute)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+    // A year by default.
+    assert_eq!(s.playback.history_kept().await.unwrap(), playback::Keep::OneYear);
+    assert_eq!(s.playback.plays_kept_out(owner, playback::Keep::OneYear).await.unwrap().plays, Some(3));
+    // Another administrator is asked all the same, and told nothing:
+    // History doesn't show them the owner's, which go too.
+    let told = s.playback.plays_kept_out(admin, playback::Keep::OneYear).await.unwrap();
+    assert_eq!((told.plays, told.any), (None, true));
+    let pruned = s.playback.prune_history().await.unwrap();
+    assert_eq!((pruned.plays, pruned.minutes), (3, 1));
+    // Shorter: asked how many go first, then they go.
+    assert_eq!(s.playback.plays_kept_out(owner, playback::Keep::ThreeMonths).await.unwrap().plays, Some(1));
+    s.playback.set_history_kept(playback::Keep::ThreeMonths, None).await.unwrap();
+    assert_eq!(s.playback.prune_history().await.unwrap().plays, 1);
+    // Forever removes none, and a play still going never goes.
+    s.playback.set_history_kept(playback::Keep::Forever, None).await.unwrap();
+    assert_eq!(s.playback.plays_kept_out(owner, playback::Keep::Forever).await.unwrap(), playback::KeptOut::default());
+    let told = s.playback.plays_kept_out(admin, playback::Keep::TwoYears).await.unwrap();
+    assert_eq!((told.plays, told.any), (None, true), "asked, though none go");
+    assert_eq!(history_rows(&s).await.len(), 1);
+}
