@@ -209,6 +209,9 @@ impl Call {
 pub struct Streamed {
     pub status: StatusCode,
     pub headers: HeaderMap,
+    /// Where the answer came from, after redirects: what a playlist's
+    /// addresses are read against.
+    pub url: Url,
     pub body: futures_util::stream::BoxStream<'static, Result<bytes::Bytes, OutsideError>>,
 }
 
@@ -322,6 +325,11 @@ impl OutsideClient {
         &self.budget
     }
 
+    /// The context it was made with: its clock, for a caller's deadlines.
+    pub fn context(&self) -> &Context {
+        &self.context
+    }
+
     fn host(&self, url: &Url) -> String {
         self.redactor.redact(url.host_str().unwrap_or_default())
     }
@@ -391,6 +399,7 @@ impl OutsideClient {
         tracing::debug!(method = %call.method, host, path, status = response.status().as_u16(), "outside stream");
         let status = response.status();
         let headers = response.headers().clone();
+        let url = response.url().clone();
         let client = self.clone();
         let body =
             futures_util::stream::try_unfold((response, client, host), |(mut response, client, host)| async move {
@@ -400,7 +409,7 @@ impl OutsideClient {
                     Err(err) => Err(client.failed(&host, err)),
                 }
             });
-        Ok(Streamed { status, headers, body: Box::pin(body) })
+        Ok(Streamed { status, headers, url, body: Box::pin(body) })
     }
 
     /// Sends the call and follows its redirects, each checked, up to the

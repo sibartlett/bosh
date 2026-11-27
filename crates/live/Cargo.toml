@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+bytes.workspace = true
 context.workspace = true
 db.workspace = true
 futures-util.workspace = true
@@ -16,12 +17,14 @@ jiff.workspace = true
 jobs.workspace = true
 live-api.workspace = true
 metadata.workspace = true
+playback.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["sync", "time"] }
+tokio = { workspace = true, features = ["fs", "io-util", "rt", "sync", "time"] }
 tracing.workspace = true
+transcoder-api.workspace = true
 url.workspace = true
 utoipa.workspace = true
 uuid = { workspace = true, features = ["serde"] }

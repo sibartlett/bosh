@@ -2559,6 +2559,28 @@ impl Playback {
         Ok(found.is_some_and(|w| w.copies.iter().any(|c| c.id == copy)))
     }
 
+    /// Ends what `profile` plays on `device`, writing its progress: one
+    /// thing plays at a time on a device, so a channel starting there ends
+    /// its film (web.md#live-tv). Whether anything was playing.
+    pub async fn end_device(&self, profile: Uuid, device: Uuid) -> bool {
+        let ended: Vec<Ended> = {
+            let now = self.now();
+            let mut state = self.state();
+            let playing: Vec<Uuid> = state
+                .sessions
+                .values()
+                .filter(|s| s.ended.is_none() && s.profile == profile && s.device == device)
+                .map(|s| s.id)
+                .collect();
+            playing.into_iter().filter_map(|id| end(&mut state, id, now)).collect()
+        };
+        let any = !ended.is_empty();
+        for ended in ended {
+            self.finish(ended).await;
+        }
+        any
+    }
+
     /// Ends every session, writing their progress: at the server's stop.
     pub async fn end_all(&self) {
         let ended: Vec<Ended> = {

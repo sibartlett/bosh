@@ -1,0 +1,1248 @@
+//! Tuning (live.md#tuning): watching a channel. A viewer's session joins
+//! the channel's running tuner, or starts one on the best feed with a
+//! connection free; every viewer of a channel shares its tuner, its one
+//! connection and its pause buffer. A feed that fails gives way to the
+//! next; a feed that gives nothing is offline until it plays, tried again
+//! in the background.
+//!
+//! A session lives while its stream is read or its player reports: one
+//! that goes quiet for [`Timings::linger`] ends. A tuner with no viewers
+//! lingers as long, then stops; one whose last viewer left on purpose
+//! stops at once.
+
+mod buffer;
+pub mod connections;
+mod feeds;
+mod tuner;
+
+use std::collections::{HashMap, VecDeque};
+use std::net::IpAddr;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use bytes::Bytes;
+use context::Context;
+use live_api::{LiveProvider, Quality, provider_of};
+use playback::{Client, LiveChange, PlayState, StopNote, Transcoder, Transcoders};
+use tokio::sync::{Notify, broadcast, watch};
+use uuid::Uuid;
+
+pub use buffer::{Bounds, From};
+use buffer::{Buffer, Reader};
+use connections::{Decision, Holder, InUse, Watcher, decide, may_take_over};
+use feeds::FeedRow;
+pub use feeds::{ChannelRow, Now};
+use tuner::{Tuner, TunerState};
+
+use crate::Live;
+
+/// How long tuning waits, and how often it tries.
+#[derive(Debug, Clone, Copy)]
+pub struct Timings {
+    /// A session no one reads or reports for this long ends; a tuner no
+    /// one watches for this long stops.
+    pub linger: Duration,
+    /// A connection that sends nothing for this long is made again.
+    pub stall: Duration,
+    /// How long a provider may take to answer a tune.
+    pub tune_wait: Duration,
+    /// How long a new viewer waits for a starting feed's first bytes.
+    pub first_bytes: Duration,
+    /// The wait before a broken connection is made again, doubled each
+    /// time.
+    pub backoff: Duration,
+    /// Connections made to a feed before the next is tried.
+    pub attempts: u32,
+    /// How often sessions and tuners are looked over.
+    pub sweep_every: Duration,
+    /// How often feeds that didn't play are tried again.
+    pub retry_every: Duration,
+    /// How long a provider's connection limit is kept.
+    pub limit_for: Duration,
+}
+
+impl Default for Timings {
+    fn default() -> Self {
+        Self {
+            linger: Duration::from_secs(20),
+            stall: Duration::from_secs(15),
+            tune_wait: Duration::from_secs(15),
+            first_bytes: Duration::from_secs(15),
+            backoff: Duration::from_millis(500),
+            attempts: 5,
+            sweep_every: Duration::from_secs(1),
+            retry_every: Duration::from_secs(600),
+            limit_for: Duration::from_secs(60),
+        }
+    }
+}
+
+/// Ended sessions remembered, so their player learns why.
+const ENDED_KEPT: usize = 512;
+const ENDED_FOR: Duration = Duration::from_secs(600);
+
+/// Who watches.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Viewer {
+    pub account: Uuid,
+    pub profile: Uuid,
+    pub admin: bool,
+    /// The profile's name, for whoever it takes a connection from.
+    pub name: String,
+}
+
+/// What a device plays, for choosing how a channel is sent.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Plays {
+    /// It plays MPEG-TS as it comes.
+    pub ts: bool,
+    /// The codecs it plays, by FFmpeg's names (`h264`, `aac`).
+    pub video: Vec<String>,
+    pub audio: Vec<String>,
+    /// The most lines its screen shows.
+    pub max_height: Option<u32>,
+}
+
+/// Asking to watch a channel.
+#[derive(Debug, Clone)]
+pub struct Watch {
+    pub viewer: Viewer,
+    pub channel: Uuid,
+    /// The device: one thing plays on it at a time.
+    pub device: Uuid,
+    pub client: Client,
+    pub address: Option<IpAddr>,
+    /// The small player (live.md#the-small-player).
+    pub small: bool,
+    pub plays: Plays,
+    /// A connection to take over, from [`TuneError::NoConnectionFree`].
+    pub take_over: Option<Uuid>,
+}
+
+/// How a session's channel is sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Delivery {
+    /// The raw MPEG-TS, from the buffer.
+    Ts,
+    /// HLS, the transcoder's, made from the buffer.
+    Hls,
+}
+
+/// A session started.
+#[derive(Debug, Clone)]
+pub struct Watching {
+    pub session: Uuid,
+    /// The stream's key: whoever holds it reads the stream.
+    pub key: String,
+    pub delivery: Delivery,
+    /// Whether HLS can be had, as the fallback of a raw stream.
+    pub hls: bool,
+    pub channel: ChannelRow,
+}
+
+/// A session as its player sees it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionState {
+    pub session: Uuid,
+    pub channel: ChannelRow,
+    pub delivery: Delivery,
+    pub state: PlayState,
+    /// How far behind live it plays, in milliseconds.
+    pub behind_ms: u64,
+    /// What the buffer holds.
+    pub bounds: Bounds,
+    pub now: Option<Now>,
+    /// Its feed failed and the next is being tried.
+    pub failing_over: bool,
+    /// The provider sends now.
+    pub connected: bool,
+}
+
+/// What a player reports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Report {
+    pub state: PlayState,
+    /// How far behind live it plays, in milliseconds: what it paused.
+    pub behind_ms: Option<u64>,
+}
+
+/// Why a session ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EndReason {
+    /// Its viewer stopped it.
+    Left,
+    /// Its player went quiet.
+    Gone,
+    /// Someone took its connection over (live.md#taking-over-among-local-viewers).
+    TakenOver { by: String, channel: String },
+    /// An administrator stopped it in Activity.
+    Stopped(StopNote),
+    /// Every feed of its channel failed.
+    Offline,
+    /// Something else started on its device.
+    Replaced,
+    /// A recording took its connection.
+    Recording { channel: String },
+    /// Its viewer may no longer watch the channel.
+    NotAllowed,
+}
+
+impl EndReason {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Left => "left",
+            Self::Gone => "gone",
+            Self::TakenOver { .. } => "taken_over",
+            Self::Stopped(_) => "stopped",
+            Self::Offline => "offline",
+            Self::Replaced => "replaced",
+            Self::Recording { .. } => "recording",
+            Self::NotAllowed => "not_allowed",
+        }
+    }
+}
+
+/// A session ended, for its viewer's events.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ending {
+    pub session: Uuid,
+    pub profile: Uuid,
+    pub reason: EndReason,
+}
+
+/// A connection in use, as "No connection free" says it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Busy {
+    /// The connection: what [`Watch::take_over`] names.
+    pub connection: Uuid,
+    pub provider: String,
+    pub channel: ChannelRow,
+    pub recording: bool,
+    pub viewers: Vec<BusyViewer>,
+    /// Whether the one asking may take it over.
+    pub can_take_over: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BusyViewer {
+    pub account: Uuid,
+    pub profile: Uuid,
+    pub name: String,
+    pub admin: bool,
+    /// The device, as its app names it.
+    pub device: String,
+    pub small: bool,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum TuneError {
+    #[error("there's no such channel")]
+    NotFound,
+    /// No feed of the channel plays.
+    #[error("the channel is offline")]
+    Offline,
+    #[error("no connection is free")]
+    NoConnectionFree(Vec<Busy>),
+    /// The connection asked for can't be taken over by them.
+    #[error("that connection can't be taken over")]
+    NotYours,
+    /// The device plays no raw stream, and there's no transcoder for HLS.
+    #[error("there's no transcoder to send the channel")]
+    NoTranscoder,
+    #[error(transparent)]
+    Live(#[from] crate::LiveError),
+    #[error("the pause buffer: {0}")]
+    Io(#[from] std::io::Error),
+}
+
+/// A session's end, as a request for it answers.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum Gone {
+    #[error("there's no such session")]
+    NotFound,
+    #[error("the session ended")]
+    Ended(EndReason),
+}
+
+/// A live session, as Activity shows it.
+#[derive(Debug, Clone)]
+pub struct LiveSession {
+    pub id: Uuid,
+    pub profile: Uuid,
+    pub channel: ChannelRow,
+    pub now: Option<Now>,
+    pub client: Client,
+    pub state: PlayState,
+    pub started_ms: i64,
+    pub address: Option<IpAddr>,
+    pub delivery: Delivery,
+    pub small: bool,
+    pub behind_ms: u64,
+    /// What the provider sends, kbit/s.
+    pub kbps: Option<u32>,
+}
+
+struct Session {
+    id: Uuid,
+    key: String,
+    viewer: Viewer,
+    device: Uuid,
+    client: Client,
+    address: Option<IpAddr>,
+    small: bool,
+    tuner: Arc<Tuner>,
+    delivery: Delivery,
+    started_ms: i64,
+    last_seen: Duration,
+    readers: usize,
+    /// Where its last reader is, in bytes.
+    position: Arc<AtomicU64>,
+    state: PlayState,
+    reported_behind: u64,
+}
+
+struct State {
+    tuners: HashMap<Uuid, Arc<Tuner>>,
+    sessions: HashMap<Uuid, Session>,
+    /// Sessions ended, by id and key, so their player learns why.
+    ended: VecDeque<(Uuid, String, Uuid, EndReason, Duration)>,
+    /// Each provider's limit, and when it was asked.
+    limits: HashMap<Uuid, (u32, Duration)>,
+    /// Recordings holding each tuner (wave 3's hook).
+    recordings: HashMap<Uuid, usize>,
+}
+
+/// Tuning. Cheap to clone.
+#[derive(Clone)]
+pub struct Tuning(Arc<Inner>);
+
+pub(crate) struct Inner {
+    live: Live,
+    context: Context,
+    cache: PathBuf,
+    timings: Timings,
+    transcoders: Option<Transcoders>,
+    state: Mutex<State>,
+    /// One tuner started at a time, so two viewers of a channel share one.
+    starting: tokio::sync::Mutex<()>,
+    changes: broadcast::Sender<LiveChange>,
+    endings: broadcast::Sender<Ending>,
+    woken: Notify,
+}
+
+impl Tuning {
+    /// Tuning for `live`, its buffers in `cache`, sending HLS through
+    /// `transcoders` where a device plays no raw stream.
+    pub fn new(live: Live, cache: PathBuf, transcoders: Option<Transcoders>, timings: Timings) -> Self {
+        let context = live.0.context.clone();
+        Self(Arc::new(Inner {
+            live,
+            context,
+            cache,
+            timings,
+            transcoders,
+            state: Mutex::new(State {
+                tuners: HashMap::new(),
+                sessions: HashMap::new(),
+                ended: VecDeque::new(),
+                limits: HashMap::new(),
+                recordings: HashMap::new(),
+            }),
+            starting: tokio::sync::Mutex::new(()),
+            changes: broadcast::channel(256).0,
+            endings: broadcast::channel(256).0,
+            woken: Notify::new(),
+        }))
+    }
+
+    pub fn live(&self) -> &Live {
+        &self.0.live
+    }
+
+    /// Watches a channel: joins its tuner, or starts one.
+    pub async fn watch(&self, watch: Watch) -> Result<Watching, TuneError> {
+        let inner = &self.0;
+        let channel = inner.live.channel_row(watch.channel).await?.ok_or(TuneError::NotFound)?;
+        // One thing at a time on a device: the channel it watched ends.
+        inner.end_where(|s| s.viewer.profile == watch.viewer.profile && s.device == watch.device, &EndReason::Replaced);
+        let tuner = inner.tuner_for(&watch, &channel).await?;
+        // A tuner just started: its first bytes, to know what it sends.
+        if !tuner.buffer.has_data() {
+            let mut stop = tuner.stop.subscribe();
+            let wait = async {
+                loop {
+                    if tuner.buffer.codecs().is_some() || tuner.state().ended {
+                        break;
+                    }
+                    tokio::select! {
+                        () = tokio::time::sleep(Duration::from_millis(50)) => {}
+                        _ = stop.changed() => break,
+                    }
+                }
+            };
+            let _ = tokio::time::timeout(inner.timings.first_bytes, wait).await;
+        }
+        if tuner.state().offline || !tuner.is_live() {
+            return Err(TuneError::Offline);
+        }
+        let transcoder = inner.transcoder();
+        let plays_raw = watch.plays.ts
+            && tuner.buffer.codecs().is_none_or(|c| {
+                c.video.is_none_or(|v| watch.plays.video.iter().any(|w| w == v))
+                    && c.audio.is_none_or(|a| watch.plays.audio.iter().any(|w| w == a))
+            });
+        let delivery = if plays_raw {
+            Delivery::Ts
+        } else if transcoder.is_some() {
+            Delivery::Hls
+        } else {
+            inner.linger_if_unwatched(&tuner);
+            return Err(TuneError::NoTranscoder);
+        };
+        if delivery == Delivery::Hls
+            && let Some(transcoder) = &transcoder
+            && let Err(err) = inner.ensure_hls(&tuner, transcoder, watch.plays.max_height).await
+        {
+            tracing::warn!(channel = %channel.id, "the transcoder can't make the channel's HLS: {err}");
+            inner.linger_if_unwatched(&tuner);
+            return Err(TuneError::NoTranscoder);
+        }
+        let id = inner.context.new_id();
+        let key = stream_key(&inner.context);
+        let now = inner.now();
+        let session = Session {
+            id,
+            key: key.clone(),
+            viewer: watch.viewer.clone(),
+            device: watch.device,
+            client: watch.client.bounded(),
+            address: watch.address,
+            small: watch.small,
+            tuner: tuner.clone(),
+            delivery,
+            started_ms: inner.now_ms(),
+            last_seen: now,
+            readers: 0,
+            position: Arc::new(AtomicU64::new(0)),
+            state: PlayState::Buffering,
+            reported_behind: 0,
+        };
+        inner.state().sessions.insert(id, session);
+        if let Err(err) = inner.live.watched(watch.viewer.profile, channel.id).await {
+            tracing::warn!("what was watched can't be kept: {err}");
+        }
+        let _ = inner.changes.send(LiveChange::Started { session: id, profile: watch.viewer.profile });
+        Ok(Watching { session: id, key, delivery, hls: transcoder.is_some(), channel })
+    }
+
+    /// The raw stream of the session with `key`, from live or `behind`
+    /// milliseconds behind it. Reading it keeps the session.
+    pub fn stream(&self, key: &str, behind_ms: Option<u64>) -> Result<LiveStream, Gone> {
+        let inner = &self.0;
+        let mut state = inner.state();
+        let now = inner.now();
+        let Some(session) = state.sessions.values_mut().find(|s| s.key == key) else {
+            return Err(gone_by_key(&state, key));
+        };
+        session.readers += 1;
+        session.last_seen = now;
+        session.state = PlayState::Playing;
+        let from = match behind_ms {
+            Some(ms) if ms > 0 => From::Behind(ms),
+            _ => From::Live,
+        };
+        let reader = session.tuner.buffer.reader(from);
+        session.position.store(reader.position(), Ordering::Relaxed);
+        Ok(LiveStream {
+            reader,
+            guard: ReadGuard { inner: self.0.clone(), session: session.id, position: session.position.clone() },
+        })
+    }
+
+    /// The transcoder and live channel of the session with `key`, for its
+    /// HLS. Asking keeps the session.
+    pub async fn hls(&self, key: &str) -> Result<(Transcoder, String), Gone> {
+        let tuner = {
+            let mut state = self.0.state();
+            let now = self.0.now();
+            let Some(session) = state.sessions.values_mut().find(|s| s.key == key) else {
+                return Err(gone_by_key(&state, key));
+            };
+            session.last_seen = now;
+            session.tuner.clone()
+        };
+        let id = tuner.hls.lock().await.clone();
+        match (self.0.transcoder(), id) {
+            (Some(transcoder), Some(id)) => Ok((transcoder, id)),
+            _ => Err(Gone::NotFound),
+        }
+    }
+
+    /// A player's report: the session is seen.
+    pub fn report(&self, profile: Uuid, id: Uuid, report: Report) -> Result<SessionState, Gone> {
+        {
+            let mut state = self.0.state();
+            let now = self.0.now();
+            let Some(session) = state.sessions.get_mut(&id).filter(|s| s.viewer.profile == profile) else {
+                return Err(gone_by_id(&state, profile, id));
+            };
+            session.last_seen = now;
+            let changed = session.state != report.state;
+            session.state = report.state;
+            if let Some(behind) = report.behind_ms {
+                session.reported_behind = behind;
+            }
+            if changed {
+                let _ = self.0.changes.send(LiveChange::Changed { session: id, profile });
+            }
+        }
+        self.state_of(profile, id)
+    }
+
+    /// A session's state, without seeing it.
+    pub fn state_of(&self, profile: Uuid, id: Uuid) -> Result<SessionState, Gone> {
+        let state = self.0.state();
+        let Some(session) = state.sessions.get(&id).filter(|s| s.viewer.profile == profile) else {
+            return Err(gone_by_id(&state, profile, id));
+        };
+        Ok(self.0.session_state(session))
+    }
+
+    /// The program now on a session's channel.
+    pub async fn now_on(&self, channel: Uuid) -> Option<Now> {
+        self.0.live.now_on(channel, self.0.now_ms()).await.ok().flatten()
+    }
+
+    /// Stops a session; `on_purpose`, its tuner stops at once when no one
+    /// else watches, freeing its connection.
+    pub fn leave(&self, profile: Uuid, id: Uuid, on_purpose: bool) -> Result<(), Gone> {
+        let inner = &self.0;
+        let tuner = {
+            let state = inner.state();
+            let Some(session) = state.sessions.get(&id).filter(|s| s.viewer.profile == profile) else {
+                return Err(gone_by_id(&state, profile, id));
+            };
+            session.tuner.clone()
+        };
+        inner.end(id, EndReason::Left);
+        if on_purpose && inner.unwatched(&tuner) {
+            tuner.halt();
+        }
+        Ok(())
+    }
+
+    /// Ends what `profile` watches on `device`: a film started there.
+    pub fn end_device(&self, profile: Uuid, device: Uuid) -> bool {
+        self.0.end_where(|s| s.viewer.profile == profile && s.device == device, &EndReason::Replaced) > 0
+    }
+
+    /// Ends `profile`'s sessions of channels it may no longer watch.
+    pub fn end_not_allowed(&self, profile: Uuid, allowed: impl Fn(&ChannelRow) -> bool) -> usize {
+        self.0.end_where(|s| s.viewer.profile == profile && !allowed(&s.tuner.channel), &EndReason::NotAllowed)
+    }
+
+    /// Stops a session for an administrator, with a message.
+    pub fn stop(&self, id: Uuid, note: StopNote) -> bool {
+        let profile = {
+            let state = self.0.state();
+            match state.sessions.get(&id) {
+                Some(session) => session.viewer.profile,
+                None => return false,
+            }
+        };
+        let _ = self.0.changes.send(LiveChange::Stopped { session: id, profile, note: note.clone() });
+        self.0.end(id, EndReason::Stopped(note))
+    }
+
+    /// The live sessions now, newest first, for Activity.
+    pub async fn activity(&self) -> Vec<LiveSession> {
+        let now = self.0.now();
+        let mut sessions: Vec<LiveSession> = {
+            let state = self.0.state();
+            state
+                .sessions
+                .values()
+                .map(|s| LiveSession {
+                    id: s.id,
+                    profile: s.viewer.profile,
+                    channel: s.tuner.channel.clone(),
+                    now: None,
+                    client: s.client.clone(),
+                    state: s.state,
+                    started_ms: s.started_ms,
+                    address: s.address,
+                    delivery: s.delivery,
+                    small: s.small,
+                    behind_ms: self.0.behind(s),
+                    kbps: u32::try_from(s.tuner.kbps(now)).ok().filter(|k| *k > 0),
+                })
+                .collect()
+        };
+        let at = self.0.now_ms();
+        let mut programs = HashMap::new();
+        for session in &mut sessions {
+            if !programs.contains_key(&session.channel.id) {
+                let now = self.0.live.now_on(session.channel.id, at).await.ok().flatten();
+                programs.insert(session.channel.id, now);
+            }
+            session.now = programs.get(&session.channel.id).cloned().flatten();
+        }
+        sessions.sort_by(|a, b| b.started_ms.cmp(&a.started_ms).then_with(|| b.id.cmp(&a.id)));
+        sessions
+    }
+
+    /// Sessions starting, changing, ending and stopped, for Activity.
+    pub fn changes(&self) -> broadcast::Receiver<LiveChange> {
+        self.0.changes.subscribe()
+    }
+
+    /// Sessions ended, for their viewers' events.
+    pub fn endings(&self) -> broadcast::Receiver<Ending> {
+        self.0.endings.subscribe()
+    }
+
+    /// The sessions now.
+    pub fn sessions(&self) -> usize {
+        self.0.state().sessions.len()
+    }
+
+    /// The tuners running now.
+    pub fn tuners(&self) -> usize {
+        self.0.state().tuners.values().filter(|t| t.is_live()).count()
+    }
+
+    /// Claims a connection for a local recording of `channel` (wave 3's
+    /// hook): it comes before every viewer, and is never taken over. A
+    /// local viewer's connection is taken when no other is free, its
+    /// viewers told. Held while the claim is.
+    pub async fn record(&self, channel: Uuid) -> Result<Recording, TuneError> {
+        let inner = &self.0;
+        let row = inner.live.channel_row(channel).await?.ok_or(TuneError::NotFound)?;
+        let tuner = inner.tuner_with(&row, Holder::LocalRecording, None, None).await?;
+        *inner.state().recordings.entry(tuner.id).or_default() += 1;
+        let reader = tuner.buffer.reader(From::Live);
+        Ok(Recording { inner: inner.clone(), tuner, reader: Some(reader) })
+    }
+
+    /// Looks sessions and tuners over: those gone quiet end, stalled
+    /// connections are made again. [`Tuning::run`] does it every
+    /// [`Timings::sweep_every`]; tests call it with their clock moved on.
+    pub fn sweep(&self) {
+        let inner = &self.0;
+        let now = inner.now();
+        let linger = inner.timings.linger;
+        let quiet: Vec<Uuid> = {
+            let state = inner.state();
+            state
+                .sessions
+                .values()
+                .filter(|s| s.readers == 0 && now.saturating_sub(s.last_seen) >= linger)
+                .map(|s| s.id)
+                .collect()
+        };
+        for id in quiet {
+            inner.end(id, EndReason::Gone);
+        }
+        let tuners: Vec<Arc<Tuner>> = inner.state().tuners.values().cloned().collect();
+        for tuner in tuners {
+            if !tuner.is_live() {
+                continue;
+            }
+            let (last_activity, last_byte) = {
+                let state = tuner.state();
+                (state.last_activity, state.last_byte)
+            };
+            if inner.unwatched(&tuner) && now.saturating_sub(last_activity) >= linger {
+                tracing::debug!(channel = %tuner.channel.id, "a live tuner no one watches stops");
+                tuner.halt();
+            } else if now.saturating_sub(last_byte) >= inner.timings.stall {
+                tuner.kick.notify_waiters();
+            }
+        }
+    }
+
+    /// Tries feeds that didn't play again, one each of providers with a
+    /// connection free: one that sends is online again.
+    pub async fn retry_offline(&self) {
+        let inner = &self.0;
+        let feeds = match inner.live.unplayable_feeds(8).await {
+            Ok(feeds) => feeds,
+            Err(err) => {
+                tracing::warn!("feeds that didn't play can't be read: {err}");
+                return;
+            }
+        };
+        for (provider_id, feed) in feeds {
+            let busy = inner.state().tuners.values().any(|t| t.provider() == Some(provider_id));
+            if busy {
+                continue;
+            }
+            let Some(provider) = inner.provider(provider_id) else { continue };
+            let plays = async {
+                let tuned = provider.tune(&feed, None).await.ok()?;
+                let mut stream = tuned.stream?;
+                let _lease = tuned.lease;
+                futures_util::StreamExt::next(&mut stream).await?.ok().filter(|b| !b.is_empty())
+            };
+            if tokio::time::timeout(inner.timings.tune_wait, plays).await.ok().flatten().is_some() {
+                tracing::info!(provider = %provider_id, "a feed that didn't play plays again");
+                if let Err(err) = inner.live.mark_played(provider_id, &feed).await {
+                    tracing::warn!("a feed can't be marked online: {err}");
+                }
+            }
+        }
+    }
+
+    /// Sweeps until `stopping`, trying offline feeds now and then, then
+    /// stops every tuner.
+    pub async fn run(self, mut stopping: watch::Receiver<bool>) {
+        let mut sweep = tokio::time::interval(self.0.timings.sweep_every);
+        sweep.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut retry = tokio::time::interval(self.0.timings.retry_every);
+        retry.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        retry.tick().await;
+        loop {
+            tokio::select! {
+                _ = sweep.tick() => self.sweep(),
+                _ = retry.tick() => self.retry_offline().await,
+                () = self.0.woken.notified() => self.sweep(),
+                () = async { drop(stopping.wait_for(|stop| *stop).await) } => break,
+            }
+        }
+        self.stop_all().await;
+    }
+
+    /// Ends every session and stops every tuner: at the server's stop.
+    pub async fn stop_all(&self) {
+        let inner = &self.0;
+        let ids: Vec<Uuid> = inner.state().sessions.keys().copied().collect();
+        for id in ids {
+            inner.end(id, EndReason::Gone);
+        }
+        let tuners: Vec<Arc<Tuner>> = inner.state().tuners.values().cloned().collect();
+        futures_util::future::join_all(tuners.iter().map(|t| inner.halt(t))).await;
+    }
+}
+
+/// A raw stream being read: dropped, its session's reader closes.
+pub struct LiveStream {
+    reader: Reader,
+    guard: ReadGuard,
+}
+
+impl LiveStream {
+    /// The next bytes; `None` once the tuner stopped and everything was
+    /// read.
+    pub async fn next(&mut self) -> Option<std::io::Result<Bytes>> {
+        let next = self.reader.next().await;
+        self.guard.position.store(self.reader.position(), Ordering::Relaxed);
+        next
+    }
+
+    /// As a stream of bytes, for a response's body.
+    pub fn into_stream(self) -> impl futures_util::Stream<Item = std::io::Result<Bytes>> + Send + 'static {
+        futures_util::stream::unfold(self, |mut stream| async move { stream.next().await.map(|item| (item, stream)) })
+    }
+}
+
+struct ReadGuard {
+    inner: Arc<Inner>,
+    session: Uuid,
+    position: Arc<AtomicU64>,
+}
+
+impl Drop for ReadGuard {
+    fn drop(&mut self) {
+        let now = self.inner.now();
+        let mut state = self.inner.state();
+        if let Some(session) = state.sessions.get_mut(&self.session) {
+            session.readers = session.readers.saturating_sub(1);
+            session.last_seen = now;
+            if session.readers == 0 && session.delivery == Delivery::Ts {
+                session.state = PlayState::Paused;
+            }
+        }
+    }
+}
+
+/// A connection held for a local recording (wave 3). Dropped, it lets the
+/// connection go, as a viewer leaving does.
+pub struct Recording {
+    inner: Arc<Inner>,
+    tuner: Arc<Tuner>,
+    reader: Option<Reader>,
+}
+
+impl Recording {
+    /// The channel's stream, from live.
+    pub async fn next(&mut self) -> Option<std::io::Result<Bytes>> {
+        match &mut self.reader {
+            Some(reader) => reader.next().await,
+            None => None,
+        }
+    }
+
+    pub fn connection(&self) -> Uuid {
+        self.tuner.id
+    }
+}
+
+impl Drop for Recording {
+    fn drop(&mut self) {
+        self.reader = None;
+        let now = self.inner.now();
+        let mut state = self.inner.state();
+        if let Some(count) = state.recordings.get_mut(&self.tuner.id) {
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                state.recordings.remove(&self.tuner.id);
+            }
+        }
+        self.tuner.state().last_activity = now;
+    }
+}
+
+/// 256 random bits, as hex.
+fn stream_key(context: &Context) -> String {
+    let mut bytes = [0u8; 32];
+    context.random().fill(&mut bytes);
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn gone_by_key(state: &State, key: &str) -> Gone {
+    state.ended.iter().find(|e| e.1 == key).map_or(Gone::NotFound, |e| Gone::Ended(e.3.clone()))
+}
+
+fn gone_by_id(state: &State, profile: Uuid, id: Uuid) -> Gone {
+    state.ended.iter().find(|e| e.0 == id && e.2 == profile).map_or(Gone::NotFound, |e| Gone::Ended(e.3.clone()))
+}
+
+/// Where a feed's quality sits for a screen: the closest at or under what
+/// it shows first, then larger ones, then those that don't say.
+fn quality_fit(quality: Option<Quality>, max_height: Option<u32>) -> u32 {
+    let rank = |q: Quality| match q {
+        Quality::Sd => 0u32,
+        Quality::Hd => 1,
+        Quality::Fhd => 2,
+        Quality::Uhd => 3,
+    };
+    let wanted = match max_height {
+        Some(h) if h <= 576 => 0,
+        Some(h) if h <= 720 => 1,
+        Some(h) if h <= 1080 => 2,
+        _ => 3,
+    };
+    match quality.map(rank) {
+        Some(q) if q <= wanted => wanted - q,
+        Some(q) => 4 + (q - wanted),
+        None => 3,
+    }
+}
+
+impl Inner {
+    fn state(&self) -> std::sync::MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(crate) fn now(&self) -> Duration {
+        self.context.clock().elapsed()
+    }
+
+    fn now_ms(&self) -> i64 {
+        let since = self.context.clock().now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+        i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+    }
+
+    fn transcoder(&self) -> Option<Transcoder> {
+        self.transcoders.as_ref().and_then(Transcoders::current).filter(Transcoder::makes_live)
+    }
+
+    fn provider(&self, id: Uuid) -> Option<Arc<dyn LiveProvider>> {
+        let connection = self.live.0.connections.get(id)?;
+        provider_of(connection.as_ref())
+    }
+
+    fn behind(&self, session: &Session) -> u64 {
+        if session.readers > 0 {
+            session.tuner.buffer.behind_ms(session.position.load(Ordering::Relaxed))
+        } else {
+            session.reported_behind
+        }
+    }
+
+    fn session_state(&self, session: &Session) -> SessionState {
+        let tuner = session.tuner.state();
+        SessionState {
+            session: session.id,
+            channel: session.tuner.channel.clone(),
+            delivery: session.delivery,
+            state: session.state,
+            behind_ms: self.behind(session),
+            bounds: session.tuner.buffer.bounds(),
+            now: None,
+            failing_over: tuner.failing_over,
+            connected: tuner.connected,
+        }
+    }
+
+    /// No viewer or recording holds the tuner.
+    fn unwatched(&self, tuner: &Tuner) -> bool {
+        let state = self.state();
+        !state.sessions.values().any(|s| s.tuner.id == tuner.id) && !state.recordings.contains_key(&tuner.id)
+    }
+
+    fn linger_if_unwatched(&self, tuner: &Tuner) {
+        if self.unwatched(tuner) {
+            tuner.state().last_activity = self.now();
+        }
+    }
+
+    /// Ends a session, remembering why. Whether there was one.
+    fn end(&self, id: Uuid, reason: EndReason) -> bool {
+        let now = self.now();
+        let session = {
+            let mut state = self.state();
+            let Some(session) = state.sessions.remove(&id) else { return false };
+            state.ended.push_back((id, session.key.clone(), session.viewer.profile, reason.clone(), now));
+            while state.ended.len() > ENDED_KEPT
+                || state.ended.front().is_some_and(|e| now.saturating_sub(e.4) > ENDED_FOR)
+            {
+                state.ended.pop_front();
+            }
+            session
+        };
+        session.tuner.state().last_activity = now;
+        let profile = session.viewer.profile;
+        let _ = self.changes.send(LiveChange::Ended { session: id, profile });
+        let _ = self.endings.send(Ending { session: id, profile, reason });
+        true
+    }
+
+    fn end_where(&self, matches: impl Fn(&Session) -> bool, reason: &EndReason) -> usize {
+        let ids: Vec<Uuid> = self.state().sessions.values().filter(|s| matches(s)).map(|s| s.id).collect();
+        ids.into_iter().filter(|id| self.end(*id, reason.clone())).count()
+    }
+
+    /// The limit of a provider's connections: set by hand, else what it
+    /// says, else one; kept a while.
+    async fn limit_of(&self, feed: &FeedRow) -> u32 {
+        if let Some(limit) = feed.limit.filter(|l| *l > 0) {
+            return u32::try_from(limit).unwrap_or(u32::MAX);
+        }
+        let now = self.now();
+        if let Some((limit, at)) = self.state().limits.get(&feed.provider).copied()
+            && now.saturating_sub(at) < self.timings.limit_for
+        {
+            return limit;
+        }
+        let mut limit = 1;
+        if let Some(provider) = self.provider(feed.provider)
+            && provider.capabilities().limit_known
+            && let Ok(Ok(status)) = tokio::time::timeout(self.timings.tune_wait, provider.connections()).await
+        {
+            limit = status.limit.unwrap_or(1).max(1);
+        }
+        self.state().limits.insert(feed.provider, (limit, now));
+        limit
+    }
+
+    /// The tuners holding a provider's connections, and who holds each.
+    fn in_use(&self, provider: Uuid, except: Option<Uuid>) -> Vec<(Arc<Tuner>, InUse)> {
+        let state = self.state();
+        state
+            .tuners
+            .values()
+            .filter(|t| Some(t.id) != except && t.provider() == Some(provider))
+            .map(|t| {
+                let recording = state.recordings.contains_key(&t.id);
+                let watched = state.sessions.values().any(|s| s.tuner.id == t.id);
+                let holder = if recording { Holder::LocalRecording } else { Holder::LocalViewers };
+                (t.clone(), InUse { holder, idle: !recording && !watched })
+            })
+            .collect()
+    }
+
+    /// The connection taking it over would free, and who watches it.
+    fn busy(&self, tuner: &Tuner, asking: &Viewer) -> Busy {
+        let state = self.state();
+        let recording = state.recordings.contains_key(&tuner.id);
+        let viewers: Vec<BusyViewer> = state
+            .sessions
+            .values()
+            .filter(|s| s.tuner.id == tuner.id)
+            .map(|s| BusyViewer {
+                account: s.viewer.account,
+                profile: s.viewer.profile,
+                name: s.viewer.name.clone(),
+                admin: s.viewer.admin,
+                device: s.client.device.clone(),
+                small: s.small,
+            })
+            .collect();
+        let watchers: Vec<Watcher> = viewers.iter().map(|v| Watcher { account: v.account, admin: v.admin }).collect();
+        let can_take_over = !viewers.is_empty() && may_take_over(asking.account, asking.admin, recording, &watchers);
+        Busy {
+            connection: tuner.id,
+            provider: tuner.state().provider_name.clone(),
+            channel: tuner.channel.clone(),
+            recording,
+            viewers,
+            can_take_over,
+        }
+    }
+
+    /// The running tuner of a viewer's channel, or a new one.
+    async fn tuner_for(self: &Arc<Self>, watch: &Watch, channel: &ChannelRow) -> Result<Arc<Tuner>, TuneError> {
+        self.tuner_with(channel, Holder::LocalViewers, Some(&watch.viewer), Some(watch)).await
+    }
+
+    async fn tuner_with(
+        self: &Arc<Self>,
+        channel: &ChannelRow,
+        claimant: Holder,
+        viewer: Option<&Viewer>,
+        watch: Option<&Watch>,
+    ) -> Result<Arc<Tuner>, TuneError> {
+        let _starting = self.starting.lock().await;
+        let running = self.state().tuners.values().find(|t| t.channel.id == channel.id && t.is_live()).cloned();
+        if let Some(tuner) = running {
+            return Ok(tuner);
+        }
+        let feeds = self.live.feeds_of(channel.id).await?;
+        if feeds.is_empty() {
+            return Err(TuneError::Offline);
+        }
+        let max_height = watch.and_then(|w| w.plays.max_height);
+        // Each provider's decision, once.
+        let mut decisions: HashMap<Uuid, (Decision, Vec<(Arc<Tuner>, InUse)>)> = HashMap::new();
+        for feed in &feeds {
+            if decisions.contains_key(&feed.provider) || self.provider(feed.provider).is_none() {
+                continue;
+            }
+            let limit = self.limit_of(feed).await;
+            let in_use = self.in_use(feed.provider, None);
+            let uses: Vec<InUse> = in_use.iter().map(|(_, u)| *u).collect();
+            let reserve = u32::try_from(feed.reserve.max(0)).unwrap_or(0);
+            decisions.insert(feed.provider, (decide(claimant, limit, reserve, &uses), in_use));
+        }
+        let free = |feed: &FeedRow| {
+            decisions.get(&feed.provider).is_some_and(|(d, _)| matches!(d, Decision::Free | Decision::LetGo(_)))
+        };
+        let mut order: Vec<usize> = (0..feeds.len()).filter(|i| decisions.contains_key(&feeds[*i].provider)).collect();
+        order.sort_by_key(|i| {
+            let f = &feeds[*i];
+            (f.offline, !free(f), quality_fit(f.quality, max_height), f.position, *i)
+        });
+        if order.is_empty() {
+            return Err(TuneError::Offline);
+        }
+        // A feed with a connection free, or one let go, or taken back.
+        let chosen = order.iter().copied().find(|i| free(&feeds[*i]));
+        if let Some(index) = chosen {
+            if let Some((Decision::LetGo(at), in_use)) = decisions.get(&feeds[index].provider) {
+                self.halt(&in_use[*at].0).await;
+            }
+            return self.start(channel, feeds, index).await;
+        }
+        if claimant == Holder::LocalRecording {
+            for index in order.iter().copied() {
+                if let Some((Decision::Record(at), in_use)) = decisions.get(&feeds[index].provider) {
+                    let taken = in_use[*at].0.clone();
+                    let reason = EndReason::Recording { channel: channel.name.clone() };
+                    self.end_where(|s| s.tuner.id == taken.id, &reason);
+                    self.halt(&taken).await;
+                    return self.start(channel, feeds, index).await;
+                }
+            }
+            return Err(TuneError::NoConnectionFree(Vec::new()));
+        }
+        let viewer = viewer.ok_or(TuneError::NoConnectionFree(Vec::new()))?;
+        // Taking one over, where they may.
+        if let Some(connection) = watch.and_then(|w| w.take_over) {
+            let target = order.iter().copied().find_map(|i| {
+                let (_, in_use) = decisions.get(&feeds[i].provider)?;
+                in_use.iter().find(|(t, _)| t.id == connection).map(|(t, _)| (i, t.clone()))
+            });
+            let Some((index, taken)) = target else { return Err(TuneError::NotYours) };
+            if !self.busy(&taken, viewer).can_take_over {
+                return Err(TuneError::NotYours);
+            }
+            let reason = EndReason::TakenOver { by: viewer.name.clone(), channel: channel.name.clone() };
+            self.end_where(|s| s.tuner.id == taken.id, &reason);
+            self.halt(&taken).await;
+            return self.start(channel, feeds, index).await;
+        }
+        // What holds each connection the channel could use.
+        let mut busy = Vec::new();
+        let mut seen = Vec::new();
+        for index in order {
+            let provider = feeds[index].provider;
+            if seen.contains(&provider) {
+                continue;
+            }
+            seen.push(provider);
+            if let Some((_, in_use)) = decisions.get(&provider) {
+                busy.extend(in_use.iter().map(|(t, _)| self.busy(t, viewer)));
+            }
+        }
+        Err(TuneError::NoConnectionFree(busy))
+    }
+
+    /// Starts a tuner of `channel` on `feeds[index]`.
+    async fn start(
+        self: &Arc<Self>,
+        channel: &ChannelRow,
+        feeds: Vec<FeedRow>,
+        index: usize,
+    ) -> Result<Arc<Tuner>, TuneError> {
+        let feed = &feeds[index];
+        let provider = self.provider(feed.provider).ok_or(TuneError::Offline)?;
+        let name = self.live.provider_name(feed.provider).await;
+        let settings = self.live.settings().await?;
+        let id = self.context.new_id();
+        let minutes = u64::try_from(settings.buffer_minutes.max(1)).unwrap_or(5);
+        let megabytes = u64::try_from(settings.buffer_megabytes.max(1)).unwrap_or(4096);
+        let (buffer, writer) = Buffer::new(
+            self.cache.join(id.simple().to_string()),
+            self.context.clone(),
+            Duration::from_secs(minutes * 60),
+            megabytes << 20,
+        )
+        .await?;
+        let now = self.now();
+        let tuner = Arc::new(Tuner {
+            id,
+            channel: channel.clone(),
+            feeds,
+            buffer,
+            state: Mutex::new(TunerState {
+                feed: index,
+                provider,
+                provider_name: name,
+                tried: vec![index],
+                connected: false,
+                failing_over: false,
+                offline: false,
+                ended: false,
+                error: None,
+                bytes_in: 0,
+                last_byte: now,
+                last_activity: now,
+                rate: (now, 0, 0),
+            }),
+            stop: watch::channel(false).0,
+            kick: Notify::new(),
+            done: watch::channel(false).0,
+            hls: tokio::sync::Mutex::new(None),
+        });
+        self.state().tuners.insert(id, tuner.clone());
+        tokio::spawn(tuner::pull(self.clone(), tuner.clone(), writer));
+        Ok(tuner)
+    }
+
+    /// Stops a tuner, and waits for its connection to close.
+    async fn halt(&self, tuner: &Tuner) {
+        tuner.halt();
+        let mut done = tuner.done.subscribe();
+        let _ = tokio::time::timeout(Duration::from_secs(5), done.wait_for(|done| *done)).await;
+        self.take_away(tuner).await;
+    }
+
+    /// Takes a stopped tuner away: its buffer's files, its HLS.
+    pub(crate) async fn take_away(&self, tuner: &Tuner) {
+        self.state().tuners.remove(&tuner.id);
+        tuner.buffer.remove().await;
+        let hls = tuner.hls.lock().await.take();
+        if let (Some(id), Some(transcoder)) = (hls, self.transcoder())
+            && let Err(err) = transcoder.delete_live(&id).await
+        {
+            tracing::warn!("the transcoder's live channel can't be ended: {err}");
+        }
+    }
+
+    /// The transcoder's live channel of a tuner, made the first time.
+    async fn ensure_hls(
+        &self,
+        tuner: &Arc<Tuner>,
+        transcoder: &Transcoder,
+        max_height: Option<u32>,
+    ) -> Result<(), playback::TranscoderError> {
+        let mut hls = tuner.hls.lock().await;
+        if hls.is_some() {
+            return Ok(());
+        }
+        let minutes = self.live.settings().await.map_or(5, |s| s.buffer_minutes);
+        let request = transcoder_api::LiveRequest {
+            label: Some(tuner.channel.name.clone()),
+            max_height,
+            window_seconds: u32::try_from(minutes.max(1) * 60).ok(),
+            ..transcoder_api::LiveRequest::default()
+        };
+        let created = transcoder.create_live(&request).await?;
+        let reader = tuner.buffer.reader(From::Live);
+        let input = futures_util::stream::unfold(reader, |mut r| async move { r.next().await.map(|item| (item, r)) });
+        let (feeding, id) = (transcoder.clone(), created.id.clone());
+        let channel = tuner.channel.id;
+        tokio::spawn(async move {
+            if let Err(err) = feeding.feed_live(&id, input).await {
+                tracing::info!(%channel, "a live channel's input to the transcoder ended: {err}");
+            }
+        });
+        *hls = Some(created.id);
+        Ok(())
+    }
+
+    // What the tuner's pull tells.
+
+    pub(crate) async fn unplayable(&self, feed: &FeedRow) {
+        if let Err(err) = self.live.mark_unplayable(feed.provider, &feed.feed).await {
+            tracing::warn!("a feed can't be marked offline: {err}");
+        }
+    }
+
+    pub(crate) async fn played(&self, feed: &FeedRow) {
+        if feed.unplayable
+            && let Err(err) = self.live.mark_played(feed.provider, &feed.feed).await
+        {
+            tracing::warn!("a feed can't be marked online: {err}");
+        }
+    }
+
+    /// Its sessions' players learn of a failover through their state.
+    pub(crate) fn tuner_changed(&self, tuner: &Tuner) {
+        let state = self.state();
+        for session in state.sessions.values().filter(|s| s.tuner.id == tuner.id) {
+            let _ = self.changes.send(LiveChange::Changed { session: session.id, profile: session.viewer.profile });
+        }
+    }
+
+    /// The pull ended: offline, its sessions end.
+    pub(crate) fn tuner_ended(&self, tuner: &Tuner) {
+        if tuner.state().offline {
+            self.end_where(|s| s.tuner.id == tuner.id, &EndReason::Offline);
+        }
+        self.woken.notify_one();
+    }
+
+    /// The next feed a failing tuner moves to: one not tried yet, whose
+    /// provider has a connection free, the tuner's own counted free.
+    pub(crate) async fn next_feed(&self, tuner: &Tuner) -> Option<(usize, Arc<dyn LiveProvider>, String)> {
+        let tried = tuner.state().tried.clone();
+        let mut order: Vec<usize> = (0..tuner.feeds.len()).filter(|i| !tried.contains(i)).collect();
+        order.sort_by_key(|i| (tuner.feeds[*i].offline, tuner.feeds[*i].position, *i));
+        for index in order {
+            let feed = &tuner.feeds[index];
+            let Some(provider) = self.provider(feed.provider) else { continue };
+            let limit = self.limit_of(feed).await;
+            let in_use: Vec<InUse> = self.in_use(feed.provider, Some(tuner.id)).into_iter().map(|(_, u)| u).collect();
+            let reserve = u32::try_from(feed.reserve.max(0)).unwrap_or(0);
+            if decide(Holder::LocalViewers, limit, reserve, &in_use) == Decision::Free {
+                let name = self.live.provider_name(feed.provider).await;
+                return Some((index, provider, name));
+            }
+        }
+        None
+    }
+}

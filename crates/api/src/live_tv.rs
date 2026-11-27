@@ -16,7 +16,7 @@ use axum::response::{IntoResponse, Response};
 use integrations::{OpenFailed, Role};
 use live::{
     Apart, ChannelChange, ChannelPage, ChoiceRegion, EditorChannel, EditorFilter, EditorPage, Filter, GroupChange,
-    GroupEdit, Groups, GuidePage, GuideView, Live, LiveError, ProviderChange, ProviderView, Seeing, Settings, Start,
+    GroupEdit, Groups, GuidePage, GuideView, Live, LiveError, ProviderChange, ProviderView, Seeing, Settings, SettingsChange, Start,
 };
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -994,7 +994,7 @@ pub(crate) async fn get_settings(State(state): State<AppState>, headers: HeaderM
 /// Changes Live TV's settings.
 #[utoipa::path(
     put, path = "/live/settings", operation_id = "set_live_settings", tag = "live",
-    request_body = Settings,
+    request_body = SettingsChange,
     responses(
         (status = 200, description = "Changed", body = Settings),
         (status = 400, description = "The body isn't settings", body = ApiError),
@@ -1008,7 +1008,7 @@ pub(crate) async fn get_settings(State(state): State<AppState>, headers: HeaderM
 pub(crate) async fn set_settings(
     State(state): State<AppState>,
     headers: HeaderMap,
-    request: Result<Json<Settings>, JsonRejection>,
+    request: Result<Json<SettingsChange>, JsonRejection>,
 ) -> Response {
     let live = take!(admin_live(&state, &headers).await);
     let Ok(Json(settings)) = request else { return not_a_body() };

@@ -1,0 +1,655 @@
+//! Tuning against M3U playlists and streams served locally, its clock
+//! moved on by hand: a tuner shared, connections counted and taken over,
+//! the reserve, failing over, a stall, an HLS feed with its sound apart,
+//! the pause buffer, and a tuner lingering or stopping at once.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::collections::HashMap;
+use std::fmt::Write as _;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::Router;
+use axum::body::Body;
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use context::{Context, ManualClock, SystemRandom};
+use integrations::{Connections, Registry, Role, SecretKey};
+use live::tuning::{Delivery, EndReason, Gone, Plays, Report, Timings, TuneError, Tuning, Viewer, Watch, Watching};
+use live::{Filter, Live, ProviderChange, Seeing};
+use live_api::ts::{self, fake};
+use playback::{Client, PlayState};
+use uuid::Uuid;
+
+/// How a feed's address answers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mode {
+    Play,
+    /// Answers 404.
+    Fail,
+    /// Sends a second's worth, then nothing.
+    Stall,
+}
+
+#[derive(Default)]
+struct Feeds {
+    modes: Mutex<HashMap<String, Mode>>,
+    /// Streams sending now, by feed.
+    open: Mutex<HashMap<String, Arc<AtomicUsize>>>,
+    /// Times each was asked for.
+    asked: Mutex<HashMap<String, usize>>,
+    lists: Mutex<HashMap<String, String>>,
+    files: Mutex<HashMap<String, Vec<u8>>>,
+}
+
+type Shared = Arc<Feeds>;
+
+struct Open(Arc<AtomicUsize>);
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+async fn list(State(feeds): State<Shared>, Path(name): Path<String>) -> String {
+    let name = name.trim_end_matches(".m3u");
+    feeds.lists.lock().unwrap().get(name).cloned().unwrap_or_default()
+}
+
+async fn file(State(feeds): State<Shared>, Path(name): Path<String>) -> Response {
+    match feeds.files.lock().unwrap().get(&name).cloned() {
+        Some(body) => {
+            let kind = if name.ends_with(".m3u8") { "application/vnd.apple.mpegurl" } else { "video/mp2t" };
+            ([("content-type", kind)], body).into_response()
+        }
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+async fn stream(State(feeds): State<Shared>, Path(name): Path<String>) -> Response {
+    let key = name.trim_end_matches(".ts").to_owned();
+    *feeds.asked.lock().unwrap().entry(key.clone()).or_default() += 1;
+    let mode = feeds.modes.lock().unwrap().get(&key).copied().unwrap_or(Mode::Play);
+    match mode {
+        Mode::Fail => return StatusCode::NOT_FOUND.into_response(),
+        Mode::Play | Mode::Stall => {}
+    }
+    let open = feeds.open.lock().unwrap().entry(key).or_default().clone();
+    open.fetch_add(1, Ordering::SeqCst);
+    let guard = Open(open);
+    let (feeds, key) = (feeds.clone(), name.trim_end_matches(".ts").to_owned());
+    let body = futures_util::stream::unfold((guard, 0u8), move |(guard, n)| {
+        let failed = feeds.modes.lock().unwrap().get(&key) == Some(&Mode::Fail);
+        async move {
+            // A feed that fails ends what it's sending.
+            if failed {
+                return None;
+            }
+            if mode == Mode::Stall && n >= 10 {
+                std::future::pending::<()>().await;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            let chunk = fake::gop(n, 3);
+            Some((Ok::<_, std::io::Error>(bytes::Bytes::from(chunk)), (guard, n.wrapping_add(1))))
+        }
+    });
+    ([("content-type", "video/mp2t")], Body::from_stream(body)).into_response()
+}
+
+struct Setup {
+    _dir: tempfile::TempDir,
+    clock: Arc<ManualClock>,
+    live: Live,
+    tuning: Tuning,
+    feeds: Shared,
+    base: String,
+}
+
+fn timings() -> Timings {
+    Timings {
+        tune_wait: Duration::from_secs(3),
+        first_bytes: Duration::from_secs(3),
+        backoff: Duration::from_millis(5),
+        attempts: 2,
+        sweep_every: Duration::from_secs(3600),
+        retry_every: Duration::from_secs(3600),
+        ..Timings::default()
+    }
+}
+
+async fn setup() -> Setup {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let feeds = Shared::default();
+    let app = Router::new()
+        .route("/{name}", get(list))
+        .route("/s/{name}", get(stream))
+        .route("/h/{name}", get(file))
+        .with_state(feeds.clone());
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let mut registry = Registry::new();
+    registry.register(Arc::new(live_m3u::M3u)).unwrap();
+    let connections = Connections::new(
+        Context::system(),
+        db.clone(),
+        registry,
+        SecretKey::derive(&[3; 32]),
+        dir.path().join("cache"),
+    );
+    let clock = Arc::new(ManualClock::at_unix_secs(1_800_000_000));
+    let context = Context::new(clock.clone(), Arc::new(SystemRandom));
+    let live = Live::new(context, db, connections);
+    let tuning = Tuning::new(live.clone(), dir.path().join("cache/live"), None, timings());
+    Setup { _dir: dir, clock, live, tuning, feeds, base }
+}
+
+impl Setup {
+    /// A provider serving `entries` (name, guide id), each feed's address
+    /// named after it.
+    async fn provider(&self, name: &str, entries: &[(&str, &str)]) -> Uuid {
+        let mut text = String::from("#EXTM3U\n");
+        for (feed, id) in entries {
+            let key: String = feed.chars().filter(char::is_ascii_alphanumeric).collect();
+            let _ = writeln!(text, "#EXTINF:-1 tvg-id=\"{id}\" group-title=\"All\",{feed}\n{}/s/{key}.ts", self.base);
+        }
+        self.serve_list(name, &text).await
+    }
+
+    async fn serve_list(&self, name: &str, text: &str) -> Uuid {
+        self.feeds.lists.lock().unwrap().insert(name.into(), text.into());
+        let connections = self.live.connections();
+        let m3u = connections.registry().get("m3u").unwrap().clone();
+        let settings = serde_json::json!({ "address": format!("{}/{name}.m3u", self.base) });
+        let info = connections.store().create(m3u.as_ref(), name, &[Role::LiveProvider], settings).await.unwrap();
+        connections.open(info.id).await.unwrap();
+        self.live.adopt().await.unwrap();
+        self.live.refresh(info.id).await.unwrap();
+        info.id
+    }
+
+    async fn limit(&self, provider: Uuid, limit: i64, reserve: i64) {
+        let change = ProviderChange { connection_limit: Some(limit), reserve: Some(reserve), ..Default::default() };
+        self.live.change_provider(provider, change).await.unwrap();
+    }
+
+    fn mode(&self, feed: &str, mode: Mode) {
+        self.feeds.modes.lock().unwrap().insert(feed.into(), mode);
+    }
+
+    fn open(&self, feed: &str) -> usize {
+        self.feeds.open.lock().unwrap().get(feed).map_or(0, |o| o.load(Ordering::SeqCst))
+    }
+
+    fn asked(&self, feed: &str) -> usize {
+        self.feeds.asked.lock().unwrap().get(feed).copied().unwrap_or(0)
+    }
+
+    async fn channel(&self, name: &str) -> Uuid {
+        let seeing = Seeing { profile: Uuid::from_u128(1), groups: None };
+        let page = self.live.channels_for(&seeing, &Filter::default(), None, 200).await.unwrap();
+        page.items.into_iter().find(|c| c.name == name).unwrap_or_else(|| panic!("no channel {name}")).id
+    }
+
+    async fn watch(&self, who: &Viewer, channel: Uuid, device: u128) -> Result<Watching, TuneError> {
+        self.tuning.watch(watch(who, channel, device)).await
+    }
+
+    /// Moves the clock on, lets bytes come, and sweeps.
+    async fn later(&self, by: Duration) {
+        self.clock.advance(by);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        self.tuning.sweep();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+fn watch(who: &Viewer, channel: Uuid, device: u128) -> Watch {
+    Watch {
+        viewer: who.clone(),
+        channel,
+        device: Uuid::from_u128(device),
+        client: Client { device: format!("Device {device}"), ..Client::default() },
+        address: None,
+        small: false,
+        plays: Plays { ts: true, video: vec!["h264".into()], audio: vec!["aac".into()], max_height: Some(1080) },
+        take_over: None,
+    }
+}
+
+fn viewer(n: u128, admin: bool, name: &str) -> Viewer {
+    Viewer { account: Uuid::from_u128(n), profile: Uuid::from_u128(100 + n), admin, name: name.into() }
+}
+
+/// Waits until `check` holds, for a few seconds at most.
+async fn until(what: &str, check: impl Fn() -> bool) {
+    for _ in 0..200 {
+        if check() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("never: {what}");
+}
+
+#[tokio::test]
+async fn viewers_of_a_channel_share_one_tuner_and_connection() {
+    let s = setup().await;
+    let p = s.provider("a", &[("News", "news.uk")]).await;
+    s.limit(p, 1, 0).await;
+    let news = s.channel("News").await;
+    let (sam, kid) = (viewer(1, false, "Sam"), viewer(2, false, "Kid"));
+    let first = s.watch(&sam, news, 1).await.unwrap();
+    let second = s.watch(&kid, news, 2).await.unwrap();
+    assert_ne!(first.session, second.session);
+    assert_eq!(first.delivery, Delivery::Ts);
+    assert_eq!(s.tuning.tuners(), 1);
+    assert_eq!(s.open("News"), 1, "one connection for both");
+    assert_eq!(s.asked("News"), 1);
+
+    // Both read the same stream, from its last keyframe, tables first.
+    for key in [&first.key, &second.key] {
+        let mut stream = s.tuning.stream(key, None).unwrap();
+        let chunk = stream.next().await.unwrap().unwrap();
+        assert_eq!(ts::packet_pid(&chunk[..188]), 0, "the PAT first");
+    }
+}
+
+#[tokio::test]
+async fn no_connection_free_says_what_holds_them_and_who_may_take_one_over() {
+    let s = setup().await;
+    let p = s.provider("a", &[("News", "news.uk"), ("Films", "films.uk")]).await;
+    s.limit(p, 1, 0).await;
+    let (news, films) = (s.channel("News").await, s.channel("Films").await);
+    let (sam, kid, owner) = (viewer(1, false, "Sam"), viewer(2, false, "Kid"), viewer(3, true, "Owner"));
+    let mut ended = s.tuning.endings();
+    let held = s.watch(&sam, news, 1).await.unwrap();
+
+    // Someone else: the connection is Sam's, and they can't take it.
+    let Err(TuneError::NoConnectionFree(busy)) = s.watch(&kid, films, 2).await else { panic!("a connection free") };
+    assert_eq!(busy.len(), 1);
+    assert_eq!(busy[0].channel.name, "News");
+    assert_eq!(busy[0].viewers.iter().map(|v| v.name.as_str()).collect::<Vec<_>>(), ["Sam"]);
+    assert_eq!(busy[0].viewers[0].device, "Device 1");
+    assert!(!busy[0].can_take_over && !busy[0].recording);
+    let mut asking = watch(&kid, films, 2);
+    asking.take_over = Some(busy[0].connection);
+    assert!(matches!(s.tuning.watch(asking).await, Err(TuneError::NotYours)));
+
+    // Sam on another device may; so may an administrator.
+    let Err(TuneError::NoConnectionFree(busy)) = s.watch(&sam, films, 9).await else { panic!() };
+    assert!(busy[0].can_take_over, "only they watch it");
+    let Err(TuneError::NoConnectionFree(busy)) = s.watch(&owner, films, 3).await else { panic!() };
+    assert!(busy[0].can_take_over, "an administrator, from a member");
+    let mut taking = watch(&owner, films, 3);
+    taking.take_over = Some(busy[0].connection);
+    let taken = s.tuning.watch(taking).await.unwrap();
+    assert_eq!(taken.channel.name, "Films");
+
+    // Sam is told who took it, and their stream answers why.
+    let ending = ended.recv().await.unwrap();
+    assert_eq!(ending.session, held.session);
+    assert_eq!(ending.reason, EndReason::TakenOver { by: "Owner".into(), channel: "Films".into() });
+    assert!(matches!(s.tuning.stream(&held.key, None), Err(Gone::Ended(EndReason::TakenOver { .. }))));
+    until("News's connection closed", || s.open("News") == 0).await;
+    assert_eq!(s.open("Films"), 1);
+}
+
+#[tokio::test]
+async fn a_recording_comes_first_and_is_never_taken_over() {
+    let s = setup().await;
+    let p = s.provider("a", &[("News", "news.uk"), ("Films", "films.uk")]).await;
+    s.limit(p, 1, 0).await;
+    let (news, films) = (s.channel("News").await, s.channel("Films").await);
+    let (sam, owner) = (viewer(1, false, "Sam"), viewer(3, true, "Owner"));
+    let watching = s.watch(&sam, news, 1).await.unwrap();
+    let recording = s.tuning.record(films).await.unwrap();
+    assert!(matches!(s.tuning.stream(&watching.key, None), Err(Gone::Ended(EndReason::Recording { .. }))));
+    let Err(TuneError::NoConnectionFree(busy)) = s.watch(&owner, news, 3).await else { panic!() };
+    assert!(busy[0].recording && !busy[0].can_take_over, "never a recording");
+    drop(recording);
+    s.later(Duration::from_secs(21)).await;
+    until("the recording's tuner stopped", || s.tuning.tuners() == 0).await;
+    s.watch(&owner, news, 3).await.unwrap();
+}
+
+#[tokio::test]
+async fn an_idle_tuner_lets_its_connection_go() {
+    let s = setup().await;
+    let p = s.provider("a", &[("News", "news.uk"), ("Films", "films.uk")]).await;
+    s.limit(p, 1, 0).await;
+    let (news, films) = (s.channel("News").await, s.channel("Films").await);
+    let sam = viewer(1, false, "Sam");
+    let first = s.watch(&sam, news, 1).await.unwrap();
+    s.tuning.leave(sam.profile, first.session, false).unwrap();
+    assert_eq!(s.tuning.tuners(), 1, "it lingers");
+    // Another viewer on another device: the lingering tuner goes.
+    let kid = viewer(2, false, "Kid");
+    s.watch(&kid, films, 2).await.unwrap();
+    until("News's connection closed", || s.open("News") == 0).await;
+}
+
+#[tokio::test]
+async fn the_reserve_is_kept_from_paired_claimants_only() {
+    // Local viewers use every connection, the reserve's among them.
+    let s = setup().await;
+    let p = s.provider("a", &[("News", "news.uk"), ("Films", "films.uk")]).await;
+    s.limit(p, 2, 1).await;
+    let (news, films) = (s.channel("News").await, s.channel("Films").await);
+    s.watch(&viewer(1, false, "Sam"), news, 1).await.unwrap();
+    s.watch(&viewer(2, false, "Kid"), films, 2).await.unwrap();
+    assert_eq!(s.tuning.tuners(), 2);
+}
+
+#[tokio::test]
+async fn a_failing_feed_gives_way_to_the_next_keeping_the_buffer() {
+    let s = setup().await;
+    let a = s.provider("a", &[("News", "news.uk")]).await;
+    let b = s.provider("b", &[("News Two", "news.uk")]).await;
+    s.limit(a, 1, 0).await;
+    s.limit(b, 1, 0).await;
+    let news = s.channel("News").await;
+    let sam = viewer(1, false, "Sam");
+    let watching = s.watch(&sam, news, 1).await.unwrap();
+    assert_eq!(s.open("News"), 1, "the first provider's feed first");
+    let mut stream = s.tuning.stream(&watching.key, None).unwrap();
+    stream.next().await.unwrap().unwrap();
+
+    // It fails: connections made again, then the next feed.
+    s.mode("News", Mode::Fail);
+    until("the next feed", || s.open("NewsTwo") == 1).await;
+    // The viewer reads on, the same session.
+    let chunk = tokio::time::timeout(Duration::from_secs(3), stream.next()).await.unwrap();
+    assert!(chunk.unwrap().is_ok());
+    assert!(s.tuning.state_of(sam.profile, watching.session).is_ok());
+    // The feed that gave nothing after it failed isn't offline: it played.
+    // One that never plays is.
+    s.tuning.leave(sam.profile, watching.session, true).unwrap();
+    until("stopped", || s.tuning.tuners() == 0).await;
+}
+
+#[tokio::test]
+async fn a_feed_that_never_plays_is_offline_and_tried_again_later() {
+    let s = setup().await;
+    let a = s.provider("a", &[("News", "news.uk")]).await;
+    let b = s.provider("b", &[("News Two", "news.uk")]).await;
+    s.limit(a, 1, 0).await;
+    s.limit(b, 1, 0).await;
+    s.mode("News", Mode::Fail);
+    let news = s.channel("News").await;
+    let sam = viewer(1, false, "Sam");
+    let watching = s.watch(&sam, news, 1).await.unwrap();
+    assert_eq!(s.asked("News"), 2, "tried twice");
+    assert_eq!(s.open("NewsTwo"), 1);
+    s.tuning.leave(sam.profile, watching.session, true).unwrap();
+    until("stopped", || s.tuning.tuners() == 0).await;
+
+    // Offline now: the other provider's is chosen first.
+    let again = s.watch(&sam, news, 1).await.unwrap();
+    assert_eq!(s.asked("News"), 2, "the offline feed isn't asked");
+    s.tuning.leave(sam.profile, again.session, true).unwrap();
+    until("stopped", || s.tuning.tuners() == 0).await;
+
+    // It plays again: tried in the background, it's online.
+    s.mode("News", Mode::Play);
+    s.tuning.retry_offline().await;
+    let third = s.watch(&sam, news, 1).await.unwrap();
+    until("the first provider's feed", || s.open("News") == 1).await;
+    s.tuning.leave(sam.profile, third.session, true).unwrap();
+
+    // Every feed failing: offline, and the session ends saying so.
+    until("stopped", || s.tuning.tuners() == 0).await;
+    s.mode("News", Mode::Fail);
+    s.mode("NewsTwo", Mode::Fail);
+    assert!(matches!(s.watch(&sam, news, 1).await, Err(TuneError::Offline)));
+}
+
+#[tokio::test]
+async fn a_stalled_connection_is_made_again() {
+    let s = setup().await;
+    let p = s.provider("a", &[("News", "news.uk")]).await;
+    s.limit(p, 1, 0).await;
+    s.mode("News", Mode::Stall);
+    let news = s.channel("News").await;
+    let sam = viewer(1, false, "Sam");
+    let watching = s.watch(&sam, news, 1).await.unwrap();
+    let mut stream = s.tuning.stream(&watching.key, None).unwrap();
+    stream.next().await.unwrap().unwrap();
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    s.mode("News", Mode::Play);
+    // Nothing for the stall's time: the connection is made again.
+    s.clock.advance(Duration::from_secs(16));
+    s.tuning.sweep();
+    until("connected again", || s.asked("News") == 2).await;
+    until("one connection", || s.open("News") == 1).await;
+    let chunk = tokio::time::timeout(Duration::from_secs(3), stream.next()).await.unwrap();
+    assert!(chunk.unwrap().is_ok());
+}
+
+#[tokio::test]
+async fn the_buffer_rewinds_and_goes_back_to_live() {
+    let s = setup().await;
+    let p = s.provider("a", &[("News", "news.uk")]).await;
+    s.limit(p, 1, 0).await;
+    let news = s.channel("News").await;
+    let sam = viewer(1, false, "Sam");
+    let watching = s.watch(&sam, news, 1).await.unwrap();
+    let mut live = s.tuning.stream(&watching.key, None).unwrap();
+    // A minute of the feed, a second at a time.
+    for _ in 0..60 {
+        s.clock.advance(Duration::from_secs(1));
+        tokio::time::sleep(Duration::from_millis(25)).await;
+        while let Ok(Some(_)) = tokio::time::timeout(Duration::from_millis(1), live.next()).await {}
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let state = s.tuning.state_of(sam.profile, watching.session).unwrap();
+    assert!(state.bounds.held_ms >= 55_000, "held {}", state.bounds.held_ms);
+    assert!(state.behind_ms < 2_000, "live: {}", state.behind_ms);
+    drop(live);
+
+    // Paused 30 s, then on from there.
+    let mut back = s.tuning.stream(&watching.key, Some(30_000)).unwrap();
+    back.next().await.unwrap().unwrap();
+    let state = s.tuning.state_of(sam.profile, watching.session).unwrap();
+    assert!((28_000..=32_000).contains(&state.behind_ms), "behind {}", state.behind_ms);
+    drop(back);
+
+    // Back to live.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let mut live = s.tuning.stream(&watching.key, None).unwrap();
+    live.next().await.unwrap().unwrap();
+    let state = s.tuning.state_of(sam.profile, watching.session).unwrap();
+    assert!(state.behind_ms < 2_000, "live again: {}", state.behind_ms);
+
+    // Someone joining starts at live.
+    let kid = viewer(2, false, "Kid");
+    let joined = s.watch(&kid, news, 2).await.unwrap();
+    let mut theirs = s.tuning.stream(&joined.key, None).unwrap();
+    theirs.next().await.unwrap().unwrap();
+    assert!(s.tuning.state_of(kid.profile, joined.session).unwrap().behind_ms < 2_000);
+}
+
+#[tokio::test]
+async fn a_tuner_lingers_20_seconds_and_stops_at_once_on_purpose() {
+    let s = setup().await;
+    let p = s.provider("a", &[("News", "news.uk")]).await;
+    s.limit(p, 1, 0).await;
+    let news = s.channel("News").await;
+    let sam = viewer(1, false, "Sam");
+    let mut ended = s.tuning.endings();
+
+    // A player that goes quiet: its session ends after 20 s, then its tuner.
+    let watching = s.watch(&sam, news, 1).await.unwrap();
+    s.later(Duration::from_secs(10)).await;
+    s.tuning.report(sam.profile, watching.session, Report { state: PlayState::Playing, behind_ms: None }).unwrap();
+    s.later(Duration::from_secs(15)).await;
+    assert_eq!(s.tuning.sessions(), 1, "a report keeps it");
+    s.later(Duration::from_secs(6)).await;
+    assert_eq!(s.tuning.sessions(), 0);
+    assert_eq!(ended.recv().await.unwrap().reason, EndReason::Gone);
+    assert!(matches!(
+        s.tuning.report(sam.profile, watching.session, Report { state: PlayState::Playing, behind_ms: None }),
+        Err(Gone::Ended(EndReason::Gone))
+    ));
+    assert_eq!(s.tuning.tuners(), 1, "the tuner lingers");
+    assert_eq!(s.open("News"), 1);
+    s.later(Duration::from_secs(19)).await;
+    assert_eq!(s.tuning.tuners(), 1);
+    s.later(Duration::from_secs(2)).await;
+    until("the tuner stopped", || s.tuning.tuners() == 0 && s.open("News") == 0).await;
+
+    // A reader keeps a session without reports.
+    let watching = s.watch(&sam, news, 1).await.unwrap();
+    let reading = s.tuning.stream(&watching.key, None).unwrap();
+    s.later(Duration::from_secs(60)).await;
+    assert_eq!(s.tuning.sessions(), 1);
+    drop(reading);
+
+    // Left on purpose: stopped at once.
+    s.tuning.leave(sam.profile, watching.session, true).unwrap();
+    until("stopped at once", || s.tuning.tuners() == 0 && s.open("News") == 0).await;
+}
+
+#[tokio::test]
+async fn changing_channel_ends_the_last_and_a_film_ends_the_channel() {
+    let s = setup().await;
+    let p = s.provider("a", &[("News", "news.uk"), ("Films", "films.uk")]).await;
+    s.limit(p, 2, 0).await;
+    let (news, films) = (s.channel("News").await, s.channel("Films").await);
+    let sam = viewer(1, false, "Sam");
+    let first = s.watch(&sam, news, 1).await.unwrap();
+    let second = s.watch(&sam, films, 1).await.unwrap();
+    assert!(matches!(s.tuning.stream(&first.key, None), Err(Gone::Ended(EndReason::Replaced))));
+    assert_eq!(s.tuning.sessions(), 1);
+    assert!(s.tuning.end_device(sam.profile, Uuid::from_u128(1)));
+    assert!(matches!(s.tuning.stream(&second.key, None), Err(Gone::Ended(EndReason::Replaced))));
+}
+
+#[tokio::test]
+async fn activity_shows_live_sessions_with_their_channel() {
+    let s = setup().await;
+    let p = s.provider("a", &[("News", "news.uk")]).await;
+    s.limit(p, 1, 0).await;
+    let news = s.channel("News").await;
+    let sam = viewer(1, false, "Sam");
+    let mut changes = s.tuning.changes();
+    let watching = s.watch(&sam, news, 1).await.unwrap();
+    assert_eq!(changes.recv().await.unwrap().session(), watching.session);
+    let sessions = s.tuning.activity().await;
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(sessions[0].channel.name, "News");
+    assert_eq!(sessions[0].profile, sam.profile);
+    assert_eq!(sessions[0].client.device, "Device 1");
+    let note = playback::StopNote { by: "Owner".into(), message: Some("Bedtime".into()) };
+    assert!(s.tuning.stop(watching.session, note.clone()));
+    assert!(matches!(s.tuning.stream(&watching.key, None), Err(Gone::Ended(EndReason::Stopped(n))) if n == note));
+    assert!(s.tuning.activity().await.is_empty());
+}
+
+/// An HLS feed whose sound is a rendition of its own: what's tuned has
+/// both, the sound joined into the picture's stream.
+#[tokio::test]
+async fn an_hls_feed_with_its_sound_apart_is_joined() {
+    let s = setup().await;
+    let video_pmt = video_only_pmt();
+    let segment = [fake::pat(), video_pmt, fake::keyframe(1), fake::frame(), fake::frame()].concat();
+    let audio = [id3(90_000), adts(&[1; 200]), adts(&[2; 200])].concat();
+    let mut files = s.feeds.files.lock().unwrap();
+    files.insert(
+        "master.m3u8".into(),
+        b"#EXTM3U\n\
+          #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aac\",NAME=\"English\",DEFAULT=YES,URI=\"audio.m3u8\"\n\
+          #EXT-X-STREAM-INF:BANDWIDTH=2000000,AUDIO=\"aac\"\n\
+          video.m3u8\n"
+            .to_vec(),
+    );
+    let media = |ext: &str| {
+        let mut text = "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:1\n".to_owned();
+        for n in 1..=3 {
+            let _ = write!(text, "#EXTINF:2,\n{ext}{n}.{}\n", if ext == "v" { "ts" } else { "aac" });
+        }
+        text.into_bytes()
+    };
+    files.insert("video.m3u8".into(), media("v"));
+    files.insert("audio.m3u8".into(), media("a"));
+    for n in 1..=3 {
+        files.insert(format!("v{n}.ts"), segment.clone());
+        files.insert(format!("a{n}.aac"), audio.clone());
+    }
+    drop(files);
+    let list = format!("#EXTM3U\n#EXTINF:-1 tvg-id=\"news.uk\",News\n{}/h/master.m3u8\n", s.base);
+    let p = s.serve_list("hls", &list).await;
+    s.limit(p, 1, 0).await;
+    let news = s.channel("News").await;
+    let sam = viewer(1, false, "Sam");
+    let watching = s.watch(&sam, news, 1).await.unwrap();
+    let mut stream = s.tuning.stream(&watching.key, None).unwrap();
+    // The tables, then the last segment from its keyframe.
+    let mut got = Vec::new();
+    while got.len() < 188 * 6 {
+        let chunk = tokio::time::timeout(Duration::from_secs(15), stream.next()).await.unwrap().unwrap().unwrap();
+        got.extend_from_slice(&chunk);
+    }
+    let sound = got
+        .chunks_exact(188)
+        .filter(|p| ts::packet_pid(p) != fake::VIDEO_PID && ts::packet_pid(p) > fake::PMT_PID)
+        .any(|p| ts::payload(p).is_some_and(|pes| pes.starts_with(&[0, 0, 1, 0xc0])));
+    assert!(sound, "the rendition's sound is in the stream");
+}
+
+/// A PMT naming H.264 video alone.
+fn video_only_pmt() -> Vec<u8> {
+    let [vh, vl] = fake::VIDEO_PID.to_be_bytes();
+    let body = [0, 1, 0xc1, 0, 0, 0xe0 | vh, vl, 0xf0, 0, 0x1b, 0xe0 | vh, vl, 0xf0, 0];
+    let length = u8::try_from(body.len() + 4).unwrap();
+    let mut section = vec![0, 2, 0xb0, length];
+    section.extend(body);
+    let crc = crc32(&section[1..]);
+    section.extend(crc.to_be_bytes());
+    fake::packet(fake::PMT_PID, true, None, &section)
+}
+
+fn crc32(data: &[u8]) -> u32 {
+    let mut crc = 0xffff_ffffu32;
+    for &byte in data {
+        crc ^= u32::from(byte) << 24;
+        for _ in 0..8 {
+            crc = if crc & 0x8000_0000 != 0 { (crc << 1) ^ 0x04c1_1db7 } else { crc << 1 };
+        }
+    }
+    crc
+}
+
+fn adts(payload: &[u8]) -> Vec<u8> {
+    let length = 7 + payload.len();
+    let mut frame = vec![
+        0xff,
+        0xf1,
+        0x40 | (3 << 2),
+        0x80 | u8::try_from(length >> 11).unwrap(),
+        u8::try_from((length >> 3) & 0xff).unwrap(),
+        (u8::try_from(length & 7).unwrap() << 5) | 0x1f,
+        0xfc,
+    ];
+    frame.extend_from_slice(payload);
+    frame
+}
+
+fn id3(pts: u64) -> Vec<u8> {
+    let mut frame = b"com.apple.streaming.transportStreamTimestamp\0".to_vec();
+    frame.extend_from_slice(&pts.to_be_bytes());
+    let mut tag = b"ID3\x04\0\0".to_vec();
+    let size = u8::try_from(10 + frame.len()).unwrap();
+    tag.extend_from_slice(&[0, 0, 0, size]);
+    tag.extend_from_slice(b"PRIV");
+    tag.extend_from_slice(&[0, 0, 0, u8::try_from(frame.len()).unwrap(), 0, 0]);
+    tag.extend_from_slice(&frame);
+    tag
+}
