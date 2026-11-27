@@ -27,6 +27,16 @@ const ADD_AT_ONCE = 100;
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
+/** An Undo that went partway: why it stopped, and Undo again for the rest. */
+class PartlyUndone extends Error {
+  constructor(
+    why: unknown,
+    readonly rest: () => Promise<Queue>,
+  ) {
+    super(why instanceof Error ? why.message : String(why));
+  }
+}
+
 /** Whether this is a TV's browser (shell/tv.ts), where nothing drags. */
 function onTv(): boolean {
   return typeof document !== "undefined" && document.documentElement.classList.contains("tv");
@@ -109,7 +119,8 @@ export function QueueView(props: {
       then?.(answer);
     } catch (error) {
       // Changed elsewhere meanwhile (an entry gone): shown as it is now.
-      if (error instanceof Failure && error.status === 409) setNote({ text: t("changedElsewhere") });
+      if (error instanceof PartlyUndone) setNote({ text: error.message, undo: error.rest });
+      else if (error instanceof Failure && error.status === 409) setNote({ text: t("changedElsewhere") });
       else setNote({ text: error instanceof Error ? error.message : String(error) });
       void client.invalidateQueries({ queryKey: queueKey(queue.session) });
     } finally {
@@ -156,6 +167,22 @@ export function QueueView(props: {
       },
     );
   };
+  /** Adds `works` back last, at most ADD_AT_ONCE a request; stopped partway, Undo stays for the rest. */
+  const addBack = async (works: string[]): Promise<Queue> => {
+    let answer: Queue | null = null;
+    for (let at = 0, sent = 0; at < works.length; at += ADD_AT_ONCE, sent += 1) {
+      if (sent > 0 && sent % CHANGES_AT_ONCE === 0) await wait(PACE_MS);
+      try {
+        answer = await change.add(session, works.slice(at, at + ADD_AT_ONCE), "last");
+      } catch (error) {
+        if (!answer) throw error;
+        keep(answer);
+        const rest = works.slice(at);
+        throw new PartlyUndone(error, () => addBack(rest));
+      }
+    }
+    return answer ?? client.getQueryData<Queue>(queueKey(session)) ?? queue;
+  };
   const clear = () => {
     const was = entries.map((e) => e.work);
     void run(
@@ -165,14 +192,7 @@ export function QueueView(props: {
         setNote({
           text: t("cleared"),
           // Added back as they were, at most ADD_AT_ONCE a request, as the server takes them.
-          undo: async () => {
-            let answer: Queue | null = null;
-            for (let at = 0, sent = 0; at < was.length; at += ADD_AT_ONCE, sent += 1) {
-              if (sent > 0 && sent % CHANGES_AT_ONCE === 0) await wait(PACE_MS);
-              answer = await change.add(session, was.slice(at, at + ADD_AT_ONCE), "last");
-            }
-            return answer ?? (client.getQueryData<Queue>(queueKey(session)) ?? queue);
-          },
+          undo: () => addBack(was),
         });
       },
     );

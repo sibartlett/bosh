@@ -2,7 +2,7 @@
 // panel, each change with Undo, Up next at the end, the queue kept from
 // earlier, Play next and Add to queue in a title's More, the cast menu's
 // queue, Autoplay in Account, and Clear the queue in Activity.
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -520,19 +520,25 @@ test("a report answered without what's next keeps Up next near the end, and drop
   const server = queueServer([thing]);
   let answer: Record<string, unknown> = { next: { entry: thing, from_source: false, autoplay: true, count_s: 10, still_watching: false } };
   let length = 20_000;
+  let reports = 0;
   signedIn({
     ...server.routes,
     "POST /api/v1/play": () => ({ status: 200, body: { ...decision, duration_ms: length } }),
-    "POST /api/v1/playback/s1/report": () => ({ status: 200, body: answer }),
+    "POST /api/v1/playback/s1/report": () => {
+      reports += 1;
+      return { status: 200, body: answer };
+    },
   });
   start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
   await vi.waitFor(() => expect(video().src).not.toBe(""));
   video().dispatchEvent(new Event("playing"));
   await screen.findByRole("region", { name: "The Thing" });
-  // Too soon after the last: the server leaves it out, and the card stays.
+  // An answer without it stands in for one too soon after the last: the card stays.
   answer = {};
+  const before = reports;
   video().dispatchEvent(new Event("pause"));
-  await new Promise((done) => setTimeout(done, 50));
+  await vi.waitFor(() => expect(reports).toBe(before + 1));
+  await act(async () => {});
   expect(screen.getByRole("region", { name: "The Thing" })).toBeTruthy();
   cleanup();
 

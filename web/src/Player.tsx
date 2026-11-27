@@ -73,8 +73,8 @@ const SUBTITLE_RETRIES = 3;
 const HIDE_AFTER_MS = 3_000;
 /** A notice in the corner shows this long. */
 const NOTICE_FOR_MS = 6_000;
-/** How near the end a report's answer names what's next (specs/playback.md#the-queue), with a little to spare. */
-const NEXT_KEPT_MS = 35_000;
+/** How near the end a report's answer names what's next (the server's 30 s, specs/playback.md#the-queue), give or take where the report was. */
+const NEXT_KEPT_MS = 31_000;
 /** A queue kept from earlier is said this long, with Show it and Clear it. */
 const KEPT_FOR_MS = 15_000;
 
@@ -500,7 +500,11 @@ export function PlayerPage(props: {
   // too soon after the last) leaves it out: Up next stays, counting on and
   // Stay remembered, while it's still near the end and still what's next.
   const keptNext = (was: NextUp | null, at: number): NextUp | null =>
-    was && length > 0 && at >= length - NEXT_KEPT_MS && upcoming(queue.data)?.entry.id === was.entry.id ? was : null;
+    was && length > 0 && at >= length - NEXT_KEPT_MS && (!queue.data || upcoming(queue.data)?.entry.id === was.entry.id) ? was : null;
+  // The queue read again (changed here or elsewhere) without what Up next names: it goes.
+  useEffect(() => {
+    if (nextUp && queue.data && upcoming(queue.data)?.entry.id !== nextUp.entry.id) setNextUp(null);
+  }, [queue.data]);
   // Someone pressed a key or tapped since the last report: autoplay counts its titles in a row afresh.
   const touched = useRef(false);
   const autoplay = useAutoplay();
@@ -1537,7 +1541,6 @@ function Playing(props: {
   onRecovered: () => void;
   /** Automatic stepped. */
   onChange: (change: Change) => void;
-  /** A report's answer named what plays next, or nothing. */
   /** What a report's answer says plays next, and where the report was. */
   onNext: (next: NextUp | null, at: number) => void;
   /** Someone touched the player since the last report: said in the next, and forgotten. */
@@ -1652,10 +1655,11 @@ function Playing(props: {
     const report = (state: State, keepalive = false) => {
       if (gone || !on.current.active) return;
       const measures = (state === "playing" || state === "buffering") && shown() ? measurer.take(performance.now()) : {};
+      const at = position();
       void api
         .POST("/api/v1/playback/{id}/report", {
           params: { path: { id: decision.session } },
-          body: { position_ms: position(), state, ...measures, ...touch(state) },
+          body: { position_ms: at, state, ...measures, ...touch(state) },
           keepalive,
         })
         .then(({ data, error, response }) => {
@@ -1667,7 +1671,7 @@ function Playing(props: {
           }
           if (!response.ok || gone || !on.current.active) return;
           if (data?.change) on.current.onChange(data.change);
-          on.current.onNext(data?.next ?? null, position());
+          on.current.onNext(data?.next ?? null, at);
         })
         .catch(() => undefined);
     };
