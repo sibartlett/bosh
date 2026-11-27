@@ -24,7 +24,7 @@ use live_api::{
 use serde::{Deserialize, Serialize};
 
 use crate::client::{Body, SdError, now_ms};
-use crate::lineups::{Lineups, is_station_id, read_json, write_json};
+use crate::lineups::{KEPT_AT_MOST, Lineups, is_station_id, read_json, write_json};
 use crate::wire;
 
 /// Stations asked for in one `schedules/md5` call (the service takes up to
@@ -40,7 +40,7 @@ const PROGRAMS_A_CALL: usize = 1_000;
 const MD5_AT_MOST: usize = 32 * 1024 * 1024;
 /// The largest answer of schedules or programs read, unpacked.
 const BATCH_AT_MOST: usize = 64 * 1024 * 1024;
-/// The most days fetched ahead.
+/// The most days fetched ahead; the day before a window is one more.
 const DAYS_AT_MOST: usize = 21;
 /// The most airings a station's day keeps.
 const AIRINGS_A_DAY_AT_MOST: usize = 500;
@@ -256,8 +256,12 @@ impl Guide {
     async fn kept(&self, station: &str, window: &Range<DateTime>) -> Vec<Program> {
         let Ok(folder) = self.folder().await else { return Vec::new() };
         let Some(have) = read_json::<KeptStation>(&file(&folder, station)).await else {
-            // Days that can't be read are fetched again.
-            let _ = tokio::fs::remove_file(index(&folder, station)).await;
+            // Days that can't be read are fetched again; days too large to
+            // read would only be too large again.
+            let size = tokio::fs::metadata(file(&folder, station)).await.map(|m| m.len()).ok();
+            if size.is_none_or(|size| size <= KEPT_AT_MOST) {
+                let _ = tokio::fs::remove_file(index(&folder, station)).await;
+            }
             return Vec::new();
         };
         let mut found: Vec<Program> = have

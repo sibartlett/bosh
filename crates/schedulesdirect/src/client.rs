@@ -84,6 +84,7 @@ impl From<SdError> for live_api::GuideError {
     fn from(err: SdError) -> Self {
         match err {
             SdError::Account(reason) => Self::Refused(reason),
+            SdError::Busy(reason) if reason.key == "schedulesdirect.service_offline" => Self::Unavailable(reason.key),
             SdError::Busy(_) => Self::RateLimited,
             SdError::Unavailable(why) => Self::Unavailable(why),
             SdError::Token => Self::Refused(Reason::new("schedulesdirect.refused")),
@@ -230,8 +231,8 @@ impl Account {
             held: Mutex::new(None),
         });
         sessions.push(session.clone());
-        // The oldest a connection no longer uses goes: never the one open.
-        if sessions.len() > SESSIONS_AT_MOST
+        // The oldest a connection no longer uses go: never one open.
+        while sessions.len() > SESSIONS_AT_MOST
             && let Some(at) = sessions.iter().position(|s| Arc::strong_count(s) == 1)
         {
             sessions.remove(at);
@@ -301,8 +302,9 @@ impl Client {
         // it (the network down) doesn't.
         let answer = match self.http.send(call).await {
             Ok(answer) => answer,
-            // An answer too slow or too large was sent, and counted.
-            Err(err @ (OutsideError::TimedOut { .. } | OutsideError::TooLarge { .. })) => {
+            // An answer too large was sent, and counted. (A timeout may
+            // never have reached the service: it isn't counted.)
+            Err(err @ OutsideError::TooLarge { .. }) => {
                 self.account.signed_in(now);
                 return Err(outside(err));
             }
@@ -311,10 +313,12 @@ impl Client {
         self.account.signed_in(now);
         let got = match read_answer::<wire::TokenAnswer>(answer.status, &answer.headers, answer.body, 64 * 1024) {
             Ok(got) if got.code.unwrap_or(0) == 0 => got,
-            Ok(got) => return Err(self.hold(error_of(got.code.unwrap_or(-1)), now)),
+            Ok(got) => return Err(self.hold_sign_ins(error_of(got.code.unwrap_or(-1)), now)),
             // A token refused at signing in is the account refused.
-            Err(SdError::Token) => return Err(self.hold(SdError::Account(Reason::new("schedulesdirect.refused")), now)),
-            Err(err) => return Err(self.hold(err, now)),
+            Err(SdError::Token) => {
+                return Err(self.hold_sign_ins(SdError::Account(Reason::new("schedulesdirect.refused")), now));
+            }
+            Err(err) => return Err(self.hold_sign_ins(err, now)),
         };
         let value = got.token.filter(|t| !t.is_empty()).ok_or(SdError::Malformed("no token".into()))?;
         let mut value = HeaderValue::from_str(&value).map_err(|_| SdError::Malformed("the token".into()))?;
@@ -329,6 +333,19 @@ impl Client {
         let renew_at = now + lasts.clamp(0, TOKEN_AT_MOST_MS) - RENEW_BEFORE_MS;
         *token = Some(Token { value: value.clone(), renew_at });
         Ok(value)
+    }
+
+    /// Holds calls back after the service refused a sign-in, for whatever
+    /// reason (a lapsed account too: each sign-in counts), or said it's
+    /// offline; gives `err` back.
+    fn hold_sign_ins(&self, err: SdError, now: i64) -> SdError {
+        match &err {
+            SdError::Account(_) => {
+                self.session.hold(now + AFTER_REFUSAL_MS, err.clone());
+                err
+            }
+            _ => self.hold(err, now),
+        }
     }
 
     /// Holds calls back after the service refused the account or said it's

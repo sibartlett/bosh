@@ -306,6 +306,9 @@ impl Lineups {
             return Err(LineupsError::Refused(Reason::new("schedulesdirect.no_such_lineup")));
         }
         let removing = method == Method::DELETE;
+        // Stations aren't read meanwhile, so a lineup taken off isn't kept
+        // again by a read that began before.
+        let _stations = self.stations.lock().await;
         let answer: Result<wire::ChangeAnswer, SdError> =
             self.client.call(method, &format!("lineups/{id}"), Body::<()>::None, SMALL_AT_MOST, true).await;
         // The status is asked for again either way: the account's lineups
@@ -332,6 +335,7 @@ impl Lineups {
         let folder = self.cache.path().await.map_err(|err| SdError::Unavailable(err.to_string()))?.join("lineups");
         let lineups: Vec<wire::LineupAnswer> = match self.status(false).await {
             Ok(status) => {
+                forget_lineups_but(&folder, &status.lineups).await;
                 let mut lineups = Vec::with_capacity(status.lineups.len());
                 for (id, modified) in &status.lineups {
                     lineups.push(self.lineup(&folder, id, modified).await?);
@@ -414,12 +418,31 @@ impl Lineups {
         {
             return Ok(kept.lineup);
         }
-        let lineup: wire::LineupAnswer = self.get(&format!("lineups/{id}"), LINEUP_AT_MOST, false).await?;
+        let lineup: wire::LineupAnswer = match self.get(&format!("lineups/{id}"), LINEUP_AT_MOST, false).await {
+            Ok(lineup) => lineup,
+            // The service can't be asked: the lineup as kept, while it can't.
+            Err(err @ (SdError::Busy(_) | SdError::Unavailable(_))) => {
+                return read_json::<KeptLineup>(&file).await.map(|kept| kept.lineup).ok_or(err);
+            }
+            Err(err) => return Err(err),
+        };
         let kept = KeptLineup { modified: modified.to_owned(), lineup };
         if let Err(err) = write_json(&file, &kept).await {
             self.log.warn(&format!("a lineup can't be kept in the cache: {err}"));
         }
         Ok(kept.lineup)
+    }
+}
+
+/// Forgets the lineups kept in `folder` that the account no longer has.
+async fn forget_lineups_but(folder: &std::path::Path, has: &BTreeMap<String, String>) {
+    let Ok(mut entries) = tokio::fs::read_dir(folder).await else { return };
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        let path = entry.path();
+        let id = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        if path.extension().is_some_and(|e| e == "json") && !has.contains_key(&id) {
+            let _ = tokio::fs::remove_file(&path).await;
+        }
     }
 }
 
@@ -456,7 +479,7 @@ fn is_postal_code(code: &str) -> bool {
 }
 
 /// The largest file read back from the cache.
-const KEPT_AT_MOST: u64 = 256 * 1024 * 1024;
+pub(crate) const KEPT_AT_MOST: u64 = 256 * 1024 * 1024;
 
 /// A file of the cache, read; `None` when it isn't there or can't be read.
 pub(crate) async fn read_json<T: DeserializeOwned>(file: &std::path::Path) -> Option<T> {
