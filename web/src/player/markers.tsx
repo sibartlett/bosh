@@ -148,7 +148,8 @@ export function UpNext(props: {
         </button>
         <button type="button" className="p-quiet p-upnext-queue" onClick={props.onQueue}>
           <QIcon name="queue" className="p-icon" />
-          {t("upNextCard.queue")}
+          {/* On phones the icon alone, so the three fit; the word stays for screen readers. */}
+          <span className="p-upnext-word">{t("upNextCard.queue")}</span>
         </button>
       </div>
     </section>
