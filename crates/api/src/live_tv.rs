@@ -155,7 +155,7 @@ pub(crate) async fn add_provider(
     };
     // Checked before it's added, so a limit refused never leaves it half set.
     if request.connection_limit.is_some_and(|l| !(1..=1000).contains(&l)) {
-        return ApiError::invalid("connection_limit", "liveTv.invalid.limit").into_response();
+        return ApiError::invalid("connection_limit", "liveTv.invalid.newLimit").into_response();
     }
     let name = request.name.unwrap_or_else(|| integration.id().to_owned());
     let adding = tokio::spawn({
@@ -173,6 +173,9 @@ pub(crate) async fn add_provider(
     if let Err(err) = live.adopt().await {
         return failed(err);
     }
+    // Checked above, so only the database can refuse it. It's added all the
+    // same (an error would have it added twice on a retry); the answer's
+    // provider shows the limit it has.
     if let Some(limit) = request.connection_limit {
         let change = ProviderChange { connection_limit: Some(limit), ..ProviderChange::default() };
         if let Err(err) = live.change_provider(info.id, change).await {

@@ -11,6 +11,7 @@ import { Link } from "react-router";
 import { api, call } from "../api";
 import { Segmented } from "../account/parts";
 import { count } from "../format";
+import { locale } from "../i18n";
 import { AreaHead, asError, Section, useFlash, useSay } from "../settings/common";
 import { Button, cx, Dialog, EmptyState, Field, Icon, Notice, Problem, Skeleton, Switch } from "../ui";
 import { adminGroupsQuery, byRegion, finds, LISTED_AT_MOST, liveKey, providersQuery, regionName, START_AT_MOST, type GroupEdit, type Provider } from "./data";
@@ -47,8 +48,14 @@ function useGroupChange() {
 /** Many groups hidden, shown or marked seen in one call, one rebuild. */
 function useGroupsChange() {
   const client = useQueryClient();
+  const say = useSay();
   return useMutation({
-    mutationFn: (body: { ids: string[]; hidden?: boolean; seen?: boolean }) => call(api.POST("/api/v1/live/admin/groups/bulk", { body })),
+    // The server takes 5,000 at a time.
+    mutationFn: async ({ ids, ...change }: { ids: string[]; hidden?: boolean; seen?: boolean; said?: string }) => {
+      for (let at = 0; at < ids.length; at += BULK_AT_MOST) {
+        await call(api.POST("/api/v1/live/admin/groups/bulk", { body: { ids: ids.slice(at, at + BULK_AT_MOST), hidden: change.hidden, seen: change.seen } }));
+      }
+    },
     onMutate: async ({ ids, hidden, seen }) => {
       await client.cancelQueries({ queryKey: adminGroupsQuery.queryKey });
       const before = client.getQueryData<{ items: GroupEdit[] }>(adminGroupsQuery.queryKey);
@@ -63,9 +70,14 @@ function useGroupsChange() {
         });
       }
     },
+    onSuccess: (_answer, { said }) => {
+      if (said) say(said);
+    },
     onSettled: () => void client.invalidateQueries({ queryKey: liveKey }),
   });
 }
+
+const BULK_AT_MOST = 5_000;
 
 export function GroupsPage() {
   const flash = useFlash();
@@ -108,6 +120,7 @@ function NewGroups({ groups }: { groups: GroupEdit[] }) {
   const fresh = groups.filter((g) => g.is_new);
   if (fresh.length === 0) return null;
   return (
+    <>
     <Notice
       className="max-w-[56rem]"
       tone="trouble"
@@ -124,6 +137,8 @@ function NewGroups({ groups }: { groups: GroupEdit[] }) {
         ? t("groups.newLineMore", { names: fresh.slice(0, 3).map((g) => g.name).join(", "), count: fresh.length - 3, shown: count(fresh.length - 3) })
         : t("groups.newLine", { names: fresh.map((g) => g.name).join(", ") })}
     </Notice>
+      {change.error != null && <Problem error={asError(change.error)} />}
+    </>
   );
 }
 
@@ -164,7 +179,7 @@ function Ordered({ groups, all, providers, heading }: { groups: GroupEdit[]; all
     <section aria-labelledby="live-groups-h" className="flex max-w-[56rem] flex-col gap-4">
       {heading ? (
         <h2 id="live-groups-h" className="font-display text-subheading">
-          {t("groups.from", { names: new Intl.ListFormat(undefined, { type: "conjunction" }).format(smallNames) })}
+          {t("groups.from", { names: new Intl.ListFormat([locale()], { type: "conjunction" }).format(smallNames) })}
         </h2>
       ) : (
         <h2 id="live-groups-h" className="sr-only">
@@ -353,20 +368,21 @@ type GroupState = "all" | "shown" | "hidden";
 /** A large provider's groups, by region: a region or a group at a time, and where profiles start. */
 function LargeGroups({ provider, groups }: { provider: Provider; groups: GroupEdit[] }) {
   const { t } = useTranslation("live");
-  const say = useSay();
   const change = useGroupChange();
   const [typed, find, setTyped] = useTyped("", 150);
   const [state, setState] = useState<GroupState>("all");
   const [open, setOpen] = useState<Set<string>>(new Set());
   const shownGroups = groups.filter((g) => !g.hidden);
   const starts = groups.filter((g) => g.start_here);
+  // The server's cap is over every provider's groups, not this one's.
+  const everyStart = (useQuery(adminGroupsQuery).data?.items ?? []).filter((g) => g.start_here).length;
   const sum = (list: GroupEdit[]) => list.reduce((n, g) => n + g.channels, 0);
   const regions = byRegion(groups);
   const fits = (g: GroupEdit) => state === "all" || (state === "shown") === !g.hidden;
   const many = useGroupsChange();
-  const setMany = (list: GroupEdit[], hidden: boolean) => {
+  const setMany = (list: GroupEdit[], hidden: boolean, said: string) => {
     const ids = list.filter((g) => g.hidden !== hidden).map((g) => g.id);
-    if (ids.length) many.mutate({ ids, hidden });
+    if (ids.length) many.mutate({ ids, hidden, said });
   };
   const startsId = `live-start-${provider.id}`;
   // Focus stays sensible: a Start here chip removed sends focus to the box's heading.
@@ -420,8 +436,7 @@ function LargeGroups({ provider, groups }: { provider: Provider; groups: GroupEd
               disabled={on.length === list.length}
               aria-label={t("groups.showAllIn", { name })}
               onClick={() => {
-                setMany(list, false);
-                say(t("groups.regionShownSaid", { name, count: list.length }));
+                setMany(list, false, t("groups.regionShownSaid", { name, count: list.length }));
               }}
             >
               {t("groups.showAll")}
@@ -431,8 +446,7 @@ function LargeGroups({ provider, groups }: { provider: Provider; groups: GroupEd
               disabled={on.length === 0}
               aria-label={t("groups.hideAllIn", { name })}
               onClick={() => {
-                setMany(list, true);
-                say(t("groups.regionHiddenSaid", { name }));
+                setMany(list, true, t("groups.regionHiddenSaid", { name }));
               }}
             >
               {t("groups.hideAll")}
@@ -441,7 +455,7 @@ function LargeGroups({ provider, groups }: { provider: Provider; groups: GroupEd
         </div>
         <ul id={`live-gg-${provider.id}-${key}`} hidden={!isOpen} className="flex flex-col pb-3 pl-4 sm:pl-[68px]">
           {show.map((g) => {
-            const full = !g.start_here && starts.length >= START_AT_MOST;
+            const full = !g.start_here && everyStart >= START_AT_MOST;
             return (
               <li key={g.id} className={cx("flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 py-1", g.hidden && "text-muted")}>
                 <span className="grid min-w-0 flex-[1_1_12rem] leading-snug">
@@ -487,7 +501,7 @@ function LargeGroups({ provider, groups }: { provider: Provider; groups: GroupEd
           {t("groups.chooseByRegion")}
         </Link>
       </p>
-      {change.error != null && <Problem error={asError(change.error)} />}
+      {(change.error ?? many.error) != null && <Problem error={asError(change.error ?? many.error)} />}
       <div className="flex flex-col gap-2 rounded-lg bg-sunken px-4 py-3">
         <h3 id={startsId} tabIndex={-1} className="text-md font-semibold">
           {t("groups.startHere")}

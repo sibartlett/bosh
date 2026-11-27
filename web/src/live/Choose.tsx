@@ -25,7 +25,8 @@ export function ChoosePage() {
   const providers = useQuery(providersQuery);
   const provider = providers.data?.items.find((p) => p.id === id);
   if (choice.error) return <Problem error={choice.error} retry={() => void choice.refetch()} />;
-  if (!choice.data || !providers.data) return <Skeleton className="h-96 w-full max-w-[52rem]" />;
+  // Just added, it may not be in the providers read before: wait for the read again.
+  if (!choice.data || !providers.data || (!provider && providers.isFetching)) return <Skeleton className="h-96 w-full max-w-[52rem]" />;
   return <Chooser key={id} id={id} name={provider?.name ?? ""} choosing={provider?.choosing ?? false} choice={choice.data} />;
 }
 
@@ -40,7 +41,10 @@ function Chooser(props: { id: string; name: string; choosing: boolean; choice: C
   const isNew = Boolean((location.state as { added?: boolean } | null)?.added) || props.choosing;
   const all = useMemo(() => props.choice.regions.flatMap((r) => r.groups.map((g) => ({ ...g, region: r.region ?? "" }))), [props.choice]);
   const suggested = useMemo(() => new Set(all.filter((g) => g.suggested).map((g) => g.id)), [all]);
-  const [chosen, setChosen] = useState<Set<string>>(() => (props.choosing ? new Set(suggested) : new Set(all.filter((g) => g.chosen).map((g) => g.id))));
+  const [chosen, setChosen] = useState<Set<string>>(() => {
+    const already = all.filter((g) => g.chosen).map((g) => g.id);
+    return props.choosing || already.length === 0 ? new Set(suggested) : new Set(already);
+  });
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [typed, find, setTyped] = useTyped("", 150);
   const save = useMutation({

@@ -345,7 +345,8 @@ function matchOf(channel: EditorChannel, sdId: string, stations: readonly SdStat
       return { how: "set", station };
     }
   }
-  if (channel.guide && channel.guide !== sdId) return { how: "set" };
+  // Another guide set by hand stays; one matched by itself (a tuner's own) is matched here.
+  if (channel.guide && channel.guide !== sdId && channel.set.includes("guide")) return { how: "set" };
   if (channel.number) {
     const byNumber = stations.filter((s) => s.numbers.includes(channel.number ?? ""));
     if (byNumber.length === 1) return { how: "number", station: byNumber[0] };
@@ -385,8 +386,14 @@ function Match({ sd }: { sd: Connection }) {
   // The guide's stations are read after a lineup is added; a match can only
   // name a station once they're in. Asked again until they are.
   const sdGuide = (data?: { items: { id: string; channels: number }[] }) => data?.items.find((g) => g.id === sd.id);
-  const guides = useQuery({ ...guidesQuery, refetchInterval: (q) => ((sdGuide(q.state.data)?.channels ?? 0) > 0 ? false : 3000) });
-  const reading = (stations.data?.items.length ?? 0) > 0 && (sdGuide(guides.data)?.channels ?? 0) === 0;
+  const hasStations = (stations.data?.items.length ?? 0) > 0;
+  const isReading = (data?: { items: { id: string; channels: number }[] }) => {
+    const guide = sdGuide(data);
+    return hasStations && guide !== undefined && guide.channels === 0;
+  };
+  // Asked every 3 seconds while it's read, for 2 minutes at most.
+  const guides = useQuery({ ...guidesQuery, refetchInterval: (q) => (isReading(q.state.data) && q.state.dataUpdateCount < 40 ? 3000 : false) });
+  const reading = isReading(guides.data);
   const [picks, setPicks] = useState<Record<string, string>>({});
   const rows = useMemo(
     () => (lineup.data?.items ?? []).map((channel) => ({ channel, ...matchOf(channel, sd.id, stations.data?.items ?? []) })),
@@ -404,11 +411,12 @@ function Match({ sd }: { sd: Connection }) {
         await call(api.PATCH("/api/v1/live/lineup/{id}", { params: { path: { id: change.id } }, body: { guide: sd.id, guide_channel: change.station } }));
       }
       await call(api.POST("/api/v1/live/guides/{id}/refresh", { params: { path: { id: sd.id } } }));
-      return changes.length;
+      // The channels that take Schedules Direct's guide now: those just set, and those already on it.
+      return rows.filter((r) => (r.how === "ask" ? Boolean(picks[r.channel.id] && picks[r.channel.id] !== NONE) : r.how !== "set" && r.station)).length;
     },
-    onSuccess: () => {
+    onSuccess: (changed) => {
       void client.invalidateQueries({ queryKey: liveKey });
-      navigate("/settings/live-tv/guides", { state: { flash: t("sd.doneFlash", { count: rows.length, shown: count(rows.length) }) } });
+      navigate("/settings/live-tv/guides", { state: { flash: t("sd.doneFlash", { count: changed, shown: count(changed) }) } });
     },
   });
   if (providers.error || stations.error || lineup.error) {

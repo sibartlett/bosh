@@ -9,6 +9,7 @@ import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Failure } from "../api";
 import { count } from "../format";
+import { locale } from "../i18n";
 import { Section } from "../settings/common";
 import { cx, Field, Icon, Notice, Skeleton, Switch } from "../ui";
 import type { Limits } from "../limits/data";
@@ -313,9 +314,10 @@ export function LiveSeesLine({ limits, top }: { limits: Limits; top?: Limits | n
   else if (ids) {
     const byId = new Map((groups.data?.items ?? []).map((g) => [g.id, g.name]));
     const names = ids.map((id) => byId.get(id)).filter((name): name is string => Boolean(name));
-    const list = (items: string[]) => new Intl.ListFormat(undefined, { type: "conjunction" }).format(items);
+    const list = (items: string[]) => new Intl.ListFormat([locale()], { type: "conjunction" }).format(items);
     if (names.length === 0) text = t(record ? "limits.line.count" : "limits.line.countNoRecord", { count: ids.length, shown: count(ids.length) });
-    else if (ids.length <= 3) text = t(record ? "limits.line.some" : "limits.line.someNoRecord", { names: list(names) });
+    // Every one named, or names and a count of the rest (those it can't name too).
+    else if (ids.length <= 3 && names.length === ids.length) text = t(record ? "limits.line.some" : "limits.line.someNoRecord", { names: list(names) });
     else {
       const rest = ids.length - Math.min(3, names.length);
       text = t(record ? "limits.line.many" : "limits.line.manyNoRecord", { names: names.slice(0, 3).join(", "), count: rest, shown: count(rest) });

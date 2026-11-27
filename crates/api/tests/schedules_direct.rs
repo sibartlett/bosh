@@ -143,6 +143,8 @@ async fn an_administrator_signs_in_chooses_a_lineup_and_sees_its_stations() {
     let added = s.send(Method::PUT, &format!("{base}/lineups/USA-OTA-60030"), None).await;
     assert_eq!(added.status(), StatusCode::OK);
     assert_eq!(json(added).await, json!({ "changes_remaining": 5 }));
+    let jobs = s.jobs.list(50).await.unwrap();
+    assert!(!jobs.iter().any(|j| j.kind == live::GUIDE), "no guide read where there's no Live TV: {jobs:?}");
     let account = json(s.send(Method::GET, &base, None).await).await;
     assert_eq!(account["lineups"][0]["id"], "USA-OTA-60030");
     assert_eq!(account["lineups"][0]["transport"], "Antenna");
