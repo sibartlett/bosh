@@ -120,7 +120,7 @@ async fn pull(
     let mut last_new = fetch.now();
     let mut target = 2.0f64;
     let alive = |last_new: Duration, target: f64| {
-        fetch.now().saturating_sub(last_new) < Duration::from_secs_f64((target * 2.0).clamp(4.0, 30.0))
+        fetch.now().saturating_sub(last_new) < Duration::from_secs_f64((target * 2.0).max(4.0))
     };
     loop {
         if tx.is_closed() {

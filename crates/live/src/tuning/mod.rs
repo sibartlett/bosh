@@ -759,6 +759,14 @@ impl Tuning {
             // Counted as a connection held, so a tuner failing over doesn't
             // take the provider for free meanwhile.
             inner.state().retrying = Some(provider_id);
+            // Let go however the try ends, a panic or a cancel among them.
+            struct Held<'a>(&'a Inner);
+            impl Drop for Held<'_> {
+                fn drop(&mut self) {
+                    self.0.state().retrying = None;
+                }
+            }
+            let held = Held(inner);
             let plays = async {
                 let tuned = provider.tune(&feed, None).await.ok()?;
                 let mut stream = tuned.stream?;
@@ -767,7 +775,7 @@ impl Tuning {
             };
             let wait = inner.timings.tune_wait.min(RETRY_WAIT);
             let played = tokio::time::timeout(wait, plays).await.ok().flatten().is_some();
-            inner.state().retrying = None;
+            drop(held);
             if played {
                 tracing::info!(provider = %provider_id, "a feed that didn't play plays again");
                 if let Err(err) = inner.live.mark_played(provider_id, &feed).await {
@@ -789,7 +797,8 @@ impl Tuning {
         loop {
             tokio::select! {
                 _ = sweep.tick() => self.sweep(),
-                _ = retry.tick() => {
+                // One at a time: a retry still under way is the one held.
+                _ = retry.tick(), if retrying.as_ref().is_none_or(tokio::task::JoinHandle::is_finished) => {
                     let tuning = self.clone();
                     retrying = Some(tokio::spawn(async move { tuning.retry_offline().await }));
                 }
@@ -1342,10 +1351,12 @@ impl Inner {
         let fed = tuner.clone();
         tokio::spawn(async move {
             // Ended by the tuner stopping, it's ended where the tuner is
-            // taken away. Failed (the transcoder restarted, or dropped it),
-            // the next HLS request makes another.
+            // taken away. Ended otherwise (the transcoder restarted, stopped
+            // it idle, or FFmpeg stopped), the next HLS request makes another.
             if let Err(err) = feeding.feed_live(&id, input).await {
                 tracing::info!(channel = %fed.channel.id, "a live channel's input to the transcoder ended: {err}");
+            }
+            if fed.is_live() {
                 let mut hls = fed.hls.lock().await;
                 if hls.as_deref() == Some(id.as_str()) {
                     *hls = None;
@@ -1394,7 +1405,9 @@ impl Inner {
 
     /// The next feed a failing tuner moves to: one not tried yet, whose
     /// provider has a connection free, the tuner's own counted free.
-    pub(crate) async fn next_feed(&self, tuner: &Tuner) -> Option<(usize, Arc<dyn LiveProvider>, String)> {
+    /// The tuner is moved to it at once, nothing awaited between deciding
+    /// and moving, so a background retry sees its provider taken.
+    pub(crate) async fn next_feed(&self, tuner: &Tuner) -> Option<()> {
         let tried = tuner.state().tried.clone();
         let mut order: Vec<usize> = (0..tuner.feeds.len()).filter(|i| !tried.contains(i)).collect();
         order.sort_by_key(|i| (tuner.feeds[*i].offline, tuner.feeds[*i].position, *i));
@@ -1402,11 +1415,16 @@ impl Inner {
             let feed = &tuner.feeds[index];
             let Some(provider) = self.provider(feed.provider) else { continue };
             let limit = self.limit_of(feed).await;
+            let name = self.live.provider_name(feed.provider).await;
             let in_use = self.uses(&self.in_use(feed.provider, Some(tuner.id)), feed.provider);
             let reserve = u32::try_from(feed.reserve.max(0)).unwrap_or(0);
             if decide(Holder::LocalViewers, limit, reserve, &in_use) == Decision::Free {
-                let name = self.live.provider_name(feed.provider).await;
-                return Some((index, provider, name));
+                let mut state = tuner.state();
+                state.feed = index;
+                state.provider = provider;
+                state.provider_name = name;
+                state.tried.push(index);
+                return Some(());
             }
         }
         None

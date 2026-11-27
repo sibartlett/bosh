@@ -190,15 +190,9 @@ pub(crate) async fn pull(inner: Arc<Inner>, tuner: Arc<Tuner>, mut writer: Write
         }
         inner.tuner_changed(&tuner);
         match inner.next_feed(&tuner).await {
-            Some((next, provider, name)) => {
+            // `next_feed` moved the tuner to it.
+            Some(()) => {
                 tracing::info!(channel = %tuner.channel.id, "a live channel moves to another feed");
-                {
-                    let mut state = tuner.state();
-                    state.feed = next;
-                    state.provider = provider;
-                    state.provider_name = name;
-                    state.tried.push(next);
-                }
                 writer.new_stream();
                 failures = 0;
                 played = false;
