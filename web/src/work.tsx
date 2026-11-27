@@ -11,7 +11,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { Link, useLocation, useNavigate, useOutletContext, useParams } from "react-router";
+import { Link, Navigate, useLocation, useNavigate, useOutletContext, useParams } from "react-router";
 import { api, call, Failure, workQuery, type CopyInfo, type Me, type WorkDetail } from "./api";
 import type { components } from "./schema";
 import { folderOf, useFolders, type Folder } from "./folders";
@@ -19,13 +19,15 @@ import { useWaiting } from "./waiting";
 import { andList, audioLabel, date, decimal, duration, isHdr, resolution, size, timeLeft } from "./format";
 import { i18n, locale, t } from "./i18n";
 import { NothingHere } from "./nothingHere";
-import { PlayButton } from "./play";
+import { FromTheStart, PlayButton } from "./play";
 import { QueueMenuItems, useQueueTarget } from "./queue/QueueMenuItems";
 import { isAdmin, useSetCurrentLibrary } from "./shell";
 import { languageName, subtitleLabel } from "./subtitles";
 import { Picture } from "./browse";
 import { Button, controlClass, Dialog, Field, fieldsOf, Icon, kindIcon, Menu, Notice, Problem, Skeleton, Spinner, Stale, type NoticeTone } from "./ui";
 import { markWatched, refreshWatchState, type WatchedChange, type WatchedState } from "./watchState";
+import { episodePath } from "./shows/episodes";
+import { ShowPage } from "./shows/ShowPage";
 import "./work.css";
 
 type Credit = components["schemas"]["CreditInfo"];
@@ -35,11 +37,16 @@ type FieldInfo = components["schemas"]["FieldInfo"];
 type ArtworkKind = components["schemas"]["ArtworkKind"];
 
 export function WorkPage() {
-  const { id = "" } = useParams();
-  return <Work key={id} id={id} />;
+  const { id = "", season, episode } = useParams();
+  return <Work key={id} id={id} season={season} episode={episode} />;
 }
 
-function Work({ id }: { id: string }) {
+/**
+ * A work's page at its address: a show's page, opened on a season or with
+ * an episode's row open (`/works/{show}/season-5/episode-4`); an episode,
+ * which has no page of its own, is its row on its show's.
+ */
+function Work({ id, season, episode }: { id: string; season?: string; episode?: string }) {
   const work = useQuery(workQuery(id));
   useSetCurrentLibrary(work.data?.library?.id ?? null);
   // One it doesn't see answers as one that doesn't exist.
@@ -53,16 +60,20 @@ function Work({ id }: { id: string }) {
       </div>
     );
   }
+  const place = work.data.show;
+  if (work.data.kind === "episode" && place) {
+    return <Navigate to={episodePath(place.id, place.season ?? 1, place.number)} replace />;
+  }
   return (
     <>
       <Stale className="mb-4" error={work.isRefetchError ? work.error : null} retry={() => void work.refetch()} />
-      <Loaded work={work.data} />
+      {work.data.kind === "show" ? <ShowPage work={work.data} season={season} episode={episode} /> : <Loaded work={work.data} />}
     </>
   );
 }
 
 /** The profile signed in, as the shell has it. */
-function useMe(): Me | undefined {
+export function useMe(): Me | undefined {
   return useOutletContext<Me | undefined>();
 }
 
@@ -150,6 +161,7 @@ function Loaded({ work }: { work: WorkDetail }) {
           {flash && <Notice tone={flash.tone} alert={flash.tone === "problem"} title={flash.title} className="page-flash" />}
           <div className="sheet-actions">
             <PlayButton work={work.id} title={work.title} resume={work.resume} available={work.available} choice={choice} />
+            {work.resume && <FromTheStart work={work.id} title={work.title} label={t("fromStartOf", { title: work.title })} available={work.available} choice={choice} />}
             <MoreMenu work={work} admin={admin} onDone={setFlash} onMarked={setNote} />
             {work.copies.length > 0 && (
               <PlaybackLine
@@ -216,7 +228,7 @@ function kindWord(kind: string): string {
  * it isn't matched and where to choose; otherwise, and to anyone else,
  * its details are on the way. That it plays is said only when it does.
  */
-function Unmatched({ work, waiting }: { work: WorkDetail; waiting: boolean }) {
+export function Unmatched({ work, waiting }: { work: WorkDetail; waiting: boolean }) {
   const { t } = useTranslation("work");
   const what = kindWord(work.kind);
   if (!waiting) {
@@ -248,19 +260,19 @@ function Unmatched({ work, waiting }: { work: WorkDetail; waiting: boolean }) {
 }
 
 /** Each person once, in the order first credited. */
-function uniqueBy(credits: Credit[]): Credit[] {
+export function uniqueBy(credits: Credit[]): Credit[] {
   const seen = new Set<string>();
   return credits.filter((c) => !seen.has(c.person) && seen.add(c.person));
 }
 
 /** "July 17, 2020", from `YYYY-MM-DD`, wherever the browser is. */
-function longDate(given: string): string {
+export function longDate(given: string): string {
   const day = new Date(`${given}T00:00:00Z`);
   if (Number.isNaN(day.getTime())) return given;
   return date(day, { dateStyle: "long", timeZone: "UTC" });
 }
 
-function BackLink({ library, plain }: { library: NonNullable<WorkDetail["library"]>; plain?: boolean }) {
+export function BackLink({ library, plain }: { library: NonNullable<WorkDetail["library"]>; plain?: boolean }) {
   return (
     <Link className={plain ? "back" : "back on-art"} to={`/libraries/${library.id}`}>
       <Icon name="left" />
@@ -270,7 +282,7 @@ function BackLink({ library, plain }: { library: NonNullable<WorkDetail["library
 }
 
 /** What the person chose in How it plays; left out, the server's choice. */
-interface Chosen {
+export interface Chosen {
   /** A copy's id, or the server choosing for each device. */
   copy: string;
   audio?: number;
@@ -279,7 +291,7 @@ interface Chosen {
 }
 
 /** The copy whose tracks are offered: the one chosen, else the first that plays now, else the first. */
-function shownCopy(copies: CopyInfo[], chosen: string): CopyInfo | undefined {
+export function shownCopy(copies: CopyInfo[], chosen: string): CopyInfo | undefined {
   return copies.find((c) => c.id === chosen) ?? copies.find((c) => c.available) ?? copies[0];
 }
 
@@ -362,7 +374,7 @@ function copyNotes(copy: CopyInfo, admin: boolean, where: string | null): NoteLi
  * The playback line (DESIGN.md#hero-and-banner): "1080p · English 5.1 ·
  * Subtitles off", opening How it plays below it.
  */
-function PlaybackLine(props: {
+export function PlaybackLine(props: {
   work: WorkDetail;
   chosen: Chosen;
   /** The copy that plays: "best", or the one a choice pinned. */
@@ -545,19 +557,19 @@ function Choice(props: { name: string; checked: boolean; disabled?: boolean; lab
 
 
 /** What an administrator's action did, said on the page. */
-interface Flash {
+export interface Flash {
   tone: NoticeTone;
   title: string;
 }
 
 /** What a mark did, said under the actions, and how to undo it. */
-interface Note {
+export interface Note {
   message: string;
   undo?: () => void;
 }
 
 /** The back link a person's page offers, to this work. */
-function fromWork(work: WorkDetail) {
+function fromWork(work: Pick<WorkDetail, "id" | "title">) {
   return { from: { href: `/works/${work.id}`, label: work.title } };
 }
 
@@ -569,7 +581,7 @@ const SEARCH_FROM = 24;
 /** A crew role in words: "Director", "Music"; one the client doesn't know, as the server names it. */
 export function roleWord(role: string): string {
   const key = `work:crew.${role}`;
-  return i18n.exists(key) ? t(key as `work:crew.${"director" | "writer" | "producer" | "composer"}`) : role.charAt(0).toLocaleUpperCase(locale()) + role.slice(1);
+  return i18n.exists(key) ? t(key as `work:crew.${"director" | "writer" | "producer" | "composer" | "creator"}`) : role.charAt(0).toLocaleUpperCase(locale()) + role.slice(1);
 }
 
 /** A row in Cast & crew: one person, with every part they had in it. */
@@ -615,7 +627,7 @@ export function initials(name: string): string {
     .join("");
 }
 
-function Credits({ work }: { work: WorkDetail }) {
+export function Credits({ work }: { work: Pick<WorkDetail, "id" | "title" | "credits"> }) {
   const { t } = useTranslation("work");
   const [find, setFind] = useState("");
   const heading = useId();
@@ -703,7 +715,7 @@ function videoLine(file: components["schemas"]["FileInfo"]): string {
  * administrators, folded away at the foot, as what's looked up now and
  * then rather than what the page is for.
  */
-function CopiesAndFiles({ copies }: { copies: CopyInfo[] }) {
+export function CopiesAndFiles({ copies }: { copies: CopyInfo[] }) {
   const { t } = useTranslation("work");
   const heading = useId();
   return (
@@ -844,7 +856,17 @@ function markNote(work: WorkDetail): string {
   return t("work:mark.notSeenAgain");
 }
 
-function MoreMenu(props: { work: WorkDetail; admin: boolean; onDone: (flash: Flash) => void; onMarked: (note: Note | null) => void }) {
+export function MoreMenu(props: {
+  work: WorkDetail;
+  admin: boolean;
+  onDone: (flash: Flash) => void;
+  onMarked: (note: Note | null) => void;
+  /**
+   * In place of a film's Mark as watched: a show's Mark all as watched,
+   * given what closes the menu and puts focus back on More.
+   */
+  watchItem?: (close: () => void) => ReactNode;
+}) {
   const { work, onDone, onMarked } = props;
   const { t } = useTranslation("work");
   const [open, setOpen] = useState(false);
@@ -924,21 +946,28 @@ function MoreMenu(props: { work: WorkDetail; admin: boolean; onDone: (flash: Fla
             onProblem={(message) => onDone({ tone: "problem", title: message })}
           />
         )}
-        <button
-          type="button"
-          disabled={mark.isPending}
-          onClick={() => {
+        {props.watchItem ? (
+          props.watchItem(() => {
             setOpen(false);
             trigger.current?.focus();
-            mark.mutate({ body: { watched: !work.watched }, undoing: false });
-          }}
-        >
-          <Icon name={work.watched ? "minus" : "check"} />
-          <span>
-            {work.watched ? t("more.markUnwatched") : t("more.markWatched")}
-            <small>{markNote(work)}</small>
-          </span>
-        </button>
+          })
+        ) : (
+          <button
+            type="button"
+            disabled={mark.isPending}
+            onClick={() => {
+              setOpen(false);
+              trigger.current?.focus();
+              mark.mutate({ body: { watched: !work.watched }, undoing: false });
+            }}
+          >
+            <Icon name={work.watched ? "minus" : "check"} />
+            <span>
+              {work.watched ? t("more.markUnwatched") : t("more.markWatched")}
+              <small>{markNote(work)}</small>
+            </span>
+          </button>
+        )}
         {props.admin && (
           <>
             <p className="menu-head">{t("more.forAdmins")}</p>
@@ -1053,12 +1082,21 @@ function FixBody({ work, current, onClose, onDone }: { work: WorkDetail; current
   const [search, setSearch] = useState<{ title: string; year: number | null }>({ title: work.title, year: work.year ?? null });
   const [asked, setAsked] = useState<"list" | "id" | null>(null);
   const library = work.library?.id;
+  // A show's candidates are shows, and TheTVDB knows them by id too.
+  const show = work.kind === "show";
   const candidates = useQuery({
-    queryKey: ["candidates", search.title, search.year, library],
+    queryKey: ["candidates", search.title, search.year, library, work.kind],
     queryFn: () =>
       call(
         api.GET("/api/v1/metadata/candidates", {
-          params: { query: { title: search.title, ...(search.year != null ? { year: search.year } : {}), ...(library ? { library } : {}) } },
+          params: {
+            query: {
+              title: search.title,
+              ...(search.year != null ? { year: search.year } : {}),
+              ...(library ? { library } : {}),
+              ...(show ? { kind: "show" } : {}),
+            },
+          },
         }),
       ),
     // Each search is the provider's answer now.
@@ -1113,7 +1151,7 @@ function FixBody({ work, current, onClose, onDone }: { work: WorkDetail; current
               return (
                 <li key={`${c.provider}-${c.id}`} className={isCurrent ? "cand is-current" : "cand"}>
                   <span className="cand-poster">
-                    {c.poster ? <img src={c.poster} alt="" loading="lazy" /> : <Icon name="movie" />}
+                    {c.poster ? <img src={c.poster} alt="" loading="lazy" /> : <Icon name={show ? "tv" : "movie"} />}
                   </span>
                   <div>
                     <h3 className="cand-title">
@@ -1183,6 +1221,7 @@ function FixBody({ work, current, onClose, onDone }: { work: WorkDetail; current
                 <select {...control} name="provider" defaultValue="tmdb">
                   <option value="tmdb">{t("providers.tmdb")}</option>
                   <option value="imdb">{t("providers.imdb")}</option>
+                  {show && <option value="tvdb">{t("providers.tvdb")}</option>}
                 </select>
               )}
             </Field>

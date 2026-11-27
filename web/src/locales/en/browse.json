@@ -3,14 +3,18 @@
     "notes": {
       "justFound": "Just found",
       "notMatchedYet": "Not matched yet",
-      "onTheWay": "Details on the way"
+      "onTheWay": "Waiting for its details"
     },
     "states": {
       "justFound": "just found",
       "notMatchedYet": "not matched yet",
-      "onTheWay": "details on the way"
+      "onTheWay": "waiting for its details"
     },
     "watched": "Watched",
+    "left_one": "{{count, number}} unwatched episode",
+    "left_other": "{{count, number}} unwatched episodes",
+    "seasons_one": "{{count, number}} season",
+    "seasons_other": "{{count, number}} seasons",
     "unavailable": "Unavailable",
     "notMatched": "Not matched"
   },

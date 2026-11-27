@@ -137,7 +137,10 @@ export function Events({ profile, children }: { profile: string; children: React
         case "library_changed":
           void client.invalidateQueries({ queryKey: ["libraries"] });
           void client.invalidateQueries({ queryKey: ["home"] });
-          if (typeof library === "string") void client.invalidateQueries({ queryKey: ["works", library], exact: true });
+          if (typeof library === "string") {
+            void client.invalidateQueries({ queryKey: ["works", library], exact: true });
+            void client.invalidateQueries({ queryKey: ["works", library, "filtered"] });
+          }
           return;
         case "works_changed":
           // Their titles, pictures and credits, wherever they show, and
@@ -146,9 +149,10 @@ export function Events({ profile, children }: { profile: string; children: React
           void client.invalidateQueries({ queryKey: ["home"] });
           if (typeof library === "string") {
             void client.invalidateQueries({ queryKey: ["works", library], exact: true });
+            void client.invalidateQueries({ queryKey: ["works", library, "filtered"] });
             void client.invalidateQueries({ queryKey: ["scan", library] });
           } else {
-            void client.invalidateQueries({ predicate: (query) => query.queryKey[0] === "works" && query.queryKey.length === 2 });
+            void client.invalidateQueries({ predicate: (query) => query.queryKey[0] === "works" && (query.queryKey.length === 2 || query.queryKey[2] === "filtered") });
             void client.invalidateQueries({ queryKey: ["scan"] });
           }
           void client.invalidateQueries({ queryKey: ["work"] });
@@ -185,6 +189,8 @@ export function Events({ profile, children }: { profile: string; children: React
           // What it found is in the library now: every page loaded, once.
           void client.invalidateQueries({ queryKey: ["home"] });
           void client.invalidateQueries({ queryKey: ["works", library], exact: true });
+          // A library's filtered pages ("works", id, "filtered", …) too.
+          void client.invalidateQueries({ queryKey: ["works", library, "filtered"] });
           void client.invalidateQueries({ queryKey: ["search"] });
           // And in Settings: its status, its folders' counts, and what it
           // left waiting for a match or couldn't read.

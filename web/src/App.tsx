@@ -109,6 +109,9 @@ function Pages() {
           element={<WithMe>{(me) => <LibraryPage me={me} />}</WithMe>}
         />
         <Route path="/works/:id" element={<WorkPage />} />
+        {/* A show on a season, or with an episode's row open: /works/{show}/season-5/episode-4. */}
+        <Route path="/works/:id/:season" element={<WorkPage />} />
+        <Route path="/works/:id/:season/:episode" element={<WorkPage />} />
         <Route path="/people/:id" element={<PersonPage />} />
         <Route path="/people/:id/:role" element={<PersonPage />} />
         <Route

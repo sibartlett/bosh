@@ -4552,6 +4552,60 @@
         "x-access": "session"
       }
     },
+    "/api/v1/libraries/{id}/genres": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "The genres of a library's works that the profile sees, for Filters.",
+        "operationId": "list_library_genres",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The library's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Its genres",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenreList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such library",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/libraries/{id}/locations": {
       "post": {
         "tags": [
@@ -5028,6 +5082,24 @@
             "required": false,
             "schema": {
               "type": "boolean"
+            }
+          },
+          {
+            "name": "watch",
+            "in": "query",
+            "description": "Only works where the profile is so far: `not_started`, `started`\nor `watched`. A show's is its episodes' (those aired with a copy\nhere, specials aside): watched once every one is.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "genre",
+            "in": "query",
+            "description": "Only works of this genre, as `GET /libraries/{id}/genres` names it.",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -14060,6 +14132,40 @@
         },
         "additionalProperties": false
       },
+      "GenreInfo": {
+        "type": "object",
+        "description": "A genre among a library's works.",
+        "required": [
+          "name",
+          "works"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "As the provider names it: what `genre` filters works by."
+          },
+          "works": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "GenreList": {
+        "type": "object",
+        "description": "The genres among a library's works, for its Filters.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GenreInfo"
+            },
+            "description": "By name, each with how many of the works the profile sees have it."
+          }
+        }
+      },
       "HealthView": {
         "type": "object",
         "description": "How a connection is.",
@@ -20689,6 +20795,17 @@
               {
                 "$ref": "#/components/schemas/ResumeInfo",
                 "description": "Where the profile may resume it, if anywhere."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "show": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EpisodeShow",
+                "description": "An episode's show, and its season and number there: where its row\nis on the show's page."
               },
               {
                 "type": "null"

@@ -62,8 +62,15 @@ export function PosterCard({ work, arriving = false }: { work: WorkSummary; arri
   const noted = arriving && !work.poster ? "justFound" : waiting ? "notMatchedYet" : unidentified && known === false ? "onTheWay" : null;
   const note = noted && t(`poster.notes.${noted}`);
   const said = noted ?? (arriving ? "justFound" : null);
-  const states = [work.watched ? t("poster.watched") : null, work.available ? null : t("poster.unavailable"), said && t(`poster.states.${said}`)].filter(Boolean);
-  const label = [work.title, work.year, ...states].filter((part) => part != null).join(", ");
+  // A show's badge is its episodes': how many aired here are left once
+  // it's begun, or watched once every one is (DESIGN.md#poster).
+  const episodes = work.kind === "show" ? work.episodes : undefined;
+  const left = episodes ? Math.max(0, episodes.aired - episodes.watched) : 0;
+  const watched = episodes ? episodes.aired > 0 && left === 0 : !!work.watched;
+  const begun = !!episodes && (episodes.watched > 0 || episodes.begun) && left > 0;
+  const states = [watched ? t("poster.watched") : null, begun ? t("poster.left", { count: left }) : null, work.available ? null : t("poster.unavailable"), said && t(`poster.states.${said}`)].filter(Boolean);
+  const seasons = work.kind === "show" && work.seasons ? t("poster.seasons", { count: work.seasons }) : null;
+  const label = [work.title, work.year, seasons, ...states].filter((part) => part != null).join(", ");
   const place = share(work.resume);
   const look = ["entry", work.available ? null : "unavailable", arriving ? "arriving" : null].filter(Boolean).join(" ");
   return (
@@ -86,9 +93,14 @@ export function PosterCard({ work, arriving = false }: { work: WorkSummary; arri
             {t("poster.notMatched")}
           </span>
         )}
-        {(work.watched || !work.available) && (
+        {begun && (
+          <span className="count-badge" aria-hidden="true">
+            {left}
+          </span>
+        )}
+        {(watched || !work.available) && (
           <span className="badges">
-            {work.watched && (
+            {watched && (
               <span className="badge watched" title={t("poster.watched")}>
                 <Icon name="check" />
               </span>
@@ -105,9 +117,9 @@ export function PosterCard({ work, arriving = false }: { work: WorkSummary; arri
       <strong>
         <bdi>{work.title}</bdi>
       </strong>
-      {(work.year != null || note) && (
+      {(work.year != null || note || seasons) && (
         <small>
-          {[work.year, note].filter((part) => part != null).join(" · ")}
+          {[work.year, seasons, note].filter((part) => part != null).join(" · ")}
         </small>
       )}
     </Link>

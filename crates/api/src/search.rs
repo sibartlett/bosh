@@ -90,6 +90,12 @@ pub(crate) struct EpisodeShow {
     number: Option<i64>,
 }
 
+impl From<catalog::EpisodePlace> for EpisodeShow {
+    fn from(place: catalog::EpisodePlace) -> Self {
+        Self { id: place.show, title: place.show_title, season: place.season, number: place.number }
+    }
+}
+
 /// Finds works by their names, through slips: a word with a letter or two
 /// wrong, words written together or apart, a name alike enough. Grouped
 /// by kind, each kind best first: a name that is the whole query, then
@@ -155,12 +161,7 @@ pub(crate) async fn search(
         .map(|w| TitleFound {
             // An episode's picture is its still.
             poster: posters.remove(&w.id).or_else(|| stills.remove(&w.id)).map(|p| PictureInfo::new(w.id, p)),
-            show: places.remove(&w.id).map(|p| EpisodeShow {
-                id: p.show,
-                title: p.show_title,
-                season: p.season,
-                number: p.number,
-            }),
+            show: places.remove(&w.id).map(EpisodeShow::from),
             id: w.id,
             kind: w.kind,
             title: w.title,

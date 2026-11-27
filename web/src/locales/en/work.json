@@ -5,6 +5,7 @@
   "rated": "Rated {{rating}}",
   "watched": "Watched",
   "undo": "Undo",
+  "fromStartOf": "Play {{title}} from the start",
   "synopsis": "Synopsis",
   "directedBy": "Directed by",
   "andLast": " and ",
@@ -14,7 +15,7 @@
     "video": "video"
   },
   "unmatched": {
-    "onTheWay": "Details on the way.",
+    "onTheWay": "Waiting for its details.",
     "fetching": "Bosh is fetching this {{what}}'s poster and summary.",
     "playsAlready": "It plays already.",
     "notMatched": "Not matched yet.",
@@ -59,7 +60,8 @@
     "director": "Director",
     "writer": "Writer",
     "producer": "Producer",
-    "composer": "Music"
+    "composer": "Music",
+    "creator": "Creator"
   },
   "credits": {
     "cast": "Cast",

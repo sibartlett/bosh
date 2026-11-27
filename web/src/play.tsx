@@ -38,21 +38,22 @@ export function usePlay(work: string) {
   return (choice: PlayChoice) => navigate(`/play/${work}`, { state: choice });
 }
 
-export function PlayButton(props: {
+/**
+ * Play where Play goes (specs/web.md#cast): to the player chosen in the
+ * cast menu, else here; `here` plays here whatever is chosen. Gives the
+ * start, the chosen player's name, and what became of Play sent there
+ * (with an AirPlay device's PIN), to draw beside whatever started it.
+ */
+export function usePlayWhere(props: {
   work: string;
   title: string;
-  resume?: { position_ms: number; duration_ms?: number | null } | null;
-  /** Whether a copy plays now; else Play says why and stays focusable. */
   available: boolean;
-  /** On art (the hero, a banner) or on paper. */
-  onArt?: boolean;
-  /** What the page chose to play: copy, audio, subtitles. */
   choice?: Omit<PlayChoice, "title" | "start_ms">;
+  /** Says why when it can't play: for a start with no Unavailable notice beside it. */
+  sayWhy?: boolean;
 }) {
   const { t } = useTranslation("player");
   const play = usePlay(props.work);
-  const [open, setOpen] = useState(false);
-  const more = useRef<HTMLButtonElement>(null);
   const remote = useRemote();
   const on = playsOn(remote);
   // The player chosen, while it isn't open: Play waits for it, not here.
@@ -66,13 +67,21 @@ export function PlayButton(props: {
   const setSaid = (text: string) => say({ to, text });
   // An AirPlay device that wants a PIN first: Play is sent again once
   // paired.
-  const [pairing, setPairing] = useState<{ id: string; name: string; again: () => void } | null>(null);
-  const resume = props.resume;
-  const place = share(resume);
-  const verb = resume ? t("play.resume") : t("play.play");
+  const [pairing, setPairing] = useState<{
+    id: string;
+    name: string;
+    again: () => void;
+  } | null>(null);
   /** Plays from `start_ms` (left out: the place) where Play goes, or `here`. */
   const start = (start_ms?: number, here = false) => {
-    if (!props.available) return;
+    if (!props.available) {
+      if (props.sayWhy) {
+        // Said afresh each press, so it's read out again.
+        setSaid("");
+        requestAnimationFrame(() => setSaid(`${t("unavailable.title")} ${t("unavailable.inAFolder")}`));
+      }
+      return;
+    }
     const choice = props.choice ?? {};
     if (why && !here) {
       setSaid(why);
@@ -94,7 +103,11 @@ export function PlayButton(props: {
         (failed: Error) => {
           if (failed instanceof Refused && failed.code === "pairing_needed") {
             setSaid("");
-            setPairing({ id: target.id, name: target.name, again: () => start(start_ms) });
+            setPairing({
+              id: target.id,
+              name: target.name,
+              again: () => start(start_ms),
+            });
             return;
           }
           setSaid(t("play.cantPlayOn", { name: target.name, why: failed.message }));
@@ -103,8 +116,64 @@ export function PlayButton(props: {
       return;
     }
     setSaid("");
-    play({ title: props.title, ...choice, ...(start_ms === undefined ? { resume: true } : { start_ms }) });
+    play({
+      title: props.title,
+      ...choice,
+      ...(start_ms === undefined ? { resume: true } : { start_ms }),
+    });
   };
+  const status = (
+    <>
+      <p role="status" className="mt-2 text-sm text-muted empty:hidden">
+        {said.to === to ? said.text : ""}
+      </p>
+      {pairing && pairing.id === to && (
+        <CastPin
+          target={pairing}
+          onPaired={() => {
+            setPairing(null);
+            pairing.again();
+          }}
+          onCancel={() => setPairing(null)}
+        />
+      )}
+    </>
+  );
+  return { start, where, status };
+}
+
+export function PlayButton(props: {
+  work: string;
+  title: string;
+  resume?: { position_ms: number; duration_ms?: number | null } | null;
+  /** Whether a copy plays now; else Play says why and stays focusable. */
+  available: boolean;
+  /** On art (the hero, a banner) or on paper. */
+  onArt?: boolean;
+  /** What the page chose to play: copy, audio, subtitles. */
+  choice?: Omit<PlayChoice, "title" | "start_ms">;
+  /** A show's episode, named after the verb: "Resume S5 E4". */
+  code?: string;
+  /**
+   * A line under the place, in place of its time left: a show's episode
+   * and its time, "“Missiles” · 14 min left" (DESIGN.md#hero-and-banner).
+   */
+  note?: string;
+}) {
+  const { t } = useTranslation("player");
+  const [open, setOpen] = useState(false);
+  const more = useRef<HTMLButtonElement>(null);
+  const { start, where, status } = usePlayWhere(props);
+  const resume = props.resume;
+  const place = share(resume);
+  const verb = props.code
+    ? t("play.verbCode", {
+        verb: resume ? t("play.resume") : t("play.play"),
+        code: props.code,
+      })
+    : resume
+      ? t("play.resume")
+      : t("play.play");
   return (
     <div className={props.onArt ? "play-group on-art" : "play-group"}>
       <span className="split-play">
@@ -166,24 +235,32 @@ export function PlayButton(props: {
       {resume && place !== null && resume.duration_ms ? (
         <p className="play-place">
           <progress max={1} value={place} aria-label={t("play.progress")} />
-          <span>{timeLeft(resume.position_ms, resume.duration_ms)}</span>
+          {!props.note && <span>{timeLeft(resume.position_ms, resume.duration_ms)}</span>}
         </p>
       ) : null}
-      <p role="status" className="mt-2 text-sm text-muted empty:hidden">
-        {said.to === to ? said.text : ""}
-      </p>
-      {pairing && pairing.id === to && (
-        <CastPin
-          target={pairing}
-          onPaired={() => {
-            setPairing(null);
-            pairing.again();
-          }}
-          onCancel={() => setPairing(null)}
-        />
-      )}
+      {props.note && <p className="play-note">{props.note}</p>}
+      {status}
       {!props.available && <Unavailable work={props.work} />}
     </div>
+  );
+}
+
+/**
+ * From the start as a quiet button of its own, after Play: a TV's
+ * browser, where Play has no ▾ (DESIGN.md#hero-and-banner). Drawn only
+ * there (shell/tv.css).
+ */
+export function FromTheStart(props: { work: string; title: string; label: string; available: boolean; choice?: Omit<PlayChoice, "title" | "start_ms"> }) {
+  const { t } = useTranslation("player");
+  const { start, status } = usePlayWhere(props);
+  return (
+    <>
+      <button type="button" className="sheet-secondary tv-start" aria-label={props.label} aria-disabled={!props.available || undefined} onClick={() => start(0)}>
+        <Icon name="restart" />
+        {t("play.fromStart")}
+      </button>
+      <div className="tv-start-status">{status}</div>
+    </>
   );
 }
 
@@ -225,7 +302,11 @@ function Unavailable({ work }: { work: string }) {
   const admin = !!me && me.profile.role !== "member";
   // The work's page has its copies already, and isn't asked again for
   // them; elsewhere they're asked for.
-  const detail = useQuery({ ...workQuery(work), enabled: admin, staleTime: 30_000 });
+  const detail = useQuery({
+    ...workQuery(work),
+    enabled: admin,
+    staleTime: 30_000,
+  });
   // Which folder is offline now, not a minute ago.
   const folders = useFolders(admin, true);
   const offline = admin ? offlineFolders(detail.data?.copies ?? [], folders) : [];

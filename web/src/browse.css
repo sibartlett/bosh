@@ -131,7 +131,9 @@
 .placeholder-title {
   font: var(--font-display-weight) 15cqw / 1 var(--font-display);
   letter-spacing: calc(-0.035em * var(--font-display-tracking));
-  overflow-wrap: anywhere;
+  /* Between words; a word breaks only when it can't fit at all, never
+     because the column was narrowed to its longest word ("Seve/rance"). */
+  overflow-wrap: break-word;
 }
 .placeholder-year {
   font-size: var(--text-xs);
@@ -167,6 +169,27 @@
 .badge.state {
   background: var(--color-night);
   color: var(--color-on-night);
+}
+/* A show begun: how many aired episodes here are left, top left. */
+.count-badge {
+  position: absolute;
+  z-index: 1;
+  top: 8px;
+  left: 8px;
+  display: grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--radius-md);
+  background: var(--color-spring-soft);
+  color: var(--color-on-spring);
+  font: 600 var(--text-xs) / 1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  box-shadow: var(--shadow-on-art);
+}
+.cover:has(.count-badge) .placeholder .icon {
+  top: calc(10% + 28px);
 }
 .cover-progress {
   position: absolute;
@@ -1083,4 +1106,152 @@ progress.scan-bar::-moz-progress-bar {
 }
 .row-note .link-button:hover {
   text-decoration: underline;
+}
+
+/* A library's Filters (libraryFilters.tsx): the button beside the count,
+   its panel, and the chosen filters as chips that take themselves off. */
+.filter-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+.filter-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--color-line-control);
+  border-radius: var(--radius-full);
+  background: var(--color-raised);
+  color: var(--color-ink);
+  font: 500 var(--text-sm) var(--font-sans);
+}
+.filter-toggle:hover {
+  background: var(--color-sunken);
+}
+.filter-toggle[aria-expanded="true"] {
+  border-color: var(--color-primary);
+  color: var(--color-primary-strong);
+}
+.filter-toggle .icon {
+  width: 16px;
+  height: 16px;
+}
+.filter-panel {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  margin: -12px 0 24px;
+  padding: 16px;
+  border-radius: var(--radius-md);
+  background: var(--color-sunken);
+}
+.filter-panel[hidden] {
+  display: none;
+}
+.filter-panel label {
+  display: grid;
+  gap: 6px;
+  min-width: min(12rem, 100%);
+  font: 500 var(--text-sm) var(--font-sans);
+  color: var(--color-ink-soft);
+}
+.filter-panel select {
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 1px solid var(--color-line-control);
+  border-radius: var(--radius-sm);
+  background: var(--color-raised);
+  color: var(--color-ink);
+  font: 400 var(--text-base) var(--font-sans);
+}
+.filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: -12px 0 24px;
+  font-size: var(--text-sm);
+}
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 8px 4px 12px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--color-tint-soft);
+  color: var(--color-primary-strong);
+  font: 500 var(--text-sm) var(--font-sans);
+}
+.filter-chip:hover {
+  background: var(--color-tint);
+}
+.filter-chip .icon {
+  width: 14px;
+  height: 14px;
+}
+@media (pointer: coarse) {
+  .filter-toggle,
+  .filter-chip {
+    min-height: 44px;
+  }
+}
+
+/* Episodes a search found: the still, the show, then "S5 E4 · Missiles". */
+.episode-hits {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  gap: 16px var(--space-grid, 24px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.episode-hit {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  color: inherit;
+  text-decoration: none;
+  border-radius: var(--radius-sm);
+}
+.episode-hit:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 3px;
+}
+.episode-hit:hover strong {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.episode-hit-still {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--color-tint-soft);
+  color: var(--color-primary-soft);
+}
+.episode-hit-still img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.episode-hit-text {
+  display: grid;
+  min-width: 0;
+}
+.episode-hit-text strong {
+  font-weight: 500;
+}
+.episode-hit-text small {
+  color: var(--color-ink-soft);
+  font-size: var(--text-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

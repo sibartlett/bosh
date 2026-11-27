@@ -1057,6 +1057,12 @@ pub(crate) struct WorksQuery {
     /// Only works one of whose copies, in a library the profile sees,
     /// plays now.
     available: Option<bool>,
+    /// Only works where the profile is so far: `not_started`, `started`
+    /// or `watched`. A show's is its episodes' (those aired with a copy
+    /// here, specials aside): watched once every one is.
+    watch: Option<String>,
+    /// Only works of this genre, as `GET /libraries/{id}/genres` names it.
+    genre: Option<String>,
 }
 
 /// A page of a library's works.
@@ -1338,8 +1344,17 @@ pub(crate) async fn works(
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return internal(&err),
     }
-    let available = query.available.unwrap_or(false);
-    let page = match state.catalog.library_works(&effective.access, id, after, limit, available).await {
+    let watch = match query.watch.as_deref().map(catalog::WatchStatus::named) {
+        Some(Some(status)) => Some((viewer.profile, status)),
+        Some(None) => return bad(),
+        None => None,
+    };
+    let filter = catalog::WorksFilter {
+        available: query.available.unwrap_or(false),
+        watch,
+        genre: query.genre.filter(|g| !g.is_empty()),
+    };
+    let page = match state.catalog.library_works_filtered(&effective.access, id, after, limit, &filter).await {
         Ok(page) => page,
         Err(err) => return internal(&err),
     };
@@ -1349,6 +1364,65 @@ pub(crate) async fn works(
     };
     Json(WorkList { items, next: page.next.map(|(title, id)| cursor::write(&title, id)), total: page.total })
         .into_response()
+}
+
+/// The genres among a library's works, for its Filters.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct GenreList {
+    /// By name, each with how many of the works the profile sees have it.
+    items: Vec<GenreInfo>,
+}
+
+/// A genre among a library's works.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct GenreInfo {
+    /// As the provider names it: what `genre` filters works by.
+    name: String,
+    works: i64,
+}
+
+/// The genres of a library's works that the profile sees, for Filters.
+#[utoipa::path(
+    get,
+    path = "/libraries/{id}/genres",
+    operation_id = "list_library_genres",
+    tag = "libraries",
+    params(("id" = Uuid, Path, description = "The library's id")),
+    responses(
+        (status = 200, description = "Its genres", body = GenreList),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 404, description = "There's no such library", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn genres(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    let Some(viewer) = state.auth.viewer(&headers).await else {
+        return ApiError::unauthorized().into_response();
+    };
+    let Ok(Path(id)) = id else {
+        return ApiError::not_found().into_response();
+    };
+    let effective = match crate::profile_limits::effective(&state, &viewer).await {
+        Ok(effective) if effective.access.sees_library(id) => effective,
+        Ok(_) => return ApiError::not_found().into_response(),
+        Err(response) => return *response,
+    };
+    match state.catalog.library(id).await {
+        Ok(Some(_)) => {}
+        Ok(None) => return ApiError::not_found().into_response(),
+        Err(err) => return internal(&err),
+    }
+    match state.catalog.library_genres(&effective.access, id).await {
+        Ok(genres) => {
+            Json(GenreList { items: genres.into_iter().map(|g| GenreInfo { name: g.genre, works: g.works }).collect() })
+                .into_response()
+        }
+        Err(err) => internal(&err),
+    }
 }
 
 /// Where a page of works starts, as an opaque `next` (api.md#listings): the

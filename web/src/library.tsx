@@ -17,6 +17,7 @@ import { isAdmin, librariesQuery, useScanning, useScans } from "./shell";
 import { fillEvery, GridSkeleton, PosterGrid } from "./browse";
 import { scanQuery, waitingEvery } from "./scanStatus";
 import { NothingHere } from "./nothingHere";
+import { filtering, LibraryFilters, useFilters, type Filters } from "./libraryFilters";
 import { Button, EmptyState, Icon, kindIcon, Problem, Stale } from "./ui";
 
 /** How many works a page asks for. */
@@ -43,10 +44,10 @@ export function withFirst(first: Page, pages: Page[]): Page {
   return { ...first, items: [...first.items, ...old.items.slice(from).filter((work) => !now.has(work.id))], next: old.next };
 }
 
-function worksPage(id: string, after: string) {
+function worksPage(id: string, after: string, filters: Filters = {}) {
   return call(
     api.GET("/api/v1/libraries/{id}/works", {
-      params: { path: { id }, query: { limit: PAGE, ...(after ? { after } : {}) } },
+      params: { path: { id }, query: { limit: PAGE, ...(after ? { after } : {}), ...filters } },
     }),
   );
 }
@@ -103,9 +104,13 @@ function Library({ id, me }: { id: string; me: Me }) {
   useEffect(() => {
     if (settled) forgetScan();
   }, [settled, forgetScan]);
+  // Filters chosen ask for their own pages; with none, the library's,
+  // which a scan fills as it goes.
+  const [filters, setFilters] = useFilters();
+  const filtered = filtering(filters);
   const works = useInfiniteQuery({
-    queryKey: ["works", id],
-    queryFn: ({ pageParam }) => worksPage(id, pageParam),
+    queryKey: filtered ? ["works", id, "filtered", filters] : ["works", id],
+    queryFn: ({ pageParam }) => worksPage(id, pageParam, filters),
     initialPageParam: "",
     getNextPageParam: (page) => page.next ?? undefined,
   });
@@ -116,10 +121,10 @@ function Library({ id, me }: { id: string; me: Me }) {
   const head = useQuery({
     queryKey: ["works", id, "head", round.n],
     queryFn: () => worksPage(id, ""),
-    enabled: scanning && works.data !== undefined,
+    enabled: scanning && !filtered && works.data !== undefined,
     refetchInterval: scanning ? fillEvery : false,
   });
-  const headNewer = scanning && head.data !== undefined && head.dataUpdatedAt > works.dataUpdatedAt;
+  const headNewer = scanning && !filtered && head.data !== undefined && head.dataUpdatedAt > works.dataUpdatedAt;
   useEffect(() => {
     if (!headNewer || !head.data) return;
     const first = head.data;
@@ -133,6 +138,13 @@ function Library({ id, me }: { id: string; me: Me }) {
   const end = useRef<HTMLDivElement>(null);
   const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = works;
   const [nextFailed, setNextFailed] = useState<Error | null>(null);
+  // Another filter is another list: what failed under the last one is gone.
+  const listed = JSON.stringify(filters);
+  const [failedFor, setFailedFor] = useState(listed);
+  if (failedFor !== listed) {
+    setFailedFor(listed);
+    setNextFailed(null);
+  }
   useEffect(() => {
     if (isFetchNextPageError && works.error) setNextFailed(works.error);
   }, [isFetchNextPageError, works.error]);
@@ -160,6 +172,9 @@ function Library({ id, me }: { id: string; me: Me }) {
   const seen = new Set<string>();
   const items = (works.data?.pages.flatMap((page) => page.items) ?? []).filter((work) => !seen.has(work.id) && seen.add(work.id));
   const total = works.data?.pages[0]?.total;
+  // Movies and shows have Filters; the other kinds' come with them.
+  const filterable = library?.kind === "movies" || library?.kind === "shows";
+  const noun = (n: number) => (library?.kind === "shows" ? t("shows", { count: n, shown: count(n) }) : t("titles", { count: n, shown: count(n) }));
   return (
     <div className="library">
       <div className="library-head">
@@ -179,17 +194,38 @@ function Library({ id, me }: { id: string; me: Me }) {
         error={works.isRefetchError ? works.error : scanning && head.isError ? head.error : null}
         retry={() => void (works.isRefetchError ? works.refetch() : head.refetch())}
       />
-      <p className="tools" role="status">
-        {scanning ? `${t("scanning")} ` : scan.isSuccess && `${t("scanQueued")} `}
-        {total !== undefined && t("titles", { count: total, shown: count(total) })}
-      </p>
+      {filterable ? (
+        <LibraryFilters
+          library={id}
+          filters={filters}
+          onChange={setFilters}
+          count={`${scanning ? `${t("scanning")} ` : scan.isSuccess ? `${t("scanQueued")} ` : ""}${total !== undefined ? noun(total) : ""}`}
+        />
+      ) : (
+        <p className="tools" role="status">
+          {scanning ? `${t("scanning")} ` : scan.isSuccess && `${t("scanQueued")} `}
+          {total !== undefined && t("titles", { count: total, shown: count(total) })}
+        </p>
+      )}
       {scan.error && <Problem error={scan.error} />}
       {nextFailed && <Problem error={nextFailed} />}
       {/* A failure after they're shown leaves them shown, and says so above. */}
       {works.error && !works.isFetchNextPageError && !works.data && <Problem error={works.error} retry={() => void works.refetch()} />}
       {!works.data && !works.error && <GridSkeleton />}
       {works.data &&
-        (items.length === 0 ? (
+        (items.length === 0 && filtered ? (
+          <EmptyState
+            icon="sliders"
+            title={library?.kind === "shows" ? t("filters.noShows") : t("filters.noTitles")}
+            action={
+              <Button kind="secondary" onClick={() => setFilters({})}>
+                {t("filters.clearAll")}
+              </Button>
+            }
+          >
+            {t("filters.noneHint")}
+          </EmptyState>
+        ) : items.length === 0 ? (
           <EmptyState icon={kindIcon(library?.kind ?? "")} title={t("empty.title")}>
             {isAdmin(me) ? t("empty.admin") : t("empty.member")}
           </EmptyState>

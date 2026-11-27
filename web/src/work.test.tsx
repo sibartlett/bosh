@@ -551,7 +551,7 @@ test("a work waiting for a match says so to administrators, named from its file,
   expect(screen.getByText("Not matched yet.")).toBeTruthy();
   expect(screen.getByText(/Bosh couldn't tell which movie this is, so it shows the name from its file\. It plays like any other\./)).toBeTruthy();
   expect(screen.getByRole("link", { name: "See it in Needs a match" }).getAttribute("href")).toBe("/settings/libraries/match");
-  expect(screen.queryByText("Details on the way.")).toBeNull();
+  expect(screen.queryByText("Waiting for its details.")).toBeNull();
 });
 
 test("a work not yet tried with the provider is on its way, even to an administrator; one that can't play doesn't say it plays", async () => {
@@ -560,7 +560,7 @@ test("a work not yet tried with the provider is on its way, even to an administr
     "GET /api/v1/libraries/needs-match": () => ({ status: 200, body: { total: 0, items: [] } }),
   });
   start("/works/w1");
-  expect(await screen.findByText("Details on the way.")).toBeTruthy();
+  expect(await screen.findByText("Waiting for its details.")).toBeTruthy();
   expect(screen.getByText("Bosh is fetching this movie's poster and summary.")).toBeTruthy();
   expect(screen.queryByText("Not matched yet.")).toBeNull();
   expect(screen.queryByText("Named from its file")).toBeNull();
@@ -572,7 +572,7 @@ test("when Needs a match can't be had, an administrator is told the work's detai
     "GET /api/v1/libraries/needs-match": () => ({ status: 500, body: { code: "internal", message: "Not today." } }),
   });
   start("/works/w1");
-  expect(await screen.findByText("Details on the way.")).toBeTruthy();
+  expect(await screen.findByText("Waiting for its details.")).toBeTruthy();
   expect(screen.queryByText("Not matched yet.")).toBeNull();
 });
 
@@ -580,7 +580,7 @@ test("to a watcher, a work waiting for a match is one whose details are on the w
   signedIn({ "GET /api/v1/works/w1": () => ({ status: 200, body: { ...tenet, origin: "unidentified", ids: [] } }) }, member);
   start("/works/w1");
   expect(await screen.findByRole("heading", { level: 1, name: "Tenet" })).toBeTruthy();
-  expect(screen.getByText("Details on the way.")).toBeTruthy();
+  expect(screen.getByText("Waiting for its details.")).toBeTruthy();
   expect(screen.getByText("Bosh is fetching this movie's poster and summary. It plays already.")).toBeTruthy();
   expect(screen.queryByText("Not matched yet.")).toBeNull();
   expect(screen.queryByText("Named from its file")).toBeNull();

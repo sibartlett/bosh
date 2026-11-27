@@ -18,6 +18,8 @@ import { fillEvery, Picture, PosterCard, Shelf, ShelfSkeleton } from "./browse";
 import { HomeScanStatus, useArrivals } from "./scanStatus";
 import { EmptyState, Icon, Problem, Skeleton, Stale } from "./ui";
 import { hideFromContinue, refreshWatchState } from "./watchState";
+import { EpisodeCard, episodeLine, episodeOf } from "./shows/cards";
+import { episodePath } from "./shows/episodes";
 
 export const homeQuery = { queryKey: ["home"], queryFn: () => call(api.GET("/api/v1/home")) };
 
@@ -169,7 +171,7 @@ function ContinueRow({ row, items, arrived }: { row: HomeRow; items: WorkInfo[];
   useEffect(() => {
     if (focusNext === null) return;
     setFocusNext(null);
-    const find = () => (focusNext ? shelf.current?.querySelector<HTMLElement>(`[data-work="${focusNext}"] a`) : null);
+    const find = () => (focusNext ? shelf.current?.querySelector<HTMLElement>(`[data-work="${focusNext}"] :is(a, .resume-card)`) : null);
     const next = find();
     if (next) return next.focus();
     if (focusNext === "") return undoButton.current?.focus();
@@ -203,8 +205,8 @@ function ContinueRow({ row, items, arrived }: { row: HomeRow; items: WorkInfo[];
     <div ref={shelf}>
       <Shelf title={row.title} note={note}>
         {items.map((work, i) => (
-          <div key={work.id} className="resume-item" data-work={work.id}>
-            <PosterCard work={work} arriving={arrived(work.id)} />
+          <div key={work.id} className={episodeOf(work) ? "resume-item is-episode" : "resume-item"} data-work={work.id}>
+            {episodeOf(work) ? <EpisodeCard work={work} show={episodeOf(work)!} /> : <PosterCard work={work} arriving={arrived(work.id)} />}
             <button
               type="button"
               className="resume-hide"
@@ -232,24 +234,28 @@ function ContinueRow({ row, items, arrived }: { row: HomeRow; items: WorkInfo[];
 function Hero({ work }: { work: WorkInfo }) {
   const { t } = useTranslation("home");
   const runtime = work.resume?.duration_ms ? duration(work.resume.duration_ms) : null;
+  // An episode leads with its show, and its row is its details.
+  const show = episodeOf(work);
+  const title = show?.title ?? work.title;
+  const details = show ? episodePath(show.id, show.season ?? 1, show.number) : `/works/${work.id}`;
   return (
-    <section className="hero" aria-label={t("hero.continue", { title: work.title })}>
+    <section className="hero" aria-label={t("hero.continue", { title })}>
       {work.backdrop && <Picture className="backdrop" src={work.backdrop.address} eager />}
       <div className="hero-copy">
         <h2 className="hero-title">
-          <Link to={`/works/${work.id}`}>
-            <bdi>{work.title}</bdi>
+          <Link to={details}>
+            <bdi>{title}</bdi>
           </Link>
         </h2>
-        <p className="film-meta">{[work.year, runtime].filter((part) => part != null).join(" · ")}</p>
+        <p className="film-meta">{(show ? [episodeLine(work, show), runtime] : [work.year, runtime]).filter((part) => part != null).join(" · ")}</p>
         {work.summary && (
           <p className="summary" dir="auto">
             {work.summary}
           </p>
         )}
         <div className="hero-actions">
-          <PlayButton work={work.id} title={work.title} resume={work.resume} available={work.available} onArt />
-          <Link className="detail-link" to={`/works/${work.id}`}>
+          <PlayButton work={work.id} title={show ? `${title} · ${episodeLine(work, show)}` : work.title} resume={work.resume} available={work.available} onArt />
+          <Link className="detail-link" to={details}>
             {t("hero.details")}
           </Link>
         </div>

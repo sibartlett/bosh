@@ -1,0 +1,473 @@
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { at, me, serve, start, type Handler } from "../testing";
+
+// The player isn't tested here.
+vi.mock("hls.js", () => ({ default: class {} }));
+
+beforeEach(() => {
+  localStorage.clear();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const tv = { id: "l2", name: "TV Shows", kind: "shows" };
+const member = { ...me, profile: { ...me.profile, role: "member" } };
+const still = (id: string) => ({ address: `/api/v1/works/${id}/artwork/still?v=1`, hash: "1", width: 1280, height: 720 });
+
+/** Slow Horses as `GET /works/{id}` has it: what More's tools work on. */
+const showWork = {
+  id: "s1",
+  kind: "show",
+  title: "Slow Horses",
+  year: 2022,
+  genres: ["Thriller", "Drama"],
+  origin: "provider",
+  available: true,
+  watched: false,
+  library: tv,
+  ids: [{ provider: "tmdb", value: "95480" }],
+  credits: [],
+  copies: [],
+};
+
+const season = (number: number, counts: Partial<Record<"episodes" | "aired" | "copied" | "available" | "missing" | "watched" | "watched_here", number>>) => ({
+  id: `season-${number}`,
+  number,
+  title: number === 0 ? "Specials" : `Season ${number}`,
+  episodes: 3,
+  aired: 3,
+  copied: 3,
+  available: 3,
+  missing: 0,
+  watched: 0,
+  ...counts,
+  watched_here: counts.watched_here ?? counts.watched ?? 0,
+});
+
+const show = {
+  id: "s1",
+  title: "Slow Horses",
+  year: 2022,
+  genres: ["Thriller", "Drama"],
+  content_rating: "TV-MA",
+  summary: "A dysfunctional team of MI5 agents.",
+  origin: "provider",
+  status: "continuing",
+  episode_order: "aired",
+  episode_orders: ["aired"],
+  first_aired: "2022-04-01",
+  last_aired: "2025-09-24",
+  available: true,
+  library: tv,
+  ids: [{ provider: "tmdb", value: "95480" }],
+  credits: [
+    { person: "p1", name: "Gary Oldman", role: "cast", character: "Jackson Lamb" },
+    { person: "p2", name: "Will Smith", role: "creator" },
+  ],
+  seasons: [season(1, { copied: 2, missing: 1, watched: 1 }), season(2, { episodes: 2, aired: 1, copied: 1 }), season(0, { episodes: 1, aired: 1, copied: 1 })],
+};
+
+const episode = (id: string, number: number, title: string, more: Record<string, unknown> = {}) => ({
+  id,
+  number,
+  title,
+  state: "here",
+  date: "2022-04-01",
+  runtime_ms: 2_700_000,
+  summary: `${title}: what happens.`,
+  copies: 1,
+  available: true,
+  watched: false,
+  still: still(id),
+  ...more,
+});
+
+const seasonOne = {
+  id: "season-1",
+  show: "s1",
+  number: 1,
+  title: "Season 1",
+  episodes: [
+    episode("e1", 1, "Failure's Contagious", { watched: true }),
+    episode("e2", 2, "Work Drinks", { resume: { position_ms: 600_000, duration_ms: 3_540_000 } }),
+    episode("e3", 3, "Visiting Hours", { state: "missing", copies: 0, available: false, still: null, date: "2022-04-08" }),
+  ],
+};
+
+const seasonTwo = {
+  id: "season-2",
+  show: "s1",
+  number: 2,
+  title: "Season 2",
+  episodes: [
+    episode("e4", 1, "Last Stop", { also: [{ id: "e5", number: 2, title: "From Upshott with Love", watched: false }], duration_ms: 5_940_000, runtime_ms: null }),
+    episode("e6", 3, "Cleaning Up", { state: "to_air", copies: 0, available: false, date: "2099-01-01", still: null }),
+  ],
+};
+
+const specials = { id: "season-0", show: "s1", number: 0, title: "Specials", episodes: [episode("x1", 1, "Inside Slough House")] };
+
+/** A signed-in server with Slow Horses, as `who`, and `routes`. */
+function signedIn(routes: Record<string, Handler> = {}, who: unknown = me) {
+  return serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: who }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [tv] } }),
+    "GET /api/v1/works/s1": () => ({ status: 200, body: showWork }),
+    "GET /api/v1/shows/s1": () => ({ status: 200, body: show }),
+    "GET /api/v1/shows/s1/seasons/1": () => ({ status: 200, body: seasonOne }),
+    "GET /api/v1/shows/s1/seasons/2": () => ({ status: 200, body: seasonTwo }),
+    "GET /api/v1/shows/s1/seasons/0": () => ({ status: 200, body: specials }),
+    "GET /api/v1/works/e2": () => ({ status: 200, body: { ...showWork, id: "e2", kind: "episode", title: "Work Drinks", show: { id: "s1", title: "Slow Horses", season: 1, number: 2 } } }),
+    ...routes,
+  });
+}
+
+/** An answer to a mark: what it was, and the Undo that puts it back. */
+const marked = (body: unknown) => ({ status: 200, body: { watched: (body as { watched: boolean }).watched, was_watched: !(body as { watched: boolean }).watched, undo: "u1" } });
+
+test("a show's page plays its next episode, counts its episodes, and opens on that season", async () => {
+  signedIn();
+  start("/works/s1");
+
+  expect(await screen.findByRole("heading", { level: 1, name: "Slow Horses" })).toBeTruthy();
+  expect(screen.getByText("2022–2025")).toBeTruthy();
+  expect(screen.getByText("2 seasons")).toBeTruthy();
+  expect(screen.getByLabelText("Rated TV-MA")).toBeTruthy();
+  // Play names the episode; its title and the time left hang under it.
+  expect(await screen.findByRole("button", { name: "Resume S1 E2" })).toBeTruthy();
+  expect(screen.getByText("“Work Drinks” · 49 min left")).toBeTruthy();
+  // The side facts count the episodes here, and those the library lacks.
+  expect(screen.getByText("Watched").nextElementSibling?.textContent).toBe("1 of 3 episodes");
+  expect(screen.getByText("In the library").nextElementSibling?.textContent).toBe("3 of 4 aired episodes");
+  expect(screen.getByText(/Created by/).textContent).toContain("Will Smith");
+  expect(screen.getByText(/Starring/).textContent).toContain("Gary Oldman");
+  // Seasons as tabs, specials last, open on Play's season.
+  const tabs = screen.getAllByRole("tab");
+  expect(tabs.map((tab) => tab.textContent)).toEqual(["Season 1", "Season 2", "Specials"]);
+  expect(screen.getByRole("tab", { name: "Season 1" }).getAttribute("aria-selected")).toBe("true");
+  expect(await screen.findByText("3 episodes · 2022 · 1 not in the library")).toBeTruthy();
+});
+
+test("an episode's row has its still, number, title, runtime, date and summary, and its states", async () => {
+  signedIn();
+  start("/works/s1/season-1");
+
+  await screen.findByRole("button", { name: /3 Visiting Hours/ });
+  const [watched, going, missing] = [...document.querySelectorAll<HTMLElement>("li.episode")];
+  expect(within(watched!).getByText("45 min · Apr 1, 2022 · Watched")).toBeTruthy();
+  expect(within(watched!).getByRole("button", { name: "Watched: S1 E1, Failure's Contagious" }).getAttribute("aria-pressed")).toBe("true");
+  expect(within(going!).getByRole("button", { name: "Resume S1 E2, Work Drinks, 49 min left" })).toBeTruthy();
+  expect(within(going!).getByText("45 min · Apr 1, 2022 · 49 min left")).toBeTruthy();
+  // Not in the library: a frame, not a button; its own toggle marks it.
+  expect(within(missing!).queryByRole("button", { name: /^Play/ })).toBeNull();
+  expect(within(missing!).getByText("Apr 8, 2022 · Not in the library")).toBeTruthy();
+  expect(within(missing!).getByRole("button", { name: "Watched: S1 E3, Visiting Hours" })).toBeTruthy();
+});
+
+test("two episodes in one file are one row, and an episode to come says when it arrives", async () => {
+  signedIn();
+  const user = userEvent.setup();
+  start("/works/s1");
+
+  await user.click(await screen.findByRole("tab", { name: "Season 2" }));
+  expect(at.current).toBe("/works/s1/season-2");
+  await screen.findByRole("button", { name: /3 Cleaning Up/ });
+  const pair = await screen.findByRole("button", { name: /1–2 Last Stop \/ From Upshott with Love/ });
+  const row = pair.closest("li")!;
+  expect(within(row).getByText("99 min · Apr 1, 2022 · Two episodes, one file")).toBeTruthy();
+  expect(within(row).getByRole("button", { name: "Play S2 E1–2, Last Stop / From Upshott with Love" })).toBeTruthy();
+  const coming = screen.getByRole("button", { name: /3 Cleaning Up/ }).closest("li")!;
+  expect(within(coming).getByText("Jan 1, 2099 · Arrives January 1")).toBeTruthy();
+  // Nothing to play or mark.
+  expect(
+    within(coming)
+      .queryAllByRole("button")
+      .map((b) => b.className),
+  ).toEqual(["ep-open"]);
+  expect(screen.getByText("2 episodes · 2022–2099 · 1 still to air")).toBeTruthy();
+});
+
+test("specials are the last tab, coded as specials, with their own Mark", async () => {
+  signedIn();
+  start("/works/s1/season-0");
+
+  expect(await screen.findByRole("button", { name: "Play Special 1, Inside Slough House" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Mark specials as watched" })).toBeTruthy();
+  expect(screen.getByText("1 special · 2022")).toBeTruthy();
+});
+
+test("an episode's address opens its row, in view and focused, with its file for administrators", async () => {
+  signedIn({
+    "GET /api/v1/works/e2": () => ({
+      status: 200,
+      body: {
+        ...showWork,
+        id: "e2",
+        kind: "episode",
+        title: "Work Drinks",
+        show: { id: "s1", title: "Slow Horses", season: 1, number: 2 },
+        copies: [{ id: "c2", available: true, audio_tracks: [], subtitle_tracks: [], files: [{ path: "/volume1/TV/Slow Horses/Season 01/Slow Horses - S01E02.mkv", size: 1, available: true }] }],
+      },
+    }),
+  });
+  const user = userEvent.setup();
+  start("/works/s1/season-1/episode-2");
+
+  const open = await screen.findByRole("button", { name: /2 Work Drinks/ });
+  expect(open.getAttribute("aria-expanded")).toBe("true");
+  await waitFor(() => expect(document.activeElement).toBe(open));
+  expect(await screen.findByText("Slow Horses - S01E02.mkv")).toBeTruthy();
+  // Closing it takes the episode off the address; another opens its own.
+  await user.click(open);
+  expect(at.current).toBe("/works/s1/season-1");
+  await user.click(screen.getByRole("button", { name: /1 Failure's Contagious/ }));
+  expect(at.current).toBe("/works/s1/season-1/episode-1");
+});
+
+test("an episode's own address is its row on its show's page", async () => {
+  signedIn();
+  start("/works/e2");
+  await waitFor(() => expect(at.current).toBe("/works/s1/season-1/episode-2"));
+  expect(await screen.findByRole("heading", { level: 1, name: "Slow Horses" })).toBeTruthy();
+});
+
+test("an episode's toggle marks it, and says so", async () => {
+  const sent = signedIn({ "PUT /api/v1/works/e2/watched": marked });
+  const user = userEvent.setup();
+  start("/works/s1/season-1");
+
+  await user.click(await screen.findByRole("button", { name: "Watched: S1 E2, Work Drinks" }));
+  await waitFor(() => expect(sent.some((s) => s.route === "PUT /api/v1/works/e2/watched")).toBe(true));
+  expect(sent.find((s) => s.route === "PUT /api/v1/works/e2/watched")?.body).toEqual({ watched: true });
+  expect(await screen.findByText("S1 E2, Work Drinks: watched.")).toBeTruthy();
+});
+
+test("Mark season marks its aired episodes here, not the missing one, and Undo puts them back", async () => {
+  const sent = signedIn({ "PUT /api/v1/works/e1/watched": marked, "PUT /api/v1/works/e2/watched": marked });
+  const user = userEvent.setup();
+  start("/works/s1/season-1");
+
+  await user.click(await screen.findByRole("button", { name: "Mark season 1 as watched" }));
+  expect(await screen.findByText("Season 1 marked as watched.")).toBeTruthy();
+  const marks = () => sent.filter((s) => s.route.startsWith("PUT")).map((s) => [s.route, s.body]);
+  expect(marks()).toEqual(
+    expect.arrayContaining([
+      ["PUT /api/v1/works/e1/watched", { watched: true }],
+      ["PUT /api/v1/works/e2/watched", { watched: true }],
+    ]),
+  );
+  expect(marks()).toHaveLength(2);
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  expect(await screen.findByText("Undone.")).toBeTruthy();
+  expect(marks().slice(2)).toEqual(
+    expect.arrayContaining([
+      ["PUT /api/v1/works/e1/watched", { watched: false, restore: "u1" }],
+      ["PUT /api/v1/works/e2/watched", { watched: false, restore: "u1" }],
+    ]),
+  );
+  // The page stays on the season.
+  expect(at.current).toBe("/works/s1/season-1");
+});
+
+test("a limited profile sees only the episodes it may, with their own numbers", async () => {
+  signedIn(
+    {
+      "GET /api/v1/shows/s1/seasons/1": () => ({ status: 200, body: { ...seasonOne, episodes: [seasonOne.episodes[0], seasonOne.episodes[2]] } }),
+    },
+    member,
+  );
+  start("/works/s1/season-1");
+
+  expect(await screen.findByRole("button", { name: /1 Failure's Contagious/ })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /3 Visiting Hours/ })).toBeTruthy();
+  expect(screen.queryByText(/Work Drinks/)).toBeNull();
+  expect(screen.getByText("2 episodes · 2022 · 1 not in the library")).toBeTruthy();
+});
+
+test("caught up, Play plays from the start and the line says what's coming", async () => {
+  signedIn({
+    "GET /api/v1/shows/s1": () => ({
+      status: 200,
+      body: { ...show, seasons: [season(1, { watched: 3 }), season(2, { episodes: 2, aired: 1, copied: 1, watched: 1 })] },
+    }),
+    "GET /api/v1/shows/s1/seasons/1": () => ({ status: 200, body: { ...seasonOne, episodes: seasonOne.episodes.map((e) => ({ ...e, watched: true, state: "here", copies: 1, available: true })) } }),
+  });
+  start("/works/s1");
+
+  expect(await screen.findByText("You’re caught up. S2 E3, “Cleaning Up”, arrives January 1.")).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Play" })).toBeTruthy();
+});
+
+test("a show waiting for its match says its details are on their way to watchers", async () => {
+  signedIn(
+    {
+      "GET /api/v1/works/s1": () => ({ status: 200, body: { ...showWork, origin: "unidentified" } }),
+      "GET /api/v1/shows/s1": () => ({ status: 200, body: { ...show, origin: "unidentified" } }),
+    },
+    member,
+  );
+  start("/works/s1");
+  expect(await screen.findByText("Waiting for its details.")).toBeTruthy();
+  expect(screen.getByText("Episodes", { selector: "dt" }).nextElementSibling?.textContent).toBe("5 episodes");
+});
+
+test("an administrator fixes a show's match among shows", async () => {
+  const sent = signedIn({ "GET /api/v1/metadata/candidates": () => ({ status: 200, body: { items: [] } }) });
+  const user = userEvent.setup();
+  start("/works/s1");
+
+  await user.click(await screen.findByRole("button", { name: "More" }));
+  expect(screen.getByRole("button", { name: /Mark all as watched/ })).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: /Fix the match/ }));
+  await waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/metadata/candidates")).toBe(true));
+  expect(screen.getByRole("option", { name: "TVDB" })).toBeTruthy();
+});
+
+test("a show library's cards count the episodes left, and Filters go in the address and the request", async () => {
+  const asked: string[] = [];
+  signedIn({
+    "GET /api/v1/libraries/l2/works": (_, url) => {
+      asked.push(url.search);
+      return {
+        status: 200,
+        body: {
+          total: 2,
+          items: [
+            {
+              id: "s1",
+              kind: "show",
+              title: "Slow Horses",
+              year: 2022,
+              copies: 9,
+              seasons: 5,
+              available: true,
+              origin: "provider",
+              ids: [],
+              watched: false,
+              episodes: { aired: 9, watched: 5, begun: true },
+            },
+            {
+              id: "s2",
+              kind: "show",
+              title: "Silo",
+              year: 2023,
+              copies: 20,
+              seasons: 2,
+              available: true,
+              origin: "provider",
+              ids: [],
+              watched: false,
+              episodes: { aired: 20, watched: 20, begun: true },
+            },
+          ],
+        },
+      };
+    },
+    "GET /api/v1/libraries/l2/genres": () => ({
+      status: 200,
+      body: {
+        items: [
+          { name: "Drama", works: 2 },
+          { name: "Thriller", works: 1 },
+        ],
+      },
+    }),
+  });
+  const user = userEvent.setup();
+  start("/libraries/l2");
+
+  expect(await screen.findByRole("link", { name: "Slow Horses, 2022, 5 seasons, 4 unwatched episodes" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Silo, 2023, 2 seasons, Watched" })).toBeTruthy();
+  expect(screen.getByText("2 shows")).toBeTruthy();
+
+  await user.click(screen.getByRole("button", { name: "Filters" }));
+  await user.selectOptions(screen.getByRole("combobox", { name: "Watch status" }), "started");
+  await waitFor(() => expect(at.current).toBe("/libraries/l2?watch=started"));
+  await waitFor(() => expect(asked.at(-1)).toContain("watch=started"));
+  await screen.findByRole("option", { name: "Thriller" });
+  await user.selectOptions(screen.getByRole("combobox", { name: "Genre" }), "Thriller");
+  await waitFor(() => expect(asked.at(-1)).toContain("genre=Thriller"));
+  // Each chosen filter is a chip that takes itself off.
+  await user.click(screen.getByRole("button", { name: "Remove Watch status filter: Started" }));
+  expect(at.current).toBe("/libraries/l2?genre=Thriller");
+  await user.click(screen.getByRole("button", { name: "Remove Genre filter: Thriller" }));
+  expect(at.current).toBe("/libraries/l2");
+});
+
+test("search lists episodes apart, each opening its row on its show's page", async () => {
+  signedIn({
+    "GET /api/v1/search": () => ({
+      status: 200,
+      body: {
+        titles: [
+          { id: "s1", kind: "show", title: "Slow Horses", year: 2022, available: true, watched: false },
+          { id: "e2", kind: "episode", title: "Work Drinks", available: true, watched: false, show: { id: "s1", title: "Slow Horses", season: 1, number: 2 } },
+        ],
+        people: [],
+      },
+    }),
+  });
+  start("/search?q=slow");
+
+  const hit = await screen.findByRole("link", { name: "Slow Horses, S1 E2 · Work Drinks" });
+  expect(hit.getAttribute("href")).toBe("/works/s1/season-1/episode-2");
+  expect(screen.getByRole("region", { name: "TV Shows" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Episodes 1" })).toBeTruthy();
+});
+
+test("Continue Watching's episode card names the show, the episode and the time left, or Next episode", async () => {
+  const work = (id: string, title: string, number: number, resume?: { position_ms: number; duration_ms: number }) => ({
+    id,
+    kind: "episode",
+    title,
+    copies: 1,
+    available: true,
+    origin: "provider",
+    ids: [],
+    watched: false,
+    ...(resume ? { resume } : {}),
+    show: { id: "s1", title: "Slow Horses", season: 5, number },
+  });
+  signedIn({
+    "GET /api/v1/home": () => ({
+      status: 200,
+      body: {
+        rows: [
+          {
+            kind: "continue_watching",
+            title: "Continue Watching",
+            items: [
+              work("e9", "Hello Goodbye", 3, { position_ms: 1_000_000, duration_ms: 2_600_000 }),
+              work("e10", "Missiles", 4, { position_ms: 1_000_000, duration_ms: 2_640_000 }),
+              work("e11", "Circus", 5),
+            ],
+          },
+        ],
+      },
+    }),
+  });
+  start("/");
+
+  // The first leads as the hero, its show named.
+  expect(await screen.findByRole("heading", { level: 2, name: "Slow Horses" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Resume Slow Horses, S5 E4 · Missiles, 27 min left" })).toBeTruthy();
+  const next = screen.getByRole("button", { name: "Play Slow Horses, S5 E5 · Circus, Next episode" });
+  expect(within(next).getByText("Next episode")).toBeTruthy();
+  await act(async () => {});
+});
+
+test("the second of two episodes in one file opens their row", async () => {
+  signedIn();
+  start("/works/s1/season-2/episode-2");
+
+  const pair = await screen.findByRole("button", { name: /1–2 Last Stop \/ From Upshott with Love/ });
+  expect(pair.getAttribute("aria-expanded")).toBe("true");
+  await waitFor(() => expect(document.activeElement).toBe(pair));
+});

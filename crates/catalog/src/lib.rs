@@ -14,6 +14,7 @@ mod browse;
 mod close_calls;
 mod editions;
 mod edits;
+mod filtered;
 mod labels;
 mod libraries;
 mod listing;
@@ -45,6 +46,7 @@ pub use attention::{
 };
 pub use close_calls::{CLOSE_CALLS_AT_MOST, CloseCallList, Closed};
 pub use edits::{ArtworkOption, EDITABLE, Edit, FieldValue, Replaced};
+pub use filtered::{GenreCount, WatchStatus, WorksFilter};
 pub use labels::{LABEL_AT_MOST, LABELS_AT_MOST, WorkChecked, clean_labels};
 pub use libraries::{Defaults, DefaultsChanged, Follows, LibraryChange};
 pub use listing::{EpisodeRow, EpisodesOf, ShowCounts};

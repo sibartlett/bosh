@@ -1104,7 +1104,7 @@ test("a work waiting for a match is badged Not matched for administrators; to ot
   expect(within(beast).getByText("2026 · Not matched yet")).toBeTruthy();
   const heat = screen.getByRole("link", { name: "Heat, 1995" });
   expect(within(heat).queryByText("Not matched")).toBeNull();
-  const ronin = screen.getByRole("link", { name: "Ronin, 1998, details on the way" });
+  const ronin = screen.getByRole("link", { name: "Ronin, 1998, waiting for its details" });
   expect(within(ronin).queryByText("Not matched")).toBeNull();
   cleanup();
 
@@ -1117,9 +1117,9 @@ test("a work waiting for a match is badged Not matched for administrators; to ot
 
   signedIn(routes, member);
   start("/libraries/l1");
-  const theirs = await screen.findByRole("link", { name: "Beast, 2026, details on the way" });
+  const theirs = await screen.findByRole("link", { name: "Beast, 2026, waiting for its details" });
   expect(within(theirs).queryByText("Not matched")).toBeNull();
-  expect(within(theirs).getByText("2026 · Details on the way")).toBeTruthy();
+  expect(within(theirs).getByText("2026 · Waiting for its details")).toBeTruthy();
 });
 
 test("search offers the kinds it found, with their counts, when there's more than one", async () => {
