@@ -117,6 +117,22 @@
       by: '',
       chosen: 'Original', playing: 'Original',
     },
+    // A live channel (live.md): Robin's a few minutes behind, on the pause buffer.
+    // Its length is the program's; its place, how far into it Robin is.
+    {
+      id: 's-live', profile: 'robin', state: 'playing',
+      live: { channel: '7.1 Seven', behind: 4 * 60, provider: 'Northwind IPTV', feed: 'Seven HD', connection: '1 of 2' },
+      work: { title: 'Late with Lou', line: 'Live · 7.1 Seven', art: '', library: 'live' },
+      at: 8 * 60, length: 70 * 60,
+      device: { name: 'Bedroom TV', app: 'Jellyfin for Android TV 0.17', type: 'jellyfin' },
+      home: true, way: 'Home network',
+      mode: 'Streamed', mbps: 6.4, quality: '1080i · Original',
+      copy: 'Northwind IPTV’s Seven HD feed', from: 'this server', fromLibrary: 'Live TV',
+      why: ['Streaming: a live channel always comes through the server, which keeps its pause buffer.', '4 minutes behind live: Robin paused at 10:34 PM and played on.'],
+      io: [['Video', 'H.264 High · 1920×1080i · 6.0 Mbps', 'Copied'], ['Audio', 'English · AAC · Stereo', 'Copied'], ['Subtitles', 'Closed captions (CEA-608)', 'WebVTT, beside the stream'], ['Container', 'MPEG-TS, from Northwind IPTV', 'HLS, TS segments']],
+      by: 'Copied by the transcoder into the pause buffer: nothing is converted.',
+      chosen: 'Original', playing: 'Original',
+    },
   ];
   // The mock's "Someone starts playing".
   const ARRIVAL = {
@@ -207,17 +223,17 @@
     const state = s.state === 'paused' ? `<span class="sess-state">${svg('pausedMark')}Paused</span>` : s.state === 'buffering' ? `<span class="sess-state">${svg('buffering', 'spin')}Buffering</span>` : '';
     return `<li class="sess${s.fresh ? ' is-new' : ''}" id="${s.id}" aria-label="${esc(s.work.title)}: ${esc(who)} on ${esc(s.device.name)}">
       <div class="sess-art">
-        <img src="${s.work.art}" alt="" loading="lazy" onerror="this.remove()">
+        ${s.work.art ? `<img src="${s.work.art}" alt="" loading="lazy" onerror="this.remove()">` : s.live ? `<span class="sess-channel" aria-hidden="true">${esc(s.live.channel.split(' ')[0])}</span>` : ''}
         ${state}
         <div class="sess-title"><strong id="${s.id}-t">${esc(s.work.title)}</strong><small>${esc(s.work.line)}</small></div>
-        <span class="sess-time" aria-hidden="true"><span data-pos>${hms(s.at)}</span> / ${hms(s.length)}</span>
+        ${s.live ? `<span class="sess-time sess-live">${s.live.behind ? `${Math.round(s.live.behind / 60)} min behind live` : 'Live'}</span>` : `<span class="sess-time" aria-hidden="true"><span data-pos>${hms(s.at)}</span> / ${hms(s.length)}</span>`}
         <div class="sess-progress" role="progressbar" aria-label="${esc(s.work.title)}: where ${esc(who)} is" aria-valuemin="0" aria-valuemax="${s.length}" aria-valuenow="${Math.round(s.at)}" aria-valuetext="${hms(s.at)} of ${hms(s.length)}"><span style="width:${pct}%"></span></div>
       </div>
       <div class="sess-body">
         <div class="sess-who">${avatar(s.profile)}<span class="sess-who-text"><strong>${esc(who)}</strong><small>${svg(devIcon(s))}${esc(s.device.name)} · ${esc(s.device.app)}</small></span>
           <span class="where${s.home ? ' is-home' : ''}">${svg(s.home ? 'home' : 'away')}${s.home ? 'Home' : 'Away'}</span></div>
         <div class="sess-how"><span class="mode-pill">${esc(s.mode)}</span><span class="sess-quality">${esc(s.quality)}${s.state === 'paused' ? '' : ` · <span data-mbps>${mbps(s.mbps)}</span> Mbps${ACT.state === 'stale' ? '' : ' now'}`}</span></div>
-        <p class="sess-copy">From ${esc(s.copy)}${s.from === 'this server' ? '' : ` on ${esc(s.from)}`}</p>
+        <p class="sess-copy">${s.live ? `From ${esc(s.copy)}, connection ${esc(s.live.connection)}` : `From ${esc(s.copy)}${s.from === 'this server' ? '' : ` on ${esc(s.from)}`}`}</p>
       </div>
       <div class="sess-foot">
         <button type="button" class="btn quiet" data-sess-details="${s.id}" aria-expanded="${open}" aria-controls="${s.id}-d">How it plays${svg('chevdown', 'chev')}</button>
@@ -230,7 +246,7 @@
           <tbody>${s.io.map(([k, a, b]) => `<tr><th scope="row">${k}</th><td>${esc(a)}</td><td>${esc(b || '—')}</td></tr>`).join('')}</tbody></table>
         ${s.by ? `<p class="hint">${esc(s.by)}</p>` : ''}
         <h3>Quality and the way here</h3>
-        <dl class="sess-facts"><dt>Chosen</dt><dd>${esc(s.chosen)}</dd><dt>Playing</dt><dd>${esc(s.playing)}</dd>${s.step ? `<dt>Last step</dt><dd>${esc(s.step)}</dd>` : ''}<dt>Network</dt><dd>${esc(s.way)}${s.address ? `, <span class="mono">${esc(s.address)}</span>` : ''}</dd>${s.device.note ? `<dt>Device</dt><dd>${esc(s.device.note)}</dd>` : ''}<dt>Copy</dt><dd>${esc(s.copy)}, in ${esc(s.fromLibrary)} on ${esc(s.from)}</dd><dt>Started</dt><dd>${nowPlus(-s.at - 120)}</dd></dl>
+        <dl class="sess-facts"><dt>Chosen</dt><dd>${esc(s.chosen)}</dd><dt>Playing</dt><dd>${esc(s.playing)}</dd>${s.step ? `<dt>Last step</dt><dd>${esc(s.step)}</dd>` : ''}<dt>Network</dt><dd>${esc(s.way)}${s.address ? `, <span class="mono">${esc(s.address)}</span>` : ''}</dd>${s.device.note ? `<dt>Device</dt><dd>${esc(s.device.note)}</dd>` : ''}${s.live ? `<dt>Channel</dt><dd>${esc(s.live.channel)}, from ${esc(s.live.provider)}’s ${esc(s.live.feed)} feed</dd>` : `<dt>Copy</dt><dd>${esc(s.copy)}, in ${esc(s.fromLibrary)} on ${esc(s.from)}</dd>`}<dt>Started</dt><dd>${nowPlus(-s.at - 120)}</dd></dl>
       </div>
     </li>`;
   }
@@ -283,11 +299,26 @@
         </ul>
         <p class="srv-note">${conv.video ? `${conv.hw} with Intel Quick Sync (hardware), ${conv.sw} on the processor.` : 'Intel Quick Sync is ready for hardware conversions.'}</p>
       </div>
+      ${liveConnections(idle)}
       <div class="srv-part">
         <p class="srv-label">Free space <a href="#settings/server">Storage</a></p>
         <ul class="meters">${disks().map(d => { const low = d.free < 5; return `<li class="${low ? 'is-low' : ''}"><span class="m-name" title="${esc(d.what)}">${esc(d.what)}</span><span class="m-fig">${gb(d.free)} free</span><span class="m-bar" role="meter" aria-label="${esc(d.what)}: space used" aria-valuemin="0" aria-valuemax="${d.total}" aria-valuenow="${d.total - d.free}" aria-valuetext="${gb(d.free)} free of ${gb(d.total)}"><span style="width:${(1 - d.free / d.total) * 100}%"></span></span>${low ? `<span class="m-warn">${svg('alert')}${esc(d.warn)}</span>` : ''}</li>`; }).join('')}</ul>
       </div>
     </aside>`;
+  }
+
+  // Live TV's connections, by provider (live.md → Connections): in use
+  // against each one's limit. The reserve is kept for this home: paired
+  // servers never take it. At 10:42 PM only Robin's channel is running.
+  function liveConnections(idle) {
+    const L = window.boshLive; if (!L || L.S.noProviders) return '';
+    const live = !idle && sessions.some(s => s.live);
+    const inUse = { iptv: live ? 1 : 0, hdhr: 0, m3u: 0 };
+    return `<div class="srv-part">
+        <p class="srv-label">Live TV connections <a href="#settings/live-tv">Providers</a></p>
+        <ul class="meters">${L.PROVIDERS.map(p => { const n = inUse[p.id] || 0; return `<li><span class="m-name">${esc(p.name)}</span><span class="m-fig">${n} of ${p.limit}</span><span class="m-bar" role="meter" aria-label="${esc(p.name)}: connections in use" aria-valuemin="0" aria-valuemax="${p.limit}" aria-valuenow="${n}" aria-valuetext="${n} of ${p.limit}${p.reserve ? `, ${p.reserve} kept for this home` : ''}"><span style="width:${n / p.limit * 100}%"></span></span></li>`; }).join('')}</ul>
+        <p class="srv-note">${live ? 'Robin on 7.1 Seven.' : 'No one is watching or recording.'} One of Northwind IPTV’s is kept for this home: paired servers never use it.</p>
+      </div>`;
   }
 
   function nowPage() {
@@ -444,7 +475,10 @@
     conv[conv.indexOf(Math.max(...conv))] = 4; // the most at once in each hour or day; it reached the limit once
     const home = evening(range, 2, range === '24h' ? 70 : 60), away = evening(range, 6, range === '24h' ? 24 : 20);
     const cpuHost = range === '24h' ? L.map((_, i) => 10 + direct[i] * 2 + video[i] * 9) : series(12, L.length, 24, 6), cpuBosh = cpuHost.map((v, i) => Math.max(1, v * .62 - 2 + (i % 3)));
-    return { L, direct, streamed, video, conv, home, away, cpuHost, cpuBosh };
+    // Live TV's connections at most, by provider, against each one's limit: Northwind's 2 were full once.
+    const iptv = evening(range, 4, 2).map(v => Math.min(2, v)), hdhr = evening(range, 9, 2).map(v => Math.min(4, v)), m3u = L.map((_, i) => i === L.length - 4 ? 1 : 0);
+    iptv[iptv.indexOf(Math.max(...iptv))] = 2;
+    return { L, direct, streamed, video, conv, home, away, cpuHost, cpuBosh, iptv, hdhr, m3u };
   }
 
   // A chart: columns (stacked) or a line over an area, one y axis, hover and keys.
@@ -515,7 +549,9 @@
       conv: { L: d.L, unit: '', rows: [['Converting video', z(d.conv), 'k-line3']], kind: 'line' },
       net: { L: d.L, unit: 'Mbps', rows: [['At home', z(d.home), 'k-1'], ['Away from home', z(d.away), 'k-3']], kind: 'stack' },
       cpu: { L: d.L, unit: '%', rows: [['This computer', z(d.cpuHost), 'k-host'], ['Bosh', z(d.cpuBosh), 'k-line3']], kind: 'line' },
+      live: { L: d.L, unit: 'connections', rows: [['Northwind IPTV', z(d.iptv), 'k-1'], ['HDHomeRun FLEX 4K', z(d.hdhr), 'k-2'], ['Backup playlist', z(d.m3u), 'k-3']], kind: 'stack' },
     };
+    const liveTotal = d.L.map((_, i) => d.iptv[i] + d.hdhr[i] + d.m3u[i]);
     const none = empty ? '<p class="chart-line">Nothing yet. The charts fill in as people watch.</p>' : '';
     const body = `<div class="dash-head">
         <fieldset class="seg"><legend class="adm-sr">Over</legend><div class="seg-track">${Object.entries(RANGE_SHORT).map(([k, t]) => `<label><input type="radio" name="dash-range" value="${k}"${k === r ? ' checked' : ''} aria-label="${RANGES[k]}"><span>${t}</span></label>`).join('')}</div></fieldset>
@@ -544,10 +580,15 @@
           ${plot('cpu', { L: d.L, area: z(d.cpuHost), line: z(d.cpuBosh), max: 100, fmt: v => v + '%', label: `Processor use, this computer and Bosh, ${RANGES[r].toLowerCase()}` })}
           ${table(d.L, [{ name: 'This computer', values: z(d.cpuHost), fmt: v => Math.round(v) + '%' }, { name: 'Bosh', values: z(d.cpuBosh), fmt: v => Math.round(v) + '%' }])}
         </section>
+        ${window.boshLive && !window.boshLive.S.noProviders ? `<section class="chart wide" aria-labelledby="c-live"><h2 id="c-live">Live TV connections, by provider</h2>
+          ${none || `<p class="chart-line">Northwind IPTV’s <b>2</b> were all in use ${r === '24h' ? 'at' : 'on'} <b>${d.L[d.iptv.indexOf(2)]}</b>; the backup playlist stood in once, when a feed failed. No one was turned away.</p>`}
+          <ul class="legend"><li class="key k-1">Northwind IPTV, limit 2</li><li class="key k-2">HDHomeRun FLEX 4K, limit 4</li><li class="key k-3">Backup playlist, limit 1</li></ul>
+          ${plot('live', { L: d.L, stacks: [{ cls: 'c1', values: z(d.iptv) }, { cls: 'c2', values: z(d.hdhr) }, { cls: 'c3', values: z(d.m3u) }], max: Math.max(4, ...liveTotal), label: `Live TV connections in use at most, by provider, ${RANGES[r].toLowerCase()}` })}
+          ${table(d.L, [{ name: 'Northwind IPTV', values: z(d.iptv) }, { name: 'HDHomeRun FLEX 4K', values: z(d.hdhr) }, { name: 'Backup playlist', values: z(d.m3u) }])}
+        </section>` : ''}
       </div>
       <section class="dash-later" aria-labelledby="c-later"><h2 id="c-later">Later phases</h2>
           <div class="later-pair">
-            <div class="later-note">${svg('clock')}<p><strong>Live TV connections, by provider</strong>, with Live TV in phase 3: each provider’s connections in use against its limit, over time.</p></div>
             <div class="later-note">${svg('clock')}<p><strong>Paired servers</strong>, with pairing in phases 2 and 4: what each one’s viewers use here, what this server uses of theirs, and what was relayed.</p></div>
         </div>
       </section>`;
@@ -641,7 +682,7 @@
       el.querySelector('.sess-progress span').style.width = Math.min(100, s.at / s.length * 100) + '%';
       el.querySelector('.sess-progress').setAttribute('aria-valuenow', Math.round(s.at));
       el.querySelector('.sess-progress').setAttribute('aria-valuetext', `${hms(s.at)} of ${hms(s.length)}`);
-      el.querySelector('[data-pos]').textContent = hms(s.at);
+      const pos = el.querySelector('[data-pos]'); if (pos) pos.textContent = hms(s.at); // a live channel has no place to count
       const m = el.querySelector('[data-mbps]'); if (m) m.textContent = mbps(s.mbps);
     });
     const list = visible(), sent = view.querySelector('[data-t="sent"]'), away = view.querySelector('[data-t="away"]');

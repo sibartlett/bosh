@@ -85,6 +85,7 @@ Three choices shape how Bosh looks, kept in two places:
 | Focus | `focus` | The focus ring on paper: burnt orange, and coral in dark, clear of caution's sand |
 | Problems | `danger`, `danger-soft` | Errors as text and a field's edge; the fill behind an error notice |
 | Needs a look | `caution`, `caution-soft` | Amber, for what waits on an administrator but isn't broken: copies needing a match, files with problems, the indicator's count when nothing is offline, the Not matched badge. Never green, so it can't read as where you are or what's chosen |
+| Recording | `record`, `record-on-night` | A crimson, apart from `danger`'s rust. Live TV's recording mark only: a red 8px dot beside a program or channel that records (filled while it records, a ring when it's to come), as on every remote's red button. Never a fill, a problem or a button; the word beside it says what the dot means ([Live TV](#live-tv)) |
 | Charts | `chart-1`, `chart-2`, `chart-3`, `chart-grid` | Activity's sparklines, meters and charts: one hue in three steps, from the theme's `accent` mixed into the page, `accent` and `primary-strong`; gridlines (`line`). Never text ([Charts](#sparklines-and-charts)) |
 | Night (dark in both modes; a theme tints them) | `forest`, `night`, `night-raised`, `on-night`, `on-night-soft`, `spring`, `spring-soft`, `on-spring`, `danger-on-night`, `sub-yellow` | Behind art while it loads; overlays and shadows; the player's menus; text on night; secondary text on night; progress and focus on night; the light button on art and count badges; text on spring; problems in the player; the yellow subtitle choice |
 
@@ -94,6 +95,8 @@ Rules:
   modes and every theme. Every pair in the mockup was measured; measure a
   new one.
 - `faint` is never text. `muted` is the faintest text.
+- `record` is a mark, never text alone and never a problem: a red dot
+  always has words beside it ("Recording", "Records tonight at 9:00 PM").
 - A problem is `danger` text on `danger-soft`, or `danger-on-night` on
   night. Trouble that isn't the person's (busy, offline, retrying) uses
   `well`, not danger. Something waiting for an administrator's look is
@@ -385,7 +388,8 @@ and balance; numbers that change in place (times, counts) are tabular.
 The player is a layer over the whole window, not a page in `main`: it
 covers the shell on every width and is full screen on phones. Leaving it
 while it plays shrinks it to the small player in a corner, above the bottom
-bar on phones.
+bar on phones. Live TV's does too, with its own state in words ([Live
+TV](#live-tv)).
 
 ## Components
 
@@ -1013,9 +1017,9 @@ and Add a profile dialogs each say the other exists.
 A profile's limits, for administrators (`#settings/users/a/simon/kids`) and
 for an account's main profile (`#account/profiles/kids`): the same editor
 in both. Sections, in order: Libraries; Age limit; Labels; Playing (streams,
-away from home, conversion, subtitles); then what later phases add, drawn
-disabled with their phase pill (Live TV, Downloads) or as a line (Wanting
-and requests). Every change saves on its own and says "Saved".
+away from home, conversion, subtitles); Live TV; then what later phases
+add, drawn disabled with their phase pill (Downloads) or as a line
+(Wanting and requests). Every change saves on its own and says "Saved".
 
 - **Age limit**: a segmented choice (No limit, A rating, An age, A
   birthday). All three come down to an age, and a readout under it says so
@@ -1065,8 +1069,24 @@ focus stays on it). The lists are
   or by the account's main profile (Account → Profiles → Kids, PIN), and
   the main profile is never asked for it, so a child's PIN can't lock a
   parent out.
+- **Live TV**: a **Watch Live TV** switch; under it **Channel groups**,
+  Every group ("And new ones as providers add them") or Only these, a
+  checkbox a group with its channel count, as Libraries' list is drawn;
+  then a **Record programs** switch ("It watches, but has no Record and no
+  Recordings page"). Groups past the main profile's are grayed out with
+  "Not one of Priya's groups". What Kids sees says it in words: "Live TV:
+  Kids only, without recording".
+- **Live TV with thousands of groups** (the mock's large lineup): Only
+  these becomes a picker. The chosen groups sit above it as chips, each
+  with its region tag and a remove ×, and a count ("12 groups, 135
+  channels"). Under the chips are Find a group and the regions as rows,
+  each with a tri-state checkbox (all, some, none of its groups), its
+  counts and a disclosure that opens its groups (up to 200 shown; find
+  narrows them). The summary names three groups and counts the rest:
+  "Live TV: only US Sport, UK News, Kids and 9 more groups".
 - **On a phone** (one column, What Kids sees above the editor), a line of
-  links under the panel jumps to Libraries · Age · Labels · Playing.
+  links under the panel jumps to Libraries · Age · Labels · Playing · Live
+  TV.
 
 ### Shown once
 
@@ -1302,6 +1322,12 @@ size (an account's page could show its sessions this way).
   rate said once); and "From" the copy in `muted` `text-xs`, naming the
   server only when it isn't this one. The card's name for screen readers
   is the title, who and the device ("Toy Story 5: Kids on Kitchen TV").
+- **A live channel's session**: the program's title, with "Live · 7.1
+  Seven" as its line; with no picture, the channel's number large in
+  `on-night-soft` on `forest`; in place of the place and length, "Live" or
+  "4 min behind live"; progress is the program's. "From" names the
+  provider's feed and connection ("From Northwind IPTV's Seven HD feed,
+  connection 1 of 2"), and How it plays's facts give the channel.
 - The foot: **How it plays** (quiet, with a chevron that turns; it opens
   the player's How it plays below, as Why, a table of In and Out, who
   converts it, then the quality and the way here with the address) and
@@ -1353,7 +1379,11 @@ Several ratios, one per row: a name in `ink-soft` and its figure at the
 right ("214 GB free", "2 of 4"), then a 6px `well` track with a `chart-2`
 fill, `full` corners. A row that needs a look turns its fill and figure
 `caution` and says why under it with an alert icon. Each bar is a
-`role="meter"` with its value in words.
+`role="meter"` with its value in words. With Live TV, The server adds
+**Live TV connections**, a row a provider ("Northwind IPTV · 1 of 2"),
+with a line on who holds them and the reserve, and a link to Providers;
+the dashboard adds **Live TV connections, by provider**, stacked columns
+in the three chart steps, a provider a step, its limit in the legend.
 
 ### The candidate list
 
@@ -1362,6 +1392,359 @@ Used by Needs a match and a work's Fix the match
 title and year, kind, id and runtime, a score bar, and the reasons it
 scored as it did (ticks and dashes), with **Choose**; then search again,
 enter an id, or Mark as your own.
+
+### Live TV
+
+`index.html#live` (the guide), `#live/day-2`, `#live/channels`,
+`#live/program/<id>`, `#live/recordings`, `#live/recordings/rules`,
+`#live/rule/<id>`, `#live/watch/<channel>`; scripts `live.js` and
+`live.css`. Designed ahead of phase 3. The mock's **Live TV (phase 3)**
+group has every state below, No providers yet, the guide running out, and
+See it as Kids, Robin or Simon. Channels are fictional, with drawn logos.
+
+- **In the sidebar** after My List, with a broadcast icon, for profiles
+  that may watch. A member doesn't see it until a provider is set up.
+- **The page's head**: the library head (icon chip, the title) with three
+  tabs as a segmented track: Guide, Channels, Recordings (Recordings only
+  for a profile that records). Under it, on the guide: the day (‹ Today ›,
+  the date under it in `muted`), **Now**, and Find a channel; then the
+  groups as pills (All channels, Favorites with a star, Recently watched,
+  then the server's groups), the chosen one `tint`.
+- **Channel logos**: the provider's picture; drawn here as initials on a
+  `tint` or profile tone, `radius-xs`, so a missing logo still reads as
+  that channel. Grayscale at 60% when the channel is offline.
+
+**The guide.** One bordered `raised` panel (`radius-lg`) that scrolls both
+ways inside itself, up to the window's height less the head.
+
+- The time row and the channel column stay put (sticky) while the
+  programs scroll under them; half hours are marked, and **now** is a 2px
+  `accent` line down the whole panel, behind the programs (it shows in
+  the gaps, so it never crosses what's on), with its time in an `accent`
+  pill on the time row (a half hour's mark gives way when they'd touch).
+- **Sections**, each a 36px `sunken` heading band with its count: Favorites
+  and Recently watched first (the profile's), then the groups in the
+  server's order. A section's heading spans what's in view.
+- **A row** is 64px: the logo, number (`muted`, tabular) and name, and a
+  star (Favorites) at the right of the 220px channel cell. Phones narrow it
+  to 76px: the logo over the number.
+- **A program** is a `sunken` cell, `radius-sm`, its width its length
+  (5.2px a minute; 4 on phones, 6 on TVs): the title in `ink` medium, then
+  the start time (or "18 min left" while on) and the episode in `muted`;
+  the work's still at 72×40 where the cell is 240px or wider (from 47 minutes on the desktop),
+  so a half hour keeps its words; New and Live
+  as outline tags at the right. On now: `tint-soft`, the title in
+  `primary-strong`, and a 3px `accent` progress bar along its foot. Past:
+  no fill, the title in `ink-soft`. A program begun before the left edge
+  slides its words in to stay readable. A conflict: a 1px `caution` inner
+  edge.
+- **The recording mark**: a `record` dot before the title, with the word
+  in the program's detail.
+- **No guide** is a hatch of `sunken` stripes with "No guide" across the
+  row; where a guide runs out, "The guide ends here" from that point. The
+  hatch means "nothing to show", never decoration.
+- Today opens at the half hour at least 30 minutes before now, so what's
+  on keeps its title; another day at 6 PM. **Now**
+  scrolls back and focuses what's on. A line under the panel says how many
+  channels there are, how far the guide reaches, and that times are the
+  server's.
+
+**The channel grid** (`#live/channels`): the same sections as cards in a
+grid, for zapping, each channel once (in its first section: a favorite
+isn't repeated under its group): what's on now as the work's picture (or the channel's
+plate, large, on `tint`), the logo as a badge on the picture, the star,
+Recording on a `night` pill; under it the number and name in `muted`, the
+program, its line and time left, its progress, and what's next. Choosing
+a card watches the channel.
+
+**A program's detail** is a dialog (`dialog.lv-dialog`): the work's
+backdrop or still (else the channel's plate on `forest`), the channel
+over its foot, then the title in the display face, the day and time and
+length (with how far it is while on), the guide's line, and the work's
+summary. Actions: **Watch** (on now), **Record** ("Record this movie" for
+a film) and **Record series** (a profile that records), and, when
+matched, a quiet link to the work ("Silo in your library"). A note under
+them says what the library has: "Already in your library, so a series
+rule skips it", "This episode isn't in your library yet. A recording
+would be its copy", or, unmatched, that a recording becomes a work of its
+own. Then **Also airs** (its other airings). After Record the dialog
+shows the mark with when it records, **Recording options** (or **Change
+the rule** for a series) and **Don't record**.
+
+**A recording rule** (`#live/rule/<id>`, a dialog): what it records in a
+`tint-soft` box (the title, the channel); **Record** as a segmented choice,
+This episode or The series (This program, or The movie for a film);
+for a series, **Episodes** (Every episode, "Except ones already in your
+library", or New episodes only, "As the guide marks them") and
+**Channel** (any it airs on, or only this one) as radios; Start early and
+End late (selects); Keep (All, The latest *n*, Until watched); Priority
+(Low, Normal, High) for its owner and administrators; the library it goes
+to. The foot stays in view while the choices scroll: **Stop recording
+this series…** at the left (it asks in place: the button becomes "Yes,
+stop it: what it recorded stays"), Cancel and **Save** at the right; on
+phones the stop takes its own line under them. Opening, focus goes to the
+chosen kind.
+
+**Recordings** (`#live/recordings`): two sub-tabs with counts, **Coming
+up** (by day, each day headed with its date) and **Rules**
+(`#live/recordings/rules`).
+
+- **A conflict** comes first, as a `caution-soft` card: "Thursday at
+  9:00 PM: 3 recordings, 2 connections", a bar for each recording on a
+  shared time scale with the one that will be missed hatched and marked
+  "Will be missed", why, and **Ways to fix it**: Record another airing
+  (Friday at 11:05 PM); Raise Ted Lasso's priority (the rule's owner, an
+  administrator); Add a connection (administrators, to the provider). A fixed conflict leaves a `done` notice that says what
+  changed. Another profile's recording is "Another recording" to a member.
+- **A scheduled row**: the work's still (or the channel's plate), the
+  title and episode, the channel and time, the rule; Recording now has the
+  filled mark, one to come a ring.
+- **Rules**: one row a rule, its poster, kind ("Every episode · new only"),
+  channel, keep and priority, and whose (administrators see everyone's).
+
+**On a work's page**: an episode row adds a line under its meta, "●
+Recording now on 402 Drama Box, until 9:05 PM" (filled mark) or "○
+Records tonight at 9:00 PM" (a ring), linking to Recordings; a recorded
+episode says "Recorded from 402 Drama Box on November 17" in its meta,
+and its open row shows the recorded file. A recorded movie is one more
+copy in the copies picker and Copies and files, named "Recorded from 303
+Family".
+
+**The live player** is the player (night surfaces, the same controls,
+`p-` parts) with Live TV's parts:
+
+- **The top**: the channel's logo, the program's title, and "7.1 Seven ·
+  S5 E4 · Missiles · 8:00–9:00 PM"; Recording on a pill when it records.
+- **The bar is the pause buffer**, not the program: its left end is the
+  buffer's start ("5 min back", or "2:10 held" while it fills), its right
+  end live. Where the buffer hasn't
+  filled yet, `well` stripes. At live, a Live pill (a `spring` dot) at
+  the right; behind, "1:24 behind" and **Back to live**, the light
+  button. +10 s is off at live.
+- **Under the bar**, the program: its start and end times around a thin
+  bar of how far it is, and "Next: Slow Horses".
+- **Controls**: play and pause, −10 s and +10 s, channel up and down,
+  volume; at the right Record (the mark), the guide, subtitles, full
+  screen. No speed and no queue.
+- **The guide over the picture** is a band at the foot, up to 62% of the
+  height on `night-raised`: "Guide", the sections in view and the time,
+  **The whole guide**, and a close; a row a channel with now (and a bar
+  of its progress) and next, the channel playing marked **Watching**.
+- **Record** is the player's panel with three rows: This program (from
+  now, since what aired is in the buffer only), The series, Options (the
+  rule dialog).
+- **Cards over the picture** (the `p-card`), each with the channel's
+  logo and words for what happened:
+  - **Switching to another feed…** with the spinner ("Northwind IPTV
+    stopped sending Seven. Bosh is trying its HDHomeRun feed, at the same
+    place."), then a notice in the corner: "Switched to another feed.
+    Northwind IPTV's stopped, so this is Seven from your HDHomeRun, at the
+    same place."
+  - **Offline**: "Racing Live isn't on air right now", with Next channel
+    and The guide.
+  - **No connection free for Cinema Classics**: which provider and how
+    many at once, then a row for each connection in use (the channel's
+    logo, number and name; who, the device and the program for
+    administrators, "Someone in your home" to a member for another's; a
+    recording "A recording is never taken over"; one they can't take,
+    "Only they, or an administrator, can end it"), **Take over** where the
+    rules allow, a line on what taking over does ("Taking over stops
+    Alex's picture, and tells them why"), and Choose another channel, Try
+    again.
+  - **Taken over**: "Simon took over this connection", what they're
+    watching and why it matters ("Northwind IPTV plays only 2 channels at
+    once. Channels from your HDHomeRun still play."), with Watch another
+    channel and The guide.
+- **A card's first focus is its way on** (Choose another channel, Next
+  channel), never Take over: one press of a remote's OK mustn't stop
+  someone else's picture.
+- **Leaving shrinks it to the small player**, the films' one
+  (`.player.mini`) with Live TV's bar:
+  - the program and, under it, the channel and its state: **Live** (a 7px
+    `primary` dot and the word) or "1:24 behind" (`ink-soft`, tabular),
+    with **Live** beside it, a small `tint` pill with the skip icon
+    (named "Back to live");
+  - play or pause, Open the player, and **Stop** (a close: "Stop
+    watching Seven", titled "frees the connection");
+  - the program's progress along its top edge (its foot on a phone, as
+    the films' small player has it).
+
+  Over the guide it sits in the corner and the page scrolls clear of it:
+  a cell the arrows reach scrolls up out from under it. It keeps the buffer and the place behind live, and opening it again
+  goes on from there. The full player's top bar is the films' too: Leave
+  (it keeps playing) at the left; Keyboard shortcuts and Stop at the
+  right. A card has nothing playing, so leaving one stops the channel.
+  A film starting stops the channel, and a channel starting stops a
+  film's small player.
+- **A small player holds a connection**, so "No connection free" names it
+  like any other: "Robin · Kitchen laptop, in a small player · Football",
+  with Take over.
+- **Keys**, added to the player's (and listed with `?`): Page Up and Page
+  Down change channel (not seek), E back to live, G the guide, R record.
+
+**Empty and limited.**
+
+- **No provider**: administrators get the empty state, "Set up Live TV",
+  "Add an IPTV subscription (M3U or Xtream) or an HDHomeRun tuner, and its
+  channels and guide show here for everyone you let watch", with **Add a
+  provider**; others don't have Live TV in the sidebar, and its address
+  says "Live TV isn't set up yet. When Simon adds a provider, the channels
+  and their guide show here."
+- **Live TV off** for the profile: "Live TV isn't on for Theo. Whoever
+  manages your profile can turn it on", with Go to Home.
+- **The guide running out** (a lapsed Schedules Direct): a `caution`
+  notice over the guide for administrators, with Guides; the rows hatch
+  "The guide ends here".
+- **A limited profile** (Kids): only its groups; no Favorites or Recently
+  watched pills when it has one group; no Recordings tab, no Record.
+
+**Many groups** (a provider that sells the world, [live.md](specs/live.md#a-large-lineup)).
+The mock's Live TV group turns on **Globe IPTV**: 25,312 channels in 2,048
+groups from 80 regions, with the 136 groups its import kept (1,634
+channels) or every group.
+
+- **Groups, not pills.** More than 12 groups is more than a row holds, so
+  the row starts with **Groups** (a `well` pill, the count in `muted`).
+  Then come **Your channels**, Favorites, Recently watched, the pinned
+  groups, and the group chosen in Groups while it's chosen.
+- **A region is a tag**, not part of the name: "UK| Sport" is drawn as
+  "Sport" after a small `well` tag "UK" (10px, 600, tracked, `radius-xs`).
+  The region's full name is its title. The tag is used in pills, section
+  heads and the picker, but not inside a region's own list, where it goes
+  without saying. A channel's name loses its region prefix the same way
+  ("US: Iravel" is "Iravel"); the provider's own name stays the feed's,
+  in the lineup.
+- **The picker** (`dialog.lv-picker-dlg`, a sheet on phones):
+  - **Groups**, and a search, "Find a group or a region".
+  - Your channels, Favorites and Every channel ("1,653, by number").
+  - **Pinned** ("0 of 8"), or a line on what pinning does.
+  - **No region**.
+  - **By region**: each region closed, its tag, name and "28 groups ·
+    388 channels", drawn when opened.
+
+  A row is the group and its channel count, with a pin at its right (a
+  40px round button, `primary-strong` when pinned). The ninth pin is off.
+  Searching shows the first 100, and says so; there, each row names its
+  region under the count ("Portugal · 12 channels"), so thirty "Sport:
+  Football" rows tell apart.
+- **Your channels** is where the guide opens: Favorites, Recently watched,
+  then the pinned groups, or the Start here groups an administrator chose
+  until the profile pins its own.
+- **A first look** for a profile with nothing starred, watched or pinned:
+  - a `tint-soft` panel above the guide, "1,653 channels. Here's a
+    start.";
+  - a line on starring, pinning and typing a number (Find a channel is
+    already above it);
+  - **Browse 144 groups**;
+  - at the right, "Watched most in your home this week", four channels
+    with what's on; on a phone, a row that scrolls sideways, so the guide
+    starts on the first screen.
+- **A long list draws what's in view.** Past 120 rows the guide renders
+  the rows on screen and six rows' worth either side, between spacers that
+  keep the scroll its whole height. The arrows run on through rows not
+  drawn yet, and focus and the one tab stop survive the redraw.
+- **A number typed** on the guide shows a `night` badge in the panel's
+  corner, "Channel **104**". It goes there when typing stops (1.3 s), or
+  at Enter, else says "No channel 9999".
+- **The channel grid pages**: in Your channels a dozen a group with "See
+  all 312 in Sport"; a group or what Find found, 60 at a time ("Showing
+  60 of 412", Show 60 more).
+
+**TV mode** (`html.tv`): rows 92px and a 300px channel column, a 56px
+logo; the cell with focus lifts with a `tint` fill and the 4px ring;
+the arrows move through the guide as on a keyboard (tv.js takes over at
+its edges, to the toolbar and the sidebar); the player's guide band
+reaches 70% with 72px rows. Groups is the same picker, with 56px rows,
+and a remote's number keys jump as a keyboard's do.
+
+**Sharing Live TV with paired servers** comes with phase 2: a later-note
+at the foot of Settings → Live TV's Providers says where (which groups a
+pairing's viewers get, and the most connections each pairing may use).
+
+### Settings → Live TV
+
+`#settings/live-tv` (Providers), `/providers/new[/xtream|m3u|hdhomerun]`,
+`/guides`, `/guides/sd[/lineups|/match]`, `/channels`, `/groups`;
+`live-admin.js`, the `lva-` styles in `live.css`, on Settings' parts. The
+mock's **Live TV settings** group has Schedules Direct lapsed. Four tabs
+as the section links, each with a count of what needs a look.
+
+- **Providers**: a library card each (grip, kind chip, the name in the
+  display face, its kind and size, a status pill, ↑ ↓, **Test**,
+  **Edit**), with facts: Connections as a meter of squares (filled in
+  use) and who holds them; Limit ("2, from the account", "4, the tuner's
+  count", "1, set here · Change"); Kept for this home (the reserve);
+  Subscription; Refreshed. A provider in trouble says so in a `well`
+  notice and a `well` pill with the offline icon ("Can't reach it"), not
+  danger, so red stays the recording mark's. The line above says the order is the feed order.
+  Under the cards, **Watching and recording**: the pause buffer (a
+  stepper, 1–60 minutes, and what it costs on disk) and the recordings
+  folder; then the paired-servers later-note.
+- **Add a provider**: the kind as three cards (Xtream, M3U playlist,
+  HDHomeRun), then its form: Xtream's server, user name and password; a
+  playlist by address or file with its guide's address; an HDHomeRun
+  found on the network after a moment (radios, "Already added" grayed),
+  or Not listed? Enter its address. **Test**, then **Add**.
+- **Guides**: a card each, the provider's own guides, XMLTV by address
+  (kept as a secret) or file, Schedules Direct; each with what it lists
+  and when it was fetched, **Fetch now** and **Edit**. **Days kept ahead**
+  (a stepper, 1–14, and what it costs). Add a guide opens a dialog of
+  the kinds.
+- **Schedules Direct**, a page in three steps (a numbered step line): sign
+  in; lineups by country and postal code (Schedules Direct allows 4 an
+  account, and the page says so; each removable);
+  match stations, a table of your channels against its stations, matched
+  "By number" or "By call sign" as pills, and the rest as a select on a
+  `caution-soft` row ("To match").
+- **Channels** (the lineup): filters (provider, group, name or number),
+  then a segmented state (All, Shown, Hidden, No guide, Offline) with
+  counts; a row a channel, a checkbox, the logo, number and name, its
+  group, its guide channel, tags (Kept apart, Offline and Hidden as `well`
+  pills with icons, No guide as `caution`),
+  **n feeds** (a disclosure: each feed's provider, name in the mono face,
+  quality, state, **Split off**) and Edit. Choosing channels raises a
+  sticky bar: Merge, Hide, Show, Clear. **Merge** says what one channel
+  they'll make, **Split off** makes a feed its own channel, and **Keep
+  apart** stops two being merged again. A channel's own edit: number,
+  name, group, logo, guide channel, and the channels it's kept apart from.
+- **Groups**: a row a group (grip, checkbox, the name and where it comes
+  from in the mono face, Rename, a Shown switch, ↑ ↓); choosing two or
+  more merges them. Under it, **Providers' order**: a switch a provider,
+  Sort its groups A to Z, in the places its groups take.
+
+**A large lineup** (the mock's Large lineup: Globe IPTV, 25,312 channels in
+2,048 groups across 80 regions; [live.md](specs/live.md#a-large-lineup)):
+
+- **Adding it** (`/providers/new/xtream/large`): Test finds it's large and
+  says so, and Add becomes **Next: choose what to bring in**, step 2 of a
+  numbered step line. Nothing is shown before that choice.
+- **Choose what to bring in** (`/providers/new/xtream/choose`, and
+  `/providers/globe/choose` later): Find a region or group; **Only this
+  server's country (United States)** and Clear; then a row a region (its
+  code, name, counts, a tri-state checkbox) that opens to its groups,
+  each a checkbox with the provider's name in the mono face and its
+  channel count. The sticky foot keeps the sum honest: "Bringing in 1,634
+  channels in 136 groups. 23,678 stay hidden: turn them on any time in
+  Groups." The default is the server's country without its adult,
+  shopping and radio groups, never everything.
+- **The provider's card** adds Shown ("1,634 channels, in 136 of 2,048
+  groups", **Choose groups**) and New groups ("Arrive hidden").
+- **Channels at 25,000**: pages of 50 with a pager (first, last and the
+  pages around this one); filters for region, group, state and provider
+  that hold across pages; counts on the states for the whole filter, not
+  the page. Choosing a page's channels offers **Choose all N
+  matching**, and the sticky bar's Hide and Show act on all of them. The
+  rows stay ticked and live: unticking one leaves it out ("1,280 chosen,
+  everything matching but 2").
+  Merge takes 2 to 10 and says why when more are chosen.
+- **Groups at 2,048**: the groups by region, each region with **Show
+  all** and **Hide all** and its counts; a group row has **Start here**
+  (up to 8: where a profile with no pins starts, as the guide's quick
+  pills) and the Shown switch. Groups from other providers keep the plain
+  list under them.
+- **Channels in Jellyfin apps**, on Providers: every shown channel (the
+  default), or only each profile's Favorites and pinned groups;
+  above 1,000 shown channels a hint suggests the second.
 
 ## Patterns
 
@@ -1597,6 +1980,12 @@ What the mockup uses, and the rules for the client:
   next (the queue's next), Shift+N previous, < and > speed, 0 to 9 jump to a tenth of the way, Escape
   closes a panel (the queue among them), then a menu, then leaves to the
   small player.
+- **Live TV's keys**: the guide is one stop in the tab order (a roving
+  focus): the arrows move by program across and by channel down, Home and
+  End to a row's ends, Enter opens the program, a channel's cell watches
+  it; numbers typed go to that channel. In the live player, Page Up and
+  Page Down change channel, E goes back to live, G opens the guide, R
+  record; Esc leaves it for the small player, which takes no player keys.
 
 ## Icons and the brand
 

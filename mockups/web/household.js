@@ -35,7 +35,46 @@
   // The mockup's today: November 25, 2026.
   const today = { y: 2026, m: 11 };
 
-  const defaults = () => ({ libraries: 'all', age: { how: 'none' }, unrated: true, hide: [], show: [], showOnly: false, live: true, record: true, streams: 3, away: true, conversion: true, awayQuality: 'Original', subtitles: true, downloads: false });
+  // Live TV's groups: the server's own, and with a large lineup (live.js BIG) every group shown on the server, by region.
+  const LV = () => window.boshLive;
+  const bigLive = () => !!(LV()?.BIG && LV().S?.big !== 'off');
+  const liveUniverse = () => { const L = LV(); if (!L) return []; return bigLive() ? [...L.GROUPS, ...L.BIG.visibleGroupNames()] : L.GROUPS; };
+  const groupChannels = g => { const L = LV(), bg = bigLive() && L.BIG.byName.get(g); return bg ? bg.count : (L?.CH || []).filter(c => c.group === g).length; };
+  const groupRegion = g => (bigLive() && LV().BIG.byName.get(g)?.region) || '';
+  // Where "Only these" starts with a large lineup: the server's Start here groups.
+  const startGroups = () => bigLive() ? LV().BIG.picks.filter(g => liveUniverse().includes(g)) : [];
+  const gpick = { open: new Set(), find: '', allChips: false }; // the picker's own state, not saved
+  const nf = x => x.toLocaleString('en-US');
+  function bigGroupPicker(l, topGroups, owner) {
+    const L = LV(), uni = liveUniverse().filter(g => !topGroups || topGroups.includes(g));
+    const chosen = l.liveGroups.filter(g => uni.includes(g)), chosenSet = new Set(chosen);
+    const chCount = chosen.reduce((a, g) => a + groupChannels(g), 0);
+    const byR = new Map(); for (const g of uni) { const r = groupRegion(g); if (!byR.has(r)) byR.set(r, []); byR.get(r).push(g); }
+    const regions = [...L.BIG.REGIONS.filter(r => byR.has(r.code)), ...(byR.has('') ? [{ code: '', name: 'No region' }] : [])];
+    const find = gpick.find.trim().toLowerCase();
+    const chips = gpick.allChips ? chosen : chosen.slice(0, 24);
+    const rows = regions.map(r => {
+      const gs = byR.get(r.code), k = r.code || '-';
+      const regionHit = !find || r.name.toLowerCase().includes(find) || r.code.toLowerCase() === find;
+      const hits = regionHit ? gs : gs.filter(g => g.toLowerCase().includes(find));
+      if (!hits.length) return '';
+      const on = gs.filter(g => chosenSet.has(g)), open = gpick.open.has(k) || (!!find && !regionHit);
+      return `<li class="lim-region">
+        <div class="lim-rhead"><input type="checkbox" id="lim-r-${k}" data-lim-region="${k}"${on.length === gs.length ? ' checked' : ''}${on.length && on.length < gs.length ? ' data-mixed' : ''} aria-label="All of ${esc(r.name)}">
+          <button type="button" class="lim-rtoggle" data-lim-ropen="${k}" aria-expanded="${open}" aria-controls="lim-rg-${k}"><span class="lim-rname"><strong>${esc(r.name)}</strong><small>${on.length ? `${on.length} of ${gs.length} groups` : `${gs.length} ${gs.length === 1 ? 'group' : 'groups'}`} · ${nf(gs.reduce((a, g) => a + groupChannels(g), 0))} channels</small></span>${svg('down', 'chev')}</button></div>
+        <ul class="lim-lib-list lim-rgroups" id="lim-rg-${k}"${open ? '' : ' hidden'}>${open ? hits.slice(0, 200).map(g => `<li><label><input type="checkbox" data-lim-group="${esc(g)}"${chosenSet.has(g) ? ' checked' : ''}><span>${esc(window.boshLive?.groupLabel?.(g) ?? g)}<small>${nf(groupChannels(g))} channels</small></span></label></li>`).join('') : ''}</ul>
+      </li>`;
+    }).join('');
+    return `<div class="lim-gpick">
+      <p class="lim-gcount" id="lim-gcount"><strong>${chosen.length} ${chosen.length === 1 ? 'group' : 'groups'}, ${nf(chCount)} ${chCount === 1 ? 'channel' : 'channels'}</strong></p>
+      <ul class="lbl-chips lim-gchips" aria-labelledby="lim-gcount">${chips.map(g => `<li class="lbl-chip show">${svg('tv')}<span>${window.boshLive?.groupTag?.(g) ?? esc(g)}</span><button type="button" class="lbl-x" data-lim-ungroup="${esc(g)}" aria-label="Take ${esc(g)} out">${svg('close')}</button></li>`).join('')}${chosen.length > chips.length ? `<li><button type="button" class="link-btn" data-lim-gmore>Show all ${chosen.length}</button></li>` : ''}</ul>
+      <div class="field lim-gfind"><label for="lim-gfind">Find a group</label><input id="lim-gfind" type="search" data-lim-gfind value="${esc(gpick.find)}" autocomplete="off" placeholder="A country, its two letters, or Sport…"></div>
+      ${rows ? `<ul class="lim-regions" aria-label="Groups, by region">${rows}</ul>` : `<p class="hint">No group called “${esc(gpick.find)}”.</p>`}
+      <p class="hint">${nf(uni.length)} groups are shown on this server${topGroups ? `, within ${esc(possessive(owner.name))} groups` : ''}. Hidden ones aren’t listed: they’re nobody’s.</p>
+    </div>`;
+  }
+
+  const defaults = () => ({ libraries: 'all', age: { how: 'none' }, unrated: true, hide: [], show: [], showOnly: false, live: true, liveGroups: 'all', record: true, streams: 3, away: true, conversion: true, awayQuality: 'Original', subtitles: true, downloads: false });
   const limits = over => Object.assign(defaults(), over);
 
   // Accounts, in the order the list shows them. `seen` is the last use of any session.
@@ -50,7 +89,7 @@
     simon: { name: 'Simon', role: 'owner', tone: 1, main: true, account: 'simon' },
     alex: { name: 'Alex', role: 'member', tone: 2, pin: true, account: 'simon', limits: limits({}) },
     robin: { name: 'Robin', role: 'member', tone: 3, account: 'simon', limits: limits({ age: { how: 'rating', country: 'United Kingdom', rating: '15' }, hide: ['Too sad'] }) },
-    kids: { name: 'Kids', role: 'member', tone: 4, account: 'simon', limits: limits({ libraries: ['kids-movies'], age: { how: 'birthday', month: 3, year: 2017 }, unrated: false, hide: ['Scary'], show: ['Family Night'], live: false, record: false, streams: 1, away: false, awayQuality: '720p', subtitles: false }) },
+    kids: { name: 'Kids', role: 'member', tone: 4, account: 'simon', limits: limits({ libraries: ['kids-movies'], age: { how: 'birthday', month: 3, year: 2017 }, unrated: false, hide: ['Scary'], show: ['Family Night'], live: true, liveGroups: ['Kids'], record: false, streams: 1, away: false, awayQuality: '720p', subtitles: false }) },
     jordan: { name: 'Jordan', role: 'admin', tone: 2, main: true, account: 'jordan' },
     priya: { name: 'Priya', role: 'member', tone: 3, main: true, account: 'priya', limits: limits({ libraries: ['library', 'kids-movies'], age: { how: 'rating', country: 'United States', rating: 'R' }, hide: ['Not for kids'], streams: 2, record: false }) },
     mila: { name: 'Mila', role: 'member', tone: 1, account: 'priya', pin: false, limits: limits({ libraries: ['kids-movies'], age: { how: 'age', age: 8 }, unrated: false, hide: ['Not for kids', 'Scary'], streams: 1, record: false }) },
@@ -59,7 +98,7 @@
   };
   // The mockup's bigger household (sample.js → moreProfiles) joins Simon's account.
   for (const [id, sp] of Object.entries(sampleProfiles)) if (!profiles[id]) {
-    profiles[id] = { name: sp.name, role: 'member', tone: sp.tone, account: 'simon', limits: limits(id === 'theo' ? { libraries: ['kids-movies'], age: { how: 'age', age: 6 }, unrated: false, streams: 1 } : {}) };
+    profiles[id] = { name: sp.name, role: 'member', tone: sp.tone, account: 'simon', limits: limits(id === 'theo' ? { libraries: ['kids-movies'], age: { how: 'age', age: 6 }, unrated: false, streams: 1, live: false, record: false } : {}) };
     accounts[0].profiles.push(id);
   }
   // The bigger household, for the list at 30 accounts (the mockup's Users group).
@@ -125,6 +164,13 @@
       age, unrated: l.unrated && (top === null || T.unrated),
       hide: [...new Set([...T.hide, ...l.hide])],
       streams: Math.min(l.streams, T.streams), away: l.away && T.away, conversion: l.conversion && T.conversion, subtitles: l.subtitles && T.subtitles,
+      // Live TV narrows the same way: off for the main profile is off here, and only groups both allow.
+      ...(() => {
+        const groups = (T.liveGroups || 'all') === 'all' ? l.liveGroups : (l.liveGroups || 'all') === 'all' ? T.liveGroups : l.liveGroups.filter(g => T.liveGroups.includes(g));
+        // No group both allow is no Live TV, not an empty guide.
+        const none = Array.isArray(groups) && !groups.length;
+        return { live: l.live !== false && T.live !== false && !none, record: l.record !== false && T.record !== false && !none, liveGroups: none ? 'all' : groups };
+      })(),
       // What the main profile's limits add, for the summary to say.
       show: l.show.filter(x => !T.hide.includes(x)), ceilingHidesUnrated: top !== null && !T.unrated,
       within: mainOf(accountOf(p.account)).name, onlyShown: T.showOnly && T.show.length ? T.show : null };
@@ -212,6 +258,10 @@
     if (l.show.length && (l.showOnly || age !== null)) lines.push(['show', l.showOnly ? `Only works labeled ${l.show.join(' or ')}.` : l.within ? `Always works labeled ${l.show.join(' or ')}, within ${possessive(l.within)} limits.` : `Always works labeled ${l.show.join(' or ')}, whatever their rating.`]);
     if (l.onlyShown) lines.push(['show', `${l.showOnly && l.show.length ? 'And also' : 'Only works'} labeled ${l.onlyShown.join(' or ')}, as for ${l.within}.`]);
     lines.push(['play', `${l.streams} ${l.streams === 1 ? 'stream' : 'streams'} at a time, ${l.away ? 'at home and away' : 'at home only'}.`]);
+    const own = l;
+    if (own.live === false) lines.push(['live', 'No Live TV.']);
+    else if (own.liveGroups && own.liveGroups !== 'all') { const g = own.liveGroups.map(x => window.boshLive?.groupPlain?.(x) ?? x), rec = own.record === false ? ', without recording' : ''; lines.push(['live', g.length > 3 ? `Live TV: only ${g.slice(0, 3).join(', ')} and ${g.length - 3} more groups${rec}.` : `Live TV: ${g.join(' and ')} only${rec}.`]); }
+    else if (own.record === false) lines.push(['live', 'Live TV, without recording.']);
     return lines;
   }
   // A line for lists: libraries and the age limit, in a few words.
@@ -220,14 +270,14 @@
     const libs = l.libraries === 'all' ? 'Every library' : l.libraries.map(libName).join(', ') || 'No library';
     return `${libs} · ${age === null ? 'Any rating' : `Up to ${l.age.how === 'rating' ? l.age.rating : age}${l.age.how === 'birthday' ? ', growing' : ''}`}${l.hide.length ? ` · ${l.hide.length} ${l.hide.length === 1 ? 'label' : 'labels'} hidden` : ''}`;
   }
-  const summaryIcons = { library: 'film', age: 'clock', unrated: 'minus', hide: 'hidden', show: 'check', play: 'tv' };
+  const summaryIcons = { library: 'film', age: 'clock', unrated: 'minus', hide: 'hidden', show: 'check', play: 'tv', live: 'tv' };
   function seenPanel(id) {
     const p = profiles[id], n = seenCount(effective(id));
     return `<aside class="seen-panel" aria-labelledby="seen-h">
       <h2 id="seen-h">What ${esc(p.name)} sees</h2>
       <div class="seen-count" id="seen-count"><p><strong>${A.num(n)}</strong> of ${A.num(allWorks)} works</p><span class="seen-bar" aria-hidden="true"><span style="width:${Math.max(2, n / allWorks * 100).toFixed(1)}%"></span></span></div>
       <ul class="seen-lines" id="seen-lines">${summary(id).map(([k, t]) => `<li>${svg(summaryIcons[k])}<span>${esc(t)}</span></li>`).join('')}</ul>
-      <nav class="seen-jump" aria-label="Go to">${[['lim-lib-h', 'Libraries'], ['lim-age-h', 'Age'], ['lim-lbl-h', 'Labels'], ['lim-play-h', 'Playing']].map(([to, t]) => `<button type="button" class="link-btn" data-jump="${to}">${t}</button>`).join('<span aria-hidden="true"> · </span>')}</nav>
+      <nav class="seen-jump" aria-label="Go to">${[['lim-lib-h', 'Libraries'], ['lim-age-h', 'Age'], ['lim-lbl-h', 'Labels'], ['lim-play-h', 'Playing'], ['lim-live-h', 'Live TV']].map(([to, t]) => `<button type="button" class="link-btn" data-jump="${to}">${t}</button>`).join('<span aria-hidden="true"> · </span>')}</nav>
       <form class="seen-check" id="seen-check" role="search" novalidate>
         <label for="seen-q">Check a title</label>
         <div class="seen-q"><input id="seen-q" type="search" autocomplete="off" placeholder="Toy Story, Tenet…" aria-describedby="seen-q-hint" aria-controls="seen-results">${svg('search')}</div>
@@ -289,9 +339,20 @@
       ${l.away && l.conversion ? `<div class="field lim-quality"><label for="lim-quality">Best quality away from home</label><div class="control"><select id="lim-quality">${['Original', '1080p, 8 Mbps', '720p, 4 Mbps', '480p, 2 Mbps'].map(q => `<option${q.startsWith(l.awayQuality) ? ' selected' : ''}>${q}</option>`).join('')}</select>${svg('down', 'chev')}</div></div>` : ''}
       ${lsw('lim-subtitles', 'Add subtitles to copies', l.subtitles, T && !T.subtitles, 'Uploading them, or fetching them from a subtitle service.')}
     </section>
-    <section class="pb-section lim lim-later" aria-labelledby="lim-live-h">
-      <div class="pb-head"><h2 id="lim-live-h">Live TV</h2>${later('Phase 3')}</div>
-      <fieldset disabled class="lim-later-set">${lsw('lim-live', 'Watch Live TV', l.live, false, 'Which channel groups, and whether it records, come with Live TV.')}</fieldset>
+    <section class="pb-section lim" aria-labelledby="lim-live-h">
+      <div class="pb-head"><h2 id="lim-live-h">Live TV</h2>${savedNote('live')}</div>
+      ${lsw('lim-live', 'Watch Live TV', l.live, T && T.live === false, T && T.live === false ? `Off for ${esc(owner.name)}, so off for ${name} too.` : l.live ? 'The guide and its channels, in the groups below.' : `Live TV isn't in ${esc(possessive(p.name))} sidebar.`)}
+      ${l.live && !(T && T.live === false) ? (() => {
+        const groups = window.boshLive?.GROUPS || [];
+        const topGroups = T && T.liveGroups && T.liveGroups !== 'all' ? T.liveGroups : null;
+        const all = l.liveGroups === 'all' || !l.liveGroups;
+        return `<fieldset class="choice lim-live-groups"><legend>Channel groups</legend>
+          <label><input type="radio" name="lim-live-groups" value="all"${all ? ' checked' : ''}${topGroups ? ' disabled' : ''}><span>Every group<small>${bigLive() ? 'Every group shown on this server, and new ones as they’re shown' : 'And new ones as providers add them'}</small></span></label>
+          <label><input type="radio" name="lim-live-groups" value="some"${all ? '' : ' checked'}><span>Only these${bigLive() && all ? '<small>Starts with this server’s Start here groups</small>' : ''}</span></label>
+          ${bigLive() ? (all ? '' : bigGroupPicker(l, topGroups, owner)) : `<ul class="lim-lib-list lim-group-list">${groups.map(g => { const ok = !topGroups || topGroups.includes(g); const on = all || l.liveGroups.includes(g); return `<li><label class="${ok ? '' : 'is-off'}"><input type="checkbox" data-lim-group="${esc(g)}"${on && ok ? ' checked' : ''}${!ok || all ? ' disabled' : ''}><span>${esc(g)}<small>${ok ? (n => `${n} ${n === 1 ? 'channel' : 'channels'}`)((window.boshLive?.CH || []).filter(c => c.group === g).length) : `Not one of ${esc(possessive(owner.name))} groups`}</small></span></label></li>`; }).join('')}</ul>`}
+          <p class="hint">Hidden channels and groups are nobody's. Favorites only ever hold channels in these groups.</p></fieldset>
+        ${lsw('lim-record', 'Record programs', l.record, T && T.record === false, l.record ? 'Its own recording rules, from the groups it sees. Recordings land in the libraries it sees.' : 'It watches, but has no Record and no Recordings page.')}`;
+      })() : ''}
     </section>
     <section class="pb-section lim lim-later" aria-labelledby="lim-dl-h">
       <div class="pb-head"><h2 id="lim-dl-h">Downloads</h2>${later('Phase 6, with the apps')}</div>
@@ -397,11 +458,20 @@
   /* ---------- Changes: each saves on its own ---------- */
 
   let current = null; // the profile being edited
-  const savedKey = { 'lim-libs': 'lib', 'lim-how': 'age', 'lim-country': 'age', 'lim-rating': 'age', 'lim-age': 'age', 'lim-month': 'age', 'lim-year': 'age', 'lim-unrated': 'age', 'lim-show-mode': 'lbl', 'lim-streams': 'play', 'lim-away': 'play', 'lim-conversion': 'play', 'lim-quality': 'play', 'lim-subtitles': 'play' };
+  const savedKey = { 'lim-libs': 'lib', 'lim-how': 'age', 'lim-country': 'age', 'lim-rating': 'age', 'lim-age': 'age', 'lim-month': 'age', 'lim-year': 'age', 'lim-unrated': 'age', 'lim-show-mode': 'lbl', 'lim-streams': 'play', 'lim-live': 'live', 'lim-live-groups': 'live', 'lim-record': 'live', 'lim-away': 'play', 'lim-conversion': 'play', 'lim-quality': 'play', 'lim-subtitles': 'play' };
+  // A redraw that saves nothing: the group picker opening a region, or finding.
+  function refreshLive(focusSel) {
+    const host = document.getElementById('lim-host'); if (!host) return;
+    host.innerHTML = editor(current); mixed(host);
+    if (focusSel) host.querySelector(focusSel)?.focus({ preventScroll: true });
+  }
+  const mixed = host => host.querySelectorAll('input[data-mixed]').forEach(i => { i.indeterminate = true; });
+  // A region's checkbox is mixed when some of its groups are chosen; the editor's first draw is users.js's, so watch for it.
+  new MutationObserver(() => { const h = document.getElementById('lim-host'); if (h) mixed(h); }).observe(document.querySelector('main'), { childList: true, subtree: true });
   function redraw(key, focusSel, message) {
     const host = document.getElementById('lim-host');
     if (!host) return;
-    host.innerHTML = editor(current);
+    host.innerHTML = editor(current); mixed(host);
     const panel = document.getElementById('seen-panel-host');
     if (panel) {
       document.getElementById('seen-count').outerHTML = seenPanel(current).match(/<div class="seen-count"[\s\S]*?<\/div>/)[0];
@@ -448,6 +518,23 @@
     if (t.id === 'lim-conversion') { l.conversion = t.checked; return redraw('play', '#lim-conversion'); }
     if (t.id === 'lim-quality') { l.awayQuality = t.value.split(',')[0]; return redraw('play', '#lim-quality'); }
     if (t.id === 'lim-subtitles') { l.subtitles = t.checked; return redraw('play', '#lim-subtitles'); }
+    if (t.id === 'lim-live') { l.live = t.checked; return redraw('live', '#lim-live', t.checked ? 'Saved. Live TV is on.' : 'Saved. Live TV is off.'); }
+    if (t.name === 'lim-live-groups') { const T = ceilingOf(current); l.liveGroups = t.value === 'all' ? 'all' : (T && T.liveGroups && T.liveGroups !== 'all' ? [...T.liveGroups] : bigLive() ? (startGroups().length ? startGroups() : liveUniverse().slice(0, 1)) : [...(window.boshLive?.GROUPS || [])]); return redraw('live', `[name=lim-live-groups][value=${t.value}]`); }
+    if (t.dataset.limGroup) {
+      const on = new Set(l.liveGroups === 'all' ? liveUniverse() : l.liveGroups);
+      if (t.checked) on.add(t.dataset.limGroup); else on.delete(t.dataset.limGroup);
+      if (!on.size) { t.checked = true; A.say('Keep at least one group, or turn Live TV off.'); return; }
+      l.liveGroups = [...on]; return redraw('live', `[data-lim-group="${CSS.escape(t.dataset.limGroup)}"]`);
+    }
+    if (t.dataset.limRegion) {
+      const k = t.dataset.limRegion, T = ceilingOf(current), top = T && T.liveGroups && T.liveGroups !== 'all' ? T.liveGroups : null;
+      const gs = liveUniverse().filter(g => (groupRegion(g) || '-') === k && (!top || top.includes(g)));
+      const on = new Set(l.liveGroups === 'all' ? liveUniverse() : l.liveGroups);
+      gs.forEach(g => t.checked ? on.add(g) : on.delete(g));
+      if (!on.size) { t.checked = true; A.say('Keep at least one group, or turn Live TV off.'); return; }
+      l.liveGroups = [...on]; return redraw('live', `[data-lim-region="${k}"]`, `Saved. ${t.checked ? 'All' : 'None'} of its ${gs.length} groups.`);
+    }
+    if (t.id === 'lim-record') { l.record = t.checked; return redraw('live', '#lim-record'); }
     if (key) redraw(key);
   }
   document.addEventListener('change', e => { if (!profiles[current] || !e.target.closest('#lim-host')) { onLabelChange(e.target); return; } onChange(e); });
@@ -456,6 +543,12 @@
     if (jump) { const h = document.getElementById(jump.dataset.jump); if (h) { h.tabIndex = -1; h.scrollIntoView({ block: 'start' }); h.focus({ preventScroll: true }); } return; }
     if (onLabelClick(e.target)) return;
     const l = profiles[current]?.limits; if (!l) return;
+    // The group picker: opening a region and showing every chip only redraw; taking a group out saves.
+    const ro = e.target.closest('[data-lim-ropen]');
+    if (ro) { const k = ro.dataset.limRopen; gpick.open.has(k) ? gpick.open.delete(k) : gpick.open.add(k); return refreshLive(`[data-lim-ropen="${k}"]`); }
+    if (e.target.closest('[data-lim-gmore]')) { gpick.allChips = true; return refreshLive('#lim-gcount'); }
+    const ug = e.target.closest('[data-lim-ungroup]');
+    if (ug && Array.isArray(l.liveGroups)) { const g = ug.dataset.limUngroup; if (l.liveGroups.length === 1) { A.say('Keep at least one group, or turn Live TV off.'); return; } l.liveGroups = l.liveGroups.filter(x => x !== g); return redraw('live', '#lim-gfind', `Saved. ${g} is out.`); }
     const st = e.target.closest('[data-lim-streams]');
     if (st && st.getAttribute('aria-disabled') !== 'true') { const T = ceilingOf(current); l.streams = Math.max(1, Math.min(T ? T.streams : 20, l.streams + Number(st.dataset.limStreams))); return redraw('play', `[data-lim-streams="${st.dataset.limStreams}"]`); }
     const ag = e.target.closest('[data-lim-age]');
@@ -480,7 +573,10 @@
     box.innerHTML = `<p class="seen-answer ${v.sees ? 'yes' : 'no'}">${svg(v.sees ? 'check' : 'close')}<strong>${v.sees ? `${esc(p.name)} sees ${esc(w.title)}` : `Hidden from ${esc(p.name)}`}</strong></p><ul class="why">${v.why.map(([k, t]) => `<li class="${k}">${svg(k === 'for' ? 'check' : 'minus')}${esc(t)}</li>`).join('')}</ul>${avail}`;
     if (!quiet) box.closest('.seen-check').querySelector('#seen-q').focus();
   }
-  document.addEventListener('input', e => { if (e.target.id === 'seen-q') check(e.target.value); });
+  document.addEventListener('input', e => {
+    if (e.target.id === 'seen-q') check(e.target.value);
+    if (e.target.id === 'lim-gfind') { const pos = e.target.selectionStart; gpick.find = e.target.value; refreshLive('#lim-gfind'); document.getElementById('lim-gfind')?.setSelectionRange(pos, pos); }
+  });
   document.addEventListener('submit', e => { if (e.target.id === 'seen-check') { e.preventDefault(); e.target.querySelector('[data-seen-pick]')?.click(); } });
 
   window.boshHousehold = {

@@ -148,7 +148,8 @@ Contents: [Stack](#stack) · [Shape](#shape) · [Signing in](#signing-in) ·
 ## Shape
 
 - **Navigation**: Home, My List, each library the profile sees, Live TV (where it may
-  watch), Requests (where it may ask, from phase 8), and Search; the
+  watch, after My List; for profiles that aren't administrators, only once
+  a provider is set up), Requests (where it may ask, from phase 8), and Search; the
   profile's picture opens the user menu: the profile and its role, which
   opens Account; the account's other profiles, up to four, to switch to in
   one step (a lock on those that will ask for a PIN, which is typed in the
@@ -617,10 +618,88 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
   channel's logo, number and name; programs with their titles and
   progress; jumping by day and to now; filters by group and favorites
   ([live.md](live.md#the-guide)).
-- **Channels** as a grid with what's on now, for zapping.
+  - Favorites, then Recently watched (the last few channels the profile
+    watched), lead the guide as sections above the groups; a star on a
+    channel adds it to Favorites. Both are the profile's.
+  - Today opens at the half hour at least 30 minutes before now; another
+    day at 6 PM. A program begun before the left edge keeps its title in
+    view.
+  - A program matched to a work shows the work's picture where the cell
+    is wide enough; a program a rule will record has the recording mark
+    (a red dot, [DESIGN.md](../DESIGN.md#live-tv)); New and Live as tags.
+  - A channel with no guide shows "No guide" across its row and still
+    plays; where a guide runs out, its rows say so from there on.
+  - The keyboard: the guide is one stop in the tab order; the arrows move
+    by program and channel, Home and End to a row's ends, Enter opens a
+    program; a TV's remote moves the same way.
+  - Choosing a program opens its detail; choosing a channel watches it.
+- **Many groups** ([live.md](live.md#a-large-lineup)). A row of group
+  pills holds a dozen groups. A lineup with more has **Groups** instead,
+  first in the row, beside the profile's own channels.
+  - **Groups** is a picker. It has a search across groups and regions,
+    then:
+    - Your channels, Favorites and Every channel, by number;
+    - the profile's pinned groups;
+    - groups with no region;
+    - each region, closed, with its groups and channel counts drawn when
+      it opens.
+
+    Choosing a group shows it, as a pill while it's chosen. A pin keeps a
+    group in the row, up to 8.
+  - **Your channels** is where the guide and Channels open. It's the
+    profile's Favorites, Recently watched and pinned groups, or its
+    administrators' Start here groups until it pins one.
+  - **A first look**: a profile with no favorites, nothing watched and
+    nothing pinned sees what to do first, above the Start here groups:
+    - how many channels there are;
+    - Browse groups, and that a channel's number can be typed;
+    - the channels watched most in the home this week.
+  - **Long lists draw what's in view.** A guide view of more than 120
+    channels draws the rows on screen and a few either side, in a scroll
+    of the whole list's height. It asks the server for each window
+    ([live.md](live.md#a-large-lineup)). The keyboard moves on through
+    rows not yet drawn, and keeps its one tab stop.
+  - **A number typed** on the guide (or a remote's number keys) shows
+    "Channel 104" and goes to that channel when typing stops, or at Enter.
+    The channel is shown in the view on screen if it's there, else in
+    Every channel. Find a channel takes numbers too, the exact one first.
+- **A program's detail**: its picture, time and channel; what it is from
+  the guide; Watch (while on), Record and Record series (where the profile
+  records), a link to its work when matched, and its other airings.
+- **Channels** as a grid with what's on now, for zapping, in the same
+  sections as the guide, each channel once. In Your channels, each group
+  shows a dozen and "See all 312 in Sport". A group, or what Find found,
+  shows 60 at a time, with "Showing 60 of 412" and Show 60 more.
 - **Watching** a channel: the live player with the pause buffer (pause,
   rewind within it, back to live; [live.md](live.md#pausing-and-rewinding)),
   channel up and down, and the guide over the picture.
+  - Behind live, the bar says how far ("1:24 behind") with **Back to
+    live**; at live, a quiet Live mark. Seeking forward stops at live.
+  - The guide over the picture is a band at the foot: the sections'
+    channels with now (and its progress) and next; The whole guide leaves
+    the player for the guide page.
+  - **Record**, from the player, the program or the series, as in a
+    program's detail; a program already begun records from now, since
+    what aired is in the buffer only.
+  - A feed failing over says "Switching to another feed…" over the last
+    picture, then a short notice of the feed it moved to; a channel whose
+    every feed is offline says so, with Choose another channel.
+  - Keys, beside the player's own: Page Up and Page Down change channel,
+    E goes back to live, G opens the guide, R record; the arrows seek
+    within the buffer.
+  - **Leaving** the player while it plays shrinks it to the small player,
+    as a film's does: in a corner, above the bottom bar on phones. It
+    keeps the pause buffer and the place behind live. It shows the
+    program, the channel and its state: Live (a dot), or "1:24 behind"
+    with Back to live beside it. It has play and pause, Open the player,
+    and Stop.
+    - **Stop** (the small player's close, or the full player's) ends the
+      channel at once and frees its connection
+      ([live.md](live.md#connections)).
+    - A film or an episode starting stops the channel: one thing plays
+      at a time. Opening a channel stops a film's small player.
+    - A player showing a card (no connection free, offline, taken over)
+      has nothing playing, so leaving it stops it.
 - **A channel played as it comes**: where the decision is the feed as the
   provider sends it, one MPEG-TS stream, the browser plays it through
   mpegts.js, with these rules from Pley's live player:
@@ -661,13 +740,53 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
 - **No free connection**: a dialog listing the connections in use (who
   and what, as far as the person may see), with **Take over** where the
   rules allow ([live.md](live.md#connections)); a viewer taken over or
-  taken back sees why.
+  taken back sees why. Focus starts on Choose another channel, never on
+  Take over. A small player's connection is listed like any other, with
+  "in a small player" after its device, and can be taken over.
 - **Recording**: from a program, record this or the series, with padding
   and how many to keep; the recordings list; rules, their conflicts by
   priority, and what's coming; recorded programs play from their work's
   page like any copy.
+  - **Recordings** is a Live TV tab, shown only to a profile that records,
+    with Coming up (by day, conflicts first) and Rules.
+  - A member sees their own profile's recordings and rules; another's
+    shows only as "another recording" when it is a conflict's reason.
+    Administrators see everyone's, with whose they are.
+  - A conflict says which recordings need more connections than there
+    are, which will be missed and why, and offers its fixes: another
+    airing where the guide has one, raising a priority (for the rule's
+    owner or an administrator), and for administrators adding a
+    connection (a provider's limit).
+  - A series rule skips episodes already in the library; a new-only rule
+    takes the guide's New mark.
+  - A show's page marks its episodes recording now or to record, with a
+    link to Recordings; a recorded copy is a copy like any other, in the
+    copies picker and Copies and files, named by its channel and day.
 - **Administrators**: providers, feeds merged into channels (and split),
-  guide sources, connection limits and the reserve.
+  guide sources, connection limits and the reserve, in Settings → Live TV
+  ([DESIGN.md](../DESIGN.md#settings--live-tv)): Providers (each with
+  Test, health, its connections in use, limit, the reserve and order;
+  adding Xtream, M3U, or an HDHomeRun found on the network), Guides
+  (XMLTV by address or file, the providers' own, Schedules Direct's
+  sign-in, lineups and station matching, the days kept ahead), Channels
+  (the lineup: filters, merge, split, keep apart, a channel's own edit,
+  feeds without a guide) and Groups (rename, merge, hide, reorder, A to Z
+  per provider), with the pause buffer and the recordings folder.
+  - A large provider ([live.md](live.md#a-large-lineup)) adds a step
+    after Test: choose the regions and groups to bring in, starting from
+    the server's country, never everything. Later, its card has Choose
+    groups, and new groups arrive hidden.
+  - Channels come a page at a time (50), with filters by region, group,
+    state and provider, counts for the whole filter, Choose all matching
+    for Hide and Show, and Merge of 2 to 10.
+  - Groups come by region, with Show all and Hide all a region, and
+    Start here (up to 8) for profiles with no pins.
+  - Channels in Jellyfin apps: every shown channel, or only each
+    profile's Favorites and pinned groups
+    ([jellyfin.md](jellyfin.md)).
+- **Without a provider**: administrators see Live TV's empty page with Add
+  a provider; others don't see Live TV until one is set up, and an
+  address to it says Live TV isn't set up yet.
 
 ## Requests and the calendar
 
@@ -894,7 +1013,10 @@ as an unknown one does.
     sends now;
   - the copy it comes from ("From 4K · Dolby Vision"), and the server
     when it isn't this one (a paired server by name, phase 2); the
-    library is in How it plays;
+    library is in How it plays; a live channel instead shows its number
+    and name on the card, "Live" or how far behind live, and the
+    provider's feed and connection ("From Northwind IPTV's Seven HD feed,
+    connection 1 of 2");
   - home or away, and on demand the way it came (home network, Tailscale,
     a reverse proxy, the relay) with the address;
   - **How it plays**, on demand, as the player's panel has it: why, what
@@ -931,7 +1053,8 @@ as an unknown one does.
   what Bosh keeps there (the data folder, transcoding, backups,
   recordings, the libraries' folders), with a warning under one that's
   below its threshold ([ops.md](ops.md#disk-space)). A transcoder on
-  another computer adds its own processor and memory.
+  another computer adds its own processor and memory. With Live TV, its
+  connections in use against each provider's limit, a row a provider.
 - **Tasks**: the server's queue
   ([overview.md](overview.md#work-and-the-scheduler)):
   - **Running now**: each job, its subject, its progress where it has one,
@@ -959,9 +1082,9 @@ as an unknown one does.
   (by day): sessions by how they play; the transcoder's video conversions
   against its limit, with the share converted by hardware; what the network
   sent, at home and away, and what was relayed; the processor, the
-  computer's and Bosh's. Live TV connections by provider come with Live
-  TV (phase 3), and what each pairing uses with pairing (phases 2 and 4),
-  each said as to come until then. Each chart has a line saying what
+  computer's and Bosh's; with Live TV (phase 3), its connections in use
+  at most, by provider, against each one's limit. What each pairing uses
+  comes with pairing (phases 2 and 4), said as to come until then. Each chart has a line saying what
   matters ("Busiest at 9 PM: 8 sessions at once"), a value under the
   pointer or the arrow keys, and Show as a table.
 - **History**: plays across the server, newest first, by day: when, the

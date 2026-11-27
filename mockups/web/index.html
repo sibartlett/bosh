@@ -13,6 +13,8 @@
 <link rel="stylesheet" href="admin.css">
 <link rel="stylesheet" href="household.css">
 <link rel="stylesheet" href="activity.css">
+<link rel="stylesheet" href="live.css">
+<link rel="stylesheet" href="live-admin.css">
 <link rel="stylesheet" href="mock.css">
 <link rel="stylesheet" href="tv.css">
 <style>
@@ -698,7 +700,7 @@ const myListIcon='M7 4h10v16l-5-4-5 4z';
 // The sidebar's destinations; `libraries` is replaced while the server has none.
 function paintDestinations(libraries){
  const shared=icon=>accessibleLibraries.filter(lib=>lib.icon===icon).length>1;
- destinations.innerHTML=navLink('home','Home','M3 10l9-7 9 7v11h-7v-7h-4v7H3z')+navLink('my-list','My List',myListIcon)+
+ destinations.innerHTML=navLink('home','Home','M3 10l9-7 9 7v11h-7v-7h-4v7H3z')+navLink('my-list','My List',myListIcon)+(window.boshLiveNav?.()||'')+
   '<p class="nav-label">Libraries</p>'+(libraries??accessibleLibraries.map(lib=>navLink(lib.id,lib.name,lib.icon,shared(lib.icon)&&lib.name[0])).join(''));
 }
 paintDestinations();
@@ -1588,12 +1590,15 @@ function episodeRow(show,season,ep){
  const media=state.kind==='upcoming'?`<span class="episode-still${bare}">${art}</span>`:
    missing?`<span class="episode-still is-blank" aria-hidden="true"><span>${number}</span></span>`:
    `<button class="episode-still${bare}" data-play="${key}/${state.kind==='playing'?'resume':'start'}" aria-label="${state.kind==='playing'?'Resume':'Play'} ${code}, ${escapeText(plain)}${state.kind==='playing'?', '+state.left:''}">${art}<i class="play-mark" aria-hidden="true"></i></button>`;
+ const live=window.liveEpisodeNote?.(show,season,number);
  const runtime=minutes+(pair?.[2]||0);
- const meta=[state.kind==='upcoming'||missing?'':`<span class="media-meta">${runtime} min</span>`,aired?dateLabel(aired):'',pair?'Two episodes, one file':'',status].filter(Boolean).join(' · ');
+ const meta=[state.kind==='upcoming'||missing?'':`<span class="media-meta">${runtime} min</span>`,aired?dateLabel(aired):'',pair?'Two episodes, one file':'',status,live?.recorded?escapeText(live.recorded):''].filter(Boolean).join(' · ');
+ // Live TV (live.js): a recording coming up or under way is a line of its own; a recorded file is a copy like any other.
+ const liveLine=live&&live.href?`<p class="episode-live${live.now?' is-now':''}"><span class="lv-dot" aria-hidden="true"></span><a href="${live.href}">${escapeText(live.text)}</a></p>`:'';
  const seen=state.kind==='upcoming'?'':`<button type="button" class="ep-seen" data-ep-seen="${key}" aria-pressed="${state.kind==='watched'}" aria-label="Watched: ${code}, ${escapeText(plain)}">${icon('check')}</button>`;
  const more=pair&&pair[4]?`<p>${escapeText(pair[4])}</p>`:'';
- const file=mock.admin&&state.kind!=='upcoming'&&!missing?`<p class="episode-file"><span class="media-meta">${escapeText(`/volume1/media/TV/${show.title}/Season ${String(season).padStart(2,'0')}/${show.title} - S${String(season).padStart(2,'0')}E${String(number).padStart(2,'0')}${pair?'-E'+String(pair[0]).padStart(2,'0'):''}.mkv`)}</span></p>`:'';
- return `<li class="episode is-${state.kind}${missing&&state.kind!=='missing'?' is-missing':''}${open?' is-open':''}" id="ep-${season}-${number}"><div class="ep-media">${media}${seen}</div><div class="episode-text"><div class="episode-heading">${state.kind==='upcoming'||missing?'':window.queueRowMenu?.(key,`${code}, ${plain}`)||''}<h3><button type="button" class="ep-open" data-ep-open="${key}" aria-expanded="${open}" aria-controls="ep-more-${season}-${number}"><span class="episode-number">${pair?number+'–'+pair[0]:number}</span> ${title}${icon('down')}</button></h3><p class="episode-meta">${meta}</p></div><div class="episode-summary" id="ep-more-${season}-${number}">${summary?`<p>${escapeText(summary)}</p>`:''}${open?more+file:''}</div></div></li>`;
+ const file=mock.admin&&state.kind!=='upcoming'&&!missing?`<p class="episode-file"><span class="media-meta">${escapeText(live?.path||`/volume1/media/TV/${show.title}/Season ${String(season).padStart(2,'0')}/${show.title} - S${String(season).padStart(2,'0')}E${String(number).padStart(2,'0')}${pair?'-E'+String(pair[0]).padStart(2,'0'):''}.mkv`)}</span></p>`:'';
+ return `<li class="episode is-${state.kind}${missing&&state.kind!=='missing'?' is-missing':''}${open?' is-open':''}" id="ep-${season}-${number}"><div class="ep-media">${media}${seen}</div><div class="episode-text"><div class="episode-heading">${state.kind==='upcoming'||missing?'':window.queueRowMenu?.(key,`${code}, ${plain}`)||''}<h3><button type="button" class="ep-open" data-ep-open="${key}" aria-expanded="${open}" aria-controls="ep-more-${season}-${number}"><span class="episode-number">${pair?number+'–'+pair[0]:number}</span> ${title}${icon('down')}</button></h3><p class="episode-meta">${meta}</p>${liveLine}</div><div class="episode-summary" id="ep-more-${season}-${number}">${summary?`<p>${escapeText(summary)}</p>`:''}${open?more+file:''}</div></div></li>`;
 }
 function seasonPanel(show,number){
  const season=show.seasons.find(s=>s.number===number);
@@ -2062,4 +2067,6 @@ addEventListener('DOMContentLoaded',route)
 <script src="account.js"></script>
 <script src="backups.js"></script>
 <script src="activity.js"></script>
+<script src="live.js"></script>
+<script src="live-admin.js"></script>
 </html>
