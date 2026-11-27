@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!: Uuid\", parent_id AS \"parent!: Uuid\", root_id AS \"show!: Uuid\" FROM works\n               WHERE id IN (SELECT unhex(value) FROM json_each(?1)) AND kind IN ('season', 'episode')\n                 AND parent_id IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "parent!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "parent_id"
+          }
+        }
+      },
+      {
+        "name": "show!: Uuid",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "root_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "3adddd082807cbe6f078dfda70d39c63bd982cfb0f7808f4c790b1e461d7bae6"
+}

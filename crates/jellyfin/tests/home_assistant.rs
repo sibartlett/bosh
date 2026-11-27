@@ -49,11 +49,17 @@ const GUESSED: &[&str] = &[".mp4", ".mkv", ".m4v", ".mov", ".avi", ".webm", ".ts
 struct Server {
     _dir: tempfile::TempDir,
     _media: tempfile::TempDir,
+    _shows: tempfile::TempDir,
     router: Router,
     address: SocketAddr,
     /// Sam's session cookie, in the web client.
     sam: String,
     work: Uuid,
+    /// An episode, in a library of shows: its show's second, not matched,
+    /// with the show's poster and backdrop and its own still.
+    episode: Uuid,
+    show: Uuid,
+    backdrop: Vec<u8>,
     library: Uuid,
     poster: Vec<u8>,
     db: db::Db,
@@ -70,8 +76,8 @@ fn png(width: u32, height: u32, mark: u8) -> Vec<u8> {
     png
 }
 
-/// A server with two accounts and one movie, matched with a poster and a
-/// backdrop, serving on a port of its own.
+/// A server with two accounts, one movie, matched with a poster and a
+/// backdrop, and one episode, serving on a port of its own.
 async fn server() -> Server {
     let dir = tempfile::tempdir().unwrap();
     let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
@@ -158,7 +164,56 @@ async fn server() -> Server {
         let hash = blobs.put(bytes).await.unwrap();
         assert!(catalog.artwork_fetched(&picture, &hash, None, None).await.unwrap());
     }
-    let work: Uuid = sqlx::query_scalar("SELECT id FROM works").fetch_one(db.read()).await.unwrap();
+    let work: Uuid =
+        sqlx::query_scalar("SELECT id FROM works WHERE kind = 'movie'").fetch_one(db.read()).await.unwrap();
+
+    // A library of shows, with an episode's file, scanned and probed.
+    let shows = tempfile::tempdir().unwrap();
+    let file = shows.path().join("Severance/Season 01/Severance S01E02.mp4");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, vec![7u8; 4096]).unwrap();
+    let tv = catalog
+        .add_library(NewLibrary {
+            name: "TV".into(),
+            kind: "shows".into(),
+            language: "en".into(),
+            country: "US".into(),
+            locations: vec![NewLocation { connection, root: shows.path().to_str().unwrap().to_owned() }],
+        })
+        .await
+        .unwrap();
+    scanner.scan(tv.locations[0].id, || false).await.unwrap();
+    for file in catalog.files_to_probe(tv.locations[0].id, 1, None, 10).await.unwrap() {
+        let probed =
+            Probed { probe: serde_json::to_string(&info).unwrap(), version: 1, media: playback::probe::summary(&info) };
+        assert!(catalog.probed(&file, &probed).await.unwrap());
+    }
+    catalog.recount_copy_durations(None).await.unwrap();
+    let episode: Uuid =
+        sqlx::query_scalar("SELECT id FROM works WHERE kind = 'episode'").fetch_one(db.read()).await.unwrap();
+    let show: Uuid = sqlx::query_scalar("SELECT id FROM works WHERE kind = 'show'").fetch_one(db.read()).await.unwrap();
+    let backdrop = png(1920, 1080, 4);
+    let pictures = [
+        (show, "poster", png(1000, 1500, 3)),
+        (show, "backdrop", backdrop.clone()),
+        (episode, "thumb", png(1920, 1080, 5)),
+    ];
+    for (n, (work, kind, bytes)) in pictures.into_iter().enumerate() {
+        let hash = blobs.put(bytes).await.unwrap();
+        let mut tx = db.write().await.unwrap();
+        sqlx::query(
+            "INSERT INTO artwork (id, work_id, kind, source, blob, width, height, chosen)
+             VALUES (?1, ?2, ?3, 'local', ?4, 100, 100, 1)",
+        )
+        .bind(Uuid::from_u128(0xa000 + n as u128))
+        .bind(work)
+        .bind(kind)
+        .bind(format!("blob:{hash}"))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    }
 
     let jobs = jobs::Jobs::builder(context.clone(), db.clone()).build();
     let playback = playback::Playback::new(
@@ -200,10 +255,14 @@ async fn server() -> Server {
     let server = Server {
         _dir: dir,
         _media: media,
+        _shows: shows,
         router: api.router(),
         address,
         sam,
         work,
+        episode,
+        show,
+        backdrop,
         library: library.library.id,
         poster,
         db,
@@ -352,13 +411,18 @@ async fn say(socket: &mut Socket, message: Value) {
 /// Sam's web client, as a player, playing the movie: its socket and its
 /// id as a session.
 async fn playing(s: &Server) -> (Socket, String) {
+    playing_work(s, s.work, "Heat").await
+}
+
+/// Sam's web client, as a player, playing `work`.
+async fn playing_work(s: &Server, work: Uuid, title: &str) -> (Socket, String) {
     let mut player = web_socket(s, &s.sam).await;
     let can = ["play", "pause", "seek", "tracks", "stop", "volume"];
     say(&mut player, json!({ "type": "hello", "device": Uuid::from_u128(9), "tab": Uuid::from_u128(10), "can": can, "browser": "firefox", "system": "mac" }))
         .await;
     let announced = until(&mut player, |m| m["type"] == "announced").await;
     let web = announced["id"].as_str().unwrap().replace('-', "");
-    let state = json!({ "playing": "playing", "work": s.work, "title": "Heat", "position_ms": 61_000, "duration_ms": 6_000_000, "volume": { "level": 80, "muted": false } });
+    let state = json!({ "playing": "playing", "work": work, "title": title, "position_ms": 61_000, "duration_ms": 6_000_000, "volume": { "level": 80, "muted": false } });
     say(&mut player, json!({ "type": "state", "state": state })).await;
     (player, web)
 }
@@ -622,4 +686,32 @@ async fn a_title_its_profile_doesnt_see_is_listed_playing_by_name_alone() {
     assert_eq!(artwork_url(&token, playing), None, "no picture");
     let image = format!("/Items/{}/Images/Primary?MaxWidth=500&format=jpg&ApiKey={token}", s.work.simple());
     assert_eq!(s.send(Method::GET, &image, None, &[]).await.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn home_assistant_shows_an_episode_playing_with_its_show() {
+    let s = server().await;
+    let (token, _, _) = s.sign_in("sam").await;
+    let (_player, web) = playing_work(&s, s.episode, "Severance S01E02").await;
+    let sessions = sessions_playing(&s, &token, &web).await;
+    let session = sessions.as_array().unwrap().iter().find(|s| s["Id"] == web.as_str()).unwrap();
+    let playing = &session["NowPlayingItem"];
+    // `media_series_title`, `media_season` and `media_episode`.
+    assert_eq!(playing["Type"], "Episode", "{playing}");
+    assert_eq!(playing["Id"], s.episode.simple().to_string());
+    assert_eq!(playing["SeriesName"], "Severance");
+    assert_eq!(playing["SeriesId"], s.show.simple().to_string());
+    assert_eq!(playing["ParentIndexNumber"], 1);
+    assert_eq!(playing["IndexNumber"], 2);
+    assert!(playing["SeriesPrimaryImageTag"].is_string(), "{playing}");
+    // Its still is its primary picture; no backdrop of its own, so the
+    // picture is the show's backdrop.
+    assert!(playing["ImageTags"]["Primary"].is_string(), "{playing}");
+    assert_eq!(playing["BackdropImageTags"], json!([]));
+    assert_eq!(playing["ParentBackdropImageTags"].as_array().map(Vec::len), Some(1));
+    let image = artwork_url(&token, playing).unwrap();
+    assert_eq!(image, format!("/Items/{}/Images/Backdrop?MaxWidth=500&format=jpg&ApiKey={token}", s.show.simple()));
+    let picture = s.send(Method::GET, &image, None, &[]).await;
+    assert_eq!(picture.status(), StatusCode::OK);
+    assert_eq!(picture.into_body().collect().await.unwrap().to_bytes().to_vec(), s.backdrop);
 }

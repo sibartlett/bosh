@@ -1077,9 +1077,10 @@ struct PlayState {
 /// which an item has several. `ImageTags` is always there, if empty: Home
 /// Assistant reads it without asking whether it is.
 ///
-/// An episode's `SeriesName`, `IndexNumber`, `ParentIndexNumber` and
-/// `ParentBackdropItemId` (its show's backdrop), which Home Assistant
-/// shows, come with shows (phase 1b2).
+/// An episode is an `Episode` with its show's name (`SeriesName`), its
+/// season's and its own number (`ParentIndexNumber`, `IndexNumber`), its
+/// still as its `Primary`, and its show's backdrop
+/// (`ParentBackdropItemId`), which Home Assistant shows.
 #[derive(Serialize, Debug)]
 #[serde(rename_all = "PascalCase")]
 struct NowPlayingItem {
@@ -1097,8 +1098,22 @@ struct NowPlayingItem {
     #[serde(rename = "Type")]
     kind: &'static str,
     media_type: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    series_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    series_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    parent_index_number: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    index_number: Option<i64>,
     image_tags: BTreeMap<&'static str, String>,
     backdrop_image_tags: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    series_primary_image_tag: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    parent_backdrop_item_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    parent_backdrop_image_tags: Option<Vec<String>>,
 }
 
 impl NowPlayingItem {
@@ -1110,6 +1125,18 @@ impl NowPlayingItem {
             self.image_tags.insert("Primary", poster.clone());
         }
         self.backdrop_image_tags = shown.backdrop.iter().cloned().collect();
+        if let Some(episode) = &shown.episode {
+            self.kind = "Episode";
+            self.series_id = Some(hex(episode.show));
+            self.series_name = Some(episode.show_title.clone());
+            self.parent_index_number = episode.season;
+            self.index_number = episode.number;
+            self.series_primary_image_tag = episode.show_poster.clone();
+            if let Some(backdrop) = &episode.show_backdrop {
+                self.parent_backdrop_item_id = Some(hex(episode.show));
+                self.parent_backdrop_image_tags = Some(vec![backdrop.clone()]);
+            }
+        }
     }
 }
 
@@ -1117,8 +1144,21 @@ impl NowPlayingItem {
 #[derive(Debug, Default)]
 struct Shown {
     year: Option<i64>,
+    /// Its poster, or an episode's still.
     poster: Option<String>,
     backdrop: Option<String>,
+    episode: Option<ShownEpisode>,
+}
+
+/// Where an episode that plays is in its show, and its show's pictures.
+#[derive(Debug)]
+struct ShownEpisode {
+    show: Uuid,
+    show_title: String,
+    season: Option<i64>,
+    number: Option<i64>,
+    show_poster: Option<String>,
+    show_backdrop: Option<String>,
 }
 
 /// What the session list shows of `works`, which play: only of those
@@ -1150,15 +1190,30 @@ async fn try_shown_of(
         return Ok(HashMap::new());
     }
     let years = catalog.years(&seen).await?;
-    let mut posters = catalog.chosen_pictures(&seen, "poster").await?;
-    let mut backdrops = catalog.chosen_pictures(&seen, "backdrop").await?;
+    let places = catalog.episode_places(&seen).await?;
+    let mut with_shows = seen.clone();
+    with_shows.extend(places.values().map(|p| p.show).filter(|show| !seen.contains(show)));
+    let posters = catalog.chosen_pictures(&with_shows, "poster").await?;
+    let backdrops = catalog.chosen_pictures(&with_shows, "backdrop").await?;
+    let stills = catalog.chosen_pictures(&seen, "thumb").await?;
+    let tag_of = |pictures: &HashMap<Uuid, catalog::Picture>, work: &Uuid| pictures.get(work).map(|p| tag(&p.hash));
     Ok(seen
         .into_iter()
         .map(|work| {
+            let episode = places.get(&work).map(|place| ShownEpisode {
+                show: place.show,
+                show_title: place.show_title.clone(),
+                season: place.season,
+                number: place.number,
+                show_poster: tag_of(&posters, &place.show),
+                show_backdrop: tag_of(&backdrops, &place.show),
+            });
             let shown = Shown {
                 year: years.get(&work).copied(),
-                poster: posters.remove(&work).map(|p| tag(&p.hash)),
-                backdrop: backdrops.remove(&work).map(|p| tag(&p.hash)),
+                // An episode's still is its primary picture.
+                poster: if episode.is_some() { tag_of(&stills, &work) } else { tag_of(&posters, &work) },
+                backdrop: tag_of(&backdrops, &work),
+                episode,
             };
             (work, shown)
         })
@@ -1385,8 +1440,15 @@ fn session_info(jellyfin: &Jellyfin, listed: targets::Listed, app: Option<&AppTa
             is_folder: false,
             kind: "Movie",
             media_type: "Video",
+            series_id: None,
+            series_name: None,
+            parent_index_number: None,
+            index_number: None,
             image_tags: BTreeMap::new(),
             backdrop_image_tags: Vec::new(),
+            series_primary_image_tag: None,
+            parent_backdrop_item_id: None,
+            parent_backdrop_image_tags: None,
         }),
         is_active: true,
         supports_media_control: control,

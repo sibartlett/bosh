@@ -25,6 +25,7 @@ mod play;
 mod profile;
 mod quick_connect;
 mod sessions;
+mod shows;
 mod socket;
 mod users;
 mod watched;
@@ -273,6 +274,7 @@ impl Jellyfin {
             .merge(users::routes())
             .merge(quick_connect::routes())
             .merge(items::routes())
+            .merge(shows::routes())
             .merge(play::routes())
             .merge(watched::routes())
             .merge(sessions::routes())

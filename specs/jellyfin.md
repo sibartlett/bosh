@@ -13,10 +13,12 @@ with ranges, or the session's HLS stream; and the players' reports,
 which keep progress by playback's rules, so it's shared with the web
 client both ways; marking played and unplayed (`/UserPlayedItems/{id}`
 and `/Users/{id}/PlayedItems/{id}`), by the catalog's same path as the
-web client's marks (`datePlayed` isn't taken). Not yet: `AllowVideoStreamCopy=false` only rules out
+web client's marks (`datePlayed` isn't taken). Shows, their seasons and
+episodes, browsed, played, in Next up and Continue Watching, and marked
+([Shows](#shows)). Not yet: `AllowVideoStreamCopy=false` only rules out
 playing the file as it is, and `AllowAudioStreamCopy=false` isn't taken
 (converting what would be copied needs playback to take them); Quick
-Connect, sessions and remote control, discovery, shows, music, Live TV,
+Connect, sessions and remote control, discovery, music, Live TV,
 and the rest of phase 1c.
 Meets JF-1 to JF-7 in the [overview](overview.md#jellyfin-compatible-api-jf).
 Starts from Pley's Jellyfin-compatible API (its `jellyfin` module and the
@@ -31,7 +33,7 @@ Contents: [Shape](#shape) · [Reaching it](#reaching-it) · [Signing
 in](#signing-in) · [Quick Connect](#quick-connect) · [Profiles and
 users](#profiles-and-users) · [Profiles on the sign-in
 screen](#profiles-on-the-sign-in-screen) · [Ids](#ids) · [What maps to
-what](#what-maps-to-what) · [Playing](#playing) · [Live TV](#live-tv) ·
+what](#what-maps-to-what) · [Shows](#shows) · [Playing](#playing) · [Live TV](#live-tv) ·
 [Watch state](#watch-state) · [Sessions and remote
 control](#sessions-and-remote-control) · [Discovery](#discovery) ·
 [Collections, playlists and editing](#collections-playlists-and-editing) ·
@@ -248,6 +250,66 @@ Browsing, search and listings (`/Items` with its filters and sorts,
 `/Persons` and the rest Pley answers) run on the catalog's listings and
 their indexes, paged by `StartIndex` and `Limit` over the catalog's keyset
 pages.
+
+## Shows
+
+A library of shows is a view with `CollectionType` `tvshows`; its shows are
+`Series`, their seasons `Season` and their episodes `Episode`, by the
+catalog's shows, seasons and episodes ([catalog.md](catalog.md)), with the
+same limits as the server's own API: an episode is seen where its show is.
+
+- **Browsing**: `/Items` with `ParentId` a library (its shows; with
+  `Recursive` and `IncludeItemTypes`, its seasons or episodes too), a show
+  (its seasons; with `Recursive`, its episodes) or a season (its
+  episodes); `IncludeItemTypes` `Series`, `Season`, `Episode`; sorted by
+  `SortName`, `PremiereDate`, `DateCreated`, `DatePlayed` or
+  `ProductionYear`; filtered by `IsPlayed` (a season is played when
+  every episode here is; a show, every one here but its specials, as
+  [catalog.md](catalog.md#next-up) counts, or its specials when they're
+  all it has here) and `IsResumable`. Items named by `Ids`
+  come in the order asked unless a sort is.
+- **`/Shows/{id}/Seasons`**, with `IsMissing`, `IsSpecialSeason` and
+  `AdjacentTo`; **`/Shows/{id}/Episodes`**, with `SeasonId` (Swiftfin
+  sends the season's id in the path too), `Season`, `IsMissing`,
+  `StartItemId`, `AdjacentTo`, `StartIndex` and `Limit`. Seasons come by
+  number, specials first, as Jellyfin orders them; a show's episodes
+  come in its run's order, specials after.
+- **Missing and to-air episodes** and seasons with nothing here are
+  listed only with `IsMissing=true`, with `LocationType` `Virtual`, as
+  Jellyfin does with missing episodes not shown; named by `Ids`, or
+  opened by id, they're there unless `IsMissing=false`.
+- **Specials** are season 0. `AirsBeforeSeasonNumber` and the like aren't
+  sent: the catalog has no such data yet.
+- **A file of two episodes** is one item, the first's, with
+  `IndexNumberEnd`.
+- **Fields**: `SeriesId`, `SeriesName`, `SeasonId`, `SeasonName`,
+  `ParentIndexNumber`, `IndexNumber`, `ChildCount` (a show's seasons
+  here, a season's episodes here), `PremiereDate`, `RunTimeTicks`,
+  `Status` (`Continuing` or `Ended`), and `UserData` with
+  `UnplayedItemCount` and `PlayedPercentage` on a show or season.
+- **Pictures**: a show's `Primary`, `Backdrop`, `Thumb` and `Logo`; a
+  season's own poster; an episode's still as its `Primary`. Seasons and
+  episodes carry their show's as `SeriesPrimaryImageTag`,
+  `SeriesThumbImageTag`, `ParentBackdropImageTags`, `ParentLogoImageTag`
+  and `ParentThumbImageTag`, with the show's id.
+- **`/Shows/NextUp`**, with `SeriesId`, `ParentId`, `NextUpDateCutoff`,
+  `DisableFirstEpisode` and `EnableResumable`, by
+  [catalog.md](catalog.md#next-up)'s rules: after the episode watched
+  last, the next one here not watched; a rewatch goes on to the next
+  one; specials are left out. Worked out in this crate until the
+  catalog's own Next up lands, then answered from it.
+- **Continue Watching** (`/UserItems/Resume`, `/Users/{id}/Items/Resume`)
+  has episodes as well as movies, with `ParentId` a library, show or
+  season.
+- **`/Items/Latest`**: with `GroupItems` (the default), a show with more
+  than one new episode is listed as the show, its `ChildCount` the new
+  episodes; one with one, as the episode.
+- **Playing** an episode is as a movie: `PlaybackInfo`, the stream, the
+  reports. Marking a show or season played or unplayed marks each of its
+  episodes here; marking a file of two episodes marks both.
+- **Not yet**: missing episodes shown among the others (Jellyfin's
+  `DisplayMissingEpisodes`), `AirsBefore…`, `/Shows/Upcoming` (with the
+  calendar), and a show taken off Continue Watching leaving Next up.
 
 ## Playing
 
@@ -543,7 +605,10 @@ so people get it without installing anything:
 - **What a session shows**: the title playing, its length, year and
   poster: the poster's tag in `ImageTags` and the backdrop's in
   `BackdropImageTags`, as an item's, so Home Assistant shows the poster,
-  as it does with Jellyfin. A work the profile doesn't see is shown by
+  as it does with Jellyfin. An episode is `Type` `Episode`, with
+  `SeriesName`, `ParentIndexNumber` and `IndexNumber` for its media
+  player's series, season and episode, its still as its poster, and its
+  show's backdrop (`ParentBackdropItemId`), which Home Assistant shows. A work the profile doesn't see is shown by
   title alone, as are all while the pictures can't be read. The picture
   is served as it was fetched, whatever `format` and `MaxWidth` ask
   (resizing comes later).
@@ -559,13 +624,13 @@ so people get it without installing anything:
   type it expects, the now-playing picture's address and the picture,
   seek, pause, unpause, play-pause, stop, play now, play next, add to
   queue, play shuffled, volume, mute and unmute on the web client's
-  player, browsing a movie library to a
+  player, an episode playing with its show, season, number and the
+  show's backdrop, browsing a movie library to a
   movie whose file type Python can guess, its stream's address,
   another account's sessions out of reach, and a title the profile
   doesn't see listed playing by name alone, with no picture. Its run in
   Home Assistant itself is in [Apps tested](#apps-tested).
-- **Waiting**: shows (phase 1b2), which bring an episode's show, season
-  and number to its media player, and the show's backdrop; music (phase
+- **Waiting**: music (phase
   5a), for its music libraries and audio streams; and app passwords
   (phase 1d), until which an account with two-step sign-in can't sign it
   in.
@@ -696,6 +761,11 @@ them.
   Android emulator;
 - Jellyfin's Kotlin and TypeScript SDKs reading every answer into their
   models, in CI;
+- Swiftfin's calls for shows, replayed in CI
+  (`crates/jellyfin/tests/swiftfin.rs`): a library to a show, its seasons
+  and a season's episodes, pictures, playing an episode, Continue
+  Watching, Next up, marking played, Latest grouped by show, and a
+  limited profile kept from a show its limits hide;
 - Tracearr and WatchState against a test server;
 - Seerr against a test server: setup as an administrator, importing users,
   a full and a recent sync finding a movie and a show's seasons by their

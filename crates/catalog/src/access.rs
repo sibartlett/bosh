@@ -263,6 +263,7 @@ mod tests {
             include_str!("attention.rs"),
             include_str!("browse.rs"),
             include_str!("labels.rs"),
+            include_str!("listing.rs"),
             include_str!("people.rs"),
             include_str!("played.rs"),
             include_str!(concat!("profile_libraries", ".rs")),
