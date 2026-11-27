@@ -476,7 +476,7 @@ impl Catalog {
                JOIN works w ON w.id = c.work_id LEFT JOIN match_attempts a ON a.work_id = w.id
                WHERE l.library_id = ?1 AND f.missing_since IS NULL
                  AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?2) r WHERE NOT (
-    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
     AND ((json_extract(r.value, '$.only') = 0
           AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')

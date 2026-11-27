@@ -61,7 +61,7 @@ impl Catalog {
                FROM library_works lw JOIN works w ON w.id = lw.work_id
                WHERE lw.library_id IN (SELECT unhex(value) FROM json_each(?1)) AND lw.parent_id IS NULL
                  AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?2) r WHERE NOT (
-    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
     AND ((json_extract(r.value, '$.only') = 0
           AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')

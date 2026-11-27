@@ -65,11 +65,11 @@ impl Catalog {
         Ok(labels)
     }
 
-    /// `work`'s labels, in the order they were given.
+    /// `work`'s own labels, in the order they were given: a season's or an
+    /// episode's are its own, not its show's.
     pub async fn work_labels(&self, work: Uuid) -> Result<Vec<String>, CatalogError> {
         Ok(sqlx::query_scalar!(
-            "SELECT t.value FROM works w JOIN work_tags t ON t.work_id = w.root_id AND t.kind = 'label'
-             WHERE w.id = ?1 ORDER BY t.position, t.value",
+            "SELECT t.value FROM work_tags t WHERE t.work_id = ?1 AND t.kind = 'label' ORDER BY t.position, t.value",
             work
         )
         .fetch_all(self.db.read())
@@ -77,9 +77,11 @@ impl Catalog {
     }
 
     /// Sets `work`'s labels to `labels` (an administrator's,
-    /// catalog.md#fields). `None` when there's no such work, or it's a
-    /// season, an episode or an extra, which go by their top-level work's
-    /// labels, as the rules read them; the labels as kept otherwise.
+    /// catalog.md#fields). `None` when there's no such work, or it's an
+    /// extra or another work below the top but a season or an episode,
+    /// which go by their top-level work's labels; the labels as kept
+    /// otherwise. A season's or an episode's labels only hide it
+    /// (catalog.md#access).
     ///
     /// A work has [`LABELS_AT_MOST`], but merging two can leave it more:
     /// they're all kept, since one dropped could show what it hid. Such a
@@ -88,10 +90,13 @@ impl Catalog {
     pub async fn set_work_labels(&self, work: Uuid, labels: &[String]) -> Result<Option<Vec<String>>, CatalogError> {
         let labels = clean_each(labels)?;
         let mut tx = self.db.write().await?;
-        if sqlx::query_scalar!("SELECT 1 AS one FROM works WHERE id = ?1 AND root_id = id", work)
-            .fetch_optional(&mut *tx)
-            .await?
-            .is_none()
+        if sqlx::query_scalar!(
+            "SELECT 1 AS one FROM works WHERE id = ?1 AND (root_id = id OR kind IN ('season', 'episode'))",
+            work
+        )
+        .fetch_optional(&mut *tx)
+        .await?
+        .is_none()
         {
             return Ok(None);
         }
@@ -143,7 +148,7 @@ impl Catalog {
                  AND (?2 IS NULL OR EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
                                             AND v.library_id IN (SELECT unhex(value) FROM json_each(?2))))
                  AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
-    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
     AND ((json_extract(r.value, '$.only') = 0
           AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
@@ -170,7 +175,7 @@ impl Catalog {
                  AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
                              AND (?1 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?1))))
                  AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?2) r WHERE NOT (
-    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
     AND ((json_extract(r.value, '$.only') = 0
           AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
@@ -215,6 +220,14 @@ impl Catalog {
             )
             .fetch_all(&mut *read)
             .await?;
+            let own_labels = sqlx::query_scalar!(
+                "SELECT t.value FROM works w JOIN work_tags t ON t.work_id IN (w.id, w.parent_id)
+                     AND t.work_id <> w.root_id AND t.kind = 'label'
+                 WHERE w.id = ?1 ORDER BY t.position, t.value",
+                row.id
+            )
+            .fetch_all(&mut *read)
+            .await?;
             let in_libraries = sqlx::query!(
                 r#"SELECT b.id AS "id!: Uuid", b.name, b.kind FROM library_works lw
                    JOIN libraries b ON b.id = lw.library_id
@@ -231,7 +244,12 @@ impl Catalog {
                 title: row.title,
                 year: row.year,
                 content_rating: row.content_rating,
-                access: WorkAccess { kind: row.kind, min_age: row.min_age.and_then(|a| u8::try_from(a).ok()), labels },
+                access: WorkAccess {
+                    kind: row.kind,
+                    min_age: row.min_age.and_then(|a| u8::try_from(a).ok()),
+                    labels,
+                    own_labels,
+                },
                 libraries: in_libraries,
             });
         }

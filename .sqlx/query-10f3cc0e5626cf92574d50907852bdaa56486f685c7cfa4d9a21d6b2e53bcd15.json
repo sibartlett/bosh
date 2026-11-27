@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"work!: Uuid\", runtime AS \"runtime!: i64\" FROM works\n               WHERE id IN (SELECT unhex(value) FROM json_each(?1)) AND runtime > 0",
+  "describe": {
+    "columns": [
+      {
+        "name": "work!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "runtime!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "runtime"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "10f3cc0e5626cf92574d50907852bdaa56486f685c7cfa4d9a21d6b2e53bcd15"
+}

@@ -90,6 +90,21 @@ pub(crate) async fn mark(
     let Ok(Json(request)) = request else {
         return ApiError::new(ErrorCode::BadRequest, "watched.notAMark").into_response();
     };
+    let effective = match crate::profile_limits::seen(&state, &viewer, work).await {
+        Ok(effective) => effective,
+        Err(response) => return *response,
+    };
+    let catalog = &state.catalog;
+    // An episode sharing a file with another (a double episode) is marked
+    // with it: they play as one.
+    let with = match catalog.played_with_seen(&effective.access, work).await {
+        Ok(with) => with,
+        Err(err) => return failed(&err),
+    };
+    let restore_many = request.restore.as_deref().filter(|t| t.contains(':'));
+    if !with.is_empty() || restore_many.is_some() {
+        return mark_with(&state, viewer.profile, work, &with, &request).await;
+    }
     let mark = match request.restore.as_deref() {
         None if request.watched => Mark::Watched,
         None => Mark::Unwatched,
@@ -104,21 +119,75 @@ pub(crate) async fn mark(
             }
         },
     };
-    if let Err(response) = crate::profile_limits::seen(&state, &viewer, work).await {
-        return *response;
-    }
-    let catalog = &state.catalog;
     let marked = match catalog.mark_watched(viewer.profile, work, mark).await {
         Ok(Some(marked)) => marked,
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return failed(&err),
     };
+    answer(&state, viewer.profile, work, marked.was, marked.now, undo(marked.was, marked.now, marked.changes)).await
+}
+
+/// Marks `work` and the episodes it shares a file with (`with`) together,
+/// all or none, or puts their marks back: the Undo carries each one's, as
+/// a season's does, `work`'s always. An Undo is refused, nothing put back,
+/// once any of their marks has changed since, as a single work's is.
+async fn mark_with(state: &AppState, profile: Uuid, work: Uuid, with: &[Uuid], request: &WatchedChange) -> Response {
+    let together: Vec<Uuid> = std::iter::once(work).chain(with.iter().copied()).collect();
+    let unreadable = || ApiError::new(ErrorCode::BadRequest, "catalog.invalid.undoUnreadable").into_response();
+    let marks: Vec<(Uuid, Mark)> = match request.restore.as_deref() {
+        None => {
+            let mark = if request.watched { Mark::Watched } else { Mark::Unwatched };
+            together.iter().map(|w| (*w, mark)).collect()
+        }
+        // One from before it shared a file: its own mark alone.
+        Some(token) if !token.contains(':') => match from_undo(token) {
+            Some((mark, after, changes)) if mark.watched == request.watched => {
+                vec![(work, Mark::Restore { mark, after, changes: changes.unwrap_or(-1) })]
+            }
+            _ => return unreadable(),
+        },
+        Some(token) => {
+            let names_it = |marks: &Vec<(Uuid, Mark)>| {
+                marks.iter().any(|(w, m)| {
+                    *w == work && matches!(m, Mark::Restore { mark, .. } if mark.watched == request.watched)
+                })
+            };
+            let Some(marks) = crate::show_marks::from_token(token).filter(names_it) else {
+                return unreadable();
+            };
+            // Only the works marked together.
+            marks.into_iter().filter(|(w, _)| together.contains(w)).collect()
+        }
+    };
+    let marked = match state.catalog.mark_together(profile, &marks).await {
+        Ok(marked) => marked,
+        Err(err) => return failed(&err),
+    };
+    let Some((_, own)) = marked.iter().find(|(w, _)| *w == work) else {
+        return ApiError::not_found().into_response();
+    };
+    let (was, now) = (own.was, own.now);
+    // Each half named, changed or not, so a change to either since refuses
+    // the Undo.
+    let token = crate::show_marks::to_token(&marked, &together);
+    answer(state, profile, work, was, now, token).await
+}
+
+/// A mark's answer: the work's state as kept, read back with its places.
+async fn answer(
+    state: &AppState,
+    profile: Uuid,
+    work: Uuid,
+    was: WatchedMark,
+    now: WatchedMark,
+    undo: String,
+) -> Response {
     // Kept: it's answered, even if its place can't be read back.
-    let (data, partial) = match catalog.people_data(viewer.profile, &[work]).await {
+    let (data, partial) = match state.catalog.people_data(profile, &[work]).await {
         Ok(mut data) => (data.remove(&work).unwrap_or_default(), false),
         Err(err) => {
             tracing::warn!("a mark's place can't be read back: {err}");
-            (PeopleData { watched: marked.now.watched, ..PeopleData::default() }, true)
+            (PeopleData { watched: now.watched, ..PeopleData::default() }, true)
         }
     };
     Json(WatchedState {
@@ -126,8 +195,8 @@ pub(crate) async fn mark(
         resume: data.resume.map(ResumeInfo::from),
         held: data.held.map(ResumeInfo::from),
         partial,
-        undo: undo(marked.was, marked.now, marked.changes),
-        was_watched: marked.was.watched,
+        undo,
+        was_watched: was.watched,
     })
     .into_response()
 }
@@ -195,7 +264,7 @@ pub(crate) async fn hide(
 /// changed after it, as Undo carries them: `w1.3.1795000000123.w0.0.-.4`:
 /// each watched or not, times watched, and when last (`-` for never), to
 /// the millisecond, as a place held is told from a rewatch by it.
-fn undo(was: WatchedMark, after: WatchedMark, changes: i64) -> String {
+pub(crate) fn undo(was: WatchedMark, after: WatchedMark, changes: i64) -> String {
     let one = |m: WatchedMark| {
         let last = m.last_watched.map_or_else(|| "-".to_owned(), |t| t.to_string());
         format!("w{}.{}.{last}", u8::from(m.watched), m.times_watched)
@@ -204,7 +273,7 @@ fn undo(was: WatchedMark, after: WatchedMark, changes: i64) -> String {
 }
 
 /// `None` for the count of a token written before it was carried.
-fn from_undo(token: &str) -> Option<(WatchedMark, WatchedMark, Option<i64>)> {
+pub(crate) fn from_undo(token: &str) -> Option<(WatchedMark, WatchedMark, Option<i64>)> {
     let mut parts = token.split('.');
     let mut one = || -> Option<WatchedMark> {
         let watched = match parts.next()? {
@@ -231,7 +300,7 @@ fn from_undo(token: &str) -> Option<(WatchedMark, WatchedMark, Option<i64>)> {
     Some((was, after, changes))
 }
 
-fn failed(err: &CatalogError) -> Response {
+pub(crate) fn failed(err: &CatalogError) -> Response {
     if let CatalogError::Invalid { why, .. } = err {
         return ApiError::new(ErrorCode::BadRequest, *why).into_response();
     }

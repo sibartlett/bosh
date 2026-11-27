@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT t.value FROM work_tags t WHERE t.work_id = ?1 AND t.kind = 'label' ORDER BY t.position, t.value",
+  "describe": {
+    "columns": [
+      {
+        "name": "value",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "work_tags",
+            "name": "value"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "bf54ed59b3740b54e2f4ca0cc07feadddae7529dfea6fe5013fdf2ee0f9944e4"
+}

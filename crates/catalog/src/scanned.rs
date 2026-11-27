@@ -784,6 +784,8 @@ impl Catalog {
     /// `access` sees, by title, with their copies in every library it sees;
     /// only those one of whose copies plays now, where `available_only`
     /// (catalog.md#availability-and-wants). `total` counts the same works.
+    /// A show's count its episodes the rules let through, so one whose
+    /// episodes a label hides counts, and is available, as it's seen.
     pub async fn library_works(
         &self,
         access: &Access,
@@ -804,16 +806,45 @@ impl Catalog {
             r#"SELECT id AS "id!: Uuid", kind, title, sort_title, year, copies AS "copies!: i64",
                       reachable AS "reachable!: i64"
                FROM (SELECT w.id, w.kind, w.title, w.sort_title, w.year,
-                            (SELECT IFNULL(SUM(v.copies), 0) FROM library_works v WHERE v.work_id = w.id
-                               AND (?5 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?5)))) AS copies,
-                            (SELECT IFNULL(SUM(v.reachable), 0) FROM library_works v WHERE v.work_id = w.id
-                               AND (?5 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?5)))) AS reachable
+                            CASE WHEN ?6 IS NULL OR w.kind <> 'show' THEN
+                              (SELECT IFNULL(SUM(v.copies), 0) FROM library_works v WHERE v.work_id = w.id
+                                 AND (?5 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?5))))
+                            ELSE
+                              -- A show's episodes the rules let through (a label can hide one).
+                              (SELECT COUNT(*) FROM library_works v JOIN works w ON w.id = v.work_id
+                                 WHERE v.root_id = lw.work_id AND v.kind = 'episode' AND v.copies > 0
+                                   AND (?5 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?5)))
+                                   AND (?6 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?6) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))
+                            END AS copies,
+                            CASE WHEN ?6 IS NULL OR w.kind <> 'show' THEN
+                              (SELECT IFNULL(SUM(v.reachable), 0) FROM library_works v WHERE v.work_id = w.id
+                                 AND (?5 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?5))))
+                            ELSE
+                              (SELECT COUNT(*) FROM library_works v JOIN works w ON w.id = v.work_id
+                                 WHERE v.root_id = lw.work_id AND v.kind = 'episode' AND v.reachable > 0
+                                   AND (?5 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?5)))
+                                   AND (?6 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?6) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))
+                            END AS reachable
                      FROM library_works lw JOIN works w ON w.id = lw.work_id
                      WHERE lw.library_id = ?1 AND lw.parent_id IS NULL
                        AND (?2 IS NULL OR (w.sort_title, w.id) > (?2, ?3))
                        AND (?5 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?5)))
                        AND (?6 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?6) r WHERE NOT (
-    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
     AND ((json_extract(r.value, '$.only') = 0
           AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
@@ -848,10 +879,24 @@ impl Catalog {
             r#"SELECT COUNT(*) AS "n!: i64" FROM library_works lw JOIN works w ON w.id = lw.work_id
                WHERE lw.library_id = ?1 AND lw.parent_id IS NULL
                  AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2)))
-                 AND (?4 = 0 OR EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id AND v.reachable > 0
-                                        AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2)))))
+                 AND (?4 = 0 OR CASE WHEN ?3 IS NULL OR w.kind <> 'show' THEN
+                        EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id AND v.reachable > 0
+                                AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2))))
+                      ELSE
+                        EXISTS (SELECT 1 FROM library_works v JOIN works w ON w.id = v.work_id
+                                WHERE v.root_id = lw.work_id AND v.kind = 'episode' AND v.reachable > 0
+                                  AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2)))
+                                  AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))
+                      END)
                  AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
-    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
     AND ((json_extract(r.value, '$.only') = 0
           AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')

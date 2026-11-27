@@ -213,7 +213,8 @@
   "watched": {
     "notAMark": "The body isn't a watched mark.",
     "notAChange": "The body isn't a change to Continue Watching.",
-    "notKept": "The mark couldn't be kept."
+    "notKept": "The mark couldn't be kept.",
+    "tooMany": "That's more episodes than one mark may cover. Mark its seasons one at a time."
   },
   "needsMatch": {
     "badLibrary": "`library` must be a library's id.",

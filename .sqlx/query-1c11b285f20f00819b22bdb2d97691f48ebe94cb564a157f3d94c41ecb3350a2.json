@@ -1,0 +1,69 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!: Uuid\", name, photo, works AS \"works!: i64\", role AS \"role!: String\"\n               FROM (SELECT p.id, p.name, p.photo, p.sort_name,\n                            (SELECT COUNT(DISTINCT c.work_id) FROM credits c JOIN works w ON w.id = c.work_id\n                             WHERE c.person_id = p.id\n                               AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id\n                             AND (?3 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?3))))\n                               AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (\n    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'\n                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))\n    AND ((json_extract(r.value, '$.only') = 0\n          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')\n               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))\n         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'\n                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))) AS works,\n                            (SELECT c.role FROM credits c JOIN works w ON w.id = c.work_id\n                             WHERE c.person_id = p.id\n                               AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id\n                             AND (?3 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?3))))\n                               AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (\n    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'\n                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))\n    AND ((json_extract(r.value, '$.only') = 0\n          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')\n               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))\n         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'\n                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))\n                             GROUP BY c.role ORDER BY COUNT(DISTINCT c.work_id) DESC, c.role != 'cast', c.role\n                             LIMIT 1) AS role\n                     FROM people p\n                     WHERE NOT EXISTS (SELECT 1 FROM json_each(?1) q WHERE instr(p.folded, ' ' || q.value) = 0))\n               WHERE works > 0\n               ORDER BY works DESC, sort_name, id LIMIT ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "people",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "people",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "photo",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "people",
+            "name": "photo"
+          }
+        }
+      },
+      {
+        "name": "works!: i64",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "role!: String",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "credits",
+            "name": "role"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      true,
+      false,
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "1c11b285f20f00819b22bdb2d97691f48ebe94cb564a157f3d94c41ecb3350a2"
+}

@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT p.work_id AS \"work!: Uuid\", p.position, p.duration, p.updated FROM progress p\n               JOIN works w ON w.id = p.work_id\n               WHERE p.profile_id = ?1 AND w.root_id = ?2 AND w.kind = 'episode'\n               ORDER BY p.updated",
+  "describe": {
+    "columns": [
+      {
+        "name": "work!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "progress",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "position",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "progress",
+            "name": "position"
+          }
+        }
+      },
+      {
+        "name": "duration",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "progress",
+            "name": "duration"
+          }
+        }
+      },
+      {
+        "name": "updated",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "progress",
+            "name": "updated"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "87059d009b8ca4a1f8d2cc57c953a3cb8037a0c9c1bf7e7848519f97a8af985b"
+}

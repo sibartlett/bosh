@@ -338,9 +338,12 @@ sees, those aired with no copy there (missing), those that play now
 and those it has watched; a season's episodes are each here (a copy in
 a library the profile sees), missing (aired, or without a date, with
 none) or to air (after today), and a double episode's second is listed
-in its first's row when its only copies are that file's. Not yet: labels
-on a season or an episode (a rule reads the show's), so nothing in a
-show is hidden but the whole show.
+in its first's row when its only copies are that file's. A season or
+an episode the profile may not see (a label on it, its season or its
+show) is left out of all of it: the show's seasons and their counts,
+its episodes, and, for a limited profile, a show's count of episodes
+here and whether one plays, so its card, the available filter and the
+library's counts agree with what it sees.
 
 ### When works go
 
@@ -682,7 +685,45 @@ From Pley's rules:
   seasons, counts, Next up and queue, and it's never shown as missing.
 - **Removing** a movie or a show from Continue Watching hides it until the
   person plays it again (the `Hidden` data above); progress and watched
-  marks stay. Undo puts it back.
+  marks stay. Undo puts it back. An episode's card is its show's:
+  removing it hides the show, and playing any of the show's episodes
+  brings it back.
+- **The episode watched most recently** is the show's own episode
+  (specials apart) last finished or marked watched. **Going through
+  again** is when it was seen more than once and so was the one before
+  it in order, watched just before it (or it's the show's first); a
+  single episode seen again, the one before it not, is a favorite (a
+  double episode is one step here too).
+- **Continue Watching** has one card per show: its episode stopped part
+  way, when it was stopped after the show's last finished episode, else
+  its next episode ("Next episode"), dated by when any of the show's
+  episodes, specials too, was last played or marked.
+  A special stopped part way is resumed there too; specials never make
+  a next episode. A show never started has no card.
+- **Two episodes in one file** play as one: finishing the file marks
+  both watched, and its place is kept on the episode played. Marking
+  either watched or unwatched marks both (a half the person may not see
+  apart), and its Undo puts both back, or neither once either's mark
+  has changed since.
+  Its row's runtime is the two added up.
+- **A show's Play** plays its card's episode; never started, its first
+  episode (its first special if it has only specials); caught up, its
+  first again, and the page says when the next arrives.
+- **Marking a season or a show** marks its aired episodes with a copy
+  the person may play at once: a season's (Specials' its specials), or
+  the show's own, specials apart. Missing episodes are marked only by
+  their own toggle, episodes still to air never. Undo puts each
+  episode's mark back as it was before, leaving any whose mark has
+  changed since (a play that finished it, another mark) as it is now,
+  and any the person may no longer see, or that's gone, left out. One
+  mark covers at most 12,000 episodes.
+- Built: the rules above (`catalog::next_up`), Continue Watching on Home
+  with episode cards (the show's name, the season and number, the last
+  number of a double episode, "Next episode" or the time left, the
+  still, and the show's pictures), a show's page with what its Play
+  plays and its counts, a season's with how many are left to watch, and
+  `PUT /shows/{id}/watched` and `PUT /shows/{id}/seasons/{number}/watched`
+  with Undo.
 
 ### Rows and changes
 
@@ -798,7 +839,8 @@ number of one catalog counter (`catalog_seq`), so that:
 - A rule reads a work's **labels** (`work_tags` of kind `label`, on the
   work itself and, for a season or an episode, on its season and show
   too; a hidden label on one episode hides just it, while a shown label
-  counts on the show alone) and its **age**
+  counts on the show alone: in SQL, a hidden label on the work, its
+  parent or its root, a shown one on its root) and its **age**
   (`works.min_age`): the age its rating is for, worked out as the rating
   is written (by a match, an NFO, an edit) from the rating's country, or
   the server's for a rating without one, by the table of 29 countries' ratings

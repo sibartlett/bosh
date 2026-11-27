@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT t.value FROM works w JOIN work_tags t ON t.work_id IN (w.id, w.parent_id)\n                     AND t.work_id <> w.root_id AND t.kind = 'label'\n                 WHERE w.id = ?1 ORDER BY t.position, t.value",
+  "describe": {
+    "columns": [
+      {
+        "name": "value",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "work_tags",
+            "name": "value"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4db47c9170de56038141551be28b916b82a3fd59b2010417ba1308851046597a"
+}

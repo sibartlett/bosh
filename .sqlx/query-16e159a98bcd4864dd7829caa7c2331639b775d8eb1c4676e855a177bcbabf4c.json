@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE work_states SET hidden = 0, seq = ?3\n               WHERE profile_id = ?1 AND hidden = 1\n                 AND work_id = (SELECT root_id FROM works WHERE id = ?2 AND kind = 'episode')\n               RETURNING work_id AS \"work!: Uuid\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "work!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "work_states",
+            "name": "work_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "16e159a98bcd4864dd7829caa7c2331639b775d8eb1c4676e855a177bcbabf4c"
+}

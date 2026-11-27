@@ -664,7 +664,9 @@ pub(crate) struct LabelsRequest {
     labels: Vec<String>,
 }
 
-/// Sets a work's labels, as an administrator.
+/// Sets a work's labels, as an administrator. A season's or an episode's
+/// own labels only hide it: a hiding label on one episode hides just that
+/// episode, and a showing label counts on its show alone.
 #[utoipa::path(
     put,
     path = "/works/{id}/labels",
@@ -677,7 +679,7 @@ pub(crate) struct LabelsRequest {
         (status = 400, description = "The body isn't labels", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator", body = ApiError),
-        (status = 404, description = "There's no such work, or it's a season, an episode or an extra, which go by their top-level work's labels", body = ApiError),
+        (status = 404, description = "There's no such work, or it's an extra, which goes by its top-level work's labels", body = ApiError),
         (status = 422, description = "A label can't be used", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),

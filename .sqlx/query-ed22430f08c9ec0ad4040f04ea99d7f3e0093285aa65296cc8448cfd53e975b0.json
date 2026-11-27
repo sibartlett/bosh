@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT a.work_id AS \"work!: Uuid\", b.work_id AS \"with!: Uuid\"\n               FROM copies a JOIN copies b ON b.id <> a.id\n                 AND (b.part_of = a.id OR a.part_of = b.id OR (a.part_of IS NOT NULL AND b.part_of = a.part_of))\n               WHERE a.work_id IN (SELECT unhex(value) FROM json_each(?1)) AND b.work_id <> a.work_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "work!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "copies",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "with!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "copies",
+            "name": "work_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "ed22430f08c9ec0ad4040f04ea99d7f3e0093285aa65296cc8448cfd53e975b0"
+}

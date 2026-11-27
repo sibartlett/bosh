@@ -294,10 +294,11 @@ same limits as the server's own API: an episode is seen where its show is.
   and `ParentThumbImageTag`, with the show's id.
 - **`/Shows/NextUp`**, with `SeriesId`, `ParentId`, `NextUpDateCutoff`,
   `DisableFirstEpisode` and `EnableResumable`, by
-  [catalog.md](catalog.md#next-up)'s rules: after the episode watched
-  last, the next one here not watched; a rewatch goes on to the next
-  one; specials are left out. Worked out in this crate until the
-  catalog's own Next up lands, then answered from it.
+  [catalog.md](catalog.md#next-up)'s rules, answered by the catalog's
+  Next up (`catalog::next_up`), so it agrees with the web's Continue
+  Watching and the queue: after the episode watched last, the next one
+  here not watched; going through again goes on to the next one;
+  specials, missing episodes and ones hidden by limits are left out.
 - **Continue Watching** (`/UserItems/Resume`, `/Users/{id}/Items/Resume`)
   has episodes as well as movies, with `ParentId` a library, show or
   season.
@@ -305,8 +306,11 @@ same limits as the server's own API: an episode is seen where its show is.
   than one new episode is listed as the show, its `ChildCount` the new
   episodes; one with one, as the episode.
 - **Playing** an episode is as a movie: `PlaybackInfo`, the stream, the
-  reports. Marking a show or season played or unplayed marks each of its
-  episodes here; marking a file of two episodes marks both.
+  reports. Marking a show or season played or unplayed marks it as the
+  web's show and season marks do (`catalog::episodes_to_mark`): its
+  aired episodes here, a show's specials apart unless they're all it
+  has. Marking a file of two episodes marks both. A show's counts are
+  the catalog's (`catalog::show_counts`), a double episode's file once.
 - **Not yet**: missing episodes shown among the others (Jellyfin's
   `DisplayMissingEpisodes`), `AirsBefore…`, `/Shows/Upcoming` (with the
   calendar), and a show taken off Continue Watching leaving Next up.

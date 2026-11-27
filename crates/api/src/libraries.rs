@@ -1104,11 +1104,49 @@ pub(crate) struct WorkInfo {
     /// Its backdrop, once fetched: in rows that show one (Home's first).
     #[serde(skip_serializing_if = "Option::is_none")]
     backdrop: Option<PictureInfo>,
-    /// Whether the profile has watched it.
+    /// Whether the profile has watched it: for a show, every one of its
+    /// own episodes aired and here (specials apart).
     watched: bool,
+    /// A show's own episodes aired and here that the profile hasn't
+    /// watched (specials apart): its badge.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    left: Option<i64>,
     /// Where the profile may resume it, if anywhere.
     #[serde(skip_serializing_if = "Option::is_none")]
     resume: Option<ResumeInfo>,
+    /// An episode's place in its show, for a card that names it ("S5 E4 ·
+    /// Missiles"). Its `poster` and `backdrop` are its show's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    episode: Option<EpisodeCard>,
+}
+
+/// An episode, as a card names it (web.md#a-works-page, Continue Watching).
+#[derive(Serialize, ToSchema)]
+pub(crate) struct EpisodeCard {
+    /// Its show: the card opens it.
+    show: Uuid,
+    /// Its show's title, which the card names first.
+    show_title: String,
+    /// Its season's number: 0 for specials ("Special 3", never "S0 E3").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    season: Option<i64>,
+    /// Its number in its season.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    number: Option<i64>,
+    /// The last episode its file holds, for two episodes in one file
+    /// ("S1 E1–2").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_number: Option<i64>,
+    /// The show's next episode, not begun: the card says "Next episode"
+    /// rather than the time left.
+    next: bool,
+    /// How long it runs: its copy's duration, else the provider's
+    /// runtime.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    duration_ms: Option<i64>,
+    /// Its still, once fetched or found beside its file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    still: Option<PictureInfo>,
 }
 
 /// Where a profile may resume a work.
@@ -1128,26 +1166,95 @@ impl From<catalog::Resume> for ResumeInfo {
 
 /// `works` as lists show them to `profile`, in the same order, with their
 /// backdrops where `backdrops`. A work merged away meanwhile is left out:
-/// the work it went into is read next time.
+/// the work it went into is read next time. A show's `watched` and `left`
+/// count its episodes `access` sees; an episode names its show.
 pub(crate) async fn cards(
     state: &AppState,
     profile: Uuid,
+    access: &catalog::Access,
     works: Vec<catalog::WorkSummary>,
     backdrops: bool,
 ) -> Result<Vec<WorkInfo>, CatalogError> {
+    cards_with(state, profile, access, works, backdrops, &HashSet::new()).await
+}
+
+/// [`cards`], with those of `next` named as their show's next episode, not
+/// begun (Continue Watching's).
+pub(crate) async fn cards_with(
+    state: &AppState,
+    profile: Uuid,
+    access: &catalog::Access,
+    works: Vec<catalog::WorkSummary>,
+    backdrops: bool,
+    next: &HashSet<Uuid>,
+) -> Result<Vec<WorkInfo>, CatalogError> {
+    let catalog = &state.catalog;
     let ids: Vec<Uuid> = works.iter().map(|w| w.id).collect();
-    let mut facts = state.catalog.work_facts(&ids).await?;
-    let mut posters = state.catalog.chosen_pictures(&ids, "poster").await?;
-    let mut backdrop = if backdrops { state.catalog.chosen_pictures(&ids, "backdrop").await? } else { HashMap::new() };
-    let mut data = state.catalog.people_data(profile, &ids).await?;
+    let mut facts = catalog.work_facts(&ids).await?;
+    let mut data = catalog.people_data(profile, &ids).await?;
     let shows: Vec<Uuid> = works.iter().filter(|w| w.kind == "show").map(|w| w.id).collect();
-    let seasons = if shows.is_empty() { HashMap::new() } else { state.catalog.season_counts(&shows).await? };
+    let (seasons, counts) = if shows.is_empty() {
+        (HashMap::new(), HashMap::new())
+    } else {
+        (catalog.season_counts(&shows).await?, catalog.show_counts(access, profile, &shows).await?)
+    };
+    let episodes: Vec<Uuid> = works.iter().filter(|w| w.kind == "episode").map(|w| w.id).collect();
+    let (mut places, with, mut stills, durations) = if episodes.is_empty() {
+        (HashMap::new(), HashMap::new(), HashMap::new(), HashMap::new())
+    } else {
+        (
+            catalog.episode_places(&episodes).await?,
+            catalog.played_with(&episodes).await?,
+            catalog.chosen_pictures(&episodes, "thumb").await?,
+            catalog.durations(&episodes).await?,
+        )
+    };
+    // The pair's other numbers, for "E1–2".
+    let others: Vec<Uuid> = with.values().flatten().copied().collect();
+    let other_places = if others.is_empty() { HashMap::new() } else { catalog.episode_places(&others).await? };
+    let runtimes = if episodes.is_empty() { HashMap::new() } else { catalog.runtimes(&episodes).await? };
+    // An episode's pictures are its show's.
+    let pictured: Vec<Uuid> = works
+        .iter()
+        .map(|w| if w.kind == "episode" { places.get(&w.id).map_or(w.id, |p| p.show) } else { w.id })
+        .collect();
+    let posters = catalog.chosen_pictures(&pictured, "poster").await?;
+    let backdrop = if backdrops { catalog.chosen_pictures(&pictured, "backdrop").await? } else { HashMap::new() };
     Ok(works
         .into_iter()
-        .filter_map(|w| {
+        .zip(pictured)
+        .filter_map(|(w, pictured)| {
             let facts = facts.remove(&w.id)?;
             let data = data.remove(&w.id).unwrap_or_default();
             let seasons = (w.kind == "show").then(|| seasons.get(&w.id).copied().unwrap_or(0));
+            let (watched, left) = match counts.get(&w.id) {
+                Some(c) if w.kind == "show" => {
+                    (c.episodes > 0 && c.episodes_watched >= c.episodes, Some(c.episodes - c.episodes_watched))
+                }
+                _ if w.kind == "show" => (false, Some(0)),
+                _ => (data.watched, None),
+            };
+            let episode = places.remove(&w.id).map(|place| {
+                let last_number = with
+                    .get(&w.id)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|o| other_places.get(o))
+                    .filter(|o| o.season == place.season)
+                    .filter_map(|o| o.number)
+                    .max()
+                    .filter(|n| place.number.is_some_and(|own| *n > own));
+                EpisodeCard {
+                    show: place.show,
+                    show_title: place.show_title,
+                    season: place.season,
+                    number: place.number,
+                    last_number,
+                    next: next.contains(&w.id),
+                    duration_ms: durations.get(&w.id).copied().or_else(|| runtimes.get(&w.id).copied()),
+                    still: stills.remove(&w.id).map(|p| PictureInfo::new(w.id, p)),
+                }
+            });
             Some(WorkInfo {
                 id: w.id,
                 kind: w.kind,
@@ -1160,10 +1267,13 @@ pub(crate) async fn cards(
                 original_title: facts.original_title,
                 summary: facts.summary,
                 ids: facts.ids.into_iter().map(|(provider, value)| ProviderId { provider, value }).collect(),
-                poster: posters.remove(&w.id).map(|p| PictureInfo::new(w.id, p)),
-                backdrop: backdrop.remove(&w.id).map(|p| PictureInfo::new(w.id, p)),
-                watched: data.watched,
-                resume: data.resume.map(ResumeInfo::from),
+                poster: posters.get(&pictured).cloned().map(|p| PictureInfo::new(pictured, p)),
+                backdrop: backdrop.get(&pictured).cloned().map(|p| PictureInfo::new(pictured, p)),
+                watched,
+                left,
+                // A next episode not begun has no place to resume.
+                resume: data.resume.map(ResumeInfo::from).filter(|_| !next.contains(&w.id)),
+                episode,
             })
         })
         .collect())
@@ -1233,7 +1343,7 @@ pub(crate) async fn works(
         Ok(page) => page,
         Err(err) => return internal(&err),
     };
-    let items = match cards(&state, viewer.profile, page.items, false).await {
+    let items = match cards(&state, viewer.profile, &effective.access, page.items, false).await {
         Ok(items) => items,
         Err(err) => return internal(&err),
     };

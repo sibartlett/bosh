@@ -7,6 +7,8 @@
 //! Home has Continue Watching and each library's Recently Added so far; My
 //! List, Live TV and the collections administrators pin join as they come.
 
+use std::collections::HashSet;
+
 use axum::Json;
 use axum::extract::rejection::PathRejection;
 use axum::extract::{Path, State};
@@ -21,7 +23,7 @@ use crate::AppState;
 use crate::artwork::PictureInfo;
 use crate::error::{ApiError, ErrorCode};
 use crate::language::Lang;
-use crate::libraries::{ProviderId, ResumeInfo, WorkInfo, cards};
+use crate::libraries::{ProviderId, ResumeInfo, WorkInfo, cards, cards_with};
 use crate::people::CreditInfo;
 use crate::play::SubtitleTrackInfo;
 
@@ -48,8 +50,9 @@ pub(crate) struct HomeRow {
     /// list is that library.
     #[serde(skip_serializing_if = "Option::is_none")]
     library: Option<Uuid>,
-    /// Its first works; Continue Watching's with their backdrops, where
-    /// they have one, as the hero shows the first.
+    /// Its first works; Continue Watching's with their backdrops (an
+    /// episode's, its show's), where they have one, as the hero shows the
+    /// first.
     items: Vec<WorkInfo>,
 }
 
@@ -57,7 +60,9 @@ pub(crate) struct HomeRow {
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum RowKind {
-    /// Works part way through, the most recent first.
+    /// Movies and episodes part way through, and each show's next
+    /// episode (its card's `episode.next`), the most recent first; an
+    /// episode's card names its show.
     ContinueWatching,
     /// A library's works, the latest to arrive first.
     RecentlyAdded,
@@ -119,10 +124,12 @@ async fn rows(
     libraries: Vec<catalog::Library>,
 ) -> Result<Vec<HomeRow>, CatalogError> {
     let mut rows = Vec::new();
-    let resumable = state.catalog.resumable(access, profile, CONTINUE_AT_MOST).await?;
-    let mut found = state.catalog.work_summaries(access, &resumable).await?;
-    let works = resumable.iter().filter_map(|id| found.remove(id)).collect();
-    let items = cards(state, profile, works, true).await?;
+    let continuing = state.catalog.continue_watching(access, profile, CONTINUE_AT_MOST).await?;
+    let ids: Vec<Uuid> = continuing.iter().map(|c| c.work).collect();
+    let mut found = state.catalog.work_summaries(access, &ids).await?;
+    let works = ids.iter().filter_map(|id| found.remove(id)).collect();
+    let next: HashSet<Uuid> = continuing.iter().filter(|c| c.next).map(|c| c.work).collect();
+    let items = cards_with(state, profile, access, works, true, &next).await?;
     if !items.is_empty() {
         rows.push(HomeRow {
             kind: RowKind::ContinueWatching,
@@ -133,7 +140,7 @@ async fn rows(
     }
     for library in libraries {
         let works = state.catalog.recently_added(access, library.id, ROW_AT_MOST).await?;
-        let items = cards(state, profile, works, false).await?;
+        let items = cards(state, profile, access, works, false).await?;
         if !items.is_empty() {
             rows.push(HomeRow {
                 kind: RowKind::RecentlyAdded,

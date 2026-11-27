@@ -178,7 +178,7 @@ async fn detail(
     let mut summaries = state.catalog.work_summaries(access, &ids).await?;
     let ordered: Vec<catalog::WorkSummary> = ids.iter().filter_map(|id| summaries.remove(id)).collect();
     let mut cards: std::collections::HashMap<Uuid, WorkInfo> =
-        cards(state, profile, ordered, false).await?.into_iter().map(|c| (c.id, c)).collect();
+        cards(state, profile, access, ordered, false).await?.into_iter().map(|c| (c.id, c)).collect();
     let works = works
         .into_iter()
         .filter_map(|w| {
