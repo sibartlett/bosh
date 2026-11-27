@@ -314,6 +314,9 @@ struct State {
     recordings: HashMap<Uuid, usize>,
 }
 
+/// The tuners holding a provider's connections, and who holds each.
+type Holding = Vec<(Arc<Tuner>, InUse)>;
+
 /// Tuning. Cheap to clone.
 #[derive(Clone)]
 pub struct Tuning(Arc<Inner>);
@@ -583,9 +586,8 @@ impl Tuning {
         let at = self.0.now_ms();
         let mut programs = HashMap::new();
         for session in &mut sessions {
-            if !programs.contains_key(&session.channel.id) {
-                let now = self.0.live.now_on(session.channel.id, at).await.ok().flatten();
-                programs.insert(session.channel.id, now);
+            if let std::collections::hash_map::Entry::Vacant(entry) = programs.entry(session.channel.id) {
+                entry.insert(self.0.live.now_on(session.channel.id, at).await.ok().flatten());
             }
             session.now = programs.get(&session.channel.id).cloned().flatten();
         }
@@ -949,7 +951,7 @@ impl Inner {
     }
 
     /// The tuners holding a provider's connections, and who holds each.
-    fn in_use(&self, provider: Uuid, except: Option<Uuid>) -> Vec<(Arc<Tuner>, InUse)> {
+    fn in_use(&self, provider: Uuid, except: Option<Uuid>) -> Holding {
         let state = self.state();
         state
             .tuners
@@ -1016,7 +1018,7 @@ impl Inner {
         }
         let max_height = watch.and_then(|w| w.plays.max_height);
         // Each provider's decision, once.
-        let mut decisions: HashMap<Uuid, (Decision, Vec<(Arc<Tuner>, InUse)>)> = HashMap::new();
+        let mut decisions: HashMap<Uuid, (Decision, Holding)> = HashMap::new();
         for feed in &feeds {
             if decisions.contains_key(&feed.provider) || self.provider(feed.provider).is_none() {
                 continue;
@@ -1102,8 +1104,8 @@ impl Inner {
         let name = self.live.provider_name(feed.provider).await;
         let settings = self.live.settings().await?;
         let id = self.context.new_id();
-        let minutes = u64::try_from(settings.buffer_minutes.max(1)).unwrap_or(5);
-        let megabytes = u64::try_from(settings.buffer_megabytes.max(1)).unwrap_or(4096);
+        let minutes = u64::from(settings.buffer_minutes.max(1));
+        let megabytes = u64::from(settings.buffer_megabytes.max(1));
         let (buffer, writer) = Buffer::new(
             self.cache.join(id.simple().to_string()),
             self.context.clone(),
@@ -1177,7 +1179,7 @@ impl Inner {
         let request = transcoder_api::LiveRequest {
             label: Some(tuner.channel.name.clone()),
             max_height,
-            window_seconds: u32::try_from(minutes.max(1) * 60).ok(),
+            window_seconds: Some(minutes.max(1) * 60),
             ..transcoder_api::LiveRequest::default()
         };
         let created = transcoder.create_live(&request).await?;

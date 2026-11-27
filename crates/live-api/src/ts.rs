@@ -24,55 +24,82 @@ pub struct Codecs {
 /// chunks), keeping its tables.
 #[derive(Debug, Default)]
 pub struct Scanner {
-    /// Where the next packet starts in the next chunk; `None` until the
-    /// packets are found.
-    next: Option<usize>,
+    /// The packets were found: the next chunk goes on where this one ended.
+    synced: bool,
+    /// The start of a packet the last chunk cut short.
+    carry: Vec<u8>,
     pat: Option<Bytes>,
     pmt_pid: Option<u16>,
     pmt: Option<Bytes>,
 }
 
 impl Scanner {
-    /// Where the last video keyframe's first packet starts in `chunk`.
-    pub fn scan(&mut self, chunk: &[u8]) -> Option<usize> {
-        let data = chunk;
-        let mut at = match self.next {
-            Some(n) if n >= data.len() => {
-                self.next = Some(n - data.len());
+    /// Where the last video keyframe's first packet starts, from the start
+    /// of `chunk`: below 0 when it began in the chunk before.
+    pub fn scan(&mut self, chunk: &[u8]) -> Option<i64> {
+        let mut keyframe = None;
+        let mut at = 0;
+        if !self.carry.is_empty() {
+            let need = PACKET - self.carry.len();
+            if chunk.len() < need {
+                self.carry.extend_from_slice(chunk);
                 return None;
             }
-            Some(n) if data[n] == SYNC => n,
-            _ => sync(data)?,
-        };
-        let mut keyframe = None;
-        while at + PACKET <= data.len() {
-            if data[at] != SYNC {
+            let mut packet = std::mem::take(&mut self.carry);
+            let back = i64::try_from(packet.len()).unwrap_or(0);
+            packet.extend_from_slice(&chunk[..need]);
+            if self.packet(&packet) {
+                keyframe = Some(-back);
+            }
+            at = need;
+        }
+        if !self.synced {
+            at += sync(&chunk[at..])?;
+            self.synced = true;
+        }
+        while at + PACKET <= chunk.len() {
+            if chunk[at] != SYNC {
                 // Lost: found again further on, or in the next chunk.
-                match sync(&data[at..]) {
+                match sync(&chunk[at..]) {
                     Some(skip) => at += skip,
                     None => {
-                        self.next = None;
+                        self.synced = false;
                         return keyframe;
                     }
                 }
                 continue;
             }
-            let packet = &data[at..at + PACKET];
-            let pid = packet_pid(packet);
-            if packet[1] & 0x40 != 0 {
-                if pid == 0 {
-                    self.pat = Some(Bytes::copy_from_slice(packet));
-                    self.pmt_pid = pmt_pid(packet).or(self.pmt_pid);
-                } else if Some(pid) == self.pmt_pid {
-                    self.pmt = Some(Bytes::copy_from_slice(packet));
-                } else if is_video_keyframe(packet) {
-                    keyframe = Some(at);
-                }
+            if self.packet(&chunk[at..at + PACKET]) {
+                keyframe = i64::try_from(at).ok();
             }
             at += PACKET;
         }
-        self.next = Some(if at < data.len() { PACKET - (data.len() - at) } else { 0 });
+        if at < chunk.len() {
+            if chunk[at] == SYNC {
+                self.carry = chunk[at..].to_vec();
+            } else {
+                self.synced = false;
+            }
+        }
         keyframe
+    }
+
+    /// Reads one whole packet: whether it starts a video keyframe.
+    fn packet(&mut self, packet: &[u8]) -> bool {
+        if packet[0] != SYNC || packet[1] & 0x40 == 0 {
+            return false;
+        }
+        let pid = packet_pid(packet);
+        if pid == 0 {
+            self.pat = Some(Bytes::copy_from_slice(packet));
+            self.pmt_pid = pmt_pid(packet).or(self.pmt_pid);
+            false
+        } else if Some(pid) == self.pmt_pid {
+            self.pmt = Some(Bytes::copy_from_slice(packet));
+            false
+        } else {
+            is_video_keyframe(packet)
+        }
     }
 
     /// The tables, PAT then PMT, once both have come.
@@ -212,27 +239,8 @@ pub mod fake {
     pub fn pmt() -> Vec<u8> {
         let [vh, vl] = VIDEO_PID.to_be_bytes();
         let [ah, al] = AUDIO_PID.to_be_bytes();
-        let body = [
-            0,
-            1,
-            0xc1,
-            0,
-            0,
-            0xe0 | vh,
-            vl,
-            0xf0,
-            0,
-            0x1b,
-            0xe0 | vh,
-            vl,
-            0xf0,
-            0,
-            0x0f,
-            0xe0 | ah,
-            al,
-            0xf0,
-            0,
-        ];
+        let body =
+            [0, 1, 0xc1, 0, 0, 0xe0 | vh, vl, 0xf0, 0, 0x1b, 0xe0 | vh, vl, 0xf0, 0, 0x0f, 0xe0 | ah, al, 0xf0, 0];
         let length = u8::try_from(body.len() + 4).unwrap_or(0);
         let mut section = vec![0, 2, 0xb0, length];
         section.extend(body);
@@ -278,7 +286,7 @@ mod tests {
         let mut from = 0;
         for &to in cuts.iter().chain([stream.len()].iter()) {
             if let Some(at) = scanner.scan(&stream[from..to]) {
-                found.push(from + at);
+                found.push(usize::try_from(i64::try_from(from).unwrap() + at).unwrap());
             }
             from = to;
         }

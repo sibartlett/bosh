@@ -241,6 +241,16 @@ pub(crate) struct ScreenBody {
 }
 
 impl ProfileBody {
+    /// What the device plays, for how a channel is sent to it.
+    pub(crate) fn live_plays(&self) -> live::tuning::Plays {
+        live::tuning::Plays {
+            ts: self.containers.iter().any(|c| matches!(c.as_str(), "ts" | "mpegts")),
+            video: self.video.iter().map(|v| v.codec.clone()).collect(),
+            audio: self.audio_decode.clone(),
+            max_height: self.screen.as_ref().and_then(|s| u32::try_from(s.height).ok()),
+        }
+    }
+
     fn into_profile(self) -> DeviceProfile {
         DeviceProfile {
             containers: self.containers,
@@ -677,7 +687,13 @@ pub(crate) async fn play(
     };
     crate::history::describe_browser(&state, &headers, body.device).await;
     match playback.play(Who { profile: viewer.profile, device: body.device }, request).await {
-        Ok(played) => Json(Decision::new(played)).into_response(),
+        Ok(played) => {
+            // One thing plays on a device: the channel it watched ends.
+            if let Some(tuning) = state.tuning.get() {
+                tuning.end_device(viewer.profile, body.device);
+            }
+            Json(Decision::new(played)).into_response()
+        }
         Err(err) => play_error(err),
     }
 }

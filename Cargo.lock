@@ -176,6 +176,7 @@ dependencies = [
  "jobs",
  "limits",
  "live",
+ "live-api",
  "live-m3u",
  "metadata",
  "metadata-tmdb",

@@ -1,0 +1,292 @@
+//! Watching Live TV through the API: a session started, its raw stream
+//! read, reported and stopped; a profile limited to its groups refused a
+//! channel outside them; No connection free, saying what holds each, and
+//! taking one over; Recently watched; and a provider's address never sent.
+
+#![allow(clippy::unwrap_used)]
+
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::time::Duration;
+
+use api::{Api, Auth, Viewer};
+use axum::Router;
+use axum::body::Body;
+use axum::http::{HeaderMap, Method, Request, StatusCode};
+use axum::routing::get;
+use context::Context;
+use http_body_util::BodyExt;
+use live_api::ts::{self, fake};
+use serde_json::{Value, json};
+use tower::ServiceExt;
+use uuid::Uuid;
+
+const OWNER: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: true };
+const SAM: Viewer = Viewer { account: Uuid::from_u128(3), profile: Uuid::from_u128(4), admin: false };
+const KID: Viewer = Viewer { account: Uuid::from_u128(3), profile: Uuid::from_u128(5), admin: false };
+const GRAN: Viewer = Viewer { account: Uuid::from_u128(3), profile: Uuid::from_u128(6), admin: false };
+
+struct As;
+
+impl Auth for As {
+    fn viewer<'a>(&'a self, headers: &'a HeaderMap) -> Pin<Box<dyn Future<Output = Option<Viewer>> + Send + 'a>> {
+        let viewer = match headers.get("x-as").and_then(|v| v.to_str().ok()) {
+            Some("owner") => Some(OWNER),
+            Some("sam") => Some(SAM),
+            Some("kid") => Some(KID),
+            Some("gran") => Some(GRAN),
+            _ => None,
+        };
+        Box::pin(std::future::ready(viewer))
+    }
+}
+
+const PLAYLIST: &str = "#EXTM3U\n\
+#EXTINF:-1 tvg-id=\"cbeebies\" group-title=\"Kids\",CBeebies\nBASE/live/secret-token/1.ts\n\
+#EXTINF:-1 tvg-id=\"news\" group-title=\"News\",News 24\nBASE/live/secret-token/2.ts\n";
+
+/// MPEG-TS, a keyframe every chunk, every 20 ms, for as long as it's read.
+async fn feed() -> Body {
+    let chunks = futures_util::stream::unfold(0u8, |n| async move {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        Some((Ok::<_, std::io::Error>(axum::body::Bytes::from(fake::gop(n, 3))), n.wrapping_add(1)))
+    });
+    Body::from_stream(chunks)
+}
+
+struct Server {
+    _dir: tempfile::TempDir,
+    api: Api,
+    db: db::Db,
+    base: String,
+}
+
+async fn server() -> Server {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let playlist = PLAYLIST.replace("BASE", &base);
+    let app = Router::new()
+        .route("/list.m3u", get(move || std::future::ready(playlist.clone())))
+        .route("/live/secret-token/{feed}", get(feed));
+    tokio::spawn(async move { axum::serve(listener, app).await });
+
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let context = Context::system();
+    let mut registry = integrations::Registry::new();
+    registry.register(Arc::new(live_m3u::M3u)).unwrap();
+    let connections = integrations::Connections::new(
+        context.clone(),
+        db.clone(),
+        registry,
+        integrations::SecretKey::derive(&[1; 32]),
+        dir.path().join("cache/connections"),
+    );
+    let mut tx = db.write().await.unwrap();
+    for (account, name) in [(OWNER.account, "owner"), (SAM.account, "sam")] {
+        sqlx::query("INSERT INTO accounts (id, name, created) VALUES (?1, ?2, 0)")
+            .bind(account)
+            .bind(name)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    for (viewer, name, role, main) in
+        [(OWNER, "Owner", 1, 1), (SAM, "Sam", 3, 1), (KID, "Kid", 3, 0), (GRAN, "Gran", 3, 0)]
+    {
+        sqlx::query("INSERT INTO profiles (id, account_id, name, role, main, created) VALUES (?1, ?2, ?3, ?4, ?5, 0)")
+            .bind(viewer.profile)
+            .bind(viewer.account)
+            .bind(name)
+            .bind(role)
+            .bind(main)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let accounts = accounts::Accounts::new(context.clone(), db.clone());
+    let catalog = catalog::Catalog::new(context.clone(), db.clone());
+    let jobs = jobs::Jobs::builder(context.clone(), db.clone()).build();
+    let live = live::Live::with(context.clone(), db.clone(), connections.clone(), None, Vec::new());
+    let tuning =
+        live::tuning::Tuning::new(live.clone(), dir.path().join("cache/live"), None, live::tuning::Timings::default());
+    let api = Api::new(context, db.clone(), accounts, catalog, connections, jobs, Arc::new(As))
+        .with_live(live.clone())
+        .with_tuning(tuning);
+
+    // A provider of one connection.
+    let connections = live.connections();
+    let m3u = connections.registry().get("m3u").unwrap().clone();
+    let settings = json!({ "address": format!("{base}/list.m3u") });
+    let info =
+        connections.store().create(m3u.as_ref(), "IPTV", &[integrations::Role::LiveProvider], settings).await.unwrap();
+    connections.open(info.id).await.unwrap();
+    live.adopt().await.unwrap();
+    live.refresh(info.id).await.unwrap();
+    let change = live::ProviderChange { connection_limit: Some(1), ..Default::default() };
+    live.change_provider(info.id, change).await.unwrap();
+    Server { _dir: dir, api, db, base }
+}
+
+impl Server {
+    async fn response(&self, who: &str, method: Method, uri: &str, body: Option<Value>) -> axum::response::Response {
+        let request = Request::builder().method(method).uri(uri).header("x-requested-with", "web").header("x-as", who);
+        let (request, body) = match body {
+            Some(body) => (request.header("content-type", "application/json"), Body::from(body.to_string())),
+            None => (request, Body::empty()),
+        };
+        self.api.router().oneshot(request.body(body).unwrap()).await.unwrap()
+    }
+
+    async fn json(&self, who: &str, method: Method, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+        let response = self.response(who, method, uri, body).await;
+        let status = response.status();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    }
+
+    async fn channel(&self, name: &str) -> String {
+        let (status, page) = self.json("owner", Method::GET, "/api/v1/live/channels", None).await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        let found = page["items"].as_array().unwrap().iter().find(|c| c["name"] == name).unwrap();
+        found["id"].as_str().unwrap().to_owned()
+    }
+
+    async fn watch(&self, who: &str, channel: &str, device: u128, take_over: Option<&Value>) -> (StatusCode, Value) {
+        let mut body = json!({
+            "device": Uuid::from_u128(device),
+            "profile": {
+                "containers": ["ts", "mp4"],
+                "video": [{ "codec": "h264" }],
+                "audio_decode": ["aac"],
+            },
+        });
+        if let Some(connection) = take_over {
+            body["take_over"] = connection.clone();
+        }
+        self.json(who, Method::POST, &format!("/api/v1/live/channels/{channel}/watch"), Some(body)).await
+    }
+
+    async fn report(&self, who: &str, session: &Value) -> (StatusCode, Value) {
+        let uri = format!("/api/v1/live/sessions/{}/report", session.as_str().unwrap());
+        self.json(who, Method::POST, &uri, Some(json!({ "state": "playing" }))).await
+    }
+}
+
+#[tokio::test]
+async fn a_channel_is_watched_read_reported_and_stopped() {
+    let s = server().await;
+    let news = s.channel("News 24").await;
+    let (status, watching) = s.watch("sam", &news, 1, None).await;
+    assert_eq!(status, StatusCode::CREATED, "{watching}");
+    assert_eq!(watching["delivery"], "ts");
+    assert_eq!(watching["state"]["channel"]["name"], "News 24");
+    let text = watching.to_string();
+    assert!(!text.contains("secret-token") && !text.contains(&s.base), "the provider's address: {text}");
+
+    // The raw stream, from its last keyframe, the tables first.
+    let stream = watching["stream"].as_str().unwrap();
+    assert!(stream.starts_with("/api/v1/live/streams/") && stream.ends_with("/stream.ts"));
+    let response = s.response("nobody", Method::GET, stream, None).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["content-type"], "video/mp2t");
+    let mut body = response.into_body();
+    let first = body.frame().await.unwrap().unwrap().into_data().unwrap();
+    assert_eq!(ts::packet_pid(&first[..188]), 0, "the PAT first");
+    drop(body);
+    assert_eq!(
+        s.json("nobody", Method::GET, "/api/v1/live/streams/nothex/stream.ts", None).await.0,
+        StatusCode::NOT_FOUND
+    );
+
+    // Reported, its state read; another profile's isn't there.
+    let session = &watching["session"];
+    let (status, state) = s.report("sam", session).await;
+    assert_eq!(status, StatusCode::OK, "{state}");
+    assert_eq!(state["state"], "playing");
+    let uri = format!("/api/v1/live/sessions/{}", session.as_str().unwrap());
+    assert_eq!(s.json("sam", Method::GET, &uri, None).await.0, StatusCode::OK);
+    assert_eq!(s.json("kid", Method::GET, &uri, None).await.0, StatusCode::NOT_FOUND);
+
+    // Recently watched has it (#276).
+    let (_, recent) = s.json("sam", Method::GET, "/api/v1/live/channels?recent=true", None).await;
+    assert_eq!(recent["items"][0]["name"], "News 24", "{recent}");
+
+    // Stopped on purpose: its connection is let go at once; its player's
+    // next report learns it ended.
+    let (status, _) = s.json("sam", Method::DELETE, &format!("{uri}?on_purpose=true"), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, ended) = s.report("sam", session).await;
+    assert_eq!(status, StatusCode::GONE);
+    assert_eq!(ended["details"]["reason"], "left");
+    let response = s.response("nobody", Method::GET, stream, None).await;
+    assert_eq!(response.status(), StatusCode::GONE);
+}
+
+#[tokio::test]
+async fn a_profile_watches_only_the_channels_it_sees() {
+    let s = server().await;
+    let (cbeebies, news) = (s.channel("CBeebies").await, s.channel("News 24").await);
+    let (_, groups) = s.json("owner", Method::GET, "/api/v1/live/groups", None).await;
+    let kids = groups["items"].as_array().unwrap().iter().find(|g| g["name"] == "Kids").unwrap()["id"].clone();
+    let limits = limits::ProfileLimits::new(Context::system(), s.db.clone());
+    let kid_limits = limits::Limits {
+        live_groups: Some(vec![kids.as_str().unwrap().parse().unwrap()]),
+        ..limits::Limits::default()
+    };
+    limits.set(KID.profile, kid_limits).await.unwrap();
+    let no_tv = limits::Limits { live_tv: limits::LiveTv { watch: false, record: false }, ..limits::Limits::default() };
+    limits.set(GRAN.profile, no_tv).await.unwrap();
+
+    assert_eq!(s.watch("kid", &news, 2, None).await.0, StatusCode::NOT_FOUND, "outside its groups");
+    assert_eq!(s.watch("gran", &cbeebies, 3, None).await.0, StatusCode::FORBIDDEN, "no Live TV");
+    let (status, watching) = s.watch("kid", &cbeebies, 2, None).await;
+    assert_eq!(status, StatusCode::CREATED, "{watching}");
+}
+
+#[tokio::test]
+async fn no_connection_free_says_what_holds_it_and_an_administrator_takes_it_over() {
+    let s = server().await;
+    let (cbeebies, news) = (s.channel("CBeebies").await, s.channel("News 24").await);
+    let (status, sams) = s.watch("sam", &news, 1, None).await;
+    assert_eq!(status, StatusCode::CREATED, "{sams}");
+
+    // Kid's of the same account: it's theirs to take, and they see who.
+    let (status, full) = s.watch("kid", &cbeebies, 2, None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{full}");
+    assert_eq!(full["code"], "no_connection_free");
+    let held = &full["details"]["connections"][0];
+    assert_eq!(held["channel"]["name"], "News 24");
+    assert_eq!(held["provider"], "IPTV");
+    assert_eq!(held["viewers"][0]["name"], "Sam");
+    assert_eq!(held["yours"], true);
+    assert_eq!(held["can_take_over"], true);
+
+    // The owner sees it too, and takes it over.
+    let (status, full) = s.watch("owner", &cbeebies, 3, None).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let held = &full["details"]["connections"][0];
+    assert_eq!(held["can_take_over"], true);
+    let (status, taken) = s.watch("owner", &cbeebies, 3, Some(&held["connection"])).await;
+    assert_eq!(status, StatusCode::CREATED, "{taken}");
+
+    // Sam learns who took it.
+    let (status, ended) = s.report("sam", &sams["session"]).await;
+    assert_eq!(status, StatusCode::GONE);
+    assert_eq!(ended["details"]["reason"], "taken_over");
+    assert_eq!(ended["details"]["by"], "Owner");
+    assert_eq!(ended["details"]["channel"], "CBeebies");
+
+    // A member can't take an administrator's, nor see who holds it.
+    let (status, full) = s.watch("sam", &news, 1, None).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let held = &full["details"]["connections"][0];
+    assert_eq!(held["viewers"][0]["name"], Value::Null);
+    assert_eq!(held["people"], 1);
+    assert_eq!(held["can_take_over"], false);
+    let (status, refused) = s.watch("sam", &news, 1, Some(&held["connection"])).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+}

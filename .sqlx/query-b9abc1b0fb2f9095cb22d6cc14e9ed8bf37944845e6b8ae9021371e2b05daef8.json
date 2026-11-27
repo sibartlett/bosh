@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT provider AS \"provider: Uuid\", feed_id FROM live_feeds\n               WHERE unplayable_since IS NOT NULL AND missing_since IS NULL\n               ORDER BY unplayable_since LIMIT ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "provider: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_feeds",
+            "name": "provider"
+          }
+        }
+      },
+      {
+        "name": "feed_id",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_feeds",
+            "name": "feed_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "b9abc1b0fb2f9095cb22d6cc14e9ed8bf37944845e6b8ae9021371e2b05daef8"
+}

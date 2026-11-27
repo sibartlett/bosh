@@ -3,8 +3,10 @@
 Status: **in progress**. Built (wave 1, server only): the providers (M3U,
 Xtream, HDHomeRun, XMLTV), lineups merged into channels, groups and their
 order, guides, a large lineup's choice, and what each profile sees, with
-its favorites and pins ([As built](#as-built)). Who gets a connection,
-the player, pausing, recordings and Live TV through sources are to come.
+its favorites and pins ([As built](#as-built)). Built (wave 2, server
+only): tuning, who gets a connection and taking one over, and the pause
+buffer ([As built: tuning](#as-built-tuning)). The player, recordings and
+Live TV through sources are to come.
 Meets LIVE-1 to LIVE-6 in the [overview](overview.md#live-tv-live). Starts
 from Pley's Live TV (its `livetv` module and the Live TV part of its API
 doc), and changes how providers combine.
@@ -501,6 +503,84 @@ again every minute until the program ends.
 Every tuner keeps a buffer, 1 to 60 minutes (default 5), that its viewers
 can pause and rewind within. Joining a running tuner starts at live, with
 the buffer behind it.
+
+### As built: tuning
+
+Wave 2 settled these:
+
+- **Where.** The rules are `live::tuning`: sessions and tuners, who gets a
+  connection (`tuning::connections`, rules alone, tested on their own),
+  the pull and the pause buffer. `live-api` reads MPEG-TS (`ts`: the last
+  keyframe of a chunk, the tables, the PMT's codecs) and follows an HLS
+  feed segment by segment (`hls`), joining an audio rendition of its own
+  into the picture's stream, as Pley's tuner did: every provider's
+  `tune_address` takes either. The read proxy is the tuner itself: the
+  server reads the provider, writes the buffer, and players and the
+  transcoder read the buffer, so neither ever sees an address.
+- **Choosing a feed.** A running tuner of the channel first. Then, among
+  the channel's feeds whose provider is open: online before offline, a
+  connection free before none, the quality nearest at or under the
+  device's screen (then larger ones; a feed that doesn't say comes between),
+  the providers' order, the provider's own order. The network's fit isn't
+  weighed yet.
+- **Failing over.** A feed the provider refuses (no connection free, a
+  refused account, not there) gives way at once. One that breaks, ends or
+  sends nothing for 15 s is connected again, 5 times at most with a wait
+  doubling from 0.5 s, counted afresh after 4 MiB came; then the next feed
+  not tried whose provider has a connection free (its own counted free).
+  It's written on in the same buffer, positions going on from the last
+  feed's, so viewers keep their place. Players see `failing_over` in their
+  state meanwhile. When no feed is left the channel is offline and its
+  sessions end (`offline`).
+- **Feeds that don't play.** A feed tuned that gave nothing is offline
+  (`live_feeds.unplayable_since`) until it plays, and its channel is when
+  every feed is. Every 10 minutes, up to 8 of them whose provider has no
+  tuner running are tuned for their first bytes; one that sends is online
+  again. A lineup refresh leaves the mark alone.
+- **The limit** is the administrator's, else the provider's own where it
+  says (asked at most once a minute), else 1. **The reserve** is kept only
+  from paired viewers and recordings, and only when the limit is more
+  than 1; the stored value is used as it is (its default of 1 comes with
+  pairings). A tuner no one watches, lingering, lets its connection go to
+  anyone who needs it.
+- **Recordings** have `Tuning::record`, the hook wave 3 builds on: a
+  claim comes before every viewer, takes a local viewer's connection when
+  none is free (its viewers end with `recording`, told the channel), and
+  is never taken over.
+- **No connection free** answers `409 no_connection_free`, its
+  `details.connections` each connection the channel could use: the
+  provider, its channel, a recording or not, its viewers (names and
+  devices only to administrators and the viewer's own account, and
+  whether each is a small player), how many people, `yours`, and
+  `can_take_over`. Asking again with `take_over` takes it. Those ended
+  get a `live_session_ended` event and their next report or read answers
+  `410` with `reason: taken_over`, `by` and `channel`. Every local viewer
+  is in the home for now, so the taker is always named.
+- **Sessions.** A session lives while its stream is read or it reported
+  in the last 20 s. A tuner with no session lingers 20 s; one whose last
+  viewer stopped on purpose (`DELETE /live/sessions/{id}?on_purpose=true`)
+  stops at once. Watching ends what played on the device (a film, or the
+  last channel: `replaced`), and a film starting ends the device's
+  channel. Watching records the channel for Recently watched.
+- **How it's sent.** The raw MPEG-TS (`/live/streams/{key}/stream.ts`)
+  when the device lists `ts` and plays the PMT's codecs (a starting tuner
+  is waited for, 15 s at most, to know them); else the transcoder's HLS
+  (`…/index.m3u8`), one live channel per tuner, shared, fed from the
+  buffer, keeping as much as the buffer does. Where there's a
+  transcoder, the HLS address comes too, as the raw stream's fallback.
+- **The pause buffer** is on disk in `cache/live/<tuner>`, files of 2 to
+  8 s cut at keyframes, bounded by time (`buffer_minutes`, 1 to 60,
+  default 5) and by size (`buffer_megabytes`, 64 to 65,536, default
+  4,096), the oldest going first. `stream.ts?behind_ms=` starts at the
+  keyframe at or before that far back, tables first: pausing a raw stream
+  is closing it and opening it again from where it was. A reader whose
+  place went starts again from the oldest keyframe held.
+- **Activity** lists live sessions in Now playing with their channel
+  (`work.kind` is `live`, its title the program on now, `channel` beside
+  it) and counts them in its totals; Stop with a message ends one with
+  `reason: stopped`, `stopped_by` and `message`.
+- **Not yet:** a live session doesn't count toward the profile's streams
+  limit.
 
 ## Recordings
 

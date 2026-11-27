@@ -561,15 +561,6 @@ async fn an_hls_feed_with_its_sound_apart_is_joined() {
     let video_pmt = video_only_pmt();
     let segment = [fake::pat(), video_pmt, fake::keyframe(1), fake::frame(), fake::frame()].concat();
     let audio = [id3(90_000), adts(&[1; 200]), adts(&[2; 200])].concat();
-    let mut files = s.feeds.files.lock().unwrap();
-    files.insert(
-        "master.m3u8".into(),
-        b"#EXTM3U\n\
-          #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aac\",NAME=\"English\",DEFAULT=YES,URI=\"audio.m3u8\"\n\
-          #EXT-X-STREAM-INF:BANDWIDTH=2000000,AUDIO=\"aac\"\n\
-          video.m3u8\n"
-            .to_vec(),
-    );
     let media = |ext: &str| {
         let mut text = "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:1\n".to_owned();
         for n in 1..=3 {
@@ -577,13 +568,22 @@ async fn an_hls_feed_with_its_sound_apart_is_joined() {
         }
         text.into_bytes()
     };
-    files.insert("video.m3u8".into(), media("v"));
-    files.insert("audio.m3u8".into(), media("a"));
+    let mut files = HashMap::new();
+    files.insert(
+        "master.m3u8".to_owned(),
+        b"#EXTM3U\n\
+          #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aac\",NAME=\"English\",DEFAULT=YES,URI=\"audio.m3u8\"\n\
+          #EXT-X-STREAM-INF:BANDWIDTH=2000000,AUDIO=\"aac\"\n\
+          video.m3u8\n"
+            .to_vec(),
+    );
+    files.insert("video.m3u8".to_owned(), media("v"));
+    files.insert("audio.m3u8".to_owned(), media("a"));
     for n in 1..=3 {
         files.insert(format!("v{n}.ts"), segment.clone());
         files.insert(format!("a{n}.aac"), audio.clone());
     }
-    drop(files);
+    s.feeds.files.lock().unwrap().extend(files);
     let list = format!("#EXTM3U\n#EXTINF:-1 tvg-id=\"news.uk\",News\n{}/h/master.m3u8\n", s.base);
     let p = s.serve_list("hls", &list).await;
     s.limit(p, 1, 0).await;
@@ -598,8 +598,10 @@ async fn an_hls_feed_with_its_sound_apart_is_joined() {
         got.extend_from_slice(&chunk);
     }
     let sound = got
-        .chunks_exact(188)
-        .filter(|p| ts::packet_pid(p) != fake::VIDEO_PID && ts::packet_pid(p) > fake::PMT_PID)
+        .as_chunks::<188>()
+        .0
+        .iter()
+        .filter(|p| ts::packet_pid(*p) != fake::VIDEO_PID && ts::packet_pid(*p) > fake::PMT_PID)
         .any(|p| ts::payload(p).is_some_and(|pes| pes.starts_with(&[0, 0, 1, 0xc0])));
     assert!(sound, "the rendition's sound is in the stream");
 }

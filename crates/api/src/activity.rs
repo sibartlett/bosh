@@ -18,6 +18,7 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use catalog::ActivityWork;
+use live::tuning::{Delivery, LiveSession};
 use playback::{ClientKind, Live, LiveChange, PlayState, StopNote};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -78,6 +79,24 @@ pub(crate) struct ActivitySession {
     /// What it sends now, in kbps (its stream's bitrate while it plays, 0
     /// paused); null when not known.
     kbps: Option<u32>,
+    /// A Live TV session's channel (`work.kind` is `live`, its title the
+    /// program on now or the channel's name); null for a play session.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    channel: Option<ActivityChannel>,
+}
+
+/// The channel a live session watches.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ActivityChannel {
+    id: Uuid,
+    name: String,
+    number: Option<String>,
+    /// The program on now; null without a guide.
+    program: Option<String>,
+    /// Watched in the small player.
+    small: bool,
+    /// How far behind live it plays, in milliseconds.
+    behind_ms: u64,
 }
 
 /// A profile, as Activity names it.
@@ -218,8 +237,18 @@ pub(crate) async fn sessions(State(state): State<AppState>, headers: HeaderMap) 
         }
     };
     let pictures = pictures(&state, &works).await;
-    let totals = totals(&live);
-    let items = live.into_iter().map(|s| view(s, &profiles, &works, &pictures)).collect();
+    let mut totals = totals(&live);
+    let mut items: Vec<(i64, ActivitySession)> =
+        live.into_iter().map(|s| (s.started_ms, view(s, &profiles, &works, &pictures))).collect();
+    // Live TV's sessions among them (web.md#activity).
+    if let Some(tuning) = state.tuning.get() {
+        let watching: Vec<LiveSession> =
+            tuning.activity().await.into_iter().filter(|s| profiles.contains_key(&s.profile)).collect();
+        add_live_totals(&mut totals, &watching);
+        items.extend(watching.into_iter().map(|s| (s.started_ms, live_view(s, &profiles))));
+        items.sort_by_key(|item| std::cmp::Reverse(item.0));
+    }
+    let items = items.into_iter().map(|(_, item)| item).collect();
     Json(ActivitySessions { items, totals }).into_response()
 }
 
@@ -279,6 +308,94 @@ fn totals(live: &[Live]) -> ActivityTotals {
         }
     }
     t
+}
+
+fn add_live_totals(t: &mut ActivityTotals, watching: &[LiveSession]) {
+    for s in watching {
+        t.playing += 1;
+        if s.state == PlayState::Paused {
+            t.paused += 1;
+        }
+        let kbps = if s.state == PlayState::Paused { 0 } else { u64::from(s.kbps.unwrap_or(0)) };
+        t.kbps += kbps;
+        if s.address.is_some_and(|a| !playback::network::home(a)) {
+            t.away_kbps += kbps;
+        }
+        if s.delivery == Delivery::Hls {
+            t.transcoder += 1;
+        }
+    }
+}
+
+/// A live session, as Activity's card shows it: the channel stands for
+/// the work and the copy.
+fn live_view(s: LiveSession, profiles: &HashMap<Uuid, Profile>) -> ActivitySession {
+    let profile = profiles
+        .get(&s.profile)
+        .map_or_else(|| ActivityProfile { id: s.profile, name: String::new(), picture: None }, profile_view);
+    let client = s.client;
+    let now_ms = s.started_ms.max(s.now.as_ref().map_or(0, |p| p.start));
+    let (position_ms, duration_ms) = match &s.now {
+        Some(program) => {
+            let at = (now_ms - program.start).max(0);
+            (at, Some(program.stop - program.start))
+        }
+        None => (0, None),
+    };
+    ActivitySession {
+        id: s.id,
+        profile,
+        device: ActivityDevice {
+            kind: match client.kind {
+                ClientKind::Browser => DeviceKind::Browser,
+                ClientKind::Jellyfin => DeviceKind::Jellyfin,
+                ClientKind::Cast => DeviceKind::Cast,
+                ClientKind::AirPlay => DeviceKind::Airplay,
+            },
+            name: Some(client.device).filter(|d| !d.is_empty()),
+            app: client.app,
+            user_agent: client.user_agent,
+            cast_by: client.cast_by.and_then(|id| profiles.get(&id)).map(profile_view),
+        },
+        work: ActivityWorkView {
+            id: s.channel.id,
+            kind: "live".to_owned(),
+            title: s.now.as_ref().map_or_else(|| s.channel.name.clone(), |p| p.title.clone()),
+            year: None,
+            show: None,
+            season: None,
+            episode: None,
+            library: None,
+            picture: Some(format!("/api/v1/live/channels/{}/logo", s.channel.id)),
+        },
+        position_ms,
+        duration_ms,
+        state: match s.state {
+            PlayState::Playing => ActivityState::Playing,
+            PlayState::Paused => ActivityState::Paused,
+            PlayState::Buffering | PlayState::Stopped => ActivityState::Buffering,
+        },
+        started: rfc3339(s.started_ms),
+        home: s.address.map(|a| on_home_network(&a.to_string())),
+        address: s.address.map(|a| a.to_string()),
+        method: match s.delivery {
+            Delivery::Ts => PlayMethod::Direct,
+            Delivery::Hls => PlayMethod::Remux,
+        },
+        reasons: Vec::new(),
+        output: None,
+        quality: ActivityQuality { chosen: QualityName::Original, playing: QualityName::Original },
+        copy: ActivityCopy { id: s.channel.id, source: None },
+        kbps: if s.state == PlayState::Paused { Some(0) } else { s.kbps },
+        channel: Some(ActivityChannel {
+            id: s.channel.id,
+            name: s.channel.name,
+            number: s.channel.number,
+            program: s.now.map(|p| p.title),
+            small: s.small,
+            behind_ms: s.behind_ms,
+        }),
+    }
 }
 
 fn view(
@@ -354,6 +471,7 @@ fn view(
             }),
         },
         kbps: s.kbps,
+        channel: None,
     }
 }
 
@@ -422,6 +540,18 @@ pub(crate) async fn stop(
         Ok(profiles) => by_id(profiles),
         Err(err) => return error(err),
     };
+    let by = profiles.get(&viewer.profile).map_or_else(String::new, |p| p.name.clone());
+    // A live session: its player says the message.
+    if let Some(tuning) = state.tuning.get()
+        && tuning.activity().await.iter().any(|s| s.id == id && profiles.contains_key(&s.profile))
+    {
+        let message = body.message.as_deref().and_then(playback::clean_message);
+        return if tuning.stop(id, StopNote { by, message }) {
+            StatusCode::NO_CONTENT.into_response()
+        } else {
+            ApiError::not_found().into_response()
+        };
+    }
     let Some(playback) = state.playback.get() else {
         return ApiError::not_found().into_response();
     };
@@ -434,7 +564,6 @@ pub(crate) async fn stop(
         .as_deref()
         .and_then(playback::clean_message)
         .filter(|_| !matches!(live.client.kind, ClientKind::Cast | ClientKind::AirPlay));
-    let by = profiles.get(&viewer.profile).map_or_else(String::new, |p| p.name.clone());
     if playback.stop(id, StopNote { by, message }).await {
         StatusCode::NO_CONTENT.into_response()
     } else {

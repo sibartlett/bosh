@@ -6451,6 +6451,120 @@
         "x-access": "session"
       }
     },
+    "/api/v1/live/channels/{id}/watch": {
+      "post": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Watches a channel: joins its tuner, or starts one on the best feed with\na connection free (live.md#tuning). What the device played ends. With\nnone free, `no_connection_free` says what holds each, and whether the\ncaller may take one over (`take_over`).",
+        "operationId": "watch_live_channel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The channel's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WatchBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Watching",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Watching"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a watch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The profile doesn't watch Live TV, or can't take that connection over",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such channel the profile sees",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No connection free: `details.connections` says what holds each",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The device plays no raw stream and there's no transcoder",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV, or the channel is offline",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/live/discover": {
       "get": {
         "tags": [
@@ -8288,6 +8402,278 @@
         "x-access": "admin_session"
       }
     },
+    "/api/v1/live/sessions/{id}": {
+      "get": {
+        "tags": [
+          "live"
+        ],
+        "summary": "A live session's state: behind live, the buffer, what's on, a\nfailover.",
+        "operationId": "get_live_session",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The session",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Its state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveSessionState"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The profile doesn't watch Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such session of the profile's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "It ended: `details.reason` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "delete": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Stops a live session.",
+        "operationId": "stop_live_session",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The session",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "on_purpose",
+            "in": "query",
+            "description": "The viewer stopped it (closed the player, pressed stop): its\nconnection is let go at once when no one else watches. Left out,\nthe tuner lingers 20 seconds, for a page reloading.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Stopped"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The profile doesn't watch Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such session of the profile's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "It had ended: `details.reason` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/live/sessions/{id}/report": {
+      "post": {
+        "tags": [
+          "live"
+        ],
+        "summary": "A live player's report: the session is seen, so it lives while its\nplayer plays from what it already has. Answers its state.",
+        "operationId": "report_live_session",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The session",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiveReportBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Its state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveSessionState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a report",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The profile doesn't watch Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such session of the profile's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "It ended: `details.reason` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/live/settings": {
       "get": {
         "tags": [
@@ -8349,7 +8735,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Settings"
+                "$ref": "#/components/schemas/SettingsChange"
               }
             }
           },
@@ -8470,6 +8856,85 @@
           }
         },
         "x-access": "session"
+      }
+    },
+    "/api/v1/live/streams/{key}/{file}": {
+      "get": {
+        "tags": [
+          "live"
+        ],
+        "summary": "A live session's stream: `stream.ts`, the raw MPEG-TS from the buffer,\nread for as long as the player stays; or `index.m3u8` and its segments,\nthe transcoder's HLS. The key in the address is its access. Reading it\nkeeps the session.",
+        "operationId": "get_live_stream",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "description": "The session's stream key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "file",
+            "in": "path",
+            "description": "`stream.ts`, `index.m3u8`, or a segment it names",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "behind_ms",
+            "in": "query",
+            "description": "For `stream.ts`: from this far behind live, in milliseconds, at the\nkeyframe before it (rewinding, or playing on after a pause). Left\nout, from the buffer's last keyframe: live.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The stream, playlist or segment",
+            "content": {
+              "video/mp2t": {}
+            }
+          },
+          "404": {
+            "description": "No such stream",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Its session ended: `details.reason` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV, or the transcoder can't be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "key"
       }
     },
     "/api/v1/me": {
@@ -14155,6 +14620,48 @@
           }
         }
       },
+      "ActivityChannel": {
+        "type": "object",
+        "description": "The channel a live session watches.",
+        "required": [
+          "id",
+          "name",
+          "small",
+          "behind_ms"
+        ],
+        "properties": {
+          "behind_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How far behind live it plays, in milliseconds.",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "number": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "program": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The program on now; null without a guide."
+          },
+          "small": {
+            "type": "boolean",
+            "description": "Watched in the small player."
+          }
+        }
+      },
       "ActivityCopy": {
         "type": "object",
         "description": "The copy it plays.",
@@ -14286,6 +14793,17 @@
               "null"
             ],
             "description": "The address it plays from, where known."
+          },
+          "channel": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ActivityChannel",
+                "description": "A Live TV session's channel (`work.kind` is `live`, its title the\nprogram on now or the channel's name); null for a play session."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "copy": {
             "$ref": "#/components/schemas/ActivityCopy"
@@ -16986,6 +17504,14 @@
           }
         }
       },
+      "DeliveryName": {
+        "type": "string",
+        "description": "How a channel is sent.",
+        "enum": [
+          "ts",
+          "hls"
+        ]
+      },
       "DeviceKind": {
         "type": "string",
         "enum": [
@@ -17677,7 +18203,8 @@
           "pin_needed",
           "pin_locked",
           "queue_kind",
-          "queue_full"
+          "queue_full",
+          "no_connection_free"
         ]
       },
       "EventType": {
@@ -17695,7 +18222,8 @@
           "backups_changed",
           "profile_changed",
           "activity_session",
-          "playback_stopped"
+          "playback_stopped",
+          "live_session_ended"
         ]
       },
       "FieldInfo": {
@@ -19490,6 +20018,146 @@
           "shown": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "LiveChannelBrief": {
+        "type": "object",
+        "description": "A channel, as a session names it.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "number": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "LivePlayState": {
+        "type": "string",
+        "enum": [
+          "playing",
+          "paused",
+          "buffering"
+        ]
+      },
+      "LiveProgramBrief": {
+        "type": "object",
+        "description": "The program on now.",
+        "required": [
+          "title",
+          "start",
+          "stop"
+        ],
+        "properties": {
+          "start": {
+            "type": "string",
+            "description": "RFC 3339."
+          },
+          "stop": {
+            "type": "string"
+          },
+          "subtitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "LiveReportBody": {
+        "type": "object",
+        "description": "A live player's report.",
+        "required": [
+          "state"
+        ],
+        "properties": {
+          "behind_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How far behind live it plays, in milliseconds: what it paused or\nwent back. An HLS player says it; a raw stream's is known.",
+            "minimum": 0
+          },
+          "state": {
+            "$ref": "#/components/schemas/LivePlayState"
+          }
+        },
+        "additionalProperties": false
+      },
+      "LiveSessionState": {
+        "type": "object",
+        "description": "A live session's state, for its player.",
+        "required": [
+          "session",
+          "channel",
+          "delivery",
+          "state",
+          "behind_ms",
+          "held_ms",
+          "failing_over",
+          "connected"
+        ],
+        "properties": {
+          "behind_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How far behind live it plays, in milliseconds.",
+            "minimum": 0
+          },
+          "channel": {
+            "$ref": "#/components/schemas/LiveChannelBrief"
+          },
+          "connected": {
+            "type": "boolean",
+            "description": "The provider sends now."
+          },
+          "delivery": {
+            "$ref": "#/components/schemas/DeliveryName"
+          },
+          "failing_over": {
+            "type": "boolean",
+            "description": "Its feed failed and the next is being tried: the picture may stop\na moment."
+          },
+          "held_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How far back the pause buffer goes, in milliseconds behind live.",
+            "minimum": 0
+          },
+          "now": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LiveProgramBrief",
+                "description": "What's on now; null without a guide."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "session": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "$ref": "#/components/schemas/LivePlayState"
           }
         }
       },
@@ -23839,9 +24507,23 @@
         "type": "object",
         "description": "Live TV's settings.",
         "required": [
-          "days_ahead"
+          "days_ahead",
+          "buffer_minutes",
+          "buffer_megabytes"
         ],
         "properties": {
+          "buffer_megabytes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The most a tuner's pause buffer holds on disk, 64 to 65,536 MB.",
+            "minimum": 0
+          },
+          "buffer_minutes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The pause buffer each tuner keeps, 1 to 60 minutes\n(live.md#pausing-and-rewinding).",
+            "minimum": 0
+          },
           "days_ahead": {
             "type": "integer",
             "format": "int32",
@@ -23849,6 +24531,40 @@
             "minimum": 0
           }
         }
+      },
+      "SettingsChange": {
+        "type": "object",
+        "description": "A change to Live TV's settings: what isn't sent stays.",
+        "properties": {
+          "buffer_megabytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The most a tuner's pause buffer holds on disk, 64 to 65,536 MB.",
+            "minimum": 0
+          },
+          "buffer_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The pause buffer each tuner keeps, 1 to 60 minutes.",
+            "minimum": 0
+          },
+          "days_ahead": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Days of guide kept ahead, 1 to 14.",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
       },
       "SetupCode": {
         "type": "object",
@@ -25405,6 +26121,38 @@
           }
         }
       },
+      "WatchBody": {
+        "type": "object",
+        "description": "Asking to watch a channel.",
+        "required": [
+          "device",
+          "profile"
+        ],
+        "properties": {
+          "device": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The player's own id for the device it runs on: one thing plays on a\ndevice at a time, so what played there ends."
+          },
+          "profile": {
+            "$ref": "#/components/schemas/ProfileBody",
+            "description": "What the device plays: `ts` among its containers, with the\nchannel's codecs, gets the raw stream; else HLS."
+          },
+          "small": {
+            "type": "boolean",
+            "description": "The small player (live.md#the-small-player)."
+          },
+          "take_over": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "A connection to take over, from `no_connection_free`'s details."
+          }
+        },
+        "additionalProperties": false
+      },
       "WatchedChange": {
         "type": "object",
         "description": "What to make a work's watched mark.",
@@ -25470,6 +26218,39 @@
           },
           "watched": {
             "type": "boolean"
+          }
+        }
+      },
+      "Watching": {
+        "type": "object",
+        "description": "A session started.",
+        "required": [
+          "session",
+          "delivery",
+          "stream",
+          "state"
+        ],
+        "properties": {
+          "delivery": {
+            "$ref": "#/components/schemas/DeliveryName"
+          },
+          "hls": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The HLS address, the fallback of a raw stream where there's a\ntranscoder; null otherwise."
+          },
+          "session": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "$ref": "#/components/schemas/LiveSessionState"
+          },
+          "stream": {
+            "type": "string",
+            "description": "The stream's address, as `delivery` says: its key is its access, so\na player plays it without the sign-in."
           }
         }
       },

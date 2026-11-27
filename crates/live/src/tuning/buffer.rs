@@ -290,7 +290,8 @@ impl Writer {
                 span.last = now;
             }
             if let Some(at) = keyframe {
-                state.marks.push_back(Mark { pos: start_of_chunk + at as u64, at: now, keyframe: true });
+                let pos = start_of_chunk.saturating_add_signed(at);
+                state.marks.push_back(Mark { pos, at: now, keyframe: true });
                 self.last_mark = Some(now);
             } else if self.last_mark.is_none_or(|m| now.saturating_sub(m) >= MARK_EVERY) {
                 state.marks.push_back(Mark { pos: start_of_chunk, at: now, keyframe: false });

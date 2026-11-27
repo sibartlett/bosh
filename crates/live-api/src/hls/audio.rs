@@ -191,13 +191,7 @@ impl Rendition {
     /// segment `sequence` is read alongside, as many as come by `by`. Each
     /// may take about its own length; one that fails is read again next
     /// time.
-    pub(super) async fn take(
-        &mut self,
-        fetch: &Fetch,
-        sequence: u64,
-        seconds: f64,
-        by: Duration,
-    ) -> Vec<Sound> {
+    pub(super) async fn take(&mut self, fetch: &Fetch, sequence: u64, seconds: f64, by: Duration) -> Vec<Sound> {
         if !self.active(fetch.now()) {
             return Vec::new();
         }
@@ -209,8 +203,7 @@ impl Rendition {
                 self.read(&segment);
                 continue;
             };
-            let Some(wait) = within(Duration::from_secs_f64(segment.duration.clamp(2.0, 10.0)), by, fetch.now())
-            else {
+            let Some(wait) = within(Duration::from_secs_f64(segment.duration.clamp(2.0, 10.0)), by, fetch.now()) else {
                 break;
             };
             let read = fetch.segment(&at, wait, SEGMENT_BYTES).await;
