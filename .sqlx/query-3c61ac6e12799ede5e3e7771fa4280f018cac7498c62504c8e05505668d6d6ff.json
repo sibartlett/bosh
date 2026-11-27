@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT kind, parent_id AS \"parent?: Uuid\", root_id AS \"root!: Uuid\" FROM works WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "kind",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "parent?: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "parent_id"
+          }
+        }
+      },
+      {
+        "name": "root!: Uuid",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "root_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "3c61ac6e12799ede5e3e7771fa4280f018cac7498c62504c8e05505668d6d6ff"
+}

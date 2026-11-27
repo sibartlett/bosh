@@ -107,7 +107,14 @@ async fn setup() -> Setup {
 
 impl Setup {
     /// A copy of the episode a file's name describes, as a scan adds it.
-    async fn add(&self, folder: &str, show: &str, year: Option<i32>, ids: &[(&'static str, &str)], episode: EpisodeGuess) {
+    async fn add(
+        &self,
+        folder: &str,
+        show: &str,
+        year: Option<i32>,
+        ids: &[(&'static str, &str)],
+        episode: EpisodeGuess,
+    ) {
         let n = self.files.get() + 1;
         self.files.set(n);
         let part = NewPart {

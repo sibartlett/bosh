@@ -152,7 +152,8 @@ fn named<'a>(listed: &Listed<'a>, wanted: &str, exact: bool) -> Vec<&'a Entry> {
 fn episode_pictures<'a>(listed: &Listed<'a>, path: &str) -> Vec<(&'static str, Vec<&'a Entry>)> {
     let (folder, file) = path.rsplit_once('/').unwrap_or(("", path));
     let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
-    let within = |folder: &str, name: &str| if folder.is_empty() { name.to_owned() } else { format!("{folder}/{name}") };
+    let within =
+        |folder: &str, name: &str| if folder.is_empty() { name.to_owned() } else { format!("{folder}/{name}") };
     let stack = listed.kind.stack_key(path);
     let stack = stack.trim_start_matches('/');
     let name = episodes::parse_episode(path, listed.max_year);

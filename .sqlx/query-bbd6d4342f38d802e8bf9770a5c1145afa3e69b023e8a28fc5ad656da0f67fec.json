@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!: Uuid\" FROM works WHERE root_id = ?1 AND kind = 'episode' AND date = ?2\n               ORDER BY \"index\" IS NULL, id LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "bbd6d4342f38d802e8bf9770a5c1145afa3e69b023e8a28fc5ad656da0f67fec"
+}

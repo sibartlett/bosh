@@ -13,13 +13,11 @@
 //! or one the provider didn't list before.
 
 use catalog::{
-    CloseCall, EpisodeFound, MatchCandidate, Metadata, NewArtwork, NewCredit, SeasonFound, ShowFacts, Unmatched,
-    Written,
+    Catalog, CatalogError, CloseCall, EpisodeFound, MatchCandidate, Metadata, NewArtwork, NewCredit, SeasonFound,
+    ShowFacts, Unmatched, Written,
 };
 use futures_util::{StreamExt, stream};
-use metadata_api::{
-    Credit, Episode, MetadataProvider, MovieSearch, ProviderError, SEASONS_AT_MOST, Season, Show,
-};
+use metadata_api::{Credit, Episode, MetadataProvider, MovieSearch, ProviderError, SEASONS_AT_MOST, Season, Show};
 use uuid::Uuid;
 
 use crate::score::{self, Decision};
@@ -54,8 +52,7 @@ impl Matcher {
             return Ok(());
         };
         let asked_in = provider_language(language, country);
-        let tried_before =
-            self.now_ms().saturating_sub(i64::try_from(crate::TRY_AGAIN_AFTER.as_millis()).unwrap_or(0));
+        let tried_before = self.now_ms().saturating_sub(i64::try_from(crate::TRY_AGAIN_AFTER.as_millis()).unwrap_or(0));
         let mut after = None;
         loop {
             if stop() {
@@ -81,7 +78,8 @@ impl Matcher {
                 let Some(work) = works.get(n) else { continue };
                 match outcome {
                     Ok(Outcome::Found(found, close)) => {
-                        let meta = Metadata { language: Some(detail.language.clone()), ..show_metadata(&found.show, country) };
+                        let meta =
+                            Metadata { language: Some(detail.language.clone()), ..show_metadata(&found.show, country) };
                         let written =
                             self.catalog.write_match_with(work, provider.provider(), &meta, close.as_ref()).await?;
                         let show = match written {
@@ -183,14 +181,23 @@ impl Matcher {
         found: &FoundShow,
         language: &str,
     ) -> Result<(), MatchError> {
-        let facts = ShowFacts {
-            status: found.show.status.map(str::to_owned),
-            last_aired: found.show.last_aired.clone(),
-        };
-        let seasons = seasons_found(&found.seasons, language);
-        self.catalog.write_seasons(show, provider.provider(), &facts, &seasons).await?;
+        write_seasons_of(&self.catalog, provider.provider(), show, found, language).await?;
         Ok(())
     }
+}
+
+/// Writes `found`'s seasons and episodes on `show`, matched to it.
+pub async fn write_seasons_of(
+    catalog: &Catalog,
+    provider: &str,
+    show: Uuid,
+    found: &FoundShow,
+    language: &str,
+) -> Result<(), CatalogError> {
+    let facts = ShowFacts { status: found.show.status.map(str::to_owned), last_aired: found.show.last_aired.clone() };
+    let seasons = seasons_found(&found.seasons, language);
+    catalog.write_seasons(show, provider, &facts, &seasons).await?;
+    Ok(())
 }
 
 /// Which show `work` is, and what the provider knows of it, its seasons
@@ -357,7 +364,11 @@ pub fn seasons_found(seasons: &[Season], language: &str) -> Vec<SeasonFound> {
                     artwork: season
                         .pictures
                         .iter()
-                        .map(|p| NewArtwork { kind: p.kind.to_owned(), url: p.url.clone(), language: p.language.clone() })
+                        .map(|p| NewArtwork {
+                            kind: p.kind.to_owned(),
+                            url: p.url.clone(),
+                            language: p.language.clone(),
+                        })
                         .collect(),
                     language: Some(language.to_owned()),
                     ..Metadata::default()
@@ -439,13 +450,20 @@ mod tests {
     #[test]
     fn absolute_numbers_count_across_seasons_after_the_specials() {
         let found = seasons_found(&[season(2, 2), season(0, 3), season(1, 3)], "en");
-        let numbers: Vec<(i64, i64, Option<i64>)> = found
-            .iter()
-            .flat_map(|s| s.episodes.iter().map(move |e| (s.number, e.number, e.absolute)))
-            .collect();
+        let numbers: Vec<(i64, i64, Option<i64>)> =
+            found.iter().flat_map(|s| s.episodes.iter().map(move |e| (s.number, e.number, e.absolute))).collect();
         assert_eq!(
             numbers,
-            [(0, 1, None), (0, 2, None), (0, 3, None), (1, 1, Some(1)), (1, 2, Some(2)), (1, 3, Some(3)), (2, 1, Some(4)), (2, 2, Some(5))]
+            [
+                (0, 1, None),
+                (0, 2, None),
+                (0, 3, None),
+                (1, 1, Some(1)),
+                (1, 2, Some(2)),
+                (1, 3, Some(3)),
+                (2, 1, Some(4)),
+                (2, 2, Some(5))
+            ]
         );
         assert_eq!(found[0].metadata.title, "Specials");
         assert_eq!(found[1].episodes[0].metadata.title, "Episode 1");

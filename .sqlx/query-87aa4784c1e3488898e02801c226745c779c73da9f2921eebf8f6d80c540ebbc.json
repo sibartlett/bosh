@@ -1,0 +1,124 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT e.id AS \"id!: Uuid\", e.\"index\" AS \"number?: i64\", e.title, e.summary, e.date, e.runtime,\n                      (SELECT n.number FROM episode_numbers n WHERE n.work_id = e.id AND n.\"order\" = 'absolute')\n                        AS \"absolute?: f64\",\n                      IFNULL((SELECT SUM(lw.copies) FROM library_works lw WHERE lw.work_id = e.id\n                         AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2)))), 0) AS \"copies!: i64\",\n                      IFNULL((SELECT SUM(lw.reachable) FROM library_works lw WHERE lw.work_id = e.id\n                         AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2)))), 0) AS \"reachable!: i64\",\n                      (SELECT c.duration FROM copies c WHERE c.work_id = e.id AND c.duration IS NOT NULL\n                         ORDER BY c.added DESC LIMIT 1) AS \"duration?: i64\"\n               FROM works e WHERE e.parent_id = ?1 AND e.kind = 'episode'\n               ORDER BY e.\"index\" IS NULL, e.\"index\", e.date, e.title, e.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "number?: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "index"
+          }
+        }
+      },
+      {
+        "name": "title",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "summary",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "summary"
+          }
+        }
+      },
+      {
+        "name": "date",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "date"
+          }
+        }
+      },
+      {
+        "name": "runtime",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "runtime"
+          }
+        }
+      },
+      {
+        "name": "absolute?: f64",
+        "ordinal": 6,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "episode_numbers",
+            "name": "number"
+          }
+        }
+      },
+      {
+        "name": "copies!: i64",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "reachable!: i64",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "duration?: i64",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "copies",
+            "name": "duration"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "87aa4784c1e3488898e02801c226745c779c73da9f2921eebf8f6d80c540ebbc"
+}

@@ -12,8 +12,8 @@ use sqlx::{Sqlite, Transaction};
 use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 
-use crate::shows::EpisodeGuess;
 use crate::local::{ArtworkSidecar, NfoSidecar, SubtitleSidecar, artwork_of, local_artwork, nfo_of, subtitles_of};
+use crate::shows::EpisodeGuess;
 use crate::{Access, Catalog, CatalogError, next_seq, now_ms};
 
 /// How long a file is missing before its copies go: a file replaced in two
@@ -1078,15 +1078,7 @@ impl Candidate {
             Some(episode) => crate::shows::names_episode(tx, row.work, episode).await?,
             None => row.named,
         };
-        Ok(Self {
-            id: copy,
-            work: row.work,
-            by_owner: row.by_owner,
-            named,
-            ours: 0,
-            kept: false,
-            left: false,
-        })
+        Ok(Self { id: copy, work: row.work, by_owner: row.by_owner, named, ours: 0, kept: false, left: false })
     }
 }
 

@@ -5170,7 +5170,7 @@
           {
             "name": "provider",
             "in": "query",
-            "description": "Looks a work up by its id instead of searching: `tmdb`, or `imdb`\n(looked up on TMDB).",
+            "description": "Looks a work up by its id instead of searching: `tmdb`, or `imdb`\n(looked up on TMDB), or for a show `tvdb` too.",
             "required": false,
             "schema": {
               "type": "string"
@@ -5193,6 +5193,15 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "What's searched for: `movie` (when not given) or `show`.",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -6248,566 +6257,6 @@
           },
           "410": {
             "description": "The session ended. Stopped by an administrator in Activity, `details.stopped_by` names them and `details.message` is their message (plain text, or null)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "x-access": "session"
-      }
-    },
-    "/api/v1/playback/{session}/queue": {
-      "get": {
-        "tags": [
-          "playback"
-        ],
-        "summary": "The session's queue: what plays now, Up next, and the source's next\nthree. For the session's own profile, and administrators (Activity).",
-        "operationId": "get_queue",
-        "parameters": [
-          {
-            "name": "session",
-            "in": "path",
-            "description": "The playback session",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The queue",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/QueueAnswer"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not signed in",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`other_profile`: another profile's session",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No such session playing, or not the account's",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "x-access": "session"
-      },
-      "post": {
-        "tags": [
-          "playback"
-        ],
-        "summary": "Play next or Add to queue: by the session's own profile, each title\nchecked against that profile's limits. A title it doesn't see answers\n`not_found`, and nothing is added.",
-        "operationId": "add_to_queue",
-        "parameters": [
-          {
-            "name": "session",
-            "in": "path",
-            "description": "The playback session",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AddBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "The queue, changed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/QueueAnswer"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The body isn't an add, or names more than 100 titles",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not signed in",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`other_profile`, or an administrator, who only removes and clears",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No such session, or a title the session's profile doesn't see",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "`queue_kind`: music and video don't mix; `queue_full`: at its limit",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "`not_supported`: a title that's never queued, or a Jellyfin app's own queue",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too many changes",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "x-access": "session"
-      },
-      "delete": {
-        "tags": [
-          "playback"
-        ],
-        "summary": "Empties Up next (the source stays): by the session's own profile, or an\nadministrator (Activity's Clear the queue).",
-        "operationId": "clear_queue",
-        "parameters": [
-          {
-            "name": "session",
-            "in": "path",
-            "description": "The playback session",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The queue, cleared",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/QueueAnswer"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not signed in",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`other_profile`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No such session",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "A Jellyfin app's own queue",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too many changes",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "x-access": "session"
-      }
-    },
-    "/api/v1/playback/{session}/queue/shuffle": {
-      "post": {
-        "tags": [
-          "playback"
-        ],
-        "summary": "Puts Up next in a random order, once: by the session's own profile.",
-        "operationId": "shuffle_queue",
-        "parameters": [
-          {
-            "name": "session",
-            "in": "path",
-            "description": "The playback session",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The queue, shuffled",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/QueueAnswer"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not signed in",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`other_profile`, or an administrator",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No such session",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "A Jellyfin app's own queue",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too many changes",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "x-access": "session"
-      }
-    },
-    "/api/v1/playback/{session}/queue/{entry}": {
-      "delete": {
-        "tags": [
-          "playback"
-        ],
-        "summary": "Takes an entry out of Up next: by the session's own profile, or an\nadministrator. One already gone answers the queue as it is.",
-        "operationId": "remove_from_queue",
-        "parameters": [
-          {
-            "name": "session",
-            "in": "path",
-            "description": "The playback session",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "entry",
-            "in": "path",
-            "description": "The entry to remove",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The queue",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/QueueAnswer"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not signed in",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`other_profile`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No such session",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "A Jellyfin app's own queue",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too many changes",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "x-access": "session"
-      }
-    },
-    "/api/v1/playback/{session}/queue/{entry}/move": {
-      "post": {
-        "tags": [
-          "playback"
-        ],
-        "summary": "Moves an entry of Up next after another, or first: by the session's\nown profile. Either entry gone answers `conflict`, with the queue as it\nis in `details.queue`.",
-        "operationId": "move_in_queue",
-        "parameters": [
-          {
-            "name": "session",
-            "in": "path",
-            "description": "The playback session",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "entry",
-            "in": "path",
-            "description": "The entry to move",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/MoveBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "The queue, changed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/QueueAnswer"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The body isn't a move",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not signed in",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`other_profile`, or an administrator",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No such session",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "`conflict`: an entry is gone; `details.queue` is the queue now",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "A Jellyfin app's own queue",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too many changes",
             "content": {
               "application/json": {
                 "schema": {
@@ -9272,6 +8721,124 @@
         "x-access": "session"
       }
     },
+    "/api/v1/shows/{id}": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "A show with its seasons.",
+        "operationId": "get_show",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The show's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The show",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShowDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such show",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/shows/{id}/seasons/{number}": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "A season of a show, with its episodes and the profile's place in each.",
+        "operationId": "get_season",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The show's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "number",
+            "in": "path",
+            "description": "The season's number: 0 for specials",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The season",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeasonDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such show or season",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/streams/{key}/{file}": {
       "get": {
         "tags": [
@@ -10853,29 +10420,6 @@
           }
         }
       },
-      "AddBody": {
-        "type": "object",
-        "description": "Titles to add to a queue, and where.",
-        "required": [
-          "works",
-          "at"
-        ],
-        "properties": {
-          "at": {
-            "$ref": "#/components/schemas/AtName",
-            "description": "`next` puts them at the front of Up next, in the order given (Play\nnext); `last` at its end (Add to queue)."
-          },
-          "works": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "description": "Films and episodes, or a playlist or a collection (its items, in\norder): at most 100."
-          }
-        },
-        "additionalProperties": false
-      },
       "AddDevice": {
         "type": "object",
         "description": "A device to add.",
@@ -10889,23 +10433,6 @@
           }
         },
         "additionalProperties": false
-      },
-      "AddedByAnswer": {
-        "type": "object",
-        "required": [
-          "profile",
-          "device"
-        ],
-        "properties": {
-          "device": {
-            "type": "string",
-            "description": "The device's name, as it's shown."
-          },
-          "profile": {
-            "type": "string",
-            "format": "uuid"
-          }
-        }
       },
       "AddedConnection": {
         "type": "object",
@@ -11408,13 +10935,6 @@
         "enum": [
           "direct",
           "stream"
-        ]
-      },
-      "AtName": {
-        "type": "string",
-        "enum": [
-          "next",
-          "last"
         ]
       },
       "AudioOutput": {
@@ -11924,7 +11444,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "`movie`."
+            "description": "`movie` or `show`."
           },
           "original_title": {
             "type": [
@@ -12056,14 +11576,6 @@
           "device": {
             "type": "string",
             "description": "The device's id, as the device list gives it."
-          },
-          "queue_from": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid",
-            "description": "The playback session whose queue goes with the cast: what plays\nhere moving to the device (playback.md#the-queue). The profile's own\nonly."
           },
           "start_ms": {
             "type": [
@@ -12409,14 +11921,6 @@
                 ],
                 "format": "uuid",
                 "description": "The copy chosen on the work's page; left out, the server\nchooses."
-              },
-              "queue_from": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "format": "uuid",
-                "description": "The playback session whose queue goes with it: what plays on the\nsender moving here (playback.md#the-queue). The sender's own\nprofile's only."
               },
               "start_ms": {
                 "type": [
@@ -12974,14 +12478,6 @@
           "quality": {
             "$ref": "#/components/schemas/QualityAnswer"
           },
-          "queue_kept": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "description": "Up next's count, when this session picked up the queue the device\nleft earlier: said once (\"Your queue from earlier is still here\").",
-            "minimum": 0
-          },
           "reasons": {
             "type": "array",
             "items": {
@@ -13118,48 +12614,125 @@
           }
         }
       },
-      "EntryAnswer": {
+      "EpisodeInfo": {
         "type": "object",
-        "description": "A title in a queue.",
+        "description": "An episode, as a season's list shows it.",
         "required": [
           "id",
-          "work",
-          "kind",
-          "title"
+          "title",
+          "copies",
+          "available",
+          "watched"
         ],
         "properties": {
-          "added_by": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/AddedByAnswer",
-                "description": "Who added it, and from which device."
-              },
-              {
-                "type": "null"
-              }
-            ]
+          "absolute": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Its number counted from the show's first episode, specials aside."
+          },
+          "available": {
+            "type": "boolean",
+            "description": "Whether one of them plays now."
+          },
+          "copies": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its copies in the libraries the profile sees: none for one not\nhere (missing, or yet to air)."
+          },
+          "date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it aired (or airs), `YYYY-MM-DD`."
           },
           "duration_ms": {
             "type": [
               "integer",
               "null"
             ],
-            "format": "int64"
+            "format": "int64",
+            "description": "Its newest copy's duration that's known."
           },
-          "episode": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The work: what `/works/{id}` and a play request name."
+          },
+          "number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Its number in its season, in the aired order."
+          },
+          "resume": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ResumeInfo",
+                "description": "Where the profile may resume it, if anywhere."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "runtime_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How long it runs, as the provider says."
+          },
+          "still": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PictureInfo",
+                "description": "Its still, once fetched or found beside its file."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "watched": {
+            "type": "boolean",
+            "description": "Whether the profile has watched it."
+          }
+        }
+      },
+      "EpisodeShow": {
+        "type": "object",
+        "description": "The show an episode found is in, and where.",
+        "required": [
+          "id",
+          "title"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
             "type": [
               "integer",
               "null"
             ],
             "format": "int64"
-          },
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "description": "The entry's own id: moves and removals name it."
-          },
-          "kind": {
-            "$ref": "#/components/schemas/EntryKindName"
           },
           "season": {
             "type": [
@@ -13168,29 +12741,10 @@
             ],
             "format": "int64"
           },
-          "show": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "An episode's show."
-          },
           "title": {
             "type": "string"
-          },
-          "work": {
-            "type": "string",
-            "format": "uuid"
           }
         }
-      },
-      "EntryKindName": {
-        "type": "string",
-        "enum": [
-          "film",
-          "episode",
-          "track"
-        ]
       },
       "Error": {
         "type": "object",
@@ -13250,9 +12804,7 @@
           "wrong_pin",
           "wrong_password",
           "pin_needed",
-          "pin_locked",
-          "queue_kind",
-          "queue_full"
+          "pin_locked"
         ]
       },
       "EventType": {
@@ -13458,24 +13010,6 @@
           }
         }
       },
-      "FromBody": {
-        "type": "object",
-        "description": "What a session was started from.",
-        "required": [
-          "kind",
-          "id"
-        ],
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/SourceKindName"
-          }
-        },
-        "additionalProperties": false
-      },
       "HealthView": {
         "type": "object",
         "description": "How a connection is.",
@@ -13505,13 +13039,6 @@
             "description": "`online`, `degraded` or `offline`."
           }
         }
-      },
-      "HeldByName": {
-        "type": "string",
-        "enum": [
-          "server",
-          "app"
-        ]
       },
       "HiddenChange": {
         "type": "object",
@@ -14797,7 +14324,7 @@
           },
           "provider": {
             "type": "string",
-            "description": "`tmdb`, or `imdb` (looked up on TMDB)."
+            "description": "`tmdb`, or `imdb` (looked up on TMDB), or for a show `tvdb` too."
           }
         }
       },
@@ -14865,21 +14392,6 @@
             "description": "The owner's name (their main profile's), for the words that name\nwho runs the server (\"Ask Sam to add one\"). Left out while it can't\nbe read."
           }
         }
-      },
-      "MoveBody": {
-        "type": "object",
-        "description": "Where an entry moves.",
-        "properties": {
-          "after": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid",
-            "description": "The entry it goes after; null, first."
-          }
-        },
-        "additionalProperties": false
       },
       "NamedRef": {
         "type": "object",
@@ -15074,39 +14586,6 @@
           }
         },
         "additionalProperties": false
-      },
-      "NextAnswer": {
-        "type": "object",
-        "description": "What plays next, near the end.",
-        "required": [
-          "entry",
-          "from_source",
-          "autoplay",
-          "count_s",
-          "still_watching"
-        ],
-        "properties": {
-          "autoplay": {
-            "type": "boolean",
-            "description": "Count down `count_s` seconds, with Play now and Stay, then play it.\nFalse: offer it and wait (autoplay off, or Still watching?)."
-          },
-          "count_s": {
-            "type": "integer",
-            "format": "int32",
-            "minimum": 0
-          },
-          "entry": {
-            "$ref": "#/components/schemas/EntryAnswer"
-          },
-          "from_source": {
-            "type": "boolean",
-            "description": "From the source (the show, playlist or collection), rather than Up\nnext."
-          },
-          "still_watching": {
-            "type": "boolean",
-            "description": "Three titles played on their own in a row: ask \"Still watching?\"\nand wait for a press."
-          }
-        }
       },
       "OfferedQuality": {
         "type": "object",
@@ -15631,10 +15110,6 @@
             "format": "int64",
             "description": "The audio track, by its stream index; left out, the server chooses."
           },
-          "autoplayed": {
-            "type": "boolean",
-            "description": "The player played it on its own, at the end of the one before\n(autoplay): after three in a row with nothing touched, the next waits."
-          },
           "copy": {
             "type": [
               "string",
@@ -15647,25 +15122,6 @@
             "type": "string",
             "format": "uuid",
             "description": "The player's own id for the device it runs on, the same each time:\na device plays one session at a time."
-          },
-          "entry": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid",
-            "description": "The queue's entry it plays, with `replaces` (playback.md#the-queue):\nit leaves Up next, and those before it stay."
-          },
-          "from": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/FromBody",
-                "description": "What it's played from: a show, a playlist or a collection, whose\nnext titles follow Up next. Left out (and no `entry`), the queue has\nno source; Up next stays."
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "keep_previous": {
             "type": "boolean",
@@ -15696,14 +15152,6 @@
                 "type": "null"
               }
             ]
-          },
-          "queue_from": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid",
-            "description": "The session whose queue goes with it: what played on another device\nmoved here (a browser's to a cast device). The profile's own only."
           },
           "replaces": {
             "type": [
@@ -16026,33 +15474,6 @@
           "buffering"
         ]
       },
-      "PlayingChangeRequest": {
-        "type": "object",
-        "description": "A change to how a profile plays: each left out to keep it.",
-        "properties": {
-          "autoplay": {
-            "type": [
-              "boolean",
-              "null"
-            ],
-            "description": "What's next in the queue plays after a 10-second count at the\ncredits."
-          }
-        },
-        "additionalProperties": false
-      },
-      "PlayingView": {
-        "type": "object",
-        "description": "How a profile plays, wherever it watches: set only by itself\n(playback.md#the-queue).",
-        "required": [
-          "autoplay"
-        ],
-        "properties": {
-          "autoplay": {
-            "type": "boolean",
-            "description": "What's next in the queue plays after a 10-second count at the\ncredits."
-          }
-        }
-      },
       "ProblemInfo": {
         "type": "object",
         "description": "A file the probe couldn't read.",
@@ -16271,17 +15692,6 @@
             ],
             "description": "1 to 64 characters."
           },
-          "playing": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/PlayingChangeRequest",
-                "description": "How it plays: only what changes. The profile's own alone, as its\nappearance."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "subtitle_language": {
             "type": [
               "string",
@@ -16309,8 +15719,7 @@
           "name",
           "role",
           "main",
-          "appearance",
-          "playing"
+          "appearance"
         ],
         "properties": {
           "appearance": {
@@ -16334,10 +15743,6 @@
               "null"
             ],
             "description": "Its picture's address; none without one."
-          },
-          "playing": {
-            "$ref": "#/components/schemas/PlayingView",
-            "description": "How it plays: its autoplay (playback.md#the-queue)."
           },
           "role": {
             "$ref": "#/components/schemas/RoleName"
@@ -16441,7 +15846,6 @@
           "has_pin",
           "subtitles",
           "appearance",
-          "playing",
           "created"
         ],
         "properties": {
@@ -16489,9 +15893,6 @@
               "null"
             ],
             "description": "Its picture's address; none without one."
-          },
-          "playing": {
-            "$ref": "#/components/schemas/PlayingView"
           },
           "role": {
             "$ref": "#/components/schemas/RoleName"
@@ -16593,117 +15994,6 @@
           "8m",
           "4m",
           "2m"
-        ]
-      },
-      "QueueAnswer": {
-        "type": "object",
-        "description": "A session's queue, as its profile sees it.",
-        "required": [
-          "session",
-          "version",
-          "kind",
-          "next",
-          "held_by",
-          "autoplay"
-        ],
-        "properties": {
-          "autoplay": {
-            "type": "boolean",
-            "description": "The session's profile's autoplay."
-          },
-          "held_by": {
-            "$ref": "#/components/schemas/HeldByName",
-            "description": "`app`: a Jellyfin app's own queue, shown as it reports it and read\nonly."
-          },
-          "kind": {
-            "$ref": "#/components/schemas/QueueKindName"
-          },
-          "next": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/EntryAnswer"
-            },
-            "description": "Up next: the titles added by hand, in the order they play."
-          },
-          "now": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/EntryAnswer",
-                "description": "What plays now."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "session": {
-            "type": "string",
-            "format": "uuid",
-            "description": "The playback session whose queue it is."
-          },
-          "source": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/SourceAnswer",
-                "description": "What the session was started from, and its next three."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "version": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Goes up with each change: a client asks again when it moves.",
-            "minimum": 0
-          }
-        }
-      },
-      "QueueInfo": {
-        "type": "object",
-        "description": "A target's queue, in short ([playback.md](../../../specs/playback.md#the-queue)).",
-        "required": [
-          "session",
-          "version",
-          "count"
-        ],
-        "properties": {
-          "count": {
-            "type": "integer",
-            "description": "The entries in Up next.",
-            "minimum": 0
-          },
-          "first": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/EntryAnswer",
-                "description": "The first of them."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "session": {
-            "type": "string",
-            "format": "uuid",
-            "description": "The session whose queue it is."
-          },
-          "version": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Goes up with every change.",
-            "minimum": 0
-          }
-        }
-      },
-      "QueueKindName": {
-        "type": "string",
-        "description": "What a queue holds: films and episodes, or music.",
-        "enum": [
-          "video",
-          "audio"
         ]
       },
       "QuickConnectApproval": {
@@ -17406,17 +16696,6 @@
                 "type": "null"
               }
             ]
-          },
-          "next": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/NextAnswer",
-                "description": "What plays next, from 30 seconds before the end (playback.md#the-queue):\nplayed with `replaces` this session and its `entry`."
-              },
-              {
-                "type": "null"
-              }
-            ]
           }
         }
       },
@@ -17488,10 +16767,6 @@
           },
           "state": {
             "$ref": "#/components/schemas/ReportState"
-          },
-          "touched": {
-            "type": "boolean",
-            "description": "Someone touched the player since its last report (a key, a tap):\nautoplay counts its titles in a row afresh."
           },
           "waiting": {
             "oneOf": [
@@ -17850,6 +17125,135 @@
             "items": {
               "$ref": "#/components/schemas/TitleFound"
             }
+          }
+        }
+      },
+      "SeasonDetail": {
+        "type": "object",
+        "description": "A season with its episodes.",
+        "required": [
+          "id",
+          "show",
+          "number",
+          "title",
+          "episodes"
+        ],
+        "properties": {
+          "episodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EpisodeInfo"
+            },
+            "description": "Its episodes in order; any its files name without a number (by\ndate, until the show is matched) after."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "poster": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PictureInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "show": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Its show."
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "SeasonInfo": {
+        "type": "object",
+        "description": "A season of a show, with its episodes counted.",
+        "required": [
+          "id",
+          "number",
+          "title",
+          "episodes",
+          "aired",
+          "copied",
+          "available",
+          "watched"
+        ],
+        "properties": {
+          "aired": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Those aired by today (an episode without a date counts)."
+          },
+          "available": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Those with a copy that plays now."
+          },
+          "copied": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Those with a copy here, in the libraries the profile sees."
+          },
+          "date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its first episode's air date."
+          },
+          "episodes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The episodes it has, here or not."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "integer",
+            "format": "int64",
+            "description": "0 for specials."
+          },
+          "poster": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PictureInfo",
+                "description": "Its poster, else none: a client shows the show's."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "watched": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Those the profile has watched."
           }
         }
       },
@@ -18341,6 +17745,168 @@
           }
         }
       },
+      "ShowDetail": {
+        "type": "object",
+        "description": "A show, as its page shows it.",
+        "required": [
+          "id",
+          "title",
+          "genres",
+          "ids",
+          "credits",
+          "origin",
+          "episode_order",
+          "available",
+          "seasons"
+        ],
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "Whether one of its episodes plays now."
+          },
+          "backdrop": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PictureInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "content_rating": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its age rating (`TV-MA`) in the library's country, when known."
+          },
+          "credits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreditInfo"
+            },
+            "description": "Who's in it and who made it: cast in order, then crew by role,\nits creators as `creator`. Guest stars are each episode's."
+          },
+          "episode_order": {
+            "type": "string",
+            "description": "The order its episodes are numbered and played in: `aired`, `dvd`\nor `absolute` (catalog.md#show-orders)."
+          },
+          "first_aired": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its first episode's air date and its last aired so far, specials\naside, `YYYY-MM-DD`."
+          },
+          "genres": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Its genres, in the provider's order."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ids": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProviderId"
+            },
+            "description": "Its providers' ids, by provider and then value."
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Its labels: for administrators and accounts' main profiles only,\nand empty for everyone else."
+          },
+          "last_aired": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "library": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WorkLibrary",
+                "description": "The first library it's in, in the libraries' order: where its page\ngoes back to."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "next_aired": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When its next episode airs, after today."
+          },
+          "origin": {
+            "type": "string",
+            "description": "`provider` once matched online, `unidentified` while it's titled\nas its folders' names say, or `owners_own`."
+          },
+          "original_title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its title in its own language, once matched."
+          },
+          "poster": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PictureInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "seasons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SeasonInfo"
+            },
+            "description": "Its seasons in order, specials last."
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`continuing`, `ended` or `canceled`, once matched."
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tagline": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
       "ShowMode": {
         "type": "string",
         "description": "How shown labels show.",
@@ -18454,35 +18020,6 @@
         ],
         "description": "How a Jellyfin app signed in."
       },
-      "SourceAnswer": {
-        "type": "object",
-        "description": "What a session was started from.",
-        "required": [
-          "kind",
-          "id",
-          "title",
-          "next"
-        ],
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/SourceKindName"
-          },
-          "next": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/EntryAnswer"
-            },
-            "description": "Its next three, which play in order once Up next is played."
-          },
-          "title": {
-            "type": "string"
-          }
-        }
-      },
       "SourceAudioView": {
         "type": "object",
         "required": [
@@ -18506,15 +18043,6 @@
             ]
           }
         }
-      },
-      "SourceKindName": {
-        "type": "string",
-        "description": "What a session's source is.",
-        "enum": [
-          "show",
-          "playlist",
-          "collection"
-        ]
       },
       "SourceVideoView": {
         "type": "object",
@@ -18835,17 +18363,6 @@
             ],
             "description": "Why the last thing it was asked to play didn't play, for people: a\ncast device that failed after it took the command."
           },
-          "queue": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/QueueInfo",
-                "description": "What its session's queue holds, for a remote's bar: where it plays\na session whose queue the server holds and this profile reaches.\nThe whole queue is read from `GET /playback/{session}/queue`."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "reachable": {
             "type": "boolean",
             "description": "Whether this profile's commands reach it. A player on another\nprofile of the account is listed, without what it plays, but can't\nbe controlled until switching profile lands (phase 1b)."
@@ -18997,7 +18514,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "`movie` so far; `show`, `episode` and the other kinds of work as\nthey come."
+            "description": "`movie`, `show` or `episode` so far; the other kinds of work as\nthey come."
           },
           "original_title": {
             "type": [
@@ -19011,6 +18528,17 @@
               {
                 "$ref": "#/components/schemas/PictureInfo",
                 "description": "Its poster, once fetched."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "show": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EpisodeShow",
+                "description": "An episode's show, and its season and number there."
               },
               {
                 "type": "null"
@@ -19719,7 +19247,7 @@
           "copies": {
             "type": "integer",
             "format": "int64",
-            "description": "How many copies it has in the libraries the profile sees."
+            "description": "How many copies it has in the libraries the profile sees; for a\nshow, how many of its episodes have one."
           },
           "id": {
             "type": "string",
@@ -19768,6 +19296,14 @@
                 "type": "null"
               }
             ]
+          },
+          "seasons": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "A show's seasons, specials aside."
           },
           "summary": {
             "type": [

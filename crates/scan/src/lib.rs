@@ -20,10 +20,10 @@
 
 pub mod artwork;
 pub mod episodes;
-mod kinds;
 mod fingerprint;
 #[cfg(test)]
 mod fuzz;
+mod kinds;
 mod languages;
 pub mod media;
 pub mod names;
@@ -35,15 +35,15 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
-use kinds::{Kind, Name};
 use catalog::{
-    ArtworkSidecar, Catalog, CatalogError, FileFacts, Group, GroupFile, GroupPart, KnownFile, LocalFields,
-    Named, NfoSidecar,
+    ArtworkSidecar, Catalog, CatalogError, FileFacts, Group, GroupFile, GroupPart, KnownFile, LocalFields, Named,
+    NfoSidecar,
 };
 use context::Context;
 use futures_util::StreamExt;
 use integrations::Connections;
 use jobs::{BoxFuture, Class, Done, Handler, JobCx, JobError};
+use kinds::{Kind, Name};
 use sources_api::{Entry, EntryKind, MAX_LISTING, Source, SourceError, SourcePath};
 use uuid::Uuid;
 

@@ -143,7 +143,8 @@ mod tests {
 
     #[test]
     fn an_episode_guesses_its_show_from_its_folder_and_its_show_nfo() {
-        let name = Kind::Shows.parse("Severance (2022) {tvdb-371980}/Season 01/Severance - S01E02 - Half Loop.mkv", 2028);
+        let name =
+            Kind::Shows.parse("Severance (2022) {tvdb-371980}/Season 01/Severance - S01E02 - Half Loop.mkv", 2028);
         let guess = name.guess(None);
         assert_eq!(guess.kind, "episode");
         assert_eq!(guess.title, "Severance");

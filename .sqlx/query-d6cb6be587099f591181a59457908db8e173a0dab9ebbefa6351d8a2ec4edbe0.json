@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT w.root_id AS \"w!: Uuid\" FROM files f\n               JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id JOIN works w ON w.id = c.work_id\n               WHERE f.location_id = ?1 AND f.path LIKE ?2 ESCAPE '\\' AND w.kind = 'episode' AND c.origin = 'scanned'\n               LIMIT 4",
+  "describe": {
+    "columns": [
+      {
+        "name": "w!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "root_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d6cb6be587099f591181a59457908db8e173a0dab9ebbefa6351d8a2ec4edbe0"
+}

@@ -1079,8 +1079,12 @@ pub(crate) struct WorkInfo {
     kind: String,
     title: String,
     year: Option<i64>,
-    /// How many copies it has in the libraries the profile sees.
+    /// How many copies it has in the libraries the profile sees; for a
+    /// show, how many of its episodes have one.
     copies: i64,
+    /// A show's seasons, specials aside.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    seasons: Option<i64>,
     /// Whether one of them plays now: its files are there, and can be read.
     /// A copy in a library the profile doesn't see never counts.
     available: bool,
@@ -1136,17 +1140,21 @@ pub(crate) async fn cards(
     let mut posters = state.catalog.chosen_pictures(&ids, "poster").await?;
     let mut backdrop = if backdrops { state.catalog.chosen_pictures(&ids, "backdrop").await? } else { HashMap::new() };
     let mut data = state.catalog.people_data(profile, &ids).await?;
+    let shows: Vec<Uuid> = works.iter().filter(|w| w.kind == "show").map(|w| w.id).collect();
+    let seasons = if shows.is_empty() { HashMap::new() } else { state.catalog.season_counts(&shows).await? };
     Ok(works
         .into_iter()
         .filter_map(|w| {
             let facts = facts.remove(&w.id)?;
             let data = data.remove(&w.id).unwrap_or_default();
+            let seasons = (w.kind == "show").then(|| seasons.get(&w.id).copied().unwrap_or(0));
             Some(WorkInfo {
                 id: w.id,
                 kind: w.kind,
                 title: w.title,
                 year: w.year,
                 copies: w.copies,
+                seasons,
                 available: w.reachable > 0,
                 origin: facts.origin,
                 original_title: facts.original_title,

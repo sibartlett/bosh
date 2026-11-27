@@ -214,6 +214,12 @@ pub(crate) struct WorkLibrary {
     kind: String,
 }
 
+impl From<catalog::Library> for WorkLibrary {
+    fn from(library: catalog::Library) -> Self {
+        Self { id: library.id, name: library.name, kind: library.kind }
+    }
+}
+
 /// A copy of a work, with what it offers to choose before it plays.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct CopyInfo {
@@ -402,7 +408,7 @@ async fn detail(
         available: copies.iter().any(|c| c.available),
         poster: catalog.chosen_picture(id, "poster").await?.map(|p| PictureInfo::new(id, p)),
         backdrop: catalog.chosen_picture(id, "backdrop").await?.map(|p| PictureInfo::new(id, p)),
-        library: library.map(|l| WorkLibrary { id: l.id, name: l.name, kind: l.kind }),
+        library: library.map(WorkLibrary::from),
         watched: data.watched,
         resume: data.resume.map(ResumeInfo::from),
         held: data.held.map(ResumeInfo::from),
@@ -431,7 +437,7 @@ fn file_info(part: &catalog::PartToPlay) -> FileInfo {
     }
 }
 
-fn internal(err: &CatalogError) -> Response {
+pub(crate) fn internal(err: &CatalogError) -> Response {
     tracing::error!("the catalog can't be read: {err}");
     ApiError::new(ErrorCode::Internal, "errors.catalogUnreadable").into_response()
 }

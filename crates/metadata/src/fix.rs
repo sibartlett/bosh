@@ -2,8 +2,11 @@
 //! administrator searches the provider for candidates, scored as matching
 //! scores them with why, or looks a work up by an id, and the work becomes
 //! the one chosen, with the works named alike beside it when asked. Fix the
-//! match on a work's page and Needs a match both come here. Asked as a person waits (interactive): it's their choice, so it's
-//! taken whatever the score, and never second-guessed by matching after.
+//! match on a work's page and Needs a match both come here. Asked as a
+//! person waits (interactive): it's their choice, so it's taken whatever
+//! the score, and never second-guessed by matching after. A movie is
+//! matched to a movie, and a show to a show, with its seasons and
+//! episodes ([`crate::shows`]).
 
 use catalog::{Catalog, CatalogError, Written};
 use integrations::{Connections, StoreError};
@@ -14,6 +17,20 @@ use crate::score;
 
 /// The most candidates a search gives.
 pub const CANDIDATES_AT_MOST: usize = 10;
+
+/// What's searched for, or looked up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wanted {
+    Movie,
+    Show,
+}
+
+impl Wanted {
+    /// What a work of `kind` is matched to: a show for a show, else a movie.
+    pub fn of(kind: &str) -> Self {
+        if kind == "show" { Self::Show } else { Self::Movie }
+    }
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum FixError {
@@ -66,22 +83,33 @@ pub enum Fixed {
     Stale,
 }
 
-/// Candidates for a movie titled `title`, of `year`, best first, scored as
-/// matching scores them; `language` is the provider's, as
+/// Candidates for a movie or show titled `title`, of `year`, best first,
+/// scored as matching scores them; `language` is the provider's, as
 /// [`crate::provider_language`] makes it.
 pub async fn candidates(
     connections: &Connections,
+    wanted: Wanted,
     title: &str,
     year: Option<i32>,
     language: &str,
 ) -> Result<Vec<Candidate>, FixError> {
     let provider = crate::provider(connections).await?.ok_or(FixError::NoProvider)?;
     let mut search = MovieSearch { title: title.to_owned(), year, language: language.to_owned() };
-    let mut found = provider.search_movies(&search).await?;
+    let provider_ref = provider.as_ref();
+    let searched = |search: &MovieSearch| {
+        let search = search.clone();
+        async move {
+            match wanted {
+                Wanted::Movie => provider_ref.search_movies(&search).await,
+                Wanted::Show => provider_ref.search_shows(&search).await,
+            }
+        }
+    };
+    let mut found = searched(&search).await?;
     // Releases a year off, and namesakes, as matching looks for them.
     if year.is_some() {
         search.year = None;
-        for candidate in provider.search_movies(&search).await? {
+        for candidate in searched(&search).await? {
             if !found.iter().any(|known| known.id == candidate.id) {
                 found.push(candidate);
             }
@@ -94,39 +122,48 @@ pub async fn candidates(
         .collect())
 }
 
-/// The movie `provider_name` (`tmdb`, or `imdb` looked up on TMDB) calls
-/// `id`, as a candidate to choose; `None` if the provider has no such
-/// movie.
+/// The movie or show `provider_name` (`tmdb`, or `imdb` or, for a show,
+/// `tvdb` looked up on TMDB) calls `id`, as a candidate to choose; `None`
+/// if the provider has no such work.
 pub async fn look_up(
     connections: &Connections,
+    wanted: Wanted,
     provider_name: &str,
     id: &str,
     language: &str,
 ) -> Result<Option<Candidate>, FixError> {
     let provider = crate::provider(connections).await?.ok_or(FixError::NoProvider)?;
-    let Some(own) = own_id(provider.as_ref(), provider_name, id).await? else {
+    let Some(own) = own_id(provider.as_ref(), wanted, provider_name, id).await? else {
         return Ok(None);
     };
-    let Some(movie) = provider.movie(&own, language).await? else {
-        return Ok(None);
+    let (title, original_title, year, pictures) = match wanted {
+        Wanted::Movie => {
+            let Some(movie) = provider.movie(&own, language).await? else { return Ok(None) };
+            (movie.title, movie.original_title, movie.year, movie.pictures)
+        }
+        Wanted::Show => {
+            let Some(show) = provider.show(&own, language).await? else { return Ok(None) };
+            (show.title, show.original_title, show.year, show.pictures)
+        }
     };
     Ok(Some(Candidate {
         provider: provider.provider(),
         id: own,
-        title: movie.title,
-        original_title: movie.original_title,
-        year: movie.year,
+        title,
+        original_title,
+        year,
         score: 100,
         same_title: false,
         years_off: None,
-        poster: movie.pictures.iter().find(|p| p.kind == "poster").map(|p| p.url.clone()),
+        poster: pictures.iter().find(|p| p.kind == "poster").map(|p| p.url.clone()),
         reasons: Vec::new(),
     }))
 }
 
-/// The provider's own id for the movie `provider_name` calls `id`.
+/// The provider's own id for the movie or show `provider_name` calls `id`.
 async fn own_id(
     provider: &dyn MetadataProvider,
+    wanted: Wanted,
     provider_name: &str,
     id: &str,
 ) -> Result<Option<String>, ProviderError> {
@@ -134,7 +171,10 @@ async fn own_id(
     if provider_name == provider.provider() {
         Ok(Some(id.to_owned()))
     } else {
-        provider.find_movie(provider_name, id).await
+        match wanted {
+            Wanted::Movie => provider.find_movie(provider_name, id).await,
+            Wanted::Show => provider.find_show(provider_name, id).await,
+        }
     }
 }
 
@@ -168,9 +208,9 @@ fn describe(
 }
 
 /// Makes `work` the movie `provider` (`tmdb`, or `imdb` looked up) calls
-/// `id`: its ids, metadata, artwork and credits replaced by that movie's,
-/// what the owner set kept. A work waiting in Needs a match is matched the
-/// same way.
+/// `id`, or for a show, the show: its ids, metadata, artwork and credits
+/// replaced by that work's, what the owner set kept; a show's seasons and
+/// episodes too. A work waiting in Needs a match is matched the same way.
 pub async fn rematch(
     catalog: &Catalog,
     connections: &Connections,
@@ -233,18 +273,42 @@ async fn rematch_one(
             (defaults.language, defaults.country)
         }
     };
-    let Some(own) = own_id(provider.as_ref(), provider_name, id).await? else {
+    let Some(kind) = catalog.work_kind(work).await? else {
+        return Ok((Fixed::Stale, None));
+    };
+    let wanted = Wanted::of(&kind);
+    let Some(own) = own_id(provider.as_ref(), wanted, provider_name, id).await? else {
         return Ok((Fixed::NotFound, None));
     };
-    let Some(movie) = provider.movie(&own, &crate::provider_language(&language, &country)).await? else {
-        return Ok((Fixed::NotFound, None));
+    let asked_in = crate::provider_language(&language, &country);
+    let (found, show) = match wanted {
+        Wanted::Movie => {
+            let Some(movie) = provider.movie(&own, &asked_in).await? else {
+                return Ok((Fixed::NotFound, None));
+            };
+            (crate::metadata(&movie, &country), None)
+        }
+        Wanted::Show => {
+            let Some(show) = crate::shows::fetch(provider.as_ref(), &own, &asked_in).await? else {
+                return Ok((Fixed::NotFound, None));
+            };
+            (crate::shows::show_metadata(&show.show, &country), Some(show))
+        }
     };
-    let found = catalog::Metadata { language: Some(language.clone()), ..crate::metadata(&movie, &country) };
+    let found = catalog::Metadata { language: Some(language.clone()), ..found };
     let fixed = match catalog.write_metadata(work, revision, provider.provider(), &found, true).await? {
         Written::Matched => Fixed::Matched,
         Written::Merged { into } => Fixed::Merged { into },
         Written::KeptApart => Fixed::KeptApart,
         Written::Stale => Fixed::Stale,
     };
+    let target = match fixed {
+        Fixed::Matched => Some(work),
+        Fixed::Merged { into } => Some(into),
+        _ => None,
+    };
+    if let (Some(target), Some(show)) = (target, &show) {
+        crate::shows::write_seasons_of(catalog, provider.provider(), target, show, &language).await?;
+    }
     Ok((fixed, Some((provider.provider(), found))))
 }

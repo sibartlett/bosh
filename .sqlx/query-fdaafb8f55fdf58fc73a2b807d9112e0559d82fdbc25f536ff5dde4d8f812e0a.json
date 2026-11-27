@@ -1,0 +1,47 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT lw.library_id AS \"library!: Uuid\", COUNT(*) AS \"copies!: i64\",\n                  SUM(CASE WHEN lw.reachable > 0 THEN 1 ELSE 0 END) AS \"reachable!: i64\", MAX(lw.added) AS \"added?: i64\"\n           FROM library_works lw JOIN works e ON e.id = lw.work_id\n           WHERE e.kind = 'episode' AND (e.parent_id = ?1 OR e.root_id = ?1) AND lw.copies > 0\n           GROUP BY lw.library_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "library!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "library_works",
+            "name": "library_id"
+          }
+        }
+      },
+      {
+        "name": "copies!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "reachable!: i64",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "added?: i64",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "fdaafb8f55fdf58fc73a2b807d9112e0559d82fdbc25f536ff5dde4d8f812e0a"
+}

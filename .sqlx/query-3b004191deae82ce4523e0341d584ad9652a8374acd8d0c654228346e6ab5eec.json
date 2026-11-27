@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM library_works WHERE work_id = ?1 AND library_id NOT IN (SELECT unhex(value) FROM json_each(?2))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "3b004191deae82ce4523e0341d584ad9652a8374acd8d0c654228346e6ab5eec"
+}

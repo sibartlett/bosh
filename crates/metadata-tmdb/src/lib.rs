@@ -399,9 +399,8 @@ impl MetadataProvider for Client {
                 return Ok(None);
             }
             let season = number.to_string();
-            let found: Option<tv::TmdbSeason> = self
-                .get_json_up_to(&["tv", show, "season", &season], &[("language", language)], MOVIE_AT_MOST)
-                .await?;
+            let found: Option<tv::TmdbSeason> =
+                self.get_json_up_to(&["tv", show, "season", &season], &[("language", language)], MOVIE_AT_MOST).await?;
             Ok(found.map(|season| season.into_season(number)))
         })
     }
@@ -418,10 +417,7 @@ impl MetadataProvider for Client {
         })
     }
 
-    fn search_shows<'a>(
-        &'a self,
-        search: &'a MovieSearch,
-    ) -> BoxFuture<'a, metadata_api::Result<Vec<MovieCandidate>>> {
+    fn search_shows<'a>(&'a self, search: &'a MovieSearch) -> BoxFuture<'a, metadata_api::Result<Vec<MovieCandidate>>> {
         Box::pin(async move {
             let Some(title) = bounded(&search.title, TEXT_AT_MOST) else {
                 return Ok(Vec::new());

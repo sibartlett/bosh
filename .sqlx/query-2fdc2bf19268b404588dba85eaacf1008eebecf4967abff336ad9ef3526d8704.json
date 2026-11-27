@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO works (id, kind, root_id, language, title, sort_title, year, origin, field_sources, added, seq)\n         VALUES (?1, 'show', ?1, ?2, ?3, ?4, ?5, 'unidentified', '{\"title\":\"generated\",\"year\":\"generated\"}', ?6, ?7)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "2fdc2bf19268b404588dba85eaacf1008eebecf4967abff336ad9ef3526d8704"
+}

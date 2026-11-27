@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE works SET parent_id = ?2, root_id = ?3, seq = ?4 WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "02d6e50f84b3f31aa274f9630672562c66bfeca3f9c3b97b28166b9883273cb7"
+}

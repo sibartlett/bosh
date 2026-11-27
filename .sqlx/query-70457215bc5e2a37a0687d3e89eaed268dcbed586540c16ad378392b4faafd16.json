@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM copy_parts WHERE copy_id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "70457215bc5e2a37a0687d3e89eaed268dcbed586540c16ad378392b4faafd16"
+}

@@ -7,7 +7,7 @@ and country, which a library follows when it's added without its own, or
 when it's set to follow them again (it records which of its language and
 country follow the server's: one set for it stays, even set to the
 server's own) (a library that moves to another forgets when its waiting
-works were last looked up, so they are looked up again at once), and what a scan of a movie library writes:
+works were last looked up, so they are looked up again at once), and what a scan of a movie or show library writes:
 unidentified works with their copies, files and parts, a file's fingerprint,
 moves, files missing for a day and then removed, and each work's
 availability per library; what matching writes: a provider's ids and
@@ -48,6 +48,12 @@ first. Not yet in search: characters, collections and Live TV. And
 [access](#access): profiles' limits in every query that lists, counts,
 finds or opens works, people or copies; works' labels; and each work's age
 from its rating.
+Of shows: the show, its seasons and its episodes as works, made from
+their files and then from their provider ([Kinds](#kinds), [Show
+orders](#show-orders)), a double episode's copies sharing its file
+([Copies](#copies)), each season's and show's availability from its
+episodes', and what a show's page reads ([Availability and
+wants](#availability-and-wants)).
 Meets LIB-1 to LIB-8 and LIB-11, and the catalog's side of LIVE-3, AUTO-1 and SRC-8,
 in the [overview](overview.md#requirements).
 
@@ -139,6 +145,13 @@ The hierarchy is fixed per kind; a work's parent is always of the kind the
 table says. `root` is the top of its tree (the show, artist, podcast), kept
 on every work for listings.
 
+Built for shows: a season is titled `Season N`, or `Specials` for 0,
+until its provider names it; its episodes are listed by their number,
+then those without one by date. A season isn't found by search (its
+show and episodes are). A child takes its root's age (`min_age`), so an
+age limit on a show hides its episodes too. An episode's ids are kept
+under the kind `episode`.
+
 ### Fields
 
 Every work has the common fields; kinds add their own:
@@ -176,6 +189,14 @@ providers give (DVD and absolute come from TheTVDB). Watched marks,
 progress and edits stay with their episodes when the order changes.
 Seasons are made for the show's order. Anime and other shows where files
 use absolute numbers match by `absolute` whatever the order shown.
+
+Built: the `aired` and `absolute` numbers from TMDB, in
+`episode_numbers` (an absolute number counts the episodes of seasons 1
+on, specials aside); the order is `aired` for every show, set when it's
+first matched. An episode a file numbers absolutely, or by its air date,
+is placed by them once the show is matched. Not yet: DVD order (TMDB
+gives it only through episode groups), and the owner choosing the
+order.
 
 ## Files and copies
 
@@ -215,7 +236,9 @@ Parts cover the cases one file per copy doesn't:
 - **A double episode in one file**: two copies (one per episode), each a
   part of the same file, with start and end times where chapters say. With
   no chapters, both copies are the whole file: playing either plays it, and
-  finishing it marks both episodes watched.
+  finishing it marks both episodes watched. Built: the first episode's
+  copy holds the file, and each other's is its follower
+  (`copies.part_of`), with the same parts, going when it goes.
 - **An album as one file with a cue sheet**: one copy per track, each a
   part of that file with its times.
 
@@ -305,7 +328,11 @@ A work's state on this server comes from two places:
 
 A show or artist is available to a person when any of its children are;
 listings say how many of the children the person may see are available
-(12 of 24 episodes).
+(12 of 24 episodes). Built for shows: a season's and a show's row for a
+library count their episodes with a copy there and those reachable, and
+were added when their newest episode was; a show's page counts each
+season's episodes, those aired, those here in the libraries the profile
+sees, those that play now and those it has watched.
 
 ### When works go
 

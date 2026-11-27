@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT e.id AS \"id!: Uuid\" FROM works e\n               WHERE e.root_id = ?1 AND e.kind = 'episode' AND e.\"index\" IS NULL\n                 AND ((?2 IS NOT NULL AND EXISTS (SELECT 1 FROM episode_numbers n WHERE n.work_id = e.id\n                                                  AND n.\"order\" = 'absolute' AND n.number = ?2))\n                      OR (?3 IS NOT NULL AND e.date = ?3))\n               ORDER BY e.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "7ec685c8ef76368fc7f501a2e73c0ae336cedd2d047ea4204226abe0978061a7"
+}

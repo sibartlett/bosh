@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT c.id AS \"id!: Uuid\" FROM copy_parts p JOIN copies c ON c.id = p.copy_id\n                       WHERE p.file_id = ?1 AND c.origin = 'scanned'",
+  "query": "SELECT id AS \"id!: Uuid\" FROM works WHERE parent_id = ?1 AND kind = 'episode' AND \"index\" = ?2\n               ORDER BY id LIMIT 1",
   "describe": {
     "columns": [
       {
@@ -9,18 +9,18 @@
         "type_info": "Blob",
         "origin": {
           "Table": {
-            "table": "copies",
+            "table": "works",
             "name": "id"
           }
         }
       }
     ],
     "parameters": {
-      "Right": 1
+      "Right": 2
     },
     "nullable": [
       true
     ]
   },
-  "hash": "4dfae9cf831f7a3448ec0f0ed3f06696db928848e0f29ed1fce2dd36b124faa6"
+  "hash": "26229fb46f8e56dc44f2d4ff2a620681f1456e6bf0a5c0c3ab39026e638742ad"
 }

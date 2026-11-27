@@ -1,0 +1,361 @@
+//! A show's page (the mockup's, before web.md has it; catalog.md#kinds,
+//! #availability-and-wants): the show with its
+//! facts, credits and seasons, and a season's episodes with their numbers,
+//! air dates, stills, copies and the profile's place in each. An episode is
+//! a work, so `/works/{id}` has the rest of it (its guest stars and crew,
+//! its copies' files and tracks).
+
+use axum::Json;
+use axum::extract::rejection::PathRejection;
+use axum::extract::{Path, State};
+use axum::http::HeaderMap;
+use axum::response::{IntoResponse, Response};
+use catalog::{Access, CatalogError};
+use serde::Serialize;
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use crate::AppState;
+use crate::artwork::PictureInfo;
+use crate::error::ApiError;
+use crate::libraries::{ProviderId, ResumeInfo};
+use crate::people::CreditInfo;
+use crate::works::{WorkLibrary, internal};
+
+/// A show, as its page shows it.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ShowDetail {
+    id: Uuid,
+    title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    year: Option<i64>,
+    /// Its title in its own language, once matched.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    original_title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    summary: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tagline: Option<String>,
+    /// Its genres, in the provider's order.
+    genres: Vec<String>,
+    /// Its labels: for administrators and accounts' main profiles only,
+    /// and empty for everyone else.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    labels: Vec<String>,
+    /// Its age rating (`TV-MA`) in the library's country, when known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    content_rating: Option<String>,
+    /// Its providers' ids, by provider and then value.
+    ids: Vec<ProviderId>,
+    /// Who's in it and who made it: cast in order, then crew by role,
+    /// its creators as `creator`. Guest stars are each episode's.
+    credits: Vec<CreditInfo>,
+    /// `provider` once matched online, `unidentified` while it's titled
+    /// as its folders' names say, or `owners_own`.
+    origin: String,
+    /// `continuing`, `ended` or `canceled`, once matched.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    status: Option<String>,
+    /// The order its episodes are numbered and played in: `aired`, `dvd`
+    /// or `absolute` (catalog.md#show-orders).
+    episode_order: String,
+    /// Its first episode's air date and its last aired so far, specials
+    /// aside, `YYYY-MM-DD`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    first_aired: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_aired: Option<String>,
+    /// When its next episode airs, after today.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    next_aired: Option<String>,
+    /// Whether one of its episodes plays now.
+    available: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    poster: Option<PictureInfo>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    backdrop: Option<PictureInfo>,
+    /// The first library it's in, in the libraries' order: where its page
+    /// goes back to.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    library: Option<WorkLibrary>,
+    /// Its seasons in order, specials last.
+    seasons: Vec<SeasonInfo>,
+}
+
+/// A season of a show, with its episodes counted.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct SeasonInfo {
+    id: Uuid,
+    /// 0 for specials.
+    number: i64,
+    title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    summary: Option<String>,
+    /// Its first episode's air date.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    date: Option<String>,
+    /// The episodes it has, here or not.
+    episodes: i64,
+    /// Those aired by today (an episode without a date counts).
+    aired: i64,
+    /// Those with a copy here, in the libraries the profile sees.
+    copied: i64,
+    /// Those with a copy that plays now.
+    available: i64,
+    /// Those the profile has watched.
+    watched: i64,
+    /// Its poster, else none: a client shows the show's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    poster: Option<PictureInfo>,
+}
+
+/// A season with its episodes.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct SeasonDetail {
+    id: Uuid,
+    /// Its show.
+    show: Uuid,
+    number: i64,
+    title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    summary: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    poster: Option<PictureInfo>,
+    /// Its episodes in order; any its files name without a number (by
+    /// date, until the show is matched) after.
+    episodes: Vec<EpisodeInfo>,
+}
+
+/// An episode, as a season's list shows it.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct EpisodeInfo {
+    /// The work: what `/works/{id}` and a play request name.
+    id: Uuid,
+    /// Its number in its season, in the aired order.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    number: Option<i64>,
+    /// Its number counted from the show's first episode, specials aside.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    absolute: Option<f64>,
+    title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    summary: Option<String>,
+    /// When it aired (or airs), `YYYY-MM-DD`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    date: Option<String>,
+    /// How long it runs, as the provider says.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    runtime_ms: Option<i64>,
+    /// Its newest copy's duration that's known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    duration_ms: Option<i64>,
+    /// Its copies in the libraries the profile sees: none for one not
+    /// here (missing, or yet to air).
+    copies: i64,
+    /// Whether one of them plays now.
+    available: bool,
+    /// Its still, once fetched or found beside its file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    still: Option<PictureInfo>,
+    /// Whether the profile has watched it.
+    watched: bool,
+    /// Where the profile may resume it, if anywhere.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    resume: Option<ResumeInfo>,
+}
+
+/// A show with its seasons.
+#[utoipa::path(
+    get,
+    path = "/shows/{id}",
+    operation_id = "get_show",
+    tag = "libraries",
+    params(("id" = Uuid, Path, description = "The show's id")),
+    responses(
+        (status = 200, description = "The show", body = ShowDetail),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 404, description = "There's no such show", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn get(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    let Some(viewer) = state.auth.viewer(&headers).await else {
+        return ApiError::unauthorized().into_response();
+    };
+    let Ok(Path(id)) = id else {
+        return ApiError::not_found().into_response();
+    };
+    let effective = match crate::profile_limits::effective(&state, &viewer).await {
+        Ok(effective) => effective,
+        Err(response) => return *response,
+    };
+    let labels = match crate::profile_limits::sees_labels(&state, &viewer).await {
+        Ok(labels) => labels,
+        Err(response) => return *response,
+    };
+    match show(&state, viewer.profile, labels, &effective.access, id).await {
+        Ok(Some(detail)) => Json(detail).into_response(),
+        Ok(None) => ApiError::not_found().into_response(),
+        Err(err) => internal(&err),
+    }
+}
+
+/// Whether `access` sees `show`, a show: as if there were none otherwise.
+async fn sees_show(state: &AppState, access: &Access, show: Uuid) -> Result<bool, CatalogError> {
+    Ok(state.catalog.work_summaries(access, &[show]).await?.get(&show).is_some_and(|w| w.kind == "show"))
+}
+
+async fn show(
+    state: &AppState,
+    profile: Uuid,
+    with_labels: bool,
+    access: &Access,
+    id: Uuid,
+) -> Result<Option<ShowDetail>, CatalogError> {
+    let catalog = &state.catalog;
+    let Some(work) = catalog.work_summaries(access, &[id]).await?.remove(&id).filter(|w| w.kind == "show") else {
+        return Ok(None);
+    };
+    let (Some(facts), Some(own)) = (catalog.work_facts(&[id]).await?.remove(&id), catalog.show_facts(id).await?) else {
+        return Ok(None);
+    };
+    let seasons = catalog.show_seasons(access, profile, id).await?;
+    let season_ids: Vec<Uuid> = seasons.iter().map(|s| s.id).collect();
+    let mut posters = catalog.chosen_pictures(&season_ids, "poster").await?;
+    let library = catalog.libraries_of(access, id).await?.into_iter().next();
+    let labels = if with_labels { catalog.work_labels(id).await? } else { Vec::new() };
+    let credits = catalog.credits(id).await?.into_iter().map(CreditInfo::from).collect();
+    Ok(Some(ShowDetail {
+        id,
+        title: work.title,
+        year: work.year,
+        original_title: facts.original_title,
+        summary: facts.summary,
+        tagline: own.tagline,
+        genres: facts.genres,
+        labels,
+        content_rating: facts.content_rating,
+        ids: facts.ids.into_iter().map(|(provider, value)| ProviderId { provider, value }).collect(),
+        credits,
+        origin: facts.origin,
+        status: own.status,
+        episode_order: own.episode_order,
+        first_aired: own.first_aired,
+        last_aired: own.last_aired,
+        next_aired: own.next_aired,
+        available: work.reachable > 0,
+        poster: catalog.chosen_picture(id, "poster").await?.map(|p| PictureInfo::new(id, p)),
+        backdrop: catalog.chosen_picture(id, "backdrop").await?.map(|p| PictureInfo::new(id, p)),
+        library: library.map(WorkLibrary::from),
+        seasons: seasons
+            .into_iter()
+            .map(|s| SeasonInfo {
+                poster: posters.remove(&s.id).map(|p| PictureInfo::new(s.id, p)),
+                id: s.id,
+                number: s.number,
+                title: s.title,
+                summary: s.summary,
+                date: s.date,
+                episodes: s.episodes,
+                aired: s.aired,
+                copied: s.copied,
+                available: s.reachable,
+                watched: s.watched,
+            })
+            .collect(),
+    }))
+}
+
+/// A season of a show, with its episodes and the profile's place in each.
+#[utoipa::path(
+    get,
+    path = "/shows/{id}/seasons/{number}",
+    operation_id = "get_season",
+    tag = "libraries",
+    params(
+        ("id" = Uuid, Path, description = "The show's id"),
+        ("number" = i64, Path, description = "The season's number: 0 for specials"),
+    ),
+    responses(
+        (status = 200, description = "The season", body = SeasonDetail),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 404, description = "There's no such show or season", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn season(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    path: Result<Path<(Uuid, i64)>, PathRejection>,
+) -> Response {
+    let Some(viewer) = state.auth.viewer(&headers).await else {
+        return ApiError::unauthorized().into_response();
+    };
+    let Ok(Path((id, number))) = path else {
+        return ApiError::not_found().into_response();
+    };
+    let effective = match crate::profile_limits::effective(&state, &viewer).await {
+        Ok(effective) => effective,
+        Err(response) => return *response,
+    };
+    match season_detail(&state, viewer.profile, &effective.access, id, number).await {
+        Ok(Some(detail)) => Json(detail).into_response(),
+        Ok(None) => ApiError::not_found().into_response(),
+        Err(err) => internal(&err),
+    }
+}
+
+async fn season_detail(
+    state: &AppState,
+    profile: Uuid,
+    access: &Access,
+    show: Uuid,
+    number: i64,
+) -> Result<Option<SeasonDetail>, CatalogError> {
+    let catalog = &state.catalog;
+    if !sees_show(state, access, show).await? {
+        return Ok(None);
+    }
+    let Some((id, episodes)) = catalog.season_episodes(access, show, number).await? else {
+        return Ok(None);
+    };
+    let Some(season) = catalog.show_seasons(access, profile, show).await?.into_iter().find(|s| s.id == id) else {
+        return Ok(None);
+    };
+    let ids: Vec<Uuid> = episodes.iter().map(|e| e.id).collect();
+    let mut stills = catalog.chosen_pictures(&ids, "thumb").await?;
+    let mut data = catalog.people_data(profile, &ids).await?;
+    Ok(Some(SeasonDetail {
+        id,
+        show,
+        number: season.number,
+        title: season.title,
+        summary: season.summary,
+        poster: catalog.chosen_picture(id, "poster").await?.map(|p| PictureInfo::new(id, p)),
+        episodes: episodes
+            .into_iter()
+            .map(|e| {
+                let data = data.remove(&e.id).unwrap_or_default();
+                EpisodeInfo {
+                    still: stills.remove(&e.id).map(|p| PictureInfo::new(e.id, p)),
+                    id: e.id,
+                    number: e.number,
+                    absolute: e.absolute,
+                    title: e.title,
+                    summary: e.summary,
+                    date: e.date,
+                    runtime_ms: e.runtime,
+                    duration_ms: e.duration,
+                    copies: e.copies,
+                    available: e.reachable > 0,
+                    watched: data.watched,
+                    resume: data.resume.map(ResumeInfo::from),
+                }
+            })
+            .collect(),
+    }))
+}

@@ -22,7 +22,14 @@ the works named alike in its folder when it's waiting; its editable
 details, `GET` and `PATCH /works/{id}/fields`; its pictures to choose
 from, `GET /works/{id}/artwork` and `/artwork/options/{option}`, and the
 choice, `PUT /works/{id}/artwork/{kind}`; and scanning its folder,
-`POST /works/{id}/scan`), the profile's
+`POST /works/{id}/scan`), a show with its facts, credits, order, air
+dates and seasons counted (`/api/v1/shows/{id}`) and a season's episodes,
+with their numbers, air dates, stills, copies and the profile's place
+(`/api/v1/shows/{id}/seasons/{number}`; an episode is a work, so
+`/works/{id}` has its guest stars and copies), the candidates of a show
+(`kind=show`, and TheTVDB ids for one) and its match by hand, a show's
+seasons on its card, and an episode found by search with its show and
+number, the profile's
 place and watched state in listings, marking a work watched or unwatched
 (`PUT /api/v1/works/{id}/watched`) and taking it off Continue Watching
 (`PUT /api/v1/works/{id}/hidden`), each with Undo by sending the state
@@ -643,7 +650,7 @@ Where each family is specified. Every route is in the OpenAPI document.
 | Everyone's accounts, invitations | `/accounts/…`, `/invitations/…` | [accounts.md](accounts.md) |
 | Limits and labels | `/profiles/{id}/limits`, `/profiles/{id}/sees`, `/labels`, `/works/{id}/labels`, `/limits/ratings` | [accounts.md](accounts.md#limits) |
 | Quick Connect approval | `/quick-connect/…`, `/other-apps/settings` | [jellyfin.md](jellyfin.md#quick-connect), [accounts.md](accounts.md#quick-connect-approval) |
-| Libraries, works, people, search | `/libraries/…`, `/works/…`, `/people/…`, `/search` | [catalog.md](catalog.md) |
+| Libraries, works, shows, people, search | `/libraries/…`, `/works/…`, `/shows/…`, `/people/…`, `/search` | [catalog.md](catalog.md) |
 | Matching by hand | `/metadata/candidates`, `/metadata/posters/…`, `/works/{id}/match`, `/libraries/needs-match/…` | [scanning.md](scanning.md#needs-a-match), [web.md](web.md#a-works-page) |
 | Home and rows | `/home`, `/libraries/{id}/home` | This page; rows in [catalog.md](catalog.md) |
 | People's data | `/works/{id}/watched`, `/works/{id}/hidden`, `/works/{id}/progress`, `/my-list`, `/history`, `/ratings` | [catalog.md](catalog.md#peoples-data) |

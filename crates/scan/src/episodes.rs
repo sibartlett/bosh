@@ -71,9 +71,8 @@ static CROSS: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)(?:^|[^a-z0-9])(\d{1,2
 /// More episodes after one of `1x02`: `-1x03`, `x03`, `-03`.
 static MORE_CROSS: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)^[ ._]*(-?)[ ._]*(?:\d{1,2})?x(\d{2,3})"));
 /// A date: `2026-11-22`, `2026.11.22`.
-static DATE: LazyLock<Regex> = LazyLock::new(|| {
-    re(r"(?:^|[^0-9])((?:19|20)\d{2})[-. _](0[1-9]|1[0-2])[-. _](0[1-9]|[12]\d|3[01])(?:$|[^0-9])")
-});
+static DATE: LazyLock<Regex> =
+    LazyLock::new(|| re(r"(?:^|[^0-9])((?:19|20)\d{2})[-. _](0[1-9]|1[0-2])[-. _](0[1-9]|[12]\d|3[01])(?:$|[^0-9])"));
 /// A bare number after a word for one: `E05`, `Ep 5`, `Episode 05`.
 static EPISODE_WORD: LazyLock<Regex> =
     LazyLock::new(|| re(r"(?i)(?:^|[^a-z0-9])(?:e|ep|episode)[ ._-]?(\d{1,4})(?:v\d)?(?:$|[^0-9a-z])"));
@@ -210,7 +209,9 @@ fn numbers(stem: &str) -> Numbers {
     let blank = blank_brackets(stem);
     let text = blank.as_str();
     if let Some(caps) = SEASON_EPISODE.captures(text) {
-        let (Some(whole), Some(s), Some(e)) = (caps.get(0), caps.get(1), caps.get(2)) else { return Numbers::default() };
+        let (Some(whole), Some(s), Some(e)) = (caps.get(0), caps.get(1), caps.get(2)) else {
+            return Numbers::default();
+        };
         let first: u32 = e.as_str().parse().unwrap_or(0);
         let (episodes, end) = more(text, whole.end(), first, &MORE_E, true);
         return Numbers {
@@ -222,7 +223,9 @@ fn numbers(stem: &str) -> Numbers {
         };
     }
     if let Some(caps) = CROSS.captures(text) {
-        let (Some(whole), Some(s), Some(e)) = (caps.get(0), caps.get(1), caps.get(2)) else { return Numbers::default() };
+        let (Some(whole), Some(s), Some(e)) = (caps.get(0), caps.get(1), caps.get(2)) else {
+            return Numbers::default();
+        };
         let first: u32 = e.as_str().parse().unwrap_or(0);
         let end = e.end();
         let (episodes, end) = more(text, end, first, &MORE_CROSS, false);
@@ -253,7 +256,7 @@ fn numbers(stem: &str) -> Numbers {
             return None;
         }
         // A version after the number (`137v2`) is no title's.
-        let rest = text[number.end()..].as_bytes();
+        let rest = &text.as_bytes()[number.end()..];
         let version = rest.len() >= 2 && rest[0].eq_ignore_ascii_case(&b'v') && rest[1].is_ascii_digit();
         let end = number.end() + if version { 2 } else { 0 };
         Some(Numbers { episodes: vec![n], bare: true, at, after: Some(end), ..Numbers::default() })

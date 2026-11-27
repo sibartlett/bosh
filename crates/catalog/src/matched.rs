@@ -573,6 +573,11 @@ impl Catalog {
         Ok(written)
     }
 
+    /// `work`'s kind, if it's there.
+    pub async fn work_kind(&self, work: Uuid) -> Result<Option<String>, CatalogError> {
+        Ok(sqlx::query_scalar!("SELECT kind FROM works WHERE id = ?1", work).fetch_optional(self.db.read()).await?)
+    }
+
     /// `work`'s revision: what a write of its metadata checks.
     pub async fn work_revision(&self, work: Uuid) -> Result<Option<i64>, CatalogError> {
         Ok(sqlx::query_scalar!("SELECT revision FROM works WHERE id = ?1", work).fetch_optional(self.db.read()).await?)

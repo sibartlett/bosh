@@ -58,9 +58,12 @@ pub(crate) struct PersonFound {
 #[derive(Serialize, ToSchema)]
 pub(crate) struct TitleFound {
     id: Uuid,
-    /// `movie` so far; `show`, `episode` and the other kinds of work as
+    /// `movie`, `show` or `episode` so far; the other kinds of work as
     /// they come.
     kind: String,
+    /// An episode's show, and its season and number there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    show: Option<EpisodeShow>,
     title: String,
     /// Its title in its own language, once matched.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -74,6 +77,17 @@ pub(crate) struct TitleFound {
     /// Its poster, once fetched.
     #[serde(skip_serializing_if = "Option::is_none")]
     poster: Option<PictureInfo>,
+}
+
+/// The show an episode found is in, and where.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct EpisodeShow {
+    id: Uuid,
+    title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    season: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    number: Option<i64>,
 }
 
 /// Finds works by their names, through slips: a word with a letter or two
@@ -123,10 +137,30 @@ pub(crate) async fn search(
         Ok(posters) => posters,
         Err(err) => return internal(&err),
     };
+    let episodes: Vec<Uuid> = found.iter().filter(|w| w.kind == "episode").map(|w| w.id).collect();
+    let mut places = if episodes.is_empty() {
+        std::collections::HashMap::new()
+    } else {
+        match state.catalog.episode_places(&episodes).await {
+            Ok(places) => places,
+            Err(err) => return internal(&err),
+        }
+    };
+    let mut stills = match state.catalog.chosen_pictures(&episodes, "thumb").await {
+        Ok(stills) => stills,
+        Err(err) => return internal(&err),
+    };
     let titles = found
         .into_iter()
         .map(|w| TitleFound {
-            poster: posters.remove(&w.id).map(|p| PictureInfo::new(w.id, p)),
+            // An episode's picture is its still.
+            poster: posters.remove(&w.id).or_else(|| stills.remove(&w.id)).map(|p| PictureInfo::new(w.id, p)),
+            show: places.remove(&w.id).map(|p| EpisodeShow {
+                id: p.show,
+                title: p.show_title,
+                season: p.season,
+                number: p.number,
+            }),
             id: w.id,
             kind: w.kind,
             title: w.title,

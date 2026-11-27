@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT root_id AS \"r!: Uuid\" FROM works WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "r!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "root_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "46166a9636067ccf4e7c0a566f98421d14e5ac3740d0d59765ba5266eb66ea97"
+}

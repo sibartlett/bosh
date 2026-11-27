@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE works SET status = ?2, episode_order = coalesce(episode_order, 'aired'), seq = ?3 WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "5235a6e04cf4b91ec2b49722e1f11c4e4f0ff4e4e194908dccebaf07e469efeb"
+}

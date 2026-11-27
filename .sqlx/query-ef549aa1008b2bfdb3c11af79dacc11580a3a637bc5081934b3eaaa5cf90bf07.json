@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.id AS \"id!: Uuid\" FROM episode_numbers n JOIN works w ON w.id = n.work_id\n                   WHERE w.root_id = ?1 AND n.\"order\" = 'absolute' AND n.number = ?2 ORDER BY w.id LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "ef549aa1008b2bfdb3c11af79dacc11580a3a637bc5081934b3eaaa5cf90bf07"
+}

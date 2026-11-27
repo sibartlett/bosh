@@ -118,7 +118,14 @@ impl Setup {
             },
             position: 0,
         };
-        let guess = Guess { kind: "movie", title: title.into(), year: Some(year), ids: Vec::new(), edition: None, episode: None };
+        let guess = Guess {
+            kind: "movie",
+            title: title.into(),
+            year: Some(year),
+            ids: Vec::new(),
+            edition: None,
+            episode: None,
+        };
         self.catalog.add_copy(self.location, vec![part], &guess).await.unwrap()
     }
 
@@ -326,7 +333,10 @@ async fn fixing_the_match_replaces_the_providers_values_and_keeps_the_owners() {
     let edits = [("summary".to_owned(), Edit::Set(json!("Our own words.")))];
     s.catalog.edit_work(work, &edits).await.unwrap().unwrap();
 
-    let candidates = metadata::fix::candidates(&s.connections, "Heat", Some(1995), "en-US").await.unwrap();
+    let candidates =
+        metadata::fix::candidates(&s.connections, metadata::fix::Wanted::Movie, "Heat", Some(1995), "en-US")
+            .await
+            .unwrap();
     assert_eq!(candidates[0].id, "949");
     assert_eq!((candidates[0].score, candidates[0].same_title, candidates[0].years_off), (100, true, Some(0)));
 
@@ -595,8 +605,14 @@ async fn a_match_by_hand_into_a_work_not_yet_matched_matches_it() {
         },
         position: 0,
     };
-    let guess =
-        Guess { kind: "movie", title: "heat".into(), year: None, ids: vec![("tmdb", "949".into())], edition: None, episode: None };
+    let guess = Guess {
+        kind: "movie",
+        title: "heat".into(),
+        year: None,
+        ids: vec![("tmdb", "949".into())],
+        edition: None,
+        episode: None,
+    };
     let waiting = s.catalog.add_copy(s.location, vec![part], &guess).await.unwrap();
 
     assert_eq!(

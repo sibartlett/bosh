@@ -8,14 +8,20 @@ owner): which files are kept, reading a movie's name (from Pley's
 `parse.rs` and `walk.rs`), stacks, editions, the OpenSubtitles
 fingerprint, settling, moves, missing files, offline locations, and
 movies' NFOs (from Pley's `nfo.rs`), and the pictures and subtitle files
-beside them. In
+beside them; a show library's shows, seasons and episodes from their
+folders and names, with their NFOs and pictures ([Names](#names), built
+for shows as that section's last paragraph says). In
 `crates/metadata`, with the `tmdb` integration (`crates/metadata-tmdb`):
 movies identified on TMDB by the ids in their names or by searching for
 their title and year, scored, and their metadata fetched in the library's
 language, on a schedule and after a library is added or scanned; matches
 taken without a clear lead (ties broken by runtime, votes, popularity and
 TMDB's order) kept as close calls to check; works that can't be matched
-wait, with their candidates, and are tried again after a week; each matched work's chosen poster and backdrop
+wait, with their candidates, and are tried again after a week; shows
+matched likewise, by the ids in their folders' names or `tvshow.nfo`
+(TheTVDB's and IMDb's through TMDB's find) or by searching, with their
+seasons and episodes, their artwork, cast, creators and guest stars
+([Identifying](#identifying)); each matched work's chosen poster and backdrop
 fetched into the blob store, as a job after matching and on a schedule,
 from the public internet only, kept only if it's a JPEG, PNG, WebP or
 GIF, and tried again later, waiting longer each time, when it can't be.
@@ -30,7 +36,7 @@ location's row, with Forget for an offline one's files
 as a step of the scan itself, NFOs of other kinds than movies, extras as
 works, `.plexignore`, scanning only the folders that changed, choosing
 among pictures by language, resizing them, people, ratings, collections, refreshing, other providers, and
-shows and music.
+music.
 Meets LIB-1 to LIB-5 in the [overview](overview.md#library-lib), with
 [catalog.md](catalog.md), which holds what this page fills in. Starts from
 Pley's scanner (`library`: walk, parse, NFO, sidecars, watcher) and its
@@ -315,6 +321,42 @@ Plex and Jellyfin, as Pley's parser does:
 A name the parser can't read still makes a work, titled from the file
 name, waiting to be identified.
 
+Built for shows (`crates/scan`, `episodes.rs` and `kinds.rs`; the
+catalog's `shows.rs`):
+
+- **Layouts**: `Show (Year)/Season N/…`, `Specials` and `Season 0`, and
+  flat folders (`Show (Year)/Show S01E02.mkv`). The show folder is the
+  first folder under the location (a season folder's parent where the
+  file is deeper).
+- **Names**: `S01E02`, `s1e2`, `1x02`; several episodes as `S01E01-E02`,
+  `S01E01E02` or `S01E01-02`; a bare number (`Show - 012`) as an absolute
+  number, only when there's no season folder; a date (`2026-11-22`,
+  `2026.11.22`) as a daily show's. The episode's title is what follows
+  its number. Parts as for movies (`- pt1`, `cd2`), each a part of the
+  episode's copy.
+- **Ids in the show folder's name**: Plex's `{tmdb-1396}`, `{tvdb-81189}`,
+  `{imdb-tt0903747}` and Jellyfin's `[tmdbid-1396]`, `[tvdbid-81189]`,
+  `[imdbid-tt0903747]`, with `-` or `=`, in any case; a season folder
+  under it takes them. A `tvshow.nfo`'s ids are taken whole instead.
+- **Until matched**, an episode numbered absolutely or without a number
+  is in season 1, and a dated one in the season of its year; matching
+  moves them to the provider's season and number (by the absolute
+  number, else the air date), merging into the episode there.
+- **Several episodes in one file**: one copy for each, sharing the file;
+  the first is the main copy and the others are its followers
+  (`copies.part_of`), which go with it.
+- **Identity**: a show is found by its ids (kind `show`), else by a show
+  with files in the same show folder of the same location whose ids
+  don't clash, else, for a folder without ids, by a show of the same
+  title (case folded) and year in the library that has no ids yet; else
+  it's a new show. An episode is found by its season and number, so a
+  file renamed or moved keeps its episode and so its watch state.
+- Not yet: punctuation folded in a show's name (only case is); splitting
+  a show merged before; walking the whole library when a folder would
+  join or leave a show outside what a scan looks at; `season.nfo`;
+  extras as works (their files are kept out of the shows, as for movies);
+  the owner choosing a show's order (it's `aired`).
+
 ## Sidecars
 
 Read beside the file, and in its folder for the folder's work:
@@ -326,7 +368,12 @@ Read beside the file, and in its folder for the folder's work:
   `Heat - cd1.mkv`), else `movie.nfo` in its folder; one that only links
   to the movie's TMDB or IMDb page gives its ids. Its ids, title, year and
   `<edition>` count as the name's do when files are grouped, ahead of
-  them. Ids that name another work move the copy there (merging the two
+  them. A show's is `tvshow.nfo` in its folder: its ids (TMDB, TheTVDB,
+  IMDb), title and year stand for the folder's name for each of its
+  episodes. An episode's is `<name>.nfo` beside it, giving its own
+  fields, never ids; it carries its show's `tvshow.nfo`'s ids, title and
+  year as they were when it was read (not yet read again when only the
+  `tvshow.nfo` changes). Ids that name another work move the copy there (merging the two
   when it's its work's only copy), unless the owner chose the copy's work
   or keeps the two apart. Jellyfin's `<lockdata>` stops refreshes from
   providers. What was read is kept in the file's `sidecars`, so an NFO
@@ -346,7 +393,11 @@ Read beside the file, and in its folder for the folder's work:
   picture of each kind is its `local` one (a missing file's only where no
   file there has one), chosen unless the owner chose another; when it
   goes, the provider's is chosen again. A picture whose blob is lost is
-  read again by a scan of its location.
+  read again by a scan of its location. A show's are the plain names in
+  its folder (`poster`, `fanart`, `show.poster`…); a season's
+  `season01-poster`, `season-specials-poster` in the show folder, or the
+  plain names in its season folder; an episode's `<name>-thumb` (or
+  `<name>.jpg`) beside it, its `thumb`.
 - **Subtitles**: `<name>.<language>[.forced][.sdh][.default].<ext>`, in
   SubRip, WebVTT, ASS or PGS (`.sup`), attached to the copy. A movie's are
   those named after its file beside it (`Heat (1995).en.srt`, in any case),
@@ -471,6 +522,24 @@ A copy's work is decided by the first of these that answers:
   copy; two works found to share an external id are merged
   ([catalog.md](catalog.md#identity-and-ids)).
 
+Built for shows (`crates/metadata`, `shows.rs`): a show is identified as a
+whole, never an episode alone. A TMDB id is looked up; a TheTVDB or IMDb
+id goes through TMDB's find; else TMDB's TV search by the show's title
+and its first year, scored as movies are without runtimes (a show's files
+don't tell it apart), with close calls kept. A match fetches the show,
+then each season (at most 100, with at most 500 episodes each and 20
+guest stars an episode), in the library's language, and writes them: each
+season and episode found by its number or made, so the show lists the
+episodes not here yet, each with its title, summary, air date, runtime,
+rating, still, guest stars, director and writer; its aired and absolute
+numbers ([catalog.md](catalog.md#show-orders)); and the show's status.
+Episodes the provider doesn't list with nothing here (no copy, nobody's
+place or history) go, as do seasons left empty. A show that gains an
+episode after its match is fetched again at the next run, so the new
+episode takes its metadata. A show waiting for a match keeps its seasons
+and episodes as its files name them. Not yet: TheTVDB itself, DVD order,
+a show's metadata again when its library's language changes.
+
 ## Needs a match
 
 Administrators see the copies waiting (Settings → Libraries → Needs a
@@ -557,8 +626,13 @@ match ([web.md](web.md#a-works-page)): `/metadata/candidates`,
   (`match_close_calls`), and Fix the match's write of a match chosen by
   hand clears the work's. Each candidate also keeps its vote count, and
   its runtime where it was asked for.
-- Not yet: Undo after a choice, and shows, where a choice would go to the
-  rest of a season's episodes.
+- **Shows**: Fix the match searches TMDB's shows (`kind=show` on
+  `/metadata/candidates`) and takes a TheTVDB id too; choosing one
+  fetches the show and writes its seasons, merging into a show already
+  matched to it.
+- Not yet: Undo after a choice; Needs a match's list and its close calls
+  are still shaped for movies (a waiting show is listed by an episode's
+  file).
 
 ## Providers
 

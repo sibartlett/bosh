@@ -1,0 +1,255 @@
+//! What a show's page reads (catalog.md#kinds, #availability-and-wants): its seasons
+//! with how many episodes each has, has here, has aired and the profile has
+//! watched, and a season's episodes in order with their numbers in each
+//! order, air dates and copies. Copies count only in the libraries the
+//! profile's [`Access`] sees; whether it sees the show at all is the
+//! caller's check (`work_summaries`).
+
+use std::collections::HashMap;
+
+use uuid::Uuid;
+
+use crate::{Access, Catalog, CatalogError, now_ms};
+
+/// A show's own facts beyond a work's: its order and status, and when its
+/// episodes aired.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ShowOwnFacts {
+    pub tagline: Option<String>,
+    /// `aired`, `dvd` or `absolute`; `aired` until the owner chooses.
+    pub episode_order: String,
+    /// `continuing`, `ended` or `canceled`, once matched.
+    pub status: Option<String>,
+    /// Its first and last episodes' air dates, specials aside.
+    pub first_aired: Option<String>,
+    pub last_aired: Option<String>,
+    /// Its next episode to air, after today, with its date.
+    pub next_aired: Option<String>,
+}
+
+/// A season of a show, as its page lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SeasonListed {
+    pub id: Uuid,
+    /// 0 for specials.
+    pub number: i64,
+    pub title: String,
+    pub summary: Option<String>,
+    /// Its first episode's air date.
+    pub date: Option<String>,
+    /// The episodes it has, here or not.
+    pub episodes: i64,
+    /// Those aired by today, or without a date (a file's).
+    pub aired: i64,
+    /// Those with a copy in a library the profile sees.
+    pub copied: i64,
+    /// Those with one that plays now.
+    pub reachable: i64,
+    /// Those the profile has watched.
+    pub watched: i64,
+}
+
+/// An episode of a season, as its page lists it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EpisodeListed {
+    pub id: Uuid,
+    /// Its number in its season: none for a file's not yet placed (its
+    /// show unmatched, numbered by date).
+    pub number: Option<i64>,
+    /// Its number counted from the show's first episode, specials aside.
+    pub absolute: Option<f64>,
+    pub title: String,
+    pub summary: Option<String>,
+    /// When it aired, `YYYY-MM-DD`.
+    pub date: Option<String>,
+    /// Milliseconds, from the provider.
+    pub runtime: Option<i64>,
+    /// Its copies in the libraries the profile sees, and those that play
+    /// now.
+    pub copies: i64,
+    pub reachable: i64,
+    /// Its newest copy's duration that's known, in milliseconds.
+    pub duration: Option<i64>,
+}
+
+impl Catalog {
+    /// `show`'s own facts, when it's a show.
+    pub async fn show_facts(&self, show: Uuid) -> Result<Option<ShowOwnFacts>, CatalogError> {
+        let today = now_ms(&self.context) / 1000;
+        let Some(row) = sqlx::query!(
+            r#"SELECT w.tagline, w.episode_order, w.status,
+                      (SELECT MIN(e.date) FROM works e JOIN works s ON s.id = e.parent_id
+                         WHERE e.root_id = w.id AND e.kind = 'episode' AND s."index" <> 0) AS "first_aired?: String",
+                      (SELECT MAX(e.date) FROM works e JOIN works s ON s.id = e.parent_id
+                         WHERE e.root_id = w.id AND e.kind = 'episode' AND s."index" <> 0
+                           AND e.date <= date(?2, 'unixepoch')) AS "last_aired?: String",
+                      (SELECT MIN(e.date) FROM works e
+                         WHERE e.root_id = w.id AND e.kind = 'episode'
+                           AND e.date > date(?2, 'unixepoch')) AS "next_aired?: String"
+               FROM works w WHERE w.id = ?1 AND w.kind = 'show'"#,
+            show,
+            today
+        )
+        .fetch_optional(self.db.read())
+        .await?
+        else {
+            return Ok(None);
+        };
+        Ok(Some(ShowOwnFacts {
+            tagline: row.tagline,
+            episode_order: row.episode_order.unwrap_or_else(|| "aired".to_owned()),
+            status: row.status,
+            first_aired: row.first_aired,
+            last_aired: row.last_aired,
+            next_aired: row.next_aired,
+        }))
+    }
+
+    /// `show`'s seasons in order, specials last, with their episodes
+    /// counted for `profile` and the libraries `access` sees.
+    pub async fn show_seasons(
+        &self,
+        access: &Access,
+        profile: Uuid,
+        show: Uuid,
+    ) -> Result<Vec<SeasonListed>, CatalogError> {
+        let today = now_ms(&self.context) / 1000;
+        let libraries = access.libraries_json();
+        Ok(sqlx::query!(
+            r#"SELECT s.id AS "id!: Uuid", s."index" AS "number!: i64", s.title, s.summary,
+                      coalesce(s.date, (SELECT MIN(e.date) FROM works e WHERE e.parent_id = s.id)) AS "date?: String",
+                      (SELECT COUNT(*) FROM works e WHERE e.parent_id = s.id) AS "episodes!: i64",
+                      (SELECT COUNT(*) FROM works e WHERE e.parent_id = s.id
+                         AND (e.date IS NULL OR e.date <= date(?4, 'unixepoch'))) AS "aired!: i64",
+                      (SELECT COUNT(*) FROM works e WHERE e.parent_id = s.id AND EXISTS (
+                         SELECT 1 FROM library_works lw WHERE lw.work_id = e.id AND lw.copies > 0
+                           AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2))))) AS "copied!: i64",
+                      (SELECT COUNT(*) FROM works e WHERE e.parent_id = s.id AND EXISTS (
+                         SELECT 1 FROM library_works lw WHERE lw.work_id = e.id AND lw.reachable > 0
+                           AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2))))) AS "reachable!: i64",
+                      (SELECT COUNT(*) FROM works e JOIN work_states st ON st.work_id = e.id
+                         WHERE e.parent_id = s.id AND st.profile_id = ?3 AND st.watched = 1) AS "watched!: i64"
+               FROM works s WHERE s.parent_id = ?1 AND s.kind = 'season' AND s."index" IS NOT NULL
+               ORDER BY s."index" = 0, s."index""#,
+            show,
+            libraries,
+            profile,
+            today
+        )
+        .fetch_all(self.db.read())
+        .await?
+        .into_iter()
+        .map(|r| SeasonListed {
+            id: r.id,
+            number: r.number,
+            title: r.title,
+            summary: r.summary,
+            date: r.date,
+            episodes: r.episodes,
+            aired: r.aired,
+            copied: r.copied,
+            reachable: r.reachable,
+            watched: r.watched,
+        })
+        .collect())
+    }
+
+    /// Season `number` of `show` and its episodes in order (those not yet
+    /// placed after, by date), their copies counted in the libraries
+    /// `access` sees; `None` when the show has no such season.
+    pub async fn season_episodes(
+        &self,
+        access: &Access,
+        show: Uuid,
+        number: i64,
+    ) -> Result<Option<(Uuid, Vec<EpisodeListed>)>, CatalogError> {
+        let Some(season) = sqlx::query_scalar!(
+            r#"SELECT id AS "id!: Uuid" FROM works WHERE parent_id = ?1 AND kind = 'season' AND "index" = ?2
+               ORDER BY id LIMIT 1"#,
+            show,
+            number
+        )
+        .fetch_optional(self.db.read())
+        .await?
+        else {
+            return Ok(None);
+        };
+        let libraries = access.libraries_json();
+        let episodes = sqlx::query!(
+            r#"SELECT e.id AS "id!: Uuid", e."index" AS "number?: i64", e.title, e.summary, e.date, e.runtime,
+                      (SELECT n.number FROM episode_numbers n WHERE n.work_id = e.id AND n."order" = 'absolute')
+                        AS "absolute?: f64",
+                      IFNULL((SELECT SUM(lw.copies) FROM library_works lw WHERE lw.work_id = e.id
+                         AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2)))), 0) AS "copies!: i64",
+                      IFNULL((SELECT SUM(lw.reachable) FROM library_works lw WHERE lw.work_id = e.id
+                         AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2)))), 0) AS "reachable!: i64",
+                      (SELECT c.duration FROM copies c WHERE c.work_id = e.id AND c.duration IS NOT NULL
+                         ORDER BY c.added DESC LIMIT 1) AS "duration?: i64"
+               FROM works e WHERE e.parent_id = ?1 AND e.kind = 'episode'
+               ORDER BY e."index" IS NULL, e."index", e.date, e.title, e.id"#,
+            season,
+            libraries
+        )
+        .fetch_all(self.db.read())
+        .await?
+        .into_iter()
+        .map(|r| EpisodeListed {
+            id: r.id,
+            number: r.number,
+            absolute: r.absolute,
+            title: r.title,
+            summary: r.summary,
+            date: r.date,
+            runtime: r.runtime,
+            copies: r.copies,
+            reachable: r.reachable,
+            duration: r.duration,
+        })
+        .collect();
+        Ok(Some((season, episodes)))
+    }
+
+    /// How many seasons each of `shows` has, specials aside, for their
+    /// cards.
+    pub async fn season_counts(&self, shows: &[Uuid]) -> Result<HashMap<Uuid, i64>, CatalogError> {
+        let wanted = crate::played::as_json(shows);
+        Ok(sqlx::query!(
+            r#"SELECT s.parent_id AS "show!: Uuid", COUNT(*) AS "seasons!: i64" FROM works s
+               WHERE s.parent_id IN (SELECT unhex(value) FROM json_each(?1)) AND s.kind = 'season' AND s."index" > 0
+               GROUP BY s.parent_id"#,
+            wanted
+        )
+        .fetch_all(self.db.read())
+        .await?
+        .into_iter()
+        .map(|r| (r.show, r.seasons))
+        .collect())
+    }
+
+    /// Where each of `episodes` is: its show, the show's title, and its
+    /// season and number there, for a search's results.
+    pub async fn episode_places(&self, episodes: &[Uuid]) -> Result<HashMap<Uuid, EpisodePlace>, CatalogError> {
+        let wanted = crate::played::as_json(episodes);
+        Ok(sqlx::query!(
+            r#"SELECT e.id AS "id!: Uuid", sh.id AS "show!: Uuid", sh.title AS show_title,
+                      s."index" AS "season?: i64", e."index" AS "number?: i64"
+               FROM works e JOIN works sh ON sh.id = e.root_id LEFT JOIN works s ON s.id = e.parent_id
+               WHERE e.id IN (SELECT unhex(value) FROM json_each(?1)) AND e.kind = 'episode'"#,
+            wanted
+        )
+        .fetch_all(self.db.read())
+        .await?
+        .into_iter()
+        .map(|r| (r.id, EpisodePlace { show: r.show, show_title: r.show_title, season: r.season, number: r.number }))
+        .collect())
+    }
+}
+
+/// Where an episode is in its show.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EpisodePlace {
+    pub show: Uuid,
+    pub show_title: String,
+    pub season: Option<i64>,
+    pub number: Option<i64>,
+}

@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT c.id AS \"id!: Uuid\" FROM copy_parts p JOIN copies c ON c.id = p.copy_id\n                       WHERE p.file_id = ?1 AND c.origin = 'scanned' AND c.part_of IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "copies",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "2cd613781a94acb12993e8461373864d15dfcb57acf394e67b2452d7b5ce8c2c"
+}

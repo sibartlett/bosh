@@ -673,12 +673,10 @@ impl Catalog {
     ) -> Result<bool, CatalogError> {
         let now = now_ms(&self.context);
         let mut tx = self.db.write().await?;
-        let Some(row) = sqlx::query!(
-            r#"SELECT language FROM works WHERE id = ?1 AND kind = 'show' AND origin = 'provider'"#,
-            show
-        )
-        .fetch_optional(&mut *tx)
-        .await?
+        let Some(row) =
+            sqlx::query!(r#"SELECT language FROM works WHERE id = ?1 AND kind = 'show' AND origin = 'provider'"#, show)
+                .fetch_optional(&mut *tx)
+                .await?
         else {
             return Ok(false);
         };
@@ -705,6 +703,27 @@ impl Catalog {
                 }
                 touched.push(work);
             }
+        }
+        // Episodes the provider doesn't list with nothing here (no copy,
+        // nobody's place or history in them) go: those a show merged in
+        // brought from its own provider's listing.
+        let kept = crate::played::as_json(&touched);
+        let unlisted = sqlx::query_scalar!(
+            r#"SELECT e.id AS "id!: Uuid" FROM works e
+               WHERE e.root_id = ?1 AND e.kind = 'episode'
+                 AND e.id NOT IN (SELECT unhex(value) FROM json_each(?2))
+                 AND NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = e.id)
+                 AND NOT EXISTS (SELECT 1 FROM work_states st WHERE st.work_id = e.id)
+                 AND NOT EXISTS (SELECT 1 FROM progress p WHERE p.work_id = e.id)
+                 AND NOT EXISTS (SELECT 1 FROM history h WHERE h.work_id = e.id)"#,
+            show,
+            kept
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        for episode in unlisted {
+            sqlx::query!("DELETE FROM library_works WHERE work_id = ?1", episode).execute(&mut *tx).await?;
+            sqlx::query!("DELETE FROM works WHERE id = ?1", episode).execute(&mut *tx).await?;
         }
         // Seasons made for files (an absolute number's, a date's) the
         // provider doesn't list, now empty, go.

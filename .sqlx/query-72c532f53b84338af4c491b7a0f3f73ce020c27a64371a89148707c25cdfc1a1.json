@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT s.id AS \"id!: Uuid\", s.revision FROM works s\n               WHERE s.kind = 'show' AND s.origin = 'provider' AND s.refresh_locked = 0\n                 AND EXISTS (SELECT 1 FROM library_works lw JOIN works e ON e.id = lw.work_id\n                             WHERE lw.library_id = ?1 AND lw.root_id = s.id AND e.kind = 'episode'\n                               AND e.origin = 'unidentified' AND lw.copies > 0\n                               AND COALESCE(lw.added, 0) >= COALESCE(s.refreshed, 0))\n                 AND (?2 IS NULL OR s.id > ?2)\n               ORDER BY s.id LIMIT ?3",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "revision",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "revision"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      true,
+      false
+    ]
+  },
+  "hash": "72c532f53b84338af4c491b7a0f3f73ce020c27a64371a89148707c25cdfc1a1"
+}

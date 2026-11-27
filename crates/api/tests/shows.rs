@@ -1,0 +1,368 @@
+//! A show's page: the show with its facts, credits and seasons, a season's
+//! episodes, a show library's cards, episodes in search, and fixing a
+//! show's match, with a local stand-in for TMDB.
+
+#![allow(clippy::unwrap_used)]
+
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+
+use api::{Api, Auth, Viewer};
+use axum::body::Body;
+use axum::http::{HeaderMap, Method, Request, StatusCode};
+use axum::response::Response;
+use catalog::{Catalog, EpisodeGuess, FileFacts, Guess, NewLibrary, NewLocation, NewPart, PlayedTo};
+use context::{Context, ManualClock, SeededRandom};
+use http_body_util::BodyExt;
+use integrations::{Connections, Registry, Role, SecretKey};
+use metadata::Matcher;
+use metadata_tmdb::Tmdb;
+use metadata_tmdb::fake::{FakeEpisode, FakeSeason, FakeShow, FakeTmdb};
+use serde_json::{Value, json};
+use tower::ServiceExt;
+use uuid::Uuid;
+
+const KEY: &str = "0123456789abcdef0123456789abcdef";
+const OWNER: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: true };
+
+struct Signed(Viewer);
+
+impl Auth for Signed {
+    fn viewer<'a>(&'a self, _: &'a HeaderMap) -> Pin<Box<dyn Future<Output = Option<Viewer>> + Send + 'a>> {
+        Box::pin(std::future::ready(Some(self.0)))
+    }
+}
+
+struct Server {
+    _dir: tempfile::TempDir,
+    db: db::Db,
+    catalog: Catalog,
+    api: Api,
+    library: Uuid,
+    location: Uuid,
+}
+
+fn severance() -> FakeShow {
+    FakeShow {
+        tvdb: Some(371_980),
+        status: "Returning Series",
+        overview: "Mark leads a team of office workers…",
+        genres: &["Drama", "Mystery"],
+        cast: &[(1, "Adam Scott", "Mark Scout")],
+        creators: &[(3, "Dan Erickson")],
+        rating: "TV-MA",
+        seasons: vec![
+            FakeSeason { number: 0, episodes: vec![FakeEpisode::new(1, "Main Title", "2022-02-01")] },
+            FakeSeason {
+                number: 1,
+                episodes: vec![
+                    FakeEpisode::new(1, "Good News About Hell", "2022-02-18"),
+                    FakeEpisode::new(2, "Half Loop", "2022-02-18"),
+                    FakeEpisode::new(3, "In Perpetuity", "2022-02-25"),
+                ],
+            },
+            // After the clock's today (2026-11-18): yet to air.
+            FakeSeason { number: 2, episodes: vec![FakeEpisode::new(1, "Hello, Ms. Cobel", "2027-01-17")] },
+        ],
+        ..FakeShow::new(95396, "Severance", "2022-02-18")
+    }
+}
+
+/// A show library with two episodes of Severance, matched on TMDB, and
+/// The Office with one, matched too.
+async fn server() -> Server {
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(3)));
+    let fake = FakeTmdb::start(KEY, Vec::new()).await;
+    fake.add_show(severance());
+    fake.add_show(FakeShow::new(2316, "The Office", "2005-03-24").with_season(1, 6));
+    let mut registry = Registry::new();
+    registry.register(Arc::new(Tmdb::at(fake.api()))).unwrap();
+    let connections = Connections::new(
+        Context::system(),
+        db.clone(),
+        registry,
+        SecretKey::derive(&[5; 32]),
+        dir.path().join("cache"),
+    );
+    let tmdb = connections.registry().get("tmdb").unwrap().clone();
+    let info = connections
+        .store()
+        .create(tmdb.as_ref(), "TMDB", &[Role::MetadataProvider], json!({ "api_key": KEY }))
+        .await
+        .unwrap();
+    connections.open(info.id).await.unwrap();
+    let catalog = Catalog::new(context.clone(), db.clone());
+    let added = catalog
+        .add_library(NewLibrary {
+            name: "TV Shows".into(),
+            kind: "shows".into(),
+            language: "en".into(),
+            country: "US".into(),
+            locations: vec![NewLocation { connection: Uuid::from_u128(1), root: "/shows".into() }],
+        })
+        .await
+        .unwrap();
+    let location = added.locations[0].id;
+    let jobs = jobs::Jobs::builder(context.clone(), db.clone()).build();
+    let accounts = accounts::Accounts::new(context.clone(), db.clone());
+    let api = Api::new(
+        context.clone(),
+        db.clone(),
+        accounts,
+        catalog.clone(),
+        connections.clone(),
+        jobs,
+        Arc::new(Signed(OWNER)),
+    );
+    let s = Server { _dir: dir, db, catalog, api, library: added.library.id, location };
+    s.add("Severance", 1, 1, 1).await;
+    s.add("Severance", 1, 2, 2).await;
+    s.add("The Office", 1, 1, 3).await;
+    let matcher = Matcher::new(context, s.catalog.clone(), connections);
+    let matched = matcher.match_library(s.library, || false).await.unwrap();
+    assert_eq!(matched.matched, 2, "{matched:?}");
+    s
+}
+
+impl Server {
+    async fn add(&self, show: &str, season: i64, number: i64, n: u8) {
+        let part = NewPart {
+            file: FileFacts {
+                path: format!("{show}/Season {season}/{show} S{season:02}E{number:02}.mkv"),
+                size: i64::from(n),
+                modified: None,
+                version: None,
+                fingerprint: Some(vec![n; 8]),
+            },
+            position: 0,
+        };
+        let guess = Guess {
+            kind: "episode",
+            title: show.into(),
+            year: None,
+            ids: Vec::new(),
+            edition: None,
+            episode: Some(EpisodeGuess {
+                season: Some(season),
+                numbers: vec![number],
+                show_folder: show.into(),
+                ..EpisodeGuess::default()
+            }),
+        };
+        self.catalog.add_copy(self.location, vec![part], &guess).await.unwrap();
+    }
+
+    async fn send(&self, method: Method, uri: &str, body: Option<Value>) -> Response {
+        let mut request = Request::builder().method(method).uri(uri).header("x-requested-with", "web");
+        let body = match body {
+            Some(body) => {
+                request = request.header("content-type", "application/json");
+                Body::from(body.to_string())
+            }
+            None => Body::empty(),
+        };
+        self.api.router().oneshot(request.body(body).unwrap()).await.unwrap()
+    }
+
+    async fn get(&self, uri: &str) -> Value {
+        let response = self.send(Method::GET, uri, None).await;
+        assert_eq!(response.status(), StatusCode::OK, "{uri}");
+        json(response).await
+    }
+
+    async fn work(&self, kind: &str, title: &str) -> Uuid {
+        sqlx::query_scalar("SELECT id FROM works WHERE kind = ?1 AND title = ?2")
+            .bind(kind)
+            .bind(title)
+            .fetch_one(self.db.read())
+            .await
+            .unwrap()
+    }
+}
+
+async fn json(response: Response) -> Value {
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    serde_json::from_slice(&body).unwrap()
+}
+
+#[tokio::test]
+async fn a_show_has_its_facts_credits_and_seasons_counted() {
+    let s = server().await;
+    let show = s.work("show", "Severance").await;
+    let detail = s.get(&format!("/api/v1/shows/{show}")).await;
+    assert_eq!(detail["title"], "Severance");
+    assert_eq!(detail["status"], "continuing");
+    assert_eq!(detail["episode_order"], "aired");
+    assert_eq!(detail["content_rating"], "TV-MA");
+    assert_eq!(detail["first_aired"], "2022-02-18", "specials aside");
+    assert_eq!(detail["last_aired"], "2022-02-25");
+    assert_eq!(detail["next_aired"], "2027-01-17");
+    assert_eq!(detail["library"]["id"], s.library.to_string());
+    let roles: Vec<&str> = detail["credits"].as_array().unwrap().iter().map(|c| c["role"].as_str().unwrap()).collect();
+    assert!(roles.contains(&"creator"), "{roles:?}");
+    let seasons: Vec<(i64, i64, i64, i64)> = detail["seasons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| {
+            let n = |k: &str| s[k].as_i64().unwrap();
+            (n("number"), n("episodes"), n("aired"), n("copied"))
+        })
+        .collect();
+    assert_eq!(seasons, [(1, 3, 3, 2), (2, 1, 0, 0), (0, 1, 1, 0)], "specials last");
+}
+
+#[tokio::test]
+async fn a_season_lists_its_episodes_with_the_profiles_place() {
+    let s = server().await;
+    let show = s.work("show", "Severance").await;
+    let first = s.work("episode", "Good News About Hell").await;
+    let second = s.work("episode", "Half Loop").await;
+    let copy: Uuid = sqlx::query_scalar("SELECT id FROM copies WHERE work_id = ?1")
+        .bind(second)
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    let played = PlayedTo {
+        profile: OWNER.profile,
+        work: second,
+        copy,
+        edition_key: String::new(),
+        position: 60_000,
+        duration: Some(3_000_000),
+    };
+    s.catalog.played_to(&played).await.unwrap();
+    {
+        let mut tx = s.db.write().await.unwrap();
+        sqlx::query(
+            "INSERT INTO work_states (profile_id, work_id, watched, times_watched, seq) VALUES (?1, ?2, 1, 1, 1)",
+        )
+        .bind(OWNER.profile)
+        .bind(first)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    }
+    let season = s.get(&format!("/api/v1/shows/{show}/seasons/1")).await;
+    assert_eq!(season["show"], show.to_string());
+    assert_eq!(season["title"], "Season 1");
+    let episodes = season["episodes"].as_array().unwrap();
+    let rows: Vec<(i64, &str, i64, &str)> = episodes
+        .iter()
+        .map(|e| {
+            (
+                e["number"].as_i64().unwrap(),
+                e["title"].as_str().unwrap(),
+                e["copies"].as_i64().unwrap(),
+                e["date"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            (1, "Good News About Hell", 1, "2022-02-18"),
+            (2, "Half Loop", 1, "2022-02-18"),
+            (3, "In Perpetuity", 0, "2022-02-25"),
+        ]
+    );
+    assert_eq!(episodes[0]["absolute"], 1.0);
+    assert_eq!(episodes[0]["watched"], true);
+    assert_eq!(episodes[1]["resume"]["position_ms"], 60_000);
+    assert_eq!(episodes[2]["available"], false);
+    let detail = s.get(&format!("/api/v1/shows/{show}")).await;
+    assert_eq!(detail["seasons"][0]["watched"], 1);
+    let specials = s.get(&format!("/api/v1/shows/{show}/seasons/0")).await;
+    assert_eq!(specials["title"], "Specials");
+}
+
+#[tokio::test]
+async fn what_isnt_a_show_or_season_is_not_found() {
+    let s = server().await;
+    let show = s.work("show", "Severance").await;
+    let episode = s.work("episode", "Half Loop").await;
+    for uri in [
+        format!("/api/v1/shows/{episode}"),
+        format!("/api/v1/shows/{}", Uuid::from_u128(99)),
+        format!("/api/v1/shows/{show}/seasons/7"),
+        format!("/api/v1/shows/{episode}/seasons/1"),
+        format!("/api/v1/shows/{show}/seasons/one"),
+        "/api/v1/shows/severance".to_owned(),
+    ] {
+        assert_eq!(s.send(Method::GET, &uri, None).await.status(), StatusCode::NOT_FOUND, "{uri}");
+    }
+}
+
+#[tokio::test]
+async fn a_show_library_lists_its_shows_with_their_seasons() {
+    let s = server().await;
+    let list = s.get(&format!("/api/v1/libraries/{}/works", s.library)).await;
+    let items = list["items"].as_array().unwrap();
+    let mut shows: Vec<(&str, &str, i64, i64)> = items
+        .iter()
+        .map(|w| {
+            (
+                w["kind"].as_str().unwrap(),
+                w["title"].as_str().unwrap(),
+                w["seasons"].as_i64().unwrap(),
+                w["copies"].as_i64().unwrap(),
+            )
+        })
+        .collect();
+    shows.sort_unstable();
+    assert_eq!(shows, [("show", "Severance", 2, 2), ("show", "The Office", 1, 1)], "the shows alone");
+}
+
+#[tokio::test]
+async fn search_finds_shows_and_episodes_in_their_place() {
+    let s = server().await;
+    let show = s.work("show", "Severance").await;
+    let found = s.get("/api/v1/search?q=severance").await;
+    assert!(
+        found["titles"].as_array().unwrap().iter().any(|t| t["kind"] == "show" && t["id"] == show.to_string()),
+        "{found}"
+    );
+    let found = s.get("/api/v1/search?q=half%20loop").await;
+    let episode = found["titles"].as_array().unwrap().iter().find(|t| t["kind"] == "episode").unwrap();
+    assert_eq!(episode["show"], json!({ "id": show.to_string(), "title": "Severance", "season": 1, "number": 2 }));
+}
+
+#[tokio::test]
+async fn a_shows_match_is_fixed_by_hand_with_its_seasons() {
+    let s = server().await;
+    let office = s.work("show", "The Office").await;
+    let candidates = s.get("/api/v1/metadata/candidates?title=Severance&kind=show").await;
+    assert_eq!(candidates["items"][0]["id"], "95396", "{candidates}");
+    let by_tvdb = s.get("/api/v1/metadata/candidates?provider=tvdb&id=371980&kind=show").await;
+    assert_eq!(by_tvdb["items"][0]["id"], "95396", "{by_tvdb}");
+    let movies_only = s.send(Method::GET, "/api/v1/metadata/candidates?provider=tvdb&id=371980", None).await;
+    assert_eq!(movies_only.status(), StatusCode::UNPROCESSABLE_ENTITY, "a movie has no TVDB id here");
+    let bad = s.send(Method::GET, "/api/v1/metadata/candidates?title=Severance&kind=album", None).await;
+    assert_eq!(bad.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+    // The Office, matched by hand to Severance: its episode joins the
+    // show there, with Severance's seasons.
+    let response = s
+        .send(
+            Method::POST,
+            &format!("/api/v1/works/{office}/match"),
+            Some(json!({ "provider": "tmdb", "id": "95396" })),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::OK, "{}", json(response).await);
+    let shows: Vec<String> = sqlx::query_scalar("SELECT title FROM works WHERE kind = 'show' ORDER BY title")
+        .fetch_all(s.db.read())
+        .await
+        .unwrap();
+    assert_eq!(shows, ["Severance"], "merged into the show already there");
+    let severance = s.work("show", "Severance").await;
+    let season = s.get(&format!("/api/v1/shows/{severance}/seasons/1")).await;
+    let copies: Vec<i64> =
+        season["episodes"].as_array().unwrap().iter().map(|e| e["copies"].as_i64().unwrap()).collect();
+    assert_eq!(copies, [2, 1, 0], "The Office's S01E01 is Severance's now");
+}

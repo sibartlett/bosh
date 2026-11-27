@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT f.sidecars FROM copies c JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id\n         WHERE c.work_id = ?1 ORDER BY f.missing_since IS NOT NULL, c.added, c.id, p.position",
+  "query": "SELECT f.sidecars FROM copies c JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id\n                 WHERE c.work_id = ?1 ORDER BY f.missing_since IS NOT NULL, c.added, c.id, p.position",
   "describe": {
     "columns": [
       {
@@ -22,5 +22,5 @@
       false
     ]
   },
-  "hash": "6787e57a6fd3502bdca9ed04283c508f0b4523d20874c35a605e819701334f7d"
+  "hash": "628d81ae8796184eb6368152960373db942df401f37db4e0cacd44edb23c4ec7"
 }

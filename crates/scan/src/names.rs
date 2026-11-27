@@ -130,7 +130,8 @@ static EDITION_IN: LazyLock<Regex> = LazyLock::new(|| re(&format!(r"(?i)\b{}\b",
 static EDITION_START: LazyLock<Regex> = LazyLock::new(|| re(&format!(r"(?i)^{}\b", *EDITIONS)));
 /// What is in brackets, parentheses or braces.
 static GROUPS: LazyLock<Regex> = LazyLock::new(|| re(r"\[([^\]]*)\]|\(([^)]*)\)|\{([^}]*)\}"));
-pub(crate) static PART_SUFFIX: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)[ ._-]+(cd|dvd|disc|disk|part|pt)[ ._-]?(\d{1,2})$"));
+pub(crate) static PART_SUFFIX: LazyLock<Regex> =
+    LazyLock::new(|| re(r"(?i)[ ._-]+(cd|dvd|disc|disk|part|pt)[ ._-]?(\d{1,2})$"));
 
 /// A pattern of this file's: constants, each built by a test.
 #[allow(clippy::expect_used, reason = "the patterns are constants, and a test builds every one")]

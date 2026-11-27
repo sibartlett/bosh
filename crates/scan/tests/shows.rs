@@ -59,16 +59,7 @@ async fn setup() -> Setup {
         .unwrap();
     let blobs = metadata::Blobs::new(dir.path().join("blobs"));
     let scanner = Scanner::with_follow_ups(context, catalog.clone(), connections, Vec::new(), Some(blobs));
-    Setup {
-        _dir: dir,
-        library: added.library.id,
-        location: added.locations[0].id,
-        media,
-        db,
-        clock,
-        catalog,
-        scanner,
-    }
+    Setup { _dir: dir, library: added.library.id, location: added.locations[0].id, media, db, clock, catalog, scanner }
 }
 
 fn set_made(path: &Path, secs: u64) {
@@ -307,10 +298,8 @@ async fn shows_whose_ids_disagree_stay_apart() {
     // A plain folder of the name is a show of its own until matching.
     s.file("Show/Show - S01E03.mkv");
     s.scan().await;
-    let shows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM works WHERE kind = 'show'")
-        .fetch_one(s.db.read())
-        .await
-        .unwrap();
+    let shows: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM works WHERE kind = 'show'").fetch_one(s.db.read()).await.unwrap();
     assert_eq!(shows, 3);
 }
 
@@ -336,20 +325,17 @@ async fn a_tvshow_nfo_names_its_show_over_its_folder() {
         "the NFO's ids over the folder's"
     );
     // The episode's own NFO gives its fields, and names no show.
-    let (title, summary, date): (String, Option<String>, Option<String>) = sqlx::query_as(
-        r#"SELECT title, summary, date FROM works WHERE kind = 'episode' AND "index" = 1"#,
-    )
-    .fetch_one(s.db.read())
-    .await
-    .unwrap();
+    let (title, summary, date): (String, Option<String>, Option<String>) =
+        sqlx::query_as(r#"SELECT title, summary, date FROM works WHERE kind = 'episode' AND "index" = 1"#)
+            .fetch_one(s.db.read())
+            .await
+            .unwrap();
     assert_eq!(
         (title.as_str(), summary.as_deref(), date.as_deref()),
         ("Good News About Hell", Some("Mark is promoted."), Some("2022-02-18"))
     );
-    let shows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM works WHERE kind = 'show'")
-        .fetch_one(s.db.read())
-        .await
-        .unwrap();
+    let shows: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM works WHERE kind = 'show'").fetch_one(s.db.read()).await.unwrap();
     assert_eq!(shows, 1);
 }
 
