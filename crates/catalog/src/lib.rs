@@ -7,6 +7,7 @@ use db::Db;
 use uuid::Uuid;
 
 mod access;
+mod activity;
 mod artwork;
 mod attention;
 mod browse;
@@ -28,6 +29,7 @@ mod tracks;
 mod watched;
 
 pub use access::{AGE_EXEMPT, Access, RULES_SQL, Rule, WorkAccess};
+pub use activity::ActivityWork;
 pub use artwork::{
     BlobMissing, FETCH_AGAIN_AT_MOST, FETCH_AGAIN_FIRST, FETCH_AGAIN_FOR_GOOD, FETCH_ERROR_AT_MOST, Picture, ToFetch,
     fetch_again_after,

@@ -39,6 +39,7 @@ import { SeekBar } from "./player/SeekBar";
 import { notePlaying, notePosition, type Opened } from "./player/store";
 import { obey, reportState, type PlayerCommand, type TargetState } from "./remote/socket";
 import { deviceId, deviceProfile } from "./profile";
+import { STOPPED_EVENT, type StoppedNote } from "./shell/events";
 import { qualityLabel, type QualityName } from "./quality";
 import type { components } from "./schema";
 import { AGAIN_EVERY_MS, addCues, fetchSubtitles, parseCues, subtitleLabel, type Shown } from "./subtitles";
@@ -108,6 +109,21 @@ function firstAsk(opened: Opened | null): Ask {
 interface Ended {
   at: number;
   why: "end" | "gone" | "failing";
+  /** Ended by an administrator in Activity: who, and what they said. */
+  stop?: StopNote;
+}
+
+/** An administrator's stop, as the report's refusal or the event stream says it. */
+export interface StopNote {
+  by: string;
+  message: string | null;
+}
+
+/** The stop in a refused report's details (`play.stoppedByAdministrator`), if it says one. */
+function stopOf(error: unknown): StopNote | undefined {
+  const details = (error as { details?: { stopped_by?: unknown; message?: unknown } } | undefined)?.details;
+  if (!details || typeof details.stopped_by !== "string") return undefined;
+  return { by: details.stopped_by, message: typeof details.message === "string" ? details.message : null };
 }
 
 /** Whether the pointer is coarse (a finger), where a tap shows the controls rather than pausing. */
@@ -444,6 +460,7 @@ export function PlayerPage(props: {
     card = (
       <EndedCard
         why={ended.why}
+        stop={ended.stop}
         title={title}
         at={ended.at}
         onAgain={() => {
@@ -876,9 +893,9 @@ export function PlayerPage(props: {
               poster={artwork}
               onActive={setHandle}
               onPart={(index) => setPart(index !== null && d.parts.length > 1 ? { index, of: d.parts.length } : null)}
-              onEnded={(at, why) => {
+              onEnded={(at, why, stop) => {
                 endedOn.current = d.copy;
-                setEnded({ at, why });
+                setEnded({ at, why, stop });
               }}
               onRecovered={() => (failures.current = 0)}
               onFailed={(at) => (active ? failed(at, d.session) : notReady())}
@@ -1325,7 +1342,7 @@ function Playing(props: {
   /** The part of several that plays, played as it is; null for a stream of one. */
   onPart: (index: number | null) => void;
   /** Played to its end, or ended by the server. */
-  onEnded: (position: number, why: "end" | "gone") => void;
+  onEnded: (position: number, why: "end" | "gone", stop?: StopNote) => void;
   onFailed: (position: number) => void;
   /** It has played on long enough that earlier failures don't count. */
   onRecovered: () => void;
@@ -1441,10 +1458,11 @@ function Playing(props: {
           body: { position_ms: position(), state, ...measures },
           keepalive,
         })
-        .then(({ data, response }) => {
+        .then(({ data, error, response }) => {
           if (response.status === 410 && !gone) {
             gone = true;
-            on.current.onEnded(position(), "gone");
+            video.pause();
+            on.current.onEnded(position(), "gone", stopOf(error));
           } else if (data?.change && !gone && on.current.active) {
             on.current.onChange(data.change);
           }
@@ -1543,6 +1561,16 @@ function Playing(props: {
         on.current.onRecovered();
       }
     };
+    // Stopped by an administrator in Activity, as the event stream says: at
+    // once, rather than at the next report.
+    const stopped = (event: Event) => {
+      const note = (event as CustomEvent<StoppedNote>).detail;
+      if (gone || note?.session !== decision.session) return;
+      gone = true;
+      video.pause();
+      on.current.onEnded(position(), "gone", { by: note.by, message: note.message });
+    };
+    globalThis.addEventListener(STOPPED_EVENT, stopped);
     // A browser playing HLS itself says a stream failed here.
     const failed = () => {
       if (gone) return;
@@ -1634,6 +1662,7 @@ function Playing(props: {
       video.removeEventListener("timeupdate", timeupdate);
       video.removeEventListener("error", failed);
       globalThis.removeEventListener("pagehide", leaving);
+      globalThis.removeEventListener(STOPPED_EVENT, stopped);
       forgetPosition();
       leaving();
       gone = true;

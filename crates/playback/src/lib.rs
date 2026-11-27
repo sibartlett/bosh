@@ -19,6 +19,7 @@ mod choices;
 pub mod decide;
 pub mod history;
 pub mod language;
+pub mod live;
 pub mod machine;
 pub mod managed;
 pub mod network;
@@ -37,6 +38,10 @@ pub mod transcoder;
 pub use automatic::{Downloaded, Lowered, Measures, Wait};
 pub use decide::{Asked, Delivery, Method, Reason};
 pub use history::{DeviceAbout, DeviceKind, HistoryChoices, HistoryFilter, HistoryPage, Keep, KeptOut, Play, Pruned};
+pub use live::{
+    Client, ClientKind, Live, LiveChange, STOP_MESSAGE_AT_MOST, Source, SourceAudio, SourceVideo, StopNote,
+    clean_message,
+};
 pub use machine::{Machine, Range, Sample, SystemMeasure};
 pub use managed::{LogSink, Managed};
 pub use output::{AudioOut, StreamOut, VideoOut};

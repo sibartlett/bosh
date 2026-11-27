@@ -146,7 +146,7 @@ async fn until(what: &str, mut done: impl AsyncFnMut() -> bool) {
 async fn a_job_is_queued_once_and_raised_not_doubled() {
     let s = setup().await;
     let jobs = s.jobs();
-    jobs.pause("test.step").await.unwrap();
+    jobs.pause("test.step", None).await.unwrap();
     jobs.queue("test.step", "x", Class::Idle, false).await.unwrap();
     jobs.queue("test.step", "x", Class::New, false).await.unwrap();
     jobs.queue("test.step", "x", Class::Upkeep, true).await.unwrap();
@@ -159,7 +159,7 @@ async fn a_job_is_queued_once_and_raised_not_doubled() {
 async fn jobs_run_by_class_one_at_a_time_per_disk() {
     let s = setup().await;
     let jobs = s.jobs();
-    jobs.pause("test.step").await.unwrap();
+    jobs.pause("test.step", None).await.unwrap();
     jobs.queue("test.step", "a-idle", Class::Idle, false).await.unwrap();
     jobs.queue("test.step", "a-new", Class::New, false).await.unwrap();
     jobs.queue("test.step", "a-wait", Class::Waiting, false).await.unwrap();
@@ -324,7 +324,7 @@ async fn idle_work_waits_for_playback_to_end_and_a_minute_more() {
 async fn jobs_that_wait_too_long_move_up() {
     let s = setup().await;
     let jobs = s.jobs();
-    jobs.pause("test.step").await.unwrap();
+    jobs.pause("test.step", None).await.unwrap();
     jobs.queue("test.step", "u", Class::Upkeep, false).await.unwrap();
     let running = Running::start(&jobs);
     s.clock.advance(jobs::UPKEEP_WAITS_AT_MOST + Duration::from_secs(61));
@@ -360,7 +360,7 @@ async fn a_restart_goes_on_from_the_checkpoint() {
 async fn cancelling_and_running_now() {
     let s = setup().await;
     let jobs = s.jobs();
-    jobs.pause("test.step").await.unwrap();
+    jobs.pause("test.step", None).await.unwrap();
     jobs.queue("test.step", "gone", Class::Idle, false).await.unwrap();
     jobs.queue("test.step", "now", Class::Idle, false).await.unwrap();
     let list = jobs.list(10).await.unwrap();
@@ -434,7 +434,7 @@ async fn a_backlog_on_one_disk_doesnt_hide_work_for_another() {
     let s = setup().await;
     s.handler.holding.lock().unwrap().push("a-0".into());
     let jobs = s.jobs();
-    jobs.pause("test.step").await.unwrap();
+    jobs.pause("test.step", None).await.unwrap();
     for n in 0..700 {
         jobs.queue("test.step", &format!("a-{n}"), Class::New, false).await.unwrap();
     }
@@ -525,4 +525,81 @@ async fn a_job_waiting_out_a_failure_isnt_hurried() {
     .await;
     assert_eq!(jobs.hurry("test.step", None).await.unwrap(), 0);
     running.stop().await;
+}
+
+#[tokio::test]
+async fn a_pause_holds_across_a_restart_and_says_who_paused() {
+    let s = setup().await;
+    let simon = uuid::Uuid::from_u128(7);
+    let jobs = s.jobs();
+    jobs.pause("test.step", Some(simon)).await.unwrap();
+    // Paused again by someone else: who and when stay the first's.
+    s.clock.advance(Duration::from_secs(60));
+    jobs.pause("test.step", Some(uuid::Uuid::from_u128(8))).await.unwrap();
+    jobs.queue("test.step", "x", Class::New, false).await.unwrap();
+    drop(jobs);
+
+    // The server starts again: a new queue on the same database.
+    let jobs = s.jobs();
+    let running = Running::start(&jobs);
+    let paused = jobs.paused_kinds().await.unwrap();
+    assert_eq!(paused.len(), 1);
+    assert_eq!(paused[0].kind, "test.step");
+    assert_eq!(paused[0].by, Some(simon));
+    assert_eq!(paused[0].since, 1_795_000_000_000);
+    let overview = jobs.overview(10).await.unwrap();
+    assert_eq!(overview.waiting.len(), 1);
+    assert_eq!(overview.waiting[0].why, jobs::Why::Paused);
+    assert_eq!(overview.waiting[0].count, 1);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(s.handler.log().is_empty(), "a paused kind's jobs wait after the restart");
+
+    jobs.resume("test.step").await.unwrap();
+    until("the job runs once resumed", async || s.handler.log().contains(&"done x".to_owned())).await;
+    assert!(jobs.paused_kinds().await.unwrap().is_empty());
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn the_overview_says_what_waits_and_why() {
+    let s = setup().await;
+    let jobs = s.jobs();
+    jobs.queue("test.step", "a1", Class::New, false).await.unwrap();
+    jobs.queue("test.step", "b1", Class::Idle, false).await.unwrap();
+    jobs.queue("other.kind", "x", Class::Upkeep, false).await.unwrap();
+    jobs.playing(true);
+    let overview = jobs.overview(10).await.unwrap();
+    let why: Vec<_> = overview.waiting.iter().map(|k| (k.class, k.kind.as_str(), k.why.clone())).collect();
+    assert_eq!(
+        why,
+        [
+            (Class::New, "test.step", jobs::Why::Ready),
+            (Class::Upkeep, "other.kind", jobs::Why::NotRun),
+            (Class::Idle, "test.step", jobs::Why::Playback),
+        ]
+    );
+    let (listed, total) = jobs.of_kind("test.step", 1).await.unwrap();
+    assert_eq!(total, 2);
+    assert_eq!(listed[0].subject, "a1", "in the order they'll run");
+}
+
+#[tokio::test]
+async fn a_paused_kind_whose_jobs_wait_out_failures_still_shows_to_be_resumed() {
+    let s = setup().await;
+    s.handler.failing.lock().unwrap().push("x".into());
+    let jobs = s.jobs();
+    let running = Running::start(&jobs);
+    jobs.queue("test.step", "x", Class::New, false).await.unwrap();
+    until("the first failure is recorded", async || {
+        jobs.list(1).await.unwrap().first().is_some_and(|j| j.attempts == 1 && !j.running)
+    })
+    .await;
+    running.stop().await;
+    assert!(jobs.overview(10).await.unwrap().waiting.is_empty(), "waiting out a failure, not in line");
+    jobs.pause("test.step", None).await.unwrap();
+    let overview = jobs.overview(10).await.unwrap();
+    let why: Vec<_> = overview.waiting.iter().map(|k| (k.kind.as_str(), k.count, k.why.clone())).collect();
+    assert_eq!(why, [("test.step", 1, jobs::Why::Paused)], "its row is where it's resumed");
+    assert_eq!(overview.retrying_total, 0, "counted once, with its row");
+    assert_eq!(jobs.of_kind("test.step", 5).await.unwrap().1, 1, "and listed under it");
 }

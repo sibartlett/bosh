@@ -20,6 +20,7 @@ macro_rules! with_session {
     };
 }
 
+mod activity;
 mod apps;
 mod artwork;
 mod auth;
@@ -48,6 +49,7 @@ mod search;
 mod server_numbers;
 mod settings;
 mod setup;
+mod tasks;
 mod time;
 mod watched;
 mod web;
@@ -394,6 +396,15 @@ impl Api {
         &self.state.seer
     }
 
+    /// Publishes playback's changes as Activity's events, each to those who
+    /// see the session, until `changes` ends: run beside the server.
+    pub fn send_activity(
+        &self,
+        changes: tokio::sync::broadcast::Receiver<playback::LiveChange>,
+    ) -> impl Future<Output = ()> + Send + 'static {
+        activity::send_changes(changes, self.state.accounts.clone(), self.state.hub.clone())
+    }
+
     /// Where the server's parts publish events.
     pub fn hub(&self) -> &Hub {
         &self.state.hub
@@ -478,7 +489,7 @@ async fn keep_search(search: catalog::Search, mut stopping: watch::Receiver<bool
         (name = "remote", description = "Remote control: the account's players, and commands to them"),
         (name = "household", description = "Profiles' limits, labels on works, and what a profile sees"),
         (name = "cast", description = "Casting to the network's Google Cast and AirPlay devices, and Settings → Network"),
-        (name = "activity", description = "Activity, for administrators: the server's numbers, the dashboard and History"),
+        (name = "activity", description = "Activity, for administrators: the play sessions now and stopping one, the job queue, the server's numbers, the dashboard and History"),
     ),
     components(schemas(ErrorCode, EventType, remote::RemoteIn, remote::RemoteOut)),
 )]
@@ -617,6 +628,18 @@ fn activity_numbers_and_history() -> OpenApiRouter<AppState> {
         .routes(routes!(history::kept_out))
 }
 
+/// Administrators' Activity: its sessions, and the job queue.
+fn activity() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(activity::sessions))
+        .routes(routes!(activity::stop))
+        .routes(routes!(tasks::list))
+        .routes(routes!(tasks::pause))
+        .routes(routes!(tasks::resume))
+        .routes(routes!(tasks::run_now))
+        .routes(routes!(tasks::cancel))
+}
+
 fn routes() -> OpenApiRouter<AppState> {
     let api = the_server_and_signing_in()
         .merge(activity_numbers_and_history())
@@ -624,6 +647,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .merge(apps_and_devices())
         .merge(libraries_and_works())
         .merge(limits_and_settings())
+        .merge(activity())
         .route_layer(axum::middleware::from_fn(layers::time_limit))
         // Starting a stream waits on the transcoder's job (a remux reads
         // the file's keyframes): a longer limit, around the shorter one.

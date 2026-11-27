@@ -908,6 +908,18 @@ impl Accounts {
         }))
     }
 
+    /// Checks administration is confirmed without extending it, for what's
+    /// asked again on its own (Activity's lists), which isn't use.
+    pub fn administration_held(&self, viewer: &SessionViewer) -> Result<(), AccountsError> {
+        if !viewer.role.is_admin() {
+            return Err(AccountsError::Forbidden(Forbid::AdminsOnly));
+        }
+        if !viewer.confirmed {
+            return Err(AccountsError::ConfirmationRequired);
+        }
+        Ok(())
+    }
+
     /// Checks `viewer` may use administration now: an administrator's
     /// profile, with administration confirmed in the last
     /// [`CONFIRMED_FOR`]. Using it keeps it confirmed that long again.

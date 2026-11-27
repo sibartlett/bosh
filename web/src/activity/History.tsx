@@ -12,7 +12,8 @@ import { Link, useSearchParams } from "react-router";
 import { date, duration } from "../format";
 import { Face } from "../signin/Face";
 import { Button, controlClass, EmptyState, Field, Problem, Skeleton } from "../ui";
-import { historyQuery, isKeep, type HistoryFilter, type HistoryPage, type Play } from "./data";
+import { historyQuery, type HistoryFilter, type HistoryPage, type Play } from "./data";
+import { isKeep } from "./kept";
 import { percent } from "./Dashboard";
 
 const FILTERS = ["profile", "library", "device"] as const;

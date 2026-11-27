@@ -124,7 +124,7 @@ impl QualityName {
         }
     }
 
-    fn of(quality: Quality) -> Self {
+    pub(crate) fn of(quality: Quality) -> Self {
         match quality {
             Quality::Original => Self::Original,
             Quality::Auto => Self::Auto,
@@ -133,7 +133,7 @@ impl QualityName {
     }
 
     /// A fixed quality, or the Original for none.
-    fn fixed(id: Option<QualityId>) -> Self {
+    pub(crate) fn fixed(id: Option<QualityId>) -> Self {
         match id {
             None => Self::Original,
             Some(QualityId::M30) => Self::M30,
@@ -274,6 +274,17 @@ pub(crate) enum PlayMethod {
     Audio,
     /// Video converted.
     Transcode,
+}
+
+impl PlayMethod {
+    pub(crate) fn of(method: playback::Method) -> Self {
+        match method {
+            playback::Method::Direct => Self::Direct,
+            playback::Method::Remux => Self::Remux,
+            playback::Method::Audio => Self::Audio,
+            playback::Method::Transcode => Self::Transcode,
+        }
+    }
 }
 
 /// The server's decision, with the session it started.
@@ -519,12 +530,7 @@ impl Decision {
         Self {
             session: played.session,
             copy: played.copy,
-            method: match played.method {
-                playback::Method::Direct => PlayMethod::Direct,
-                playback::Method::Remux => PlayMethod::Remux,
-                playback::Method::Audio => PlayMethod::Audio,
-                playback::Method::Transcode => PlayMethod::Transcode,
-            },
+            method: PlayMethod::of(played.method),
             url: format!("{STREAMS}/{}/{}", played.key, played.entry),
             parts: played
                 .parts
@@ -630,6 +636,10 @@ pub(crate) async fn play(
         choose_subtitles: true,
         direct_only: false,
         limits: crate::profile_limits::play_limits(effective),
+        client: playback::Client {
+            user_agent: headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).map(str::to_owned),
+            ..playback::Client::default()
+        },
     };
     crate::history::describe_browser(&state, &headers, body.device).await;
     match playback.play(Who { profile: viewer.profile, device: body.device }, request).await {
@@ -756,7 +766,7 @@ pub(crate) enum LoweredFor {
         (status = 400, description = "The body isn't a report", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 404, description = "No such session of the profile's", body = ApiError),
-        (status = 410, description = "The session ended", body = ApiError),
+        (status = 410, description = "The session ended. Stopped by an administrator in Activity, `details.stopped_by` names them and `details.message` is their message (plain text, or null)", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]
@@ -799,6 +809,12 @@ pub(crate) async fn report(
             }),
         })
         .into_response(),
+        Err(PlayError::Gone) => match playback.stopped_note(viewer.profile, id) {
+            Some(note) => ApiError::new(ErrorCode::Gone, "play.stoppedByAdministrator")
+                .with_details(serde_json::json!({ "stopped_by": note.by, "message": note.message }))
+                .into_response(),
+            None => gone(),
+        },
         Err(err) => play_error(err),
     }
 }

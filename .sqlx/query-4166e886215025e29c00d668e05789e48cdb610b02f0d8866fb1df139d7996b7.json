@@ -1,0 +1,66 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT class AS \"class!: i64\", kind AS \"kind!: String\", count(*) AS \"count!: i64\",\n                  sum(CASE WHEN not_before > ?1 THEN 1 ELSE 0 END) AS \"later!: i64\",\n                  sum(soon) AS \"soon!: i64\",\n                  min(CASE WHEN not_before > ?1 THEN not_before END) AS \"next: i64\"\n           FROM jobs WHERE running = 0\n             AND (attempts = 0 OR kind IN (SELECT kind FROM job_kinds_paused))\n           GROUP BY class, kind ORDER BY class, kind",
+  "describe": {
+    "columns": [
+      {
+        "name": "class!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "jobs",
+            "name": "class"
+          }
+        }
+      },
+      {
+        "name": "kind!: String",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "jobs",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "count!: i64",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "later!: i64",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "soon!: i64",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "next: i64",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      true,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "4166e886215025e29c00d668e05789e48cdb610b02f0d8866fb1df139d7996b7"
+}

@@ -48,6 +48,7 @@ use crate::automatic::{self, Automatic, Lowered, Measures, Observed};
 use crate::choices;
 use crate::decide::{Asked, Converter, Decision, Delivery, Input, Method, NotPlayable, Reason, Subtitles, decide};
 use crate::history::{PlayRow, Record};
+use crate::live::{Client, Live, LiveChange, StopNote};
 use crate::network::{NetworkId, NetworkMemory};
 use crate::output::StreamOut;
 use crate::parts;
@@ -90,6 +91,8 @@ const KEY_BYTES: usize = 32;
 /// A session kept while its replacement gets ready ends when that first
 /// plays, or after this long.
 const KEPT_FOR: Duration = Duration::from_secs(30);
+/// Changes to the sessions kept for a listener that falls behind.
+const CHANGES_KEPT: usize = 256;
 /// The name of a session's text subtitles beside its stream.
 pub const SUBTITLES_FILE: &str = "subtitles.vtt";
 
@@ -178,6 +181,8 @@ struct Inner {
     writing: tokio::sync::Mutex<()>,
     /// Profiles' limits now, read again as each session starts.
     limits: std::sync::OnceLock<Arc<dyn LimitsNow>>,
+    /// Sessions starting, changing, ending and stopped, for Activity.
+    changes: tokio::sync::broadcast::Sender<LiveChange>,
 }
 
 #[derive(Default)]
@@ -235,6 +240,25 @@ struct Session {
     cut: watch::Sender<bool>,
     /// Its play, as History keeps it.
     record: Record,
+    /// What Activity shows of it: set as it starts.
+    shown: Shown,
+    /// Who stopped it, and their message, once an administrator did.
+    stopped: Option<StopNote>,
+}
+
+/// What Activity shows of a session besides what playing it keeps.
+#[derive(Debug, Clone, Default)]
+struct Shown {
+    /// Set once it's shown: a session being registered isn't yet.
+    ready: bool,
+    client: Client,
+    started_ms: i64,
+    address: Option<IpAddr>,
+    reasons: Vec<Reason>,
+    output: Option<StreamOut>,
+    playing: Option<QualityId>,
+    kbps: Option<u32>,
+    source: Option<crate::live::Source>,
 }
 
 /// A part of the copy a session plays.
@@ -380,6 +404,8 @@ pub struct PlayRequest {
     pub direct_only: bool,
     /// What the profile's limits allow (accounts.md#limits).
     pub limits: PlayLimits,
+    /// What it plays on, for Activity (web.md#activity).
+    pub client: Client,
 }
 
 /// What a profile's limits allow in playing (accounts.md#limits): the
@@ -744,6 +770,7 @@ impl Asking {
 /// What ending a session leaves to do once the lock is let go.
 struct Ended {
     id: Uuid,
+    profile: Uuid,
     /// Its jobs, to end.
     jobs: Option<(Transcoder, Vec<String>)>,
 }
@@ -784,6 +811,7 @@ impl Playback {
                 state: Mutex::new(state),
                 writing: tokio::sync::Mutex::new(()),
                 limits: std::sync::OnceLock::new(),
+                changes: tokio::sync::broadcast::channel(CHANGES_KEPT).0,
             }),
         }
     }
@@ -919,6 +947,8 @@ impl Playback {
                         .as_ref()
                         .map(|m| subtitles::tracks(m).map(SubtitleTrack::of).collect())
                         .unwrap_or_default();
+                    let source = candidate.media.as_ref().map(|m| crate::live::Source::of(m, played.audio));
+                    self.shown(who, &request, &played, candidate.original_kbps, source);
                     return Ok(played);
                 }
                 Err(NotStarted::NextCopy(reason)) => {
@@ -1508,6 +1538,8 @@ impl Playback {
             parts,
             cut: watch::channel(false).0,
             record: Record::new(self.inner.context.new_id(), self.wall_ms()),
+            shown: Shown::default(),
+            stopped: None,
         };
         Ok((session, adaptive, output))
     }
@@ -1798,6 +1830,10 @@ impl Playback {
             session.record.note(session.state, since);
             session.record.dirty |= changed || report.state == PlayState::Playing;
             session.record.shown |= report.state == PlayState::Playing;
+            // Activity hears of a seek too: its card moves from there.
+            if (changed || seek) && report.state != PlayState::Stopped {
+                let _ = self.inner.changes.send(LiveChange::Changed { session: id, profile });
+            }
             session.dirty |= position != session.position || changed;
             session.position = position;
             session.state = report.state;
@@ -2219,6 +2255,9 @@ impl Playback {
             session.dirty = false;
             end(&mut state, id, now)
         };
+        if ended.is_some() {
+            let _ = self.inner.changes.send(LiveChange::Ended { session: id, profile });
+        }
         // In a task of its own, as `finish`: a caller gone meanwhile
         // doesn't leave the jobs running.
         if let Some((transcoder, jobs)) = ended.and_then(|e| e.jobs) {
@@ -2298,6 +2337,7 @@ impl Playback {
         tokio::spawn(async move {
             let mut jobs = Vec::new();
             for ended in ended {
+                let _ = this.inner.changes.send(LiveChange::Ended { session: ended.id, profile: ended.profile });
                 this.write_now(ended.id).await;
                 jobs.extend(ended.jobs);
             }
@@ -2355,6 +2395,122 @@ impl Playback {
         self.end_all().await;
     }
 
+    /// The live sessions now, as Activity shows them, the newest first. One
+    /// kept playing while the session replacing it gets ready isn't among
+    /// them: that one is.
+    pub fn live(&self) -> Vec<Live> {
+        let now = self.now();
+        let state = self.state();
+        let mut live: Vec<Live> = state
+            .sessions
+            .values()
+            // One being registered, not yet shown, is left out until it is.
+            .filter(|s| s.ended.is_none() && s.kept.is_none() && s.shown.ready)
+            .map(|s| {
+                let since = i64::try_from(now.saturating_sub(s.last_report).as_millis()).unwrap_or(i64::MAX);
+                let moved = if s.state == PlayState::Playing { s.position.saturating_add(since) } else { s.position };
+                let position_ms = match s.duration {
+                    Some(duration) => moved.clamp(0, duration),
+                    None => moved.max(0),
+                };
+                let sending = matches!(s.state, PlayState::Playing | PlayState::Buffering);
+                Live {
+                    id: s.id,
+                    profile: s.profile,
+                    work: s.work,
+                    copy: s.copy,
+                    client: s.shown.client.clone(),
+                    position_ms,
+                    duration_ms: s.duration,
+                    state: s.state,
+                    started_ms: s.shown.started_ms,
+                    address: s.shown.address,
+                    method: s.method,
+                    reasons: s.shown.reasons.clone(),
+                    output: s.shown.output.clone(),
+                    chosen: s.chosen,
+                    playing: s.shown.playing,
+                    kbps: if sending { s.shown.kbps } else { s.shown.kbps.map(|_| 0) },
+                    source: s.shown.source.clone(),
+                }
+            })
+            .collect();
+        live.sort_by(|a, b| b.started_ms.cmp(&a.started_ms).then_with(|| b.id.cmp(&a.id)));
+        live
+    }
+
+    /// Sessions starting, changing, ending and stopped, from now on.
+    pub fn changes(&self) -> tokio::sync::broadcast::Receiver<LiveChange> {
+        self.inner.changes.subscribe()
+    }
+
+    /// Stops a live session for an administrator (web.md#activity): it
+    /// ends as if its player had stopped, and its player or app is told,
+    /// with `note`'s message, through [`Playback::changes`]; its player's
+    /// next report learns it by [`Playback::stopped_note`]. Whether there
+    /// was such a session.
+    pub async fn stop(&self, id: Uuid, note: StopNote) -> bool {
+        let (ended, profile) = {
+            let now = self.now();
+            let mut state = self.state();
+            let Some(session) = state.sessions.get_mut(&id).filter(|s| s.ended.is_none()) else { return false };
+            session.stopped = Some(note.clone());
+            // A file being sent stops too: a player playing it as it is
+            // otherwise plays on from what it has asked for.
+            session.cut.send_replace(true);
+            let profile = session.profile;
+            (end(&mut state, id, now), profile)
+        };
+        let _ = self.inner.changes.send(LiveChange::Stopped { session: id, profile, note });
+        if let Some(ended) = ended {
+            self.finish(ended).await;
+        }
+        true
+    }
+
+    /// Who stopped `profile`'s session `id`, and their message, when an
+    /// administrator did, for its player's report to say.
+    pub fn stopped_note(&self, profile: Uuid, id: Uuid) -> Option<StopNote> {
+        self.state().sessions.get(&id).filter(|s| s.profile == profile).and_then(|s| s.stopped.clone())
+    }
+
+    /// Notes what Activity shows of a session just started, and says it
+    /// started.
+    fn shown(
+        &self,
+        who: Who,
+        request: &PlayRequest,
+        played: &Played,
+        original_kbps: Option<u32>,
+        source: Option<crate::live::Source>,
+    ) {
+        let converted =
+            played.output.as_ref().and_then(|o| o.video.as_ref()).filter(|v| !v.copied).and_then(|v| v.kbps);
+        let kbps = played.quality.playing.map(QualityId::kbps).or(converted).or(original_kbps);
+        let started_ms = self
+            .inner
+            .context
+            .clock()
+            .now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
+        let shown = Shown {
+            ready: true,
+            client: request.client.clone().bounded(),
+            started_ms,
+            address: request.address,
+            reasons: played.reasons.clone(),
+            output: played.output.clone(),
+            playing: played.quality.playing,
+            kbps,
+            source,
+        };
+        if let Some(session) = self.state().sessions.get_mut(&played.session) {
+            session.shown = shown;
+        }
+        let _ = self.inner.changes.send(LiveChange::Started { session: played.session, profile: who.profile });
+    }
+
     /// The live sessions now, for the profile's limits and administrators.
     pub fn sessions(&self) -> usize {
         self.state().sessions.values().filter(|s| s.ended.is_none()).count()
@@ -2383,6 +2539,7 @@ impl Playback {
     /// After a session ends: its position written, its job ended. In a
     /// task of its own, so a request given up on doesn't leave it undone.
     async fn finish(&self, ended: Ended) {
+        let _ = self.inner.changes.send(LiveChange::Ended { session: ended.id, profile: ended.profile });
         let this = self.clone();
         let done = tokio::spawn(async move {
             this.write_now(ended.id).await;
@@ -2581,7 +2738,7 @@ fn end(state: &mut State, id: Uuid, now: Duration) -> Option<Ended> {
         Stream::Hls { transcoder, jobs, .. } => Some((transcoder.clone(), jobs.clone())),
         Stream::Files(_) => None,
     };
-    Some(Ended { id, jobs })
+    Some(Ended { id, profile: session.profile, jobs })
 }
 
 async fn end_job(transcoder: &Transcoder, job: &str) {

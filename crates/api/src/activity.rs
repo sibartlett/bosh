@@ -1,0 +1,500 @@
+//! Administrators' Activity (web.md#activity): the play sessions now, each
+//! with who, the device, what, where it is and how it plays; stopping one
+//! with a message; and the events that keep the page live.
+//!
+//! **Whose activity**: the owner sees everyone's sessions; another
+//! administrator, members' accounts' and their own account's, never the
+//! owner's or other administrators' accounts', which answer as not there
+//! (accounts.md#sessions). It's decided as each answer and event is made,
+//! from the roles as they are then ([`accounts::Accounts::activity_profiles`]).
+
+use std::collections::HashMap;
+
+use accounts::household::Profile;
+use axum::Json;
+use axum::body::Bytes;
+use axum::extract::rejection::PathRejection;
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use catalog::ActivityWork;
+use playback::{ClientKind, Live, LiveChange, PlayState, StopNote};
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use crate::auth::{error, session};
+use crate::error::{ApiError, ErrorCode};
+use crate::events::{Audience, Event, EventType, Hub};
+use crate::household::{on_home_network, picture_address};
+use crate::play::{OutputAnswer, PlayMethod, QualityName};
+use crate::{AppState, time::rfc3339};
+
+/// The play sessions the caller may see, newest first, with their totals.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ActivitySessions {
+    items: Vec<ActivitySession>,
+    totals: ActivityTotals,
+}
+
+/// The totals over the sessions listed: nothing of those left out.
+#[derive(Serialize, ToSchema, Default, Debug, PartialEq, Eq)]
+pub(crate) struct ActivityTotals {
+    /// Sessions, paused ones among them.
+    playing: u32,
+    paused: u32,
+    /// What they send now, in kbps, and of it what goes away from home.
+    kbps: u64,
+    away_kbps: u64,
+    /// Sessions through the transcoder, and of them those converting video.
+    transcoder: u32,
+    converting_video: u32,
+}
+
+/// A play session, as Activity's card shows it.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ActivitySession {
+    id: Uuid,
+    profile: ActivityProfile,
+    device: ActivityDevice,
+    work: ActivityWorkView,
+    /// Where it is now, in milliseconds.
+    position_ms: i64,
+    duration_ms: Option<i64>,
+    state: ActivityState,
+    /// When it started (RFC 3339).
+    started: String,
+    /// Whether it plays from the home network; null when not known.
+    home: Option<bool>,
+    /// The address it plays from, where known.
+    address: Option<String>,
+    method: PlayMethod,
+    /// Why it plays this way, as `/play`'s decision's keys.
+    reasons: Vec<String>,
+    /// What the stream sends; null for `direct`.
+    output: Option<OutputAnswer>,
+    quality: ActivityQuality,
+    copy: ActivityCopy,
+    /// What it sends now, in kbps (its stream's bitrate while it plays, 0
+    /// paused); null when not known.
+    kbps: Option<u32>,
+}
+
+/// A profile, as Activity names it.
+#[derive(Serialize, ToSchema, Clone)]
+pub(crate) struct ActivityProfile {
+    id: Uuid,
+    name: String,
+    /// Its picture's address; null for none.
+    picture: Option<String>,
+}
+
+/// What a session plays on.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ActivityDevice {
+    kind: DeviceKind,
+    /// Its name, as the app or cast device says it; null for a browser,
+    /// named from `user_agent`.
+    name: Option<String>,
+    /// A Jellyfin app's name and version ("Swiftfin 1.3").
+    app: Option<String>,
+    /// A browser's user agent.
+    user_agent: Option<String>,
+    /// For a cast, who cast it.
+    cast_by: Option<ActivityProfile>,
+}
+
+#[derive(Serialize, ToSchema, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum DeviceKind {
+    Browser,
+    Jellyfin,
+    Cast,
+    Airplay,
+}
+
+#[derive(Serialize, ToSchema, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ActivityState {
+    Playing,
+    Paused,
+    Buffering,
+}
+
+/// What plays.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ActivityWorkView {
+    id: Uuid,
+    /// `movie`, `episode`, `video`, …
+    kind: String,
+    title: String,
+    year: Option<i64>,
+    /// An episode's show, season and number.
+    show: Option<String>,
+    season: Option<i64>,
+    episode: Option<i64>,
+    /// The library it's in.
+    library: Option<String>,
+    /// Its picture's address, a backdrop or still (the show's for an
+    /// episode without its own); null for none.
+    picture: Option<String>,
+}
+
+/// The quality chosen, and what plays.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ActivityQuality {
+    chosen: QualityName,
+    playing: QualityName,
+}
+
+/// The copy it plays.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ActivityCopy {
+    id: Uuid,
+    /// Its file as it is, where it was read.
+    source: Option<SourceView>,
+}
+
+/// A copy's file as it is.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct SourceView {
+    container: Option<String>,
+    kbps: Option<u32>,
+    video: Option<SourceVideoView>,
+    audio: Option<SourceAudioView>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct SourceVideoView {
+    codec: String,
+    width: Option<i64>,
+    height: Option<i64>,
+    /// `sdr`, `hdr10`, `hdr10plus`, `hlg` or `dolby_vision`.
+    dynamic_range: String,
+    dv_profile: Option<i64>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct SourceAudioView {
+    codec: String,
+    channels: Option<i64>,
+    language: Option<String>,
+}
+
+/// The play sessions the caller may see in Activity, newest first, with
+/// their totals: the owner sees everyone's; another administrator,
+/// members' accounts' and their own account's.
+#[utoipa::path(
+    get,
+    path = "/activity/sessions",
+    operation_id = "list_activity_sessions",
+    tag = "activity",
+    responses(
+        (status = 200, description = "The sessions", body = ActivitySessions),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator, or administration needs confirming", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn sessions(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let viewer = match session(&state, &headers).await {
+        Ok(viewer) => viewer,
+        Err(response) => return *response,
+    };
+    let profiles = match state.accounts.activity_profiles(&viewer).await {
+        Ok(profiles) => by_id(profiles),
+        Err(err) => return error(err),
+    };
+    let live: Vec<Live> = match state.playback.get() {
+        Some(playback) => playback.live().into_iter().filter(|s| profiles.contains_key(&s.profile)).collect(),
+        None => Vec::new(),
+    };
+    let ids: Vec<Uuid> = live.iter().map(|s| s.work).collect();
+    let works = match state.catalog.activity_works(&ids).await {
+        Ok(works) => works,
+        Err(err) => {
+            tracing::error!("Activity can't read what plays: {err}");
+            return ApiError::new(ErrorCode::Internal, "errors.internal").into_response();
+        }
+    };
+    let pictures = pictures(&state, &works).await;
+    let totals = totals(&live);
+    let items = live.into_iter().map(|s| view(s, &profiles, &works, &pictures)).collect();
+    Json(ActivitySessions { items, totals }).into_response()
+}
+
+fn by_id(profiles: Vec<Profile>) -> HashMap<Uuid, Profile> {
+    profiles.into_iter().map(|p| (p.id, p)).collect()
+}
+
+fn profile_view(p: &Profile) -> ActivityProfile {
+    ActivityProfile { id: p.id, name: p.name.clone(), picture: picture_address(p.id, p.picture) }
+}
+
+/// Each work's picture for its card: its backdrop, or its still, or its
+/// show's backdrop.
+async fn pictures(state: &AppState, works: &HashMap<Uuid, ActivityWork>) -> HashMap<Uuid, String> {
+    let mut ids: Vec<Uuid> = works.keys().copied().collect();
+    ids.extend(works.values().filter_map(|w| w.root.as_ref().map(|(id, _)| *id)));
+    let mut found = HashMap::new();
+    for kind in ["backdrop", "thumb"] {
+        match state.catalog.chosen_pictures(&ids, kind).await {
+            Ok(pictures) => {
+                for (id, picture) in pictures {
+                    found
+                        .entry(id)
+                        .or_insert_with(|| format!("/api/v1/works/{id}/artwork/{}?v={}", picture.kind, picture.hash));
+                }
+            }
+            Err(err) => tracing::warn!("Activity can't read works' pictures: {err}"),
+        }
+    }
+    works
+        .values()
+        .filter_map(|w| {
+            let own = found.get(&w.id);
+            let show = w.root.as_ref().and_then(|(id, _)| found.get(id));
+            own.or(show).map(|p| (w.id, p.clone()))
+        })
+        .collect()
+}
+
+fn totals(live: &[Live]) -> ActivityTotals {
+    let mut t = ActivityTotals::default();
+    for s in live {
+        t.playing += 1;
+        if s.state == PlayState::Paused {
+            t.paused += 1;
+        }
+        let kbps = u64::from(s.kbps.unwrap_or(0));
+        t.kbps += kbps;
+        if s.address.is_some_and(|a| !playback::network::home(a)) {
+            t.away_kbps += kbps;
+        }
+        if s.method.is_stream() {
+            t.transcoder += 1;
+        }
+        if s.method.converts_video() {
+            t.converting_video += 1;
+        }
+    }
+    t
+}
+
+fn view(
+    s: Live,
+    profiles: &HashMap<Uuid, Profile>,
+    works: &HashMap<Uuid, ActivityWork>,
+    pictures: &HashMap<Uuid, String>,
+) -> ActivitySession {
+    let profile = profiles
+        .get(&s.profile)
+        .map_or_else(|| ActivityProfile { id: s.profile, name: String::new(), picture: None }, profile_view);
+    let work = works.get(&s.work);
+    let episode = work.is_some_and(|w| w.kind == "episode");
+    let client = s.client;
+    ActivitySession {
+        id: s.id,
+        profile,
+        device: ActivityDevice {
+            kind: match client.kind {
+                ClientKind::Browser => DeviceKind::Browser,
+                ClientKind::Jellyfin => DeviceKind::Jellyfin,
+                ClientKind::Cast => DeviceKind::Cast,
+                ClientKind::AirPlay => DeviceKind::Airplay,
+            },
+            name: Some(client.device).filter(|d| !d.is_empty()),
+            app: client.app,
+            user_agent: client.user_agent,
+            cast_by: client.cast_by.and_then(|id| profiles.get(&id)).map(profile_view),
+        },
+        work: ActivityWorkView {
+            id: s.work,
+            kind: work.map_or_else(String::new, |w| w.kind.clone()),
+            title: work.map_or_else(String::new, |w| w.title.clone()),
+            year: work.and_then(|w| w.year),
+            show: work.filter(|_| episode).and_then(|w| w.root.as_ref().map(|(_, title)| title.clone())),
+            season: work.filter(|_| episode).and_then(|w| w.parent_index),
+            episode: work.filter(|_| episode).and_then(|w| w.index),
+            library: work.and_then(|w| w.library.as_ref().map(|(_, name)| name.clone())),
+            picture: pictures.get(&s.work).cloned(),
+        },
+        position_ms: s.position_ms,
+        duration_ms: s.duration_ms,
+        state: match s.state {
+            PlayState::Playing => ActivityState::Playing,
+            PlayState::Paused => ActivityState::Paused,
+            // Stopped ones aren't live: a buffering one is the nearest.
+            PlayState::Buffering | PlayState::Stopped => ActivityState::Buffering,
+        },
+        started: rfc3339(s.started_ms),
+        home: s.address.map(|a| on_home_network(&a.to_string())),
+        address: s.address.map(|a| a.to_string()),
+        method: PlayMethod::of(s.method),
+        reasons: s.reasons.iter().map(|r| r.as_str().to_owned()).collect(),
+        output: s.output.as_ref().map(OutputAnswer::from),
+        quality: ActivityQuality { chosen: QualityName::of(s.chosen), playing: QualityName::fixed(s.playing) },
+        copy: ActivityCopy {
+            id: s.copy,
+            source: s.source.map(|src| SourceView {
+                container: src.container,
+                kbps: src.kbps,
+                video: src.video.map(|v| SourceVideoView {
+                    codec: v.codec,
+                    width: v.width,
+                    height: v.height,
+                    dynamic_range: v.dynamic_range.to_owned(),
+                    dv_profile: v.dv_profile,
+                }),
+                audio: src.audio.map(|a| SourceAudioView {
+                    codec: a.codec,
+                    channels: a.channels,
+                    language: a.language,
+                }),
+            }),
+        },
+        kbps: s.kbps,
+    }
+}
+
+/// How a session is stopped.
+#[derive(Deserialize, ToSchema, Default)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct StopBody {
+    /// A message the player shows as it stops: plain text (never HTML or
+    /// Markdown), 200 characters at most, its control and direction
+    /// characters taken out. A cast device shows none.
+    #[serde(default)]
+    message: Option<String>,
+}
+
+/// Stops a play session, with an optional message its player shows as it
+/// stops ("Simon stopped this: Time for bed."); a Jellyfin app gets it as
+/// Jellyfin's message where the app shows messages, then the stop. A
+/// session the caller can't see answers as not there.
+#[utoipa::path(
+    post,
+    path = "/activity/sessions/{id}/stop",
+    operation_id = "stop_activity_session",
+    tag = "activity",
+    params(("id" = Uuid, Path, description = "The session")),
+    request_body = StopBody,
+    responses(
+        (status = 204, description = "Stopped"),
+        (status = 400, description = "The body isn't a stop", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator, or administration needs confirming", body = ApiError),
+        (status = 404, description = "No such session, or one the caller doesn't see", body = ApiError),
+        (status = 422, description = "The message is longer than 200 characters", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn stop(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    body: Bytes,
+) -> Response {
+    let viewer = match session(&state, &headers).await {
+        Ok(viewer) => viewer,
+        Err(response) => return *response,
+    };
+    let Ok(Path(id)) = id else {
+        return ApiError::not_found().into_response();
+    };
+    // No body is no message.
+    let body = if body.iter().all(u8::is_ascii_whitespace) {
+        StopBody::default()
+    } else {
+        match serde_json::from_slice::<StopBody>(&body) {
+            Ok(body) => body,
+            Err(_) => return ApiError::new(ErrorCode::BadRequest, "activity.notAStop").into_response(),
+        }
+    };
+    if body.message.as_ref().is_some_and(|m| m.chars().count() > playback::STOP_MESSAGE_AT_MOST) {
+        return ApiError::invalid("message", "activity.messageTooLong").into_response();
+    }
+    // A stop is use: it extends administration, as the list doesn't.
+    if let Err(err) = state.accounts.administration(&viewer).await {
+        return error(err);
+    }
+    let profiles = match state.accounts.activity_profiles(&viewer).await {
+        Ok(profiles) => by_id(profiles),
+        Err(err) => return error(err),
+    };
+    let Some(playback) = state.playback.get() else {
+        return ApiError::not_found().into_response();
+    };
+    let Some(live) = playback.live().into_iter().find(|s| s.id == id && profiles.contains_key(&s.profile)) else {
+        return ApiError::not_found().into_response();
+    };
+    // A cast device can't show a message: it stops without one.
+    let message = body
+        .message
+        .as_deref()
+        .and_then(playback::clean_message)
+        .filter(|_| !matches!(live.client.kind, ClientKind::Cast | ClientKind::AirPlay));
+    let by = profiles.get(&viewer.profile).map_or_else(String::new, |p| p.name.clone());
+    if playback.stop(id, StopNote { by, message }).await {
+        StatusCode::NO_CONTENT.into_response()
+    } else {
+        ApiError::not_found().into_response()
+    }
+}
+
+/// Publishes playback's changes as Activity's events, until they end: each
+/// to the administrators who see the session, as it's made; and a stop to
+/// the profile whose session it was, so its player says so.
+pub(crate) async fn send_changes(
+    mut changes: tokio::sync::broadcast::Receiver<LiveChange>,
+    accounts: accounts::Accounts,
+    hub: Hub,
+) {
+    use tokio::sync::broadcast::error::RecvError;
+    loop {
+        let change = match changes.recv().await {
+            Ok(change) => change,
+            Err(RecvError::Lagged(_)) => continue,
+            Err(RecvError::Closed) => return,
+        };
+        if let LiveChange::Stopped { session, profile, note } = &change {
+            let mut data = serde_json::Map::new();
+            data.insert("session".into(), session.to_string().into());
+            data.insert("by".into(), note.by.clone().into());
+            data.insert("message".into(), note.message.clone().into());
+            hub.publish(Event::new(EventType::PlaybackStopped, Audience::Profile(*profile), data));
+            // Its Ended follows, which Activity hears.
+            continue;
+        }
+        let audience = match accounts.activity_audience(change.profile()).await {
+            Ok(audience) => Audience::Activity { account: audience.account, guarded: audience.guarded },
+            // A profile deleted meanwhile: no one is told.
+            Err(accounts::AccountsError::NotFound) => continue,
+            Err(err) => {
+                tracing::warn!("Activity can't tell who sees a session: {err}");
+                continue;
+            }
+        };
+        let kind = match change {
+            LiveChange::Started { .. } => "started",
+            LiveChange::Changed { .. } => "changed",
+            LiveChange::Ended { .. } => "ended",
+            // Skipped above: its Ended follows.
+            LiveChange::Stopped { .. } => continue,
+        };
+        let mut data = serde_json::Map::new();
+        data.insert("session".into(), change.session().to_string().into());
+        data.insert("change".into(), kind.into());
+        hub.publish(Event::new(EventType::ActivitySession, audience, data));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn totals_count_only_what_is_listed() {
+        assert_eq!(totals(&[]), ActivityTotals::default());
+    }
+}

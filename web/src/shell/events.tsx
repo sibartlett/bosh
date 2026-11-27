@@ -4,7 +4,9 @@
 // found; a library's works changed after it (matched, their pictures
 // fetched, refreshed in its language); the profile's own marks and place
 // on a work, from another tab, a play or a Jellyfin app; and the profile's
-// theme, fonts and text size, chosen on another screen. While a library is scanned its pages ask again every few seconds,
+// theme, fonts and text size, chosen on another screen; for administrators,
+// Activity's sessions as they change; and a stop of what this profile plays,
+// for the player to say who stopped it. While a library is scanned its pages ask again every few seconds,
 // as what it finds arrives as it goes; once it ends they stop.
 //
 // The client opens the stream again itself whenever it drops, from the
@@ -17,7 +19,7 @@
 // browsers allow a server only a few connections at once over HTTP/1.1,
 // and a stream held by each tab left open would use them up.
 import { useQueryClient } from "@tanstack/react-query";
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Me } from "../api";
 import type { components } from "../schema";
 import { meQuery } from "../signin/session";
@@ -43,7 +45,35 @@ const names: Record<EventName, true> = {
   work_changed: true,
   backups_changed: true,
   profile_changed: true,
+  activity_session: true,
+  playback_stopped: true,
 };
+
+/** What a `playback_stopped` event says: the session an administrator stopped, who, and their message. */
+export interface StoppedNote {
+  session: string;
+  by: string;
+  message: string | null;
+}
+
+/** The window event the player hears a stop by, sent as the stream says one. */
+export const STOPPED_EVENT = "bosh:playback-stopped";
+
+/**
+ * Whether the stream is open: Activity's Live. `lostAt` is when it last
+ * dropped, while it's down; `retry` opens it again now.
+ */
+export interface LiveState {
+  open: boolean;
+  lostAt: number | null;
+  retry: () => void;
+}
+const Live = createContext<LiveState>({ open: true, lostAt: null, retry: () => {} });
+
+/** Whether the event stream is open, for Activity's Live. */
+export function useLive(): LiveState {
+  return useContext(Live);
+}
 
 /** The libraries being scanned now, by their ids. */
 const Scanning = createContext<ReadonlySet<string>>(new Set());
@@ -82,6 +112,8 @@ export function Events({ profile, children }: { profile: string; children: React
   // The scans running: each one's library, by its number.
   const [scans, setScans] = useState<ReadonlyMap<string, string>>(() => new Map());
   const [ended, setEnded] = useState<ReadonlyMap<string, number>>(() => new Map());
+  const [live, setLive] = useState<{ open: boolean; lostAt: number | null }>({ open: true, lostAt: null });
+  const retry = useRef<() => void>(() => {});
   useEffect(() => {
     if (typeof EventSource === "undefined") return;
     let last: string | null = null;
@@ -172,6 +204,17 @@ export function Events({ profile, children }: { profile: string; children: React
             void client.invalidateQueries({ queryKey: ["profile", data.profile] });
           }
           return;
+        case "activity_session":
+          // A session started, changed or ended: Activity's Now playing asks again.
+          void client.invalidateQueries({ queryKey: ["activity", "sessions"] });
+          return;
+        case "playback_stopped":
+          // An administrator stopped one of this profile's: the player, if it's this browser's, says so.
+          if (typeof data.session === "string" && typeof data.by === "string") {
+            const detail: StoppedNote = { session: data.session, by: data.by, message: typeof data.message === "string" ? data.message : null };
+            globalThis.dispatchEvent(new CustomEvent(STOPPED_EVENT, { detail }));
+          }
+          return;
         case "backups_changed":
           // A backup's stage, the file it made or why it failed, or the settings: Settings → Backups asks again.
           void client.invalidateQueries({ queryKey: ["settings", "backups"], exact: true });
@@ -196,6 +239,7 @@ export function Events({ profile, children }: { profile: string; children: React
       stream.addEventListener("open", () => {
         opened = true;
         wait = reopenAfter;
+        setLive({ open: true, lostAt: null });
       });
       for (const name of Object.keys(names) as EventName[]) {
         stream.addEventListener(name, (event) => {
@@ -215,6 +259,8 @@ export function Events({ profile, children }: { profile: string; children: React
         // Opened again from here, not by the browser: its own try would ask
         // from this address's `after`, not the last event seen since.
         close();
+        // Activity's Live: when it dropped, kept through the tries that follow.
+        setLive((was) => (was.open ? { open: false, lostAt: Date.now() } : was));
         // Refused rather than dropped: perhaps the session ended.
         if (!opened) void client.invalidateQueries({ queryKey: ["me"] });
         later(wait);
@@ -253,6 +299,12 @@ export function Events({ profile, children }: { profile: string; children: React
         back();
       }
     });
+    // Activity's Try now: at once, from the last event seen.
+    retry.current = () => {
+      if (source || document.visibilityState === "hidden") return;
+      wait = reopenAfter;
+      open();
+    };
     document.addEventListener("visibilitychange", shown);
     globalThis.addEventListener("online", back);
     if (document.visibilityState !== "hidden") open();
@@ -265,10 +317,13 @@ export function Events({ profile, children }: { profile: string; children: React
     };
   }, [client, profile]);
   const libraries = useMemo(() => new Set(scans.values()), [scans]);
+  const liveState = useMemo<LiveState>(() => ({ ...live, retry: () => retry.current() }), [live]);
   return (
     <Scanning.Provider value={libraries}>
       <Running.Provider value={scans}>
-        <Ended.Provider value={ended}>{children}</Ended.Provider>
+        <Ended.Provider value={ended}>
+          <Live.Provider value={liveState}>{children}</Live.Provider>
+        </Ended.Provider>
       </Running.Provider>
     </Scanning.Provider>
   );

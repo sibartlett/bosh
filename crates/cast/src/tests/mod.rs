@@ -234,6 +234,7 @@ impl Setup {
             subtitles: SubtitlesAsked::Off,
             choose_subtitles: false,
             direct_only: false,
+            client: playback::Client::default(),
             limits: playback::PlayLimits::default(),
         };
         let who = Who { profile: SAM.profile, device: Uuid::from_u128(77) };
@@ -557,6 +558,7 @@ async fn an_airplay_casts_playlists_name_its_subtitles() {
         subtitles: SubtitlesAsked::Track(2),
         choose_subtitles: false,
         direct_only: false,
+        client: playback::Client::default(),
         limits: playback::PlayLimits::default(),
     };
     let played = s.playback.play(Who { profile: SAM.profile, device: Uuid::from_u128(5) }, request).await.unwrap();

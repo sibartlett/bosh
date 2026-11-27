@@ -559,6 +559,23 @@ impl AppTarget {
         self.pass(vec![general_command(&inner, "DisplayMessage", arguments, self.who.profile)])
     }
 
+    /// Stopped by an administrator in Activity (web.md#activity): their
+    /// message shown first where the app shows messages, then what plays
+    /// stopped, as Jellyfin's own Stop with a message does.
+    pub(crate) fn stopped(&self, by: &str, message: Option<&str>) -> Result<(), TargetError> {
+        let inner = self.inner.upgrade().ok_or(TargetError::Gone)?;
+        let mut messages = Vec::new();
+        if let Some(text) = message.filter(|_| self.takes_messages()) {
+            let mut arguments = serde_json::Map::new();
+            arguments.insert("Header".into(), targets::cut(by.to_owned()).into());
+            arguments.insert("Text".into(), text.into());
+            arguments.insert("TimeoutMs".into(), MESSAGE_SHOWN_AT_MOST_MS.to_string().into());
+            messages.push(general_command(&inner, "DisplayMessage", arguments, self.who.profile));
+        }
+        messages.push(playstate_message(&inner, "Stop", None, self.who.profile));
+        self.pass(messages)
+    }
+
     /// Whether it shows messages: it said so, and its socket is open.
     fn takes_messages(&self) -> bool {
         lock(&self.outbox).is_some() && self.supports("DisplayMessage")
@@ -773,6 +790,38 @@ async fn play_message(jellyfin: &Jellyfin, app: &AppTarget, play: Play) -> Resul
 }
 
 impl Jellyfin {
+    /// What plays for `token`'s app, for Activity: its device and app as it
+    /// last said them.
+    pub(crate) fn client_of(&self, token: Uuid) -> playback::Client {
+        let name = self.apps().target(token).map(|t| lock(&t.name).clone()).unwrap_or_default();
+        playback::Client {
+            kind: playback::ClientKind::Jellyfin,
+            app: name.app_and_version(),
+            device: name.device,
+            user_agent: None,
+            cast_by: None,
+        }
+    }
+
+    /// Tells apps whose sessions an administrator stopped in Activity, with
+    /// the message, until `changes` ends: run beside the server.
+    pub async fn tell_stops(self, mut changes: tokio::sync::broadcast::Receiver<playback::LiveChange>) {
+        use tokio::sync::broadcast::error::RecvError;
+        loop {
+            let change = match changes.recv().await {
+                Ok(change) => change,
+                Err(RecvError::Lagged(_)) => continue,
+                Err(RecvError::Closed) => return,
+            };
+            let playback::LiveChange::Stopped { session, note, .. } = change else { continue };
+            let Some(token) = self.plays().token_of(session) else { continue };
+            let Some(target) = self.apps().target(token) else { continue };
+            if let Err(err) = target.stopped(&note.by, note.message.as_deref()) {
+                tracing::info!("a Jellyfin app stopped from Activity couldn't be told: {err:?}");
+            }
+        }
+    }
+
     pub(crate) fn apps(&self) -> MutexGuard<'_, Apps> {
         lock(&self.inner.apps)
     }

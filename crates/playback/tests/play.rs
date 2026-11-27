@@ -168,6 +168,7 @@ impl Setup {
             subtitles: SubtitlesAsked::Unasked,
             choose_subtitles: false,
             direct_only: false,
+            client: playback::Client::default(),
             limits: playback::PlayLimits::default(),
         }
     }

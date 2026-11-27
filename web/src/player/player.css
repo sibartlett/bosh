@@ -221,6 +221,7 @@
 .p-card>p{margin-top:12px;color:var(--color-on-night-soft);text-wrap:pretty}
 .p-card ul{max-width:40ch;margin:16px auto 0;padding-left:1.2em;text-align:left;font-size:var(--text-sm);color:var(--color-on-night-soft)}
 .p-card li+li{margin-top:6px}
+.p-card-message{overflow-wrap:anywhere;color:var(--color-on-night)}
 .p-card-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;margin-top:24px}
 .p-error-mark{display:inline-grid;place-items:center;width:56px;height:56px;margin-bottom:16px;border-radius:var(--radius-full);background:color-mix(in srgb,var(--color-danger-on-night) 16%,transparent);color:var(--color-danger-on-night)}
 .p-error-mark .p-icon{width:28px;height:28px}
