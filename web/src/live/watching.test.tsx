@@ -269,7 +269,7 @@ test("a number typed goes to its channel when typing stops", async () => {
   await waitFor(() => expect(document.activeElement?.closest("[role=row]")?.querySelector("a")?.getAttribute("aria-label")).toBe("Watch 102 Nine"), { timeout: 3000 });
 });
 
-test("channel down opens the next channel at its own address, the last stopped on purpose", async () => {
+test("channel up opens the next channel at its own address, the last stopped on purpose", async () => {
   const stopped: string[] = [];
   const sent = signedIn({
     "POST /api/v1/live/channels/ch101/watch": () => ({ status: 201, body: watching }),
@@ -282,8 +282,8 @@ test("channel down opens the next channel at its own address, the last stopped o
   });
   start("/live");
   await userEvent.click(await screen.findByRole("link", { name: "Watch 101 Seven" }));
-  const down = await screen.findByRole("button", { name: "Channel down: 102 Nine" });
-  await userEvent.click(down);
+  const up = await screen.findByRole("button", { name: "Channel up: 102 Nine" });
+  await userEvent.click(up);
   await waitFor(() => expect(at.current).toBe("/live/watch/ch102"));
   await waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/live/channels/ch102/watch")).toBe(true));
   expect(stopped).toEqual(["?on_purpose=true"]);

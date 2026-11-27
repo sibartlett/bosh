@@ -307,36 +307,38 @@ function GuidePage({ groups, admin }: { groups: Groups; admin: boolean }) {
           <h1>{t("area")}</h1>
         </div>
       </div>
-      <div className="lv-bar">
-        <div className="lv-day" role="group" aria-label={t("guide.day")}>
-          <button type="button" className="lv-icon-btn" aria-label={t("guide.earlier")} aria-disabled={day === 0 || undefined} onClick={() => day > 0 && setDay(day - 1)}>
-            <Icon name="left" className="lv-icon" />
+      <div className="lv-controls">
+        <div className="lv-bar">
+          <div className="lv-day" role="group" aria-label={t("guide.day")}>
+            <button type="button" className="lv-icon-btn" aria-label={t("guide.earlier")} aria-disabled={day === 0 || undefined} onClick={() => day > 0 && setDay(day - 1)}>
+              <Icon name="left" className="lv-icon" />
+            </button>
+            <span className="lv-day-name" aria-live="polite">
+              <strong>{dayName}</strong>
+              <small>{dayLine}</small>
+            </span>
+            <button type="button" className="lv-icon-btn" aria-label={t("guide.later")} aria-disabled={day === DAYS - 1 || undefined} onClick={() => day < DAYS - 1 && setDay(day + 1)}>
+              <Icon name="right" className="lv-icon" />
+            </button>
+          </div>
+          <button
+            type="button"
+            className="lv-btn secondary small lv-now"
+            onClick={() => {
+              setDay(0);
+              setGoTo((g) => ({ row: 0, n: (g?.n ?? 0) + 1 }));
+            }}
+          >
+            <Icon name="clock" className="lv-icon" />
+            {t("guide.now")}
           </button>
-          <span className="lv-day-name" aria-live="polite">
-            <strong>{dayName}</strong>
-            <small>{dayLine}</small>
-          </span>
-          <button type="button" className="lv-icon-btn" aria-label={t("guide.later")} aria-disabled={day === DAYS - 1 || undefined} onClick={() => day < DAYS - 1 && setDay(day + 1)}>
-            <Icon name="right" className="lv-icon" />
-          </button>
+          <label className="lv-find">
+            <Icon name="search" className="lv-icon" />
+            <input type="search" placeholder={t("guide.find")} aria-label={t("guide.findLabel")} value={findText} onChange={(event) => setFindText(event.target.value)} />
+          </label>
         </div>
-        <button
-          type="button"
-          className="lv-btn secondary small"
-          onClick={() => {
-            setDay(0);
-            setGoTo((g) => ({ row: 0, n: (g?.n ?? 0) + 1 }));
-          }}
-        >
-          <Icon name="clock" className="lv-icon" />
-          {t("guide.now")}
-        </button>
-        <label className="lv-find">
-          <Icon name="search" className="lv-icon" />
-          <input type="search" placeholder={t("guide.find")} aria-label={t("guide.findLabel")} value={findText} onChange={(event) => setFindText(event.target.value)} />
-        </label>
+        {pills}
       </div>
-      {pills}
       {first && (
         <section className="lv-start" aria-labelledby="lv-start-h">
           <div className="lv-start-text">

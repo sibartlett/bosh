@@ -44,7 +44,8 @@ export function neighborsQuery(channel: string, number: string | null) {
       const page = await call(api.GET("/api/v1/live/channels", { params: { query: { cursor: String(from), limit: 3 } } }));
       const mid = place - from;
       if (page.items[mid]?.id !== channel) return { up: null, down: null };
-      return { up: mid > 0 ? (page.items[mid - 1] ?? null) : null, down: page.items[mid + 1] ?? null };
+      // Up is the higher number, as on a remote.
+      return { up: page.items[mid + 1] ?? null, down: mid > 0 ? (page.items[mid - 1] ?? null) : null };
     },
   };
 }

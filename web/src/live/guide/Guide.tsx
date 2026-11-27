@@ -347,12 +347,23 @@ export function Guide(props: {
   // ---- Drawn ----
   const ticks: { x: number; label: string }[] = [];
   const nowX = props.today ? xOf(now) : null;
-  for (let ms = props.window.from; ms < props.window.to; ms += 30 * MINUTE) {
-    const x = xOf(ms);
-    // A half hour's mark gives way to the now flag when they'd touch.
-    const near = nowX !== null && Math.abs(nowX - x) < 70;
-    ticks.push({ x, label: near ? "" : timeOfDay(ms) });
-  }
+  for (let ms = props.window.from; ms < props.window.to; ms += 30 * MINUTE) ticks.push({ x: xOf(ms), label: timeOfDay(ms) });
+
+  // A half hour's label gives way to the now flag where they'd touch, as
+  // drawn: the label runs right of its mark and the flag is centered on now,
+  // and both widths change with the language and the TV's larger type. The
+  // mark itself stays.
+  const ticksBox = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const box = ticksBox.current;
+    if (!box) return;
+    const flag = box.querySelector<HTMLElement>(".lv-now-flag")?.getBoundingClientRect();
+    for (const tick of box.querySelectorAll<HTMLElement>(".lv-tick")) {
+      const r = tick.getBoundingClientRect();
+      const covered = !!flag && flag.width > 0 && r.width > 0 && flag.left < r.right + 6 && flag.right > r.left - 6;
+      tick.classList.toggle("is-covered", covered);
+    }
+  });
 
   return (
     <>
@@ -369,7 +380,7 @@ export function Guide(props: {
         <div ref={scroller} className="lv-guide-scroll" tabIndex={-1} onKeyDown={onKeyDown}>
           <div className="lv-times" aria-hidden="true">
             <span className="lv-corner">{props.label}</span>
-            <div className="lv-ticks" style={{ width }}>
+            <div ref={ticksBox} className="lv-ticks" style={{ width }}>
               {ticks.map((tick) => (
                 <span key={tick.x} className="lv-tick" style={{ left: tick.x }}>
                   {tick.label}

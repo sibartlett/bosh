@@ -118,7 +118,7 @@ export function OfflineCard(props: { name: string; onNext: (() => void) | null; 
       <div className="p-card-actions">
         {props.onNext && (
           <button type="button" className="p-action p-first" onClick={props.onNext}>
-            <PIcon name="chDown" />
+            <PIcon name="chUp" />
             {t("offline.next")}
           </button>
         )}

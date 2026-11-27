@@ -570,7 +570,7 @@ export default function LivePlayer(props: {
         onRetry={() => setAttempt((a) => ({ n: a.n + 1, takeOver: null }))}
       />
     );
-  else if (card?.kind === "offline") overlay = <OfflineCard name={name} onNext={neighbors.data?.down ? channelDown : null} onGuide={props.onGuide} />;
+  else if (card?.kind === "offline") overlay = <OfflineCard name={name} onNext={neighbors.data?.up ? channelUp : null} onGuide={props.onGuide} />;
   else if (card?.kind === "ended") overlay = <EndedCard name={name} ended={card.ended} onChoose={() => setPanel("guide")} onGuide={props.onGuide} />;
   else if (card?.kind === "failed") overlay = <FailedCard name={name} message={card.message} onRetry={() => setAttempt((a) => ({ n: a.n + 1, takeOver: null }))} onGuide={props.onGuide} />;
   else if (card?.kind === "starting" && !mini)
