@@ -251,7 +251,12 @@ impl Catalog {
 /// Works out `work`'s age from its rating, and its children's, which take
 /// their show's.
 pub(crate) async fn rate(tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>, work: Uuid) -> Result<(), CatalogError> {
-    rate_where(tx, Some(work)).await?;
+    // A season or episode goes by its show, whatever it says itself.
+    let root = sqlx::query_scalar!(r#"SELECT root_id AS "r!: Uuid" FROM works WHERE id = ?1"#, work)
+        .fetch_optional(&mut **tx)
+        .await?
+        .unwrap_or(work);
+    rate_where(tx, Some(root)).await?;
     Ok(())
 }
 

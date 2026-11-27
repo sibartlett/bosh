@@ -136,7 +136,7 @@ impl Setup {
             },
             position: 0,
         };
-        let guess = Guess { kind: "movie", title: title.into(), year: None, ids: Vec::new(), edition: None };
+        let guess = Guess { kind: "movie", title: title.into(), year: None, ids: Vec::new(), edition: None, episode: None };
         let work = self.catalog.add_copy(self.location, vec![part], &guess).await.unwrap();
         let library = sqlx::query_scalar::<_, Uuid>("SELECT library_id FROM locations WHERE id = ?")
             .bind(self.location)

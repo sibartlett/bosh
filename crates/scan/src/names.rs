@@ -100,8 +100,8 @@ impl ExtraKind {
     }
 }
 
-static YEAR: LazyLock<Regex> = LazyLock::new(|| re(r"\b((?:19|20)\d{2})\b"));
-static JUNK: LazyLock<Regex> = LazyLock::new(|| {
+pub(crate) static YEAR: LazyLock<Regex> = LazyLock::new(|| re(r"\b((?:19|20)\d{2})\b"));
+pub(crate) static JUNK: LazyLock<Regex> = LazyLock::new(|| {
     re(
         r"(?i)\b(?:2160p|1440p|1080p|1080i|720p|576p|480p|4k|uhd|hdr10\+?|hdr|dv|dovi|sdr|blu-?ray|bdrip|brrip|bdremux|webrip|web-?dl|webdl|hdtv|pdtv|dvdrip|dvdscr|dvd|hdrip|remux|x264|x265|h\.?264|h\.?265|hevc|avc|xvid|divx|aac(?:2\.0|5\.1)?|ac3|eac3|ddp?5\.1|dts(?:-hd)?|truehd|atmos|flac|10bit|8bit|proper|repack|rerip|extended|unrated|internal|limited|multi|dubbed|subbed|imax|amzn|nf|dsnp|hmax|atvp|hulu|criterion)\b",
     )
@@ -130,21 +130,21 @@ static EDITION_IN: LazyLock<Regex> = LazyLock::new(|| re(&format!(r"(?i)\b{}\b",
 static EDITION_START: LazyLock<Regex> = LazyLock::new(|| re(&format!(r"(?i)^{}\b", *EDITIONS)));
 /// What is in brackets, parentheses or braces.
 static GROUPS: LazyLock<Regex> = LazyLock::new(|| re(r"\[([^\]]*)\]|\(([^)]*)\)|\{([^}]*)\}"));
-static PART_SUFFIX: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)[ ._-]+(cd|dvd|disc|disk|part|pt)[ ._-]?(\d{1,2})$"));
+pub(crate) static PART_SUFFIX: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)[ ._-]+(cd|dvd|disc|disk|part|pt)[ ._-]?(\d{1,2})$"));
 
 /// A pattern of this file's: constants, each built by a test.
 #[allow(clippy::expect_used, reason = "the patterns are constants, and a test builds every one")]
-fn re(pattern: &str) -> Regex {
+pub(crate) fn re(pattern: &str) -> Regex {
     Regex::new(pattern).expect("a constant pattern")
 }
 
 /// The names of `path`, from its root.
-fn names(path: &str) -> Vec<&str> {
+pub(crate) fn names(path: &str) -> Vec<&str> {
     path.split('/').filter(|n| !n.is_empty()).collect()
 }
 
 /// A file's name without its extension.
-fn file_stem(name: &str) -> &str {
+pub(crate) fn file_stem(name: &str) -> &str {
     match name.rsplit_once('.') {
         Some((stem, _)) if !stem.is_empty() => stem,
         _ => name,
@@ -152,7 +152,7 @@ fn file_stem(name: &str) -> &str {
 }
 
 /// Release names use dots or underscores as spaces ("The.Matrix.1999").
-fn spaces(s: &str) -> String {
+pub(crate) fn spaces(s: &str) -> String {
     let dots = s.matches(['.', '_']).count();
     let spaces = s.matches(' ').count();
     let s = if dots > spaces { s.replace(['_', '.'], " ") } else { s.replace('_', " ") };
@@ -160,7 +160,7 @@ fn spaces(s: &str) -> String {
 }
 
 /// The last tidying of a title.
-fn clean_title(s: &str) -> String {
+pub(crate) fn clean_title(s: &str) -> String {
     let separator = |c: char| c.is_whitespace() || matches!(c, '-' | '–' | '(' | '[' | ',' | '_' | ':');
     let s = spaces(s);
     let mut s = s.trim_start_matches(|c: char| separator(c) || c == '.').trim_end_matches(separator);
@@ -175,11 +175,11 @@ fn clean_title(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn strip_brackets(s: &str) -> String {
+pub(crate) fn strip_brackets(s: &str) -> String {
     BRACKETS.replace_all(s, " ").into_owned()
 }
 
-fn cut_at_junk(s: &str) -> &str {
+pub(crate) fn cut_at_junk(s: &str) -> &str {
     match JUNK.find(s) {
         Some(m) if m.start() > 0 => &s[..m.start()],
         _ => s,
@@ -187,7 +187,7 @@ fn cut_at_junk(s: &str) -> &str {
 }
 
 /// `"The Matrix (1999) - 1080p"` → `("The Matrix", Some(1999))`.
-fn title_and_year(raw: &str, max_year: i32) -> (String, Option<i32>) {
+pub(crate) fn title_and_year(raw: &str, max_year: i32) -> (String, Option<i32>) {
     let s = spaces(&strip_brackets(raw));
     match year_in(&s, max_year) {
         Some((start, _, year)) => {
@@ -358,7 +358,7 @@ impl Key {
     }
 }
 
-fn extract_ids(s: &str) -> (Option<i64>, Option<String>) {
+pub(crate) fn extract_ids(s: &str) -> (Option<i64>, Option<String>) {
     let tmdb = TMDB_ID.captures(s).and_then(|c| c[1].parse().ok()).filter(|id| *id > 0);
     let imdb = IMDB_ID.captures(s).map(|c| c[1].to_owned());
     (tmdb, imdb)

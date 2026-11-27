@@ -1,6 +1,8 @@
 //! Pictures beside a movie's files (scanning.md#sidecars), its local
 //! artwork (catalog.md#artwork): by name, beside the file or its stack,
-//! else in a folder that holds one movie. A picture is read when it comes
+//! else in a folder that holds one movie. An episode's are its own thumb
+//! beside it, and its season's and show's in their folders, which it
+//! carries for them as `season.poster`, `show.backdrop` and so on. A picture is read when it comes
 //! or changes, checked to be one by its own bytes, and stored in the blob
 //! store; what was read is kept in the file's `sidecars`.
 
@@ -12,7 +14,8 @@ use metadata::Blobs;
 use metadata::picture::{self, Format};
 use sources_api::{Entry, Source, SourceError};
 
-use crate::names;
+use crate::episodes;
+use crate::kinds::Kind;
 
 /// Picture files read, in lower case.
 pub const EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "webp"];
@@ -42,11 +45,42 @@ const IN_FOLDER: &[(&str, &[&str])] = &[
     ("thumb", &["landscape"]),
 ];
 
+/// Names beside an episode, after its name or its stack's, by kind.
+const EPISODE_BESIDE: &[(&str, &[&str])] = &[("thumb", &["-thumb", ""])];
+
+/// Names in a show's folder, by kind: its show's.
+const SHOW_IN_FOLDER: &[(&str, &[&str])] = &[
+    ("show.poster", &["poster", "folder", "show"]),
+    ("show.backdrop", &["fanart", "backdrop"]),
+    ("show.logo", &["logo", "clearlogo"]),
+    ("show.banner", &["banner"]),
+    ("show.thumb", &["landscape"]),
+];
+
+/// Names in a show's folder after a season's (`season01`,
+/// `season-specials`), by kind: `season01-poster.jpg`, `season01.jpg`.
+const SEASON_IN_SHOW: &[(&str, &[&str])] = &[
+    ("season.poster", &["-poster", ""]),
+    ("season.backdrop", &["-fanart", "-backdrop"]),
+    ("season.banner", &["-banner"]),
+    ("season.thumb", &["-landscape"]),
+];
+
+/// Names in a season's own folder, by kind.
+const SEASON_IN_FOLDER: &[(&str, &[&str])] = &[
+    ("season.poster", &["poster", "folder"]),
+    ("season.backdrop", &["fanart", "backdrop"]),
+    ("season.banner", &["banner"]),
+    ("season.thumb", &["landscape"]),
+];
+
 /// A location's picture files, by their paths without their extensions in
-/// lower case, and the folders that hold one movie.
+/// lower case, the folders that hold one movie, and how names are read.
 pub struct Listed<'a> {
     pub by_stem: &'a HashMap<String, Vec<Entry>>,
     pub one_movie: &'a HashSet<String>,
+    pub(crate) kind: Kind,
+    pub(crate) max_year: i32,
 }
 
 /// The pictures a video at `path` may take, by kind, in the order they're
@@ -56,6 +90,9 @@ pub struct Listed<'a> {
 /// compared ignoring case, the same case first, then by extension in
 /// [`EXTENSIONS`]' order.
 pub fn pictures_for<'a>(listed: &Listed<'a>, path: &str) -> Vec<(&'static str, Vec<&'a Entry>)> {
+    if listed.kind == Kind::Shows {
+        return episode_pictures(listed, path);
+    }
     let (folder, file) = path.rsplit_once('/').unwrap_or(("", path));
     let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
     // A stack's key is in lower case: its names have no case to keep.
@@ -70,7 +107,7 @@ pub fn pictures_for<'a>(listed: &Listed<'a>, path: &str) -> Vec<(&'static str, V
         found
     };
     let in_folder = |name: &str| at(if folder.is_empty() { name.to_owned() } else { format!("{folder}/{name}") }, true);
-    let stack = names::stack_key(path);
+    let stack = listed.kind.stack_key(path);
     let stack = stack.trim_start_matches('/');
     let one_movie = !folder.is_empty() && listed.one_movie.contains(folder);
     let mut found = Vec::new();
@@ -90,6 +127,81 @@ pub fn pictures_for<'a>(listed: &Listed<'a>, path: &str) -> Vec<(&'static str, V
         if !tried.is_empty() {
             found.push((*kind, tried));
         }
+    }
+    found
+}
+
+/// The entries named `wanted` (a path without its extension, in any case),
+/// the same case first, then by extension in [`EXTENSIONS`]' order.
+fn named<'a>(listed: &Listed<'a>, wanted: &str, exact: bool) -> Vec<&'a Entry> {
+    let rank = |e: &Entry| {
+        let ext = e.path.as_str().rsplit_once('.').map(|(_, ext)| ext.to_ascii_lowercase()).unwrap_or_default();
+        let same_case = exact && e.path.as_str().rsplit_once('.').is_some_and(|(stem, _)| stem == wanted);
+        (!same_case, EXTENSIONS.iter().position(|e| *e == ext), e.path.as_str().to_owned())
+    };
+    let mut found: Vec<&Entry> = listed.by_stem.get(&wanted.to_lowercase()).into_iter().flatten().collect();
+    found.sort_by_key(|e| rank(e));
+    found
+}
+
+/// The pictures an episode at `path` may take, by kind: its thumb beside
+/// it or its stack (`<name>-thumb.jpg`, or `<name>.jpg`); its season's in
+/// its show's folder (`season01-poster.jpg`, `season-specials-poster.jpg`)
+/// else in its season's folder (`poster.jpg`); its show's in its show's
+/// folder (`poster.jpg`, `fanart.jpg`).
+fn episode_pictures<'a>(listed: &Listed<'a>, path: &str) -> Vec<(&'static str, Vec<&'a Entry>)> {
+    let (folder, file) = path.rsplit_once('/').unwrap_or(("", path));
+    let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
+    let within = |folder: &str, name: &str| if folder.is_empty() { name.to_owned() } else { format!("{folder}/{name}") };
+    let stack = listed.kind.stack_key(path);
+    let stack = stack.trim_start_matches('/');
+    let name = episodes::parse_episode(path, listed.max_year);
+    let mut found: Vec<(&'static str, Vec<&'a Entry>)> = Vec::new();
+    let mut add = |kind: &'static str, entries: Vec<&'a Entry>| {
+        let mut tried: Vec<&Entry> = Vec::new();
+        for entry in entries {
+            if !tried.iter().any(|t| t.path == entry.path) {
+                tried.push(entry);
+            }
+        }
+        if !tried.is_empty() {
+            found.push((kind, tried));
+        }
+    };
+    for (kind, suffixes) in EPISODE_BESIDE {
+        let entries = suffixes
+            .iter()
+            .flat_map(|suffix| named(listed, &within(folder, &format!("{stem}{suffix}")), true))
+            .chain(suffixes.iter().flat_map(|suffix| named(listed, &format!("{stack}{suffix}"), false)))
+            .collect();
+        add(kind, entries);
+    }
+    // Pictures in the root are no show's: a flat folder of episodes has
+    // no folder of its own to hold them.
+    if name.show_folder.is_empty() {
+        return found;
+    }
+    let show = name.show_folder.as_str();
+    let in_season_folder = folder != show;
+    let season = name.season.or_else(|| folder.rsplit('/').next().and_then(episodes::season_folder));
+    let season_names: Vec<String> = match season {
+        Some(0) => vec!["season-specials".into(), "season00".into(), "season0".into()],
+        Some(n) => vec![format!("season{n:02}"), format!("season{n}")],
+        None => Vec::new(),
+    };
+    for ((kind, suffixes), (_, folder_names)) in SEASON_IN_SHOW.iter().zip(SEASON_IN_FOLDER) {
+        let in_show = season_names
+            .iter()
+            .flat_map(|season| suffixes.iter().map(move |suffix| format!("{season}{suffix}")))
+            .flat_map(|name| named(listed, &within(show, &name), true));
+        let own = folder_names
+            .iter()
+            .filter(|_| in_season_folder)
+            .flat_map(|name| named(listed, &within(folder, name), true));
+        add(kind, in_show.chain(own).collect());
+    }
+    for (kind, names) in SHOW_IN_FOLDER {
+        add(kind, names.iter().flat_map(|name| named(listed, &within(show, name), true)).collect());
     }
     found
 }
@@ -199,7 +311,7 @@ mod tests {
             by_stem.entry(stem).or_default().push(entry(path));
         }
         let one_movie: HashSet<String> = one_movie.iter().map(|f| (*f).to_owned()).collect();
-        let listed = Listed { by_stem: &by_stem, one_movie: &one_movie };
+        let listed = Listed { by_stem: &by_stem, one_movie: &one_movie, kind: Kind::Movies, max_year: 2028 };
         pictures_for(&listed, video)
             .into_iter()
             .map(|(kind, tried)| (kind, tried.first().unwrap().path.as_str().to_owned()))
@@ -237,7 +349,7 @@ mod tests {
             by_stem.entry(path.rsplit_once('.').unwrap().0.to_lowercase()).or_default().push(entry(path));
         }
         let one_movie: HashSet<String> = ["Heat".to_owned()].into();
-        let listed = Listed { by_stem: &by_stem, one_movie: &one_movie };
+        let listed = Listed { by_stem: &by_stem, one_movie: &one_movie, kind: Kind::Movies, max_year: 2028 };
         let found = pictures_for(&listed, "Heat/Heat.mkv");
         let tried: Vec<&str> = found[0].1.iter().map(|e| e.path.as_str()).collect();
         assert_eq!(found[0].0, "backdrop");

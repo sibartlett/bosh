@@ -748,6 +748,9 @@ pub(crate) async fn merge(
     seq: i64,
     now: i64,
 ) -> Result<(), CatalogError> {
+    // A show's seasons, and a season's episodes, first: a work goes only
+    // after its children.
+    crate::shows::merge_children(tx, from, into, seq, now).await?;
     sqlx::query!("UPDATE copies SET work_id = ?2, seq = ?3 WHERE work_id = ?1", from, into, seq)
         .execute(&mut **tx)
         .await?;

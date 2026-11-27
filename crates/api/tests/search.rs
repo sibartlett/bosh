@@ -76,7 +76,7 @@ impl Server {
             file: FileFacts { path: format!("{file}.mkv"), size: 1, modified: None, version: None, fingerprint: None },
             position: 0,
         };
-        let guess = Guess { kind: "movie", title: file.into(), year: Some(year), ids: Vec::new(), edition: None };
+        let guess = Guess { kind: "movie", title: file.into(), year: Some(year), ids: Vec::new(), edition: None, episode: None };
         let work = self.catalog.add_copy(self.location, vec![part], &guess).await.unwrap();
         if let Some((title, original)) = matched {
             let unmatched = self.catalog.unmatched_works(self.library, "movie", 0, None, 100).await.unwrap();

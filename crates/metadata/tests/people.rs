@@ -118,7 +118,7 @@ impl Setup {
             },
             position: 0,
         };
-        let guess = Guess { kind: "movie", title: title.into(), year: Some(year), ids: Vec::new(), edition: None };
+        let guess = Guess { kind: "movie", title: title.into(), year: Some(year), ids: Vec::new(), edition: None, episode: None };
         self.catalog.add_copy(self.location, vec![part], &guess).await.unwrap()
     }
 
@@ -596,7 +596,7 @@ async fn a_match_by_hand_into_a_work_not_yet_matched_matches_it() {
         position: 0,
     };
     let guess =
-        Guess { kind: "movie", title: "heat".into(), year: None, ids: vec![("tmdb", "949".into())], edition: None };
+        Guess { kind: "movie", title: "heat".into(), year: None, ids: vec![("tmdb", "949".into())], edition: None, episode: None };
     let waiting = s.catalog.add_copy(s.location, vec![part], &guess).await.unwrap();
 
     assert_eq!(

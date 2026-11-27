@@ -1,0 +1,633 @@
+//! Shows, their seasons and their episodes, as scanning finds them
+//! (scanning.md#names, catalog.md#kinds): the show a file's folder names,
+//! found or made, the season of its number, and the episode, so a file
+//! renamed or moved keeps the episode it was, and its people's data.
+//!
+//! A show is a top work; its seasons are its children by their numbers
+//! (`0` for specials), and its episodes theirs. An episode's numbers in each
+//! order are in `episode_numbers` (catalog.md#show-orders).
+
+use context::Context;
+use sqlx::{Sqlite, Transaction};
+use uuid::Uuid;
+
+use crate::CatalogError;
+use crate::scanned::{Guess, Library, sort_title};
+
+/// What a file's name says of its episode, beside its show's title, year
+/// and ids in its [`Guess`] (scanning.md#names).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EpisodeGuess {
+    /// The season its name or folder gives; `0` for specials.
+    pub season: Option<i64>,
+    /// Its episodes' numbers, in its season, or absolute when `absolute`:
+    /// two or more for a double episode in one file.
+    pub numbers: Vec<i64>,
+    /// The numbers count from the show's first episode, not the season's.
+    pub absolute: bool,
+    /// A daily show's air date, as `YYYY-MM-DD`.
+    pub date: Option<String>,
+    /// The episode's title, where its name gives one.
+    pub title: Option<String>,
+    /// The show's folder in the location ("" for files in its root): a
+    /// file beside another in it is of the same show.
+    pub show_folder: String,
+}
+
+/// The show a file of `guess` is of (scanning.md#names), found or made:
+/// one with an id the name gives; one whose episodes have files in the
+/// same show folder of the same location, unless its ids say it's another
+/// show; for a name without ids, one in the library with the same title
+/// and year and no ids either (ids stand for a folder's name and year:
+/// `Show {tmdb-1}` and a plain `Show` are two shows until matching finds
+/// them one). The show takes the ids the name gives that no other show
+/// has.
+pub(crate) async fn show_for(
+    tx: &mut Transaction<'static, Sqlite>,
+    context: &Context,
+    library: &Library,
+    guess: &Guess,
+    episode: &EpisodeGuess,
+    seq: i64,
+    now: i64,
+) -> Result<Uuid, CatalogError> {
+    for (provider, value) in &guess.ids {
+        let found = sqlx::query_scalar!(
+            r#"SELECT work_id AS "w!: Uuid" FROM work_ids WHERE provider = ?1 AND kind = 'show' AND value = ?2"#,
+            provider,
+            value
+        )
+        .fetch_optional(&mut **tx)
+        .await?;
+        if let Some(show) = found {
+            add_show_ids(tx, show, guess).await?;
+            return Ok(show);
+        }
+    }
+    if !episode.show_folder.is_empty() {
+        let pattern = format!("{}/%", like_escaped(&episode.show_folder));
+        let found = sqlx::query_scalar!(
+            r#"SELECT DISTINCT w.root_id AS "w!: Uuid" FROM files f
+               JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id JOIN works w ON w.id = c.work_id
+               WHERE f.location_id = ?1 AND f.path LIKE ?2 ESCAPE '\' AND w.kind = 'episode' AND c.origin = 'scanned'
+               LIMIT 4"#,
+            library.location,
+            pattern
+        )
+        .fetch_all(&mut **tx)
+        .await?;
+        for show in found {
+            if !ids_clash(tx, show, guess).await? {
+                add_show_ids(tx, show, guess).await?;
+                return Ok(show);
+            }
+        }
+    }
+    if guess.ids.is_empty() {
+        let found = sqlx::query_scalar!(
+            r#"SELECT w.id AS "w!: Uuid" FROM works w JOIN library_works lw ON lw.work_id = w.id
+               WHERE lw.library_id = ?1 AND w.kind = 'show' AND w.title = ?2 COLLATE NOCASE AND w.year IS ?3
+                 AND NOT EXISTS (SELECT 1 FROM work_ids i WHERE i.work_id = w.id)
+               ORDER BY w.id LIMIT 1"#,
+            library.id,
+            guess.title,
+            guess.year
+        )
+        .fetch_optional(&mut **tx)
+        .await?;
+        if let Some(show) = found {
+            return Ok(show);
+        }
+    }
+    let id = context.new_id();
+    let sort = sort_title(&guess.title);
+    sqlx::query!(
+        "INSERT INTO works (id, kind, root_id, language, title, sort_title, year, origin, field_sources, added, seq)
+         VALUES (?1, 'show', ?1, ?2, ?3, ?4, ?5, 'unidentified', '{\"title\":\"generated\",\"year\":\"generated\"}', ?6, ?7)",
+        id,
+        library.language,
+        guess.title,
+        sort,
+        guess.year,
+        now,
+        seq
+    )
+    .execute(&mut **tx)
+    .await?;
+    add_show_ids(tx, id, guess).await?;
+    Ok(id)
+}
+
+/// The episodes a file of `guess` holds, found or made under the show its
+/// name gives, the first first: one per number of a double episode, else
+/// one. A numbered episode is found by its season's number and its own; an
+/// absolute one by its absolute number; a daily show's by its date; one
+/// without numbers by its title.
+pub(crate) async fn episodes_for(
+    tx: &mut Transaction<'static, Sqlite>,
+    context: &Context,
+    library: &Library,
+    guess: &Guess,
+    episode: &EpisodeGuess,
+    seq: i64,
+    now: i64,
+) -> Result<Vec<Uuid>, CatalogError> {
+    let show = show_for(tx, context, library, guess, episode, seq, now).await?;
+    let language = library.language.as_str();
+    let mut found = Vec::new();
+    if let Some(date) = &episode.date {
+        let existing = sqlx::query_scalar!(
+            r#"SELECT id AS "id!: Uuid" FROM works WHERE root_id = ?1 AND kind = 'episode' AND date = ?2
+               ORDER BY "index" IS NULL, id LIMIT 1"#,
+            show,
+            date
+        )
+        .fetch_optional(&mut **tx)
+        .await?;
+        let work = match existing {
+            Some(work) => work,
+            None => {
+                let year = date.get(..4).and_then(|y| y.parse::<i64>().ok());
+                let number = episode.season.or(year).unwrap_or(1);
+                let season = season_for(tx, context, show, number, language, seq, now).await?;
+                let title = episode.title.clone().unwrap_or_else(|| date.clone());
+                let child = NewChild { kind: "episode", index: None, title: &title, date: Some(date), year };
+                insert_child(tx, context, show, season, language, &child, seq, now).await?
+            }
+        };
+        found.push(work);
+        return Ok(found);
+    }
+    if episode.numbers.is_empty() {
+        let title = episode.title.clone().unwrap_or_else(|| guess.title.clone());
+        let existing = sqlx::query_scalar!(
+            r#"SELECT id AS "id!: Uuid" FROM works
+               WHERE root_id = ?1 AND kind = 'episode' AND title = ?2 COLLATE NOCASE ORDER BY id LIMIT 1"#,
+            show,
+            title
+        )
+        .fetch_optional(&mut **tx)
+        .await?;
+        let work = match existing {
+            Some(work) => work,
+            None => {
+                let season = season_for(tx, context, show, episode.season.unwrap_or(1), language, seq, now).await?;
+                let child = NewChild { kind: "episode", index: None, title: &title, date: None, year: None };
+                insert_child(tx, context, show, season, language, &child, seq, now).await?
+            }
+        };
+        found.push(work);
+        return Ok(found);
+    }
+    for &number in &episode.numbers {
+        let work = if episode.absolute {
+            let existing = sqlx::query_scalar!(
+                r#"SELECT w.id AS "id!: Uuid" FROM episode_numbers n JOIN works w ON w.id = n.work_id
+                   WHERE w.root_id = ?1 AND n."order" = 'absolute' AND n.number = ?2 ORDER BY w.id LIMIT 1"#,
+                show,
+                number
+            )
+            .fetch_optional(&mut **tx)
+            .await?;
+            match existing {
+                Some(work) => work,
+                None => {
+                    // Until matching says which season it's in, the first:
+                    // its place there is its absolute number's.
+                    let season = season_for(tx, context, show, 1, language, seq, now).await?;
+                    let title = episode_title(episode, number);
+                    let child = NewChild { kind: "episode", index: None, title: &title, date: None, year: None };
+                    let work = insert_child(tx, context, show, season, language, &child, seq, now).await?;
+                    set_number(tx, work, "absolute", None, number).await?;
+                    work
+                }
+            }
+        } else {
+            let number_of_season = episode.season.unwrap_or(1);
+            let season = season_for(tx, context, show, number_of_season, language, seq, now).await?;
+            let existing = sqlx::query_scalar!(
+                r#"SELECT id AS "id!: Uuid" FROM works WHERE parent_id = ?1 AND kind = 'episode' AND "index" = ?2
+                   ORDER BY id LIMIT 1"#,
+                season,
+                number
+            )
+            .fetch_optional(&mut **tx)
+            .await?;
+            match existing {
+                Some(work) => work,
+                None => {
+                    let title = episode_title(episode, number);
+                    let child =
+                        NewChild { kind: "episode", index: Some(number), title: &title, date: None, year: None };
+                    let work = insert_child(tx, context, show, season, language, &child, seq, now).await?;
+                    set_number(tx, work, "aired", Some(number_of_season), number).await?;
+                    work
+                }
+            }
+        };
+        if !found.contains(&work) {
+            found.push(work);
+        }
+    }
+    Ok(found)
+}
+
+/// An episode's title until its show is matched: its name's for its first
+/// number, else "Episode n" (the raw state of the mockup).
+fn episode_title(episode: &EpisodeGuess, number: i64) -> String {
+    match (&episode.title, episode.numbers.first()) {
+        (Some(title), Some(&first)) if first == number => title.clone(),
+        _ => format!("Episode {number}"),
+    }
+}
+
+/// `show`'s season `number`, found or made.
+pub(crate) async fn season_for(
+    tx: &mut Transaction<'static, Sqlite>,
+    context: &Context,
+    show: Uuid,
+    number: i64,
+    language: &str,
+    seq: i64,
+    now: i64,
+) -> Result<Uuid, CatalogError> {
+    let existing = sqlx::query_scalar!(
+        r#"SELECT id AS "id!: Uuid" FROM works WHERE parent_id = ?1 AND kind = 'season' AND "index" = ?2
+           ORDER BY id LIMIT 1"#,
+        show,
+        number
+    )
+    .fetch_optional(&mut **tx)
+    .await?;
+    if let Some(season) = existing {
+        return Ok(season);
+    }
+    let title = season_title(number);
+    let child = NewChild { kind: "season", index: Some(number), title: &title, date: None, year: None };
+    insert_child(tx, context, show, show, language, &child, seq, now).await
+}
+
+/// A season's name before its show is matched: "Specials" for season 0.
+pub fn season_title(number: i64) -> String {
+    if number == 0 { "Specials".to_owned() } else { format!("Season {number}") }
+}
+
+/// A season or episode to make.
+pub(crate) struct NewChild<'a> {
+    pub kind: &'static str,
+    pub index: Option<i64>,
+    pub title: &'a str,
+    pub date: Option<&'a str>,
+    pub year: Option<i64>,
+}
+
+/// Makes a child of `parent` under `show`, unidentified, with its show's
+/// age (labels.rs: children go by their show's).
+#[allow(clippy::too_many_arguments, reason = "one transaction's state, passed down")]
+pub(crate) async fn insert_child(
+    tx: &mut Transaction<'static, Sqlite>,
+    context: &Context,
+    show: Uuid,
+    parent: Uuid,
+    language: &str,
+    child: &NewChild<'_>,
+    seq: i64,
+    now: i64,
+) -> Result<Uuid, CatalogError> {
+    let id = context.new_id();
+    let sort = sort_title(child.title);
+    sqlx::query!(
+        r#"INSERT INTO works (id, kind, parent_id, root_id, language, title, sort_title, "index", date, year, origin,
+                              field_sources, min_age, added, seq)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'unidentified', '{"title":"generated"}',
+                   (SELECT min_age FROM works WHERE id = ?4), ?11, ?12)"#,
+        id,
+        child.kind,
+        parent,
+        show,
+        language,
+        child.title,
+        sort,
+        child.index,
+        child.date,
+        child.year,
+        now,
+        seq
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(id)
+}
+
+/// Sets `work`'s number in `order`.
+pub(crate) async fn set_number(
+    tx: &mut Transaction<'static, Sqlite>,
+    work: Uuid,
+    order: &str,
+    season: Option<i64>,
+    number: i64,
+) -> Result<(), CatalogError> {
+    #[allow(clippy::cast_precision_loss, reason = "episode numbers are small")]
+    let number = number as f64;
+    sqlx::query!(
+        r#"INSERT INTO episode_numbers (work_id, "order", season, number) VALUES (?1, ?2, ?3, ?4)
+           ON CONFLICT (work_id, "order") DO UPDATE SET season = excluded.season, number = excluded.number"#,
+        work,
+        order,
+        season,
+        number
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Gives `show` the ids `guess` names that no other show has.
+async fn add_show_ids(tx: &mut Transaction<'static, Sqlite>, show: Uuid, guess: &Guess) -> Result<(), CatalogError> {
+    for (provider, value) in &guess.ids {
+        sqlx::query!(
+            "INSERT INTO work_ids (provider, kind, value, work_id) VALUES (?1, 'show', ?2, ?3) ON CONFLICT DO NOTHING",
+            provider,
+            value,
+            show
+        )
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(())
+}
+
+/// Whether `show` has an id of a provider `guess` names another of: they
+/// are two shows, however alike their names (scanning.md#names).
+async fn ids_clash(tx: &mut Transaction<'static, Sqlite>, show: Uuid, guess: &Guess) -> Result<bool, CatalogError> {
+    if guess.ids.is_empty() {
+        return Ok(false);
+    }
+    let theirs = sqlx::query!("SELECT provider, value FROM work_ids WHERE work_id = ?1 AND kind = 'show'", show)
+        .fetch_all(&mut **tx)
+        .await?;
+    Ok(guess.ids.iter().any(|(provider, value)| theirs.iter().any(|t| t.provider == *provider && t.value != *value)))
+}
+
+/// `text` for a LIKE pattern with `\` as its escape.
+fn like_escaped(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if matches!(c, '%' | '_' | '\\') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Where an episode is, to tell whether a file's name still says it: its
+/// season's number and its own, its date, and its absolute number.
+pub(crate) async fn names_episode(
+    tx: &mut Transaction<'static, Sqlite>,
+    work: Uuid,
+    episode: &EpisodeGuess,
+) -> Result<bool, CatalogError> {
+    let Some(row) = sqlx::query!(
+        r#"SELECT e."index" AS "index?: i64", s."index" AS "season?: i64", e.date,
+                  (SELECT CAST(n.number AS INTEGER) FROM episode_numbers n
+                   WHERE n.work_id = e.id AND n."order" = 'absolute') AS "absolute?: i64"
+           FROM works e LEFT JOIN works s ON s.id = e.parent_id WHERE e.id = ?1 AND e.kind = 'episode'"#,
+        work
+    )
+    .fetch_optional(&mut **tx)
+    .await?
+    else {
+        return Ok(false);
+    };
+    if let Some(date) = &episode.date {
+        return Ok(row.date.as_deref() == Some(date.as_str()));
+    }
+    let Some(&first) = episode.numbers.first() else { return Ok(false) };
+    if episode.absolute {
+        return Ok(row.absolute == Some(first));
+    }
+    Ok(row.index == Some(first) && row.season == Some(episode.season.unwrap_or(1)))
+}
+
+/// Keeps the copies of a double episode's other episodes beside `copy`,
+/// the first's (catalog.md#copies): each its own copy with the same files,
+/// which names `copy` as the one it follows. Copies for episodes the name
+/// no longer gives go. Returns every work whose copies changed.
+pub(crate) async fn follow_copy(
+    tx: &mut Transaction<'static, Sqlite>,
+    context: &Context,
+    copy: Uuid,
+    others: &[Uuid],
+    seq: i64,
+    now: i64,
+) -> Result<Vec<Uuid>, CatalogError> {
+    let mut changed = sqlx::query_scalar!(r#"SELECT work_id AS "w!: Uuid" FROM copies WHERE part_of = ?1"#, copy)
+        .fetch_all(&mut **tx)
+        .await?;
+    let main = sqlx::query!(r#"SELECT work_id AS "work!: Uuid", edition, edition_key FROM copies WHERE id = ?1"#, copy)
+        .fetch_one(&mut **tx)
+        .await?;
+    let others: Vec<Uuid> = others.iter().copied().filter(|w| *w != main.work).collect();
+    let others_json = crate::played::as_json(&others);
+    sqlx::query!(
+        "DELETE FROM copies WHERE part_of = ?1 AND work_id NOT IN (SELECT unhex(value) FROM json_each(?2))",
+        copy,
+        others_json
+    )
+    .execute(&mut **tx)
+    .await?;
+    for &work in &others {
+        let existing = sqlx::query_scalar!(
+            r#"SELECT id AS "id!: Uuid" FROM copies WHERE part_of = ?1 AND work_id = ?2 LIMIT 1"#,
+            copy,
+            work
+        )
+        .fetch_optional(&mut **tx)
+        .await?;
+        let follower = match existing {
+            Some(id) => id,
+            None => {
+                let id = context.new_id();
+                sqlx::query!(
+                    "INSERT INTO copies (id, work_id, edition, edition_key, origin, added, seq, part_of)
+                     VALUES (?1, ?2, ?3, ?4, 'scanned', ?5, ?6, ?7)",
+                    id,
+                    work,
+                    main.edition,
+                    main.edition_key,
+                    now,
+                    seq,
+                    copy
+                )
+                .execute(&mut **tx)
+                .await?;
+                id
+            }
+        };
+        sqlx::query!("DELETE FROM copy_parts WHERE copy_id = ?1", follower).execute(&mut **tx).await?;
+        sqlx::query!(
+            "INSERT INTO copy_parts (copy_id, position, file_id, start, \"end\")
+             SELECT ?1, position, file_id, start, \"end\" FROM copy_parts WHERE copy_id = ?2",
+            follower,
+            copy
+        )
+        .execute(&mut **tx)
+        .await?;
+        sqlx::query!(
+            "UPDATE copies SET seq = ?2, duration = (SELECT duration FROM copies WHERE id = ?3) WHERE id = ?1",
+            follower,
+            seq,
+            copy
+        )
+        .execute(&mut **tx)
+        .await?;
+        changed.push(work);
+    }
+    changed.sort_unstable();
+    changed.dedup();
+    Ok(changed)
+}
+
+/// Before `from` merges into `into` (matched.rs): `from`'s children go to
+/// `into`, each merging into a child of `into` of its kind and number, else
+/// moving there whole. Returns the works moved, whose availability rows
+/// follow.
+pub(crate) async fn merge_children(
+    tx: &mut Transaction<'static, Sqlite>,
+    from: Uuid,
+    into: Uuid,
+    seq: i64,
+    now: i64,
+) -> Result<(), CatalogError> {
+    let into_root = sqlx::query_scalar!(r#"SELECT root_id AS "r!: Uuid" FROM works WHERE id = ?1"#, into)
+        .fetch_one(&mut **tx)
+        .await?;
+    let children = sqlx::query!(
+        r#"SELECT id AS "id!: Uuid", kind, "index" AS "index?: i64" FROM works WHERE parent_id = ?1 ORDER BY id"#,
+        from
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    for child in children {
+        let twin = match child.index {
+            Some(index) => {
+                sqlx::query_scalar!(
+                    r#"SELECT id AS "id!: Uuid" FROM works WHERE parent_id = ?1 AND kind = ?2 AND "index" = ?3
+                       ORDER BY id LIMIT 1"#,
+                    into,
+                    child.kind,
+                    index
+                )
+                .fetch_optional(&mut **tx)
+                .await?
+            }
+            None => None,
+        };
+        match twin {
+            Some(twin) => Box::pin(crate::matched::merge(tx, child.id, twin, seq, now)).await?,
+            None => reparent(tx, child.id, into, into_root, seq).await?,
+        }
+    }
+    Ok(())
+}
+
+/// Moves `work`, with its children, under `parent` in the tree of `root`.
+pub(crate) async fn reparent(
+    tx: &mut Transaction<'static, Sqlite>,
+    work: Uuid,
+    parent: Uuid,
+    root: Uuid,
+    seq: i64,
+) -> Result<(), CatalogError> {
+    sqlx::query!("UPDATE works SET parent_id = ?2, root_id = ?3, seq = ?4 WHERE id = ?1", work, parent, root, seq)
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query!("UPDATE works SET root_id = ?2, seq = ?3 WHERE parent_id = ?1", work, root, seq)
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query!("UPDATE library_works SET parent_id = ?2, root_id = ?3 WHERE work_id = ?1", work, parent, root)
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query!(
+        "UPDATE library_works SET root_id = ?2 WHERE work_id IN (SELECT id FROM works WHERE parent_id = ?1)",
+        work,
+        root
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Brings a show's or season's rows in `library_works` up to date with its
+/// episodes': in each library, how many of its episodes have copies there,
+/// how many of them play now, and when its newest came
+/// (catalog.md#availability-and-wants).
+pub(crate) async fn tree_availability(
+    tx: &mut Transaction<'static, Sqlite>,
+    work: Uuid,
+    now: i64,
+) -> Result<(), CatalogError> {
+    let rows = sqlx::query!(
+        r#"SELECT lw.library_id AS "library!: Uuid", COUNT(*) AS "copies!: i64",
+                  SUM(CASE WHEN lw.reachable > 0 THEN 1 ELSE 0 END) AS "reachable!: i64", MAX(lw.added) AS "added?: i64"
+           FROM library_works lw JOIN works e ON e.id = lw.work_id
+           WHERE e.kind = 'episode' AND (e.parent_id = ?1 OR e.root_id = ?1) AND lw.copies > 0
+           GROUP BY lw.library_id"#,
+        work
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    for row in &rows {
+        sqlx::query!(
+            "INSERT INTO library_works (library_id, work_id, parent_id, root_id, kind, copies, reachable, added)
+             SELECT ?1, id, parent_id, root_id, kind, ?3, ?4, ?5 FROM works WHERE id = ?2
+             ON CONFLICT (library_id, work_id) DO UPDATE SET
+                 parent_id = excluded.parent_id, root_id = excluded.root_id,
+                 copies = excluded.copies, reachable = excluded.reachable, added = excluded.added",
+            row.library,
+            work,
+            row.copies,
+            row.reachable,
+            row.added
+        )
+        .execute(&mut **tx)
+        .await?;
+    }
+    let libraries = crate::played::as_json(&rows.iter().map(|r| r.library).collect::<Vec<_>>());
+    sqlx::query!(
+        "DELETE FROM library_works WHERE work_id = ?1 AND library_id NOT IN (SELECT unhex(value) FROM json_each(?2))",
+        work,
+        libraries
+    )
+    .execute(&mut **tx)
+    .await?;
+    let gone = if rows.is_empty() { Some(now) } else { None };
+    sqlx::query!(
+        "UPDATE works SET copies_gone = CASE WHEN ?2 IS NULL THEN NULL ELSE coalesce(copies_gone, ?2) END,
+             added = coalesce(added, ?3)
+         WHERE id = ?1",
+        work,
+        gone,
+        now
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn like_patterns_escape_their_wildcards() {
+        assert_eq!(like_escaped("100%_done\\x"), "100\\%\\_done\\\\x");
+    }
+
+    #[test]
+    fn seasons_are_named_until_matched() {
+        assert_eq!(season_title(0), "Specials");
+        assert_eq!(season_title(3), "Season 3");
+    }
+}

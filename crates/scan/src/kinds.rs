@@ -1,0 +1,168 @@
+//! What a library's kind changes in a scan: how a file's name is read, the
+//! stack it's in, the work it guesses and the NFOs it takes
+//! (scanning.md#names, #sidecars).
+
+use catalog::{EpisodeGuess, Guess, NfoSidecar};
+
+use crate::episodes::{self, EpisodeName};
+use crate::names::{self, MovieName};
+use crate::nfo;
+
+/// The kinds of library scanned so far.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Movies,
+    Shows,
+}
+
+impl Kind {
+    /// The kind of a library of `kind` (catalog's `KINDS`), when it's
+    /// scanned.
+    pub(crate) fn of(kind: &str) -> Option<Self> {
+        match kind {
+            "movies" => Some(Self::Movies),
+            "shows" => Some(Self::Shows),
+            _ => None,
+        }
+    }
+
+    /// What `path`'s name says.
+    pub(crate) fn parse(self, path: &str, max_year: i32) -> Name {
+        match self {
+            Self::Movies => Name::Movie(names::parse_movie(path, max_year)),
+            Self::Shows => Name::Episode(episodes::parse_episode(path, max_year)),
+        }
+    }
+
+    /// The stack `path` is in: the files of one copy but for their parts.
+    pub(crate) fn stack_key(self, path: &str) -> String {
+        match self {
+            Self::Movies => names::stack_key(path),
+            Self::Shows => episodes::stack_key(path),
+        }
+    }
+}
+
+/// What a file's name says, by its library's kind.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Name {
+    Movie(MovieName),
+    Episode(EpisodeName),
+}
+
+impl Name {
+    /// Its number in a stack (`cd1`, `part2`), where it's one.
+    pub(crate) fn part(&self) -> Option<u32> {
+        match self {
+            Self::Movie(name) => name.part,
+            Self::Episode(name) => name.part,
+        }
+    }
+
+    /// The work it names, and its NFO's word over it (catalog.md#identity-and-ids).
+    pub(crate) fn guess(&self, nfo: Option<&NfoSidecar>) -> Guess {
+        match self {
+            Self::Movie(name) => movie_guess(name, nfo),
+            Self::Episode(name) => episode_guess(name, nfo),
+        }
+    }
+}
+
+/// The work and edition a movie's name says, and its NFO over it: the NFO's
+/// ids instead of the name's, its title and year, and its `<edition>`.
+fn movie_guess(name: &MovieName, nfo: Option<&NfoSidecar>) -> Guess {
+    let mut ids: Vec<(&'static str, String)> = Vec::new();
+    for (provider, value) in nfo.map(|nfo| nfo.ids.as_slice()).unwrap_or_default() {
+        if let Some(provider) = nfo::provider(provider) {
+            ids.push((provider, value.clone()));
+        }
+    }
+    // An NFO's ids are taken whole: a name's could name another work.
+    if ids.is_empty() {
+        if let Some(tmdb) = name.tmdb_id {
+            ids.push(("tmdb", tmdb.to_string()));
+        }
+        if let Some(imdb) = &name.imdb_id {
+            ids.push(("imdb", imdb.clone()));
+        }
+    }
+    let (title, year) = match nfo.and_then(|nfo| Some((nfo.title.clone()?, nfo.year))) {
+        Some((title, year)) => (title, year.or(name.year)),
+        None => (name.title.clone(), name.year),
+    };
+    let edition = nfo.and_then(|nfo| nfo.edition.clone()).or_else(|| name.edition.clone());
+    Guess { kind: "movie", title, year, ids, edition, episode: None }
+}
+
+/// The episode a name says, with its show: the show's folder's title, year
+/// and ids, or its `tvshow.nfo`'s over them, as a movie's NFO is over its
+/// name. An episode's NFO holds its show's `tvshow.nfo`'s ids, title and
+/// year, and none of its own.
+fn episode_guess(name: &EpisodeName, nfo: Option<&NfoSidecar>) -> Guess {
+    let show_nfo = nfo;
+    let mut ids: Vec<(&'static str, String)> = Vec::new();
+    for (provider, value) in show_nfo.map(|nfo| nfo.ids.as_slice()).unwrap_or_default() {
+        if let Some(provider) = nfo::show_provider(provider) {
+            ids.push((provider, value.clone()));
+        }
+    }
+    if ids.is_empty() {
+        if let Some(tmdb) = name.tmdb_id {
+            ids.push(("tmdb", tmdb.to_string()));
+        }
+        if let Some(tvdb) = name.tvdb_id {
+            ids.push(("tvdb", tvdb.to_string()));
+        }
+        if let Some(imdb) = &name.imdb_id {
+            ids.push(("imdb", imdb.clone()));
+        }
+    }
+    let (title, year) = match show_nfo.and_then(|nfo| Some((nfo.title.clone()?, nfo.year))) {
+        Some((title, year)) => (title, year.or(name.year)),
+        None => (name.show.clone(), name.year),
+    };
+    let episode = EpisodeGuess {
+        season: name.season.map(i64::from),
+        numbers: name.episodes.iter().copied().map(i64::from).collect(),
+        absolute: name.absolute,
+        date: name.date.clone(),
+        title: name.title.clone(),
+        show_folder: name.show_folder.clone(),
+    };
+    Guess { kind: "episode", title, year, ids, edition: None, episode: Some(episode) }
+}
+
+/// Whether the NFO at `path` is a show folder's `tvshow.nfo`.
+pub(crate) fn is_show_nfo(path: &str) -> bool {
+    path.rsplit('/').next().is_some_and(|name| name.eq_ignore_ascii_case("tvshow.nfo"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_episode_guesses_its_show_from_its_folder_and_its_show_nfo() {
+        let name = Kind::Shows.parse("Severance (2022) {tvdb-371980}/Season 01/Severance - S01E02 - Half Loop.mkv", 2028);
+        let guess = name.guess(None);
+        assert_eq!(guess.kind, "episode");
+        assert_eq!(guess.title, "Severance");
+        assert_eq!(guess.year, Some(2022));
+        assert_eq!(guess.ids, vec![("tvdb", "371980".to_owned())]);
+        let episode = guess.episode.unwrap();
+        assert_eq!((episode.season, episode.numbers.as_slice()), (Some(1), [2].as_slice()));
+        assert_eq!(episode.title.as_deref(), Some("Half Loop"));
+
+        let nfo = NfoSidecar {
+            path: "Severance (2022) {tvdb-371980}/tvshow.nfo".into(),
+            ids: vec![("tmdb".into(), "95396".into())],
+            title: Some("Severance".into()),
+            year: Some(2022),
+            ..NfoSidecar::default()
+        };
+        assert_eq!(name.guess(Some(&nfo)).ids, vec![("tmdb", "95396".to_owned())]);
+        // An episode's own NFO, without its show's, leaves the folder's.
+        let own = NfoSidecar { path: "x/Severance - S01E02.nfo".into(), ..NfoSidecar::default() };
+        assert_eq!(name.guess(Some(&own)).ids, vec![("tvdb", "371980".to_owned())]);
+    }
+}

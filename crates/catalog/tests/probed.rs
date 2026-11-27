@@ -44,7 +44,7 @@ fn facts(path: &str) -> FileFacts {
 }
 
 fn guess(title: &str) -> Guess {
-    Guess { kind: "movie", title: title.into(), year: Some(1995), ids: Vec::new(), edition: None }
+    Guess { kind: "movie", title: title.into(), year: Some(1995), ids: Vec::new(), edition: None, episode: None }
 }
 
 fn probed(duration: Option<i64>, version: u32) -> Probed {

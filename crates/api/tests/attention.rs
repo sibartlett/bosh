@@ -110,7 +110,7 @@ async fn server(viewer: Viewer) -> Server {
         },
         position: 0,
     };
-    let guess = Guess { kind: "movie", title: "Beast".into(), year: Some(2026), ids: Vec::new(), edition: None };
+    let guess = Guess { kind: "movie", title: "Beast".into(), year: Some(2026), ids: Vec::new(), edition: None, episode: None };
     let beast = catalog.add_copy(location, vec![part], &guess).await.unwrap();
     // As though the probe had tried its file, matching doesn't wait for it.
     let probed = async |sql: &'static str| {
@@ -258,7 +258,7 @@ async fn a_close_call_is_listed_with_what_settled_it_until_its_said_right() {
         },
         position: 0,
     };
-    let guess = Guess { kind: "movie", title: "Wish".into(), year: Some(2023), ids: Vec::new(), edition: None };
+    let guess = Guess { kind: "movie", title: "Wish".into(), year: Some(2023), ids: Vec::new(), edition: None, episode: None };
     let wish = s.catalog.add_copy(s.location, vec![part], &guess).await.unwrap();
     // The probe has tried its file: the tie isn't held for it.
     s.write("UPDATE files SET probe_tries = 1 WHERE path LIKE 'Wish%'").await;
@@ -362,7 +362,7 @@ async fn a_choice_goes_to_the_works_named_alike_in_its_folder() {
             position: 0,
         };
         let guess =
-            Guess { kind: "movie", title: format!("Other {print}"), year: Some(2026), ids: Vec::new(), edition: None };
+            Guess { kind: "movie", title: format!("Other {print}"), year: Some(2026), ids: Vec::new(), edition: None, episode: None };
         others.push(s.catalog.add_copy(s.location, vec![part], &guess).await.unwrap());
     }
     s.write("UPDATE works SET title = 'BEAST!', year = 2026 WHERE title LIKE 'Other %'").await;
@@ -415,6 +415,7 @@ async fn a_choice_of_a_work_kept_apart_is_refused_and_its_candidates_stay() {
         year: Some(2025),
         ids: vec![("tmdb", "1180221".into())],
         edition: None,
+        episode: None,
     };
     let other = s.catalog.add_copy(s.location, vec![part], &guess).await.unwrap();
     let (low, high) = if s.beast < other { (s.beast, other) } else { (other, s.beast) };

@@ -141,6 +141,7 @@ impl Setup {
             year,
             ids: ids.iter().map(|(p, v)| (*p, (*v).to_owned())).collect(),
             edition: None,
+            episode: None,
         };
         self.catalog.add_copy(self.location, vec![part], &guess).await.unwrap()
     }

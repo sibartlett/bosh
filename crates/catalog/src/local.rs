@@ -418,7 +418,9 @@ impl Catalog {
         // `None`: the NFO is another work's, which the copy can't go to; the
         // work is left as it is.
         let mut work = Some(copy.work);
-        if let Some(nfo) = nfo.filter(|nfo| !nfo.ids.is_empty()) {
+        // An episode's NFO ids are its show's (a `tvshow.nfo`'s), which
+        // grouping took already: they don't move the episode.
+        if let Some(nfo) = nfo.filter(|nfo| !nfo.ids.is_empty() && copy.kind != "episode") {
             work = if copy.by_owner {
                 // The owner's choice stands; an NFO of another work says
                 // nothing of it.
@@ -503,6 +505,7 @@ impl Catalog {
                     year: if nfo.title.is_some() { nfo.year } else { named.year },
                     ids: nfo.ids.iter().filter_map(|(p, v)| Some((provider_name(p)?, v.clone()))).collect(),
                     edition: nfo.edition.clone(),
+                    episode: None,
                 };
                 if guess.ids.is_empty() {
                     return Ok(None);
@@ -981,21 +984,80 @@ pub(crate) async fn picture_missing(
 /// whose picture changed isn't hidden by a missing one's. A kind's chosen
 /// picture is then the owner's, else the local one, else the one chosen
 /// before, else the provider's best (catalog.md#artwork).
+///
+/// An episode's files carry its season's and show's pictures too, their
+/// kinds named `season.poster`, `show.backdrop` (scanning.md#sidecars): its
+/// season and show take theirs again with it, from all their episodes'
+/// files.
 pub(crate) async fn local_artwork(
     tx: &mut Transaction<'static, Sqlite>,
     context: &Context,
     work: Uuid,
 ) -> Result<(), CatalogError> {
-    let sidecars = sqlx::query_scalar!(
-        "SELECT f.sidecars FROM copies c JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id
-         WHERE c.work_id = ?1 ORDER BY f.missing_since IS NOT NULL, c.added, c.id, p.position",
+    let Some(tree) = sqlx::query!(
+        r#"SELECT kind, parent_id AS "parent?: Uuid", root_id AS "root!: Uuid" FROM works WHERE id = ?1"#,
         work
     )
-    .fetch_all(&mut **tx)
-    .await?;
+    .fetch_optional(&mut **tx)
+    .await?
+    else {
+        return Ok(());
+    };
+    own_artwork(tx, context, work, &tree.kind).await?;
+    if tree.kind == "episode" {
+        if let Some(parent) = tree.parent
+            && parent != tree.root
+        {
+            own_artwork(tx, context, parent, "season").await?;
+        }
+        own_artwork(tx, context, tree.root, "show").await?;
+    }
+    Ok(())
+}
+
+/// [`local_artwork`] for `work` alone, of `kind`.
+async fn own_artwork(
+    tx: &mut Transaction<'static, Sqlite>,
+    context: &Context,
+    work: Uuid,
+    kind: &str,
+) -> Result<(), CatalogError> {
+    let (sidecars, prefix) = match kind {
+        "show" | "season" => (
+            sqlx::query_scalar!(
+                "SELECT f.sidecars FROM works e JOIN copies c ON c.work_id = e.id JOIN copy_parts p ON p.copy_id = c.id
+                 JOIN files f ON f.id = p.file_id
+                 WHERE e.kind = 'episode' AND (e.parent_id = ?1 OR e.root_id = ?1) AND c.part_of IS NULL
+                 ORDER BY f.missing_since IS NOT NULL, f.path",
+                work
+            )
+            .fetch_all(&mut **tx)
+            .await?,
+            if kind == "show" { "show." } else { "season." },
+        ),
+        _ => (
+            sqlx::query_scalar!(
+                "SELECT f.sidecars FROM copies c JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id
+                 WHERE c.work_id = ?1 ORDER BY f.missing_since IS NOT NULL, c.added, c.id, p.position",
+                work
+            )
+            .fetch_all(&mut **tx)
+            .await?,
+            "",
+        ),
+    };
     let mut wanted: Vec<ArtworkSidecar> = Vec::new();
-    for picture in sidecars.iter().flat_map(|s| artwork_of(s)) {
-        if picture.hash.is_some() && !wanted.iter().any(|w| w.kind == picture.kind) {
+    for mut picture in sidecars.iter().flat_map(|s| artwork_of(s)) {
+        // Its own kinds have no prefix; a show's and season's theirs.
+        let own = if prefix.is_empty() {
+            !picture.kind.contains('.')
+        } else if let Some(kind) = picture.kind.strip_prefix(prefix) {
+            picture.kind = kind.to_owned();
+            true
+        } else {
+            false
+        };
+        if own && picture.hash.is_some() && !wanted.iter().any(|w| w.kind == picture.kind) {
             wanted.push(picture);
         }
     }

@@ -19,6 +19,8 @@
 #![cfg_attr(not(test), forbid(unsafe_code))]
 
 pub mod artwork;
+pub mod episodes;
+mod kinds;
 mod fingerprint;
 #[cfg(test)]
 mod fuzz;
@@ -33,8 +35,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
+use kinds::{Kind, Name};
 use catalog::{
-    ArtworkSidecar, Catalog, CatalogError, FileFacts, Group, GroupFile, GroupPart, Guess, KnownFile, LocalFields,
+    ArtworkSidecar, Catalog, CatalogError, FileFacts, Group, GroupFile, GroupPart, KnownFile, LocalFields,
     Named, NfoSidecar,
 };
 use context::Context;
@@ -330,9 +333,9 @@ impl Scanner {
         let Some(target) = self.catalog.scan_target(location).await? else {
             return Ok(scanned);
         };
-        if target.kind != "movies" {
+        let Some(kind) = Kind::of(&target.kind) else {
             return Ok(scanned);
-        }
+        };
         let started = self.now_ms();
         let _running = Running::start(self, target.library, location, started);
         // The next walk counts from this one's start, whatever it finds.
@@ -453,11 +456,11 @@ impl Scanner {
             // this one.
             self.read_one(location, fingerprint.is_none());
             let Some(fingerprint) = fingerprint else { continue };
-            let name = names::parse_movie(entry.path.as_str(), max_year);
+            let name = kind.parse(entry.path.as_str(), max_year);
             let file = ReadFile { entry, name, fingerprint };
             match gone_by_print.remove(&(file.fingerprint.clone(), size_of(entry))).and_then(|id| gone_by_id.get(&id)) {
                 Some(k) => moves.push((k, file)),
-                None => stacks.entry(names::stack_key(entry.path.as_str())).or_default().push(file),
+                None => stacks.entry(kind.stack_key(entry.path.as_str())).or_default().push(file),
             }
         }
 
@@ -471,8 +474,8 @@ impl Scanner {
         // The NFO each file there takes now, read where it came or changed,
         // before anything's written: a scan stopped here takes nothing for
         // gone. A file under a folder that couldn't be read keeps its NFO.
-        let one_movie = one_movie_folders(&listing.movies, max_year);
-        let listed = ListedNfos { by_path: &listing.nfos, one_movie: &one_movie };
+        let one_movie = one_movie_folders(kind, &listing.movies, max_year);
+        let listed = ListedNfos { by_path: &listing.nfos, one_movie: &one_movie, kind, max_year };
         let mut nfos = Nfos::default();
         let present = known.iter().filter(|k| {
             !moved.contains(&k.id)
@@ -512,17 +515,17 @@ impl Scanner {
         // The stacks files moved into or out of, or new files came to.
         let mut touched: BTreeSet<String> = BTreeSet::new();
         for (k, file) in &moves {
-            touched.insert(names::stack_key(&k.path));
-            touched.insert(names::stack_key(file.entry.path.as_str()));
+            touched.insert(kind.stack_key(&k.path));
+            touched.insert(kind.stack_key(file.entry.path.as_str()));
         }
         for file in stacks.values().flatten() {
-            touched.insert(names::stack_key(file.entry.path.as_str()));
+            touched.insert(kind.stack_key(file.entry.path.as_str()));
         }
         // A file whose NFO now names another work, title or edition is
         // grouped again.
         for k in &known {
             if nfos.regroups(k) {
-                touched.insert(names::stack_key(&k.path));
+                touched.insert(kind.stack_key(&k.path));
             }
         }
         for k in &known {
@@ -530,22 +533,22 @@ impl Scanner {
                 // Nothing to group again; or it's placed below.
             } else if missing_now.contains(&k.id) || (k.missing && !returned_now.contains(&k.id)) {
                 if let Some(copy) = k.copy {
-                    let at = (names::stack_key(&k.path), k.position.is_some_and(|p| p > 0));
+                    let at = (kind.stack_key(&k.path), k.position.is_some_and(|p| p > 0));
                     missing_copies.entry(at).or_default().push(copy);
                 }
             } else {
-                there.push(There::known(k, in_stack(k), max_year, nfos.now(&k.path, k.nfo.as_ref())));
+                there.push(There::known(kind, k, in_stack(k), max_year, nfos.now(&k.path, k.nfo.as_ref())));
             }
         }
         for (k, file) in moves {
             // A disc renamed within its stack, not out of it, keeps its place.
-            let stays = in_stack(k) && names::stack_key(&k.path) == names::stack_key(file.entry.path.as_str());
+            let stays = in_stack(k) && kind.stack_key(&k.path) == kind.stack_key(file.entry.path.as_str());
             let nfo = nfos.now(file.entry.path.as_str(), k.nfo.as_ref());
-            there.push(There::moved(k, file, stays, nfo));
+            there.push(There::moved(kind, k, file, stays, nfo));
         }
         for file in stacks.into_values().flatten() {
             let nfo = nfos.now(file.entry.path.as_str(), None);
-            there.push(There::new(file, nfo));
+            there.push(There::new(kind, file, nfo));
         }
 
         let mut by_key: HashMap<&str, Vec<usize>> = HashMap::new();
@@ -628,9 +631,10 @@ impl Scanner {
             } else {
                 HashMap::new()
             };
-            let name_of = |path: &str| {
-                let name = names::parse_movie(path, max_year);
-                Named { title: name.title, year: name.year }
+            let name_of = |path: &str| match kind.parse(path, max_year) {
+                Name::Movie(name) => Named { title: name.title, year: name.year },
+                // An episode's own title, as a new one has it.
+                Name::Episode(name) => Named { title: episode_title(&name), year: None },
             };
             for (path, change) in &nfos.changed {
                 let Some(file) = change.file.or_else(|| ids.get(path).copied()) else { continue };
@@ -689,8 +693,8 @@ impl Scanner {
         // Pictures beside them: one that came or changed is read, and its
         // work's chosen pictures follow.
         if let Some(blobs) = &self.blobs {
-            let one_movie = one_movie_folders(&listing.movies, max_year);
-            let listed = artwork::Listed { by_stem: &listing.pictures, one_movie: &one_movie };
+            let one_movie = one_movie_folders(kind, &listing.movies, max_year);
+            let listed = artwork::Listed { by_stem: &listing.pictures, one_movie: &one_movie, kind, max_year };
             // A picture another file took as it is now isn't read again.
             let taken: HashMap<&str, &ArtworkSidecar> =
                 files.iter().flat_map(|k| &k.artwork).map(|a| (a.path.as_str(), a)).collect();
@@ -990,7 +994,7 @@ fn facts(entry: &Entry, fingerprint: Option<Vec<u8>>) -> FileFacts {
 /// A new file, read: what its name says, and its fingerprint.
 struct ReadFile<'a> {
     entry: &'a Entry,
-    name: names::MovieName,
+    name: Name,
     fingerprint: Vec<u8>,
 }
 
@@ -999,7 +1003,7 @@ struct ReadFile<'a> {
 struct There {
     file: GroupFile,
     key: String,
-    name: names::MovieName,
+    name: Name,
     path: String,
     /// The copy it's in, and its place there.
     copy: Option<Uuid>,
@@ -1012,11 +1016,11 @@ struct There {
 }
 
 impl There {
-    fn known(k: &KnownFile, in_stack: bool, max_year: i32, nfo: Option<NfoSidecar>) -> Self {
+    fn known(kind: Kind, k: &KnownFile, in_stack: bool, max_year: i32, nfo: Option<NfoSidecar>) -> Self {
         Self {
             file: GroupFile::Known { id: k.id, moved: None, renamed: false },
-            key: names::stack_key(&k.path),
-            name: names::parse_movie(&k.path, max_year),
+            key: kind.stack_key(&k.path),
+            name: kind.parse(&k.path, max_year),
             path: k.path.clone(),
             copy: k.copy,
             position: k.position,
@@ -1025,14 +1029,14 @@ impl There {
         }
     }
 
-    fn moved(k: &KnownFile, file: ReadFile<'_>, in_stack: bool, nfo: Option<NfoSidecar>) -> Self {
+    fn moved(kind: Kind, k: &KnownFile, file: ReadFile<'_>, in_stack: bool, nfo: Option<NfoSidecar>) -> Self {
         Self {
-            key: names::stack_key(file.entry.path.as_str()),
+            key: kind.stack_key(file.entry.path.as_str()),
             path: file.entry.path.as_str().to_owned(),
             in_stack,
             file: GroupFile::Known {
                 id: k.id,
-                renamed: names::stack_key(&k.path) != names::stack_key(file.entry.path.as_str()),
+                renamed: kind.stack_key(&k.path) != kind.stack_key(file.entry.path.as_str()),
                 moved: Some(facts(file.entry, Some(file.fingerprint))),
             },
             name: file.name,
@@ -1042,9 +1046,9 @@ impl There {
         }
     }
 
-    fn new(file: ReadFile<'_>, nfo: Option<NfoSidecar>) -> Self {
+    fn new(kind: Kind, file: ReadFile<'_>, nfo: Option<NfoSidecar>) -> Self {
         Self {
-            key: names::stack_key(file.entry.path.as_str()),
+            key: kind.stack_key(file.entry.path.as_str()),
             path: file.entry.path.as_str().to_owned(),
             in_stack: false,
             file: GroupFile::New(facts(file.entry, Some(file.fingerprint))),
@@ -1068,8 +1072,8 @@ type Discs<'a> = Vec<(i64, &'a There)>;
 /// copy of their own.
 fn group(key: &str, files: &[&There], missing: &HashMap<(String, bool), Vec<Uuid>>) -> Vec<Group> {
     let also = |stack: bool| missing.get(&(key.to_owned(), stack)).cloned().unwrap_or_default();
-    let numbered = files.iter().any(|f| f.name.part.is_some());
-    let place = |file: &There| match file.name.part {
+    let numbered = files.iter().any(|f| f.name.part().is_some());
+    let place = |file: &There| match file.name.part() {
         Some(part) => Some(i64::from(part)),
         None => file.position.filter(|p| *p > 0 && (numbered || file.in_stack)),
     };
@@ -1111,7 +1115,7 @@ fn group(key: &str, files: &[&There], missing: &HashMap<(String, bool), Vec<Uuid
     let mut groups = Vec::new();
     let single = |file: &There, position: i64| Group {
         parts: vec![GroupPart { file: file.file.clone(), position }],
-        guess: guess(&file.name, file.nfo.as_ref()),
+        guess: file.name.guess(file.nfo.as_ref()),
         stack: false,
         also: also(position > 0),
     };
@@ -1124,7 +1128,7 @@ fn group(key: &str, files: &[&There], missing: &HashMap<(String, bool), Vec<Uuid
                     .iter()
                     .map(|(position, f)| GroupPart { file: f.file.clone(), position: *position })
                     .collect(),
-                guess: guess(&first.name, first.nfo.as_ref()),
+                guess: first.name.guess(first.nfo.as_ref()),
                 stack: true,
                 also: also(true),
             });
@@ -1134,33 +1138,6 @@ fn group(key: &str, files: &[&There], missing: &HashMap<(String, bool), Vec<Uuid
         groups.push(single(file, 0));
     }
     groups
-}
-
-/// The work and edition a file's name says, and its NFO over it: the
-/// NFO's ids instead of the name's, its title and year, and its `<edition>`
-/// (catalog.md#identity-and-ids).
-fn guess(name: &names::MovieName, nfo: Option<&NfoSidecar>) -> Guess {
-    let mut ids: Vec<(&'static str, String)> = Vec::new();
-    for (provider, value) in nfo.map(|nfo| nfo.ids.as_slice()).unwrap_or_default() {
-        if let Some(provider) = nfo::provider(provider) {
-            ids.push((provider, value.clone()));
-        }
-    }
-    // An NFO's ids are taken whole: a name's could name another work.
-    if ids.is_empty() {
-        if let Some(tmdb) = name.tmdb_id {
-            ids.push(("tmdb", tmdb.to_string()));
-        }
-        if let Some(imdb) = &name.imdb_id {
-            ids.push(("imdb", imdb.clone()));
-        }
-    }
-    let (title, year) = match nfo.and_then(|nfo| Some((nfo.title.clone()?, nfo.year))) {
-        Some((title, year)) => (title, year.or(name.year)),
-        None => (name.title.clone(), name.year),
-    };
-    let edition = nfo.and_then(|nfo| nfo.edition.clone()).or_else(|| name.edition.clone());
-    Guess { kind: "movie", title, year, ids, edition }
 }
 
 /// An NFO as read for a file.
@@ -1184,6 +1161,8 @@ struct NfoChange {
 struct ListedNfos<'a> {
     by_path: &'a HashMap<String, Vec<Entry>>,
     one_movie: &'a HashSet<String>,
+    kind: Kind,
+    max_year: i32,
 }
 
 /// The NFOs of a scan's files: those that changed, and what each read
@@ -1220,25 +1199,41 @@ impl Nfos {
                 return;
             }
             Some(entry) => {
-                let key = entry.path.as_str().to_owned();
-                if !self.read.contains_key(&key) {
-                    let read = match read_nfo(source, entry).await {
-                        Ok(read) => Some(read),
-                        Err(err) => {
-                            tracing::warn!(path = %entry.path, "an NFO can't be read: {err}");
-                            None
-                        }
-                    };
-                    self.read.insert(key.clone(), read);
-                }
-                match self.read.get(&key).cloned().flatten() {
-                    Some(read) => Some(read),
+                let Some(mut read) = self.read(source, listed.kind, entry).await else {
                     // Read again at the next scan.
-                    None => return,
+                    return;
+                };
+                // An episode's own NFO names no show: its show folder's
+                // `tvshow.nfo` does, read with it.
+                if listed.kind == Kind::Shows
+                    && !kinds::is_show_nfo(&read.sidecar.path)
+                    && let Some(show) = show_nfo_for(listed, path).filter(|e| !unsettled(e))
+                    && let Some(show) = self.read(source, listed.kind, show).await
+                {
+                    read.sidecar.ids = show.sidecar.ids;
+                    read.sidecar.title = show.sidecar.title;
+                    read.sidecar.year = show.sidecar.year;
                 }
+                Some(read)
             }
         };
         self.changed.insert(path.to_owned(), NfoChange { file: known.map(|k| k.id), now });
+    }
+
+    /// `entry` read, once a scan: `None` when it can't be.
+    async fn read(&mut self, source: &dyn Source, kind: Kind, entry: &Entry) -> Option<ReadNfo> {
+        let key = entry.path.as_str().to_owned();
+        if !self.read.contains_key(&key) {
+            let read = match read_nfo(kind, source, entry).await {
+                Ok(read) => Some(read),
+                Err(err) => {
+                    tracing::warn!(path = %entry.path, "an NFO can't be read: {err}");
+                    None
+                }
+            };
+            self.read.insert(key.clone(), read);
+        }
+        self.read.get(&key).cloned().flatten()
     }
 
     /// The NFO the file at `path` takes now: the one read, else the one it
@@ -1272,16 +1267,33 @@ fn nfo_for<'a>(listed: &ListedNfos<'a>, path: &str) -> Option<&'a Entry> {
         found.iter().find(|e| e.path.as_str() == wanted).or_else(|| found.iter().min_by(|a, b| a.path.cmp(&b.path)))
     };
     let in_folder = |name: &str| at(if folder.is_empty() { name.to_owned() } else { format!("{folder}/{name}") });
-    let stack = names::stack_key(path);
-    in_folder(&format!("{stem}.nfo"))
-        .or_else(|| at(format!("{}.nfo", stack.trim_start_matches('/'))))
-        .or_else(|| listed.one_movie.contains(folder).then(|| in_folder("movie.nfo")).flatten())
+    let stack = listed.kind.stack_key(path);
+    let beside = in_folder(&format!("{stem}.nfo")).or_else(|| at(format!("{}.nfo", stack.trim_start_matches('/'))));
+    match listed.kind {
+        Kind::Movies => beside.or_else(|| listed.one_movie.contains(folder).then(|| in_folder("movie.nfo")).flatten()),
+        // An episode without its own takes its show folder's.
+        Kind::Shows => beside.or_else(|| show_nfo_for(listed, path)),
+    }
+}
+
+/// The `tvshow.nfo` in the show folder of the episode at `path`.
+fn show_nfo_for<'a>(listed: &ListedNfos<'a>, path: &str) -> Option<&'a Entry> {
+    let show = episodes::parse_episode(path, listed.max_year).show_folder;
+    if show.is_empty() {
+        return None;
+    }
+    let wanted = format!("{show}/tvshow.nfo");
+    let found = listed.by_path.get(&wanted.to_lowercase())?;
+    found.iter().find(|e| e.path.as_str() == wanted).or_else(|| found.iter().min_by(|a, b| a.path.cmp(&b.path)))
 }
 
 /// The folders below the root whose movie files are all one movie, by
 /// their names' titles and years.
-fn one_movie_folders(movies: &[Entry], max_year: i32) -> HashSet<String> {
+fn one_movie_folders(kind: Kind, movies: &[Entry], max_year: i32) -> HashSet<String> {
     let mut seen: HashMap<String, Option<(String, Option<i32>)>> = HashMap::new();
+    if kind != Kind::Movies {
+        return HashSet::new();
+    }
     for entry in movies {
         let Some((folder, _)) = entry.path.as_str().rsplit_once('/') else { continue };
         let name = names::parse_movie(entry.path.as_str(), max_year);
@@ -1306,7 +1318,7 @@ fn same_nfo(had: &NfoSidecar, entry: &Entry) -> bool {
 
 /// Reads the NFO `entry`, at most [`nfo::MAX_BYTES`] of it: one bigger, or
 /// that isn't a movie's, says nothing.
-async fn read_nfo(source: &dyn Source, entry: &Entry) -> Result<ReadNfo, SourceError> {
+async fn read_nfo(kind: Kind, source: &dyn Source, entry: &Entry) -> Result<ReadNfo, SourceError> {
     let mut sidecar = NfoSidecar {
         path: entry.path.as_str().to_owned(),
         size: size_of(entry),
@@ -1328,6 +1340,9 @@ async fn read_nfo(source: &dyn Source, entry: &Entry) -> Result<ReadNfo, SourceE
     if entry.size > nfo::MAX_BYTES || bytes.len() as u64 > nfo::MAX_BYTES {
         tracing::debug!(path = %entry.path, size = entry.size, "an NFO is too big to read");
         return Ok(ReadNfo { sidecar, fields: None });
+    }
+    if kind == Kind::Shows {
+        return Ok(episode_nfo(sidecar, &bytes));
     }
     let Some(movie) = nfo::movie(nfo::parse(&bytes)) else {
         return Ok(ReadNfo { sidecar, fields: None });
@@ -1361,4 +1376,48 @@ async fn read_nfo(source: &dyn Source, entry: &Entry) -> Result<ReadNfo, SourceE
         locked: movie.locked,
     };
     Ok(ReadNfo { sidecar, fields: Some(local) })
+}
+
+/// An episode's title as its name gives it, as a new one is called.
+fn episode_title(name: &episodes::EpisodeName) -> String {
+    if let Some(title) = name.title.clone().or_else(|| name.date.clone()) {
+        return title;
+    }
+    match name.episodes.first() {
+        Some(number) => format!("Episode {number}"),
+        None => name.show.clone(),
+    }
+}
+
+/// What an NFO in a show library says: a `tvshow.nfo`, its show's ids,
+/// title and year, for grouping its episodes (scanning.md#names); an
+/// episode's own, its fields for its episode, but no ids (an episode's ids
+/// aren't its show's).
+fn episode_nfo(mut sidecar: NfoSidecar, bytes: &[u8]) -> ReadNfo {
+    if kinds::is_show_nfo(&sidecar.path) {
+        if let Some(show) = nfo::show(nfo::parse(bytes)) {
+            sidecar.ids = nfo::show_ids(&show.ids);
+            sidecar.title = show.fields.title;
+            sidecar.year = show.fields.year.and_then(|year| i32::try_from(year).ok());
+        }
+        return ReadNfo { sidecar, fields: None };
+    }
+    let Some(episode) = nfo::episode(nfo::parse(bytes)) else {
+        return ReadNfo { sidecar, fields: None };
+    };
+    sidecar.locked = episode.locked;
+    let fields = episode.fields;
+    let local = LocalFields {
+        title: fields.title,
+        original_title: fields.original_title,
+        summary: fields.summary,
+        tagline: None,
+        date: fields.release_date,
+        year: fields.year,
+        content_ratings: Vec::new(),
+        genres: Vec::new(),
+        studios: Vec::new(),
+        locked: episode.locked,
+    };
+    ReadNfo { sidecar, fields: Some(local) }
 }

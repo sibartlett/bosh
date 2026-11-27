@@ -26,6 +26,7 @@ mod queued;
 pub mod ratings;
 mod scanned;
 mod search;
+mod shows;
 mod tracks;
 mod watched;
 
@@ -64,6 +65,7 @@ pub use scanned::{
     FileFacts, Group, GroupFile, GroupPart, Guess, KnownFile, MISSING_FOR, NewPart, Regrouped, ScanTarget, WatchTarget,
     WorkSummary, WorksPage, edition_key, sort_title,
 };
+pub use shows::{EpisodeGuess, season_title};
 pub use search::{BUILD_EVERY, Found, QUERY_AT_MOST, RESULTS, RESULTS_AT_MOST, Search, fold};
 pub use tracks::{SubtitleChoice, TrackLike};
 pub use watched::{DataField, Mark, Marked, PeopleChange, TIMES_AT_MOST, WatchedMark};
