@@ -451,7 +451,7 @@ function Match({ sd }: { sd: Connection }) {
   return (
     <>
       <p className="max-w-[44rem] text-base text-ink-soft">{asked.length ? t("sd.matchLine", { count: asked.length }) : t("sd.matchedAll")}</p>
-      <div className="max-w-[52rem] overflow-x-auto rounded-lg border border-line bg-raised">
+      <div className="relative max-w-[52rem] overflow-x-auto rounded-lg border border-line bg-raised">
         <table className="w-full border-collapse text-base">
           <thead>
             <tr className="border-b border-line text-left text-sm text-ink-soft">
@@ -488,7 +488,7 @@ function Match({ sd }: { sd: Connection }) {
                           id={`live-m-${channel.id}`}
                           value={pick}
                           onChange={(e) => setPicks({ ...picks, [channel.id]: e.target.value })}
-                          className={cx(controlClass, "h-11 min-w-[14rem]")}
+                          className={cx(controlClass, "h-11 w-full min-w-[9rem] sm:min-w-[14rem]")}
                         >
                           <option value="">{t("sd.choose")}</option>
                           {options.map((s) => (
