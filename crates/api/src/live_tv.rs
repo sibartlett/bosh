@@ -16,7 +16,8 @@ use axum::response::{IntoResponse, Response};
 use integrations::{OpenFailed, Role};
 use live::{
     Apart, ChannelChange, ChannelPage, ChoiceRegion, EditorChannel, EditorFilter, EditorPage, Filter, GroupChange,
-    GroupEdit, Groups, GuidePage, GuideView, Live, LiveError, ProviderChange, ProviderView, Seeing, Settings, Start,
+    GroupEdit, Groups, GuidePage, GuideView, Live, LiveError, ProviderChange, ProviderView, Seeing, Settings,
+    SettingsChange, Start,
 };
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -26,11 +27,11 @@ use crate::error::{ApiError, ErrorCode};
 use crate::libraries::admin;
 use crate::{AppState, profile_limits};
 
-fn unavailable() -> Response {
+pub(crate) fn unavailable() -> Response {
     ApiError::new(ErrorCode::Unavailable, "liveTv.unavailable").into_response()
 }
 
-fn failed(err: LiveError) -> Response {
+pub(crate) fn failed(err: LiveError) -> Response {
     match err {
         LiveError::NotFound(_) => ApiError::not_found().into_response(),
         LiveError::Invalid { field, why } => ApiError::invalid(field, why).into_response(),
@@ -62,7 +63,7 @@ async fn admin_live(state: &AppState, headers: &HeaderMap) -> Result<Live, Box<R
 }
 
 /// Live TV, and what the profile sees of it.
-async fn seeing(state: &AppState, headers: &HeaderMap) -> Result<(Live, Seeing), Box<Response>> {
+pub(crate) async fn seeing(state: &AppState, headers: &HeaderMap) -> Result<(Live, Seeing), Box<Response>> {
     let viewer = state.auth.viewer(headers).await.ok_or_else(|| Box::new(ApiError::unauthorized().into_response()))?;
     let effective = profile_limits::effective(state, &viewer).await?;
     if !effective.live.watch {
@@ -994,7 +995,7 @@ pub(crate) async fn get_settings(State(state): State<AppState>, headers: HeaderM
 /// Changes Live TV's settings.
 #[utoipa::path(
     put, path = "/live/settings", operation_id = "set_live_settings", tag = "live",
-    request_body = Settings,
+    request_body = SettingsChange,
     responses(
         (status = 200, description = "Changed", body = Settings),
         (status = 400, description = "The body isn't settings", body = ApiError),
@@ -1008,7 +1009,7 @@ pub(crate) async fn get_settings(State(state): State<AppState>, headers: HeaderM
 pub(crate) async fn set_settings(
     State(state): State<AppState>,
     headers: HeaderMap,
-    request: Result<Json<Settings>, JsonRejection>,
+    request: Result<Json<SettingsChange>, JsonRejection>,
 ) -> Response {
     let live = take!(admin_live(&state, &headers).await);
     let Ok(Json(settings)) = request else { return not_a_body() };

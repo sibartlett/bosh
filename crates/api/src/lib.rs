@@ -37,6 +37,7 @@ mod language;
 mod layers;
 mod libraries;
 mod live_tv;
+mod live_watch;
 mod manage;
 mod needs_match;
 mod network;
@@ -210,6 +211,8 @@ pub(crate) struct Inner {
     pub(crate) casting: OnceLock<cast::Casting>,
     /// Live TV: set by [`Api::with_live`].
     pub(crate) live: OnceLock<live::Live>,
+    /// Watching channels: set by [`Api::with_tuning`].
+    pub(crate) tuning: OnceLock<live::tuning::Tuning>,
     /// The scanner and the watcher, for scans' progress and how each
     /// location finds changes ([`Api::with_scans`]).
     pub(crate) scans: OnceLock<(Arc<scan::Scanner>, Arc<scan::watch::Watcher>)>,
@@ -302,6 +305,7 @@ impl Api {
             machine: OnceLock::new(),
             casting: OnceLock::new(),
             live: OnceLock::new(),
+            tuning: OnceLock::new(),
             scans: OnceLock::new(),
             pictures: OnceLock::new(),
             front: OnceLock::new(),
@@ -369,6 +373,14 @@ impl Api {
     pub fn with_live(self, live: live::Live) -> Self {
         // Set once, as the API is made.
         let _ = self.state.live.set(live);
+        self
+    }
+
+    /// Watching channels through `tuning`: without it, watching answers
+    /// `unavailable`.
+    pub fn with_tuning(self, tuning: live::tuning::Tuning) -> Self {
+        // Set once, as the API is made.
+        let _ = self.state.tuning.set(tuning);
         self
     }
 
@@ -446,6 +458,16 @@ impl Api {
         changes: tokio::sync::broadcast::Receiver<playback::LiveChange>,
     ) -> impl Future<Output = ()> + Send + 'static {
         activity::send_changes(changes, self.state.accounts.clone(), self.state.hub.clone())
+    }
+
+    /// Publishes Live TV's sessions ending as events to their profiles
+    /// (taken over, stopped, offline), until `endings` ends: run beside
+    /// the server.
+    pub fn send_live_endings(
+        &self,
+        endings: tokio::sync::broadcast::Receiver<live::tuning::Ending>,
+    ) -> impl Future<Output = ()> + Send + 'static {
+        live_watch::send_endings(endings, self.state.hub.clone())
     }
 
     /// Where the server's parts publish events.
@@ -767,6 +789,10 @@ fn live_tv_watching() -> OpenApiRouter<AppState> {
         .routes(routes!(live_tv::logo))
 }
 
+fn live_tv_sessions() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new().routes(routes!(live_watch::get_session, live_watch::stop)).routes(routes!(live_watch::report))
+}
+
 fn routes() -> OpenApiRouter<AppState> {
     let api = the_server_and_signing_in()
         .merge(activity_numbers_and_history())
@@ -781,10 +807,14 @@ fn routes() -> OpenApiRouter<AppState> {
         .merge(live_tv_settings())
         .merge(live_tv_groups_and_guides())
         .merge(live_tv_watching())
+        .merge(live_tv_sessions())
         .route_layer(axum::middleware::from_fn(layers::time_limit))
         // Starting a stream waits on the transcoder's job (a remux reads
         // the file's keyframes): a longer limit, around the shorter one.
         .routes(routes!(play::play))
+        // Watching a channel waits for a tuner's first bytes, and the
+        // transcoder's live channel.
+        .routes(routes!(live_watch::watch))
         .route_layer(axum::middleware::from_fn(layers::play_time_limit))
         // A cast answers once the device plays, up to 3 minutes.
         .routes(routes!(casting::cast))
@@ -802,6 +832,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(events::stream))
         .routes(routes!(remote::socket))
         .routes(routes!(play::stream))
+        .routes(routes!(live_watch::stream))
         .routes(routes!(casting::stream));
     OpenApiRouter::with_openapi(Document::openapi())
         .routes(routes!(live))

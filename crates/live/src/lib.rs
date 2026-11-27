@@ -20,6 +20,7 @@ mod jobs;
 mod lineup;
 mod logos;
 pub mod names;
+pub mod tuning;
 mod view;
 
 use std::sync::Arc;
@@ -61,6 +62,14 @@ pub const MISSING_FOR: i64 = 7 * 86_400_000;
 /// Days of guide kept ahead: at most, and by default.
 pub const DAYS_AHEAD_AT_MOST: u32 = 14;
 pub const DAYS_AHEAD: u32 = 7;
+/// The pause buffer's minutes: at most, and by default.
+pub const BUFFER_MINUTES_AT_MOST: u32 = 60;
+pub const BUFFER_MINUTES: u32 = 5;
+/// The pause buffer's size a tuner, in megabytes: at least, at most, and
+/// by default.
+pub const BUFFER_MEGABYTES_AT_LEAST: u32 = 64;
+pub const BUFFER_MEGABYTES_AT_MOST: u32 = 65_536;
+pub const BUFFER_MEGABYTES: u32 = 4096;
 /// The most rows of the guide asked for at once.
 pub const GUIDE_ROWS_AT_MOST: u32 = 100;
 /// The most channels in a page.
@@ -178,20 +187,45 @@ impl Live {
 
     /// Live TV's settings.
     pub async fn settings(&self) -> Result<Settings, LiveError> {
-        let days = sqlx::query_scalar!("SELECT days_ahead FROM live_settings WHERE id = 1")
+        let row = sqlx::query!("SELECT days_ahead, buffer_minutes, buffer_megabytes FROM live_settings WHERE id = 1")
             .fetch_optional(self.0.db.read())
-            .await?
-            .unwrap_or(i64::from(DAYS_AHEAD));
-        Ok(Settings { days_ahead: u32::try_from(days).unwrap_or(DAYS_AHEAD) })
+            .await?;
+        let Some(row) = row else { return Ok(Settings::default()) };
+        Ok(Settings {
+            days_ahead: u32::try_from(row.days_ahead).unwrap_or(DAYS_AHEAD),
+            buffer_minutes: u32::try_from(row.buffer_minutes).unwrap_or(BUFFER_MINUTES),
+            buffer_megabytes: u32::try_from(row.buffer_megabytes).unwrap_or(BUFFER_MEGABYTES),
+        })
     }
 
-    pub async fn set_settings(&self, settings: Settings) -> Result<Settings, LiveError> {
+    /// Changes Live TV's settings: what the change leaves out stays.
+    pub async fn set_settings(&self, change: SettingsChange) -> Result<Settings, LiveError> {
+        let current = self.settings().await?;
+        let settings = Settings {
+            days_ahead: change.days_ahead.unwrap_or(current.days_ahead),
+            buffer_minutes: change.buffer_minutes.unwrap_or(current.buffer_minutes),
+            buffer_megabytes: change.buffer_megabytes.unwrap_or(current.buffer_megabytes),
+        };
         if !(1..=DAYS_AHEAD_AT_MOST).contains(&settings.days_ahead) {
             return Err(invalid("days_ahead", "liveTv.invalid.daysAhead"));
         }
-        let days = i64::from(settings.days_ahead);
+        if !(1..=BUFFER_MINUTES_AT_MOST).contains(&settings.buffer_minutes) {
+            return Err(invalid("buffer_minutes", "liveTv.invalid.bufferMinutes"));
+        }
+        if !(BUFFER_MEGABYTES_AT_LEAST..=BUFFER_MEGABYTES_AT_MOST).contains(&settings.buffer_megabytes) {
+            return Err(invalid("buffer_megabytes", "liveTv.invalid.bufferMegabytes"));
+        }
+        let (days, minutes, megabytes) =
+            (i64::from(settings.days_ahead), i64::from(settings.buffer_minutes), i64::from(settings.buffer_megabytes));
         let mut tx = self.0.db.write().await?;
-        sqlx::query!("UPDATE live_settings SET days_ahead = ?1 WHERE id = 1", days).execute(&mut *tx).await?;
+        sqlx::query!(
+            "UPDATE live_settings SET days_ahead = ?1, buffer_minutes = ?2, buffer_megabytes = ?3 WHERE id = 1",
+            days,
+            minutes,
+            megabytes
+        )
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(settings)
     }
@@ -333,6 +367,29 @@ impl Live {
 pub struct Settings {
     /// Days of guide kept ahead, 1 to 14.
     pub days_ahead: u32,
+    /// The pause buffer each tuner keeps, 1 to 60 minutes
+    /// (live.md#pausing-and-rewinding).
+    pub buffer_minutes: u32,
+    /// The most a tuner's pause buffer holds on disk, 64 to 65,536 MB.
+    pub buffer_megabytes: u32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self { days_ahead: DAYS_AHEAD, buffer_minutes: BUFFER_MINUTES, buffer_megabytes: BUFFER_MEGABYTES }
+    }
+}
+
+/// A change to Live TV's settings: what isn't sent stays.
+#[derive(Debug, Clone, Copy, Default, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SettingsChange {
+    /// Days of guide kept ahead, 1 to 14.
+    pub days_ahead: Option<u32>,
+    /// The pause buffer each tuner keeps, 1 to 60 minutes.
+    pub buffer_minutes: Option<u32>,
+    /// The most a tuner's pause buffer holds on disk, 64 to 65,536 MB.
+    pub buffer_megabytes: Option<u32>,
 }
 
 /// A provider, as administrators see it: never its address or credentials.

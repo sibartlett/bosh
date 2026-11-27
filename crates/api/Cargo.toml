@@ -41,6 +41,7 @@ uuid = { workspace = true, features = ["serde"] }
 [dev-dependencies]
 context = { workspace = true, features = ["test-util"] }
 integrations.workspace = true
+live-api = { workspace = true, features = ["conformance"] }
 live-m3u.workspace = true
 metadata-tmdb = { workspace = true, features = ["test-util"] }
 schedulesdirect = { workspace = true, features = ["test-util"] }

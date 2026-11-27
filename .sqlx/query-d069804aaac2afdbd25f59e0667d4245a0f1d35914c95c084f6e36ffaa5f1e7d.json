@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_feeds SET unplayable_since = COALESCE(unplayable_since, ?3)\n             WHERE provider = ?1 AND feed_id = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "d069804aaac2afdbd25f59e0667d4245a0f1d35914c95c084f6e36ffaa5f1e7d"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_channels SET offline = NOT EXISTS (\n                 SELECT 1 FROM live_feeds f JOIN live_providers p ON p.connection_id = f.provider\n                 WHERE f.channel_id = live_channels.id AND f.divider = 0 AND f.missing_since IS NULL\n                   AND f.offline_since IS NULL AND f.unplayable_since IS NULL\n                   AND (p.subscription IS NULL OR p.subscription NOT IN ('expired', 'disabled')))\n             WHERE id = (SELECT channel_id FROM live_feeds WHERE provider = ?1 AND feed_id = ?2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "8fade847a446b5e6bbd0b8bf4870c17d11ecab34e7f130ca5adce6bab87c8ac6"
+}

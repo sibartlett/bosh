@@ -312,6 +312,98 @@ async fn a_session_stopped_with_a_message_tells_its_player() {
     assert_eq!(status, StatusCode::NOT_FOUND, "stopped already");
 }
 
+/// A Live TV provider of one channel, streaming for as long as it's read,
+/// watched through the API.
+async fn with_live_tv(s: &Server) -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let playlist = format!("#EXTM3U\n#EXTINF:-1 tvg-id=\"news\" group-title=\"News\",News 24\n{base}/news.ts\n");
+    let feed = || async {
+        let chunks = futures_util::stream::unfold(0u8, |n| async move {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            let chunk = axum::body::Bytes::from(live_api::ts::fake::gop(n, 3));
+            Some((Ok::<_, std::io::Error>(chunk), n.wrapping_add(1)))
+        });
+        Body::from_stream(chunks)
+    };
+    let app = axum::Router::new()
+        .route("/list.m3u", axum::routing::get(move || std::future::ready(playlist.clone())))
+        .route("/news.ts", axum::routing::get(feed));
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    let mut registry = integrations::Registry::new();
+    registry.register(Arc::new(live_m3u::M3u)).unwrap();
+    let connections = integrations::Connections::new(
+        Context::system(),
+        s.db.clone(),
+        registry,
+        integrations::SecretKey::derive(&[1; 32]),
+        s._dir.path().join("cache/connections"),
+    );
+    let live = live::Live::new(s.context.clone(), s.db.clone(), connections.clone());
+    let m3u = connections.registry().get("m3u").unwrap().clone();
+    let settings = json!({ "address": format!("{base}/list.m3u") });
+    let info =
+        connections.store().create(m3u.as_ref(), "IPTV", &[integrations::Role::LiveProvider], settings).await.unwrap();
+    connections.open(info.id).await.unwrap();
+    live.adopt().await.unwrap();
+    live.refresh(info.id).await.unwrap();
+    let tuning = live::tuning::Tuning::new(
+        live.clone(),
+        s._dir.path().join("cache/live"),
+        None,
+        live::tuning::Timings::default(),
+    );
+    let _ = s.api.clone().with_live(live).with_tuning(tuning);
+    info.id.to_string()
+}
+
+#[tokio::test]
+async fn a_live_session_is_in_now_playing_with_its_channel_and_stops_with_a_message() {
+    let s = server().await;
+    let (sam, jordan, priya) = household(&s).await;
+    with_live_tv(&s).await;
+    let (status, page) = s.call(Method::GET, "/api/v1/live/channels", &priya, None).await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    let news = page["items"][0]["id"].as_str().unwrap().to_owned();
+    let body = json!({
+        "device": Uuid::from_u128(7),
+        "profile": { "containers": ["ts"], "video": [{ "codec": "h264" }], "audio_decode": ["aac"] },
+        "small": true,
+    });
+    let (status, watching) =
+        s.call(Method::POST, &format!("/api/v1/live/channels/{news}/watch"), &priya, Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{watching}");
+    let session = watching["session"].as_str().unwrap().to_owned();
+
+    // Both administrators see it: a member's.
+    for cookie in [&sam, &jordan] {
+        let (status, list) = s.call(Method::GET, "/api/v1/activity/sessions", cookie, None).await;
+        assert_eq!(status, StatusCode::OK, "{list}");
+        let item = &list["items"][0];
+        assert_eq!(item["id"], session.as_str());
+        assert_eq!(item["profile"]["name"], "Priya");
+        assert_eq!(item["work"]["kind"], "live");
+        assert_eq!(item["work"]["title"], "News 24", "the channel's name without a guide");
+        assert_eq!(item["channel"]["name"], "News 24");
+        assert_eq!(item["channel"]["small"], true);
+        assert_eq!(item["method"], "direct");
+        assert_eq!(list["totals"]["playing"], 1);
+    }
+
+    // Stopped with a message: its player's next report says who and why.
+    let stop = format!("/api/v1/activity/sessions/{session}/stop");
+    let message = json!({ "message": "Time for bed." });
+    assert_eq!(s.call(Method::POST, &stop, &sam, Some(message)).await.0, StatusCode::NO_CONTENT);
+    let report = json!({ "state": "playing" });
+    let (status, body) =
+        s.call(Method::POST, &format!("/api/v1/live/sessions/{session}/report"), &priya, Some(report)).await;
+    assert_eq!(status, StatusCode::GONE, "{body}");
+    assert_eq!(body["details"]["reason"], "stopped");
+    assert_eq!(body["details"]["stopped_by"], "Sam");
+    assert_eq!(body["details"]["message"], "Time for bed.");
+    assert!(s.sessions(&sam).await.is_empty(), "the card leaves");
+}
+
 #[tokio::test]
 async fn a_kind_paused_in_tasks_stays_paused_across_a_restart() {
     let mut s = server().await;

@@ -344,6 +344,15 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         // Live jobs, tuners found on the network, logos kept in `blobs/`.
         let live =
             live::Live::with(context.clone(), db.clone(), connections.clone(), Some(blobs.clone()), tuner_discovery());
+        // Watching channels (live.md#tuning): each tuner's pause buffer in
+        // `cache/live/`, HLS through the transcoder for devices that play
+        // no raw stream.
+        let tuning = live::tuning::Tuning::new(
+            live.clone(),
+            folder.path().join("cache").join("live"),
+            Some(transcoders.clone()),
+            live::tuning::Timings::default(),
+        );
         let [live_due, live_refresh, live_guide] = live.handlers();
         let [daily_backup, backup_now] = backups::jobs::handlers(&backups);
         let jobs = jobs::Jobs::builder(context.clone(), db.clone())
@@ -405,7 +414,8 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         .with_casting(casting)
         .with_scans(scanner, watcher.clone())
         .with_backups(backups.clone(), restart.clone())
-        .with_live(live);
+        .with_live(live)
+        .with_tuning(tuning.clone());
         // The Jellyfin-compatible API answers its apps' requests in front
         // of the server's own (jellyfin.md). Both write words in the
         // server's language, the API's one cache of it, read again when
@@ -443,6 +453,7 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         // the stop, before the transcoder and the database go.
         let (stop_playback, playback_stopping) = tokio::sync::watch::channel(false);
         let mut measuring = tokio::spawn(machine.run(playback::SystemMeasure::new(), playback_stopping.clone()));
+        let mut tuned = tokio::spawn(tuning.clone().run(playback_stopping.clone()));
         let mut playing = tokio::spawn(playback.clone().run(playback_stopping));
         let mut serving = tokio::spawn(api.serve(listener));
         let (stop_watching, watching_stopping) = tokio::sync::watch::channel(false);
@@ -456,6 +467,8 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         // Activity's live sessions, and stops told to the Jellyfin apps
         // playing them (web.md#activity).
         tokio::spawn(api.send_activity(playback.changes()));
+        tokio::spawn(api.send_activity(tuning.changes()));
+        tokio::spawn(api.send_live_endings(tuning.endings()));
         tokio::spawn(jellyfin.clone().tell_stops(playback.changes()));
         let mut working = tokio::spawn({
             let jobs = jobs.clone();
@@ -522,6 +535,10 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
             opening.abort();
             stop_watching_locations(&stop_watching, &mut watching).await;
             stop_playback_sessions(&stop_playback, &mut playing).await;
+            // Its tuners stop with the sessions, their connections let go.
+            if tokio::time::timeout(STOP_WAIT, &mut tuned).await.is_err() {
+                tracing::warn!("Live TV's tuners didn't stop within {} s", STOP_WAIT.as_secs());
+            }
             stop_measuring(&mut measuring).await;
             stop_managed_transcoder(&stop_transcoder, &mut transcoding).await;
             close_connections(&connections).await;

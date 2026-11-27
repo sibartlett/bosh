@@ -301,7 +301,8 @@ impl Live {
         let rows = sqlx::query!(
             r#"SELECT f.provider AS "provider: Uuid", f.feed_id, f.name, f.number, f.source_group, f.logo,
                       f.guide_id, f.quality, f.pinned, f.channel_id AS "channel: Uuid", f.missing_since,
-                      f.offline_since, p.choosing, p.subscription, c.integration AS "integration?"
+                      f.offline_since, f.unplayable_since, p.choosing, p.subscription,
+                      c.integration AS "integration?"
                FROM live_feeds f JOIN live_providers p ON p.connection_id = f.provider
                LEFT JOIN connections c ON c.id = f.provider
                WHERE f.divider = 0
@@ -411,6 +412,7 @@ impl Live {
             let offline = members.iter().all(|m| {
                 m.missing_since.is_some()
                     || m.offline_since.is_some()
+                    || m.unplayable_since.is_some()
                     || matches!(m.subscription.as_deref(), Some("expired" | "disabled"))
             });
             let hidden = before.is_some_and(|b| b.hidden != 0);

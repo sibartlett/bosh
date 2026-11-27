@@ -1,0 +1,279 @@
+// The pull's shape, its attempts and its stall from Pley's apps/server/src/livetv/tuner.rs,
+// Copyright (c) 2026 the Pley authors.
+//! A tuner: one running pull of a channel's feed, which every viewer of it
+//! shares, writing what comes into its pause buffer. A connection that
+//! breaks is made again a few times; a feed that keeps failing, or that
+//! the provider refuses, gives way to the channel's next feed, written on
+//! after it in the same buffer, so viewers keep their place.
+
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use futures_util::StreamExt;
+use live_api::{LiveError, LiveProvider};
+use tokio::sync::{Notify, watch};
+use uuid::Uuid;
+
+use super::Inner;
+use super::buffer::{Buffer, Writer};
+use super::feeds::{ChannelRow, FeedRow};
+
+/// Bytes after which a connection counts as having worked: its failures
+/// start again from 0.
+const WORKED_BYTES: u64 = 4 << 20;
+
+/// A tuner's channel, and the feeds it may pull.
+pub(crate) struct Tuner {
+    pub id: Uuid,
+    pub channel: ChannelRow,
+    pub feeds: Vec<FeedRow>,
+    pub buffer: Arc<Buffer>,
+    pub state: Mutex<TunerState>,
+    pub stop: watch::Sender<bool>,
+    /// Breaks the connection: the sweep found it stalled.
+    pub kick: Notify,
+    /// The pull ended: its connection closed.
+    pub done: watch::Sender<bool>,
+    /// The transcoder's live channel, once an HLS viewer came.
+    pub hls: tokio::sync::Mutex<Option<String>>,
+}
+
+pub(crate) struct TunerState {
+    /// The feed pulled now, by its place in `feeds`, and its provider.
+    pub feed: usize,
+    pub provider: Arc<dyn LiveProvider>,
+    pub provider_name: String,
+    /// Feeds tried since it started, by place.
+    pub tried: Vec<usize>,
+    pub connected: bool,
+    pub failing_over: bool,
+    /// Every feed failed: it ended.
+    pub offline: bool,
+    pub ended: bool,
+    pub error: Option<String>,
+    pub bytes_in: u64,
+    /// When the provider last sent, or was last asked.
+    pub last_byte: Duration,
+    /// When a viewer last read or reported.
+    pub last_activity: Duration,
+    /// Bytes counted at the start of the rate's window, and the last rate.
+    pub rate: (Duration, u64, u64),
+}
+
+impl Tuner {
+    pub fn state(&self) -> std::sync::MutexGuard<'_, TunerState> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    // The stop is read before the state is locked, never while it is: one
+    // lock is held at a time.
+    pub fn is_live(&self) -> bool {
+        let stopped = *self.stop.borrow();
+        !stopped && !self.state().ended
+    }
+
+    /// The provider whose connection it holds, while it's live.
+    pub fn provider(&self) -> Option<Uuid> {
+        let stopped = *self.stop.borrow();
+        let state = self.state();
+        (!state.ended && !stopped).then(|| self.feeds[state.feed].provider)
+    }
+
+    /// Stops the pull; the sweep, or whoever stopped it, takes it away.
+    pub fn halt(&self) {
+        self.stop.send_replace(true);
+    }
+
+    /// What the provider sends, kbit/s, of late.
+    pub fn kbps(&self, now: Duration) -> u64 {
+        let mut state = self.state();
+        let (since, at_start, last) = state.rate;
+        let elapsed = now.saturating_sub(since).as_secs_f64();
+        let sent = state.bytes_in.saturating_sub(at_start) as f64;
+        if elapsed >= 10.0 {
+            let rate = (sent * 8.0 / 1000.0 / elapsed) as u64;
+            state.rate = (now, state.bytes_in, rate);
+            rate
+        } else if last == 0 && elapsed > 1.0 {
+            (sent * 8.0 / 1000.0 / elapsed) as u64
+        } else {
+            last
+        }
+    }
+}
+
+/// How an attempt at the feed ended.
+enum Outcome {
+    /// The tuner was stopped.
+    Stopped,
+    /// The provider has no connection free, or refused the account: the
+    /// next feed, at once.
+    Refused(LiveError),
+    /// The feed isn't there: the next feed, at once.
+    NotFound,
+    /// It broke, ended or stalled: tried again, a few times.
+    Broke(String),
+    /// The pause buffer can't be written: no feed would play, and none is
+    /// to blame.
+    Failed,
+}
+
+/// Pulls the tuner's feed while it lives, connecting again when it breaks
+/// and moving on to the next feed when one fails.
+pub(crate) async fn pull(inner: Arc<Inner>, tuner: Arc<Tuner>, mut writer: Writer) {
+    let mut stop = tuner.stop.subscribe();
+    let timings = inner.timings;
+    let mut failures = 0u32;
+    // Whether the feed pulled now sent anything since it was chosen.
+    let mut played = false;
+    loop {
+        if *stop.borrow() {
+            break;
+        }
+        let (index, provider) = {
+            let state = tuner.state();
+            (state.feed, state.provider.clone())
+        };
+        let feed = tuner.feeds[index].clone();
+        let before = tuner.state().bytes_in;
+        let outcome = attempt(&inner, &tuner, provider.as_ref(), &feed, &mut writer, &mut stop, &mut played).await;
+        let got = tuner.state().bytes_in - before;
+        if got >= WORKED_BYTES {
+            failures = 0;
+        }
+        let why = match outcome {
+            Outcome::Stopped => break,
+            Outcome::Failed => {
+                // Its viewers are told the channel can't be watched now.
+                tuner.state().offline = true;
+                break;
+            }
+            Outcome::Refused(err) => {
+                tracing::info!(channel = %tuner.channel.id, "a live feed was refused: {err}");
+                Some(err.to_string())
+            }
+            Outcome::NotFound => {
+                tracing::info!(channel = %tuner.channel.id, "a live feed isn't there");
+                if !played {
+                    inner.unplayable(&feed).await;
+                }
+                Some("the feed isn't there".to_owned())
+            }
+            Outcome::Broke(why) => {
+                failures += 1;
+                tracing::info!(channel = %tuner.channel.id, attempt = failures, "a live feed's connection broke: {why}");
+                {
+                    let mut state = tuner.state();
+                    state.connected = false;
+                    state.error = Some(why.clone());
+                }
+                if failures < timings.attempts {
+                    let wait = timings.backoff * (1 << failures.min(4));
+                    tokio::select! {
+                        () = tokio::time::sleep(wait) => {}
+                        _ = stop.changed() => break,
+                    }
+                    continue;
+                }
+                if !played {
+                    inner.unplayable(&feed).await;
+                }
+                Some(why)
+            }
+        };
+        // The next feed of the channel, keeping the buffer.
+        {
+            let mut state = tuner.state();
+            state.connected = false;
+            state.failing_over = true;
+            state.error = why;
+        }
+        inner.tuner_changed(&tuner);
+        match inner.next_feed(&tuner).await {
+            // `next_feed` moved the tuner to it.
+            Some(()) => {
+                tracing::info!(channel = %tuner.channel.id, "a live channel moves to another feed");
+                writer.new_stream();
+                failures = 0;
+                played = false;
+            }
+            None => {
+                tracing::info!(channel = %tuner.channel.id, "every feed of a live channel failed");
+                tuner.state().offline = true;
+                break;
+            }
+        }
+    }
+    {
+        let mut state = tuner.state();
+        state.ended = true;
+        state.connected = false;
+    }
+    tuner.buffer.close();
+    tuner.done.send_replace(true);
+    inner.tuner_ended(&tuner);
+    inner.take_away(&tuner).await;
+}
+
+async fn attempt(
+    inner: &Inner,
+    tuner: &Tuner,
+    provider: &dyn LiveProvider,
+    feed: &FeedRow,
+    writer: &mut Writer,
+    stop: &mut watch::Receiver<bool>,
+    played: &mut bool,
+) -> Outcome {
+    tuner.state().last_byte = inner.now();
+    let tuned = tokio::select! {
+        tuned = tokio::time::timeout(inner.timings.tune_wait, provider.tune(&feed.feed, feed.quality)) => tuned,
+        _ = stop.changed() => return Outcome::Stopped,
+    };
+    let tuned = match tuned {
+        Err(_) => return Outcome::Broke("the provider didn't answer".into()),
+        Ok(Err(LiveError::NotFound)) => return Outcome::NotFound,
+        Ok(Err(err @ (LiveError::Limited | LiveError::Refused))) => return Outcome::Refused(err),
+        Ok(Err(err)) => return Outcome::Broke(err.to_string()),
+        Ok(Ok(tuned)) => tuned,
+    };
+    let Some(mut stream) = tuned.stream else { return Outcome::Broke("the provider gave no stream".into()) };
+    // Held while the stream is read: dropped, the provider's connection
+    // closes.
+    let _lease = tuned.lease;
+    tuner.state().last_byte = inner.now();
+    loop {
+        let chunk = tokio::select! {
+            chunk = stream.next() => chunk,
+            () = tuner.kick.notified() => {
+                return Outcome::Broke(format!("the provider sent nothing for {} s", inner.timings.stall.as_secs()));
+            }
+            _ = stop.changed() => return Outcome::Stopped,
+        };
+        match chunk {
+            // A follower saying it's still there, between segments.
+            Some(Ok(bytes)) if bytes.is_empty() => tuner.state().last_byte = inner.now(),
+            Some(Ok(bytes)) => {
+                if let Err(err) = writer.write(&bytes).await {
+                    tracing::error!(channel = %tuner.channel.id, "the pause buffer can't be written: {err}");
+                    return Outcome::Failed;
+                }
+                let first = !*played;
+                {
+                    let mut state = tuner.state();
+                    state.bytes_in += bytes.len() as u64;
+                    state.last_byte = inner.now();
+                    state.connected = true;
+                    state.failing_over = false;
+                    state.error = None;
+                }
+                if first {
+                    *played = true;
+                    inner.played(feed).await;
+                    inner.tuner_changed(tuner);
+                }
+            }
+            Some(Err(err)) => return Outcome::Broke(err.to_string()),
+            None => return Outcome::Broke("the provider ended the stream".into()),
+        }
+    }
+}

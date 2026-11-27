@@ -58,9 +58,47 @@ pub async fn tune_address(http: &OutsideClient, call: Call, in_use: &InUse) -> R
         403 | 429 | 458 | 503 | 509 => return Err(LiveError::Limited),
         status => return Err(LiveError::Unavailable(format!("the feed answered {status}"))),
     }
-    let body = streamed.body.map(|chunk| chunk.map_err(unavailable)).boxed();
+    let content_type =
+        streamed.headers.get("content-type").and_then(|v| v.to_str().ok()).unwrap_or_default().to_owned();
+    let url = streamed.url.clone();
+    let mut body = streamed.body.map(|chunk| chunk.map_err(unavailable)).boxed();
+    let body = if crate::hls::is_playlist(&content_type, &url) {
+        let text = read_text(&mut body, Vec::new()).await?;
+        crate::hls::follow(http.clone(), url, text)
+    } else {
+        // A playlist served as something else is still a playlist.
+        match body.next().await {
+            Some(Ok(first)) if first.starts_with(b"#EXTM3U") => {
+                let text = read_text(&mut body, first.to_vec()).await?;
+                crate::hls::follow(http.clone(), url, text)
+            }
+            Some(first) => futures_util::stream::iter([first]).chain(body).boxed(),
+            None => body,
+        }
+    };
     let (stream, lease) = leased(body, held);
     Ok(Tuned { locator: Locator::Proxy, stream: Some(stream), lease, taken_back: None })
+}
+
+/// The most of a feed's playlist read.
+const PLAYLIST_AT_MOST: usize = 2 << 20;
+
+/// The rest of a playlist, after what came already.
+async fn read_text(body: &mut crate::ByteStream, mut text: Vec<u8>) -> Result<String> {
+    let read = async {
+        while let Some(chunk) = body.next().await {
+            let chunk = chunk?;
+            if text.len() + chunk.len() > PLAYLIST_AT_MOST {
+                return Err(LiveError::TooLarge);
+            }
+            text.extend_from_slice(&chunk);
+        }
+        Ok(text)
+    };
+    let text = tokio::time::timeout(TUNE_WAIT, read)
+        .await
+        .map_err(|_| LiveError::Unavailable("the feed's playlist didn't come".into()))??;
+    Ok(String::from_utf8_lossy(&text).into_owned())
 }
 
 /// A logo, at most [`PICTURE_AT_MOST`] bytes.

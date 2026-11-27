@@ -10,8 +10,8 @@ use bytes::Bytes;
 use reqwest::{StatusCode, Url};
 use tokio::sync::watch;
 use transcoder_api::{
-    API_VERSION, ErrorBody, HoldRequest, JobCreated, JobRequest, MediaInfo, ProbeRequest, SubtitleRequest,
-    TranscoderInfo,
+    API_VERSION, ErrorBody, HoldRequest, JobCreated, JobRequest, LiveCreated, LiveRequest, LiveStatus, MediaInfo,
+    ProbeRequest, SubtitleRequest, TranscoderInfo,
 };
 
 /// How long the transcoder may take to take a connection.
@@ -238,6 +238,93 @@ impl Transcoder {
         match self.post("v1/hold", &HoldRequest { ms: ms.min(60_000) }, SHORT_TIMEOUT).await {
             Ok(_) | Err(TranscoderError::Refused { status: 404, .. }) => Ok(()),
             Err(err) => Err(err),
+        }
+    }
+
+    /// Whether it makes live channels (`/v1/live`): older ones don't.
+    pub fn makes_live(&self) -> bool {
+        self.info.capabilities.live
+    }
+
+    /// Makes a live channel (TRANSCODER.md's live channels): an MPEG-TS
+    /// stream sent in as it comes ([`Transcoder::feed_live`]), made into
+    /// live HLS that every player of it reads.
+    pub async fn create_live(&self, request: &LiveRequest) -> Result<LiveCreated, TranscoderError> {
+        let body = self.post("v1/live", request, JOB_TIMEOUT).await?;
+        let created: LiveCreated =
+            serde_json::from_slice(&body).map_err(|err| TranscoderError::Unreadable(err.to_string()))?;
+        if !is_job_id(&created.id) {
+            return Err(TranscoderError::Unreadable("the live channel's id isn't one".into()));
+        }
+        Ok(created)
+    }
+
+    /// Sends a live channel its MPEG-TS, for as long as `input` gives it:
+    /// answered when it ends, or the transcoder stops the channel. The
+    /// server reads the provider; the transcoder never sees its address.
+    pub async fn feed_live<S>(&self, id: &str, input: S) -> Result<(), TranscoderError>
+    where
+        S: futures_util::Stream<Item = Result<Bytes, std::io::Error>> + Send + 'static,
+    {
+        let url = self.live_url(id, Some("input"))?;
+        let response = self
+            .client
+            .put(url)
+            .bearer_auth(&*self.token)
+            .header(reqwest::header::CONTENT_TYPE, "video/mp2t")
+            .body(reqwest::Body::wrap_stream(input))
+            .send()
+            .await;
+        answer(response).await.map(drop)
+    }
+
+    /// A live channel's state, and what it makes of its input.
+    pub async fn live_status(&self, id: &str) -> Result<LiveStatus, TranscoderError> {
+        let url = self.live_url(id, None)?;
+        let response = self.client.get(url).bearer_auth(&*self.token).timeout(SHORT_TIMEOUT).send().await;
+        let body = answer(response).await?;
+        serde_json::from_slice(&body).map_err(|err| TranscoderError::Unreadable(err.to_string()))
+    }
+
+    /// A live channel's playlist or segment, as it comes: `file` is
+    /// `index.m3u8` or a segment it names, checked by the caller.
+    pub async fn live_file(&self, id: &str, file: &str) -> Result<reqwest::Response, TranscoderError> {
+        let url = self.live_url(id, Some(file))?;
+        let response = self
+            .client
+            .get(url)
+            .bearer_auth(&*self.token)
+            .timeout(FILE_TIMEOUT)
+            .send()
+            .await
+            .map_err(|err| TranscoderError::Unreachable(err.without_url().to_string()))?;
+        if response.status().is_success() {
+            return Ok(response);
+        }
+        match answer(Ok(response)).await {
+            Err(err) => Err(err),
+            Ok(_) => Err(TranscoderError::Unreadable("a failure read as a success".into())),
+        }
+    }
+
+    /// Ends a live channel; one already gone is ended.
+    pub async fn delete_live(&self, id: &str) -> Result<(), TranscoderError> {
+        let url = self.live_url(id, None)?;
+        let response = self.client.delete(url).bearer_auth(&*self.token).timeout(SHORT_TIMEOUT).send().await;
+        match answer(response).await {
+            Ok(_) | Err(TranscoderError::Refused { status: 404, .. }) => Ok(()),
+            Err(err) => Err(err),
+        }
+    }
+
+    /// `v1/live/{id}` or `v1/live/{id}/{file}`, both checked to be names.
+    fn live_url(&self, id: &str, file: Option<&str>) -> Result<Url, TranscoderError> {
+        if !is_job_id(id) || file.is_some_and(|f| !is_job_id(f)) {
+            return Err(TranscoderError::Unreadable("a live channel's id or file isn't a name".into()));
+        }
+        match file {
+            Some(file) => self.url(&format!("v1/live/{id}/{file}")),
+            None => self.url(&format!("v1/live/{id}")),
         }
     }
 

@@ -89,6 +89,10 @@ pub enum ErrorCode {
     QueueKind,
     /// The queue is at its limit; `details.most` says what it is.
     QueueFull,
+    /// Every connection a channel could use is held (live.md#connections);
+    /// `details.connections` says what holds each, and whether the caller
+    /// may take one over.
+    NoConnectionFree,
 }
 
 impl ErrorCode {
@@ -114,7 +118,9 @@ impl ErrorCode {
             | Self::PinLocked => StatusCode::FORBIDDEN,
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
-            Self::Conflict | Self::PairingNeeded | Self::QueueKind | Self::QueueFull => StatusCode::CONFLICT,
+            Self::Conflict | Self::PairingNeeded | Self::QueueKind | Self::QueueFull | Self::NoConnectionFree => {
+                StatusCode::CONFLICT
+            }
             Self::Gone => StatusCode::GONE,
             Self::PreconditionFailed => StatusCode::PRECONDITION_FAILED,
             Self::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,

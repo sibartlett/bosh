@@ -15,8 +15,10 @@
 
 #[cfg(feature = "conformance")]
 pub mod conformance;
+pub mod hls;
 pub mod http;
 mod names;
+pub mod ts;
 
 use std::fmt;
 use std::ops::Range;

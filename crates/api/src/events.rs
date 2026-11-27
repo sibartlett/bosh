@@ -131,6 +131,12 @@ pub enum EventType {
     /// profile's name) and their `message`, plain text, or null. The player
     /// playing it stops and says so.
     PlaybackStopped,
+    /// One of the profile's live sessions ended other than by its player
+    /// (sent to that profile alone): its `session` id and `reason`
+    /// (`taken_over`, with `by`, the profile's name who took it, and
+    /// `channel`; `recording`, with `channel`; `offline`; `not_allowed`).
+    /// The player stops and says why.
+    LiveSessionEnded,
 }
 
 impl EventType {
@@ -148,6 +154,7 @@ impl EventType {
             Self::ProfileChanged => "profile_changed",
             Self::ActivitySession => "activity_session",
             Self::PlaybackStopped => "playback_stopped",
+            Self::LiveSessionEnded => "live_session_ended",
         }
     }
 }
