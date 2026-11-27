@@ -147,30 +147,52 @@ struct Token {
     renew_at: i64,
 }
 
-/// One connection's account: its credentials, its token, and the sign-ins
-/// it made. Kept by the integration for each connection, across its opens,
-/// so reopening it (a health check retrying, the server's settings
-/// changing) never signs in more than the service allows.
+/// One connection's sign-ins, and the sessions of the credentials it was
+/// opened with. Kept by the integration for each connection, across its
+/// opens, so reopening it (a health check retrying, the server's settings
+/// changing) never signs in more than the service allows, and reopening it
+/// with the same credentials keeps their token.
 pub(crate) struct Account {
-    /// The credentials it holds: the user name and the password's SHA-1,
-    /// in lowercase hex. The password itself is never kept.
-    credentials: Mutex<Option<Credentials>>,
-    token: tokio::sync::Mutex<Option<Token>>,
-    state: Mutex<AccountState>,
+    /// When each sign-in of the last day was (ms since 1970).
+    sign_ins: Mutex<VecDeque<i64>>,
+    /// The sessions, the newest last; a few at most.
+    sessions: Mutex<Vec<Arc<Session>>>,
 }
 
-struct Credentials {
+/// The sessions an account keeps: the credentials open now, and those of
+/// changes that didn't open.
+const SESSIONS_AT_MOST: usize = 4;
+
+/// One set of credentials: the user name and the password's SHA-1, in
+/// lowercase hex (the password itself is never kept), with their token
+/// and what the service last said of them. A connection whose settings
+/// changed to ones that don't work keeps its own.
+pub(crate) struct Session {
     username: Zeroizing<String>,
     hash: Zeroizing<String>,
+    token: tokio::sync::Mutex<Option<Token>>,
+    /// No calls before this, and why: the service refused the account, or
+    /// said it's offline.
+    held: Mutex<Option<(i64, SdError)>>,
 }
 
-#[derive(Default)]
-struct AccountState {
-    /// When each sign-in of the last day was (ms since 1970).
-    sign_ins: VecDeque<i64>,
-    /// No sign-in before this, and why: the service refused the account,
-    /// or said it's offline.
-    held: Option<(i64, SdError)>,
+impl Session {
+    /// Why the service won't be asked now, if it won't.
+    pub(crate) fn held(&self, now: i64) -> Option<SdError> {
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        match &*held {
+            Some((until, why)) if *until > now => Some(why.clone()),
+            Some(_) => {
+                *held = None;
+                None
+            }
+            None => None,
+        }
+    }
+
+    fn hold(&self, until: i64, why: SdError) {
+        *self.held.lock().unwrap_or_else(PoisonError::into_inner) = Some((until, why));
+    }
 }
 
 /// The password as the service takes it: its SHA-1, in lowercase hex.
@@ -187,57 +209,44 @@ pub(crate) fn password_hash(password: &str) -> Zeroizing<String> {
 
 impl Account {
     pub(crate) fn new() -> Self {
-        Self {
-            credentials: Mutex::new(None),
+        Self { sign_ins: Mutex::new(VecDeque::new()), sessions: Mutex::new(Vec::new()) }
+    }
+
+    /// The session of these credentials: the one kept, with its token and
+    /// what the service said of them, or a new one.
+    pub(crate) fn session(&self, username: &str, hash: Zeroizing<String>) -> Arc<Session> {
+        let mut sessions = self.sessions.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(at) =
+            sessions.iter().position(|s| s.username.as_str() == username && s.hash.as_str() == hash.as_str())
+        {
+            let session = sessions.remove(at);
+            sessions.push(session.clone());
+            return session;
+        }
+        let session = Arc::new(Session {
+            username: Zeroizing::new(username.to_owned()),
+            hash,
             token: tokio::sync::Mutex::new(None),
-            state: Mutex::new(AccountState::default()),
+            held: Mutex::new(None),
+        });
+        sessions.push(session.clone());
+        if sessions.len() > SESSIONS_AT_MOST {
+            sessions.remove(0);
         }
-    }
-
-    /// Takes these credentials: other ones than it had drop the token and
-    /// what the service said of the old ones, but never the sign-ins
-    /// counted.
-    pub(crate) async fn set_credentials(&self, username: &str, hash: Zeroizing<String>) {
-        let changed = {
-            let mut credentials = self.credentials.lock().unwrap_or_else(PoisonError::into_inner);
-            let changed = credentials
-                .as_ref()
-                .is_none_or(|c| c.username.as_str() != username || c.hash.as_str() != hash.as_str());
-            if changed {
-                *credentials = Some(Credentials { username: Zeroizing::new(username.to_owned()), hash });
-            }
-            changed
-        };
-        if changed {
-            *self.token.lock().await = None;
-            self.state.lock().unwrap_or_else(PoisonError::into_inner).held = None;
-        }
-    }
-
-    fn state(&self) -> std::sync::MutexGuard<'_, AccountState> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+        session
     }
 
     /// How many sign-ins the last day had.
     pub(crate) fn sign_ins(&self, now: i64) -> usize {
-        let mut state = self.state();
-        while state.sign_ins.front().is_some_and(|&at| now - at >= DAY_MS) {
-            state.sign_ins.pop_front();
+        let mut sign_ins = self.sign_ins.lock().unwrap_or_else(PoisonError::into_inner);
+        while sign_ins.front().is_some_and(|&at| now - at >= DAY_MS) {
+            sign_ins.pop_front();
         }
-        state.sign_ins.len()
+        sign_ins.len()
     }
 
-    /// Why the service won't be signed in to now, if it won't.
-    pub(crate) fn held(&self, now: i64) -> Option<SdError> {
-        let mut state = self.state();
-        match &state.held {
-            Some((until, why)) if *until > now => Some(why.clone()),
-            Some(_) => {
-                state.held = None;
-                None
-            }
-            None => None,
-        }
+    fn signed_in(&self, at: i64) {
+        self.sign_ins.lock().unwrap_or_else(PoisonError::into_inner).push_back(at);
     }
 }
 
@@ -247,6 +256,7 @@ pub(crate) struct Client {
     pub(crate) api: Url,
     pub(crate) context: Context,
     pub(crate) account: Arc<Account>,
+    pub(crate) session: Arc<Session>,
 }
 
 /// What a call sends.
@@ -260,9 +270,9 @@ impl Client {
         self.api.join(path).map_err(|_| SdError::Malformed("an address".into()))
     }
 
-    /// The account's token: the one kept, or a new one.
+    /// The session's token: the one kept, or a new one.
     async fn token(&self, stale: Option<&HeaderValue>) -> Result<HeaderValue, SdError> {
-        let mut token = self.account.token.lock().await;
+        let mut token = self.session.token.lock().await;
         let now = now_ms(&self.context);
         if let Some(kept) = token.as_ref()
             && kept.renew_at > now
@@ -271,33 +281,28 @@ impl Client {
             return Ok(kept.value.clone());
         }
         *token = None;
-        if let Some(why) = self.account.held(now) {
+        if let Some(why) = self.session.held(now) {
             return Err(why);
         }
         if self.account.sign_ins(now) >= SIGN_INS_A_DAY {
             return Err(SdError::Account(Reason::new("schedulesdirect.too_many_sign_ins")));
         }
-        let (username, hash) = {
-            let credentials = self.account.credentials.lock().unwrap_or_else(PoisonError::into_inner);
-            let credentials = credentials.as_ref().ok_or(SdError::Account(Reason::new("schedulesdirect.refused")))?;
-            (credentials.username.clone(), credentials.hash.clone())
-        };
         let body = Zeroizing::new(
-            serde_json::to_vec(&wire::TokenRequest { username: &username, password: &hash })
+            serde_json::to_vec(&wire::TokenRequest { username: &self.session.username, password: &self.session.hash })
                 .map_err(|err| SdError::Malformed(err.to_string()))?,
         );
         let mut call = Call::new(Method::POST, self.url("token")?).timeout(CALL_TIMEOUT).at_most(64 * 1024);
         call.headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
         call.body = Some(body.to_vec());
-        self.account.state().sign_ins.push_back(now);
-        let answer = self.http.send(call).await;
-        let read = match answer {
-            Ok(answer) => read_answer::<wire::TokenAnswer>(answer.status, &answer.headers, answer.body, 64 * 1024),
-            Err(err) => Err(outside(err)),
-        };
-        let got = match read {
+        // A sign-in counts once the service answers it: one that never
+        // reached it (the network down) doesn't.
+        let answer = self.http.send(call).await.map_err(outside)?;
+        self.account.signed_in(now);
+        let got = match read_answer::<wire::TokenAnswer>(answer.status, &answer.headers, answer.body, 64 * 1024) {
             Ok(got) if got.code.unwrap_or(0) == 0 => got,
             Ok(got) => return Err(self.hold(error_of(got.code.unwrap_or(-1)), now)),
+            // A token refused at signing in is the account refused.
+            Err(SdError::Token) => return Err(self.hold(SdError::Account(Reason::new("schedulesdirect.refused")), now)),
             Err(err) => return Err(self.hold(err, now)),
         };
         let value = got.token.filter(|t| !t.is_empty()).ok_or(SdError::Malformed("no token".into()))?;
@@ -315,8 +320,8 @@ impl Client {
         Ok(value)
     }
 
-    /// Holds sign-ins back after the service refused the account or said
-    /// it's offline; gives `err` back.
+    /// Holds calls back after the service refused the account or said it's
+    /// offline; gives `err` back.
     fn hold(&self, err: SdError, now: i64) -> SdError {
         let wait = match &err {
             SdError::Account(_) | SdError::Token => Some(AFTER_REFUSAL_MS),
@@ -324,7 +329,7 @@ impl Client {
             _ => None,
         };
         if let Some(wait) = wait {
-            self.account.state().held = Some((now + wait, err.clone()));
+            self.session.hold(now + wait, err.clone());
         }
         err
     }
@@ -339,6 +344,9 @@ impl Client {
         at_most: usize,
         interactive: bool,
     ) -> Result<T, SdError> {
+        if let Some(why) = self.session.held(now_ms(&self.context)) {
+            return Err(why);
+        }
         let body = match body {
             Body::None => None,
             Body::Json(body) => Some(serde_json::to_vec(body).map_err(|err| SdError::Malformed(err.to_string()))?),
@@ -357,16 +365,29 @@ impl Client {
             }
             call.body.clone_from(&body);
             let answer = self.http.send(call).await.map_err(outside)?;
+            // A 429 or 503 has slowed the budget down already.
+            let slowed = matches!(answer.status, StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE);
             match read_answer::<T>(answer.status, &answer.headers, answer.body, at_most) {
                 Err(SdError::Token) if stale.is_none() => stale = Some(token),
+                Err(SdError::Token) => {
+                    // A new token refused too: it goes, and nothing more is
+                    // tried for this call.
+                    *self.session.token.lock().await = None;
+                    return Err(SdError::Token);
+                }
+                // A lapsed account still signs in and reads its status:
+                // only what it no longer pays for is refused.
+                Err(err @ SdError::Account(_)) if err.reason().key == "schedulesdirect.lapsed" => return Err(err),
                 Err(err @ SdError::Account(_)) => {
-                    // A lapsed or locked account: the token goes, and the
-                    // next sign-in waits.
-                    *self.account.token.lock().await = None;
+                    // A locked or disabled account: the token goes, and the
+                    // service isn't asked again for a while.
+                    *self.session.token.lock().await = None;
                     return Err(self.hold(err, now_ms(&self.context)));
                 }
                 Err(err @ SdError::Busy(_)) => {
-                    self.http.budget().slow_down(None);
+                    if !slowed {
+                        self.http.budget().slow_down(None);
+                    }
                     return Err(self.hold(err, now_ms(&self.context)));
                 }
                 other => return other,
@@ -405,7 +426,9 @@ fn read_answer<T: DeserializeOwned>(
         }
         StatusCode::TOO_MANY_REQUESTS => Err(SdError::Busy(Reason::new("schedulesdirect.busy"))),
         StatusCode::SERVICE_UNAVAILABLE => Err(SdError::Busy(Reason::new("schedulesdirect.service_offline"))),
-        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Err(SdError::Token),
+        // The service names a token's trouble (4006, 1004, 1010); a bare
+        // 401 is one too, but a bare 403 is something in the way.
+        StatusCode::UNAUTHORIZED => Err(SdError::Token),
         status if status.is_server_error() => Err(SdError::Unavailable(format!("it answered {}", status.as_u16()))),
         status => Err(SdError::Malformed(format!("it answered {}", status.as_u16()))),
     }

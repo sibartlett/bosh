@@ -2,8 +2,8 @@
 //! days that changed.
 //!
 //! Each station's days, and the programs aired in them, are kept in the
-//! connection's cache folder, a file a station, with the hash the service
-//! gave each day. A fetch asks the service for the days' hashes
+//! connection's cache folder, a file a station, and beside it the hash the
+//! service gave each day. A fetch asks the service for the days' hashes
 //! (`schedules/md5`), then for the days whose hash differs from the one
 //! kept (`schedules`), then for the programs in them whose own hash
 //! differs (`programs`). A day with a program the service hasn't ready yet
@@ -93,13 +93,20 @@ impl Guide {
         Ok(self.cache.path().await.map_err(|err| SdError::Unavailable(err.to_string()))?.join("stations"))
     }
 
-    /// The days `window` covers, in UTC, from yesterday at the earliest
-    /// (the service has nothing older).
+    /// Yesterday, in UTC: the service has nothing older, and what's kept
+    /// from before goes.
+    fn yesterday(&self) -> jiff::civil::Date {
+        let now = jiff::Timestamp::from_millisecond(now_ms(&self.lineups.client.context)).unwrap_or_default();
+        let today = utc(now);
+        today.yesterday().unwrap_or(today)
+    }
+
+    /// The days `window` covers, in UTC, from the day before it (an airing
+    /// is filed under the day it starts, and one that started then may
+    /// still be on), and from yesterday at the earliest.
     fn dates(&self, window: &Range<DateTime>) -> Vec<jiff::civil::Date> {
-        let utc = |at: DateTime| at.to_zoned_datetime(jiff::tz::TimeZone::UTC).date();
-        let now = jiff::Timestamp::from_millisecond(now_ms(&self.lineups.client.context)).unwrap_or(window.start);
-        let earliest = utc(now).yesterday().unwrap_or(utc(now));
-        let first = utc(window.start).max(earliest);
+        let start = utc(window.start);
+        let first = start.yesterday().unwrap_or(start).max(self.yesterday());
         let last = utc(window.end.checked_sub(jiff::SignedDuration::from_millis(1)).unwrap_or(window.end));
         let mut dates = Vec::new();
         let mut date = first;
@@ -114,28 +121,32 @@ impl Guide {
     }
 
     /// Brings the kept days of `stations` up to date for `dates`, asking
-    /// only for what changed.
+    /// only for what changed. Only the days' hashes are read for every
+    /// station; a station's days and programs only when they changed.
     async fn fetch(&self, stations: &[String], dates: &[jiff::civil::Date]) -> Result<Fetched, SdError> {
+        if stations.is_empty() || dates.is_empty() {
+            return Ok(Fetched::default());
+        }
         let _one = self.fetching.lock().await;
         let folder = self.folder().await?;
         let dates: Vec<String> = dates.iter().map(ToString::to_string).collect();
-        let mut kept: BTreeMap<String, KeptStation> = BTreeMap::new();
-        for station in stations {
-            kept.insert(station.clone(), read_json(&file(&folder, station)).await.unwrap_or_default());
-        }
 
         // Which days changed.
         let mut changed: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for chunk in stations.chunks(MD5_STATIONS_A_CALL) {
+            let mut hashes: BTreeMap<&str, Hashes> = BTreeMap::new();
+            for station in chunk {
+                hashes.insert(station, read_json(&index(&folder, station)).await.unwrap_or_default());
+            }
             let ask: Vec<wire::StationDays<'_>> =
                 chunk.iter().map(|s| wire::StationDays { station_id: s, date: dates.clone() }).collect();
             let answer: wire::Md5Answer =
                 self.lineups.client.call(Method::POST, "schedules/md5", Body::Json(&ask), MD5_AT_MOST, false).await?;
             for (station, days) in answer {
-                let Some(have) = kept.get(&station) else { continue };
+                let Some(have) = hashes.get(station.as_str()) else { continue };
                 for (date, day) in days.0 {
                     let fresh = day.code.unwrap_or(0) == 0 && day.md5.is_some();
-                    let same = have.days.get(&date).and_then(|d| d.md5.as_ref()) == day.md5.as_ref();
+                    let same = have.get(&date) == day.md5.as_ref();
                     if fresh && !same && dates.contains(&date) {
                         changed.entry(station.clone()).or_default().push(date);
                     }
@@ -143,12 +154,15 @@ impl Guide {
             }
         }
 
-        // Those days' airings.
+        // Those days' airings, into the stations' kept days.
         let mut fetched = Fetched::default();
+        let mut kept: BTreeMap<String, KeptStation> = BTreeMap::new();
         let mut wanted: BTreeMap<String, Option<String>> = BTreeMap::new();
-        let mut touched: BTreeSet<String> = BTreeSet::new();
         let changed: Vec<(String, Vec<String>)> = changed.into_iter().collect();
         for chunk in changed.chunks(SCHEDULE_STATIONS_A_CALL) {
+            for (station, _) in chunk {
+                kept.insert(station.clone(), read_json(&file(&folder, station)).await.unwrap_or_default());
+            }
             let ask: Vec<wire::StationDays<'_>> =
                 chunk.iter().map(|(s, d)| wire::StationDays { station_id: s, date: d.clone() }).collect();
             let answer: Vec<wire::ScheduleDay> =
@@ -173,7 +187,6 @@ impl Guide {
                     }
                 }
                 have.days.insert(date, KeptDay { md5: day.metadata.md5, airings });
-                touched.insert(station);
                 fetched.days += 1;
             }
         }
@@ -195,9 +208,8 @@ impl Guide {
         }
         fetched.programs = got.len();
 
-        let today = dates.first().cloned().unwrap_or_default();
-        for station in &touched {
-            let Some(have) = kept.get_mut(station) else { continue };
+        let yesterday = self.yesterday().to_string();
+        for (station, have) in &mut kept {
             for (id, program) in &got {
                 if have.days.values().any(|d| d.airings.iter().any(|a| &a.program_id == id)) {
                     let md5 = wanted.get(id).cloned().flatten();
@@ -205,60 +217,62 @@ impl Guide {
                 }
             }
             // Days gone by, and programs no day airs, go.
-            have.days.retain(|date, _| *date >= today);
+            have.days.retain(|date, _| *date >= yesterday);
             let aired: BTreeSet<&str> =
                 have.days.values().flat_map(|d| d.airings.iter().map(|a| a.program_id.as_str())).collect();
             have.programs.retain(|id, _| aired.contains(id.as_str()));
-            // A day missing a program is fetched again next time.
+            // A day missing a program, or with one kept as it was before
+            // it changed, is fetched again next time.
             for day in have.days.values_mut() {
-                if day.airings.iter().any(|a| !have.programs.contains_key(&a.program_id)) {
+                let stale = |a: &wire::Airing| have.programs.get(&a.program_id).is_none_or(|p| p.md5 != a.md5);
+                if day.airings.iter().any(stale) {
                     day.md5 = None;
                 }
             }
-            if let Err(err) = write_json(&file(&folder, station), have).await {
+            let hashes: Hashes =
+                have.days.iter().filter_map(|(date, day)| Some((date.clone(), day.md5.clone()?))).collect();
+            // The days first, then their hashes: hashes a step behind only
+            // fetch a day again.
+            let written = match write_json(&file(&folder, station), have).await {
+                Ok(()) => write_json(&index(&folder, station), &hashes).await,
+                Err(err) => Err(err),
+            };
+            if let Err(err) = written {
                 self.log.warn(&format!("a station's guide can't be kept in the cache: {err}"));
             }
         }
         Ok(fetched)
     }
 
-    /// The kept programs of `stations` that overlap `window`.
-    async fn kept(&self, stations: &[String], window: &Range<DateTime>) -> Result<Vec<Program>, SdError> {
-        let folder = self.folder().await?;
-        let mut programs = Vec::new();
-        for station in stations {
-            let Some(have) = read_json::<KeptStation>(&file(&folder, station)).await else { continue };
-            let mut found: Vec<Program> = have
-                .days
-                .values()
-                .flat_map(|d| d.airings.iter())
-                .filter_map(|airing| {
-                    let program = have.programs.get(&airing.program_id)?;
-                    program_of(station, airing, &program.program)
-                })
-                .filter(|p| p.start < window.end && p.end > window.start)
-                .collect();
-            found.sort_by_key(|a| a.start);
-            found.dedup_by(|a, b| a.start == b.start && a.program_id == b.program_id);
-            programs.extend(found);
-        }
-        Ok(programs)
+    /// A station's kept programs that overlap `window`, by start.
+    async fn kept(&self, station: &str, window: &Range<DateTime>) -> Vec<Program> {
+        let Ok(folder) = self.folder().await else { return Vec::new() };
+        let Some(have) = read_json::<KeptStation>(&file(&folder, station)).await else { return Vec::new() };
+        let mut found: Vec<Program> = have
+            .days
+            .values()
+            .flat_map(|d| d.airings.iter())
+            .filter_map(|airing| {
+                let program = have.programs.get(&airing.program_id)?;
+                program_of(station, airing, &program.program)
+            })
+            .filter(|p| p.start < window.end && p.end > window.start)
+            .collect();
+        found.sort_by_key(|a| a.start);
+        found.dedup_by(|a, b| a.start == b.start && a.program_id == b.program_id);
+        found
     }
 
-    /// Fetches what changed, then gives what's kept: when the service
-    /// can't be asked (the account lapsed, the service down), the guide
-    /// kept is given while it lasts, and the connection's health says why.
-    pub(crate) async fn programs_in(
-        &self,
-        channels: &[GuideChannelId],
-        window: Range<DateTime>,
-    ) -> Result<(Vec<Program>, Fetched), SdError> {
+    /// Fetches what changed: the stations whose kept programs are then
+    /// given. When the service can't be asked (the account lapsed, the
+    /// service down), the guide kept is given while it lasts, and the
+    /// connection's health says why; with nothing kept, why it can't.
+    async fn fetch_for(&self, channels: &[GuideChannelId], window: &Range<DateTime>) -> Result<Vec<String>, SdError> {
         let mut stations: Vec<String> =
             channels.iter().map(|c| c.as_str().to_owned()).filter(|s| is_station_id(s)).collect();
         stations.sort();
         stations.dedup();
-        let dates = self.dates(&window);
-        let fetched = match self.fetch(&stations, &dates).await {
+        match self.fetch(&stations, &self.dates(window)).await {
             Ok(fetched) => {
                 self.log.debug(&format!(
                     "fetched {} changed days and {} programs of {} stations",
@@ -266,18 +280,28 @@ impl Guide {
                     fetched.programs,
                     stations.len()
                 ));
-                Some(fetched)
+                Ok(stations)
             }
             Err(err) => {
                 self.log.info(&format!("the guide couldn't be fetched, so it's the one kept: {err}"));
-                let kept = self.kept(&stations, &window).await?;
-                if kept.is_empty() && !stations.is_empty() {
-                    return Err(err);
+                let folder = self.folder().await?;
+                for station in &stations {
+                    if tokio::fs::try_exists(file(&folder, station)).await.unwrap_or(false) {
+                        return Ok(stations);
+                    }
                 }
-                return Ok((kept, Fetched::default()));
+                Err(err)
             }
-        };
-        Ok((self.kept(&stations, &window).await?, fetched.unwrap_or_default()))
+        }
+    }
+}
+
+/// Whether a connection's cache folder has a guide kept.
+pub(crate) async fn kept_any(cache: &CacheDir) -> bool {
+    let Ok(folder) = cache.path().await else { return false };
+    match tokio::fs::read_dir(folder.join("stations")).await {
+        Ok(mut entries) => entries.next_entry().await.ok().flatten().is_some(),
+        Err(_) => false,
     }
 }
 
@@ -286,21 +310,45 @@ impl GuideSource for Guide {
         Box::pin(async move { Ok(self.lineups.read_stations().await?) })
     }
 
+    /// Fetches what changed, then reads the kept programs a station at a
+    /// time, so a large lineup is never held whole.
     fn programs<'a>(
         &'a self,
         channels: &'a [GuideChannelId],
         window: Range<DateTime>,
     ) -> BoxStream<'a, live_api::Result<Program>> {
-        stream::once(async move { self.programs_in(channels, window).await })
-            .flat_map(|found| {
-                let items: Vec<live_api::Result<Program>> = match found {
-                    Ok((programs, _)) => programs.into_iter().map(Ok).collect(),
-                    Err(err) => vec![Err(err.into())],
-                };
-                stream::iter(items)
+        let asked = window.clone();
+        stream::once(async move { self.fetch_for(channels, &asked).await })
+            .flat_map(move |found| -> BoxStream<'a, live_api::Result<Program>> {
+                match found {
+                    Ok(stations) => {
+                        let window = window.clone();
+                        stream::iter(stations)
+                            .then(move |station| {
+                                let window = window.clone();
+                                async move { self.kept(&station, &window).await }
+                            })
+                            .flat_map(|programs| stream::iter(programs.into_iter().map(Ok)))
+                            .boxed()
+                    }
+                    Err(err) => stream::iter([Err(err.into())]).boxed(),
+                }
             })
             .boxed()
     }
+}
+
+/// The day `at` is on, in UTC.
+fn utc(at: DateTime) -> jiff::civil::Date {
+    at.to_zoned_datetime(jiff::tz::TimeZone::UTC).date()
+}
+
+/// A station's days' hashes, by date: read for every station at each fetch,
+/// so kept apart from the days themselves.
+type Hashes = BTreeMap<String, String>;
+
+fn index(folder: &Path, station: &str) -> PathBuf {
+    folder.join(format!("{station}.hashes.json"))
 }
 
 fn file(folder: &Path, station: &str) -> PathBuf {

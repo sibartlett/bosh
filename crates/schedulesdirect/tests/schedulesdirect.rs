@@ -282,6 +282,12 @@ async fn only_the_days_that_changed_are_fetched() {
     assert_eq!((new.channel.as_str(), new.start), ("11299", at("2026-11-28T18:00:00Z")));
     assert_eq!(changed.len(), programs.len());
 
+    // A window days ahead fetches nothing more, and keeps today's.
+    read(at("2026-11-29T00:00:00Z")..at("2026-11-30T00:00:00Z")).await;
+    let today = read(at("2026-11-27T12:00:00Z")..at("2026-11-27T13:00:00Z")).await;
+    assert_eq!(today.len(), 3, "each station's noon");
+    assert_eq!(setup.fake.count("POST schedules"), 2);
+
     // A window within the days kept gives what overlaps it.
     let evening = read(at("2026-11-28T17:00:00Z")..at("2026-11-28T19:00:00Z")).await;
     assert_eq!(evening.len(), 6, "each station's 12:00 and 18:00");
@@ -350,4 +356,47 @@ async fn the_budget_holds_the_requests_a_day() {
     setup.advance(DAY);
     lineups.countries().await.unwrap();
     assert_eq!(setup.fake.requests().len(), asked + 2, "a new day's token, and the call");
+}
+
+#[tokio::test]
+async fn a_change_that_doesnt_open_leaves_the_open_connection_working() {
+    let setup = setup().await;
+    let (id, connection) = setup.open().await;
+    let wrong = serde_json::json!({ "password": "wrong" });
+    setup.connections.change(id, None, wrong).await.unwrap_err();
+    assert!(lineups(&connection).countries().await.is_ok(), "its own credentials, and its token");
+    assert!(lineups(&setup.connections.get(id).unwrap()).countries().await.is_ok());
+}
+
+#[tokio::test]
+async fn an_offline_service_is_left_alone_for_an_hour_and_the_guide_kept_still_opens() {
+    let setup = setup().await;
+    setup.fake.add_lineup("USA-OTA-60030");
+    let (id, connection) = setup.open().await;
+    let channels = vec![GuideChannelId("19651".into())];
+    {
+        use futures_util::TryStreamExt;
+        let window = at("2026-11-27T00:00:00Z")..at("2026-11-28T00:00:00Z");
+        guide(&connection).programs(&channels, window).try_collect::<Vec<_>>().await.unwrap();
+    }
+
+    setup.fake.set_offline(true);
+    let err = lineups(&connection).countries().await.unwrap_err();
+    assert_eq!(err.reason().key, "schedulesdirect.service_offline");
+    setup.fake.set_offline(false);
+    let asked = setup.fake.requests().len();
+    assert!(lineups(&connection).countries().await.is_err(), "not asked again within the hour");
+    assert_eq!(setup.fake.requests().len(), asked);
+    setup.advance(Duration::from_secs(61 * 60));
+    assert!(lineups(&connection).countries().await.is_ok());
+
+    // Down when the server starts: the connection with a guide kept opens,
+    // and serves it; a new one doesn't.
+    setup.fake.set_offline(true);
+    setup.advance(Duration::from_secs(24 * 60 * 60));
+    let summary = setup.connections.open(id).await.unwrap();
+    assert_eq!(summary.facts[0].key, "schedulesdirect.service_offline");
+    let fresh = setup.add(PASSWORD).await;
+    let err = setup.connections.open(fresh).await.unwrap_err();
+    assert!(matches!(&err, OpenFailed::Open(e) if e.reason.key == "schedulesdirect.service_offline"), "{err:?}");
 }

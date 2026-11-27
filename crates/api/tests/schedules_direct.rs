@@ -1,6 +1,7 @@
 //! A Schedules Direct connection's screens, with a local stand-in for the
 //! service.
 
+#![cfg(feature = "schedulesdirect")]
 #![allow(clippy::unwrap_used)]
 
 use std::future::Future;

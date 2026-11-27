@@ -167,8 +167,11 @@ impl Integration for SchedulesDirect {
     ) -> BoxFuture<'a, Result<Opened, OpenError>> {
         Box::pin(async move {
             config.parse::<Settings>().map_err(|_| OpenError::new(Reason::new("settings_invalid")))?;
-            let text = |name| secrets.get(name).map(|s| s.expose().trim()).filter(|s| !s.is_empty());
-            let (Some(username), Some(password)) = (text(USERNAME), text(PASSWORD)) else {
+            // The user name is trimmed; the password is hashed as it was
+            // entered, spaces and all.
+            let username = secrets.get(USERNAME).map(|s| s.expose().trim()).filter(|s| !s.is_empty());
+            let password = secrets.get(PASSWORD).map(|s| s.expose()).filter(|s| !s.is_empty());
+            let (Some(username), Some(password)) = (username, password) else {
                 return Err(OpenError::new(Reason::new("schedulesdirect.no_account")));
             };
             let api = match &self.api {
@@ -176,38 +179,45 @@ impl Integration for SchedulesDirect {
                 None => Url::parse(API).map_err(|_| OpenError::new(Reason::new("cant_connect")))?,
             };
             let account = self.account(cx.id);
-            account.set_credentials(username, password_hash(password)).await;
-            let client =
-                Arc::new(Client { http: cx.http, api, context: self.context.clone(), account: account.clone() });
+            let session = account.session(username, password_hash(password));
+            let client = Arc::new(Client { http: cx.http, api, context: self.context.clone(), account, session });
             let lineups = Arc::new(Lineups::new(client.clone(), cx.cache_dir.clone(), cx.log.clone()));
 
             // Opening asks for the account's status, so "Test" says at
             // once whether the service takes it. A lapsed account opens,
             // so the guide it has keeps being served; its health says so.
-            let status = match lineups.status(true).await {
-                Ok(status) => status,
+            // So does one whose service can't be reached just now, when it
+            // has a guide kept.
+            let mut facts = Vec::new();
+            match lineups.status(true).await {
+                Ok(status) => {
+                    let now = now_ms(&self.context);
+                    facts.push(Fact::new("schedulesdirect.lineups").with("count", status.lineups.len().to_string()));
+                    if !status.lapsed(now) {
+                        match lineups.read_stations().await {
+                            Ok(stations) => facts
+                                .push(Fact::new("schedulesdirect.stations").with("count", stations.len().to_string())),
+                            Err(err) => cx.log.info(&format!("Schedules Direct's stations can't be read: {err}")),
+                        }
+                    }
+                    match (&status.expires, status.lapsed(now)) {
+                        (Some(expires), false) => {
+                            facts.push(Fact::new("schedulesdirect.active_until").with("date", expires.date.clone()));
+                        }
+                        (Some(expires), true) => {
+                            facts.push(Fact::new("schedulesdirect.lapsed").with("date", expires.date.clone()));
+                        }
+                        (None, _) => {}
+                    }
+                }
+                Err(err @ (SdError::Busy(_) | SdError::Unavailable(_))) if guide::kept_any(&cx.cache_dir).await => {
+                    cx.log.info(&format!("Schedules Direct can't be reached, so the guide kept is served: {err}"));
+                    facts.push(err.reason());
+                }
                 Err(err) => {
                     cx.log.info(&format!("Schedules Direct didn't open: {err}"));
                     return Err(OpenError::new(err.reason()));
                 }
-            };
-            let mut facts = vec![Fact::new("schedulesdirect.lineups").with("count", status.lineups.len().to_string())];
-            if !status.lapsed(now_ms(&self.context)) {
-                match lineups.read_stations().await {
-                    Ok(stations) => {
-                        facts.push(Fact::new("schedulesdirect.stations").with("count", stations.len().to_string()));
-                    }
-                    Err(err) => cx.log.info(&format!("Schedules Direct's stations can't be read: {err}")),
-                }
-            }
-            match (&status.expires, status.lapsed(now_ms(&self.context))) {
-                (Some(expires), false) => {
-                    facts.push(Fact::new("schedulesdirect.active_until").with("date", expires.date.clone()));
-                }
-                (Some(expires), true) => {
-                    facts.push(Fact::new("schedulesdirect.lapsed").with("date", expires.date.clone()));
-                }
-                (None, _) => {}
             }
             let guide = Arc::new(guide::Guide::new(lineups.clone(), cx.cache_dir, cx.log));
             let connection = SdConnection { lineups, guide, roles: cx.roles, context: self.context.clone() };
@@ -237,18 +247,16 @@ impl Connection for SdConnection {
                 }
                 Err(err) => return Health::offline(err.reason()),
             };
-            if let Some(expires) = &status.expires {
-                if expires.at_ms <= now {
-                    return Health::offline(Reason::new("schedulesdirect.lapsed").with("date", expires.date.clone()));
-                }
-                if expires.at_ms - now <= EXPIRING_WITHIN_MS {
-                    return Health::Degraded {
-                        reason: Reason::new("schedulesdirect.expiring").with("date", expires.date.clone()),
-                    };
-                }
+            if let Some(expires) = status.expires.as_ref().filter(|e| e.at_ms <= now) {
+                return Health::offline(Reason::new("schedulesdirect.lapsed").with("date", expires.date.clone()));
             }
             if !status.online {
                 return Health::offline(Reason::new("schedulesdirect.service_offline"));
+            }
+            if let Some(expires) = status.expires.as_ref().filter(|e| e.at_ms - now <= EXPIRING_WITHIN_MS) {
+                return Health::Degraded {
+                    reason: Reason::new("schedulesdirect.expiring").with("date", expires.date.clone()),
+                };
             }
             Health::Online
         })

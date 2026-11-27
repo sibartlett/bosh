@@ -47,6 +47,7 @@ struct State {
     expires: Mutex<String>,
     lapsed: AtomicBool,
     busy: AtomicBool,
+    offline: AtomicBool,
     max_lineups: AtomicU32,
     changes_remaining: AtomicI64,
     /// Tokens given, with when each expires.
@@ -80,6 +81,7 @@ impl FakeSchedulesDirect {
             expires: Mutex::new("2027-03-01T00:00:00Z".into()),
             lapsed: AtomicBool::new(false),
             busy: AtomicBool::new(false),
+            offline: AtomicBool::new(false),
             max_lineups: AtomicU32::new(4),
             changes_remaining: AtomicI64::new(6),
             tokens: Mutex::new(BTreeMap::new()),
@@ -142,6 +144,11 @@ impl FakeSchedulesDirect {
     /// While busy, it answers everything with SERVER_BUSY.
     pub fn set_busy(&self, busy: bool) {
         self.state.busy.store(busy, Ordering::SeqCst);
+    }
+
+    /// While offline, it answers everything with SERVICE_OFFLINE.
+    pub fn set_offline(&self, offline: bool) {
+        self.state.offline.store(offline, Ordering::SeqCst);
     }
 
     pub fn set_max_lineups(&self, max: u32) {
@@ -258,6 +265,9 @@ fn answer(state: &State, head: &str, body: &[u8]) -> (u16, Value) {
 
     if header(head, "user-agent").is_none() {
         return error(400, 1003, "USERAGENT_REQUIRED");
+    }
+    if state.offline.load(Ordering::SeqCst) {
+        return error(400, 3000, "SERVICE_OFFLINE");
     }
     if state.busy.load(Ordering::SeqCst) {
         return error(400, 3001, "SERVER_BUSY");

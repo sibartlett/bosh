@@ -278,17 +278,22 @@ As built (`crates/schedulesdirect`, behind the `schedulesdirect` feature):
 
 - **Signing in**: the user name and password are secrets; only the
   password's SHA-1 is sent, and neither is logged. The token lasts a day
-  and is kept for each connection across its opens (in memory: a restart
-  signs in again), renewed ten minutes before it expires, and at most 12
-  sign-ins a day are made. After the service refuses the account (its
-  password, a lapsed, locked or disabled account) it isn't asked again
-  for 6 hours, and after it says it's offline, for an hour, whatever
-  reopens the connection: each sign-in counts against the account.
+  and is kept for each connection and its credentials across its opens
+  (in memory: a restart signs in again), so a change of settings that
+  doesn't open leaves the open connection's token alone. It's renewed ten
+  minutes before it expires, and at most 12 sign-ins the service answered
+  are made a day. After the service refuses the account (its password, a
+  locked or disabled account) it isn't asked again for 6 hours, and after
+  it says it's offline, for an hour, whatever reopens the connection:
+  each sign-in counts against the account. A lapsed account still signs
+  in and reads its status.
 - **Health**: the account's status is asked for at most hourly. A
   lapsed account is offline (`schedulesdirect.lapsed`, with its date) and
-  still opens, so the guide kept is served while it lasts; one ending
-  within 14 days is degraded (`schedulesdirect.expiring`); a busy service
-  degrades it, and one offline, or an account refused, makes it offline.
+  still opens, so the guide kept is served while it lasts, as does one
+  whose service can't be reached when the server starts, once it has a
+  guide kept. A service offline, or an account refused, makes it offline;
+  one ending within 14 days is degraded (`schedulesdirect.expiring`), as
+  is a busy service.
   "Test" says the lineups, the stations and the date the account is
   active until.
 - **Lineups** are kept on the Schedules Direct account itself. Each
@@ -299,10 +304,13 @@ As built (`crates/schedulesdirect`, behind the `schedulesdirect` feature):
   matches a tuner's channel to one by number, then by its name read as a
   call sign ("WLS-HD" is WLS), only where exactly one station has it.
 - **Programs** are kept a file a station in the cache folder, by UTC day
-  from yesterday, with the hash the service gave each day. A fetch asks
-  for the days' hashes, then for the days whose hash changed, then for
-  the programs in them whose own hash changed; a day missing a program
-  the service hasn't ready is fetched again next time. A series id is
+  from yesterday, with the hashes the service gave the days in a small
+  file beside it. A fetch asks for the hashes of the days the window
+  covers and the day before it (an airing is filed under the day it
+  starts), then for the days whose hash changed, then for the programs
+  in them whose own hash changed; a day with a program the service
+  hasn't ready is fetched again next time. Only changed stations' files
+  are read to fetch, and the programs are then read a station at a time. A series id is
   the episode's with its last four digits as zeros ("EP012599310061" is
   of "SH012599310000"), as the service's examples show.
 - **Limits**: the connection's budget allows 1,000 requests a day, two
