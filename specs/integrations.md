@@ -5,10 +5,13 @@ the `Integration` and `Connection` traits, the registry, settings and
 secrets, health and its check, budgets, `OutsideClient` and `Locator`; the
 first role crate, `sources-api`, with the `local` integration
 (`crates/sources-local`); `metadata-api` with the `tmdb` integration
-(`crates/metadata-tmdb`); `live-api`'s `GuideSource` with the
-`schedulesdirect` integration (`crates/schedulesdirect`); and for administrators, adding, listing,
-changing and removing connections in the API. The other role crates and the read proxy
-come with the first integrations that use them.
+(`crates/metadata-tmdb`); `live-api` with the `m3u`, `xtream`,
+`hdhomerun`, `xmltv` and `schedulesdirect` integrations (`crates/live-*`,
+`crates/schedulesdirect`), and `OutsideClient::stream` for answers read as
+they come; "Test" for a connection not yet saved (`Connections::test`); and
+for administrators, adding, listing, changing and removing connections in
+the API. The other role crates and the read proxy come with the first
+integrations that use them.
 Meets GEN-5 in the [overview](overview.md#general-gen).
 
 Everything the server reads from or drives outside itself is an

@@ -175,6 +175,8 @@ dependencies = [
  "integrations",
  "jobs",
  "limits",
+ "live",
+ "live-m3u",
  "metadata",
  "metadata-tmdb",
  "playback",
@@ -494,6 +496,12 @@ dependencies = [
  "jellyfin",
  "jobs",
  "limits",
+ "live",
+ "live-api",
+ "live-hdhomerun",
+ "live-m3u",
+ "live-xmltv",
+ "live-xtream",
  "metadata",
  "metadata-tmdb",
  "playback",
@@ -1891,6 +1899,7 @@ dependencies = [
 name = "integrations"
 version = "0.0.0"
 dependencies = [
+ "bytes",
  "chacha20poly1305",
  "context",
  "db",
@@ -2423,14 +2432,135 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
 
 [[package]]
+name = "live"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "context",
+ "db",
+ "futures-util",
+ "integrations",
+ "jiff",
+ "jobs",
+ "live-api",
+ "live-m3u",
+ "metadata",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "url",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
 name = "live-api"
 version = "0.0.0"
 dependencies = [
+ "bytes",
  "futures-util",
  "integrations",
  "jiff",
  "thiserror 2.0.21",
+ "tokio",
  "url",
+]
+
+[[package]]
+name = "live-hdhomerun"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "bytes",
+ "context",
+ "crc32fast",
+ "db",
+ "futures-util",
+ "integrations",
+ "jiff",
+ "live-api",
+ "reqwest",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "live-m3u"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "bytes",
+ "context",
+ "db",
+ "futures-util",
+ "integrations",
+ "live-api",
+ "reqwest",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "live-xmltv"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "bytes",
+ "context",
+ "db",
+ "flate2",
+ "futures-util",
+ "integrations",
+ "jiff",
+ "live-api",
+ "quick-xml",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "live-xtream"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "bytes",
+ "context",
+ "db",
+ "futures-util",
+ "integrations",
+ "jiff",
+ "live-api",
+ "live-xmltv",
+ "reqwest",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "url",
+ "uuid",
 ]
 
 [[package]]

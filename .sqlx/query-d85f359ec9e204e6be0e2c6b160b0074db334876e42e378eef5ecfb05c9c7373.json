@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_groups SET hidden = COALESCE(?2, hidden), is_new = 0 WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "d85f359ec9e204e6be0e2c6b160b0074db334876e42e378eef5ecfb05c9c7373"
+}

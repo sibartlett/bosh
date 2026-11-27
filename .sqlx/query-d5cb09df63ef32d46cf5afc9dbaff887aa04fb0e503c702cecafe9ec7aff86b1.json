@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT s.group_id AS \"group: Uuid\", s.provider AS \"provider: Uuid\", p.sort_groups FROM live_group_sources s\n           JOIN live_providers p ON p.connection_id = s.provider\n           ORDER BY p.position, s.position",
+  "describe": {
+    "columns": [
+      {
+        "name": "group: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_group_sources",
+            "name": "group_id"
+          }
+        }
+      },
+      {
+        "name": "provider: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_group_sources",
+            "name": "provider"
+          }
+        }
+      },
+      {
+        "name": "sort_groups",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_providers",
+            "name": "sort_groups"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "d5cb09df63ef32d46cf5afc9dbaff887aa04fb0e503c702cecafe9ec7aff86b1"
+}

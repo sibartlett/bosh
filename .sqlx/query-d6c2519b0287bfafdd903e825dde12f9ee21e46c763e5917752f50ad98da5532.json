@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT OR IGNORE INTO live_favorites (profile_id, channel_id, added)\n                 SELECT profile_id, ?2, added FROM live_favorites WHERE channel_id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "d6c2519b0287bfafdd903e825dde12f9ee21e46c763e5917752f50ad98da5532"
+}

@@ -52,6 +52,8 @@ struct Live {
     /// what's open already has them.
     config: Config,
     secrets: Secrets,
+    /// The addresses it may reach, from the address it was set up with.
+    reach: Reach,
 }
 
 #[derive(Default)]
@@ -542,13 +544,68 @@ impl Connections {
         match integration.open(cx, config, secrets).await {
             Ok(opened) => {
                 let (config, secrets) = opened_with;
-                Ok((Live { connection: opened.connection, budget, config, secrets }, opened.summary))
+                Ok((Live { connection: opened.connection, budget, config, secrets, reach }, opened.summary))
             }
             Err(err) => {
                 let reason = err.reason.clone();
                 Err(failure(err.into(), reason))
             }
         }
+    }
+
+    /// Opens a connection of `integration` with `settings` without saving
+    /// it, says what it found, and closes it again: "Test" before a
+    /// connection is added. With `saved`, the settings are that saved
+    /// connection's with `settings` over them, as [`Connections::change`]
+    /// takes them, its secrets kept where none is sent: "Test" while one is
+    /// edited. Its roles are all its integration offers.
+    pub async fn test(
+        &self,
+        integration: &str,
+        saved: Option<Uuid>,
+        settings: serde_json::Value,
+    ) -> Result<Summary, OpenFailed> {
+        let Some(integration) = self.inner.registry.get(integration).cloned() else {
+            return Err(OpenFailed::UnknownIntegration(integration.to_owned()));
+        };
+        let schema = integration.config_schema();
+        let split = settings::split(&schema, settings).map_err(StoreError::Settings)?;
+        let (mut config, mut secrets) = (split.config.as_map().clone(), BTreeMap::new());
+        if let Some(id) = saved {
+            let Some((info, before, kept)) = self.inner.store.load(id).await? else {
+                return Err(OpenFailed::NotFound);
+            };
+            if info.integration != integration.id() {
+                return Err(OpenFailed::NotFound);
+            }
+            let mut merged = before.as_map().clone();
+            merged.extend(config);
+            config = merged;
+            for name in kept.names() {
+                if let Some(secret) = kept.get(name) {
+                    secrets.insert(name.to_owned(), secret.clone());
+                }
+            }
+        }
+        config.retain(|_, value| !value.is_null());
+        for (name, secret) in split.secrets {
+            match secret {
+                Some(secret) => secrets.insert(name, secret),
+                None => secrets.remove(&name),
+            };
+        }
+        settings::require(&schema, |name| config.contains_key(name) || secrets.contains_key(name))
+            .map_err(StoreError::Settings)?;
+        let id = self.inner.context.new_id();
+        let info = ConnectionInfo::unsaved(id, integration.id(), integration.roles().to_vec());
+        let (live, summary) = self
+            .connect_with(id, (info, Config::new(config), Secrets::new(secrets)))
+            .await
+            .map_err(|failed| failed.0)?;
+        live.connection.close().await;
+        // Its cache, made for a connection that's never saved, goes with it.
+        let _ = tokio::fs::remove_dir_all(self.inner.cache.join(id.to_string())).await;
+        Ok(summary)
     }
 
     /// Saves a connection for each integration whose key this build
@@ -600,6 +657,22 @@ impl Connections {
         };
         if let Some(live) = live {
             live.connection.close().await;
+        }
+    }
+
+    /// The addresses open connection `id` may reach: an address it hands on
+    /// (a playlist's guide) is reached no further.
+    pub fn reach(&self, id: Uuid) -> Option<Reach> {
+        self.state().open.get(&id).map(|live| live.reach)
+    }
+
+    /// Removes connection `id`'s cache folder: once it's deleted and closed,
+    /// what it kept there (a guide's copy, say) is no one's.
+    pub async fn remove_cache(&self, id: Uuid) {
+        match tokio::fs::remove_dir_all(self.inner.cache.join(id.to_string())).await {
+            Ok(()) => {}
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => tracing::warn!(connection = %id, "a removed connection's cache stays: {err}"),
         }
     }
 

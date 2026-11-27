@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO live_pins (profile_id, group_id, position) VALUES (?1, ?2, ?3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "46c7bc349feff10de1da4428dea6fb94c96df37707bcefd01cff2d8fd5ef5e3d"
+}

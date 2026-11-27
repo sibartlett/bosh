@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO live_recent (profile_id, channel_id, watched) VALUES (?1, ?2, ?3)\n             ON CONFLICT (profile_id, channel_id) DO UPDATE SET watched = excluded.watched",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "e417e4b4169e6ff29206f0ac64b7dd4c2b023581469a5a4d8405929e219e3f2d"
+}

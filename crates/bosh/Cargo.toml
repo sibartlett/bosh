@@ -26,6 +26,12 @@ integrations.workspace = true
 jobs.workspace = true
 jellyfin.workspace = true
 limits.workspace = true
+live.workspace = true
+live-api.workspace = true
+live-hdhomerun = { workspace = true, optional = true }
+live-m3u = { workspace = true, optional = true }
+live-xmltv = { workspace = true, optional = true }
+live-xtream = { workspace = true, optional = true }
 metadata.workspace = true
 metadata-tmdb.workspace = true
 rpassword = "7.4.0"
@@ -52,6 +58,11 @@ tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 workspace = true
 
 [features]
-default = ["schedulesdirect"]
-# Integrations, each behind a feature of its own.
+# Integrations, each behind a feature of its own (Live TV's,
+# live.md#providers); all are built unless a build leaves some out.
+default = ["m3u", "xtream", "hdhomerun", "xmltv", "schedulesdirect"]
+m3u = ["dep:live-m3u"]
+xtream = ["dep:live-xtream"]
+hdhomerun = ["dep:live-hdhomerun"]
+xmltv = ["dep:live-xmltv"]
 schedulesdirect = ["dep:schedulesdirect", "api/schedulesdirect"]

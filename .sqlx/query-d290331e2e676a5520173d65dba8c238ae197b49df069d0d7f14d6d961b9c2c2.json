@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_groups SET admin_position = NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "d290331e2e676a5520173d65dba8c238ae197b49df069d0d7f14d6d961b9c2c2"
+}

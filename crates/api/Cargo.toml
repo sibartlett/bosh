@@ -19,6 +19,7 @@ futures-util.workspace = true
 i18n.workspace = true
 integrations.workspace = true
 jobs.workspace = true
+live.workspace = true
 limits.workspace = true
 metadata.workspace = true
 playback.workspace = true
@@ -40,6 +41,7 @@ uuid = { workspace = true, features = ["serde"] }
 [dev-dependencies]
 context = { workspace = true, features = ["test-util"] }
 integrations.workspace = true
+live-m3u.workspace = true
 metadata-tmdb = { workspace = true, features = ["test-util"] }
 schedulesdirect = { workspace = true, features = ["test-util"] }
 scan = { workspace = true, features = ["test-util"] }

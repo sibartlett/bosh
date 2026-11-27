@@ -36,6 +36,7 @@ mod invitations;
 mod language;
 mod layers;
 mod libraries;
+mod live_tv;
 mod manage;
 mod needs_match;
 mod network;
@@ -207,6 +208,8 @@ pub(crate) struct Inner {
     pub(crate) machine: OnceLock<playback::Machine>,
     /// Set once the server casts ([`Api::with_casting`]).
     pub(crate) casting: OnceLock<cast::Casting>,
+    /// Live TV: set by [`Api::with_live`].
+    pub(crate) live: OnceLock<live::Live>,
     /// The scanner and the watcher, for scans' progress and how each
     /// location finds changes ([`Api::with_scans`]).
     pub(crate) scans: OnceLock<(Arc<scan::Scanner>, Arc<scan::watch::Watcher>)>,
@@ -298,6 +301,7 @@ impl Api {
             playback: OnceLock::new(),
             machine: OnceLock::new(),
             casting: OnceLock::new(),
+            live: OnceLock::new(),
             scans: OnceLock::new(),
             pictures: OnceLock::new(),
             front: OnceLock::new(),
@@ -357,6 +361,14 @@ impl Api {
         casting.serve_targets(self.state.targets.clone());
         // Set once, as the API is made.
         let _ = self.state.casting.set(casting);
+        self
+    }
+
+    /// Live TV through `live`: without it, its routes answer
+    /// `unavailable`.
+    pub fn with_live(self, live: live::Live) -> Self {
+        // Set once, as the API is made.
+        let _ = self.state.live.set(live);
         self
     }
 
@@ -520,6 +532,7 @@ async fn keep_search(search: catalog::Search, mut stopping: watch::Receiver<bool
         (name = "remote", description = "Remote control: the account's players, and commands to them"),
         (name = "household", description = "Profiles' limits, labels on works, and what a profile sees"),
         (name = "cast", description = "Casting to the network's Google Cast and AirPlay devices, and Settings → Network"),
+        (name = "live", description = "Live TV: providers, the lineup, groups and guides for administrators; channels, groups, the guide and favorites for profiles"),
         (name = "activity", description = "Activity, for administrators: the play sessions now and stopping one, the job queue, the server's numbers, the dashboard and History"),
     ),
     components(schemas(ErrorCode, EventType, remote::RemoteIn, remote::RemoteOut)),
@@ -707,6 +720,53 @@ fn the_queue() -> OpenApiRouter<AppState> {
         .routes(routes!(queue::remove))
 }
 
+/// Live TV for administrators: providers, the lineup editor, groups,
+/// guides and settings.
+fn live_tv_settings() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(live_tv::list_providers, live_tv::add_provider))
+        .routes(routes!(live_tv::test_provider))
+        .routes(routes!(live_tv::change_provider, live_tv::remove_provider))
+        .routes(routes!(live_tv::order_providers))
+        .routes(routes!(live_tv::refresh_provider))
+        .routes(routes!(live_tv::get_choice, live_tv::set_choice))
+        .routes(routes!(live_tv::discover))
+        .routes(routes!(live_tv::lineup))
+        .routes(routes!(live_tv::bulk))
+        .routes(routes!(live_tv::merge))
+        .routes(routes!(live_tv::split))
+        .routes(routes!(live_tv::keep_apart))
+        .routes(routes!(live_tv::change_channel))
+        .routes(routes!(live_tv::release))
+}
+
+/// Live TV's groups, guides and settings, for administrators.
+fn live_tv_groups_and_guides() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(live_tv::admin_groups))
+        .routes(routes!(live_tv::change_group))
+        .routes(routes!(live_tv::merge_groups))
+        .routes(routes!(live_tv::order_groups))
+        .routes(routes!(live_tv::guides))
+        .routes(routes!(live_tv::order_guides))
+        .routes(routes!(live_tv::refresh_guide))
+        .routes(routes!(live_tv::get_settings, live_tv::set_settings))
+}
+
+/// Live TV for profiles: their groups, channels, guide, favorites, pins
+/// and logos.
+fn live_tv_watching() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(live_tv::groups))
+        .routes(routes!(live_tv::channels))
+        .routes(routes!(live_tv::place))
+        .routes(routes!(live_tv::guide))
+        .routes(routes!(live_tv::start))
+        .routes(routes!(live_tv::add_favorite, live_tv::remove_favorite))
+        .routes(routes!(live_tv::set_pins))
+        .routes(routes!(live_tv::logo))
+}
+
 fn routes() -> OpenApiRouter<AppState> {
     let api = the_server_and_signing_in()
         .merge(activity_numbers_and_history())
@@ -718,6 +778,9 @@ fn routes() -> OpenApiRouter<AppState> {
         .merge(limits_and_settings())
         .merge(schedules_direct())
         .merge(activity())
+        .merge(live_tv_settings())
+        .merge(live_tv_groups_and_guides())
+        .merge(live_tv_watching())
         .route_layer(axum::middleware::from_fn(layers::time_limit))
         // Starting a stream waits on the transcoder's job (a remux reads
         // the file's keyframes): a longer limit, around the shorter one.

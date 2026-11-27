@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_channels SET hidden = COALESCE(?2, hidden), set_group = COALESCE(?3, set_group)\n                 WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "cf2d68ee689c31f59110f6303261d3d1e928a94efafbc18c946e55dc2e1c28fc"
+}

@@ -1,0 +1,831 @@
+//! What administrators change (live.md#the-lineup): the lineup editor's
+//! list, filtered and counted, with its bulk changes; merging channels,
+//! splitting a feed off and keeping two apart, each kept on the feeds so it
+//! survives refreshes; a channel's fields set by hand; groups renamed,
+//! merged, hidden, ordered and picked to start on; and a large provider's
+//! choice of regions and groups.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use crate::build::{PIN_ALONE, PIN_HELD, PIN_NONE};
+use crate::names::{left_out_at_first, region_is};
+use crate::{Live, LiveError, NAME_AT_MOST, PAGE_AT_MOST, PINS_AT_MOST, invalid};
+
+/// A channel's state, for the editor's filter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum State {
+    Shown,
+    /// Not shown: by hand, its group hidden, or its provider being chosen
+    /// from.
+    Hidden,
+    NoGuide,
+    /// Every feed missing or offline.
+    Offline,
+}
+
+/// What the lineup editor lists.
+#[derive(Debug, Clone, Default, Deserialize, ToSchema)]
+pub struct EditorFilter {
+    pub provider: Option<Uuid>,
+    pub region: Option<String>,
+    pub group: Option<Uuid>,
+    pub state: Option<State>,
+    /// Channels whose name holds this, or whose number it is.
+    pub q: Option<String>,
+}
+
+/// A feed, in the editor.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct EditorFeed {
+    pub provider: Uuid,
+    /// The provider's own id for it.
+    pub feed_id: String,
+    pub name: String,
+    pub quality: Option<String>,
+    /// The provider stopped listing it.
+    pub missing: bool,
+    /// `none`, `held` (merged or kept apart by hand) or `alone` (split
+    /// off).
+    pub pinned: &'static str,
+}
+
+/// A channel, in the editor.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct EditorChannel {
+    pub id: Uuid,
+    pub name: String,
+    pub number: Option<String>,
+    pub group: Option<Uuid>,
+    pub shown: bool,
+    /// Hidden by hand.
+    pub hidden: bool,
+    pub offline: bool,
+    /// The guide it takes its programs from, and that guide's channel.
+    pub guide: Option<Uuid>,
+    pub guide_channel: Option<String>,
+    /// The fields set by hand: `name`, `number`, `group`, `guide`.
+    pub set: Vec<&'static str>,
+    pub logo: bool,
+    pub feeds: Vec<EditorFeed>,
+    /// Channels it's kept apart from.
+    pub apart: Vec<Uuid>,
+}
+
+/// How many channels of each state the filter's other parts match.
+#[derive(Debug, Clone, Default, Serialize, ToSchema)]
+pub struct LineupCounts {
+    pub all: i64,
+    pub shown: i64,
+    pub hidden: i64,
+    pub no_guide: i64,
+    pub offline: i64,
+}
+
+/// A page of the lineup editor.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct EditorPage {
+    pub items: Vec<EditorChannel>,
+    pub next: Option<String>,
+    pub total: i64,
+    pub counts: LineupCounts,
+}
+
+/// A change to a channel, by hand: what isn't sent stays.
+#[derive(Debug, Clone, Default, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ChannelChange {
+    /// Its name; empty for its first feed's again.
+    pub name: Option<String>,
+    /// Its number; empty for its first feed's again.
+    pub number: Option<String>,
+    pub group: Option<Uuid>,
+    /// Its group from its first feed again.
+    #[serde(default)]
+    pub clear_group: bool,
+    /// Its guide, and that guide's channel.
+    pub guide: Option<Uuid>,
+    pub guide_channel: Option<String>,
+    /// Its guide chosen again as the lineup has it.
+    #[serde(default)]
+    pub clear_guide: bool,
+    pub hidden: Option<bool>,
+}
+
+/// Two channels kept apart.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct Apart {
+    pub a: Uuid,
+    pub b: Uuid,
+}
+
+/// A group, as administrators see it.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct GroupEdit {
+    pub id: Uuid,
+    pub name: String,
+    pub region: Option<String>,
+    pub renamed: bool,
+    pub hidden: bool,
+    /// A large provider's, new since the choice.
+    pub is_new: bool,
+    pub start_here: bool,
+    /// Its place in the administrators' order, if dragged into it.
+    pub admin_position: Option<i64>,
+    /// Its shown channels.
+    pub channels: i64,
+    /// The providers whose groups it's made of.
+    pub providers: Vec<Uuid>,
+}
+
+/// A change to a group: what isn't sent stays.
+#[derive(Debug, Clone, Default, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GroupChange {
+    pub name: Option<String>,
+    pub hidden: Option<bool>,
+    pub start_here: Option<bool>,
+    /// Looked over: no longer new.
+    #[serde(default)]
+    pub seen: bool,
+}
+
+/// A group in a large provider's choice.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct ChoiceGroup {
+    pub id: Uuid,
+    pub name: String,
+    /// The provider's channels in it.
+    pub channels: i64,
+    /// Shown now.
+    pub chosen: bool,
+    /// What the choice starts with: the server's country, without its
+    /// adult, shopping and radio groups.
+    pub suggested: bool,
+}
+
+/// A region in a large provider's choice; no region for groups without one.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct ChoiceRegion {
+    pub region: Option<String>,
+    pub channels: i64,
+    pub groups: Vec<ChoiceGroup>,
+}
+
+fn pin_name(pinned: i64) -> &'static str {
+    match pinned {
+        PIN_HELD => "held",
+        PIN_ALONE => "alone",
+        _ => "none",
+    }
+}
+
+fn clean_text(text: &str, field: &'static str) -> Result<Option<String>, LiveError> {
+    let text: String = text.chars().filter(|c| !c.is_control()).collect::<String>().trim().to_owned();
+    if text.chars().count() > NAME_AT_MOST {
+        return Err(invalid(field, "liveTv.invalid.tooLong"));
+    }
+    Ok((!text.is_empty()).then_some(text))
+}
+
+impl Live {
+    /// A page of the lineup editor, every channel, shown or not.
+    pub async fn lineup(
+        &self,
+        filter: &EditorFilter,
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> Result<EditorPage, LiveError> {
+        let offset = match cursor {
+            None => 0,
+            Some(c) => c.parse::<i64>().ok().filter(|n| *n >= 0).ok_or(invalid("cursor", "liveTv.invalid.cursor"))?,
+        };
+        let limit = i64::from(limit.clamp(1, PAGE_AT_MOST));
+        let state = filter.state.map(|s| match s {
+            State::Shown => "shown",
+            State::Hidden => "hidden",
+            State::NoGuide => "no_guide",
+            State::Offline => "offline",
+        });
+        let (like, number) = match filter.q.as_deref().map(str::trim).filter(|q| !q.is_empty()) {
+            Some(q) => {
+                let q: String = q.chars().take(100).collect();
+                let escaped = q.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
+                (Some(format!("%{escaped}%")), Some(q))
+            }
+            None => (None, None),
+        };
+        let ids = sqlx::query_scalar!(
+            r#"SELECT c.id AS "id: Uuid" FROM live_channels c LEFT JOIN live_groups g ON g.id = c.group_id
+               WHERE (?1 IS NULL OR c.id IN (SELECT channel_id FROM live_feeds WHERE provider = ?1))
+                 AND (?2 IS NULL OR g.region = ?2)
+                 AND (?3 IS NULL OR c.group_id = ?3)
+                 AND (?4 IS NULL
+                      OR (?4 = 'shown' AND c.shown = 1)
+                      OR (?4 = 'hidden' AND c.shown = 0 AND c.offline = 0)
+                      OR (?4 = 'no_guide' AND c.guide IS NULL)
+                      OR (?4 = 'offline' AND c.offline = 1))
+                 AND (?5 IS NULL OR c.name LIKE ?5 ESCAPE '\' OR c.number = ?6)
+               ORDER BY c.rank LIMIT ?7 OFFSET ?8"#,
+            filter.provider,
+            filter.region,
+            filter.group,
+            state,
+            like,
+            number,
+            limit,
+            offset
+        )
+        .fetch_all(self.0.db.read())
+        .await?;
+        let counts = sqlx::query!(
+            r#"SELECT COUNT(*) AS "all!: i64",
+                      COALESCE(SUM(c.shown = 1), 0) AS "shown!: i64",
+                      COALESCE(SUM(c.shown = 0 AND c.offline = 0), 0) AS "hidden!: i64",
+                      COALESCE(SUM(c.guide IS NULL), 0) AS "no_guide!: i64",
+                      COALESCE(SUM(c.offline = 1), 0) AS "offline!: i64"
+               FROM live_channels c LEFT JOIN live_groups g ON g.id = c.group_id
+               WHERE (?1 IS NULL OR c.id IN (SELECT channel_id FROM live_feeds WHERE provider = ?1))
+                 AND (?2 IS NULL OR g.region = ?2)
+                 AND (?3 IS NULL OR c.group_id = ?3)
+                 AND (?4 IS NULL OR c.name LIKE ?4 ESCAPE '\' OR c.number = ?5)"#,
+            filter.provider,
+            filter.region,
+            filter.group,
+            like,
+            number
+        )
+        .fetch_one(self.0.db.read())
+        .await?;
+        let counts = LineupCounts {
+            all: counts.all,
+            shown: counts.shown,
+            hidden: counts.hidden,
+            no_guide: counts.no_guide,
+            offline: counts.offline,
+        };
+        let total = match filter.state {
+            None => counts.all,
+            Some(State::Shown) => counts.shown,
+            Some(State::Hidden) => counts.hidden,
+            Some(State::NoGuide) => counts.no_guide,
+            Some(State::Offline) => counts.offline,
+        };
+        let mut items = Vec::with_capacity(ids.len());
+        for id in ids {
+            if let Some(channel) = self.editor_channel(id).await? {
+                items.push(channel);
+            }
+        }
+        let read = offset + i64::try_from(items.len()).unwrap_or(0);
+        let next = (read < total && !items.is_empty()).then(|| read.to_string());
+        Ok(EditorPage { items, next, total, counts })
+    }
+
+    /// One channel, as the editor shows it.
+    pub async fn editor_channel(&self, id: Uuid) -> Result<Option<EditorChannel>, LiveError> {
+        let db = self.0.db.read();
+        let Some(c) = sqlx::query!(
+            r#"SELECT id AS "id: Uuid", name, number, group_id AS "group_id: Uuid", shown, hidden, offline,
+                      guide AS "guide: Uuid", guide_channel, set_name, set_number, set_group AS "set_group: Uuid",
+                      set_guide AS "set_guide: Uuid", logo_url IS NOT NULL AS "logo!: bool"
+               FROM live_channels WHERE id = ?1"#,
+            id
+        )
+        .fetch_optional(db)
+        .await?
+        else {
+            return Ok(None);
+        };
+        let feeds = sqlx::query!(
+            r#"SELECT f.provider AS "provider: Uuid", f.feed_id, f.name, f.quality, f.missing_since, f.pinned
+               FROM live_feeds f JOIN live_providers p ON p.connection_id = f.provider
+               WHERE f.channel_id = ?1 ORDER BY p.position, f.position"#,
+            id
+        )
+        .fetch_all(db)
+        .await?;
+        let apart = sqlx::query_scalar!(
+            r#"SELECT CASE WHEN channel_a = ?1 THEN channel_b ELSE channel_a END AS "other!: Uuid"
+               FROM live_apart WHERE channel_a = ?1 OR channel_b = ?1"#,
+            id
+        )
+        .fetch_all(db)
+        .await?;
+        let mut set = Vec::new();
+        if c.set_name.is_some() {
+            set.push("name");
+        }
+        if c.set_number.is_some() {
+            set.push("number");
+        }
+        if c.set_group.is_some() {
+            set.push("group");
+        }
+        if c.set_guide.is_some() {
+            set.push("guide");
+        }
+        Ok(Some(EditorChannel {
+            id: c.id,
+            name: c.name,
+            number: c.number,
+            group: c.group_id,
+            shown: c.shown != 0,
+            hidden: c.hidden != 0,
+            offline: c.offline != 0,
+            guide: c.guide,
+            guide_channel: c.guide_channel,
+            set,
+            logo: c.logo,
+            feeds: feeds
+                .into_iter()
+                .map(|f| EditorFeed {
+                    provider: f.provider,
+                    feed_id: f.feed_id,
+                    name: f.name,
+                    quality: f.quality,
+                    missing: f.missing_since.is_some(),
+                    pinned: pin_name(f.pinned),
+                })
+                .collect(),
+            apart,
+        }))
+    }
+
+    /// Every channel the filter matches, for a bulk change to "all
+    /// matching".
+    pub async fn matching(&self, filter: &EditorFilter) -> Result<Vec<Uuid>, LiveError> {
+        let mut ids = Vec::new();
+        let mut cursor: Option<String> = None;
+        loop {
+            let page = self.lineup(filter, cursor.as_deref(), PAGE_AT_MOST).await?;
+            ids.extend(page.items.iter().map(|c| c.id));
+            match page.next {
+                Some(next) => cursor = Some(next),
+                None => return Ok(ids),
+            }
+        }
+    }
+
+    /// Hides or shows channels by hand, or puts them in a group.
+    pub async fn bulk(&self, ids: &[Uuid], hidden: Option<bool>, group: Option<Uuid>) -> Result<usize, LiveError> {
+        if let Some(group) = group {
+            self.group_exists(group).await?;
+        }
+        let hidden = hidden.map(i64::from);
+        let mut tx = self.0.db.write().await?;
+        let mut changed = 0;
+        for id in ids {
+            let done = sqlx::query!(
+                "UPDATE live_channels SET hidden = COALESCE(?2, hidden), set_group = COALESCE(?3, set_group)
+                 WHERE id = ?1",
+                id,
+                hidden,
+                group
+            )
+            .execute(&mut *tx)
+            .await?;
+            changed += usize::try_from(done.rows_affected()).unwrap_or(0);
+        }
+        tx.commit().await?;
+        self.rebuild().await?;
+        Ok(changed)
+    }
+
+    async fn group_exists(&self, group: Uuid) -> Result<(), LiveError> {
+        let found = sqlx::query_scalar!(r#"SELECT 1 AS "one!: i64" FROM live_groups WHERE id = ?1"#, group)
+            .fetch_optional(self.0.db.read())
+            .await?;
+        found.map(|_| ()).ok_or(invalid("group", "liveTv.invalid.noSuchGroup"))
+    }
+
+    /// Sets a channel's fields by hand.
+    pub async fn change_channel(&self, id: Uuid, change: ChannelChange) -> Result<EditorChannel, LiveError> {
+        let name = change.name.as_deref().map(|n| clean_text(n, "name")).transpose()?;
+        let number = change.number.as_deref().map(|n| clean_text(n, "number")).transpose()?;
+        if let Some(group) = change.group {
+            self.group_exists(group).await?;
+        }
+        if change.guide.is_some() != change.guide_channel.is_some() {
+            return Err(invalid("guide_channel", "liveTv.invalid.guideChannel"));
+        }
+        if let (Some(guide), Some(channel)) = (change.guide, change.guide_channel.as_deref()) {
+            let found = sqlx::query_scalar!(
+                r#"SELECT 1 AS "one!: i64" FROM live_guide_channels WHERE guide = ?1 AND channel = ?2"#,
+                guide,
+                channel
+            )
+            .fetch_optional(self.0.db.read())
+            .await?;
+            if found.is_none() {
+                return Err(invalid("guide_channel", "liveTv.invalid.guideChannel"));
+            }
+        }
+        let (name_sent, number_sent) = (name.is_some(), number.is_some());
+        let (name, number) = (name.flatten(), number.flatten());
+        let hidden = change.hidden.map(i64::from);
+        let mut tx = self.0.db.write().await?;
+        let done = sqlx::query!(
+            "UPDATE live_channels SET
+                 set_name = CASE WHEN ?2 THEN ?3 ELSE set_name END,
+                 set_number = CASE WHEN ?4 THEN ?5 ELSE set_number END,
+                 set_group = CASE WHEN ?6 THEN NULL ELSE COALESCE(?7, set_group) END,
+                 set_guide = CASE WHEN ?8 THEN NULL ELSE COALESCE(?9, set_guide) END,
+                 set_guide_channel = CASE WHEN ?8 THEN NULL ELSE COALESCE(?10, set_guide_channel) END,
+                 hidden = COALESCE(?11, hidden)
+             WHERE id = ?1",
+            id,
+            name_sent,
+            name,
+            number_sent,
+            number,
+            change.clear_group,
+            change.group,
+            change.clear_guide,
+            change.guide,
+            change.guide_channel,
+            hidden
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        if done.rows_affected() == 0 {
+            return Err(LiveError::NotFound("channel"));
+        }
+        self.rebuild().await?;
+        self.editor_channel(id).await?.ok_or(LiveError::NotFound("channel"))
+    }
+
+    /// Merges `channels` into the first: their feeds held to it for good,
+    /// and favorites on the others moved to it.
+    pub async fn merge(&self, channels: &[Uuid]) -> Result<EditorChannel, LiveError> {
+        let Some((&into, others)) = channels.split_first() else {
+            return Err(invalid("channels", "liveTv.invalid.mergeTwo"));
+        };
+        if others.is_empty() || others.contains(&into) {
+            return Err(invalid("channels", "liveTv.invalid.mergeTwo"));
+        }
+        // Held while feeds are moved, so a rebuild reading them before
+        // can't write its channels over these.
+        let held = self.0.building.lock().await;
+        let mut tx = self.0.db.write().await?;
+        for id in channels {
+            let found = sqlx::query_scalar!(r#"SELECT 1 AS "one!: i64" FROM live_channels WHERE id = ?1"#, id)
+                .fetch_optional(&mut *tx)
+                .await?;
+            if found.is_none() {
+                return Err(LiveError::NotFound("channel"));
+            }
+        }
+        for id in channels {
+            sqlx::query!(
+                "UPDATE live_feeds SET channel_id = ?2, pinned = ?3 WHERE channel_id = ?1",
+                id,
+                into,
+                PIN_HELD
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        for id in others {
+            sqlx::query!(
+                "INSERT OR IGNORE INTO live_favorites (profile_id, channel_id, added)
+                 SELECT profile_id, ?2, added FROM live_favorites WHERE channel_id = ?1",
+                id,
+                into
+            )
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query!(
+                "INSERT OR IGNORE INTO live_recent (profile_id, channel_id, watched)
+                 SELECT profile_id, ?2, watched FROM live_recent WHERE channel_id = ?1",
+                id,
+                into
+            )
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query!("DELETE FROM live_apart WHERE (channel_a = ?1 AND channel_b = ?2) OR (channel_a = ?2 AND channel_b = ?1)", id, into)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        drop(held);
+        self.rebuild().await?;
+        self.editor_channel(into).await?.ok_or(LiveError::NotFound("channel"))
+    }
+
+    /// Splits a provider's feed off into a channel of its own, for good.
+    pub async fn split(&self, provider: Uuid, feed: &str) -> Result<EditorChannel, LiveError> {
+        let id = self.0.context.new_id();
+        let now = self.now();
+        let held = self.0.building.lock().await;
+        let mut tx = self.0.db.write().await?;
+        let name = sqlx::query_scalar!(
+            "SELECT name FROM live_feeds WHERE provider = ?1 AND feed_id = ?2 AND divider = 0",
+            provider,
+            feed
+        )
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(LiveError::NotFound("feed"))?;
+        sqlx::query!("INSERT INTO live_channels (id, name, created) VALUES (?1, ?2, ?3)", id, name, now)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query!(
+            "UPDATE live_feeds SET channel_id = ?3, pinned = ?4 WHERE provider = ?1 AND feed_id = ?2",
+            provider,
+            feed,
+            id,
+            PIN_ALONE
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        drop(held);
+        self.rebuild().await?;
+        self.editor_channel(id).await?.ok_or(LiveError::NotFound("channel"))
+    }
+
+    /// Keeps two channels apart for good: each one's feeds held to it.
+    pub async fn keep_apart(&self, a: Uuid, b: Uuid) -> Result<Apart, LiveError> {
+        if a == b {
+            return Err(invalid("channels", "liveTv.invalid.mergeTwo"));
+        }
+        let (a, b) = if a < b { (a, b) } else { (b, a) };
+        let held = self.0.building.lock().await;
+        let mut tx = self.0.db.write().await?;
+        for id in [a, b] {
+            let found = sqlx::query_scalar!(r#"SELECT 1 AS "one!: i64" FROM live_channels WHERE id = ?1"#, id)
+                .fetch_optional(&mut *tx)
+                .await?;
+            if found.is_none() {
+                return Err(LiveError::NotFound("channel"));
+            }
+            sqlx::query!(
+                "UPDATE live_feeds SET pinned = ?2 WHERE channel_id = ?1 AND pinned = ?3",
+                id,
+                PIN_HELD,
+                PIN_NONE
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        sqlx::query!("INSERT OR IGNORE INTO live_apart (channel_a, channel_b) VALUES (?1, ?2)", a, b)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        drop(held);
+        self.rebuild().await?;
+        Ok(Apart { a, b })
+    }
+
+    /// Lets a refresh decide a channel's feeds again: what was merged,
+    /// split or kept apart by hand is let go.
+    pub async fn release(&self, channel: Uuid) -> Result<(), LiveError> {
+        let held = self.0.building.lock().await;
+        let mut tx = self.0.db.write().await?;
+        let done = sqlx::query!("UPDATE live_feeds SET pinned = ?2 WHERE channel_id = ?1", channel, PIN_NONE)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query!("DELETE FROM live_apart WHERE channel_a = ?1 OR channel_b = ?1", channel)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        drop(held);
+        if done.rows_affected() == 0 {
+            return Err(LiveError::NotFound("channel"));
+        }
+        self.rebuild().await
+    }
+
+    /// Every group, in Group order.
+    pub async fn groups(&self) -> Result<Vec<GroupEdit>, LiveError> {
+        let db = self.0.db.read();
+        let rows = sqlx::query!(
+            r#"SELECT id AS "id: Uuid", name, region, renamed, hidden, is_new, start_here, admin_position, channels
+               FROM live_groups ORDER BY rank"#
+        )
+        .fetch_all(db)
+        .await?;
+        let sources = sqlx::query!(
+            r#"SELECT DISTINCT group_id AS "group: Uuid", provider AS "provider: Uuid" FROM live_group_sources"#
+        )
+        .fetch_all(db)
+        .await?;
+        let mut providers: BTreeMap<Uuid, Vec<Uuid>> = BTreeMap::new();
+        for s in sources {
+            providers.entry(s.group).or_default().push(s.provider);
+        }
+        Ok(rows
+            .into_iter()
+            .map(|g| GroupEdit {
+                providers: providers.remove(&g.id).unwrap_or_default(),
+                id: g.id,
+                name: g.name,
+                region: g.region,
+                renamed: g.renamed != 0,
+                hidden: g.hidden != 0,
+                is_new: g.is_new != 0,
+                start_here: g.start_here != 0,
+                admin_position: g.admin_position,
+                channels: g.channels,
+            })
+            .collect())
+    }
+
+    pub async fn change_group(&self, id: Uuid, change: GroupChange) -> Result<GroupEdit, LiveError> {
+        let name = change.name.as_deref().map(|n| clean_text(n, "name")).transpose()?;
+        if name.as_ref().is_some_and(Option::is_none) {
+            return Err(invalid("name", "liveTv.invalid.emptyName"));
+        }
+        if change.start_here == Some(true) {
+            let picked = sqlx::query_scalar!(
+                r#"SELECT COUNT(*) AS "n!: i64" FROM live_groups WHERE start_here = 1 AND id != ?1"#,
+                id
+            )
+            .fetch_one(self.0.db.read())
+            .await?;
+            if usize::try_from(picked).unwrap_or(usize::MAX) >= PINS_AT_MOST {
+                return Err(invalid("start_here", "liveTv.invalid.tooManyPins"));
+            }
+        }
+        let name = name.flatten();
+        let hidden = change.hidden.map(i64::from);
+        let start = change.start_here.map(i64::from);
+        let mut tx = self.0.db.write().await?;
+        let done = sqlx::query!(
+            "UPDATE live_groups SET
+                 name = COALESCE(?2, name), renamed = CASE WHEN ?2 IS NULL THEN renamed ELSE 1 END,
+                 hidden = COALESCE(?3, hidden), start_here = COALESCE(?4, start_here),
+                 is_new = CASE WHEN ?5 OR ?3 IS NOT NULL THEN 0 ELSE is_new END
+             WHERE id = ?1",
+            id,
+            name,
+            hidden,
+            start,
+            change.seen
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        if done.rows_affected() == 0 {
+            return Err(LiveError::NotFound("group"));
+        }
+        self.rebuild().await?;
+        self.groups().await?.into_iter().find(|g| g.id == id).ok_or(LiveError::NotFound("group"))
+    }
+
+    /// Merges `groups` into the first, which takes the place of the first
+    /// of them in Group order.
+    pub async fn merge_groups(&self, groups: &[Uuid]) -> Result<GroupEdit, LiveError> {
+        let Some((&into, others)) = groups.split_first() else {
+            return Err(invalid("groups", "liveTv.invalid.mergeTwo"));
+        };
+        if others.is_empty() || others.contains(&into) {
+            return Err(invalid("groups", "liveTv.invalid.mergeTwo"));
+        }
+        for id in groups {
+            self.group_exists(*id).await.map_err(|_| LiveError::NotFound("group"))?;
+        }
+        let mut tx = self.0.db.write().await?;
+        for id in others {
+            sqlx::query!("UPDATE live_group_sources SET group_id = ?2 WHERE group_id = ?1", id, into)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query!("UPDATE live_channels SET set_group = ?2 WHERE set_group = ?1", id, into)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query!(
+                "INSERT OR IGNORE INTO live_pins (profile_id, group_id, position)
+                 SELECT profile_id, ?2, position FROM live_pins WHERE group_id = ?1",
+                id,
+                into
+            )
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query!(
+                "UPDATE live_groups SET admin_position = (
+                     SELECT MIN(admin_position) FROM live_groups WHERE id IN (?1, ?2))
+                 WHERE id = ?2",
+                id,
+                into
+            )
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query!("DELETE FROM live_groups WHERE id = ?1", id).execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+        self.rebuild().await?;
+        self.groups().await?.into_iter().find(|g| g.id == into).ok_or(LiveError::NotFound("group"))
+    }
+
+    /// The administrators' Group order: `order` first, the rest as the
+    /// providers have them.
+    pub async fn order_groups(&self, order: &[Uuid]) -> Result<(), LiveError> {
+        let mut tx = self.0.db.write().await?;
+        sqlx::query!("UPDATE live_groups SET admin_position = NULL").execute(&mut *tx).await?;
+        let mut seen = Vec::new();
+        for id in order {
+            if seen.contains(id) {
+                continue;
+            }
+            seen.push(*id);
+            let position = i64::try_from(seen.len()).unwrap_or(i64::MAX);
+            sqlx::query!("UPDATE live_groups SET admin_position = ?2 WHERE id = ?1", id, position)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        self.rebuild().await
+    }
+
+    /// A provider's regions and groups to choose from, with what the choice
+    /// starts with for a server in `country`.
+    pub async fn choice(&self, provider: Uuid, country: Option<&str>) -> Result<Vec<ChoiceRegion>, LiveError> {
+        let rows = sqlx::query!(
+            r#"SELECT g.id AS "id: Uuid", g.name, g.region, g.hidden,
+                      (SELECT COUNT(*) FROM live_feeds f WHERE f.provider = s.provider
+                           AND f.source_group = s.source_name AND f.divider = 0 AND f.missing_since IS NULL)
+                          AS "channels!: i64"
+               FROM live_group_sources s JOIN live_groups g ON g.id = s.group_id
+               WHERE s.provider = ?1 AND s.missing_since IS NULL ORDER BY s.position"#,
+            provider
+        )
+        .fetch_all(self.0.db.read())
+        .await?;
+        if rows.is_empty() && self.provider(provider).await.is_err() {
+            return Err(LiveError::NotFound("provider"));
+        }
+        let mut regions: Vec<ChoiceRegion> = Vec::new();
+        for row in rows {
+            let suggested = row.region.as_deref().zip(country).is_some_and(|(r, c)| region_is(r, c))
+                && !left_out_at_first(&row.name);
+            let group =
+                ChoiceGroup { id: row.id, name: row.name, channels: row.channels, chosen: row.hidden == 0, suggested };
+            match regions.iter_mut().find(|r| r.region == row.region) {
+                Some(region) => {
+                    if let Some(same) = region.groups.iter_mut().find(|g| g.id == group.id) {
+                        same.channels += group.channels;
+                    } else {
+                        region.groups.push(group);
+                    }
+                }
+                None => regions.push(ChoiceRegion { region: row.region, channels: 0, groups: vec![group] }),
+            }
+        }
+        for region in &mut regions {
+            region.channels = region.groups.iter().map(|g| g.channels).sum();
+        }
+        Ok(regions)
+    }
+
+    /// Brings in `groups` of a provider: those of its groups chosen are
+    /// shown, the rest hidden and kept, and none is new any more. A group
+    /// another provider lists too is only ever shown here, never hidden.
+    pub async fn choose(&self, provider: Uuid, groups: &[Uuid]) -> Result<(), LiveError> {
+        let own: Vec<Uuid> = sqlx::query_scalar!(
+            r#"SELECT DISTINCT group_id AS "id: Uuid" FROM live_group_sources WHERE provider = ?1"#,
+            provider
+        )
+        .fetch_all(self.0.db.read())
+        .await?;
+        if own.is_empty() && self.provider(provider).await.is_err() {
+            return Err(LiveError::NotFound("provider"));
+        }
+        if groups.iter().any(|g| !own.contains(g)) {
+            return Err(invalid("groups", "liveTv.invalid.noSuchGroup"));
+        }
+        let shared: Vec<Uuid> = sqlx::query_scalar!(
+            r#"SELECT DISTINCT a.group_id AS "id: Uuid" FROM live_group_sources a JOIN live_group_sources b
+                   ON b.group_id = a.group_id AND b.provider != a.provider
+               WHERE a.provider = ?1"#,
+            provider
+        )
+        .fetch_all(self.0.db.read())
+        .await?;
+        let mut tx = self.0.db.write().await?;
+        for group in &own {
+            let hidden = match (groups.contains(group), shared.contains(group)) {
+                (true, _) => Some(0),
+                (false, false) => Some(1),
+                (false, true) => None,
+            };
+            sqlx::query!(
+                "UPDATE live_groups SET hidden = COALESCE(?2, hidden), is_new = 0 WHERE id = ?1",
+                group,
+                hidden
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        sqlx::query!("UPDATE live_providers SET choosing = 0 WHERE connection_id = ?1", provider)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        self.rebuild().await
+    }
+}

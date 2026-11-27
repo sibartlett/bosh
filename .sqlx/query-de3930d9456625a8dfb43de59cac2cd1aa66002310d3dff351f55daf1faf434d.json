@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_guides SET position = ?2 WHERE connection_id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "de3930d9456625a8dfb43de59cac2cd1aa66002310d3dff351f55daf1faf434d"
+}

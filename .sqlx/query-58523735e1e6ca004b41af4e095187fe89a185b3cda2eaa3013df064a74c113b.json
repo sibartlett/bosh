@@ -1,0 +1,194 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT f.provider AS \"provider: Uuid\", f.feed_id, f.name, f.number, f.source_group, f.logo,\n                      f.guide_id, f.quality, f.pinned, f.channel_id AS \"channel: Uuid\", f.missing_since,\n                      f.offline_since, p.choosing, p.subscription, c.integration AS \"integration?\"\n               FROM live_feeds f JOIN live_providers p ON p.connection_id = f.provider\n               LEFT JOIN connections c ON c.id = f.provider\n               WHERE f.divider = 0\n               ORDER BY p.position, f.position",
+  "describe": {
+    "columns": [
+      {
+        "name": "provider: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_feeds",
+            "name": "provider"
+          }
+        }
+      },
+      {
+        "name": "feed_id",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_feeds",
+            "name": "feed_id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_feeds",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "number",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_feeds",
+            "name": "number"
+          }
+        }
+      },
+      {
+        "name": "source_group",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_feeds",
+            "name": "source_group"
+          }
+        }
+      },
+      {
+        "name": "logo",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_feeds",
+            "name": "logo"
+          }
+        }
+      },
+      {
+        "name": "guide_id",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_feeds",
+            "name": "guide_id"
+          }
+        }
+      },
+      {
+        "name": "quality",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_feeds",
+            "name": "quality"
+          }
+        }
+      },
+      {
+        "name": "pinned",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_feeds",
+            "name": "pinned"
+          }
+        }
+      },
+      {
+        "name": "channel: Uuid",
+        "ordinal": 9,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_feeds",
+            "name": "channel_id"
+          }
+        }
+      },
+      {
+        "name": "missing_since",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_feeds",
+            "name": "missing_since"
+          }
+        }
+      },
+      {
+        "name": "offline_since",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_feeds",
+            "name": "offline_since"
+          }
+        }
+      },
+      {
+        "name": "choosing",
+        "ordinal": 12,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_providers",
+            "name": "choosing"
+          }
+        }
+      },
+      {
+        "name": "subscription",
+        "ordinal": 13,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_providers",
+            "name": "subscription"
+          }
+        }
+      },
+      {
+        "name": "integration?",
+        "ordinal": 14,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "connections",
+            "name": "integration"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "58523735e1e6ca004b41af4e095187fe89a185b3cda2eaa3013df064a74c113b"
+}

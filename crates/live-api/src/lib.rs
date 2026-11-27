@@ -1,33 +1,91 @@
-//! The Live TV roles' traits
-//! ([integrations.md](../../../specs/integrations.md#roles),
-//! [live.md](../../../specs/live.md#providers)). So far the `GuideSource`
-//! role alone: a guide's channels and their programs. How a guide talks to
-//! its service is its own; which guide a channel takes, and how programs
-//! are kept, are the `live` part's.
+//! Live TV's roles ([live.md](../../../specs/live.md#providers)): what a
+//! provider (an IPTV subscription, a tuner, a source server) and a guide
+//! say, and how a feed is tuned. Settings, secrets, "Test", health and
+//! budgets are the shared layer's ([`integrations`]); who gets a
+//! connection, which feed plays and how feeds become channels are `live`'s.
 //!
-//! A connection with the role hands out a [`GuideSource`]
-//! ([`guide_source_of`]).
+//! A connection with the `LiveProvider` role hands out a [`LiveProvider`]
+//! ([`provider_of`]); one with the `GuideSource` role a [`GuideSource`]
+//! ([`guide_source_of`]). How a guide talks to its service is its own;
+//! which guide a channel takes, and how programs are kept, are `live`'s.
 //!
-//! Everything a guide gives is untrusted: it bounds what it reads, and the
-//! types here carry text already trimmed to [`TEXT_AT_MOST`] and
-//! [`LONG_TEXT_AT_MOST`].
+//! Everything a provider or a guide gives is untrusted: text is trimmed to
+//! the lengths here ([`bounded`]), counts are bounded by `live`, and
+//! addresses (a stream's, a logo's) never leave the server.
 
+#[cfg(feature = "conformance")]
+pub mod conformance;
+pub mod http;
+mod names;
+
+use std::fmt;
 use std::ops::Range;
 use std::sync::Arc;
 
+use bytes::Bytes;
 use futures_util::stream::BoxStream;
-use integrations::{BoxFuture, Connection, Reason, RoleHandle};
+use integrations::{BoxFuture, Connection, Reason, Role, RoleHandle};
 use url::Url;
+
+pub use integrations::Locator;
+pub use names::{is_divider, local_file, quality_in};
+
+/// The longest name, number or group kept, in characters.
+pub const NAME_AT_MOST: usize = 200;
+/// The longest program title or episode title kept, in characters.
+pub const TITLE_AT_MOST: usize = 300;
+/// The most characters a guide's short field (a title, a name, a genre)
+/// keeps.
+pub const TEXT_AT_MOST: usize = 500;
+/// The most characters a guide's long field (a program's description)
+/// keeps.
+pub const LONG_TEXT_AT_MOST: usize = 10_000;
+/// The most names a guide's list (genres, ratings, channel numbers) keeps.
+pub const LIST_AT_MOST: usize = 32;
+/// The largest playlist or lineup answer read: 64 MiB (live.md#limits).
+pub const PLAYLIST_AT_MOST: usize = 64 * 1024 * 1024;
+/// The largest guide read, unpacked: 512 MiB (live.md#limits).
+pub const GUIDE_AT_MOST: u64 = 512 * 1024 * 1024;
+/// The most feeds read from one provider (live.md#limits).
+pub const FEEDS_AT_MOST: usize = 50_000;
+/// The largest logo or program picture fetched.
+pub const PICTURE_AT_MOST: usize = 1024 * 1024;
 
 /// A moment, as guides say when programs start and end.
 pub type DateTime = jiff::Timestamp;
 
-/// The most characters a short field (a title, a name, a genre) keeps.
-pub const TEXT_AT_MOST: usize = 500;
-/// The most characters a long field (a program's description) keeps.
-pub const LONG_TEXT_AT_MOST: usize = 10_000;
-/// The most names a list (genres, ratings, channel numbers) keeps.
-pub const LIST_AT_MOST: usize = 32;
+/// A tuned feed's bytes, as they come.
+pub type ByteStream = BoxStream<'static, Result<Bytes, LiveError>>;
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum LiveError {
+    /// The provider can't be reached, or answered with an error.
+    #[error("the provider can't be reached: {0}")]
+    Unavailable(String),
+    /// The provider refused the account (a wrong password, an expired
+    /// subscription).
+    #[error("the provider refused the account")]
+    Refused,
+    /// No connection free: the provider's limit, or a tuner's every tuner,
+    /// is in use.
+    #[error("the provider has no connection free")]
+    Limited,
+    /// The feed isn't in the provider's lineup (any more).
+    #[error("there's no such feed")]
+    NotFound,
+    /// What the provider sent can't be read.
+    #[error("the provider's answer can't be read: {0}")]
+    Malformed(String),
+    /// What the provider sent is past the size it may be.
+    #[error("the provider's answer is too large")]
+    TooLarge,
+    /// The provider can't do it.
+    #[error("the provider can't {0}")]
+    Unsupported(&'static str),
+}
+
+/// What a provider's calls give.
+pub type LiveResult<T, E = LiveError> = std::result::Result<T, E>;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum GuideError {
@@ -49,16 +107,219 @@ pub enum GuideError {
     Malformed(String),
 }
 
+/// What a guide's calls give.
 pub type Result<T, E = GuideError> = std::result::Result<T, E>;
 
-/// A guide's own id for one of its channels: a Schedules Direct station
-/// id, an XMLTV channel id.
+/// A provider's error, as its guide says it: for a provider that's a
+/// guide too (an Xtream account's EPG, a tuner's guide).
+pub fn guide_error(err: LiveError) -> GuideError {
+    match err {
+        LiveError::Unavailable(why) => GuideError::Unavailable(why),
+        LiveError::Refused => GuideError::Refused(Reason::new("live.refused")),
+        LiveError::Limited => GuideError::RateLimited,
+        LiveError::NotFound => GuideError::Malformed("not found".into()),
+        LiveError::Malformed(why) => GuideError::Malformed(why),
+        LiveError::TooLarge => GuideError::Malformed("too large".into()),
+        LiveError::Unsupported(what) => GuideError::Malformed(format!("can't {what}")),
+    }
+}
+
+/// A feed's id: the provider's own, stable across refreshes. Never an
+/// address: one that holds credentials is kept as a hash of it.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct FeedId(pub String);
+
+impl fmt::Display for FeedId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// A guide's channel: its own id (an XMLTV channel's, a tuner's guide
+/// number, a Schedules Direct station).
+#[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct GuideChannelId(pub String);
 
 impl GuideChannelId {
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+}
+
+impl fmt::Display for GuideChannelId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// A feed's resolution, read from its name or said by the provider.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Quality {
+    Sd,
+    Hd,
+    Fhd,
+    Uhd,
+}
+
+impl Quality {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Sd => "sd",
+            Self::Hd => "hd",
+            Self::Fhd => "fhd",
+            Self::Uhd => "uhd",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        Some(match text {
+            "sd" => Self::Sd,
+            "hd" => Self::Hd,
+            "fhd" => Self::Fhd,
+            "uhd" => Self::Uhd,
+            _ => return None,
+        })
+    }
+}
+
+/// One provider's stream of one channel, in one quality.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Feed {
+    pub id: FeedId,
+    pub name: String,
+    pub number: Option<String>,
+    /// The provider's group, as it names it ("UK| Sport").
+    pub group: Option<String>,
+    /// Fetched only through [`LiveProvider::logo`], when first shown.
+    pub logo: Option<Url>,
+    /// Its guide channel as the provider says: `tvg-id`, Xtream's EPG id,
+    /// the tuner's guide number.
+    pub guide_id: Option<String>,
+    pub quality: Option<Quality>,
+    /// A divider row ("##### UK #####"), not a channel.
+    pub divider: bool,
+}
+
+/// Every feed a provider lists, in its order, divider rows included.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Lineup {
+    pub feeds: Vec<Feed>,
+    /// A guide the lineup names (an M3U playlist's `url-tvg`): a web
+    /// address, kept as a secret by whoever saves it.
+    pub guide: Option<Url>,
+}
+
+/// A subscription's state, where the provider says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SubscriptionState {
+    Active,
+    Trial,
+    Expired,
+    /// Banned or disabled.
+    Disabled,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Subscription {
+    pub state: SubscriptionState,
+    /// Milliseconds since 1970.
+    pub expires: Option<i64>,
+}
+
+/// A provider's connections, as far as it says.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ConnectionStatus {
+    /// Its limit, where it says ([`LiveCapabilities::limit_known`]).
+    pub limit: Option<u32>,
+    /// How many are in use, where it says: by this server's leases at
+    /// least.
+    pub in_use: Option<u32>,
+    pub subscription: Option<Subscription>,
+}
+
+/// What a provider can do, said up front.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LiveCapabilities {
+    /// It reports its connection limit.
+    pub limit_known: bool,
+    /// It reports a subscription's state: active, expired, trial, expiry.
+    pub subscription_status: bool,
+    /// It can be asked for a quality (a source server's transcodes).
+    pub qualities: bool,
+    /// Past programs can be played (later).
+    pub catch_up: bool,
+}
+
+/// A paired server took back a connection it lent (the `server` provider
+/// only: live.md#taken-back).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TakenBack;
+
+/// Holds a provider's connection while it's kept; dropping it ends the
+/// stream and frees the connection.
+pub struct Lease {
+    _held: Box<dyn Send + Sync>,
+}
+
+impl Lease {
+    /// A lease that holds `held` (a guard whose drop frees the
+    /// connection) until it's dropped.
+    pub fn new(held: impl Send + Sync + 'static) -> Self {
+        Self { _held: Box::new(held) }
+    }
+}
+
+impl fmt::Debug for Lease {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Lease")
+    }
+}
+
+/// A feed tuned.
+pub struct Tuned {
+    /// Usually [`Locator::Proxy`]: a provider's addresses hold credentials,
+    /// so its stream is read through the server's read proxy.
+    pub locator: Locator,
+    /// The stream's bytes, for a [`Locator::Proxy`]: what the read proxy
+    /// serves. It ends when the provider stops sending, or the lease is
+    /// dropped.
+    pub stream: Option<ByteStream>,
+    /// Dropping it ends the stream and frees the connection.
+    pub lease: Lease,
+    /// The `server` provider only: when the source server takes the
+    /// connection back.
+    pub taken_back: Option<BoxStream<'static, TakenBack>>,
+}
+
+impl fmt::Debug for Tuned {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Tuned").field("locator", &self.locator).finish_non_exhaustive()
+    }
+}
+
+/// A connection's `LiveProvider` role: reading its lineup, its
+/// connections, and tuning.
+pub trait LiveProvider: Send + Sync {
+    fn capabilities(&self) -> &LiveCapabilities;
+
+    /// Every feed the provider lists, divider rows included (marked).
+    fn lineup(&self) -> BoxFuture<'_, LiveResult<Lineup>>;
+
+    /// The connection limit and how many are in use, where the provider
+    /// says.
+    fn connections(&self) -> BoxFuture<'_, LiveResult<ConnectionStatus>>;
+
+    /// Starts one feed. The connection is held until the lease is dropped.
+    /// A provider with no connection free says [`LiveError::Limited`].
+    fn tune<'a>(&'a self, feed: &'a FeedId, quality: Option<Quality>) -> BoxFuture<'a, LiveResult<Tuned>>;
+
+    /// A logo the lineup gave ([`Feed::logo`]), fetched through the
+    /// provider's own connection, so its reach, budget and credentials
+    /// apply: at most [`PICTURE_AT_MOST`] bytes, whatever they are (the
+    /// caller checks they're a picture).
+    fn logo<'a>(&'a self, logo: &'a Url) -> BoxFuture<'a, LiveResult<Bytes>> {
+        let _ = logo;
+        Box::pin(std::future::ready(Err(LiveError::Unsupported("fetch logos"))))
     }
 }
 
@@ -152,17 +413,79 @@ pub fn guide_source_handle(source: Arc<dyn GuideSource>) -> RoleHandle {
 
 struct GuideHandle(Arc<dyn GuideSource>);
 
-/// `text` trimmed, and cut to at most `chars` characters; `None` when
-/// nothing is left.
-pub fn bounded(text: &str, chars: usize) -> Option<String> {
-    let text = text.trim();
-    if text.is_empty() {
-        return None;
+/// The [`LiveProvider`] a connection hands out, if it takes that role.
+pub fn provider_of(connection: &dyn Connection) -> Option<Arc<dyn LiveProvider>> {
+    let handle = connection.role(Role::LiveProvider)?;
+    handle.downcast_ref::<ProviderHandle>().map(|handle| handle.0.clone())
+}
+
+/// What a connection's [`Connection::role`] returns for `LiveProvider`.
+pub fn provider_handle(provider: Arc<dyn LiveProvider>) -> RoleHandle {
+    Arc::new(ProviderHandle(provider))
+}
+
+struct ProviderHandle(Arc<dyn LiveProvider>);
+
+/// `text` trimmed, its control characters taken out, and cut to `at_most`
+/// characters; `None` if nothing is left.
+pub fn bounded(text: &str, at_most: usize) -> Option<String> {
+    let cleaned: String = text.trim().chars().filter(|c| !c.is_control() || *c == '\n').take(at_most).collect();
+    let cleaned = cleaned.trim();
+    (!cleaned.is_empty()).then(|| cleaned.to_owned())
+}
+
+/// A stream that ends when its lease is dropped: what a provider gives as
+/// [`Tuned::stream`], with the [`Lease`] that holds `held` (its count of
+/// connections in use, say) until it's dropped. Dropping the lease drops
+/// the stream underneath at once, read or not, so the provider's
+/// connection closes then, not when the reader next looks.
+pub fn leased(stream: ByteStream, held: impl Send + Sync + 'static) -> (ByteStream, Lease) {
+    let shared = Arc::new(std::sync::Mutex::new(Shared { inner: Some(stream), waker: None }));
+    let reader = Reader(shared.clone());
+    (Box::pin(reader), Lease::new((held, Ender(shared))))
+}
+
+struct Shared {
+    inner: Option<ByteStream>,
+    waker: Option<std::task::Waker>,
+}
+
+fn lock(shared: &std::sync::Mutex<Shared>) -> std::sync::MutexGuard<'_, Shared> {
+    shared.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+struct Reader(Arc<std::sync::Mutex<Shared>>);
+
+impl futures_util::Stream for Reader {
+    type Item = LiveResult<Bytes>;
+
+    fn poll_next(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Self::Item>> {
+        let mut shared = lock(&self.0);
+        shared.waker = Some(cx.waker().clone());
+        match shared.inner.as_mut() {
+            Some(inner) => inner.as_mut().poll_next(cx),
+            None => std::task::Poll::Ready(None),
+        }
     }
-    Some(match text.char_indices().nth(chars) {
-        Some((at, _)) => text[..at].trim_end().to_owned(),
-        None => text.to_owned(),
-    })
+}
+
+/// Drops the stream when the lease goes, and wakes its reader to see it.
+struct Ender(Arc<std::sync::Mutex<Shared>>);
+
+impl Drop for Ender {
+    fn drop(&mut self) {
+        let (inner, waker) = {
+            let mut shared = lock(&self.0);
+            (shared.inner.take(), shared.waker.take())
+        };
+        drop(inner);
+        if let Some(waker) = waker {
+            waker.wake();
+        }
+    }
 }
 
 /// How [`match_channel`] found a feed's guide channel.
@@ -236,9 +559,48 @@ fn call_sign(name: &str) -> Option<(String, String)> {
     Some((whole, base))
 }
 
+/// A device found on the local network for an integration that finds its
+/// own (an HDHomeRun): offered when a provider is added.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Found {
+    /// The integration that takes it: `hdhomerun`.
+    pub integration: &'static str,
+    /// The device's own id, which stays when its address changes.
+    pub device_id: String,
+    /// Where it answers.
+    pub address: Url,
+    /// What it calls itself ("HDHomeRun FLEX 4K").
+    pub name: Option<String>,
+    /// Tuners, where it says.
+    pub tuners: Option<u32>,
+}
+
+/// Finds an integration's devices on the local network.
+pub trait Discover: Send + Sync {
+    fn integration(&self) -> &'static str;
+    fn discover(&self) -> BoxFuture<'_, Vec<Found>>;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_is_bounded() {
+        assert_eq!(bounded("  BBC\u{0}One  ", 200).as_deref(), Some("BBCOne"));
+        assert_eq!(bounded("   ", 200), None);
+        assert_eq!(bounded("abcdef", 3).as_deref(), Some("abc"));
+    }
+
+    #[tokio::test]
+    async fn a_leased_stream_ends_when_its_lease_is_dropped() {
+        use futures_util::StreamExt;
+        let forever = futures_util::stream::repeat_with(|| Ok(Bytes::from_static(b"x"))).boxed();
+        let (mut stream, lease) = leased(forever, ());
+        assert!(stream.next().await.is_some());
+        drop(lease);
+        assert!(stream.next().await.is_none(), "ended");
+    }
 
     fn station(id: &str, call_sign: &str, numbers: &[&str]) -> GuideChannel {
         GuideChannel {

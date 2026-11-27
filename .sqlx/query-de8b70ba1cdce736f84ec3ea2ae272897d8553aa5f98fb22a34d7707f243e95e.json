@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT OR IGNORE INTO live_recent (profile_id, channel_id, watched)\n                 SELECT profile_id, ?2, watched FROM live_recent WHERE channel_id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "de8b70ba1cdce736f84ec3ea2ae272897d8553aa5f98fb22a34d7707f243e95e"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_groups SET\n                 name = COALESCE(?2, name), renamed = CASE WHEN ?2 IS NULL THEN renamed ELSE 1 END,\n                 hidden = COALESCE(?3, hidden), start_here = COALESCE(?4, start_here),\n                 is_new = CASE WHEN ?5 OR ?3 IS NOT NULL THEN 0 ELSE is_new END\n             WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "8b0bfeb305ce499699f028a18adfaed19464cec8b456e63023d9996120d8bd07"
+}

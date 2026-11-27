@@ -38,6 +38,22 @@ pub struct ConnectionInfo {
     pub updated: i64,
 }
 
+impl ConnectionInfo {
+    /// A connection opened without being saved ("Test" before adding).
+    pub(crate) fn unsaved(id: Uuid, integration: &str, roles: Vec<Role>) -> Self {
+        Self {
+            id,
+            integration: integration.to_owned(),
+            name: integration.to_owned(),
+            roles,
+            config: Map::new(),
+            secrets_set: Vec::new(),
+            created: 0,
+            updated: 0,
+        }
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
     #[error(transparent)]

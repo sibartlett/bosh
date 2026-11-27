@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM live_recent WHERE profile_id = ?1 AND watched < ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "84f25aee97b3869b27adc2d5fc780fbd7c4d1a43a35ba905eaac8cd72f42960b"
+}

@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT header_guide AS \"id: Uuid\" FROM live_providers WHERE connection_id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_providers",
+            "name": "header_guide"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "e54250be8f171a8e7fcaa70d82eef9a894f4bb490a99c1f609f4485156fa2ebf"
+}

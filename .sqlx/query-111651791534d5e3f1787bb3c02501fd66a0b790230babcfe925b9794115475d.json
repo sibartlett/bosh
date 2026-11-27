@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO live_favorites (profile_id, channel_id, added) VALUES (?1, ?2, ?3)\n                 ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "111651791534d5e3f1787bb3c02501fd66a0b790230babcfe925b9794115475d"
+}

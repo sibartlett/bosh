@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_channels SET set_group = ?2 WHERE set_group = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "46c8df9e7134b75aa772790b0147f56d69fd6e5642eaac28471c0366fb3bd7e6"
+}

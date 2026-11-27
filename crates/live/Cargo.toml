@@ -1,0 +1,40 @@
+[package]
+name = "live"
+description = "Live TV's rules: providers, lineups merged into channels, groups, guides, and what each profile sees"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+context.workspace = true
+db.workspace = true
+futures-util.workspace = true
+integrations.workspace = true
+jiff.workspace = true
+jobs.workspace = true
+live-api.workspace = true
+metadata.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["sync", "time"] }
+tracing.workspace = true
+url.workspace = true
+utoipa.workspace = true
+uuid = { workspace = true, features = ["serde"] }
+
+[dev-dependencies]
+axum.workspace = true
+db.workspace = true
+live-m3u.workspace = true
+context = { workspace = true, features = ["test-util"] }
+integrations = { workspace = true, features = ["test-util"] }
+live-api = { workspace = true, features = ["conformance"] }
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true

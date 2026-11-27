@@ -1,6 +1,6 @@
 [package]
 name = "live-api"
-description = "The traits every Live TV provider and guide implements: lineups, guide channels and programs"
+description = "The traits every Live TV provider and guide implements: lineups, guide channels and programs, and the suite each provider must pass"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,11 +8,20 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+bytes.workspace = true
 futures-util.workspace = true
 integrations.workspace = true
 jiff.workspace = true
 thiserror.workspace = true
+tokio = { workspace = true, features = ["sync", "time"] }
 url.workspace = true
 
 [lints]
 workspace = true
+
+[features]
+# `conformance`: the shared suite, for each provider's tests.
+conformance = []
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

@@ -1,0 +1,383 @@
+//! Live TV's rules ([live.md](../../../specs/live.md)): the providers Live
+//! TV reads, their lineups merged into channels, groups and their order,
+//! guides and the channel each takes, the large lineup's choice, and what
+//! each profile sees of it, within its limits.
+//!
+//! Providers are connections with the `LiveProvider` role, and guides those
+//! with the `GuideSource` role ([integrations.md](../../../specs/integrations.md)):
+//! their addresses and credentials stay with the connection, as secrets,
+//! and never reach these tables or what's sent to clients. Feeds' stream
+//! addresses stay inside their provider; a logo's address is kept to fetch
+//! it through its provider, and is never sent.
+//!
+//! Matching programs to works is left for later: programs keep what it
+//! will match on (series and episode ids and numbers, a title and year).
+
+mod build;
+mod edit;
+mod guide;
+mod jobs;
+mod lineup;
+mod logos;
+pub mod names;
+mod view;
+
+use std::sync::Arc;
+
+use context::Context;
+use db::Db;
+use integrations::{Connections, Role};
+use live_api::Discover;
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+pub use edit::{
+    Apart, ChannelChange, ChoiceGroup, ChoiceRegion, EditorChannel, EditorFeed, EditorFilter, EditorPage, GroupChange,
+    GroupEdit, LineupCounts, State,
+};
+pub use guide::GuideView;
+pub use jobs::{DUE, GUIDE, REFRESH};
+pub use lineup::Refreshed;
+pub use logos::Logo;
+pub use view::{ChannelPage, ChannelView, Filter, GroupView, Groups, GuidePage, GuideRow, ProgramView, Seeing, Start};
+
+/// The longest name or number set by hand.
+pub const NAME_AT_MOST: usize = live_api::NAME_AT_MOST;
+/// The most feeds a provider's lineup keeps.
+pub const FEEDS_AT_MOST: usize = live_api::FEEDS_AT_MOST;
+/// The most groups Live TV keeps.
+pub const GROUPS_AT_MOST: usize = 5_000;
+/// A provider whose first refresh has more channels than this is large.
+pub const LARGE_CHANNELS: usize = 2_000;
+/// Or more groups than this.
+pub const LARGE_GROUPS: usize = 100;
+/// The most groups a profile pins, or administrators pick to start on.
+pub const PINS_AT_MOST: usize = 8;
+/// How long Recently watched remembers, in milliseconds.
+pub const RECENT_FOR: i64 = 7 * 86_400_000;
+/// How long a feed a provider stopped listing is kept, in milliseconds.
+pub const MISSING_FOR: i64 = 7 * 86_400_000;
+/// Days of guide kept ahead: at most, and by default.
+pub const DAYS_AHEAD_AT_MOST: u32 = 14;
+pub const DAYS_AHEAD: u32 = 7;
+/// The most rows of the guide asked for at once.
+pub const GUIDE_ROWS_AT_MOST: u32 = 100;
+/// The most channels in a page.
+pub const PAGE_AT_MOST: u32 = 200;
+
+/// Why Live TV couldn't do what was asked.
+#[derive(Debug, thiserror::Error)]
+pub enum LiveError {
+    #[error("the database: {0}")]
+    Db(#[from] sqlx::Error),
+    #[error("the database: {0}")]
+    Open(#[from] db::DbError),
+    #[error("there's no such {0}")]
+    NotFound(&'static str),
+    /// A field that can't be used, and the key of why.
+    #[error("{field} can't be used: {why}")]
+    Invalid { field: &'static str, why: &'static str },
+    /// The provider couldn't be read: an i18n key.
+    #[error("the provider: {0}")]
+    Provider(String),
+    #[error("the connections: {0}")]
+    Store(#[from] integrations::StoreError),
+}
+
+fn invalid(field: &'static str, why: &'static str) -> LiveError {
+    LiveError::Invalid { field, why }
+}
+
+/// Live TV. Cheap to clone.
+#[derive(Clone)]
+pub struct Live(Arc<Inner>);
+
+struct Inner {
+    context: Context,
+    db: Db,
+    connections: Connections,
+    blobs: Option<metadata::Blobs>,
+    discover: Vec<Arc<dyn Discover>>,
+    /// One rebuild of the channels at a time.
+    building: tokio::sync::Mutex<()>,
+}
+
+impl Live {
+    pub fn new(context: Context, db: Db, connections: Connections) -> Self {
+        Self::with(context, db, connections, None, Vec::new())
+    }
+
+    /// Live TV keeping logos in `blobs`, and finding tuners with `discover`.
+    pub fn with(
+        context: Context,
+        db: Db,
+        connections: Connections,
+        blobs: Option<metadata::Blobs>,
+        discover: Vec<Arc<dyn Discover>>,
+    ) -> Self {
+        Self(Arc::new(Inner { context, db, connections, blobs, discover, building: tokio::sync::Mutex::new(()) }))
+    }
+
+    fn now(&self) -> i64 {
+        let since = self.0.context.clock().now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+        i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+    }
+
+    pub fn connections(&self) -> &Connections {
+        &self.0.connections
+    }
+
+    /// The tuners on the local network, by every way this build finds them.
+    pub async fn discover(&self) -> Vec<live_api::Found> {
+        let mut found = Vec::new();
+        for discover in &self.0.discover {
+            found.extend(discover.discover().await);
+        }
+        found
+    }
+
+    /// Takes up the connections that are providers or guides and Live TV
+    /// doesn't know yet, after those it does, in the order they were made.
+    pub async fn adopt(&self) -> Result<Vec<Uuid>, LiveError> {
+        let connections = self.0.connections.store().list().await?;
+        let mut adopted = Vec::new();
+        let now = self.now();
+        let mut tx = self.0.db.write().await?;
+        for info in connections {
+            if info.roles.contains(&Role::LiveProvider) {
+                let id = info.id;
+                let done = sqlx::query!(
+                    "INSERT INTO live_providers (connection_id, position, added)
+                     SELECT ?1, COALESCE(MAX(position) + 1, 0), ?2 FROM live_providers WHERE true
+                     ON CONFLICT (connection_id) DO NOTHING",
+                    id,
+                    now
+                )
+                .execute(&mut *tx)
+                .await?;
+                if done.rows_affected() > 0 {
+                    adopted.push(id);
+                }
+            }
+            if info.roles.contains(&Role::GuideSource) {
+                let id = info.id;
+                sqlx::query!(
+                    "INSERT INTO live_guides (connection_id, position)
+                     SELECT ?1, COALESCE(MAX(position) + 1, 0) FROM live_guides WHERE true
+                     ON CONFLICT (connection_id) DO NOTHING",
+                    id
+                )
+                .execute(&mut *tx)
+                .await?;
+            }
+        }
+        tx.commit().await?;
+        Ok(adopted)
+    }
+
+    /// Live TV's settings.
+    pub async fn settings(&self) -> Result<Settings, LiveError> {
+        let days = sqlx::query_scalar!("SELECT days_ahead FROM live_settings WHERE id = 1")
+            .fetch_optional(self.0.db.read())
+            .await?
+            .unwrap_or(i64::from(DAYS_AHEAD));
+        Ok(Settings { days_ahead: u32::try_from(days).unwrap_or(DAYS_AHEAD) })
+    }
+
+    pub async fn set_settings(&self, settings: Settings) -> Result<Settings, LiveError> {
+        if !(1..=DAYS_AHEAD_AT_MOST).contains(&settings.days_ahead) {
+            return Err(invalid("days_ahead", "liveTv.invalid.daysAhead"));
+        }
+        let days = i64::from(settings.days_ahead);
+        let mut tx = self.0.db.write().await?;
+        sqlx::query!("UPDATE live_settings SET days_ahead = ?1 WHERE id = 1", days).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(settings)
+    }
+
+    /// The providers, in the administrators' order.
+    pub async fn providers(&self) -> Result<Vec<ProviderView>, LiveError> {
+        let rows = sqlx::query!(
+            r#"SELECT p.connection_id AS "id: Uuid", p.position, p.connection_limit, p.reserve, p.sort_groups,
+                      p.refresh_hours, p.large, p.choosing, p.subscription, p.expires, p.refreshed, p.refresh_error,
+                      (SELECT COUNT(*) FROM live_feeds f WHERE f.provider = p.connection_id
+                           AND f.missing_since IS NULL AND f.divider = 0) AS "feeds!: i64",
+                      (SELECT COUNT(*) FROM live_group_sources s WHERE s.provider = p.connection_id
+                           AND s.missing_since IS NULL) AS "groups!: i64",
+                      (SELECT COUNT(*) FROM live_group_sources s JOIN live_groups g ON g.id = s.group_id
+                           WHERE s.provider = p.connection_id AND g.is_new = 1) AS "new_groups!: i64"
+               FROM live_providers p ORDER BY p.position"#
+        )
+        .fetch_all(self.0.db.read())
+        .await?;
+        let mut out = Vec::with_capacity(rows.len());
+        for row in rows {
+            let Some(info) = self.0.connections.store().get(row.id).await? else { continue };
+            out.push(ProviderView {
+                id: row.id,
+                name: info.name,
+                integration: info.integration,
+                position: row.position,
+                connection_limit: row.connection_limit,
+                reserve: row.reserve,
+                sort_groups: row.sort_groups != 0,
+                refresh_hours: row.refresh_hours,
+                large: row.large != 0,
+                choosing: row.choosing != 0,
+                new_groups: row.new_groups,
+                subscription: row.subscription,
+                expires: row.expires,
+                refreshed: row.refreshed,
+                refresh_error: row.refresh_error,
+                channels: row.feeds,
+                groups: row.groups,
+            });
+        }
+        Ok(out)
+    }
+
+    pub async fn provider(&self, id: Uuid) -> Result<ProviderView, LiveError> {
+        self.providers().await?.into_iter().find(|p| p.id == id).ok_or(LiveError::NotFound("provider"))
+    }
+
+    /// Changes how Live TV uses a provider.
+    pub async fn change_provider(&self, id: Uuid, change: ProviderChange) -> Result<ProviderView, LiveError> {
+        if change.connection_limit.is_some_and(|l| !(0..=1000).contains(&l)) {
+            return Err(invalid("connection_limit", "liveTv.invalid.limit"));
+        }
+        if change.reserve.is_some_and(|r| !(0..=1000).contains(&r)) {
+            return Err(invalid("reserve", "liveTv.invalid.reserve"));
+        }
+        if change.refresh_hours.is_some_and(|h| !(1..=168).contains(&h)) {
+            return Err(invalid("refresh_hours", "liveTv.invalid.refreshHours"));
+        }
+        let sort = change.sort_groups.map(i64::from);
+        let mut tx = self.0.db.write().await?;
+        let done = sqlx::query!(
+            "UPDATE live_providers SET
+                 connection_limit = CASE WHEN ?2 IS NULL THEN connection_limit WHEN ?2 = 0 THEN NULL ELSE ?2 END,
+                 reserve = COALESCE(?3, reserve),
+                 sort_groups = COALESCE(?4, sort_groups),
+                 refresh_hours = COALESCE(?5, refresh_hours)
+             WHERE connection_id = ?1",
+            id,
+            change.connection_limit,
+            change.reserve,
+            sort,
+            change.refresh_hours
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        if done.rows_affected() == 0 {
+            return Err(LiveError::NotFound("provider"));
+        }
+        if change.sort_groups.is_some() {
+            self.rebuild().await?;
+        }
+        self.provider(id).await
+    }
+
+    /// Puts the providers in `order`; those it doesn't name keep theirs,
+    /// after.
+    pub async fn order_providers(&self, order: &[Uuid]) -> Result<(), LiveError> {
+        let mut tx = self.0.db.write().await?;
+        let known: Vec<Uuid> =
+            sqlx::query_scalar!(r#"SELECT connection_id AS "id: Uuid" FROM live_providers ORDER BY position"#)
+                .fetch_all(&mut *tx)
+                .await?;
+        let mut ordered: Vec<Uuid> = Vec::with_capacity(known.len());
+        for id in order.iter().chain(known.iter()) {
+            if known.contains(id) && !ordered.contains(id) {
+                ordered.push(*id);
+            }
+        }
+        for (position, id) in ordered.iter().enumerate() {
+            let position = i64::try_from(position).unwrap_or(i64::MAX);
+            sqlx::query!("UPDATE live_providers SET position = ?2 WHERE connection_id = ?1", id, position)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        self.rebuild().await
+    }
+
+    /// Forgets a provider: its connection goes, and its feeds, groups and
+    /// channels with it.
+    pub async fn remove_provider(&self, id: Uuid) -> Result<(), LiveError> {
+        let header: Option<Uuid> = sqlx::query_scalar!(
+            r#"SELECT header_guide AS "id: Uuid" FROM live_providers WHERE connection_id = ?1"#,
+            id
+        )
+        .fetch_optional(self.0.db.read())
+        .await?
+        .flatten();
+        if !self.0.connections.store().delete(id).await? {
+            return Err(LiveError::NotFound("provider"));
+        }
+        self.0.connections.close(id).await;
+        self.0.connections.remove_cache(id).await;
+        if let Some(header) = header
+            && matches!(self.0.connections.store().delete(header).await, Ok(true))
+        {
+            self.0.connections.close(header).await;
+            self.0.connections.remove_cache(header).await;
+        }
+        self.rebuild().await
+    }
+}
+
+/// Live TV's settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct Settings {
+    /// Days of guide kept ahead, 1 to 14.
+    pub days_ahead: u32,
+}
+
+/// A provider, as administrators see it: never its address or credentials.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct ProviderView {
+    /// Its connection's id.
+    pub id: Uuid,
+    pub name: String,
+    /// `m3u`, `xtream`, `hdhomerun`.
+    pub integration: String,
+    pub position: i64,
+    /// The connections set by hand; null for the provider's own.
+    pub connection_limit: Option<i64>,
+    /// Connections kept for local viewers.
+    pub reserve: i64,
+    pub sort_groups: bool,
+    pub refresh_hours: i64,
+    /// Its first refresh was large (live.md#a-large-lineup).
+    pub large: bool,
+    /// Large, and nothing chosen from it yet: nothing of it is shown.
+    pub choosing: bool,
+    /// Groups it added since the choice, hidden until looked over.
+    pub new_groups: i64,
+    /// `active`, `trial`, `expired` or `disabled`, where it says.
+    pub subscription: Option<String>,
+    /// When its subscription ends, in ms since 1970.
+    pub expires: Option<i64>,
+    /// Its lineup's last refresh, in ms since 1970.
+    pub refreshed: Option<i64>,
+    /// Why its last refresh failed, or what it found amiss (an empty
+    /// lineup, kept as it was): a key the client words.
+    pub refresh_error: Option<String>,
+    /// Its channels, dividers not counted.
+    pub channels: i64,
+    pub groups: i64,
+}
+
+/// A change to how Live TV uses a provider: what isn't sent stays.
+#[derive(Debug, Clone, Default, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProviderChange {
+    /// Connections at most, 1 to 1,000; 0 for the provider's own.
+    pub connection_limit: Option<i64>,
+    pub reserve: Option<i64>,
+    pub sort_groups: Option<bool>,
+    /// Hours between refreshes, 1 to 168.
+    pub refresh_hours: Option<i64>,
+}

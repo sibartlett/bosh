@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM live_group_sources WHERE provider = ?1 AND missing_since < ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "ccae7f5af2cf78466ba19bb3eb91a9a75f432b5358d7daf881e1069baf94334d"
+}

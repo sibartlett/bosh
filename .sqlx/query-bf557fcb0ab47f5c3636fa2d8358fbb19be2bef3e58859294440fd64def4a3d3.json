@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO live_providers (connection_id, position, added)\n                     SELECT ?1, COALESCE(MAX(position) + 1, 0), ?2 FROM live_providers WHERE true\n                     ON CONFLICT (connection_id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "bf557fcb0ab47f5c3636fa2d8358fbb19be2bef3e58859294440fd64def4a3d3"
+}

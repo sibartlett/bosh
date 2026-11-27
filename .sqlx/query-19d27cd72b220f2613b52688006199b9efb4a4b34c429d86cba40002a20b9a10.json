@@ -1,0 +1,81 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT g.id AS \"id: Uuid\", g.name, g.region, g.channels, g.start_here,\n                      EXISTS (SELECT 1 FROM live_pins p WHERE p.profile_id = ?1 AND p.group_id = g.id) AS \"pinned!: bool\"\n               FROM live_groups g WHERE g.hidden = 0 AND g.channels > 0 ORDER BY g.rank",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_groups",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_groups",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "region",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_groups",
+            "name": "region"
+          }
+        }
+      },
+      {
+        "name": "channels",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_groups",
+            "name": "channels"
+          }
+        }
+      },
+      {
+        "name": "start_here",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_groups",
+            "name": "start_here"
+          }
+        }
+      },
+      {
+        "name": "pinned!: bool",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "19d27cd72b220f2613b52688006199b9efb4a4b34c429d86cba40002a20b9a10"
+}

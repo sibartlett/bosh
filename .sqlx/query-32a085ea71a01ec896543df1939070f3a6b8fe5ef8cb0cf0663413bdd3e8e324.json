@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_group_sources SET missing_since = COALESCE(missing_since, ?2) WHERE provider = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "32a085ea71a01ec896543df1939070f3a6b8fe5ef8cb0cf0663413bdd3e8e324"
+}

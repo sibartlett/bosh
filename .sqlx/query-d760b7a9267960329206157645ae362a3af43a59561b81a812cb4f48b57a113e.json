@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM live_apart WHERE (channel_a = ?1 AND channel_b = ?2) OR (channel_a = ?2 AND channel_b = ?1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "d760b7a9267960329206157645ae362a3af43a59561b81a812cb4f48b57a113e"
+}

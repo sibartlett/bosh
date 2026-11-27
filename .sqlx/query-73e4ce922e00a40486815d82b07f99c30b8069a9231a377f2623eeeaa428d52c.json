@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT a.group_id AS \"id: Uuid\" FROM live_group_sources a JOIN live_group_sources b\n                   ON b.group_id = a.group_id AND b.provider != a.provider\n               WHERE a.provider = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_group_sources",
+            "name": "group_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "73e4ce922e00a40486815d82b07f99c30b8069a9231a377f2623eeeaa428d52c"
+}

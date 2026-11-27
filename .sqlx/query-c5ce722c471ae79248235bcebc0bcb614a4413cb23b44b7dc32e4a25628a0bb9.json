@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM live_channels WHERE id NOT IN (SELECT channel_id FROM live_feeds WHERE channel_id IS NOT NULL)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "c5ce722c471ae79248235bcebc0bcb614a4413cb23b44b7dc32e4a25628a0bb9"
+}

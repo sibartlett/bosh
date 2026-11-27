@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM live_programs WHERE guide = ?1 AND seen != ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "07fc3e4ce13efb203654c06b463dafff79365f4d388ee03206f8674cc4d327f2"
+}

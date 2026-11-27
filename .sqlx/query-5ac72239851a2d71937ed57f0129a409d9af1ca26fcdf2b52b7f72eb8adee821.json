@@ -1,0 +1,76 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT g.connection_id AS \"id: Uuid\", g.position, g.refreshed, g.refresh_error,\n                      (SELECT COUNT(*) FROM live_guide_channels c WHERE c.guide = g.connection_id) AS \"channels!: i64\",\n                      (SELECT COUNT(*) FROM live_channels c WHERE c.guide = g.connection_id) AS \"used_by!: i64\"\n               FROM live_guides g ORDER BY g.position",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_guides",
+            "name": "connection_id"
+          }
+        }
+      },
+      {
+        "name": "position",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_guides",
+            "name": "position"
+          }
+        }
+      },
+      {
+        "name": "refreshed",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_guides",
+            "name": "refreshed"
+          }
+        }
+      },
+      {
+        "name": "refresh_error",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_guides",
+            "name": "refresh_error"
+          }
+        }
+      },
+      {
+        "name": "channels!: i64",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "used_by!: i64",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "5ac72239851a2d71937ed57f0129a409d9af1ca26fcdf2b52b7f72eb8adee821"
+}

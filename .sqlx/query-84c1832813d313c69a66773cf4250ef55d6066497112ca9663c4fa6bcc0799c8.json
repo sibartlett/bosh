@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT OR IGNORE INTO live_apart (channel_a, channel_b) VALUES (?1, ?2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "84c1832813d313c69a66773cf4250ef55d6066497112ca9663c4fa6bcc0799c8"
+}

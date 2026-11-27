@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT f.guide_id, f.name, f.number, c.integration AS \"integration?\" FROM live_feeds f\n             JOIN live_providers p ON p.connection_id = f.provider AND p.choosing = 0\n             LEFT JOIN connections c ON c.id = f.provider\n             LEFT JOIN live_group_sources s ON s.provider = f.provider AND s.source_name = f.source_group\n             LEFT JOIN live_groups g ON g.id = s.group_id\n             WHERE f.divider = 0 AND f.missing_since IS NULL\n               AND (COALESCE(g.hidden, 0) = 0 OR f.channel_id IN (SELECT id FROM live_channels WHERE shown = 1))",
+  "describe": {
+    "columns": [
+      {
+        "name": "guide_id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_feeds",
+            "name": "guide_id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_feeds",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "number",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_feeds",
+            "name": "number"
+          }
+        }
+      },
+      {
+        "name": "integration?",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "connections",
+            "name": "integration"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      true,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "f1ea77c3125c271d0a1780afc068b1114995a972c2a0eec5a87acf8cda725aea"
+}
