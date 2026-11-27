@@ -411,6 +411,10 @@ pub(crate) fn error(err: AccountsError) -> Response {
                 Clash::InvitationUnreadable => ("invitation_unreadable", Text::new("invitations.unreadable")),
                 Clash::NotAnAdministrator => ("not_an_administrator", Text::new("household.notAnAdministrator")),
                 Clash::Disabled => ("disabled", Text::new("household.disabled")),
+                Clash::TooManyAppPasswords => (
+                    "too_many_app_passwords",
+                    Text::new("apps.tooManyAppPasswords").with("most", accounts::app_passwords::APP_PASSWORDS_AT_MOST),
+                ),
             };
             ApiError::new(ErrorCode::Conflict, words)
                 .with_details(serde_json::json!({ "reason": reason }))

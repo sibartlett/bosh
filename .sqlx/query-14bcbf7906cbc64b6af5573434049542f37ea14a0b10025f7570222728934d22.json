@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO app_passwords (id, password_hash, account_id, profile_id, name, created)\n             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "14bcbf7906cbc64b6af5573434049542f37ea14a0b10025f7570222728934d22"
+}

@@ -744,3 +744,132 @@ async fn quick_connect_turned_off_in_settings_answers_as_jellyfin_does() {
     assert_eq!(looked.status(), StatusCode::FORBIDDEN);
     assert_eq!(json(looked).await["details"]["reason"], "quick_connect_off");
 }
+
+/// Home Assistant's `Authorization` header, as its Jellyfin integration
+/// (through `jellyfin-apiclient-python`) sends it: the app's name, the
+/// computer's name, the config entry's device id and Home Assistant's
+/// version.
+const HOME_ASSISTANT: &str =
+    r#"MediaBrowser Client="Home Assistant", Device="homeassistant", DeviceId="5f0c2c1e9a7d4b6f", Version="2026.11.3""#;
+
+impl Server {
+    /// Home Assistant's sign-in, exactly as it sends it: a JSON body of
+    /// `username` (lower case) and `Pw`, with its own headers.
+    async fn home_assistant_signs_in(&self, password: &str) -> Response {
+        let body = json!({ "username": "sam", "Pw": password }).to_string();
+        let request = Request::builder()
+            .method(Method::POST)
+            .uri("/Users/AuthenticateByName")
+            .header("content-type", "application/json")
+            .header("accept-charset", "UTF-8,*")
+            .header("accept-encoding", "gzip")
+            .header("user-agent", "HomeAssistant/2026.11.3 aiohttp/3.12")
+            .header("authorization", HOME_ASSISTANT)
+            .body(Body::from(body))
+            .unwrap();
+        self.router.clone().oneshot(request).await.unwrap()
+    }
+}
+
+#[tokio::test]
+async fn home_assistant_signs_in_with_an_app_password_made_in_the_web_client() {
+    let s = server().await;
+    let made = s.web(Method::POST, "/api/v1/account/app-passwords", Some(json!({ "name": "Home Assistant" }))).await;
+    assert_eq!(made.status(), StatusCode::CREATED);
+    let made = json(made).await;
+    let password = made["password"].as_str().unwrap().to_owned();
+    assert_eq!(made["app_password"]["name"], "Home Assistant");
+    assert_eq!(made["app_password"]["last_used"], Value::Null);
+    let id = made["app_password"]["id"].as_str().unwrap().to_owned();
+
+    let answer = s.home_assistant_signs_in(&password).await;
+    assert_eq!(answer.status(), StatusCode::OK);
+    let answer = json(answer).await;
+    shapes::check("AuthenticationResult", &answer);
+    assert_eq!(answer["User"]["Name"], "sam");
+    assert_eq!(answer["SessionInfo"]["Client"], "Home Assistant");
+    let token = answer["AccessToken"].as_str().unwrap().to_owned();
+    // What Home Assistant calls next: the sessions, by its header with the token.
+    let authorization = format!(r#"{HOME_ASSISTANT}, Token="{token}""#);
+    let sessions = s.send(Method::GET, "/Sessions", None, &[("authorization", &authorization)]).await;
+    assert_eq!(sessions.status(), StatusCode::OK);
+    let streamed =
+        s.send(Method::GET, &format!("/Videos/{}/stream?static=true&api_key={token}", s.id()), None, &[]).await;
+    assert_eq!(streamed.status(), StatusCode::OK, "its media browser hands players addresses with the token");
+    // Nothing of the server's own: a Jellyfin token opens nothing there.
+    let own = s.send(Method::GET, "/api/v1/account/apps", None, &[("authorization", &authorization)]).await;
+    assert_eq!(own.status(), StatusCode::UNAUTHORIZED);
+    let own = s.send(Method::GET, &format!("/api/v1/account/apps?api_key={token}"), None, &[]).await;
+    assert_eq!(own.status(), StatusCode::UNAUTHORIZED);
+
+    // Apps and devices lists it, and how it signed in.
+    let apps = json(s.web(Method::GET, "/api/v1/account/apps", None).await).await;
+    let jellyfin = apps["jellyfin"].as_array().unwrap();
+    assert_eq!(jellyfin.len(), 1, "{apps}");
+    assert_eq!(jellyfin[0]["app"], "Home Assistant");
+    assert_eq!(jellyfin[0]["device"], "homeassistant");
+    assert_eq!(jellyfin[0]["version"], "2026.11.3");
+    assert_eq!(jellyfin[0]["profile"]["name"], "sam");
+    assert_eq!(
+        jellyfin[0]["signed_in_by"],
+        json!({ "by": "app_password", "app_password": { "id": id, "name": "Home Assistant" } })
+    );
+    assert_eq!(apps["app_passwords"][0]["apps"], 1);
+    assert!(apps["app_passwords"][0]["last_used"].is_string());
+    assert!(!apps.to_string().contains(&password), "never shown again");
+
+    // Home Assistant signs in again at its next start: still one.
+    let again = s.home_assistant_signs_in(&password).await;
+    assert_eq!(again.status(), StatusCode::OK);
+    let apps = json(s.web(Method::GET, "/api/v1/account/apps", None).await).await;
+    assert_eq!(apps["jellyfin"].as_array().unwrap().len(), 1);
+    let token = json(again).await["AccessToken"].as_str().unwrap().to_owned();
+
+    // Ending the app password signs Home Assistant out, and it can't sign in again.
+    let ended = s.web(Method::DELETE, &format!("/api/v1/account/app-passwords/{id}"), None).await;
+    assert_eq!(ended.status(), StatusCode::NO_CONTENT);
+    assert_eq!(s.app(Method::GET, "/Users/Me", None, &token).await.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(s.home_assistant_signs_in(&password).await.status(), StatusCode::UNAUTHORIZED);
+    let apps = json(s.web(Method::GET, "/api/v1/account/apps", None).await).await;
+    assert_eq!(apps, json!({ "jellyfin": [], "app_passwords": [] }));
+}
+
+#[tokio::test]
+async fn apps_and_devices_lists_jellyfin_apps_and_ends_one_or_all() {
+    let s = server().await;
+    let (token, _) = s.sign_in().await;
+    let made =
+        json(s.web(Method::POST, "/api/v1/account/app-passwords", Some(json!({ "name": "Home Assistant" }))).await)
+            .await;
+    let password = made["password"].as_str().unwrap().to_owned();
+    let ha = json(s.home_assistant_signs_in(&password).await).await["AccessToken"].as_str().unwrap().to_owned();
+
+    let apps = json(s.web(Method::GET, "/api/v1/account/apps", None).await).await;
+    let infuse = apps["jellyfin"].as_array().unwrap().iter().find(|a| a["app"] == "Infuse").unwrap().clone();
+    assert_eq!(infuse["signed_in_by"], json!({ "by": "password" }));
+    assert_eq!(infuse["device"], "Apple TV");
+    let ended =
+        s.web(Method::DELETE, &format!("/api/v1/account/jellyfin-apps/{}", infuse["id"].as_str().unwrap()), None).await;
+    assert_eq!(ended.status(), StatusCode::NO_CONTENT);
+    assert_eq!(s.app(Method::GET, "/Users/Me", None, &token).await.status(), StatusCode::UNAUTHORIZED);
+    let again =
+        s.web(Method::DELETE, &format!("/api/v1/account/jellyfin-apps/{}", infuse["id"].as_str().unwrap()), None).await;
+    assert_eq!(again.status(), StatusCode::NOT_FOUND);
+
+    let named = s.web(Method::POST, "/api/v1/account/app-passwords", Some(json!({ "name": " " }))).await;
+    assert_eq!(named.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Signing out everywhere ends the app password and what it signed in.
+    let out = s.web(Method::POST, "/api/v1/account/sign-out-everywhere", None).await;
+    assert_eq!(out.status(), StatusCode::NO_CONTENT);
+    let authorization = format!(r#"{HOME_ASSISTANT}, Token="{ha}""#);
+    assert_eq!(
+        s.send(Method::GET, "/Users/Me", None, &[("authorization", &authorization)]).await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(s.home_assistant_signs_in(&password).await.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        json(s.web(Method::GET, "/api/v1/account/apps", None).await).await,
+        json!({ "jellyfin": [], "app_passwords": [] })
+    );
+}

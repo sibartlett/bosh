@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT profile_id AS \"profile: Uuid\" FROM jellyfin_tokens WHERE id = ?1 AND account_id = ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "profile: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "jellyfin_tokens",
+            "name": "profile_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "cd4d53cb469a306fc56716f17fe60c00908e07645348e5139cb312eba8d36a8a"
+}

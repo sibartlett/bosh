@@ -875,6 +875,51 @@ now."); two-step's recovery codes in a dialog with Copy and Print, closed
 by **I've kept them**. There's no Show again: a lost one is withdrawn or
 replaced.
 
+### Apps and devices
+
+Account → Apps and devices (`index.html#account/apps`): everything signed
+in that isn't a browser. The account's main profile lists the account's,
+in **Your account**; another profile lists its own, in **You**, with a
+line saying so ("Everything signed in as you that isn't a browser.").
+Sessions' rows, grouped, at the list's measure (52rem).
+
+- **Groups**: **Jellyfin apps**, then **App passwords**; each a
+  `text-subheading` heading with its count beside it, `muted` and
+  tabular, a line saying what the kind is, and its rows between `line`
+  rules (the last row's rule dropped, so the next group's rule is the
+  only one). An empty group says "None.". App grants and tool tokens join
+  as groups when they come.
+- **A row**: a 40px `tint-soft` tile with the kind's icon in
+  `primary-strong` (a TV for a Jellyfin app, a key for an app password),
+  the name at `font-medium`, two `muted` lines, and **End** (secondary,
+  small) at the end, under the text on phones. A Jellyfin app's lines:
+  its device, "As Alex" and where from ("from the home network
+  (192.168.1.51)"); then how it signed in ("Signed in with the account's
+  password", "Approved by Simon with Quick Connect", "Signed in with the
+  app password Home Assistant") and first and last use. An app password's:
+  "As Simon" and how many apps it has signed in now; then when it was
+  made and last used, or "not used yet".
+- **Ending one** asks first, in a primary (not danger) confirm, "End Home
+  Assistant?": an app is signed out and signs in again with a new
+  sign-in; an app password stops working, with the apps it signed in
+  ("…and the app it signed in is signed out"). Focus moves to the next
+  row's End, else the one before, else the heading.
+- **New app password…** (secondary, a plus) under the list opens a dialog:
+  what it's for and that it stands in for the password and two-step code,
+  one field, "What's it for?" ("So you know which to end later.", a
+  Home Assistant placeholder), and **Make the password**. Made, the
+  dialog closes and the password is [shown once](#shown-once) at the top
+  of the page: a `tint-soft` panel, `radius-lg`, its heading with a key,
+  "App password for Home Assistant", the password in mono with **Copy**
+  (beneath it on phones), then where to type it: "In Home Assistant, sign
+  in to Bosh as a Jellyfin server with the name `simon` and this as the
+  password. It signs in as Simon, and only in Jellyfin apps.", "**You
+  won't see it again.** If it's lost, end it below and make another.",
+  and **Done**. The field has focus with the password selected. Leaving
+  the page forgets it.
+- **Sign out everywhere else** stays on Sessions; it ends Jellyfin apps
+  and app passwords too, and its dialog says so.
+
 ### Quick Connect
 
 Account → Quick Connect (`index.html#account/quick-connect`), for every

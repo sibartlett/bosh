@@ -228,7 +228,9 @@ Two places, each for its own kind of setting:
   uploads join as their parts are built.
 - **Not in a backup either**: the web client's sessions and apps' tokens
   (taken out of the copy, and overwritten in it), so a restored server
-  signs everyone in again. A restore notes the running server's sessions
+  signs everyone in again. App passwords stay, as accounts' passwords
+  do (only their hashes), so an app that signs in with one (Home
+  Assistant) signs in again on its own. A restore notes the running server's sessions
   in the restored database as ended by it, so their sign-in pages say the
   server was restored ([accounts.md](accounts.md#sessions)).
 - **Before an upgrade** that changes the schema: a checked before-upgrade

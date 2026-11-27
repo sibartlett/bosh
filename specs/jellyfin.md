@@ -99,8 +99,10 @@ Four ways, each giving the app a token of its own:
   or an app password; so is every account while the server requires two-step
   sign-in, and an account that signs in only through single sign-on
   ([accounts.md](accounts.md#single-sign-on)), which has no password to
-  give. An app password is taken in place of the password, for the profile
-  it was made for, two-step or not. The body must be JSON, as Jellyfin's is,
+  give. An app password is taken in place of the password, with the
+  account's sign-in name, for the profile it was made for, two-step or
+  not; signing in with it again from the same `DeviceId` ends that
+  device's earlier token. The body must be JSON, as Jellyfin's is,
   so another site's page can't send it without asking first.
 - Apps send the token as Jellyfin's do: in `Authorization: MediaBrowser
   …, Token="…"` (also `Emby`, and as `X-Emby-Authorization`), in

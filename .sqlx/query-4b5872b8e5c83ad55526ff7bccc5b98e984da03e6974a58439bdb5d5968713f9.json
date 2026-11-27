@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO jellyfin_tokens (id, token_hash, account_id, profile_id, app, device, device_id, version,\n                 created, last_used, address, made_by, approved_by, app_password_id)\n             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10, ?11, ?12, ?13)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 13
+    },
+    "nullable": []
+  },
+  "hash": "4b5872b8e5c83ad55526ff7bccc5b98e984da03e6974a58439bdb5d5968713f9"
+}

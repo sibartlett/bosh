@@ -8,7 +8,7 @@ import { api, call } from "../api";
 import { when } from "../format";
 import { asError, useSay } from "../settings/common";
 import { Badge, Button, Dialog, Icon, Notice, Problem, Skeleton, Stale } from "../ui";
-import { browserOf, sessionsQuery, type Session } from "./data";
+import { appsQuery, browserOf, sessionsQuery, type Session } from "./data";
 import { AccountHead, useHeldOpen } from "./parts";
 
 export function SessionsArea() {
@@ -43,6 +43,8 @@ export function SessionsArea() {
     onSuccess: () => {
       client.setQueryData<Session[]>(sessionsQuery.queryKey, (was) => was?.filter((s) => s.current));
       void client.invalidateQueries({ queryKey: sessionsQuery.queryKey });
+      // Jellyfin apps and app passwords went too.
+      void client.invalidateQueries({ queryKey: appsQuery.queryKey });
       setAsking(false);
       setDone(t("sessions.everywhereSaid"));
     },
@@ -78,7 +80,7 @@ export function SessionsArea() {
           </ul>
           {end.error && <Problem error={asError(end.error)} />}
           {others === 0 && <p className="text-base text-muted">{t("sessions.onlyThis")}</p>}
-          {/* Jellyfin apps aren't listed here yet, so it's there with no other browser too. */}
+          {/* It ends Jellyfin apps and app passwords too, so it's there with no other browser. */}
           <div className="flex flex-col items-start gap-1">
             <Button onClick={() => setAsking(true)}>{t("sessions.everywhere")}</Button>
             <p className="text-sm text-muted">{t("sessions.everywhereHint")}</p>

@@ -4,9 +4,10 @@
 //! works on that API only: it opens nothing of the server's own, whose
 //! sessions are another table.
 //!
-//! They're made by signing in with a name and password, or by Quick
-//! Connect (`quick_connect.rs`); app passwords, scopes and the web
-//! client's list of them come with phases 1c and 1d.
+//! They're made by signing in with a name and password (the account's
+//! password, or an app password: `app_passwords.rs`), or by Quick Connect
+//! (`quick_connect.rs`); the web client lists and ends them in Apps and
+//! devices. Scopes come with tool tokens.
 
 use std::net::IpAddr;
 use std::time::Duration;
@@ -22,6 +23,9 @@ pub const JELLYFIN_IDLE: Duration = Duration::from_secs(180 * 24 * 60 * 60);
 pub const JELLYFIN_TOKENS_AT_MOST: i64 = 100;
 /// The longest app or device name kept, in characters.
 const NAME_AT_MOST: usize = 128;
+/// The longest device id kept, in characters: whole, as the Jellyfin API's
+/// headers bound it, so two devices whose ids begin alike stay apart.
+const DEVICE_ID_AT_MOST: usize = 256;
 
 /// The app and device signing in, as the app's `Authorization` header
 /// names them.
@@ -42,6 +46,8 @@ pub(crate) enum MadeBy {
     /// Quick Connect, approved in the web client by `approved_by`'s
     /// session ("Quick Connect, as Alex").
     QuickConnect { approved_by: Uuid },
+    /// The app password `id`, typed as the password.
+    AppPassword { id: Uuid },
 }
 
 /// A Jellyfin token: 256 random bits, as hex. Given to the app once, never
@@ -85,17 +91,30 @@ pub struct TokenViewer {
 
 /// A name from an app: unprintable characters out, cut to
 /// [`NAME_AT_MOST`].
-fn clean(text: &str) -> String {
-    text.chars().filter(|c| !c.is_control()).take(NAME_AT_MOST).collect::<String>().trim().to_owned()
+pub(crate) fn clean(text: &str) -> String {
+    clean_to(text, NAME_AT_MOST)
+}
+
+/// A device id from an app, as a token keeps it: unprintable characters
+/// out, cut only past [`DEVICE_ID_AT_MOST`].
+pub(crate) fn clean_device_id(text: &str) -> String {
+    clean_to(text, DEVICE_ID_AT_MOST)
+}
+
+fn clean_to(text: &str, at_most: usize) -> String {
+    text.chars().filter(|c| !c.is_control()).take(at_most).collect::<String>().trim().to_owned()
 }
 
 impl Accounts {
     /// Signs in to the Jellyfin-compatible API with a name and password,
     /// by the same checks as the web client's sign-in (attempt limits,
     /// disabled accounts), as the account's main profile: a Jellyfin token
-    /// named after `app`. An account whose password an administrator set
-    /// is refused until it's changed in the web client, as its sessions
-    /// are (accounts.md#passwords).
+    /// named after `app`. One of the account's app passwords is taken in
+    /// place of its password, by the same limits, and signs in as the
+    /// profile it was made for, two-step sign-in or not
+    /// (accounts.md#apps-and-tools). An account whose password an
+    /// administrator set is refused until it's changed in the web client,
+    /// as its sessions are (accounts.md#passwords).
     pub async fn jellyfin_sign_in(
         &self,
         name: &str,
@@ -103,7 +122,8 @@ impl Accounts {
         app: &AppDevice,
         device: &Device,
     ) -> Result<JellyfinSignedIn, AccountsError> {
-        let (account, profile) = self.right_password(name, password, device).await?;
+        let (account, profile) =
+            self.right_sign_in(name, password, device, crate::Takes::PasswordOrAppPassword).await?;
         if account.password_change_needed {
             return Err(AccountsError::Forbidden(Forbid::PasswordChangeNeeded));
         }
@@ -120,18 +140,26 @@ impl Accounts {
         if needed {
             return Err(AccountsError::Forbidden(Forbid::PasswordChangeNeeded));
         }
-        let made = MadeBy::Password;
+        let made = match profile.app_password {
+            // Ended since it was checked: as if it were wrong.
+            Some(app_password) => self
+                .app_password_signs_in(&mut tx, app_password, profile.id, &app.device_id)
+                .await?
+                .ok_or(AccountsError::WrongNameOrPassword)?,
+            None => MadeBy::Password,
+        };
         let (token, id) =
             self.insert_jellyfin_token(&mut tx, account.id, profile.id, app, device.address, made).await?;
         tx.commit().await?;
-        tracing::info!(account = %account.id, token = %id, "an app signed in through the Jellyfin-compatible API");
+        tracing::info!(account = %account.id, token = %id, app_password = ?profile.app_password,
+            "an app signed in through the Jellyfin-compatible API");
         let me = Me {
             account: account.id,
             account_name: account.name,
             profile: profile.id,
             profile_name: profile.name,
             role: profile.role,
-            main: true,
+            main: profile.main,
             // Refused above while it's needed.
             password_change_needed: false,
             picture: profile.picture,
@@ -157,13 +185,14 @@ impl Accounts {
         let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
         let (id, hash, now) = (self.inner.context.new_id(), hash_token(&token), self.now());
         let (app_name, device_name, device_id, version) =
-            (clean(&app.app), clean(&app.device), clean(&app.device_id), clean(&app.version));
+            (clean(&app.app), clean(&app.device), clean_device_id(&app.device_id), clean(&app.version));
         let address = address.map(|a| a.to_string()).unwrap_or_default();
         let idle_since = now - ms(JELLYFIN_IDLE);
         let keep = JELLYFIN_TOKENS_AT_MOST - 1;
-        let (made_by, approved_by) = match made {
-            MadeBy::Password => ("password", None),
-            MadeBy::QuickConnect { approved_by } => ("quick_connect", Some(approved_by)),
+        let (made_by, approved_by, app_password) = match made {
+            MadeBy::Password => ("password", None, None),
+            MadeBy::QuickConnect { approved_by } => ("quick_connect", Some(approved_by), None),
+            MadeBy::AppPassword { id } => ("app_password", None, Some(id)),
         };
         // Every account's ended tokens go, not only this one's.
         sqlx::query!("DELETE FROM jellyfin_tokens WHERE last_used < ?1", idle_since).execute(&mut **tx).await?;
@@ -179,8 +208,8 @@ impl Accounts {
         .await?;
         sqlx::query!(
             "INSERT INTO jellyfin_tokens (id, token_hash, account_id, profile_id, app, device, device_id, version,
-                 created, last_used, address, made_by, approved_by)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10, ?11, ?12)",
+                 created, last_used, address, made_by, approved_by, app_password_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10, ?11, ?12, ?13)",
             id,
             hash,
             account,
@@ -192,7 +221,8 @@ impl Accounts {
             now,
             address,
             made_by,
-            approved_by
+            approved_by,
+            app_password
         )
         .execute(&mut **tx)
         .await?;
@@ -317,5 +347,7 @@ mod tests {
     fn names_from_apps_are_cleaned_and_bounded() {
         assert_eq!(clean(" Swiftfin\u{0} "), "Swiftfin");
         assert_eq!(clean(&"x".repeat(500)).len(), NAME_AT_MOST);
+        assert_eq!(clean_device_id(&"x".repeat(DEVICE_ID_AT_MOST)).len(), DEVICE_ID_AT_MOST, "kept whole");
+        assert_eq!(clean_device_id(&"x".repeat(DEVICE_ID_AT_MOST + 1)).len(), DEVICE_ID_AT_MOST);
     }
 }

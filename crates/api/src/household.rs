@@ -23,7 +23,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::AppState;
-use crate::auth::{PeerAddress, RoleName, device, error, session};
+use crate::auth::{PeerAddress, RoleName, device, error};
 use crate::error::{ApiError, ErrorCode};
 use crate::settings::present;
 use crate::time::rfc3339;
@@ -285,16 +285,6 @@ fn session_view(s: Session, current: Uuid) -> SessionView {
         created: rfc3339(s.created),
         last_used: rfc3339(s.last_used),
     }
-}
-
-/// The request's session, or the answer that it has none.
-macro_rules! with_session {
-    ($state:expr, $headers:expr) => {
-        match session(&$state, &$headers).await {
-            Ok(viewer) => viewer,
-            Err(response) => return *response,
-        }
-    };
 }
 
 /// Accounts as answers say them, with how many of each one's profiles are

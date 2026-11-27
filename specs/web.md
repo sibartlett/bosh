@@ -736,8 +736,8 @@ Under the profile's picture → Account:
   [accounts.md](accounts.md#disabling-and-deleting) says.
 
 A profile that isn't its account's main profile sees only its own pages
-(Profile, Quick Connect, and Notifications when they come), with a line saying the main
-profile looks after the account; it never sees its own limits, nor the
+(Profile, Quick Connect, its own Apps and devices, and Notifications when
+they come), with a line saying the main profile looks after the account; it never sees its own limits, nor the
 libraries they leave out.
 
 ## Administration

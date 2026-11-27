@@ -977,8 +977,8 @@ impl Accounts {
     }
 
     /// Signs an account out everywhere (accounts.md#apps-and-tools): its
-    /// sessions and Jellyfin tokens, but `viewer`'s own session when it's
-    /// the account's.
+    /// sessions, Jellyfin tokens and app passwords, but `viewer`'s own
+    /// session when it's the account's.
     pub async fn sign_out_everywhere(&self, viewer: &SessionViewer, account: Uuid) -> Result<(), AccountsError> {
         self.may_sign_out(viewer, account).await?;
         let keep = (viewer.account == account).then_some(viewer.session);
@@ -1004,7 +1004,7 @@ impl Accounts {
 
     /// Changes the account's own password, with the current one, from its
     /// main profile (accounts.md#passwords). With `sign_out_elsewhere`, its
-    /// other sessions and its Jellyfin tokens end; this session stays
+    /// other sessions, its Jellyfin tokens and its app passwords end; this session stays
     /// either way, and administration confirmed elsewhere ends.
     pub async fn change_password(
         &self,
@@ -1078,13 +1078,15 @@ pub(crate) enum Reach {
     Administrator,
 }
 
-/// Ends `account`'s sessions (but `keep`) and its Jellyfin tokens. Tool
-/// tokens, when they come, are never ended here.
+/// Ends `account`'s sessions (but `keep`), its Jellyfin tokens and its
+/// app passwords (accounts.md#apps-and-tools). Tool tokens, when they
+/// come, are never ended here.
 async fn end_everything(tx: &mut Tx, account: Uuid, keep: Option<Uuid>) -> Result<(), AccountsError> {
     sqlx::query!("DELETE FROM sessions WHERE account_id = ?1 AND (?2 IS NULL OR id != ?2)", account, keep)
         .execute(&mut **tx)
         .await?;
     sqlx::query!("DELETE FROM jellyfin_tokens WHERE account_id = ?1", account).execute(&mut **tx).await?;
+    sqlx::query!("DELETE FROM app_passwords WHERE account_id = ?1", account).execute(&mut **tx).await?;
     // An app approved but not signed in yet would sign in after it.
     sqlx::query!("DELETE FROM quick_connect_requests WHERE account_id = ?1", account).execute(&mut **tx).await?;
     Ok(())
