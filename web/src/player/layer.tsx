@@ -5,7 +5,7 @@
 // (and hls.js with it) loads only once something is played
 // (specs/web.md#performance).
 import { useTranslation } from "react-i18next";
-import { lazy, Suspense, useEffect, useRef } from "react";
+import { lazy, Suspense, useEffect, useRef, type RefObject } from "react";
 import { matchPath, useLocation, useNavigate, useParams } from "react-router";
 import { withWords } from "../i18n";
 import { LoadBoundary, Spinner } from "../ui";
@@ -38,32 +38,52 @@ export function LiveRoute() {
 
 /** Where the player is drawn: whole at its address, else small in a corner. */
 export function PlayerLayer() {
-  const watching = useWatching();
-  if (watching) return <LiveLayer />;
-  return <FilmLayer />;
+  const location = useLocation();
+  const at = matchPath("/play/:work", location.pathname) ?? matchPath("/live/watch/:channel", location.pathname);
+  // The page the player was opened from, if it was opened from one here.
+  const cameFrom = useRef(false);
+  useEffect(() => {
+    if (!at) cameFrom.current = true;
+  }, [!at]);
+  // Signing out, or a session that ends, leads to sign-in: what played
+  // there stops, and isn't left for whoever signs in next.
+  const signedOut = location.pathname === "/sign-in" || location.pathname === "/setup" || location.pathname.startsWith("/setup/");
+  useEffect(() => {
+    if (!signedOut) return;
+    closePlayer();
+    closeLive();
+  }, [signedOut]);
+  // A test takes the layer away: what played stops.
+  useEffect(
+    () => () => {
+      closePlayer();
+      closeLive();
+    },
+    [],
+  );
+  if (signedOut) return null;
+  // One plays at a time (the store sees to it): a film, or a channel.
+  return (
+    <>
+      <LiveLayer cameFrom={cameFrom} />
+      <FilmLayer cameFrom={cameFrom} />
+    </>
+  );
 }
 
 /** A channel's player: whole at its address, else small in a corner. */
-function LiveLayer() {
+function LiveLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
   const { t } = useTranslation(["common", "player"]);
   const watching = useWatching();
   const location = useLocation();
   const navigate = useNavigate();
   const at = matchPath("/live/watch/:channel", location.pathname)?.params.channel;
   const full = !!watching && at === watching.channel;
-  const cameFrom = useRef(false);
-  useEffect(() => {
-    if (!at) cameFrom.current = true;
-  }, [at]);
-  const signedOut = location.pathname === "/sign-in" || location.pathname === "/setup" || location.pathname.startsWith("/setup/");
-  useEffect(() => {
-    if (signedOut) closeLive();
-  }, [signedOut]);
   useEffect(() => {
     document.body.classList.toggle("has-mini", !!watching && !full);
     return () => document.body.classList.remove("has-mini");
   }, [watching, full]);
-  if (!watching || signedOut) return null;
+  if (!watching) return null;
   // Back where the player was opened from; else the guide.
   const back = () => {
     if (cameFrom.current) navigate(-1);
@@ -92,6 +112,8 @@ function LiveLayer() {
             if (full) back();
           }}
           onExpand={() => navigate(`/live/watch/${watching.channel}`)}
+          // Another channel, from the player: its address, in place of this one's.
+          onSwitch={(channel, opened) => navigate(`/live/watch/${channel}`, { replace: true, state: opened })}
           onGuide={() => navigate("/live")}
         />
       </Suspense>
@@ -100,31 +122,18 @@ function LiveLayer() {
 }
 
 /** A film's or an episode's player. */
-function FilmLayer() {
+function FilmLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
   const { t } = useTranslation(["common", "player"]);
   const playing = usePlaying();
   const location = useLocation();
   const navigate = useNavigate();
   const at = matchPath("/play/:work", location.pathname)?.params.work;
   const full = !!playing && at === playing.work;
-  // The page the player was opened from, if it was opened from one here.
-  const cameFrom = useRef(false);
-  useEffect(() => {
-    if (!at) cameFrom.current = true;
-  }, [at]);
-  // Signing out, or a session that ends, leads to sign-in: what played
-  // there stops, and isn't left for whoever signs in next.
-  const signedOut = location.pathname === "/sign-in" || location.pathname === "/setup" || location.pathname.startsWith("/setup/");
-  useEffect(() => {
-    if (signedOut) closePlayer();
-  }, [signedOut]);
-  // A test takes the layer away: what played stops.
-  useEffect(() => () => closePlayer(), []);
   useEffect(() => {
     document.body.classList.toggle("has-mini", !!playing && !full);
     return () => document.body.classList.remove("has-mini");
   }, [playing, full]);
-  if (!playing || signedOut) return null;
+  if (!playing) return null;
   // Back where the player was opened from; else the work's page.
   const back = () => {
     if (cameFrom.current) navigate(-1);

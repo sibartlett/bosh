@@ -6627,7 +6627,7 @@
             }
           },
           "503": {
-            "description": "The server has no Live TV, or the channel is offline",
+            "description": "The server has no Live TV, or the channel is offline (`details.reason`: `offline`)",
             "content": {
               "application/json": {
                 "schema": {

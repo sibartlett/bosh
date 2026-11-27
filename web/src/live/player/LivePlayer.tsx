@@ -13,10 +13,10 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { PIcon } from "../../player/icons";
 import { loadVolume, saveVolume, type Volume } from "../../player/prefs";
-import { changeLive, type WatchOpened } from "../../player/store";
+import type { WatchOpened } from "../../player/store";
 import { STOPPED_EVENT, type StoppedNote } from "../../shell/events";
 import { ChannelLogo } from "../logo";
-import { channelLabel, LIVE_ENDED_EVENT, report, stop, watch, type Busy, type Ended, type SessionState, type Watching } from "../watch";
+import { channelLabel, LIVE_ENDED_EVENT, report, stop, watch, watchingSession, type Busy, type Ended, type SessionState, type Watching } from "../watch";
 import { BusyCard, EndedCard, FailedCard, OfflineCard } from "./cards";
 import { GuideBand } from "./GuideBand";
 import { LiveHelp } from "./LiveHelp";
@@ -59,6 +59,8 @@ export default function LivePlayer(props: {
   onClose: () => void;
   /** Brings the small player back over the window. */
   onExpand: () => void;
+  /** Another channel, from the player: it opens afresh, in place of this one. */
+  onSwitch: (channel: string, opened: WatchOpened) => void;
   /** The whole guide: the player shrinks, and the guide page opens. */
   onGuide: () => void;
 }) {
@@ -79,6 +81,12 @@ export default function LivePlayer(props: {
   const miniRef = useRef(mini);
   miniRef.current = mini;
   const session = watching?.session ?? null;
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+  useEffect(() => {
+    watchingSession(session);
+    return () => watchingSession(null);
+  }, [session]);
 
   // ---- The session: asked for, and stopped on purpose as it goes ----
   useEffect(() => {
@@ -207,6 +215,8 @@ export default function LivePlayer(props: {
       onFrozen: (again: "reader" | "hls") => {
         // Reported first, so the session is seen across the gap.
         void report(watching.session, "buffering", behindNow()).then((answer) => {
+          // An answer for a session that's gone since says nothing of this one.
+          if (sessionRef.current !== watching.session) return;
           if (answer.kind === "ended") return endWith(answer.ended);
           if (again === "hls" && watching.hls) {
             setDelivery("hls");
@@ -262,16 +272,19 @@ export default function LivePlayer(props: {
   // A card arriving in the small player (the session ended, the channel
   // went off air) opens the player, so the card says why: the small bar
   // has no room for it.
+  // Only a card that arrives: leaving one stops the channel (below).
   useEffect(() => {
-    if (mini && card && card.kind !== "starting") props.onExpand();
-  }, [mini, card?.kind]);
+    if (miniRef.current && card && card.kind !== "starting") props.onExpand();
+  }, [card?.kind]);
 
   // ---- Reports: every 10 s, and as it pauses or plays on ----
   const reportNow = useRef<() => void>(() => {});
   reportNow.current = () => {
     if (!watching) return;
     const at = behindNow();
-    void report(watching.session, paused ? "paused" : waiting ? "buffering" : "playing", at).then((answer) => {
+    const asked = watching.session;
+    void report(asked, paused ? "paused" : waiting ? "buffering" : "playing", at).then((answer) => {
+      if (sessionRef.current !== asked) return;
       if (answer.kind === "state") setState(answer.state);
       else if (answer.kind === "ended") endWith(answer.ended);
     });
@@ -309,6 +322,13 @@ export default function LivePlayer(props: {
   const goBehind = (ms: number, announce = true) => {
     if (!watching) return;
     const to = Math.max(0, Math.min(ms, heldNow()));
+    const from = behindNow();
+    // Where it is already (live, or the same place): a raw stream isn't reopened for it.
+    const there = Math.abs(to - from) < 500 || (to < LIVE_WITHIN_MS && from < LIVE_WITHIN_MS);
+    if (there) {
+      if (announce) say(to < LIVE_WITHIN_MS ? t("watch.saidLive") : t("watch.saidBehind", { behind: spokenBehind(to) }));
+      return;
+    }
     if (delivery === "hls") stream.current?.seekBehind(to);
     else {
       behind.current = to;
@@ -320,6 +340,8 @@ export default function LivePlayer(props: {
   };
   const toLive = () => {
     if (!watching) return;
+    // Already live and playing: nothing to do (a raw stream would reopen).
+    if (!paused && behindNow() < LIVE_WITHIN_MS) return;
     if (paused) {
       pausedAt.current = null;
       setPaused(false);
@@ -360,7 +382,7 @@ export default function LivePlayer(props: {
   const goTo = (to: { id: string; name: string; number?: string | null; logo?: boolean; group?: string | null } | null | undefined) => {
     if (!to) return;
     setPanel(null);
-    changeLive(to.id, { name: to.name, number: to.number, logo: to.logo, group: to.group });
+    props.onSwitch(to.id, { name: to.name, number: to.number, logo: to.logo, group: to.group });
   };
   const channelUp = () => goTo(neighbors.data?.up);
   const channelDown = () => goTo(neighbors.data?.down);
@@ -466,7 +488,7 @@ export default function LivePlayer(props: {
 
   // ---- Leaving, and the small player ----
   // A card has nothing playing, so leaving it stops the channel.
-  const leave = () => (card ? props.onClose() : props.onLeave());
+  const leave = () => (card && card.kind !== "starting" ? props.onClose() : props.onLeave());
   useEffect(() => {
     if (!mini) return;
     setPanel(null);

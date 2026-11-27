@@ -227,6 +227,23 @@ async fn a_channel_is_watched_read_reported_and_stopped() {
 }
 
 #[tokio::test]
+async fn a_channel_with_no_feed_playing_is_said_to_be_offline() {
+    let s = server().await;
+    let news = s.channel("News 24").await;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("DELETE FROM live_feeds WHERE channel_id = ?1")
+        .bind(news.parse::<Uuid>().unwrap())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let (status, refused) = s.watch("sam", &news, 1, None).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{refused}");
+    assert_eq!(refused["code"], "unavailable");
+    assert_eq!(refused["details"]["reason"], "offline", "told from the server having no Live TV: {refused}");
+}
+
+#[tokio::test]
 async fn a_profile_watches_only_the_channels_it_sees() {
     let s = server().await;
     let (cbeebies, news) = (s.channel("CBeebies").await, s.channel("News 24").await);

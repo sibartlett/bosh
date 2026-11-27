@@ -17,7 +17,7 @@ import { myGroupsQuery } from "./data";
 import { Guide } from "./guide/Guide";
 import { Picker } from "./guide/Picker";
 import { ProgramDialog } from "./guide/ProgramDialog";
-import { dayWindow, DAYS, firstView, isMany, JUMP_AFTER_MS, layout, pinsOf, placeIn, sameView, sectionsOf, startQuery, type Groups, type Names, type Section, type Start, type View } from "./guide/views";
+import { dayWindow, DAYS, firstView, PINS_AT_MOST, isMany, JUMP_AFTER_MS, layout, pinsOf, placeIn, sameView, sectionsOf, startQuery, type Groups, type Names, type Section, type Start, type View } from "./guide/views";
 import { RegionTag } from "./parts";
 import { NoProvider } from "./Providers";
 import type { ChannelView, ProgramView } from "./watch";
@@ -95,7 +95,6 @@ function GuidePage({ groups, admin }: { groups: Groups; admin: boolean }) {
     noGroup: t("channels.noGroup"),
   };
   const sections = useMemo(() => sectionsOf(view, groups, start.data, find, names), [view, groups, start.data, find]);
-  const pins = pinsOf(start.data);
   const total = groups.items.reduce((sum, g) => sum + g.channels, 0);
   const byId = new Map(groups.items.map((g) => [g.id, g]));
 
@@ -123,16 +122,23 @@ function GuidePage({ groups, admin }: { groups: Groups; admin: boolean }) {
   const [said, setSaid] = useState("");
 
   // ---- A pin ----
-  const pin = async (group: string, on: boolean) => {
-    const next = on ? [...pins, group].slice(0, 8) : pins.filter((id) => id !== group);
-    try {
-      await call(api.PUT("/api/v1/live/pins", { body: { groups: next } }));
-      const name = byId.get(group)?.name ?? "";
-      setSaid(on ? t("picker.pinned", { name }) : t("picker.unpinned", { name }));
+  // Each pin is drawn at once and sent in turn, the whole list each time,
+  // so two quick pins both stay.
+  const pinning = useRef<Promise<void>>(Promise.resolve());
+  const pin = (group: string, on: boolean) => {
+    const now = pinsOf(client.getQueryData<Start>(startQuery.queryKey));
+    const next = on ? [...now.filter((id) => id !== group), group].slice(0, PINS_AT_MOST) : now.filter((id) => id !== group);
+    if (next.length > 0) client.setQueryData<Start>(startQuery.queryKey, (was) => (was ? { ...was, groups: next, pinned: true } : was));
+    const name = byId.get(group)?.name ?? "";
+    pinning.current = pinning.current.then(async () => {
+      try {
+        await call(api.PUT("/api/v1/live/pins", { body: { groups: next } }));
+        setSaid(on ? t("picker.pinned", { name }) : t("picker.unpinned", { name }));
+      } catch (failed) {
+        setSaid(failed instanceof Error ? failed.message : String(failed));
+      }
       await Promise.all([client.invalidateQueries({ queryKey: ["live", "start"] }), client.invalidateQueries({ queryKey: ["live", "groups"] })]);
-    } catch (failed) {
-      setSaid(failed instanceof Error ? failed.message : String(failed));
-    }
+    });
   };
 
   // ---- A number typed: "Channel 104", then to it ----
@@ -386,7 +392,7 @@ function GuidePage({ groups, admin }: { groups: Groups; admin: boolean }) {
             setPicker(false);
             choose(next);
           }}
-          onPin={(group, on) => void pin(group, on)}
+          onPin={pin}
           onClose={() => setPicker(false)}
         />
       )}

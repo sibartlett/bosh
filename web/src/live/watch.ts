@@ -68,9 +68,10 @@ export async function watch(channel: string, options: { small?: boolean; takeOve
       },
     });
     if (data) return { kind: "watching", watching: data };
-    const failure = error as { code?: string; message?: string; details?: { connections?: Busy[] } } | undefined;
+    const failure = error as { code?: string; message?: string; details?: { connections?: Busy[]; reason?: string } } | undefined;
     if (failure?.code === "no_connection_free") return { kind: "busy", connections: failure.details?.connections ?? [] };
-    if (response.status === 503 && failure?.code === "unavailable") return { kind: "offline" };
+    // Off air, as the server marks it: another 503 (no Live TV, the server stopping) is a failure, its message said.
+    if (response.status === 503 && failure?.details?.reason === "offline") return { kind: "offline" };
     if (response.status === 404) return { kind: "gone" };
     return { kind: "failed", message: failure?.message ?? response.statusText, status: response.status };
   } catch (failed) {
@@ -116,6 +117,24 @@ export async function stop(session: string, onPurpose: boolean): Promise<void> {
   } catch {
     // Gone already, or the server out of reach: the tuner stops on its own.
   }
+}
+
+/** The channel this browser watches now, as its player says: stopped before another profile signs in. */
+let watchingNow: string | null = null;
+
+export function watchingSession(session: string | null) {
+  watchingNow = session;
+}
+
+/**
+ * Stops the channel being watched, on purpose, as the profile that's
+ * watching it: before a switch of profile, which the server would refuse
+ * it from after.
+ */
+export async function stopWatching(): Promise<void> {
+  const session = watchingNow;
+  watchingNow = null;
+  if (session) await stop(session, true);
 }
 
 /** A channel's label: "104 Seven", or its name. */

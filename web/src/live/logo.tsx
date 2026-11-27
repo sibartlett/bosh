@@ -11,8 +11,9 @@ import { initials } from "./data";
  * initials on `tint` while there's none. Gray when the channel is offline.
  */
 export function ChannelLogo(props: { id: string; name: string; logo: boolean; offline?: boolean; className?: string }) {
-  const [failed, setFailed] = useState(false);
-  const shown = props.logo && !failed;
+  // The channel whose logo failed: one drawn in its place has its own.
+  const [failed, setFailed] = useState<string | null>(null);
+  const shown = props.logo && failed !== props.id;
   return (
     <span
       aria-hidden="true"
@@ -29,7 +30,7 @@ export function ChannelLogo(props: { id: string; name: string; logo: boolean; of
           alt=""
           loading="lazy"
           decoding="async"
-          onError={() => setFailed(true)}
+          onError={() => setFailed(props.id)}
           className="max-h-full max-w-full object-contain"
         />
       ) : (

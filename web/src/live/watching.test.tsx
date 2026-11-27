@@ -268,3 +268,68 @@ test("a number typed goes to its channel when typing stops", async () => {
   // Its row, at what's on now.
   await waitFor(() => expect(document.activeElement?.closest("[role=row]")?.querySelector("a")?.getAttribute("aria-label")).toBe("Watch 102 Nine"), { timeout: 3000 });
 });
+
+test("channel down opens the next channel at its own address, the last stopped on purpose", async () => {
+  const stopped: string[] = [];
+  const sent = signedIn({
+    "POST /api/v1/live/channels/ch101/watch": () => ({ status: 201, body: watching }),
+    "POST /api/v1/live/channels/ch102/watch": () => ({ status: 201, body: { ...watching, session: "s2", state: sessionState({ session: "s2", channel: { id: "ch102", name: "Nine", number: "102" } }) } }),
+    "DELETE /api/v1/live/sessions/s1": (_, url) => {
+      stopped.push(url.search);
+      return { status: 204 };
+    },
+    "DELETE /api/v1/live/sessions/s2": () => ({ status: 204 }),
+  });
+  start("/live");
+  await userEvent.click(await screen.findByRole("link", { name: "Watch 101 Seven" }));
+  const down = await screen.findByRole("button", { name: "Channel down: 102 Nine" });
+  await userEvent.click(down);
+  await waitFor(() => expect(at.current).toBe("/live/watch/ch102"));
+  await waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/live/channels/ch102/watch")).toBe(true));
+  expect(stopped).toEqual(["?on_purpose=true"]);
+  // Still the whole player, on the new channel.
+  expect(await screen.findByRole("button", { name: "Stop watching Nine" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Leave the player (it keeps playing)" })).toBeTruthy();
+});
+
+test("a channel off air says so; another 503 says what the server said", async () => {
+  let offline = true;
+  signedIn({
+    "POST /api/v1/live/channels/ch101/watch": () =>
+      offline
+        ? { status: 503, body: { code: "unavailable", message: "Off air.", details: { reason: "offline" } } }
+        : { status: 503, body: { code: "unavailable", message: "The server is stopping." } },
+  });
+  start("/live");
+  await userEvent.click(await screen.findByRole("link", { name: "Watch 101 Seven" }));
+  expect(await screen.findByRole("heading", { name: "Seven isn't on air right now" })).toBeTruthy();
+  offline = false;
+  await userEvent.click(screen.getByRole("button", { name: "Back to the guide" }));
+  await waitFor(() => expect(at.current).toBe("/live"));
+  await userEvent.click(await screen.findByRole("link", { name: "Watch 101 Seven" }));
+  expect(await screen.findByRole("heading", { name: "Seven can't play here" })).toBeTruthy();
+  expect(screen.getByText(/The server is stopping\./)).toBeTruthy();
+});
+
+test("leaving while a channel tunes keeps it, small", async () => {
+  let answer: (value: unknown) => void = () => {};
+  const tuned = new Promise((resolve) => (answer = resolve));
+  serveLater(tuned);
+  start("/live");
+  await userEvent.click(await screen.findByRole("link", { name: "Watch 101 Seven" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Leave the player (it keeps playing)" }));
+  await waitFor(() => expect(at.current).toBe("/live"));
+  answer(null);
+  expect(await screen.findByRole("button", { name: "Stop watching Seven" })).toBeTruthy();
+});
+
+/** Signed in, the watch answered only once `tuned` settles. */
+function serveLater(tuned: Promise<unknown>) {
+  const sent = signedIn({ "POST /api/v1/live/channels/ch101/watch": () => ({ status: 201, body: watching }) });
+  const fetched = globalThis.fetch;
+  vi.stubGlobal("fetch", async (request: Request) => {
+    if (request.method === "POST" && new URL(request.url).pathname.endsWith("/watch")) await tuned;
+    return fetched(request);
+  });
+  return sent;
+}

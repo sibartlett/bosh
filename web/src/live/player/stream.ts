@@ -255,7 +255,7 @@ export function playHls(video: HTMLVideoElement, url: string, events: StreamEven
   if (native) {
     video.addEventListener("error", failed);
     video.src = href;
-    if (behindMs > 0) video.addEventListener("loadedmetadata", () => seekBehind(behindMs), { once: true });
+    if (behindMs > 0) video.addEventListener("loadedmetadata", () => !closed && seekBehind(behindMs), { once: true });
     playVideo(video, events);
   } else {
     void import("hls.js").then(({ default: Hls }) => {

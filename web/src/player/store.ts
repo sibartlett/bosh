@@ -205,16 +205,6 @@ export function openLive(channel: string, opened: WatchOpened | null) {
   setWatching({ channel, opened, key: openings });
 }
 
-/**
- * The player changed channel itself (channel up, the guide over the
- * picture): the same opening goes on, on the new channel.
- */
-export function changeLive(channel: string, opened: WatchOpened | null) {
-  if (!watching) return openLive(channel, opened);
-  if (watching.channel === channel) return;
-  setWatching({ channel, opened, key: watching.key });
-}
-
 /** Stops the channel and closes its player; given `key`, only while that opening plays. */
 export function closeLive(key?: number) {
   if (watching && (key === undefined || watching.key === key)) setWatching(null);
