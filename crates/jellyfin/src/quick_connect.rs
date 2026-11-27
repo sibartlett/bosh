@@ -139,5 +139,5 @@ async fn authenticate(State(jellyfin): State<Jellyfin>, headers: HeaderMap, body
         }
         Err(err) => return Err(err.into()),
     };
-    Ok(signed_in_answer(&jellyfin, client, &signed_in).into_response())
+    Ok(signed_in_answer(&jellyfin, client, &signed_in).await.into_response())
 }

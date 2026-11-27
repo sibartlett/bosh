@@ -262,7 +262,7 @@ impl Apps {
         (app, renamed)
     }
 
-    fn target(&self, token: Uuid) -> Option<Arc<AppTarget>> {
+    pub(crate) fn target(&self, token: Uuid) -> Option<Arc<AppTarget>> {
         self.by_token.get(&token).map(|a| a.target.clone())
     }
 
@@ -582,6 +582,22 @@ impl AppTarget {
         self.pass(messages)
     }
 
+    /// Its channel ended other than by its own player (taken over, taken
+    /// for a recording, gone offline): what plays stopped, then why, where
+    /// the app shows messages (jellyfin.md#live-tv).
+    pub(crate) fn live_ended(&self, header: &str, text: &str) -> Result<(), TargetError> {
+        let inner = self.inner.upgrade().ok_or(TargetError::Gone)?;
+        let mut messages = vec![playstate_message(&inner, "Stop", None, self.who.profile)];
+        if self.takes_messages() {
+            let mut arguments = serde_json::Map::new();
+            arguments.insert("Header".into(), header.into());
+            arguments.insert("Text".into(), text.into());
+            arguments.insert("TimeoutMs".into(), MESSAGE_SHOWN_AT_MOST_MS.to_string().into());
+            messages.push(general_command(&inner, "DisplayMessage", arguments, self.who.profile));
+        }
+        self.pass(messages)
+    }
+
     /// Whether it shows messages: it said so, and its socket is open.
     fn takes_messages(&self) -> bool {
         lock(&self.outbox).is_some() && self.supports("DisplayMessage")
@@ -823,7 +839,9 @@ impl Jellyfin {
     }
 
     /// Tells apps whose sessions an administrator stopped in Activity, with
-    /// the message, until `changes` ends: run beside the server.
+    /// the message, until `changes` ends: run beside the server, for
+    /// playback's changes (a channel's stop is told by
+    /// `tell_live_endings`).
     pub async fn tell_stops(self, mut changes: tokio::sync::broadcast::Receiver<playback::LiveChange>) {
         use tokio::sync::broadcast::error::RecvError;
         loop {

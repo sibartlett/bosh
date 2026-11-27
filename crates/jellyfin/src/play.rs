@@ -228,6 +228,8 @@ async fn start(
         tracing::warn!("a Jellyfin app's device can't be named for History: {err}");
     }
     let played = jellyfin.inner.playback.play(Who { profile: token.profile, device }, request).await?;
+    // One thing plays on a device: its channel ends.
+    jellyfin.end_live_on(token.profile, device);
     let play = Play {
         id: continues.map_or_else(|| new_play_id(jellyfin), |p| p.id.clone()),
         token: token.id,
@@ -336,9 +338,14 @@ async fn playback_info(
     caller: Caller,
     Path(id): Path<String>,
     q: Q,
+    headers: HeaderMap,
     body: Body,
 ) -> JfResult<Response> {
     let work = parse(&id).ok_or(JfError::NotFound)?;
+    // A channel plays as a live stream (jellyfin.md#live-tv).
+    if let Some(answer) = crate::live_tv::playback_info(&jellyfin, &caller, work, &q, &body, &headers).await? {
+        return Ok(answer);
+    }
     let number = |name: &str| body.number(name).or_else(|| q.number(name));
     let flag = |name: &str| body.flag(name).or_else(|| q.flag(name));
     // One this sign-in wasn't given (the item's own id, as Jellyfin names a
@@ -446,6 +453,10 @@ async fn video_file(
 ) -> JfResult<Response> {
     if file != "stream" && !file.starts_with("stream.") {
         return Err(JfError::NotFound);
+    }
+    // A channel's live stream.
+    if let Some(answer) = crate::live_tv::stream(&jellyfin, caller.0.as_ref(), &id, &q, &method).await? {
+        return Ok(answer);
     }
     direct_file(&jellyfin, caller, &id, &q, &method, &headers).await
 }
@@ -742,6 +753,10 @@ enum Reported {
 /// as the server's own players' reports are. Answered `204` whatever
 /// becomes of it, as Jellyfin answers them.
 async fn report(jellyfin: &Jellyfin, caller: &Caller, body: &Body, reported: Reported) -> JfResult<StatusCode> {
+    // A live stream's, given to its tuning session.
+    if crate::live_tv::report(jellyfin, caller, body, reported == Reported::Stopped, reported == Reported::Ping).await {
+        return Ok(StatusCode::NO_CONTENT);
+    }
     let token = &caller.token;
     let work = body.str("ItemId").and_then(parse);
     let named = body.str("PlaySessionId").and_then(|id| jellyfin.plays().named(id, token.id, work));

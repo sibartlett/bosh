@@ -21,8 +21,8 @@ use crate::client::field;
 /// Every container, video and audio codec the server's profiles name: what
 /// a direct-play profile without a list plays.
 const CONTAINERS: &[&str] = &["mp4", "m4v", "mov", "mkv", "webm", "ts", "avi", "mpeg", "wmv", "flv", "ogg"];
-const VIDEO_CODECS: &[&str] = &["h264", "hevc", "vp8", "vp9", "av1", "mpeg2video", "mpeg4", "vc1"];
-const AUDIO_CODECS: &[&str] =
+pub(crate) const VIDEO_CODECS: &[&str] = &["h264", "hevc", "vp8", "vp9", "av1", "mpeg2video", "mpeg4", "vc1"];
+pub(crate) const AUDIO_CODECS: &[&str] =
     &["aac", "mp3", "opus", "vorbis", "flac", "alac", "ac3", "eac3", "truehd", "dts", "pcm_s16le", "pcm_s24le", "mp2"];
 /// The most audio channels a profile that says nothing of them plays.
 const CHANNELS_UNSAID: u32 = 8;

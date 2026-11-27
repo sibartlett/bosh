@@ -15421,6 +15421,14 @@
           }
         }
       },
+      "AppChannels": {
+        "type": "string",
+        "description": "Which channels Jellyfin's apps list (Settings → Live TV).",
+        "enum": [
+          "all",
+          "favorites_and_pins"
+        ]
+      },
       "AppPasswordName": {
         "type": "object",
         "description": "Which app password.",
@@ -24628,7 +24636,8 @@
         "required": [
           "days_ahead",
           "buffer_minutes",
-          "buffer_megabytes"
+          "buffer_megabytes",
+          "jellyfin_channels"
         ],
         "properties": {
           "buffer_megabytes": {
@@ -24648,6 +24657,10 @@
             "format": "int32",
             "description": "Days of guide kept ahead, 1 to 14.",
             "minimum": 0
+          },
+          "jellyfin_channels": {
+            "$ref": "#/components/schemas/AppChannels",
+            "description": "Which channels Jellyfin's apps list (jellyfin.md#live-tv)."
           }
         }
       },
@@ -24681,6 +24694,17 @@
             "format": "int32",
             "description": "Days of guide kept ahead, 1 to 14.",
             "minimum": 0
+          },
+          "jellyfin_channels": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AppChannels",
+                "description": "Which channels Jellyfin's apps list."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false

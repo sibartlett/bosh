@@ -66,7 +66,7 @@ function signedIn(routes: Record<string, Handler> = {}, who: unknown = me) {
     "GET /api/v1/live/guides": () => ({ status: 200, body: { items: [] } }),
     "GET /api/v1/live/admin/groups": () => ({ status: 200, body: { items: [] } }),
     "GET /api/v1/live/groups": () => ({ status: 200, body: { items: [] } }),
-    "GET /api/v1/live/settings": () => ({ status: 200, body: { days_ahead: 7, buffer_minutes: 5, buffer_megabytes: 4096 } }),
+    "GET /api/v1/live/settings": () => ({ status: 200, body: { days_ahead: 7, buffer_minutes: 5, buffer_megabytes: 4096, jellyfin_channels: "all" } }),
     ...routes,
   });
 }
@@ -140,7 +140,7 @@ test("an Xtream provider is tested, then added", async () => {
 test("the pause buffer is set under the providers, with what it costs on disk", async () => {
   const sent = signedIn({
     "GET /api/v1/live/providers": () => ({ status: 200, body: { items: [provider()] } }),
-    "PUT /api/v1/live/settings": (body) => ({ status: 200, body: { days_ahead: 7, buffer_megabytes: 4096, ...(body as object) } }),
+    "PUT /api/v1/live/settings": (body) => ({ status: 200, body: { days_ahead: 7, buffer_megabytes: 4096, jellyfin_channels: "all", ...(body as object) } }),
   });
   start("/settings/live-tv");
   const minutes = await screen.findByRole("spinbutton", { name: "Pause buffer, in minutes" });

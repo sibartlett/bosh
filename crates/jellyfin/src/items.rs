@@ -340,8 +340,32 @@ async fn views(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
     if let Some(user) = q.get("userId") {
         check_user(&caller, user)?;
     }
-    let items: Vec<Item> = libraries(&jellyfin, &caller).await?.iter().map(|l| view(&jellyfin, l)).collect();
+    let mut items: Vec<Item> = libraries(&jellyfin, &caller).await?.iter().map(|l| view(&jellyfin, l)).collect();
+    // Live TV's trouble (said by `has_live`) leaves the libraries listed.
+    if crate::live_tv::has_live(&jellyfin, &caller).await.unwrap_or(false) {
+        items.push(live_view(&jellyfin).await);
+    }
     Ok(Json(QueryResult::all(items)))
+}
+
+/// Live TV's view, where apps open it from (jellyfin.md#live-tv).
+async fn live_view(jellyfin: &Jellyfin) -> Item {
+    let id = hex(crate::live_tv::view_id(jellyfin));
+    let name = i18n::Text::new("jellyfin.liveTv").render(jellyfin.language(None).await);
+    Item {
+        sort_name: Some(name.to_lowercase()),
+        name,
+        server_id: jellyfin.server_id(),
+        etag: Some(id.clone()),
+        id,
+        is_folder: true,
+        kind: "UserView",
+        collection_type: Some("livetv"),
+        media_type: "Unknown",
+        location_type: Some("Virtual"),
+        play_access: Some("Full"),
+        ..Item::default()
+    }
 }
 
 async fn user_views(
@@ -776,17 +800,23 @@ async fn user_items(
 }
 
 /// `/Items/{id}`: a movie or an episode with its media sources, a show, a
-/// season, or a view.
-async fn item(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<String>, q: Q) -> JfResult<Json<Item>> {
+/// season, a view, or Live TV's channel, program or view.
+async fn item(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<String>, q: Q) -> JfResult<Response> {
     if let Some(user) = q.get("userId") {
         check_user(&caller, user)?;
     }
     let id = parse(&id).ok_or(JfError::NotFound)?;
     if let Some(library) = libraries(&jellyfin, &caller).await?.iter().find(|l| l.id == id) {
-        return Ok(Json(view(&jellyfin, library)));
+        return Ok(Json(view(&jellyfin, library)).into_response());
     }
-    let work = named(&jellyfin, &caller, &[id]).await?.pop().ok_or(JfError::NotFound)?;
-    build(&jellyfin, &caller, vec![work], true).await?.into_iter().next().map(Json).ok_or(JfError::NotFound)
+    if let Some(work) = named(&jellyfin, &caller, &[id]).await?.pop() {
+        let item = build(&jellyfin, &caller, vec![work], true).await?.into_iter().next().ok_or(JfError::NotFound)?;
+        return Ok(Json(item).into_response());
+    }
+    if id == crate::live_tv::view_id(&jellyfin) && crate::live_tv::has_live(&jellyfin, &caller).await? {
+        return Ok(Json(live_view(&jellyfin).await).into_response());
+    }
+    crate::live_tv::item(&jellyfin, &caller, id).await?.ok_or(JfError::NotFound)
 }
 
 async fn user_item(
@@ -794,7 +824,7 @@ async fn user_item(
     caller: Caller,
     Path((user, id)): Path<(String, String)>,
     q: Q,
-) -> JfResult<Json<Item>> {
+) -> JfResult<Response> {
     check_user(&caller, &user)?;
     item(State(jellyfin), caller, Path(id), q).await
 }
@@ -1518,6 +1548,12 @@ async fn image_at(
 
 async fn picture(jellyfin: &Jellyfin, caller: MaybeCaller, id: &str, kind: &str) -> JfResult<Response> {
     let (Some(work), Some(kind)) = (parse(id), picture_kind(kind)) else { return Err(JfError::NotFound) };
+    // A channel's logo is its primary picture.
+    if kind == "poster"
+        && let Some(logo) = crate::live_tv::logo(jellyfin, &caller, work).await?
+    {
+        return Ok(logo);
+    }
     let Some(blobs) = &jellyfin.inner.blobs else { return Err(JfError::NotFound) };
     if let Some(caller) = caller.0
         && !jellyfin.inner.catalog.sees(&caller.limits.access, work).await?

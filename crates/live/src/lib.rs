@@ -13,6 +13,7 @@
 //! Matching programs to works is left for later: programs keep what it
 //! will match on (series and episode ids and numbers, a title and year).
 
+mod apps;
 mod build;
 mod edit;
 mod guide;
@@ -33,6 +34,10 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+pub use apps::{
+    APP_CHANNELS_AT_MOST, APP_PROGRAMS_AT_MOST, AppChannel, AppChannelPage, AppChannelQuery, AppChannels, AppProgram,
+    AppProgramPage, Kind, ProgramKinds, ProgramQuery,
+};
 pub use edit::{
     Apart, ChannelChange, ChoiceGroup, ChoiceRegion, EditorChannel, EditorFeed, EditorFilter, EditorPage, GroupChange,
     GroupEdit, LineupCounts, State,
@@ -187,14 +192,17 @@ impl Live {
 
     /// Live TV's settings.
     pub async fn settings(&self) -> Result<Settings, LiveError> {
-        let row = sqlx::query!("SELECT days_ahead, buffer_minutes, buffer_megabytes FROM live_settings WHERE id = 1")
-            .fetch_optional(self.0.db.read())
-            .await?;
+        let row = sqlx::query!(
+            "SELECT days_ahead, buffer_minutes, buffer_megabytes, jellyfin_channels FROM live_settings WHERE id = 1"
+        )
+        .fetch_optional(self.0.db.read())
+        .await?;
         let Some(row) = row else { return Ok(Settings::default()) };
         Ok(Settings {
             days_ahead: u32::try_from(row.days_ahead).unwrap_or(DAYS_AHEAD),
             buffer_minutes: u32::try_from(row.buffer_minutes).unwrap_or(BUFFER_MINUTES),
             buffer_megabytes: u32::try_from(row.buffer_megabytes).unwrap_or(BUFFER_MEGABYTES),
+            jellyfin_channels: AppChannels::named(&row.jellyfin_channels),
         })
     }
 
@@ -205,6 +213,7 @@ impl Live {
             days_ahead: change.days_ahead.unwrap_or(current.days_ahead),
             buffer_minutes: change.buffer_minutes.unwrap_or(current.buffer_minutes),
             buffer_megabytes: change.buffer_megabytes.unwrap_or(current.buffer_megabytes),
+            jellyfin_channels: change.jellyfin_channels.unwrap_or(current.jellyfin_channels),
         };
         if !(1..=DAYS_AHEAD_AT_MOST).contains(&settings.days_ahead) {
             return Err(invalid("days_ahead", "liveTv.invalid.daysAhead"));
@@ -217,12 +226,15 @@ impl Live {
         }
         let (days, minutes, megabytes) =
             (i64::from(settings.days_ahead), i64::from(settings.buffer_minutes), i64::from(settings.buffer_megabytes));
+        let jellyfin_channels = settings.jellyfin_channels.as_str();
         let mut tx = self.0.db.write().await?;
         sqlx::query!(
-            "UPDATE live_settings SET days_ahead = ?1, buffer_minutes = ?2, buffer_megabytes = ?3 WHERE id = 1",
+            "UPDATE live_settings SET days_ahead = ?1, buffer_minutes = ?2, buffer_megabytes = ?3, jellyfin_channels = ?4
+             WHERE id = 1",
             days,
             minutes,
-            megabytes
+            megabytes,
+            jellyfin_channels
         )
         .execute(&mut *tx)
         .await?;
@@ -372,11 +384,18 @@ pub struct Settings {
     pub buffer_minutes: u32,
     /// The most a tuner's pause buffer holds on disk, 64 to 65,536 MB.
     pub buffer_megabytes: u32,
+    /// Which channels Jellyfin's apps list (jellyfin.md#live-tv).
+    pub jellyfin_channels: AppChannels,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { days_ahead: DAYS_AHEAD, buffer_minutes: BUFFER_MINUTES, buffer_megabytes: BUFFER_MEGABYTES }
+        Self {
+            days_ahead: DAYS_AHEAD,
+            buffer_minutes: BUFFER_MINUTES,
+            buffer_megabytes: BUFFER_MEGABYTES,
+            jellyfin_channels: AppChannels::All,
+        }
     }
 }
 
@@ -390,6 +409,8 @@ pub struct SettingsChange {
     pub buffer_minutes: Option<u32>,
     /// The most a tuner's pause buffer holds on disk, 64 to 65,536 MB.
     pub buffer_megabytes: Option<u32>,
+    /// Which channels Jellyfin's apps list.
+    pub jellyfin_channels: Option<AppChannels>,
 }
 
 /// A provider, as administrators see it: never its address or credentials.

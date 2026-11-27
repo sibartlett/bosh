@@ -454,6 +454,29 @@ Against the Synology unless the results say otherwise.
 - Covers: [playback.md: streams](playback.md#streams),
   [jellyfin.md: playing](jellyfin.md#playing).
 
+**CLI-8 · Live TV in Swiftfin**
+- Set up: an IPTV provider (M3U with an XMLTV guide, or Xtream) with a
+  connection limit of 1, and a few hundred channels in several groups,
+  one of them sport; Swiftfin on the Apple TV and on an iPhone, signed in
+  as the same person; a member profile limited to one Live TV group.
+- Do: on the Apple TV, open Live TV: scroll the channels, open the guide,
+  and play a channel. Pause for a minute, then resume; change channel
+  three times; stop. Play one again, and on the iPhone play another.
+  Then in the web client take the connection over from the Apple TV.
+  Turn Settings → Live TV's channels for Jellyfin apps to Favorites and
+  pinned groups (through the API until the web client has the switch)
+  and open Live TV again. Sign in as the member profile.
+- Pass: the channels come in group order with their logos and what's on
+  now; the guide fills as it scrolls; a channel plays within a few
+  seconds and resumes after the pause; changing channel never shows
+  "every connection is in use". After stopping, the provider's
+  connection is free at once (Settings → Live TV shows nothing playing).
+  The iPhone shows that every connection is in use, or a playback error
+  (note which). Taken over, the Apple TV stops and says who took it. With
+  the setting on, only favorites and pinned groups are listed. The member
+  sees only their group's channels. Note Swiftfin's version.
+- Covers: [jellyfin.md: Live TV](jellyfin.md#live-tv).
+
 ## Other systems
 
 **FRE-1 · FreeBSD isn't watched** (only when someone builds it there; it

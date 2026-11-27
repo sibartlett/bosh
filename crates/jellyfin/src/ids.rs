@@ -49,6 +49,28 @@ impl Keys {
         self.id(&[b"jellyfin app", account.as_bytes(), token.as_bytes()])
     }
 
+    /// The id of `channel` as a media source given to the token `token`.
+    pub(crate) fn live_source(&self, token: Uuid, channel: Uuid) -> String {
+        hex(self.id(&[b"live source", token.as_bytes(), channel.as_bytes()]))
+    }
+
+    /// The id of the program starting on `channel` at `start` (ms since
+    /// 1970): the same each time it's listed.
+    pub(crate) fn program(&self, channel: Uuid, start: i64) -> Uuid {
+        self.id(&[b"program", channel.as_bytes(), &start.to_be_bytes()])
+    }
+
+    /// The Live TV view's id.
+    pub(crate) fn live_view(&self) -> Uuid {
+        self.id(&[b"live tv view"])
+    }
+
+    /// A tag naming `version` of a channel's logo, never the version itself
+    /// (it can be the logo's address).
+    pub(crate) fn logo_tag(&self, channel: Uuid, version: &str) -> String {
+        hex(self.id(&[b"logo", channel.as_bytes(), version.as_bytes()]))
+    }
+
     /// The device an app on `token` plays on, for playback's sessions: a
     /// device plays one session at a time.
     pub(crate) fn device(&self, token: Uuid, device_id: &str) -> Uuid {

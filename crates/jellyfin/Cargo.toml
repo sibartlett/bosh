@@ -16,7 +16,9 @@ futures-util.workspace = true
 # Media source ids and the server's id, keyed with the server's key.
 hmac = { version = "0.13.0", default-features = false }
 i18n.workspace = true
+jiff.workspace = true
 limits.workspace = true
+live.workspace = true
 metadata.workspace = true
 playback.workspace = true
 serde.workspace = true
@@ -37,6 +39,9 @@ db.workspace = true
 http-body-util = "0.1.5"
 integrations.workspace = true
 jobs.workspace = true
+live-api = { workspace = true, features = ["conformance"] }
+live-m3u.workspace = true
+live-xmltv.workspace = true
 metadata-tmdb = { workspace = true, features = ["test-util"] }
 scan.workspace = true
 sources-local.workspace = true

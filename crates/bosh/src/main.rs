@@ -432,7 +432,9 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         )
         // Jellyfin apps list and control the server's targets, and join
         // them (jellyfin.md#sessions-and-remote-control).
-        .with_targets(api.targets().clone());
+        .with_targets(api.targets().clone())
+        // and watch Live TV (jellyfin.md#live-tv).
+        .with_live(tuning.clone());
         // Jellyfin apps on the local network find the server by themselves
         // (jellyfin.md#discovery), unless Settings → Other apps turns it
         // off; a port another program has is said, never a failure.
@@ -470,6 +472,7 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         tokio::spawn(api.send_activity(tuning.changes()));
         tokio::spawn(api.send_live_endings(tuning.endings()));
         tokio::spawn(jellyfin.clone().tell_stops(playback.changes()));
+        tokio::spawn(jellyfin.clone().tell_live_endings(tuning.endings()));
         let mut working = tokio::spawn({
             let jobs = jobs.clone();
             async move {

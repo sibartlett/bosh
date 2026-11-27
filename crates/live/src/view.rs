@@ -21,14 +21,14 @@ pub struct Seeing {
 impl Seeing {
     /// The groups as SQLite's `hex()` writes their ids, as JSON, for
     /// `json_each`; `None` for every group.
-    fn groups_json(&self) -> Option<String> {
+    pub(crate) fn groups_json(&self) -> Option<String> {
         self.groups.as_ref().map(|groups| {
             let hex: Vec<String> = groups.iter().map(|g| g.simple().to_string().to_uppercase()).collect();
             serde_json::to_string(&hex).unwrap_or_else(|_| "[]".into())
         })
     }
 
-    fn sees(&self, group: Option<Uuid>) -> bool {
+    pub(crate) fn sees(&self, group: Option<Uuid>) -> bool {
         match (&self.groups, group) {
             (None, _) => true,
             (Some(groups), Some(group)) => groups.contains(&group),
