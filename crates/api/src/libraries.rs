@@ -1117,6 +1117,10 @@ pub(crate) struct WorkInfo {
     /// watched (specials apart): its badge.
     #[serde(skip_serializing_if = "Option::is_none")]
     left: Option<i64>,
+    /// Of a show's own episodes aired and here, those the profile has
+    /// watched: once one is, the badge counts those `left`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    watched_episodes: Option<i64>,
     /// Where the profile may resume it, if anywhere.
     #[serde(skip_serializing_if = "Option::is_none")]
     resume: Option<ResumeInfo>,
@@ -1233,12 +1237,14 @@ pub(crate) async fn cards_with(
             let facts = facts.remove(&w.id)?;
             let data = data.remove(&w.id).unwrap_or_default();
             let seasons = (w.kind == "show").then(|| seasons.get(&w.id).copied().unwrap_or(0));
-            let (watched, left) = match counts.get(&w.id) {
-                Some(c) if w.kind == "show" => {
-                    (c.episodes > 0 && c.episodes_watched >= c.episodes, Some(c.episodes - c.episodes_watched))
-                }
-                _ if w.kind == "show" => (false, Some(0)),
-                _ => (data.watched, None),
+            let (watched, left, watched_episodes) = match counts.get(&w.id) {
+                Some(c) if w.kind == "show" => (
+                    c.episodes > 0 && c.episodes_watched >= c.episodes,
+                    Some(c.episodes - c.episodes_watched),
+                    Some(c.episodes_watched),
+                ),
+                _ if w.kind == "show" => (false, Some(0), Some(0)),
+                _ => (data.watched, None, None),
             };
             let episode = places.remove(&w.id).map(|place| {
                 let last_number = with
@@ -1277,6 +1283,7 @@ pub(crate) async fn cards_with(
                 backdrop: backdrop.get(&pictured).cloned().map(|p| PictureInfo::new(pictured, p)),
                 watched,
                 left,
+                watched_episodes,
                 // A next episode not begun has no place to resume.
                 resume: data.resume.map(ResumeInfo::from).filter(|_| !next.contains(&w.id)),
                 episode,

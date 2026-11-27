@@ -98,6 +98,6 @@ export function rowLength(ms: number): string {
 
 /** How long a row runs: the provider's runtime, else its copy's, adding up two in one file. */
 export function runtimeOf(episode: EpisodeInfo): number | null {
-  // Two episodes in one file run as long as the file, not the first of them.
-  return episode.also?.length ? (episode.duration_ms ?? episode.runtime_ms ?? null) : (episode.runtime_ms ?? episode.duration_ms ?? null);
+  // Two episodes in one file: the server adds up both runtimes.
+  return episode.runtime_ms ?? episode.duration_ms ?? null;
 }

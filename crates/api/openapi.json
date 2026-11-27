@@ -20979,6 +20979,14 @@
             "type": "boolean",
             "description": "Whether the profile has watched it: for a show, every one of its\nown episodes aired and here (specials apart)."
           },
+          "watched_episodes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Of a show's own episodes aired and here, those the profile has\nwatched: once one is, the badge counts those `left`."
+          },
           "year": {
             "type": [
               "integer",

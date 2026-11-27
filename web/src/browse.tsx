@@ -64,11 +64,12 @@ export function PosterCard({ work, arriving = false }: { work: WorkSummary; arri
   const said = noted ?? (arriving ? "justFound" : null);
   // A show's badge is its episodes': how many aired here are left once
   // it's begun, or watched once every one is (DESIGN.md#poster).
-  const episodes = work.kind === "show" ? work.episodes : undefined;
-  const left = episodes ? Math.max(0, episodes.aired - episodes.watched) : 0;
-  const watched = episodes ? episodes.aired > 0 && left === 0 : !!work.watched;
-  const begun = !!episodes && (episodes.watched > 0 || episodes.begun) && left > 0;
-  const states = [watched ? t("poster.watched") : null, begun ? t("poster.left", { count: left }) : null, work.available ? null : t("poster.unavailable"), said && t(`poster.states.${said}`)].filter(Boolean);
+  const left = work.kind === "show" ? (work.left ?? 0) : 0;
+  const watched = !!work.watched;
+  const begun = left > 0 && (work.watched_episodes ?? 0) > 0;
+  const states = [watched ? t("poster.watched") : null, begun ? t("poster.left", { count: left }) : null, work.available ? null : t("poster.unavailable"), said && t(`poster.states.${said}`)].filter(
+    Boolean,
+  );
   const seasons = work.kind === "show" && work.seasons ? t("poster.seasons", { count: work.seasons }) : null;
   const label = [work.title, work.year, seasons, ...states].filter((part) => part != null).join(", ");
   const place = share(work.resume);
@@ -117,11 +118,7 @@ export function PosterCard({ work, arriving = false }: { work: WorkSummary; arri
       <strong>
         <bdi>{work.title}</bdi>
       </strong>
-      {(work.year != null || note || seasons) && (
-        <small>
-          {[work.year, seasons, note].filter((part) => part != null).join(" · ")}
-        </small>
-      )}
+      {(work.year != null || note || seasons) && <small>{[work.year, seasons, note].filter((part) => part != null).join(" · ")}</small>}
     </Link>
   );
 }
@@ -142,8 +139,7 @@ export function Shelf(props: { title: string; more?: { to: string; label: string
   useEffect(() => {
     const element = row.current;
     if (!element) return;
-    const look = () =>
-      setCan({ back: element.scrollLeft > 1, on: element.scrollLeft + element.clientWidth < element.scrollWidth - 1 });
+    const look = () => setCan({ back: element.scrollLeft > 1, on: element.scrollLeft + element.clientWidth < element.scrollWidth - 1 });
     look();
     element.addEventListener("scroll", look, { passive: true });
     const resized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(look);

@@ -36,7 +36,7 @@ const showWork = {
   copies: [],
 };
 
-const season = (number: number, counts: Partial<Record<"episodes" | "aired" | "copied" | "available" | "missing" | "watched" | "watched_here", number>>) => ({
+const season = (number: number, counts: Partial<Record<"episodes" | "aired" | "copied" | "available" | "missing" | "watched" | "left", number>>) => ({
   id: `season-${number}`,
   number,
   title: number === 0 ? "Specials" : `Season ${number}`,
@@ -47,7 +47,7 @@ const season = (number: number, counts: Partial<Record<"episodes" | "aired" | "c
   missing: 0,
   watched: 0,
   ...counts,
-  watched_here: counts.watched_here ?? counts.watched ?? 0,
+  left: counts.left ?? Math.max(0, (counts.copied ?? 3) - (counts.watched ?? 0)),
 });
 
 const show = {
@@ -71,6 +71,9 @@ const show = {
     { person: "p2", name: "Will Smith", role: "creator" },
   ],
   seasons: [season(1, { copied: 2, missing: 1, watched: 1 }), season(2, { episodes: 2, aired: 1, copied: 1 }), season(0, { episodes: 1, aired: 1, copied: 1 })],
+  episodes: 3,
+  watched_episodes: 1,
+  next: { id: "e2", season: 1, number: 2, title: "Work Drinks", why: "resume", duration_ms: 3_540_000, resume: { position_ms: 600_000, duration_ms: 3_540_000 } },
 };
 
 const episode = (id: string, number: number, title: string, more: Record<string, unknown> = {}) => ({
@@ -106,7 +109,7 @@ const seasonTwo = {
   number: 2,
   title: "Season 2",
   episodes: [
-    episode("e4", 1, "Last Stop", { also: [{ id: "e5", number: 2, title: "From Upshott with Love", watched: false }], duration_ms: 5_940_000, runtime_ms: null }),
+    episode("e4", 1, "Last Stop", { also: [{ id: "e5", number: 2, title: "From Upshott with Love", watched: false }], duration_ms: 5_940_000, runtime_ms: 5_940_000 }),
     episode("e6", 3, "Cleaning Up", { state: "to_air", copies: 0, available: false, date: "2099-01-01", still: null }),
   ],
 };
@@ -249,37 +252,57 @@ test("an episode's toggle marks it, and says so", async () => {
   expect(await screen.findByText("S1 E2, Work Drinks: watched.")).toBeTruthy();
 });
 
-test("Mark season marks its aired episodes here, not the missing one, and Undo puts them back", async () => {
-  const sent = signedIn({ "PUT /api/v1/works/e1/watched": marked, "PUT /api/v1/works/e2/watched": marked });
+test("Mark season marks the season at once, and Undo puts its marks back", async () => {
+  const sent = signedIn({
+    "PUT /api/v1/shows/s1/seasons/1/watched": () => ({
+      status: 200,
+      body: {
+        episodes: [
+          { id: "e1", watched: true },
+          { id: "e2", watched: true },
+        ],
+        undo: "u1",
+      },
+    }),
+  });
   const user = userEvent.setup();
   start("/works/s1/season-1");
 
   await user.click(await screen.findByRole("button", { name: "Mark season 1 as watched" }));
   expect(await screen.findByText("Season 1 marked as watched.")).toBeTruthy();
   const marks = () => sent.filter((s) => s.route.startsWith("PUT")).map((s) => [s.route, s.body]);
-  expect(marks()).toEqual(
-    expect.arrayContaining([
-      ["PUT /api/v1/works/e1/watched", { watched: true }],
-      ["PUT /api/v1/works/e2/watched", { watched: true }],
-    ]),
-  );
-  expect(marks()).toHaveLength(2);
+  expect(marks()).toEqual([["PUT /api/v1/shows/s1/seasons/1/watched", { watched: true }]]);
   await user.click(screen.getByRole("button", { name: "Undo" }));
   expect(await screen.findByText("Undone.")).toBeTruthy();
-  expect(marks().slice(2)).toEqual(
-    expect.arrayContaining([
-      ["PUT /api/v1/works/e1/watched", { watched: false, restore: "u1" }],
-      ["PUT /api/v1/works/e2/watched", { watched: false, restore: "u1" }],
-    ]),
-  );
+  expect(marks()[1]).toEqual(["PUT /api/v1/shows/s1/seasons/1/watched", { restore: "u1" }]);
   // The page stays on the season.
   expect(at.current).toBe("/works/s1/season-1");
+});
+
+test("Mark all as watched marks the whole show at once, with one Undo", async () => {
+  const sent = signedIn({
+    "PUT /api/v1/shows/s1/watched": () => ({ status: 200, body: { episodes: [{ id: "e1", watched: true }], undo: "u2" } }),
+  });
+  const user = userEvent.setup();
+  start("/works/s1");
+
+  await user.click(await screen.findByRole("button", { name: "More" }));
+  await user.click(screen.getByRole("button", { name: /Mark all as watched/ }));
+  await user.click(await screen.findByRole("button", { name: "Undo" }));
+  const marks = () => sent.filter((s) => s.route.startsWith("PUT")).map((s) => [s.route, s.body]);
+  await waitFor(() => expect(marks()).toHaveLength(2));
+  expect(marks()).toEqual([
+    ["PUT /api/v1/shows/s1/watched", { watched: true }],
+    ["PUT /api/v1/shows/s1/watched", { restore: "u2" }],
+  ]);
 });
 
 test("a limited profile sees only the episodes it may, with their own numbers", async () => {
   signedIn(
     {
       "GET /api/v1/shows/s1/seasons/1": () => ({ status: 200, body: { ...seasonOne, episodes: [seasonOne.episodes[0], seasonOne.episodes[2]] } }),
+      // The server's Next up passes over what the profile can't see.
+      "GET /api/v1/shows/s1": () => ({ status: 200, body: { ...show, next: { id: "e4", season: 2, number: 1, title: "Last Stop", why: "next" } } }),
     },
     member,
   );
@@ -295,7 +318,13 @@ test("caught up, Play plays from the start and the line says what's coming", asy
   signedIn({
     "GET /api/v1/shows/s1": () => ({
       status: 200,
-      body: { ...show, seasons: [season(1, { watched: 3 }), season(2, { episodes: 2, aired: 1, copied: 1, watched: 1 })] },
+      body: {
+        ...show,
+        seasons: [season(1, { watched: 3 }), season(2, { episodes: 2, aired: 1, copied: 1, watched: 1 })],
+        episodes: 4,
+        watched_episodes: 4,
+        next: { id: "e1", season: 1, number: 1, title: "Failure's Contagious", why: "caught_up", duration_ms: 2_700_000 },
+      },
     }),
     "GET /api/v1/shows/s1/seasons/1": () => ({ status: 200, body: { ...seasonOne, episodes: seasonOne.episodes.map((e) => ({ ...e, watched: true, state: "here", copies: 1, available: true })) } }),
   });
@@ -351,7 +380,8 @@ test("a show library's cards count the episodes left, and Filters go in the addr
               origin: "provider",
               ids: [],
               watched: false,
-              episodes: { aired: 9, watched: 5, begun: true },
+              left: 4,
+              watched_episodes: 5,
             },
             {
               id: "s2",
@@ -363,8 +393,9 @@ test("a show library's cards count the episodes left, and Filters go in the addr
               available: true,
               origin: "provider",
               ids: [],
-              watched: false,
-              episodes: { aired: 20, watched: 20, begun: true },
+              watched: true,
+              left: 0,
+              watched_episodes: 20,
             },
           ],
         },
@@ -423,7 +454,7 @@ test("search lists episodes apart, each opening its row on its show's page", asy
 });
 
 test("Continue Watching's episode card names the show, the episode and the time left, or Next episode", async () => {
-  const work = (id: string, title: string, number: number, resume?: { position_ms: number; duration_ms: number }) => ({
+  const work = (id: string, title: string, number: number, resume?: { position_ms: number; duration_ms: number }, next = false) => ({
     id,
     kind: "episode",
     title,
@@ -433,7 +464,7 @@ test("Continue Watching's episode card names the show, the episode and the time 
     ids: [],
     watched: false,
     ...(resume ? { resume } : {}),
-    show: { id: "s1", title: "Slow Horses", season: 5, number },
+    episode: { show: "s1", show_title: "Slow Horses", season: 5, number, next, duration_ms: 2_640_000 },
   });
   signedIn({
     "GET /api/v1/home": () => ({
@@ -446,7 +477,7 @@ test("Continue Watching's episode card names the show, the episode and the time 
             items: [
               work("e9", "Hello Goodbye", 3, { position_ms: 1_000_000, duration_ms: 2_600_000 }),
               work("e10", "Missiles", 4, { position_ms: 1_000_000, duration_ms: 2_640_000 }),
-              work("e11", "Circus", 5),
+              work("e11", "Circus", 5, undefined, true),
             ],
           },
         ],

@@ -18,7 +18,7 @@ import { timeLeft } from "../format";
 import { usePlayWhere } from "../play";
 import { Icon, Problem, Spinner } from "../ui";
 import { airDate, arrives, episodeCode, episodePath, lastOf, rowLength, rowNumber, rowTitle, runtimeOf, seasonName, SPECIALS, type EpisodeInfo, type SeasonDetail, type ShowDetail } from "./episodes";
-import { markable, markEpisodes, playable, seasonQuery } from "./progress";
+import { markable, markEpisode, markEpisodes, playable, seasonQuery } from "./progress";
 import { EpisodeQueueMenu, type Said } from "./queueSlot";
 
 export function Episodes({ show, season, episode, admin }: { show: ShowDetail; season: number; episode: number | null; admin: boolean }) {
@@ -145,7 +145,7 @@ function Season({ show, number, episode, admin }: { show: ShowDetail; number: nu
     setBusy(true);
     const watched = !all;
     try {
-      const undo = await markEpisodes(client, show.id, marks, watched);
+      const undo = await markEpisodes(client, show.id, { season: number }, watched);
       const name = specials ? t("season.specialsName") : seasonName(number);
       setSaid({
         message: watched ? t("season.marked", { name }) : t("season.unmarked", { name }),
@@ -160,20 +160,7 @@ function Season({ show, number, episode, admin }: { show: ShowDetail; number: nu
         },
       });
     } catch (error) {
-      // Those marked before it failed can be put back.
-      const undo = (error as { undo?: () => Promise<void> }).undo;
-      setSaid({
-        message: (error as Error).message,
-        ...(undo
-          ? {
-              undo: () =>
-                void undo().then(
-                  () => setSaid({ message: t("season.undone") }),
-                  (again: Error) => setSaid({ message: again.message }),
-                ),
-            }
-          : {}),
-      });
+      setSaid({ message: (error as Error).message });
     } finally {
       setBusy(false);
     }
@@ -273,7 +260,7 @@ function EpisodeRow(props: { show: ShowDetail; season: number; episode: EpisodeI
     setMarking(true);
     const watched = !episode.watched;
     try {
-      await markEpisodes(client, show.id, [episode], watched);
+      await markEpisode(client, show.id, episode, watched);
       setAnnounced(watched ? t("row.markedWatched", { code, title }) : t("row.markedUnwatched", { code, title }));
     } catch (error) {
       setAnnounced((error as Error).message);

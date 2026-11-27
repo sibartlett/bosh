@@ -19,9 +19,9 @@ import { isAdmin, useSetCurrentLibrary } from "../shell";
 import { Icon, kindIcon, Notice, Problem, Skeleton } from "../ui";
 import { useWaiting } from "../waiting";
 import { BackLink, Credits, longDate, MoreMenu, PlaybackLine, shownCopy, Unmatched, useMe, type Chosen, type Flash, type Note } from "../work";
-import { arrives, episodeCode, lastOf, numberFrom, rowTitle, runtimeOf, SPECIALS, type ShowDetail } from "./episodes";
+import { arrives, episodeCode, lastOf, numberFrom, rowTitle, SPECIALS, type ShowDetail } from "./episodes";
 import { Episodes } from "./Seasons";
-import { comingIn, comingSeason, markEpisodes, nextIn, nextSeason, openingSeason, playable, seasonQuery, showEpisodes, showQuery, type Place } from "./progress";
+import { comingIn, comingSeason, goingOn, markEpisodes, openingSeason, seasonQuery, showQuery } from "./progress";
 import "./shows.css";
 
 export function ShowPage({ work, season, episode }: { work: WorkDetail; season?: string; episode?: string }) {
@@ -42,11 +42,11 @@ export function ShowPage({ work, season, episode }: { work: WorkDetail; season?:
 /** The episodes of the show's own seasons, counted: watched, here and aired, and aired but missing. */
 function counts(show: ShowDetail) {
   const own = show.seasons.filter((s) => s.number !== SPECIALS);
-  const sum = (key: "watched_here" | "copied" | "missing" | "episodes") => own.reduce((n, s) => n + s[key], 0);
+  const sum = (key: "missing" | "episodes") => own.reduce((n, s) => n + s[key], 0);
   return {
     seasons: own.length,
-    watched: sum("watched_here"),
-    here: sum("copied"),
+    watched: show.watched_episodes,
+    here: show.episodes,
     missing: sum("missing"),
     episodes: sum("episodes"),
   };
@@ -74,36 +74,23 @@ function Loaded({ work, show, season, episode }: { work: WorkDetail; show: ShowD
   const waiting = unidentified && known === true;
   const count = counts(show);
 
-  // Next up, and what's coming once the profile is caught up.
-  const nextNumber = nextSeason(show);
+  // Next up, as the server has it, and what's coming once the profile is caught up.
+  const plays = show.next ?? null;
+  const going = goingOn(show);
   const comingNumber = comingSeason(show);
-  const firstNumber = show.seasons.find((s) => s.number !== SPECIALS && s.copied > 0)?.number ?? null;
-  const nextQuery = useQuery({
-    ...seasonQuery(show.id, nextNumber ?? 0),
-    enabled: nextNumber !== null,
-  });
-  const next: Place | null = nextQuery.data ? nextIn(nextQuery.data) : null;
   const comingQuery = useQuery({
     ...seasonQuery(show.id, comingNumber ?? 0),
-    enabled: nextNumber === null && comingNumber !== null,
+    enabled: !going && comingNumber !== null,
   });
   const coming = comingQuery.data ? comingIn(comingQuery.data) : null;
-  const firstQuery = useQuery({
-    ...seasonQuery(show.id, firstNumber ?? 0),
-    enabled: nextNumber === null && firstNumber !== null,
-  });
-  const first = firstQuery.data?.episodes.find(playable);
-  const plays: Place | null = next ?? (first && firstQuery.data ? { season: firstQuery.data.number, episode: first } : null);
   const playsDetail = useQuery({
-    ...workQuery(plays?.episode.id ?? ""),
+    ...workQuery(plays?.id ?? ""),
     enabled: !!plays,
   });
-  // Play's episode couldn't be had: said, with Try again, in Play's place.
-  const playsError = nextNumber !== null ? nextQuery.error : firstNumber !== null ? firstQuery.error : null;
   // A copy or track chosen was for that episode's file: another episode starts afresh.
-  const [choiceFor, setChoiceFor] = useState(plays?.episode.id);
-  if (choiceFor !== plays?.episode.id) {
-    setChoiceFor(plays?.episode.id);
+  const [choiceFor, setChoiceFor] = useState(plays?.id);
+  if (choiceFor !== plays?.id) {
+    setChoiceFor(plays?.id);
     setChosen({ copy: "best" });
   }
 
@@ -119,24 +106,18 @@ function Loaded({ work, show, season, episode }: { work: WorkDetail; show: ShowD
   const creators = show.credits.filter((c) => c.role === "creator");
 
   // Play: the next episode, else the first from the start.
-  const code = plays ? episodeCode(plays.season, plays.episode.number, lastOf(plays.episode)) : undefined;
-  const resume = next?.episode.resume && !next.episode.watched ? next.episode.resume : null;
-  const length = plays ? runtimeOf(plays.episode) : null;
-  const playNote = next
+  const code = plays ? episodeCode(plays.season, plays.number ?? null) : undefined;
+  const resume = plays?.why === "resume" ? (plays.resume ?? null) : null;
+  const title = plays?.title ?? "";
+  const playNote = going
     ? resume?.duration_ms
-      ? t("next.going", {
-          title: rowTitle(next.episode),
-          left: timeLeft(resume.position_ms, resume.duration_ms),
-        })
-      : length
-        ? t("next.notBegun", {
-            title: rowTitle(next.episode),
-            length: duration(length),
-          })
-        : t("next.titleOnly", { title: rowTitle(next.episode) })
+      ? t("next.going", { title, left: timeLeft(resume.position_ms, resume.duration_ms) })
+      : plays?.duration_ms
+        ? t("next.notBegun", { title, length: duration(plays.duration_ms) })
+        : t("next.titleOnly", { title })
     : undefined;
   const caughtUp =
-    nextNumber === null
+    !going && (plays?.why === "caught_up" || !plays)
       ? coming
         ? t("next.caughtUp", {
             code: episodeCode(coming.season, coming.episode.number, lastOf(coming.episode)),
@@ -159,8 +140,7 @@ function Loaded({ work, show, season, episode }: { work: WorkDetail; show: ShowD
     close();
     const watched = !allWatched;
     try {
-      const episodes = await showEpisodes(client, show);
-      const undo = await markEpisodes(client, show.id, episodes, watched);
+      const undo = await markEpisodes(client, show.id, "show", watched);
       setNote({
         message: watched ? t("mark.allWatched") : t("mark.allUnwatched"),
         undo: () => {
@@ -173,17 +153,6 @@ function Loaded({ work, show, season, episode }: { work: WorkDetail; show: ShowD
     } catch (error) {
       setNote(null);
       setFlash({ tone: "problem", title: (error as Error).message });
-      // Those marked before it failed can be put back.
-      const undo = (error as { undo?: () => Promise<void> }).undo;
-      if (undo)
-        setNote({
-          message: watched ? t("mark.someWatched") : t("mark.someUnwatched"),
-          undo: () =>
-            void undo().then(
-              () => setNote({ message: t("work:mark.undone") }),
-              (again: Error) => setFlash({ tone: "problem", title: again.message }),
-            ),
-        });
     }
   };
 
@@ -272,35 +241,19 @@ function Loaded({ work, show, season, episode }: { work: WorkDetail; show: ShowD
           <div className="sheet-actions">
             {plays ? (
               <PlayButton
-                work={plays.episode.id}
-                title={t("player.title", {
-                  show: show.title,
-                  code,
-                  title: rowTitle(plays.episode),
-                })}
+                work={plays.id}
+                title={t("player.title", { show: show.title, code, title })}
                 resume={resume}
-                available={plays.episode.available}
+                available={show.available}
                 choice={choice}
-                code={next ? code : undefined}
+                code={going ? code : undefined}
                 note={playNote}
               />
             ) : count.here === 0 && !caughtUp ? (
               <p className="next-note">{t("next.noneHere")}</p>
-            ) : playsError ? (
-              <Problem error={playsError} retry={() => void (nextNumber !== null ? nextQuery.refetch() : firstQuery.refetch())} />
             ) : null}
             {plays && resume && (
-              <FromTheStart
-                work={plays.episode.id}
-                title={t("player.title", {
-                  show: show.title,
-                  code,
-                  title: rowTitle(plays.episode),
-                })}
-                label={t("next.fromStartOf", { code })}
-                available={plays.episode.available}
-                choice={choice}
-              />
+              <FromTheStart work={plays.id} title={t("player.title", { show: show.title, code, title })} label={t("next.fromStartOf", { code })} available={show.available} choice={choice} />
             )}
             <MoreMenu
               work={work}

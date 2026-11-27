@@ -31,7 +31,10 @@ export function HomePage({ me }: { me: Me }) {
   const libraries = useQuery(librariesQuery);
   const scanning = useScanning();
   const home = useQuery({ ...homeQuery, refetchInterval: scanning.size > 0 ? fillEvery : false });
-  const arrived = useArrivals(home.data?.rows.flatMap((row) => row.items.map((work) => work.id)), scanning.size > 0);
+  const arrived = useArrivals(
+    home.data?.rows.flatMap((row) => row.items.map((work) => work.id)),
+    scanning.size > 0,
+  );
   // A failure after they're shown leaves them shown, and says so above.
   if (home.error && !home.data) return <Problem error={home.error} retry={() => void home.refetch()} />;
   if (libraries.error && !libraries.data) return <Problem error={libraries.error} retry={() => void libraries.refetch()} />;
@@ -152,8 +155,9 @@ function ContinueRow({ row, items, arrived }: { row: HomeRow; items: WorkInfo[];
   const takeOff = (work: WorkInfo, next: string) => {
     // Off at once; the server's Home follows.
     void client.cancelQueries({ queryKey: homeQuery.queryKey });
-    client.setQueryData<{ rows: HomeRow[] }>(homeQuery.queryKey, (before) =>
-      before && { ...before, rows: before.rows.map((r) => (r.kind === "continue_watching" ? { ...r, items: r.items.filter((w) => w.id !== work.id) } : r)) },
+    client.setQueryData<{ rows: HomeRow[] }>(
+      homeQuery.queryKey,
+      (before) => before && { ...before, rows: before.rows.map((r) => (r.kind === "continue_watching" ? { ...r, items: r.items.filter((w) => w.id !== work.id) } : r)) },
     );
     setRemoved({ work: work.id, title: work.title });
     setFocusNext(next);
@@ -187,12 +191,7 @@ function ContinueRow({ row, items, arrived }: { row: HomeRow; items: WorkInfo[];
       {removed && "work" in removed && (
         <>
           <Trans t={t} i18nKey="continue.removed" components={{ title: <bdi>{removed.title}</bdi> }} />{" "}
-          <button
-            ref={undoButton}
-            type="button"
-            className="link-button"
-            onClick={() => putBack(removed.work)}
-          >
+          <button ref={undoButton} type="button" className="link-button" onClick={() => putBack(removed.work)}>
             {t("continue.undo")}
           </button>
         </>
@@ -233,11 +232,14 @@ function ContinueRow({ row, items, arrived }: { row: HomeRow; items: WorkInfo[];
  */
 function Hero({ work }: { work: WorkInfo }) {
   const { t } = useTranslation("home");
-  const runtime = work.resume?.duration_ms ? duration(work.resume.duration_ms) : null;
   // An episode leads with its show, and its row is its details.
   const show = episodeOf(work);
-  const title = show?.title ?? work.title;
-  const details = show ? episodePath(show.id, show.season ?? 1, show.number) : `/works/${work.id}`;
+  // The show's next episode, not begun, plays from the start.
+  const resume = show?.next ? null : work.resume;
+  const length = show ? (show.duration_ms ?? work.resume?.duration_ms) : work.resume?.duration_ms;
+  const runtime = length ? duration(length) : null;
+  const title = show?.show_title ?? work.title;
+  const details = show ? episodePath(show.show, show.season ?? 1, show.number) : `/works/${work.id}`;
   return (
     <section className="hero" aria-label={t("hero.continue", { title })}>
       {work.backdrop && <Picture className="backdrop" src={work.backdrop.address} eager />}
@@ -254,7 +256,7 @@ function Hero({ work }: { work: WorkInfo }) {
           </p>
         )}
         <div className="hero-actions">
-          <PlayButton work={work.id} title={show ? `${title} · ${episodeLine(work, show)}` : work.title} resume={work.resume} available={work.available} onArt />
+          <PlayButton work={work.id} title={show ? `${title} · ${episodeLine(work, show)}` : work.title} resume={resume} available={work.available} onArt />
           <Link className="detail-link" to={details}>
             {t("hero.details")}
           </Link>

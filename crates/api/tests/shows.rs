@@ -433,7 +433,17 @@ async fn a_show_library_filters_by_watch_status_and_genre() {
     };
     let at = |query: &str| format!("/api/v1/libraries/{}/works?{query}", s.library);
     assert_eq!(titles(s.get(&at("watch=not_started")).await), ["The Office", "Severance"], "by sort title");
+    let card =
+        |list: Value| list["items"].as_array().unwrap().iter().find(|w| w["title"] == "Severance").unwrap().clone();
+    let before = card(s.get(&at("")).await);
+    assert_eq!(
+        (before["left"].as_i64(), before["watched_episodes"].as_i64()),
+        (Some(2), Some(0)),
+        "not begun: no badge"
+    );
     mark(&s, s.work("episode", "Good News About Hell").await).await;
+    let after = card(s.get(&at("")).await);
+    assert_eq!((after["left"].as_i64(), after["watched_episodes"].as_i64()), (Some(1), Some(1)), "begun: one left");
     assert_eq!(titles(s.get(&at("watch=started")).await), ["Severance"]);
     assert_eq!(titles(s.get(&at("watch=not_started")).await), ["The Office"]);
     mark(&s, s.work("episode", "Half Loop").await).await;

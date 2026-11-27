@@ -61,9 +61,7 @@
     "allAsUnwatched": "Mark all as unwatched",
     "allHint": "Its aired episodes here, at once",
     "allWatched": "Marked every episode as watched.",
-    "allUnwatched": "Marked every episode as unwatched.",
-    "someWatched": "Some episodes were marked as watched before it stopped.",
-    "someUnwatched": "Some episodes were marked as unwatched before it stopped."
+    "allUnwatched": "Marked every episode as unwatched."
   },
   "story": {
     "createdBy": "Created by",
