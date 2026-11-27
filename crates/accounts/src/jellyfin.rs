@@ -87,6 +87,11 @@ pub struct TokenViewer {
     pub role: Role,
     /// The device it signed in on, as the app named it.
     pub device_id: String,
+    /// The app, its version and the device, as the app named them
+    /// ("Swiftfin", "1.3", "Living room").
+    pub app: String,
+    pub version: String,
+    pub device: String,
 }
 
 /// A name from an app: unprintable characters out, cut to
@@ -252,7 +257,7 @@ impl Accounts {
         let hash = hash_token(&token.to_ascii_lowercase());
         let row = sqlx::query!(
             r#"SELECT t.id AS "id: Uuid", t.account_id AS "account: Uuid", t.profile_id AS "profile: Uuid",
-                      t.device_id, t.last_used, p.role, a.disabled AS "disabled: bool",
+                      t.device_id, t.app, t.version, t.device, t.last_used, p.role, a.disabled AS "disabled: bool",
                       a.password_change_needed AS "password_change_needed: bool"
                FROM jellyfin_tokens t JOIN accounts a ON a.id = t.account_id JOIN profiles p ON p.id = t.profile_id
                WHERE t.token_hash = ?1"#,
@@ -267,6 +272,9 @@ impl Accounts {
             profile: row.profile,
             role: Role::from_number(row.role),
             device_id: row.device_id,
+            app: row.app,
+            version: row.version,
+            device: row.device,
         };
         self.still_good(viewer, row.last_used, row.disabled || row.password_change_needed, used).await
     }
@@ -276,7 +284,7 @@ impl Accounts {
     pub async fn jellyfin_token_by_id(&self, id: Uuid) -> Result<Option<TokenViewer>, AccountsError> {
         let row = sqlx::query!(
             r#"SELECT t.id AS "id: Uuid", t.account_id AS "account: Uuid", t.profile_id AS "profile: Uuid",
-                      t.device_id, t.last_used, p.role, a.disabled AS "disabled: bool",
+                      t.device_id, t.app, t.version, t.device, t.last_used, p.role, a.disabled AS "disabled: bool",
                       a.password_change_needed AS "password_change_needed: bool"
                FROM jellyfin_tokens t JOIN accounts a ON a.id = t.account_id JOIN profiles p ON p.id = t.profile_id
                WHERE t.id = ?1"#,
@@ -291,6 +299,9 @@ impl Accounts {
             profile: row.profile,
             role: Role::from_number(row.role),
             device_id: row.device_id,
+            app: row.app,
+            version: row.version,
+            device: row.device,
         };
         self.still_good(viewer, row.last_used, row.disabled || row.password_change_needed, true).await
     }

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE history SET ended = MAX(updated, started) WHERE ended IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "0a3496ee3fc85a923af833f2728ec8d0368bd1515e65f108db1442200270c44d"
+}

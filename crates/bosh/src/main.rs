@@ -308,6 +308,14 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         if let Err(err) = playback.load_settings().await {
             tracing::error!("the playback settings can't be read, so the defaults hold: {err}");
         }
+        // Plays a stop left open end where they were last written: nothing
+        // plays yet (web.md#activity).
+        if let Err(err) = playback.close_open_plays().await {
+            tracing::error!("History's plays left open can't be closed: {err}");
+        }
+        // The server's numbers for Activity, read every 10 seconds
+        // (ops.md#metrics).
+        let machine = playback::Machine::new(playback.clone(), folder.path().to_path_buf());
         // Works' ages from their ratings, for age limits: those written
         // before ratings were read, or since the table changed.
         if let Err(err) = catalog.rate_all().await {
@@ -351,6 +359,8 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
             .schedule(metadata::Fetcher::schedule())
             .handler(prober)
             .schedule(playback::Prober::schedule())
+            .handler(playback.prune_handler())
+            .schedule(playback::Playback::prune_schedule())
             .build();
         let (jellyfin_catalog, jellyfin_blobs, jellyfin_seer) = (catalog.clone(), blobs.clone(), seer.clone());
         // A restore, once it's ready, asks for this.
@@ -384,6 +394,7 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         .with_blobs(blobs)
         .with_fetcher(fetcher)
         .with_playback(playback.clone())
+        .with_machine(machine.clone())
         .with_casting(casting)
         .with_scans(scanner, watcher.clone())
         .with_backups(backups.clone(), restart.clone());
@@ -411,6 +422,7 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         // Sessions' progress is written every 10 seconds, and all of it at
         // the stop, before the transcoder and the database go.
         let (stop_playback, playback_stopping) = tokio::sync::watch::channel(false);
+        let mut measuring = tokio::spawn(machine.run(playback::SystemMeasure::new(), playback_stopping.clone()));
         let mut playing = tokio::spawn(playback.run(playback_stopping));
         let mut serving = tokio::spawn(api.serve(listener));
         let (stop_watching, watching_stopping) = tokio::sync::watch::channel(false);
@@ -484,6 +496,7 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
             opening.abort();
             stop_watching_locations(&stop_watching, &mut watching).await;
             stop_playback_sessions(&stop_playback, &mut playing).await;
+            stop_measuring(&mut measuring).await;
             stop_managed_transcoder(&stop_transcoder, &mut transcoding).await;
             close_connections(&connections).await;
             db.close().await;
@@ -524,6 +537,9 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         stop_watching_locations(&stop_watching, &mut watching).await;
         // Before the transcoder, whose jobs the sessions end.
         stop_playback_sessions(&stop_playback, &mut playing).await;
+        // Its last minute is kept before the database closes; the same
+        // stop as the sessions' ends it.
+        stop_measuring(&mut measuring).await;
         // After the jobs, which may be waiting on a probe.
         stop_managed_transcoder(&stop_transcoder, &mut transcoding).await;
         close_connections(&connections).await;
@@ -645,6 +661,15 @@ async fn stop_playback_sessions(stop: &tokio::sync::watch::Sender<bool>, running
     stop.send_replace(true);
     if tokio::time::timeout(CLOSE_WAIT, running).await.is_err() {
         tracing::warn!("playback sessions still ending after {} s are left", CLOSE_WAIT.as_secs());
+    }
+}
+
+/// Waits for the server's numbers to keep their last minute (the playback
+/// stop ends them), no longer than [`CLOSE_WAIT`].
+async fn stop_measuring(running: &mut tokio::task::JoinHandle<()>) {
+    if tokio::time::timeout(CLOSE_WAIT, &mut *running).await.is_err() {
+        tracing::warn!("the server's numbers were still being kept after {} s", CLOSE_WAIT.as_secs());
+        running.abort();
     }
 }
 

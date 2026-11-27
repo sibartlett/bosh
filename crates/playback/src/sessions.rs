@@ -47,6 +47,7 @@ use uuid::Uuid;
 use crate::automatic::{self, Automatic, Lowered, Measures, Observed};
 use crate::choices;
 use crate::decide::{Asked, Converter, Decision, Delivery, Input, Method, NotPlayable, Reason, Subtitles, decide};
+use crate::history::{PlayRow, Record};
 use crate::network::{NetworkId, NetworkMemory};
 use crate::output::StreamOut;
 use crate::parts;
@@ -232,6 +233,8 @@ struct Session {
     parts: Vec<SessionPart>,
     /// Set once the profile's limits end it: its files being sent stop.
     cut: watch::Sender<bool>,
+    /// Its play, as History keeps it.
+    record: Record,
 }
 
 /// A part of the copy a session plays.
@@ -1504,6 +1507,7 @@ impl Playback {
             subtitles_asked: candidate.asked,
             parts,
             cut: watch::channel(false).0,
+            record: Record::new(self.inner.context.new_id(), self.wall_ms()),
         };
         Ok((session, adaptive, output))
     }
@@ -1683,6 +1687,18 @@ impl Playback {
                         .filter(|s| s.ended.is_none() && is_replaced(s, who, replaces))
                         .map(|s| s.id)
                         .collect();
+                    // The same work again on the device, or in the session
+                    // it replaces: the same play, carried on.
+                    let carried = replaced
+                        .iter()
+                        .filter_map(|old| state.sessions.get(old))
+                        .filter(|old| old.work == session.work && !old.record.handed)
+                        .max_by_key(|old| (Some(old.id) == replaces, old.played))
+                        .map(|old| old.id);
+                    if let Some(old) = carried.and_then(|old| state.sessions.get_mut(&old)) {
+                        session.record = old.record.carried(old.state, now.saturating_sub(old.last_report));
+                        old.record.handed = true;
+                    }
                     let mut ended = Vec::new();
                     for old in replaced {
                         // The one it replaces, on this device, plays on while
@@ -1779,6 +1795,9 @@ impl Playback {
                 return Ok(answer);
             }
             let changed = report.state != session.state;
+            session.record.note(session.state, since);
+            session.record.dirty |= changed || report.state == PlayState::Playing;
+            session.record.shown |= report.state == PlayState::Playing;
             session.dirty |= position != session.position || changed;
             session.position = position;
             session.state = report.state;
@@ -2165,8 +2184,21 @@ impl Playback {
             }
             state.plays.retain(|_, times| times.back().is_some_and(|t| now.saturating_sub(*t) < REPORT_EVERY));
             // Ended ones too: a write that failed as one ended is tried
-            // again.
-            let dirty: Vec<Uuid> = state.sessions.values().filter(|s| s.dirty).map(|s| s.id).collect();
+            // again. And those playing, whose play's length History shows.
+            let dirty: Vec<Uuid> = state
+                .sessions
+                .values()
+                .filter(|s| s.dirty || s.record.dirty || (s.ended.is_none() && s.state == PlayState::Playing))
+                .map(|s| s.id)
+                .collect();
+            for id in &dirty {
+                if let Some(session) = state.sessions.get_mut(id)
+                    && session.ended.is_none()
+                    && session.state == PlayState::Playing
+                {
+                    session.record.dirty = true;
+                }
+            }
             (ended, dirty)
         };
         for ended in ended {
@@ -2328,6 +2360,18 @@ impl Playback {
         self.state().sessions.values().filter(|s| s.ended.is_none()).count()
     }
 
+    /// The live sessions through the transcoder now, and of them those
+    /// converting video, for Activity's numbers. A session kept playing
+    /// while the one replacing it gets ready counts as that one.
+    pub fn conversions_now(&self) -> (usize, usize) {
+        let state = self.state();
+        let live = state
+            .sessions
+            .values()
+            .filter(|s| s.ended.is_none() && s.kept.is_none_or(|(by, _)| !is_live(&state, by)) && s.method.is_stream());
+        live.fold((0, 0), |(streams, video), s| (streams + 1, video + usize::from(s.method.converts_video())))
+    }
+
     /// How many people are watching now: the profiles with a live session,
     /// each once, for a restore's warning. A count, never who.
     pub fn watching(&self) -> usize {
@@ -2364,6 +2408,7 @@ impl Playback {
     /// the work isn't marked watched in it already.
     async fn write_now(&self, id: Uuid) {
         let _one_at_a_time = self.inner.writing.lock().await;
+        self.write_play_of(id).await;
         let played = {
             let mut state = self.state();
             let Some(session) = state.sessions.get_mut(&id) else { return };
@@ -2397,6 +2442,65 @@ impl Playback {
                 }
             }
         }
+    }
+}
+
+impl Playback {
+    /// Writes a session's play to History if it changed since it was last
+    /// written: once it has played, and not after a session replacing it
+    /// carried it on.
+    async fn write_play_of(&self, id: Uuid) {
+        let (now, wall) = (self.now(), self.wall_ms());
+        let row = {
+            let mut state = self.state();
+            let Some(session) = state.sessions.get_mut(&id) else { return };
+            let record = &mut session.record;
+            if !record.dirty || !record.shown || record.handed {
+                // Nothing to write, now or later, until it plays.
+                record.dirty = false;
+                return;
+            }
+            let record = &session.record;
+            let since = session.ended.unwrap_or(now).saturating_sub(session.last_report);
+            let ended = session.ended.map(|at| wall - i64::try_from(now.saturating_sub(at).as_millis()).unwrap_or(0));
+            let row = PlayRow {
+                id: record.id,
+                profile: session.profile,
+                work: session.work,
+                copy: session.copy,
+                device: session.device,
+                method: session.method.as_str(),
+                started: record.started,
+                played: record.played_at(session.state, since),
+                position: session.position,
+                duration: session.duration,
+                finished: session.watched || past_watched(session.position, session.duration),
+                ended,
+                updated: wall,
+            };
+            session.record.dirty = false;
+            row
+        };
+        if let Err(err) = self.write_play(&row).await {
+            tracing::warn!(session = %id, "a play can't be written to History: {err}");
+            if let Some(session) = self.state().sessions.get_mut(&id) {
+                session.record.dirty = true;
+            }
+        }
+    }
+
+    pub(crate) fn db(&self) -> &db::Db {
+        &self.inner.db
+    }
+
+    pub(crate) fn context(&self) -> &Context {
+        &self.inner.context
+    }
+
+    /// The time of day, in ms since 1970.
+    pub(crate) fn wall_ms(&self) -> i64 {
+        let since = self.inner.context.clock().now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+        i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
     }
 }
 
@@ -2472,6 +2576,7 @@ fn conversions_limit(
 fn end(state: &mut State, id: Uuid, now: Duration) -> Option<Ended> {
     let session = state.sessions.get_mut(&id).filter(|s| s.ended.is_none())?;
     session.ended = Some(now);
+    session.record.dirty = true;
     let jobs = match &session.stream {
         Stream::Hls { transcoder, jobs, .. } => Some((transcoder.clone(), jobs.clone())),
         Stream::Files(_) => None,

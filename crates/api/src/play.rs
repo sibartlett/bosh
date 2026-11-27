@@ -631,6 +631,7 @@ pub(crate) async fn play(
         direct_only: false,
         limits: crate::profile_limits::play_limits(effective),
     };
+    crate::history::describe_browser(&state, &headers, body.device).await;
     match playback.play(Who { profile: viewer.profile, device: body.device }, request).await {
         Ok(played) => Json(Decision::new(played)).into_response(),
         Err(err) => play_error(err),

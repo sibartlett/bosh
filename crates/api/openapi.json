@@ -1245,6 +1245,233 @@
         "x-access": "admin_session"
       }
     },
+    "/api/v1/activity/dashboard": {
+      "get": {
+        "tags": [
+          "activity"
+        ],
+        "summary": "The dashboard over the last 24 hours (by hour) or 7 or 30 days (by day),\nin the server's time zone: sessions by how they play (for hours, the\nmost at once; for days, the plays started), the video conversions at\nonce against the limit and the share the hardware made, and the\nprocessor and memory, the computer's and Bosh's. Everyone's: the\nnumbers are the whole server's.",
+        "operationId": "get_activity_dashboard",
+        "parameters": [
+          {
+            "name": "range",
+            "in": "query",
+            "description": "`24h` (by hour, the default), `7d` or `30d` (by day).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The series",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`range` isn't one of them",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server reads no numbers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/activity/history": {
+      "get": {
+        "tags": [
+          "activity"
+        ],
+        "summary": "Plays across the server the caller may see, newest first, 50 at a time,\nfiltered by profile, library and device, with the filters' choices. The\nowner sees everyone's; another administrator sees members' accounts'\nand their own account's.",
+        "operationId": "get_activity_history",
+        "parameters": [
+          {
+            "name": "profile",
+            "in": "query",
+            "description": "Only this profile's plays.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "library",
+            "in": "query",
+            "description": "Only plays of copies in this library.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "device",
+            "in": "query",
+            "description": "Only plays on a device of this name, as `choices.devices` lists it.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "The page after this one: an earlier answer's `next`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of plays",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A filter can't be read; `details.fields` names the cursor when it's `before`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no playback",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/activity/server": {
+      "get": {
+        "tags": [
+          "activity"
+        ],
+        "summary": "The server's numbers now, and the last hour's, a sample every 10\nseconds: the computer's and Bosh's processor and memory, the\ntranscoder's streams and video conversions against their limits, and\nfree space, a row per disk naming what Bosh keeps there.",
+        "operationId": "get_activity_server",
+        "responses": {
+          "200": {
+            "description": "The numbers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerNumbers"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server reads no numbers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
     "/api/v1/auth/confirm": {
       "post": {
         "tags": [
@@ -7648,6 +7875,211 @@
         "x-access": "session"
       }
     },
+    "/api/v1/server/history": {
+      "get": {
+        "tags": [
+          "activity"
+        ],
+        "summary": "How long History's plays are kept (Settings → Server → History).",
+        "operationId": "get_history_kept",
+        "responses": {
+          "200": {
+            "description": "How long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryKept"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no playback",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      },
+      "put": {
+        "tags": [
+          "activity"
+        ],
+        "summary": "Sets how long History's plays are kept. Shortening it removes the plays\nolder than that within the hour (ask how many first:\n`/server/history/kept-out`); lengthening it brings back nothing\nalready removed.",
+        "operationId": "set_history_kept",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HistoryKept"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryKept"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't how long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`keep` isn't one of them",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no playback",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/server/history/kept-out": {
+      "get": {
+        "tags": [
+          "activity"
+        ],
+        "summary": "How many plays keeping them for `keep` would remove now, and from\nbefore when: for the question before shortening it (\"Remove 4,212\nplays from before 26 November 2025?\").",
+        "operationId": "get_history_kept_out",
+        "parameters": [
+          {
+            "name": "keep",
+            "in": "query",
+            "description": "`3m`, `1y`, `2y` or `forever`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What would go",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeptOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`keep` isn't one of them",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no playback",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
     "/api/v1/server/settings": {
       "get": {
         "tags": [
@@ -10021,6 +10453,96 @@
           "safari"
         ]
       },
+      "BucketView": {
+        "type": "object",
+        "description": "An hour or a day of the dashboard.",
+        "required": [
+          "start",
+          "plays",
+          "video_conversions"
+        ],
+        "properties": {
+          "cpu_bosh": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "cpu_computer": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The processor, on average, 0 to 100; none without samples."
+          },
+          "memory_bosh": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "memory_total": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "memory_used": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Memory, on average, in bytes."
+          },
+          "plays": {
+            "$ref": "#/components/schemas/ByMethodView"
+          },
+          "start": {
+            "type": "string",
+            "description": "Its start."
+          },
+          "video_conversions": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Video conversions at once, at most.",
+            "minimum": 0
+          }
+        }
+      },
+      "ByMethodView": {
+        "type": "object",
+        "description": "Plays in a bucket, by how they play: for hours, the most at once; for\ndays, the plays started.",
+        "required": [
+          "direct",
+          "streamed",
+          "video"
+        ],
+        "properties": {
+          "direct": {
+            "type": "integer",
+            "format": "int32",
+            "description": "As it is.",
+            "minimum": 0
+          },
+          "streamed": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Copied into a stream, or with its audio converted.",
+            "minimum": 0
+          },
+          "video": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Video converted.",
+            "minimum": 0
+          }
+        }
+      },
       "CandidateInfo": {
         "type": "object",
         "description": "A work a provider has, and how well it matches the search.",
@@ -10916,6 +11438,55 @@
           }
         }
       },
+      "DashboardView": {
+        "type": "object",
+        "description": "The dashboard's series over a range.",
+        "required": [
+          "range",
+          "buckets",
+          "minutes_at_limit",
+          "time_zone"
+        ],
+        "properties": {
+          "buckets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BucketView"
+            },
+            "description": "Oldest first; the last is this hour, or today."
+          },
+          "hardware_share": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Of the video conversions over the range, the share the hardware\nmade, 0 to 1; none without conversions."
+          },
+          "minutes_at_limit": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Minutes at the limit of video conversions, as it is now."
+          },
+          "range": {
+            "type": "string",
+            "description": "`24h`, `7d` or `30d`."
+          },
+          "time_zone": {
+            "type": "string",
+            "description": "The server's time zone (an IANA name): the buckets' hours and days\nare its, so they're labeled by it."
+          },
+          "video_limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The limit of video conversions now.",
+            "minimum": 0
+          }
+        }
+      },
       "Decision": {
         "type": "object",
         "description": "The server's decision, with the session it started.",
@@ -11028,6 +11599,62 @@
           "url": {
             "type": "string",
             "description": "Where the stream is: the file for `direct` (its first part's, for a\ncopy of several), else an HLS multivariant playlist. On this server,\nand keyed for this session alone: it takes no cookie or token, and\nanswers `gone` once the session ends."
+          }
+        }
+      },
+      "DiskHolds": {
+        "type": "object",
+        "description": "What Bosh keeps in a folder on a disk.",
+        "required": [
+          "what",
+          "path"
+        ],
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A library's name."
+          },
+          "path": {
+            "type": "string"
+          },
+          "what": {
+            "type": "string",
+            "description": "`data` (the data folder), `transcoding`, `backups` or `library`."
+          }
+        }
+      },
+      "DiskView": {
+        "type": "object",
+        "description": "A disk's free space, and what's on it.",
+        "required": [
+          "free_bytes",
+          "total_bytes",
+          "low",
+          "holds"
+        ],
+        "properties": {
+          "free_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "holds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiskHolds"
+            }
+          },
+          "low": {
+            "type": "boolean",
+            "description": "Below its threshold: 5 GB, or 5 % of it where that's less."
+          },
+          "total_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
           }
         }
       },
@@ -11396,6 +12023,81 @@
           }
         }
       },
+      "HistoryChoicesView": {
+        "type": "object",
+        "description": "What History's filters offer: what's in the history the caller sees.",
+        "required": [
+          "profiles",
+          "libraries",
+          "devices"
+        ],
+        "properties": {
+          "devices": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "libraries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NamedRef"
+            }
+          },
+          "profiles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NamedRef"
+            }
+          }
+        }
+      },
+      "HistoryKept": {
+        "type": "object",
+        "description": "How long plays are kept.",
+        "required": [
+          "keep"
+        ],
+        "properties": {
+          "keep": {
+            "type": "string",
+            "description": "`3m`, `1y` (the default), `2y` or `forever`."
+          }
+        },
+        "additionalProperties": false
+      },
+      "HistoryView": {
+        "type": "object",
+        "description": "A page of History.",
+        "required": [
+          "items",
+          "choices",
+          "kept"
+        ],
+        "properties": {
+          "choices": {
+            "$ref": "#/components/schemas/HistoryChoicesView"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlayView"
+            },
+            "description": "Newest first, 50 at most."
+          },
+          "kept": {
+            "type": "string",
+            "description": "How long plays are kept: `3m`, `1y`, `2y` or `forever`."
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`before` for the next page, if there's one."
+          }
+        }
+      },
       "HlsBody": {
         "type": "object",
         "properties": {
@@ -11761,6 +12463,35 @@
           "version": {
             "type": "string",
             "description": "The app's version, as it says."
+          }
+        }
+      },
+      "KeptOut": {
+        "type": "object",
+        "description": "What keeping plays for a time would remove now.",
+        "required": [
+          "any"
+        ],
+        "properties": {
+          "any": {
+            "type": "boolean",
+            "description": "Whether any plays go; always, for another administrator, who isn't\ntold."
+          },
+          "before": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Those that ended before this; none for `forever`."
+          },
+          "plays": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How many plays, for the owner. Another administrator isn't told:\nHistory doesn't show them every account's plays, and they all go.",
+            "minimum": 0
           }
         }
       },
@@ -12403,6 +13134,23 @@
               "null"
             ],
             "description": "The owner's name (their main profile's), for the words that name\nwho runs the server (\"Ask Sam to add one\"). Left out while it can't\nbe read."
+          }
+        }
+      },
+      "NamedRef": {
+        "type": "object",
+        "description": "Something, as History names it.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
           }
         }
       },
@@ -13159,6 +13907,32 @@
           }
         }
       },
+      "PlayDevice": {
+        "type": "object",
+        "description": "The device it played on, as its app named it then.",
+        "required": [
+          "name",
+          "kind",
+          "app",
+          "version"
+        ],
+        "properties": {
+          "app": {
+            "type": "string",
+            "description": "\"Bosh\", \"Swiftfin\", \"Google Cast\"; empty where none was said."
+          },
+          "kind": {
+            "type": "string",
+            "description": "`browser`, `jellyfin`, `cast` or `airplay`."
+          },
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
       "PlayMethod": {
         "type": "string",
         "description": "How a copy plays.",
@@ -13168,6 +13942,108 @@
           "audio",
           "transcode"
         ]
+      },
+      "PlayProfile": {
+        "type": "object",
+        "description": "Who played.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "picture": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its picture's address; none without one."
+          }
+        }
+      },
+      "PlayView": {
+        "type": "object",
+        "description": "A play.",
+        "required": [
+          "id",
+          "profile",
+          "work",
+          "device",
+          "method",
+          "started",
+          "played_ms",
+          "finished"
+        ],
+        "properties": {
+          "device": {
+            "$ref": "#/components/schemas/PlayDevice"
+          },
+          "duration_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "ended": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "None while it plays."
+          },
+          "finished": {
+            "type": "boolean",
+            "description": "Played past where it counts as watched."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "library": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NamedRef",
+                "description": "The library its copy was in."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "method": {
+            "type": "string",
+            "description": "How it played, last: `direct` (as it is), `remux` (streamed),\n`audio` (streamed, audio converted) or `transcode` (video\nconverted)."
+          },
+          "played_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How long it played."
+          },
+          "position_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Where it stopped, and how long the copy is."
+          },
+          "profile": {
+            "$ref": "#/components/schemas/PlayProfile"
+          },
+          "started": {
+            "type": "string"
+          },
+          "work": {
+            "$ref": "#/components/schemas/PlayedWork"
+          }
+        }
       },
       "PlaybackSettingsChange": {
         "type": "object",
@@ -13243,6 +14119,71 @@
           "video_conversions": {
             "$ref": "#/components/schemas/LimitView",
             "description": "Video conversions at once."
+          }
+        }
+      },
+      "PlayedWork": {
+        "type": "object",
+        "description": "What was played.",
+        "required": [
+          "id",
+          "kind",
+          "title"
+        ],
+        "properties": {
+          "episode": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`movie`, `episode`…"
+          },
+          "picture": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PictureInfo",
+                "description": "A still or backdrop, once fetched."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "season": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "show": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NamedRef",
+                "description": "An episode's show, its season and number."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
           }
         }
       },
@@ -14703,6 +15644,49 @@
           "recently_added"
         ]
       },
+      "SampleView": {
+        "type": "object",
+        "description": "The numbers at one moment.",
+        "required": [
+          "at",
+          "cpu_computer",
+          "cpu_bosh",
+          "memory_used",
+          "memory_total",
+          "memory_bosh"
+        ],
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "cpu_bosh": {
+            "type": "number",
+            "format": "float",
+            "description": "Bosh's: the server, its transcoder and the FFmpeg it runs."
+          },
+          "cpu_computer": {
+            "type": "number",
+            "format": "float",
+            "description": "The computer's processor: 0 to 100, a share of every core."
+          },
+          "memory_bosh": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "memory_total": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "memory_used": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Bytes; in a container, against its limit where one is set.",
+            "minimum": 0
+          }
+        }
+      },
       "ScanStatus": {
         "type": "object",
         "description": "How far a library's scan has got (scanning.md#progress), and its files\npast it.",
@@ -14953,6 +15937,45 @@
           "version": {
             "type": "string",
             "description": "The server's version."
+          }
+        }
+      },
+      "ServerNumbers": {
+        "type": "object",
+        "description": "The server now and over the last hour.",
+        "required": [
+          "hour",
+          "transcoder",
+          "disks"
+        ],
+        "properties": {
+          "disks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiskView"
+            },
+            "description": "A row per disk."
+          },
+          "hour": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SampleView"
+            },
+            "description": "The last hour, a sample every 10 seconds, oldest first."
+          },
+          "now": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SampleView",
+                "description": "The latest sample; none in the first 20 seconds after start."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "transcoder": {
+            "$ref": "#/components/schemas/TranscoderNow"
           }
         }
       },
@@ -15804,6 +16827,62 @@
           }
         }
       },
+      "TranscoderNow": {
+        "type": "object",
+        "description": "The transcoder now.",
+        "required": [
+          "up",
+          "streams",
+          "video",
+          "hardware",
+          "software"
+        ],
+        "properties": {
+          "hardware": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Video conversions with the hardware, and on the processor.",
+            "minimum": 0
+          },
+          "software": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "streams": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Sessions through it, and the most there may be.",
+            "minimum": 0
+          },
+          "streams_limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "up": {
+            "type": "boolean",
+            "description": "Whether a transcoder is up."
+          },
+          "video": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Of them, converting video, and the most there may be.",
+            "minimum": 0
+          },
+          "video_limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
       "TranscoderView": {
         "type": "object",
         "description": "The transcoder that's running.",
@@ -16569,6 +17648,10 @@
     {
       "name": "cast",
       "description": "Casting to the network's Google Cast and AirPlay devices, and Settings → Network"
+    },
+    {
+      "name": "activity",
+      "description": "Activity, for administrators: the server's numbers, the dashboard and History"
     }
   ],
   "x-websockets": {

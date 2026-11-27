@@ -1,0 +1,33 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT (SELECT COUNT(*) FROM history h JOIN profiles p ON p.id = h.profile_id\n                       WHERE h.ended IS NOT NULL AND h.ended < ?1) AS \"count!: i64\",\n                      (SELECT role FROM profiles WHERE id = ?2) AS \"role?: i64\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "count!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "role?: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "role"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "0af9bba794f371c973a33b064621f1725a627c3021567298f58b05ab8692690e"
+}

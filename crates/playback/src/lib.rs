@@ -11,12 +11,15 @@
 //! ([`automatic`]) with the network's memory ([`network`]), and the
 //! subtitles chosen and how they show ([`subtitles`]), with the tracks'
 //! languages compared alike ([`language`]), and copies of several parts
-//! played as one ([`parts`]).
+//! played as one ([`parts`]); and for Activity, History's plays
+//! ([`history`]) and the server's numbers ([`machine`]).
 
 pub mod automatic;
 mod choices;
 pub mod decide;
+pub mod history;
 pub mod language;
+pub mod machine;
 pub mod managed;
 pub mod network;
 pub mod offered;
@@ -33,6 +36,8 @@ pub mod transcoder;
 
 pub use automatic::{Downloaded, Lowered, Measures, Wait};
 pub use decide::{Asked, Delivery, Method, Reason};
+pub use history::{DeviceAbout, DeviceKind, HistoryChoices, HistoryFilter, HistoryPage, Keep, KeptOut, Play, Pruned};
+pub use machine::{Machine, Range, Sample, SystemMeasure};
 pub use managed::{LogSink, Managed};
 pub use output::{AudioOut, StreamOut, VideoOut};
 pub use probe::{EVERY_LOCATION, PROBE, PROBE_EVERY, ProbeError, ProbeRun, Prober};

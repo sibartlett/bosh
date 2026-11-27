@@ -55,6 +55,10 @@
   --color-on-night-soft: var(--color-on-night-soft);
   --color-danger-on-night: var(--color-danger-on-night);
   --color-sub-yellow: var(--color-sub-yellow);
+  --color-chart-1: var(--color-chart-1);
+  --color-chart-2: var(--color-chart-2);
+  --color-chart-3: var(--color-chart-3);
+  --color-chart-grid: var(--color-chart-grid);
 
   --font-display: var(--font-display);
   --font-sans: var(--font-sans);

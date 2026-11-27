@@ -211,6 +211,16 @@ async fn start(
         },
         ..request
     };
+    // Named for History as the app names itself and its device.
+    let about = playback::DeviceAbout {
+        kind: playback::DeviceKind::Jellyfin,
+        name: if token.device.trim().is_empty() { token.app.clone() } else { token.device.clone() },
+        app: token.app.clone(),
+        version: token.version.clone(),
+    };
+    if let Err(err) = jellyfin.inner.playback.describe_device(device, &about).await {
+        tracing::warn!("a Jellyfin app's device can't be named for History: {err}");
+    }
     let played = jellyfin.inner.playback.play(Who { profile: token.profile, device }, request).await?;
     let play = Play {
         id: continues.map_or_else(|| new_play_id(jellyfin), |p| p.id.clone()),

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO play_devices (id, kind, name, app, app_version, seen) VALUES (?1, ?2, ?3, ?4, ?5, ?6)\n             ON CONFLICT (id) DO UPDATE SET kind = excluded.kind, name = excluded.name, app = excluded.app,\n                 app_version = excluded.app_version, seen = excluded.seen",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "341c0fdbefa74ac88345ffa3981e069b3f9183ce48c6c286e50f961328d5c309"
+}

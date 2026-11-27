@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM play_devices WHERE seen < ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "a68fd0798604ad7de93285b05db472dd2e9446447c2cb2cee851db4d237783a8"
+}

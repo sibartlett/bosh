@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO history (id, profile_id, work_id, copy_id, device, device_id, device_kind, app, app_version,\n                                        library_id, started, played, position, finished, method, duration, ended, updated)\n                   SELECT ?1, ?2, ?3, (SELECT id FROM copies WHERE id = ?4), IFNULL(d.name, ''), ?5,\n                          IFNULL(d.kind, 'browser'), IFNULL(d.app, ''), IFNULL(d.app_version, ''),\n                          (SELECT l.library_id FROM copy_parts p JOIN files f ON f.id = p.file_id\n                             JOIN locations l ON l.id = f.location_id WHERE p.copy_id = ?4 ORDER BY p.position LIMIT 1),\n                          ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13\n                   FROM (SELECT 1) LEFT JOIN play_devices d ON d.id = ?5\n                   WHERE EXISTS (SELECT 1 FROM works WHERE id = ?3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 13
+    },
+    "nullable": []
+  },
+  "hash": "89f6e16c5e11516d56f0867b16a3bc90141f28d3c56ea81174288022a03a5d04"
+}

@@ -3,7 +3,8 @@
     "setup": "Setup",
     "settings": "Settings",
     "account": "Account",
-    "invite": "The invitation"
+    "invite": "The invitation",
+    "activity": "Activity"
   },
   "loading": "Loading…",
   "skipToContent": "Skip to content",

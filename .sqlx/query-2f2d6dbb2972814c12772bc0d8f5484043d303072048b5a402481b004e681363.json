@@ -1,0 +1,122 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT minute, cpu_computer, cpu_bosh, memory_used, memory_total, memory_bosh, streams, video, hardware\n               FROM server_minutes WHERE minute >= ?1 AND minute <= ?2 ORDER BY minute",
+  "describe": {
+    "columns": [
+      {
+        "name": "minute",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "server_minutes",
+            "name": "minute"
+          }
+        }
+      },
+      {
+        "name": "cpu_computer",
+        "ordinal": 1,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "server_minutes",
+            "name": "cpu_computer"
+          }
+        }
+      },
+      {
+        "name": "cpu_bosh",
+        "ordinal": 2,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "server_minutes",
+            "name": "cpu_bosh"
+          }
+        }
+      },
+      {
+        "name": "memory_used",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "server_minutes",
+            "name": "memory_used"
+          }
+        }
+      },
+      {
+        "name": "memory_total",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "server_minutes",
+            "name": "memory_total"
+          }
+        }
+      },
+      {
+        "name": "memory_bosh",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "server_minutes",
+            "name": "memory_bosh"
+          }
+        }
+      },
+      {
+        "name": "streams",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "server_minutes",
+            "name": "streams"
+          }
+        }
+      },
+      {
+        "name": "video",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "server_minutes",
+            "name": "video"
+          }
+        }
+      },
+      {
+        "name": "hardware",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "server_minutes",
+            "name": "hardware"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "2f2d6dbb2972814c12772bc0d8f5484043d303072048b5a402481b004e681363"
+}

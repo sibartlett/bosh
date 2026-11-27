@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE history SET copy_id = COALESCE((SELECT id FROM copies WHERE id = ?2), copy_id),\n                   played = MAX(played, ?3), position = ?4, finished = MAX(finished, ?5), method = ?6,\n                   duration = ?7, ended = ?8, updated = ?9\n               WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 9
+    },
+    "nullable": []
+  },
+  "hash": "81b2935de227afbf9bc2d73f119a01033b2d341919e60c11eae896967d7398f6"
+}

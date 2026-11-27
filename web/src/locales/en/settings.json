@@ -39,7 +39,22 @@
     "libraries_other": "{{shown}} libraries",
     "follows_one": "{{libraries}} now follows {{what}}: works waiting for a match are looked up again, and each work already matched keeps what it has until it's fetched again.",
     "follows_other": "{{libraries}} now follow {{what}}: works waiting for a match are looked up again, and each work already matched keeps what it has until it's fetched again.",
-    "newLibraries": "New libraries fetch in {{language}}, for {{country}}."
+    "newLibraries": "New libraries fetch in {{language}}, for {{country}}.",
+    "historyTitle": "History",
+    "historyLine": "How long Activity's History keeps each play. Plays older than this are removed once a day.",
+    "historyKeep": "Keep plays for",
+    "keeps": {
+      "3m": "3 months",
+      "1y": "1 year",
+      "2y": "2 years",
+      "forever": "Forever"
+    },
+    "shortenTitle_one": "Remove {{shown}} play from before {{date}}?",
+    "shortenTitle_other": "Remove {{shown}} plays from before {{date}}?",
+    "shortenLine": "Activity's History stops showing them, and they can't be brought back. Plays since then stay.",
+    "shortenAllTitle": "Remove the plays from before {{date}}?",
+    "shortenAllLine": "Every account's plays from before then go, not only those History shows you, and they can't be brought back. Plays since then stay.",
+    "shorten": "Keep {{keep, lowercase}}"
   },
   "connections": {
     "later": "The other services Bosh talks to, like TVmaze and fanart.tv, are listed here in a later version.",

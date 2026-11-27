@@ -32,6 +32,9 @@ const SettingsPage = lazy(() => withWords(import("./settings/SettingsPage"), ["s
 // Account loads on demand, as Settings do.
 const AccountPage = lazy(() => withWords(import("./account/AccountPage"), ["account", "limits", "settings"]));
 
+// Activity loads on demand, as Settings do.
+const ActivityPage = lazy(() => withWords(import("./activity/ActivityPage"), ["activity", "account"]));
+
 // Setup loads on demand: it's seen once.
 const SetupPage = lazy(() => withWords(import("./setup/SetupPage"), ["setup", "backups", "settings"]));
 
@@ -117,6 +120,10 @@ function Pages() {
           element={<WithMe>{(me) => <Account me={me} />}</WithMe>}
         />
         <Route
+          path="/activity/*"
+          element={<WithMe>{(me) => <Activity me={me} />}</WithMe>}
+        />
+        <Route
           path="/settings/*"
           element={
             <WithMe>{(me) => <Settings me={me} />}</WithMe>
@@ -158,6 +165,18 @@ function Account({ me }: { me: Me }) {
     <LoadBoundary key={pathname} what={t("loads.account")}>
       <Suspense fallback={<Spinner />}>
         <AccountPage me={me} />
+      </Suspense>
+    </LoadBoundary>
+  );
+}
+/** Activity, loaded on demand; like Settings, each address starts the boundary afresh. */
+function Activity({ me }: { me: Me }) {
+  const { pathname } = useLocation();
+  const { t } = useTranslation("shell");
+  return (
+    <LoadBoundary key={pathname} what={t("loads.activity")}>
+      <Suspense fallback={<Spinner />}>
+        <ActivityPage me={me} />
       </Suspense>
     </LoadBoundary>
   );
