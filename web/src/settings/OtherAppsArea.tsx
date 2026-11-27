@@ -111,7 +111,8 @@ function DiscoveryNotice({ state }: { state: Settings["discovery_state"] }) {
   const { t } = useTranslation("settings");
   if (state === "port_taken") {
     return (
-      <Notice tone="problem" title={t("otherApps.portTakenTitle")} className="max-w-[44rem]">
+      // A warning, as Activity's low disk space: Bosh works on without it.
+      <Notice tone="trouble" icon="alert" title={t("otherApps.portTakenTitle")} className="max-w-[44rem]">
         {t("otherApps.portTakenMore")}
       </Notice>
     );
