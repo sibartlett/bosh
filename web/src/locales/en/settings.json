@@ -443,6 +443,17 @@
     "quickConnectOffHint": "Off: apps hide their Quick Connect button, codes waiting end, and apps sign in with a password.",
     "quickConnectOn": "Quick Connect on. Saved.",
     "quickConnectOff": "Quick Connect off. Saved.",
-    "later": "Answering apps that look for servers on the network, Jellyfin's own port (8096), profiles on the apps' sign-in screen and the Plex-compatible API for tools come in a later version of Bosh."
+    "discoveryLabel": "Apps find Bosh on the network",
+    "discoveryOnHint": "On: Jellyfin apps on your network find Bosh by themselves, on UDP port 7359. Bosh answers only addresses on your local network.",
+    "discoveryOffHint": "Off: apps don't find Bosh by themselves, and people type its address in them.",
+    "discoveryOn": "Apps find Bosh on the network. Saved.",
+    "discoveryOff": "Apps don't find Bosh by themselves. Saved.",
+    "portTakenTitle": "Another program has UDP port 7359.",
+    "portTakenMore": "Jellyfin, perhaps, on this computer. Until it lets the port go, apps don't find Bosh by themselves: type its address in them. Bosh tries the port again every minute.",
+    "discoveryFailedTitle": "Bosh can't listen on UDP port 7359.",
+    "discoveryFailedMore": "The server's log says why. Until then, apps don't find Bosh by themselves: type its address in them. Bosh tries again every minute.",
+    "notOnIpv4Title": "Apps can't find Bosh by themselves.",
+    "notOnIpv4More": "They look over IPv4, and Bosh listens on an IPv6 address alone (listen in bosh.toml). Type its address in them.",
+    "later": "Jellyfin's own port (8096), profiles on the apps' sign-in screen and the Plex-compatible API for tools come in a later version of Bosh."
   }
 }

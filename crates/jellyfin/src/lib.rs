@@ -18,6 +18,7 @@
 //! ([`Jellyfin::in_front_of`]), for the paths only Jellyfin's API has.
 
 mod client;
+pub mod discovery;
 mod ids;
 mod items;
 mod play;
@@ -47,6 +48,7 @@ use tracing::Instrument;
 
 pub use client::Client;
 use client::query_value;
+pub use discovery::{Discovery, Listening};
 use ids::Keys;
 pub use socket::{CLOSE_SIGNED_OUT, SESSION_CHECKED_EVERY, UNCHECKED_AT_MOST};
 

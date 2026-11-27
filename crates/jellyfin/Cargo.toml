@@ -24,7 +24,7 @@ serde_json.workspace = true
 sha2.workspace = true
 sources-api.workspace = true
 targets.workspace = true
-tokio = { workspace = true, features = ["sync", "time"] }
+tokio = { workspace = true, features = ["net", "rt", "sync", "time"] }
 tower = { version = "0.5.3", default-features = false, features = ["util"] }
 tracing.workspace = true
 transcoder-api.workspace = true

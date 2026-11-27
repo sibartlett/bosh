@@ -464,9 +464,28 @@ Jellyfin's apps look for servers on the local network by UDP broadcast on
 port 7359 ("who is JellyfinServer?"). The server answers with its address,
 id and name:
 
-- only to addresses on the local network;
-- on by default, and the administrator can turn it off;
-- at most a few answers a second, so it can't be used to flood.
+- only to addresses on the local network (private, link-local,
+  unique-local and loopback, as the server tells the home network);
+- on by default, and the administrator can turn it off in Settings →
+  Other apps, which lets the port go;
+- at most a few answers a second, so it can't be used to flood: three at
+  once and one a second to an address, ten at once and five a second to
+  everyone.
+
+As Jellyfin's server does: one IPv4 socket on every address (Jellyfin
+has no IPv6 one, and its apps ask over IPv4), the words found anywhere in
+a datagram, in any case, and the answer
+`{"Address", "Id", "Name", "EndpointAddress": null}` in its names and
+order. `Address` is the server's URL on the network the question came
+from: its address on the way back to the app (or the one address it
+listens on), with its HTTP port; never a loopback address to an app
+elsewhere. `Id` is `/System/Info/Public`'s. A server listening on its own
+computer alone answers apps there alone; one listening on an IPv6
+address alone doesn't listen at all. Another program on UDP 7359 (a
+Jellyfin on the same computer) is said in the log and in Settings →
+Other apps, and the server goes on without it, trying the port again
+every minute. The port is `discovery_port` in the config file, for tests:
+apps look on 7359 alone.
 
 ## Collections, playlists and editing
 

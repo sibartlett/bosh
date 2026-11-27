@@ -63,7 +63,8 @@ services:
     # Docker's own, Bosh can't look for Google Cast and AirPlay devices, and
     # a TV can't fetch what it plays from Bosh's address there. Uncomment
     # this and remove `ports:` above; Bosh then listens on the host's port
-    # 2674, so mind the firewall.
+    # 2674, and answers Jellyfin apps looking for servers on its UDP 7359
+    # (README.md), so mind the firewall.
     # network_mode: host
 
     volumes:

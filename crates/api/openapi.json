@@ -13036,6 +13036,18 @@
           "airplay"
         ]
       },
+      "DiscoveryState": {
+        "type": "string",
+        "description": "Whether the server answers Jellyfin apps looking for servers, now.",
+        "enum": [
+          "starting",
+          "off",
+          "listening",
+          "port_taken",
+          "failed",
+          "not_on_ipv4"
+        ]
+      },
       "DiskHolds": {
         "type": "object",
         "description": "What Bosh keeps in a folder on a disk.",
@@ -15140,9 +15152,25 @@
         "type": "object",
         "description": "Settings → Other apps: the Jellyfin-compatible API's settings.",
         "required": [
-          "quick_connect"
+          "quick_connect",
+          "discovery"
         ],
         "properties": {
+          "discovery": {
+            "type": "boolean",
+            "description": "The server answers Jellyfin apps looking for servers on the local\nnetwork (UDP 7359). On by default."
+          },
+          "discovery_state": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DiscoveryState",
+                "description": "Whether it's answering now: null where the server doesn't listen\nat all (tests)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "quick_connect": {
             "type": "boolean",
             "description": "Jellyfin apps may sign in with Quick Connect. On by default."
@@ -15151,8 +15179,15 @@
       },
       "OtherAppsSettingsChange": {
         "type": "object",
-        "description": "What changes; a field not sent stays.",
+        "description": "What changes; a field not sent stays. Each is saved in turn, Quick\nConnect first: an error saving the second leaves the first saved.",
         "properties": {
+          "discovery": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Turned off, the server stops answering apps looking for servers,\nand lets UDP 7359 go."
+          },
           "quick_connect": {
             "type": [
               "boolean",

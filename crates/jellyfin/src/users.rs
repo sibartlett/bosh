@@ -77,13 +77,17 @@ struct PublicSystemInfo {
 }
 
 /// The name an administrator gave the server, else Bosh's.
-async fn public(jellyfin: &Jellyfin) -> PublicSystemInfo {
+pub(crate) async fn server_name(jellyfin: &Jellyfin) -> String {
     let name = jellyfin.inner.accounts.server_name().await.unwrap_or_else(|err| {
         tracing::warn!("the server's name can't be read: {err}");
         None
     });
+    name.unwrap_or_else(|| SERVER_NAME.to_owned())
+}
+
+async fn public(jellyfin: &Jellyfin) -> PublicSystemInfo {
     PublicSystemInfo {
-        server_name: name.unwrap_or_else(|| SERVER_NAME.to_owned()),
+        server_name: server_name(jellyfin).await,
         version: VERSION,
         product_name: PRODUCT,
         operating_system: "",

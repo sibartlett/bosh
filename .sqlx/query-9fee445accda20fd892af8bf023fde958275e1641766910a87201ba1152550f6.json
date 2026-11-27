@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT discovery AS \"on: bool\" FROM jellyfin_settings WHERE id = 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "on: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "jellyfin_settings",
+            "name": "discovery"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9fee445accda20fd892af8bf023fde958275e1641766910a87201ba1152550f6"
+}
