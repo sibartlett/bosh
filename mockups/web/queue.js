@@ -269,8 +269,9 @@ const picker = document.getElementById('device-picker');
 let castQueueOpen = null;
 window.queueCastLine = i => {
   const up = BQ.upcoming(i), more = Math.max(0, BQ.list(i).length - (BQ.list(i).length ? 1 : 0));
-  const what = up ? `Next: ${esc(up.kind === 'episode' ? up.line : up.title)}${more ? ` · ${more} more` : ''}` : 'Nothing next';
-  return `<button type="button" class="cast-next" data-cast-queue="${i}" aria-label="Queue on ${esc(devices[i][0])}: ${what.replace(/<[^>]+>/g, '')}">${qIcon('queue', '')}<span>${what}</span>${qIcon('down', 'cast-next-go')}</button>`;
+  const what = up ? `Next: ${esc(up.kind === 'episode' ? up.line : up.title)}` : 'Nothing next';
+  // The count keeps its room; the title gives way.
+  return `<button type="button" class="cast-next" data-cast-queue="${i}" aria-label="Queue on ${esc(devices[i][0])}: ${what}${more ? `, ${more} more` : ''}">${qIcon('queue', '')}<span>${what}</span>${more ? `<small class="cast-next-more">${more} more</small>` : ''}${qIcon('down', 'cast-next-go')}</button>`;
 };
 function drawCastQueue(focus, note) {
   const i = castQueueOpen, c = casts.get(i);

@@ -30,8 +30,9 @@
 /* Move and Remove show on the row being pointed at or holding focus, and
    always on touch screens; a row being dragged lifts. */
 @media(hover:hover) and (pointer:fine){
- .q-row[data-entry] .q-actions{opacity:0;transition:opacity .15s}
- .q-row[data-entry]:is(:hover,:focus-within) .q-actions{opacity:1}
+ /* Out of the flow until shown, so a title has the row's whole width. */
+ .q-row[data-entry] .q-actions{position:absolute;inset-inline-end:0;top:50%;transform:translateY(-50%);padding-inline-start:12px;background:var(--q-bg);box-shadow:-16px 0 12px -4px var(--q-bg);border-radius:var(--radius-full);opacity:0;pointer-events:none;transition:opacity .15s}
+ .q-row[data-entry]:is(:hover,:focus-within) .q-actions{opacity:1;pointer-events:auto}
 }
 .q-row.is-dragging{opacity:.55}
 .q-hint{margin:6px 4px 0;font-size:var(--text-xs);line-height:1.45}
@@ -54,10 +55,10 @@
 /* Paper: the cast menu's queue. */
 #device-picker.showing-queue{width:min(400px,calc(100% - 24px))}
 #device-picker.showing-queue>:not(.cast-queue){display:none}
-.cast-queue{color:var(--color-ink)}
+.cast-queue{--q-bg:var(--color-raised);color:var(--color-ink)}
 .cq-head{display:flex;align-items:center;gap:8px;margin:0 0 10px}
 .cq-head h2{flex:1;min-width:0;margin:0!important;padding:0!important;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#device-picker .cq-back{display:grid;place-items:center;width:36px;height:36px;flex:none;padding:0;border-radius:var(--radius-full)}
+#device-picker .cq-back{margin-inline-start:-6px;display:grid;place-items:center;width:36px;height:36px;flex:none;padding:0;border-radius:var(--radius-full)}
 .cq-back svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .cast-queue .cq-body{max-height:min(62vh,560px);overflow:auto;overscroll-behavior:contain;margin:0 -4px;padding:0 4px}
 #device-picker .cast-queue :is(.q-main,.q-btn,.q-link,.cq-back){width:auto;text-align:start;font-family:var(--font-sans)}
@@ -79,6 +80,7 @@
 #remote .cast-now .cast-next:hover{background:var(--color-well)}
 #remote .cast-now .cast-next span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #remote .cast-now .cast-next svg{width:16px;height:16px}
+#remote .cast-now .cast-next .cast-next-more{display:inline;flex:none;font-size:var(--text-xs);color:var(--color-muted)}
 #remote .cast-now .cast-next .cast-next-go{transform:rotate(-90deg);color:var(--color-muted)}
 
 /* An episode's More (⋯) on its row, while there's a queue to take it. */

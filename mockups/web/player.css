@@ -176,7 +176,7 @@ body.player-full{overflow:hidden}
 
 /* The queue: a panel beside the picture, as How it plays is (queue.css draws
    its rows; these are its night colors). */
-.p-queue{position:absolute;top:0;right:0;bottom:0;z-index:5;display:flex;flex-direction:column;width:min(440px,100%);padding:16px 16px 20px;background:var(--color-night-raised);box-shadow:var(--shadow-lg)}
+.p-queue{--q-bg:var(--color-night-raised);position:absolute;top:0;right:0;bottom:0;z-index:5;display:flex;flex-direction:column;width:min(440px,100%);padding:16px 16px 20px;background:var(--color-night-raised);box-shadow:var(--shadow-lg)}
 .p-queue[hidden]{display:none}
 .p-queue .p-view-head{padding:0 0 12px 4px}
 .p-queue .p-view-head h3{font:var(--font-display-weight) var(--text-subheading)/var(--text-subheading--line-height) var(--font-display)}
