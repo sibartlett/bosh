@@ -1,0 +1,517 @@
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { forgetShellShown } from "../shell/Shell";
+import { me, serve, start, type Handler } from "../testing";
+import { limitsServer } from "../limits/testing";
+
+const member = { account: { id: "a", name: "Sam" }, profile: { id: "p", name: "Sam", role: "member" } };
+
+const provider = (more: Record<string, unknown> = {}) => ({
+  id: "c-north",
+  name: "Northwind IPTV",
+  integration: "xtream",
+  position: 1,
+  connection_limit: null,
+  reserve: 0,
+  sort_groups: false,
+  refresh_hours: 24,
+  large: false,
+  choosing: false,
+  new_groups: 0,
+  subscription: "active",
+  expires: Date.UTC(2027, 2, 3),
+  refreshed: Date.UTC(2026, 10, 27, 4, 30),
+  refresh_error: null,
+  channels: 412,
+  groups: 18,
+  ...more,
+});
+
+const connection = (id: string, integration: string, name: string, more: Record<string, unknown> = {}) => ({
+  id,
+  integration,
+  name,
+  roles: [],
+  config: {},
+  secrets_set: [],
+  secret_endings: {},
+  health: { state: "online" },
+  ...more,
+});
+
+const group = (id: string, name: string, more: Record<string, unknown> = {}) => ({
+  id,
+  name,
+  region: null,
+  renamed: false,
+  hidden: false,
+  is_new: false,
+  start_here: false,
+  channels: 12,
+  providers: ["c-north"],
+  admin_position: null,
+  ...more,
+});
+
+/** Signed in, with Live TV's routes stood in: what's given wins. */
+function signedIn(routes: Record<string, Handler> = {}, who: unknown = me) {
+  return serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: who }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/server/settings": () => ({ status: 200, body: { name: "Bosh", country: "GB", language: "en" } }),
+    "GET /api/v1/connections": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/live/providers": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/live/guides": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/live/admin/groups": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/live/groups": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/live/settings": () => ({ status: 200, body: { days_ahead: 7 } }),
+    ...routes,
+  });
+}
+
+beforeEach(() => {
+  vi.stubGlobal("scrollTo", vi.fn());
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  forgetShellShown();
+});
+
+test("without a provider, an administrator is asked to set Live TV up, from the sidebar too", async () => {
+  signedIn();
+  // The sidebar's entry is /live, which sends an administrator on to Settings.
+  start("/live");
+  expect(await screen.findByRole("heading", { name: "Set up Live TV" })).toBeTruthy();
+  expect(screen.getByRole("heading", { level: 1, name: "Live TV" })).toBeTruthy();
+  const add = screen.getAllByRole("link", { name: "Add a provider" });
+  expect(add.length).toBeGreaterThan(0);
+  const entry = await within(screen.getByRole("navigation", { name: "Main navigation" })).findByRole("link", { name: "Live TV" });
+  expect(entry.getAttribute("href")).toBe("/live");
+});
+
+test("a member is told Live TV isn't set up yet, and has no sidebar entry", async () => {
+  signedIn({}, member);
+  start("/live");
+  expect(await screen.findByRole("heading", { name: "Live TV isn't set up yet" })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Live TV" })).toBeNull();
+});
+
+test("an Xtream provider is tested, then added", async () => {
+  let providers: unknown[] = [];
+  const sent = signedIn({
+    "GET /api/v1/live/providers": () => ({ status: 200, body: { items: providers } }),
+    "POST /api/v1/live/providers/test": () => ({
+      status: 200,
+      body: {
+        facts: [
+          { key: "live.subscription", values: { state: "active", expires: String(Date.UTC(2027, 2, 3)) } },
+          { key: "live.connections", values: { limit: "2" } },
+          { key: "live.lineup", values: { channels: "412", groups: "18" } },
+        ],
+      },
+    }),
+    "POST /api/v1/live/providers": () => {
+      providers = [provider()];
+      return { status: 200, body: { provider: provider(), facts: [] } };
+    },
+  });
+  start("/settings/live-tv/providers/new/xtream");
+  await userEvent.click(await screen.findByRole("button", { name: "Test" }));
+  expect((await screen.findAllByText("Needed.")).length).toBe(3);
+  await userEvent.type(screen.getByLabelText("Server address"), "http://line.example.tv:8080");
+  await userEvent.type(screen.getByLabelText("User name"), "sam");
+  await userEvent.type(screen.getByLabelText("Password"), "secret");
+  await userEvent.click(screen.getByRole("button", { name: "Test" }));
+  expect(await screen.findByText(/2 connections · 412 channels in 18 groups/)).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Add" }));
+  await waitFor(() =>
+    expect(sent.filter((s) => s.route === "POST /api/v1/live/providers").map((s) => s.body)).toEqual([
+      { integration: "xtream", name: null, settings: { server: "http://line.example.tv:8080", username: "sam", password: "secret" } },
+    ]),
+  );
+  expect(await screen.findByText(/Added Northwind IPTV\./)).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "Northwind IPTV" })).toBeTruthy();
+});
+
+test("a large provider is chosen region by region before anything of it shows", async () => {
+  const globe = provider({ id: "c-globe", name: "Globe IPTV", large: true, choosing: true, channels: 25_312, groups: 2_048 });
+  const sent = signedIn({
+    "GET /api/v1/live/providers": () => ({ status: 200, body: { items: [globe] } }),
+    "GET /api/v1/live/providers/c-globe/choice": () => ({
+      status: 200,
+      body: {
+        regions: [
+          {
+            region: "UK",
+            channels: 900,
+            groups: [
+              { id: "uk-news", name: "UK| News", channels: 40, chosen: false, suggested: true },
+              { id: "uk-adult", name: "UK| Adult", channels: 60, chosen: false, suggested: false },
+            ],
+          },
+          { region: "US", channels: 1200, groups: [{ id: "us-sport", name: "US| Sport", channels: 120, chosen: false, suggested: false }] },
+        ],
+      },
+    }),
+    "PUT /api/v1/live/providers/c-globe/choice": () => ({ status: 204 }),
+  });
+  start("/settings/live-tv/providers/c-globe/choose");
+  expect(await screen.findByRole("heading", { name: "Choose what to bring in" })).toBeTruthy();
+  // The suggested start is chosen: this server's country, without its adult groups.
+  expect(screen.getByText(/Bringing in 40 channels in 1 group\./)).toBeTruthy();
+  const us = screen.getByRole("checkbox", { name: "All of United States" });
+  await userEvent.click(us);
+  expect(screen.getByText(/Bringing in 160 channels in 2 groups\./)).toBeTruthy();
+  await userEvent.type(screen.getByLabelText("Find a region or group"), "adult");
+  expect(await screen.findByText("UK| Adult")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Bring in 160 channels" }));
+  await waitFor(() =>
+    expect(sent.filter((s) => s.route === "PUT /api/v1/live/providers/c-globe/choice").map((s) => s.body)).toEqual([{ groups: ["uk-news", "us-sport"] }]),
+  );
+});
+
+// A 25,000-channel lineup: a third hidden, every seventh without a guide.
+const REGIONS = ["UK", "US", "DE", "FR", "ES"];
+const CHANNELS = Array.from({ length: 25_000 }, (_, i) => ({
+  id: `ch-${i}`,
+  name: `Channel ${i}`,
+  number: String(i + 1),
+  group: `g-${i % 200}`,
+  region: REGIONS[i % REGIONS.length],
+  shown: i % 3 !== 0,
+  hidden: i % 3 === 0,
+  offline: i % 11 === 0,
+  guide: i % 7 === 0 ? null : "c-north",
+  guide_channel: i % 7 === 0 ? null : `chan${i}`,
+  set: [],
+  logo: false,
+  apart: [],
+  feeds: [{ provider: "c-globe", feed_id: String(i), name: `UK| Channel ${i}`, quality: "HD", missing: false, pinned: "none" }],
+}));
+
+function lineupRoute(): Handler {
+  return (_, url) => {
+    const q = url.searchParams;
+    const base = CHANNELS.filter(
+      (c) =>
+        (!q.get("region") || c.region === q.get("region")) &&
+        (!q.get("group") || c.group === q.get("group")) &&
+        (!q.get("q") || c.name.toLowerCase().includes((q.get("q") ?? "").toLowerCase())),
+    );
+    const state = q.get("state");
+    const list = base.filter((c) => !state || (state === "shown" ? c.shown : state === "hidden" ? !c.shown : state === "no_guide" ? !c.guide : c.offline));
+    const from = Number(q.get("cursor") ?? 0);
+    const limit = Number(q.get("limit") ?? 50);
+    const items = list.slice(from, from + limit).map(({ region: _region, ...c }) => c);
+    return {
+      status: 200,
+      body: {
+        items,
+        total: list.length,
+        next: from + limit < list.length ? String(from + limit) : null,
+        counts: {
+          all: base.length,
+          shown: base.filter((c) => c.shown).length,
+          hidden: base.filter((c) => !c.shown).length,
+          no_guide: base.filter((c) => !c.guide).length,
+          offline: base.filter((c) => c.offline).length,
+        },
+      },
+    };
+  };
+}
+
+test("a 25,000-channel lineup opens on what's shown, pages, and hides everything matching but one", async () => {
+  const globe = provider({ id: "c-globe", name: "Globe IPTV", large: true, channels: 25_000, groups: 200 });
+  const groups = Array.from({ length: 200 }, (_, i) => group(`g-${i}`, `Group ${i}`, { region: REGIONS[i % REGIONS.length], providers: ["c-globe"] }));
+  const sent = signedIn({
+    "GET /api/v1/live/providers": () => ({ status: 200, body: { items: [globe] } }),
+    "GET /api/v1/live/admin/groups": () => ({ status: 200, body: { items: groups } }),
+    "GET /api/v1/live/lineup": lineupRoute(),
+    "POST /api/v1/live/lineup/bulk": () => ({ status: 200, body: { changed: 16_665 } }),
+  });
+  start("/settings/live-tv/channels");
+  expect(await screen.findByText("Showing 1–50 of 16,666 matching")).toBeTruthy();
+  // The counts are the filter's, never the page's.
+  const states = screen.getByRole("group", { name: "Show" });
+  expect(within(states).getByRole("radio", { name: /Shown/ })).toHaveProperty("checked", true);
+  expect(within(states).getByText("25,000")).toBeTruthy();
+  expect(within(states).getByText("8,334")).toBeTruthy();
+  expect(screen.getAllByRole("listitem").filter((li) => li.classList.contains("live-row"))).toHaveLength(50);
+  await userEvent.click(screen.getByRole("button", { name: "Page 2" }));
+  expect(await screen.findByText("Showing 51–100 of 16,666 matching")).toBeTruthy();
+  expect(sent.some((s) => s.route === "GET /api/v1/live/lineup")).toBe(true);
+  await userEvent.click(screen.getByRole("checkbox", { name: "Choose this page" }));
+  await userEvent.click(screen.getByRole("button", { name: "Choose all 16,666 matching" }));
+  expect(screen.getByText("16,666 chosen, everything matching")).toBeTruthy();
+  const first = screen.getByRole("checkbox", { name: "Choose Channel 76" });
+  await userEvent.click(first);
+  expect(screen.getByText("16,665 chosen, everything matching but 1")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Hide" }));
+  await waitFor(() =>
+    expect(sent.filter((s) => s.route === "POST /api/v1/live/lineup/bulk").map((s) => s.body)).toEqual([
+      { all_matching: { state: "shown" }, except: ["ch-76"], hidden: true },
+    ]),
+  );
+  expect((await screen.findAllByText(/Hid 16,665 channels\./)).length).toBeGreaterThan(0);
+});
+
+test("a region narrows the groups, and a channel is edited", async () => {
+  const globe = provider({ id: "c-globe", name: "Globe IPTV", large: true, channels: 25_000, groups: 200 });
+  const groups = Array.from({ length: 10 }, (_, i) => group(`g-${i}`, `Group ${i}`, { region: REGIONS[i % REGIONS.length], providers: ["c-globe"] }));
+  const sent = signedIn({
+    "GET /api/v1/live/providers": () => ({ status: 200, body: { items: [globe] } }),
+    "GET /api/v1/live/admin/groups": () => ({ status: 200, body: { items: groups } }),
+    "GET /api/v1/live/lineup": lineupRoute(),
+    "PATCH /api/v1/live/lineup/ch-1": () => ({ status: 200, body: CHANNELS[1] }),
+  });
+  start("/settings/live-tv/channels");
+  const groupField = await screen.findByLabelText("Group");
+  expect(groupField).toHaveProperty("disabled", true);
+  await userEvent.selectOptions(screen.getByLabelText("Region"), "US");
+  expect(groupField).toHaveProperty("disabled", false);
+  expect(within(groupField).getAllByRole("option").map((o) => o.textContent)).toEqual(["Every group", "Group 1", "Group 6"]);
+  expect(await screen.findByText("Showing 1–50 of 3,333 matching")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Edit Channel 1" }));
+  const dialog = await screen.findByRole("dialog", { name: "Channel 1" });
+  const name = within(dialog).getByLabelText("Name");
+  await userEvent.clear(name);
+  await userEvent.type(name, "Metro One");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(sent.filter((s) => s.route === "PATCH /api/v1/live/lineup/ch-1").map((s) => s.body)).toEqual([{ name: "Metro One" }]));
+});
+
+test("an XMLTV guide is added by address, and the days kept ahead are saved", async () => {
+  const sent = signedIn({
+    "GET /api/v1/live/providers": () => ({ status: 200, body: { items: [provider()] } }),
+    "POST /api/v1/connections": () => ({ status: 200, body: { connection: connection("c-x", "xmltv", "My guide"), facts: [] } }),
+    "PUT /api/v1/live/settings": (body) => ({ status: 200, body }),
+  });
+  start("/settings/live-tv/guides");
+  await userEvent.click(await screen.findByRole("button", { name: "Add a guide" }));
+  await userEvent.click(within(await screen.findByRole("dialog", { name: "Add a guide" })).getByRole("button", { name: /XMLTV/ }));
+  const dialog = await screen.findByRole("dialog", { name: "Add an XMLTV guide" });
+  await userEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+  expect(await within(dialog).findByText("Needed.")).toBeTruthy();
+  await userEvent.type(within(dialog).getByLabelText("Address"), "https://example.tv/guide.xml");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+  await waitFor(() =>
+    expect(sent.filter((s) => s.route === "POST /api/v1/connections").map((s) => s.body)).toEqual([
+      { integration: "xmltv", name: null, settings: { address: "https://example.tv/guide.xml" } },
+    ]),
+  );
+  const days = await screen.findByRole("spinbutton", { name: "Days" });
+  expect(days).toHaveProperty("value", "7");
+  await userEvent.click(screen.getByRole("button", { name: /More/ }));
+  await waitFor(() => expect(sent.filter((s) => s.route === "PUT /api/v1/live/settings").map((s) => s.body)).toEqual([{ days_ahead: 8 }]));
+});
+
+test("Schedules Direct signs in, finds lineups by postal code, and adds one", async () => {
+  let connections: unknown[] = [];
+  let lineups: unknown[] = [];
+  const sent = signedIn({
+    "GET /api/v1/connections": () => ({ status: 200, body: { items: connections } }),
+    "POST /api/v1/connections": () => {
+      connections = [connection("c-sd", "schedulesdirect", "Schedules Direct")];
+      return { status: 200, body: { connection: connections[0], facts: [] } };
+    },
+    "GET /api/v1/connections/c-sd/schedules-direct": () => ({ status: 200, body: { expires: "2027-08-01", lapsed: false, lineups, max_lineups: 4 } }),
+    "GET /api/v1/connections/c-sd/schedules-direct/countries": () => ({
+      status: 200,
+      body: {
+        items: [
+          { code: "USA", name: "United States", region: "North America", one_postal_code: false, postal_code_example: "94110" },
+          { code: "GBR", name: "United Kingdom", region: "Europe", one_postal_code: false, postal_code_example: "SW1A 1AA" },
+        ],
+      },
+    }),
+    "GET /api/v1/connections/c-sd/schedules-direct/headends": () => ({
+      status: 200,
+      body: { items: [{ id: "h1", location: "San Francisco", transport: "Antenna", lineups: [{ id: "USA-OTA-94110", name: "Antenna, 94110" }] }] },
+    }),
+    "PUT /api/v1/connections/c-sd/schedules-direct/lineups/USA-OTA-94110": () => {
+      lineups = [{ id: "USA-OTA-94110", name: "Antenna, 94110", transport: "Antenna", location: "San Francisco" }];
+      return { status: 200, body: { changes_remaining: 5 } };
+    },
+  });
+  start("/settings/live-tv/guides/sd");
+  await userEvent.type(await screen.findByLabelText("Schedules Direct user name"), "sam.b");
+  await userEvent.type(screen.getByLabelText("Password"), "password1");
+  await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+  await waitFor(() =>
+    expect(sent.filter((s) => s.route === "POST /api/v1/connections").map((s) => s.body)).toEqual([
+      { integration: "schedulesdirect", name: null, settings: { username: "sam.b", password: "password1" } },
+    ]),
+  );
+  // The server's country first, where Schedules Direct has it.
+  const country = await screen.findByLabelText("Country");
+  await waitFor(() => expect(country).toHaveProperty("value", "GBR"));
+  await userEvent.selectOptions(country, "USA");
+  await userEvent.type(screen.getByLabelText("Postal code"), "94110");
+  await userEvent.click(screen.getByRole("button", { name: "Find lineups" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Add Antenna, 94110" }));
+  expect(await screen.findByText("The account has 5 changes left today.")).toBeTruthy();
+  expect(sent.some((s) => s.route === "GET /api/v1/connections/c-sd/schedules-direct/headends")).toBe(true);
+  expect(await screen.findByText("On the account")).toBeTruthy();
+});
+
+test("Schedules Direct's stations are matched to every tuner's channels, once each, once the guide has them", async () => {
+  const channel = (id: string, name: string, number: string, provider: string) => ({
+    id,
+    name,
+    number,
+    group: null,
+    region: null,
+    shown: true,
+    hidden: false,
+    offline: false,
+    guide: null,
+    guide_channel: null,
+    set: [],
+    logo: false,
+    apart: [],
+    feeds: [{ provider, feed_id: number, name, quality: "HD", missing: false, pinned: "none" }],
+  });
+  // ABC 7 comes in on both tuners, merged into one channel.
+  const abc = channel("ch-abc", "WLS ABC 7", "7.1", "t-1");
+  const byTuner: Record<string, unknown[]> = { "t-1": [abc, channel("ch-pbs", "WTTW", "11.1", "t-1")], "t-2": [abc, channel("ch-cbs", "WBBM", "2.1", "t-2")] };
+  let read = 0;
+  const sent = signedIn({
+    "GET /api/v1/connections": () => ({ status: 200, body: { items: [connection("c-sd", "schedulesdirect", "Schedules Direct")] } }),
+    "GET /api/v1/connections/c-sd/schedules-direct": () => ({ status: 200, body: { expires: "2027-08-01", lapsed: false, lineups: [], max_lineups: 4 } }),
+    "GET /api/v1/connections/c-sd/schedules-direct/stations": () => ({
+      status: 200,
+      body: {
+        items: [
+          { id: "19651", call_sign: "WLSDT", name: "WLS", numbers: ["7.1"], affiliate: "ABC" },
+          { id: "30415", call_sign: "WTTWDT", name: "WTTW", numbers: ["11.1"], affiliate: "PBS" },
+          { id: "20454", call_sign: "WBBMDT", name: "WBBM", numbers: ["2.1"], affiliate: "CBS" },
+        ],
+      },
+    }),
+    "GET /api/v1/live/providers": () => ({
+      status: 200,
+      body: { items: [provider({ id: "t-1", name: "Den tuner", integration: "hdhomerun" }), provider({ id: "t-2", name: "Attic tuner", integration: "hdhomerun" })] },
+    }),
+    "GET /api/v1/live/lineup": (_, url) => {
+      const items = byTuner[url.searchParams.get("provider") ?? ""] ?? [];
+      return { status: 200, body: { items, total: items.length, counts: { all: items.length, shown: items.length, hidden: 0, no_guide: items.length, offline: 0 } } };
+    },
+    // The guide's stations aren't read until the second time it's asked.
+    "GET /api/v1/live/guides": () => {
+      read += 1;
+      return { status: 200, body: { items: [{ id: "c-sd", name: "Schedules Direct", integration: "schedulesdirect", position: 1, refreshed: null, refresh_error: null, channels: read > 1 ? 3 : 0, used_by: 0 }] } };
+    },
+    "PATCH /api/v1/live/lineup/ch-abc": () => ({ status: 200, body: abc }),
+    "PATCH /api/v1/live/lineup/ch-pbs": () => ({ status: 200, body: abc }),
+    "PATCH /api/v1/live/lineup/ch-cbs": () => ({ status: 200, body: abc }),
+    "POST /api/v1/live/guides/c-sd/refresh": () => ({ status: 204 }),
+  });
+  start("/settings/live-tv/guides/sd/match");
+  const table = await screen.findByRole("table");
+  expect(within(table).getAllByRole("rowheader").map((r) => r.textContent?.replace(/^[A-Z]+/, ""))).toEqual(["7.1 WLS ABC 7", "11.1 WTTW", "2.1 WBBM"]);
+  expect(await screen.findByText("Reading the guide's stations")).toBeTruthy();
+  const save = screen.getByRole("button", { name: "Save and fetch the guide" });
+  expect(save).toHaveProperty("disabled", true);
+  await waitFor(() => expect(save).toHaveProperty("disabled", false), { timeout: 5000 });
+  await userEvent.click(save);
+  await waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/live/guides/c-sd/refresh")).toBe(true));
+  expect(sent.filter((s) => s.route.startsWith("PATCH /api/v1/live/lineup/")).map((s) => [s.route, s.body])).toEqual([
+    ["PATCH /api/v1/live/lineup/ch-abc", { guide: "c-sd", guide_channel: "19651" }],
+    ["PATCH /api/v1/live/lineup/ch-pbs", { guide: "c-sd", guide_channel: "30415" }],
+    ["PATCH /api/v1/live/lineup/ch-cbs", { guide: "c-sd", guide_channel: "20454" }],
+  ]);
+}, 10_000);
+
+test("groups are hidden by their switch and moved with the keyboard", async () => {
+  const groups = [group("g-news", "News"), group("g-kids", "Kids", { is_new: true }), group("g-shop", "Shopping", { is_new: true })];
+  const sent = signedIn({
+    "GET /api/v1/live/providers": () => ({ status: 200, body: { items: [provider()] } }),
+    "GET /api/v1/live/admin/groups": () => ({ status: 200, body: { items: groups } }),
+    "PATCH /api/v1/live/admin/groups/g-shop": () => ({ status: 204 }),
+    "POST /api/v1/live/admin/groups/bulk": () => ({ status: 204 }),
+    "PUT /api/v1/live/admin/groups/order": () => ({ status: 204 }),
+  });
+  start("/settings/live-tv/groups");
+  // New groups are looked over in one call, not one each.
+  expect(await screen.findByText("Kids, Shopping. New groups from a large lineup arrive hidden.")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Mark them seen" }));
+  await waitFor(() => expect(sent.filter((s) => s.route === "POST /api/v1/live/admin/groups/bulk").map((s) => s.body)).toEqual([{ ids: ["g-kids", "g-shop"], seen: true }]));
+  await userEvent.click(await screen.findByRole("switch", { name: "Show Shopping" }));
+  await waitFor(() => expect(sent.filter((s) => s.route === "PATCH /api/v1/live/admin/groups/g-shop").map((s) => s.body)).toEqual([{ hidden: true }]));
+  await userEvent.click(screen.getByRole("button", { name: "Move News down" }));
+  await waitFor(() =>
+    expect(sent.filter((s) => s.route === "PUT /api/v1/live/admin/groups/order").map((s) => s.body)).toEqual([{ ids: ["g-kids", "g-news", "g-shop"] }]),
+  );
+  await userEvent.click(screen.getByRole("switch", { name: "Sort Northwind IPTV's groups A to Z" }));
+});
+
+// The limits editor's Live TV part, as Priya edits Mila: only groups both allow.
+const PRIYA_A = "a0000000-0000-4000-8000-000000000003";
+const PRIYA = "p0000000-0000-4000-8000-000000000004";
+const MILA = "p0000000-0000-4000-8000-000000000005";
+const priyaMe = { account: { id: PRIYA_A, name: "priya.n", password_change_needed: false }, profile: { id: PRIYA, name: "Priya", role: "member", main: true } };
+const profile = (id: string, name: string, more: Record<string, unknown> = {}) => ({
+  id,
+  account: PRIYA_A,
+  name,
+  role: "member",
+  main: false,
+  has_pin: false,
+  subtitles: "foreign",
+  picture: null,
+  created: "2026-10-02T09:12:00Z",
+  ...more,
+});
+
+function editingMila(start: Record<string, unknown>) {
+  const server = limitsServer(MILA, start, { within: { profile: PRIYA, name: "Priya", limits: { live_groups: ["g-kids", "g-news"] } } });
+  const mila = profile(MILA, "Mila");
+  const sent = signedIn(
+    {
+      ...server.routes,
+      [`GET /api/v1/profiles/${MILA}`]: () => ({ status: 200, body: mila }),
+      "GET /api/v1/account": () => ({
+        status: 200,
+        body: { id: PRIYA_A, name: "priya.n", home: true, password_change_needed: false, two_step: false, created: "2026-10-02T09:12:00Z", profiles: [profile(PRIYA, "Priya", { main: true }), mila] },
+      }),
+      // Priya's own groups, as she sees them.
+      "GET /api/v1/live/groups": () => ({
+        status: 200,
+        body: {
+          items: [
+            { id: "g-kids", name: "Kids", region: null, channels: 8, pinned: false, start_here: false },
+            { id: "g-news", name: "News", region: null, channels: 14, pinned: false, start_here: false },
+          ],
+        },
+      }),
+    },
+    priyaMe,
+  );
+  return { server, sent };
+}
+
+test("Live TV on a profile's limits: only these groups, and the summary names them", async () => {
+  const { sent } = editingMila({});
+  start(`/account/profiles/${MILA}`);
+  const live = within((await screen.findByRole("heading", { name: "Live TV" })).closest("section") as HTMLElement);
+  // Within Priya's groups: Every group is past them, so it's Only these, with hers.
+  expect(await live.findByRole("radio", { name: /Every group/ })).toHaveProperty("disabled", true);
+  expect(await live.findByRole("radio", { name: "Only these" })).toHaveProperty("checked", true);
+  await userEvent.click(live.getByRole("checkbox", { name: /News/ }));
+  await waitFor(() => expect(sent.filter((s) => s.route === `PUT /api/v1/profiles/${MILA}/limits`).at(-1)?.body).toMatchObject({ live_groups: ["g-kids"] }));
+  expect(await screen.findByText("Live TV: Kids only.")).toBeTruthy();
+  await userEvent.click(screen.getByRole("switch", { name: "Record programs" }));
+  expect(await screen.findByText("Live TV: Kids only, without recording.")).toBeTruthy();
+});
+
+test("a profile whose groups share none with its main profile's is told it has no Live TV", async () => {
+  editingMila({ live_groups: ["g-sport"] });
+  start(`/account/profiles/${MILA}`);
+  expect(await screen.findByText("Mila has no Live TV now.")).toBeTruthy();
+  expect(screen.getByText("No Live TV.")).toBeTruthy();
+});

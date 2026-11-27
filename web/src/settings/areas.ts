@@ -29,7 +29,7 @@ export interface Area {
 export const areas: Record<AreaId, Area> = {
   libraries: { id: "libraries", built: true },
   playback: { id: "playback", built: true },
-  "live-tv": { id: "live-tv", built: false },
+  "live-tv": { id: "live-tv", built: true },
   users: { id: "users", built: true },
   sharing: { id: "sharing", built: false },
   server: { id: "server", built: true },

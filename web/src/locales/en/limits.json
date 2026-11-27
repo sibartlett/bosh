@@ -123,10 +123,6 @@
     "subtitlesLine": "Uploading them, or fetching them from a subtitle service."
   },
   "later": {
-    "live": "Live TV",
-    "livePhase": "Phase 3",
-    "liveWatch": "Watch Live TV",
-    "liveLine": "Which channel groups, and whether it records, come with Live TV.",
     "downloads": "Downloads",
     "downloadsPhase": "Phase 6, with the apps",
     "downloadsKeep": "Download copies to keep offline",
@@ -145,7 +141,8 @@
       "libraries": "Libraries",
       "age": "Age",
       "labels": "Labels",
-      "playing": "Playing"
+      "playing": "Playing",
+      "live": "Live TV"
     }
   },
   "check": {

@@ -231,6 +231,21 @@ pub(crate) async fn add(
             return ApiError::new(ErrorCode::Internal, "connections.notAdded").into_response();
         }
     };
+    // A guide (XMLTV, Schedules Direct) is Live TV's at once, and read now,
+    // rather than at the next due check: Settings → Live TV lists it as added.
+    if info.roles.contains(&Role::GuideSource)
+        && let Some(live) = state.live.get()
+    {
+        match live.adopt().await {
+            Ok(_) => {
+                if let Err(err) = state.jobs.queue(live::GUIDE, &info.id.to_string(), jobs::Class::Waiting, true).await
+                {
+                    tracing::warn!("a new guide's first read can't be queued: {err}");
+                }
+            }
+            Err(err) => tracing::warn!("a new guide isn't taken up yet: {err}"),
+        }
+    }
     let added = AddedConnection { connection: view(&state, language, info).await, facts: summary.facts };
     (StatusCode::CREATED, Json(added)).into_response()
 }

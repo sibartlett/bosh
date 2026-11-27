@@ -577,7 +577,8 @@
       "tooLong": "That's too long.",
       "guideChannel": "That isn't one of the guide's channels.",
       "mergeTwo": "Choose two or more different ones.",
-      "emptyName": "A name can't be empty."
+      "emptyName": "A name can't be empty.",
+      "tooManyGroups": "That's more than 5,000 groups at once."
     }
   }
 }

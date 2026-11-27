@@ -5780,6 +5780,81 @@
         "x-access": "admin_session"
       }
     },
+    "/api/v1/live/admin/groups/bulk": {
+      "post": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Hides, shows or marks seen many groups at once: a region's Show all or\nHide all, new groups looked over. Ids no longer there are passed over.",
+        "operationId": "change_live_groups",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupsChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Changed"
+          },
+          "400": {
+            "description": "The body isn't a change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Too many at once",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
     "/api/v1/live/admin/groups/merge": {
       "post": {
         "tags": [
@@ -16090,6 +16165,14 @@
             ],
             "description": "…or all matching this filter."
           },
+          "except": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "With `all_matching`: these channels are left out (unticked after\nchoosing everything matching)."
+          },
           "group": {
             "type": [
               "string",
@@ -18662,6 +18745,34 @@
           }
         }
       },
+      "GroupsChange": {
+        "type": "object",
+        "required": [
+          "ids"
+        ],
+        "properties": {
+          "hidden": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Hide them, or show them; left out, they stay."
+          },
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "At most 5,000."
+          },
+          "seen": {
+            "type": "boolean",
+            "description": "Looked over: no longer new."
+          }
+        },
+        "additionalProperties": false
+      },
       "GuideList": {
         "type": "object",
         "required": [
@@ -20654,6 +20765,14 @@
           "settings"
         ],
         "properties": {
+          "connection_limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Connections at most, 1 to 1,000, set as it's added: an M3U playlist\nsays nothing of its own. Left out, the provider's own."
+          },
           "integration": {
             "type": "string",
             "description": "`m3u`, `xtream` or `hdhomerun`."

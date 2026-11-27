@@ -142,6 +142,9 @@ pub struct GroupEdit {
     pub providers: Vec<Uuid>,
 }
 
+/// The most groups [`Live::change_groups`] takes at once.
+pub const GROUPS_AT_ONCE: usize = 5_000;
+
 /// A change to a group: what isn't sent stays.
 #[derive(Debug, Clone, Default, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -677,6 +680,42 @@ impl Live {
         }
         self.rebuild().await?;
         self.groups().await?.into_iter().find(|g| g.id == id).ok_or(LiveError::NotFound("group"))
+    }
+
+    /// Hides, shows or marks seen many groups at once: a region's Show all,
+    /// a large lineup's new groups looked over. One rebuild for them all.
+    /// Ids no longer there are passed over; a group hidden isn't one to
+    /// start on any more.
+    pub async fn change_groups(&self, ids: &[Uuid], hidden: Option<bool>, seen: bool) -> Result<(), LiveError> {
+        if ids.len() > GROUPS_AT_ONCE {
+            return Err(invalid("ids", "liveTv.invalid.tooManyGroups"));
+        }
+        if hidden.is_none() && !seen {
+            return Ok(());
+        }
+        let name: Option<String> = None;
+        // A group hidden is no longer one to start on.
+        let start: Option<i64> = (hidden == Some(true)).then_some(0);
+        let hidden = hidden.map(i64::from);
+        let mut tx = self.0.db.write().await?;
+        for id in ids {
+            sqlx::query!(
+                "UPDATE live_groups SET
+                 name = COALESCE(?2, name), renamed = CASE WHEN ?2 IS NULL THEN renamed ELSE 1 END,
+                 hidden = COALESCE(?3, hidden), start_here = COALESCE(?4, start_here),
+                 is_new = CASE WHEN ?5 OR ?3 IS NOT NULL THEN 0 ELSE is_new END
+             WHERE id = ?1",
+                id,
+                name,
+                hidden,
+                start,
+                seen
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        self.rebuild().await
     }
 
     /// Merges `groups` into the first, which takes the place of the first

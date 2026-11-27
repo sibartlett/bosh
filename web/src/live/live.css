@@ -1,0 +1,46 @@
+/* Settings → Live TV (DESIGN.md#settings--live-tv): what utilities don't
+   say well. Plain CSS on the tokens, unlayered. */
+
+/* A channel's logo sits on a neutral plate, the same in both themes, so a
+   logo drawn white for dark screens, or dark for light ones, still reads
+   (#272): about midway between, where white and black both stand out. */
+.live-plate {
+  background: #85857f;
+}
+
+/* A row being dragged, and where it would land. */
+.live-dragging {
+  opacity: 0.5;
+}
+.live-over {
+  box-shadow: inset 0 3px 0 var(--color-primary);
+}
+
+/* The sticky foot of the choice, and the bar of what's chosen, above the
+   phone's bottom bar. */
+.live-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  background: var(--color-paper);
+  box-shadow: 0 -8px 24px -16px color-mix(in srgb, var(--color-ink) 30%, transparent);
+}
+.live-bulk {
+  position: sticky;
+  top: calc(60px + 8px);
+  z-index: 4;
+  box-shadow: var(--shadow-sm, 0 2px 8px color-mix(in srgb, var(--color-ink) 12%, transparent));
+}
+@media (max-width: 680px) {
+  .live-foot {
+    bottom: calc(72px + env(safe-area-inset-bottom));
+  }
+  .live-bulk {
+    top: calc(52px + 8px);
+  }
+}
+
+/* TV browsers: the rows a step taller, and the row with focus marked. */
+html.tv .live-row:focus-within {
+  background: var(--color-tint-soft);
+}

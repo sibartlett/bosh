@@ -4,7 +4,8 @@
     "settings": "Settings",
     "account": "Account",
     "invite": "The invitation",
-    "activity": "Activity"
+    "activity": "Activity",
+    "live": "Live TV"
   },
   "loading": "Loading…",
   "skipToContent": "Skip to content",
@@ -17,6 +18,7 @@
   "activityPlaying_one": "{{count, number}} playing",
   "activityPlaying_other": "{{count, number}} playing",
   "settings": "Settings",
+  "liveTv": "Live TV",
   "mainNavigationPhones": "Main navigation on phones",
   "noLibraries": "No libraries yet.",
   "searchEverything": "Search everything",
