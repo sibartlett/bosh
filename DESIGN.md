@@ -1424,7 +1424,7 @@ ways inside itself, up to the window's height less the head.
 - **A program** is a `sunken` cell, `radius-sm`, its width its length
   (5.2px a minute; 4 on phones, 6 on TVs): the title in `ink` medium, then
   the start time (or "18 min left" while on) and the episode in `muted`;
-  the work's still at 72×40 where the cell is 240px or wider (45 minutes),
+  the work's still at 72×40 where the cell is 240px or wider (from 47 minutes on the desktop),
   so a half hour keeps its words; New and Live
   as outline tags at the right. On now: `tint-soft`, the title in
   `primary-strong`, and a 3px `accent` progress bar along its foot. Past:

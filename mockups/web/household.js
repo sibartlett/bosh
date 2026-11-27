@@ -126,8 +126,12 @@
       hide: [...new Set([...T.hide, ...l.hide])],
       streams: Math.min(l.streams, T.streams), away: l.away && T.away, conversion: l.conversion && T.conversion, subtitles: l.subtitles && T.subtitles,
       // Live TV narrows the same way: off for the main profile is off here, and only groups both allow.
-      live: l.live !== false && T.live !== false, record: l.record !== false && T.record !== false,
-      liveGroups: (T.liveGroups || 'all') === 'all' ? l.liveGroups : (l.liveGroups || 'all') === 'all' ? T.liveGroups : l.liveGroups.filter(g => T.liveGroups.includes(g)),
+      ...(() => {
+        const groups = (T.liveGroups || 'all') === 'all' ? l.liveGroups : (l.liveGroups || 'all') === 'all' ? T.liveGroups : l.liveGroups.filter(g => T.liveGroups.includes(g));
+        // No group both allow is no Live TV, not an empty guide.
+        const none = Array.isArray(groups) && !groups.length;
+        return { live: l.live !== false && T.live !== false && !none, record: l.record !== false && T.record !== false && !none, liveGroups: none ? 'all' : groups };
+      })(),
       // What the main profile's limits add, for the summary to say.
       show: l.show.filter(x => !T.hide.includes(x)), ceilingHidesUnrated: top !== null && !T.unrated,
       within: mainOf(accountOf(p.account)).name, onlyShown: T.showOnly && T.show.length ? T.show : null };

@@ -243,8 +243,8 @@
     }
     // What Record was chosen on, as a rule of one (or the series, from this airing): the profile's own.
     for (const [id, kind] of Object.entries(S.recording)) {
-      const p = progById(id); if (!p || (p.day === 0 && p.at + p.len < NOW) || out.some(x => x.p === p)) continue;
-      const r = { id: 'one-' + id, kind: kind === 'series' ? 'series' : 'program', episodes: 'all', title: p.title, channel: p.ch, before: 1, after: 5, keep: 'all', priority: 'normal', by: mock.profile.id, library: 'TV Shows' };
+      const p = progById(id); if (!p || (p.day === 0 && p.at + p.len < NOW) || out.some(x => x.p === p && seesRule(x.r))) continue;
+      const r = { id: 'one-' + id, kind: kind === 'series' ? 'series' : 'program', episodes: 'all', title: p.title, channel: p.ch, before: 0, after: 2, keep: 'all', priority: 'normal', by: mock.profile.id, library: 'TV Shows' };
       out.push({ p, r, c: chById(p.ch), d: p.day, now: p.day === 0 && p.at <= NOW && NOW < p.at + p.len });
     }
     // Ted Lasso's moved airing, once its fix was chosen.
@@ -379,7 +379,7 @@
       const art = wk && w >= 240 ? `<img class="lv-cell-art" src="${esc(wk.art)}" alt="" loading="lazy" onerror="this.remove()">` : '';
       const rec = isRecorded(p) && !past ? `<i class="lv-dot" title="${recNow(p) ? 'Recording now' : 'Will record'}"></i>` : '';
       const label = `${esc(p.title)}${progLine(p) ? ', ' + esc(progLine(p)) : ''}, ${span(p.at, p.at + p.len)}${now ? `, on now, ${p.at + p.len - NOW} minutes left` : ''}${p.fresh ? ', new' : ''}${p.live ? ', live' : ''}${isRecorded(p) && !past ? (recNow(p) ? ', recording now' : ', will record') : ''}`;
-      return `<button type="button" class="lv-cell${now ? ' is-now' : ''}${past ? ' is-past' : ''}${art ? ' has-art' : ''}${p.conflict && !S.fixed ? ' is-clash' : ''}" style="left:${x}px;width:${w}px" data-lv-program="${p.id}" tabindex="-1" aria-label="${label}" role="gridcell">
+      return `<button type="button" class="lv-cell${now ? ' is-now' : ''}${past ? ' is-past' : ''}${art ? ' has-art' : ''}${conflict()?.missed.p === p ? ' is-clash' : ''}" style="left:${x}px;width:${w}px" data-lv-program="${p.id}" tabindex="-1" aria-label="${label}" role="gridcell">
         ${art}<span class="lv-cell-text"><strong>${rec}${esc(p.title)}</strong><small>${now ? `${p.at + p.len - NOW} min left` : clock(p.at)}${progLine(p) && w > 120 ? ' · ' + esc(progLine(p)) : ''}</small></span>${tags(p) && w > 100 ? `<span class="lv-cell-tags">${tags(p)}</span>` : ''}
         ${now ? `<span class="lv-cell-progress" style="width:${pct}%"></span>` : ''}</button>`;
     };
@@ -506,7 +506,7 @@
         <div class="lv-dlg-actions">
           ${now ? `<a class="lv-btn primary" href="#live/watch/${c.id}" data-lv-go>${icon('play')}Watch</a>` : ''}
           ${!past && lim.record && !isRecorded(p) ? `<button type="button" class="lv-btn ${now ? 'secondary' : 'primary'}" data-lv-record="${p.id}">${icon('rec')}${wk?.kind === 'film' ? 'Record this movie' : 'Record'}</button>${series ? `<button type="button" class="lv-btn secondary" data-lv-record-series="${p.id}">${icon('series')}Record series</button>` : ''}` : ''}
-          ${!past && lim.record && (S.recording[p.id] || (r && seesRule(r))) ? `<a class="lv-btn secondary" href="#live/rule/${r ? r.id : 'new-' + p.id}" data-lv-go>${icon('pencil')}${r?.kind === 'series' ? 'Change the rule' : 'Recording options'}</a>${S.recording[p.id] ? `<button type="button" class="lv-btn quiet" data-lv-unrecord="${p.id}">Don’t record</button>` : ''}` : ''}
+          ${!past && lim.record && (S.recording[p.id] || (r && seesRule(r))) ? `<a class="lv-btn secondary" href="#live/rule/${r && seesRule(r) ? r.id : 'new-' + p.id}" data-lv-go>${icon('pencil')}${r && seesRule(r) && r.kind === 'series' ? 'Change the rule' : 'Recording options'}</a>${S.recording[p.id] ? `<button type="button" class="lv-btn quiet" data-lv-unrecord="${p.id}">Don’t record</button>` : ''}` : ''}
           ${wk ? `<a class="lv-btn quiet lv-dlg-work" href="${wk.href}" data-lv-go>${icon(wk.kind === 'film' ? 'film' : 'tv')}${wk.kind === 'episode' ? `${esc(wk.title)} in your library` : 'In your library'}${icon('right')}</a>` : ''}
         </div>
         ${others.length ? `<div class="lv-dlg-also"><h3>Also airs</h3><ul>${others.map(o => `<li><button type="button" class="lv-also" data-lv-program="${o.id}">${logo(chById(o.ch))}<span><strong>${dayLabel(o.day)}, ${clock(o.at)}</strong><small>${esc(chLabel(chById(o.ch)))}${o.line === 'Repeat' ? ' · Repeat' : ''}</small></span></button></li>`).join('')}</ul></div>` : ''}
@@ -777,7 +777,7 @@
     return `<div class="p-panel lv-recpanel" id="lv-record" role="dialog" aria-label="Record" ${LP.panel === 'record' ? '' : 'hidden'}>
       <div class="p-view-head p-sheet-head"><h3>Record</h3><button class="p-quiet p-done" data-lv-p="panel-close">Done</button></div>
       ${has ? `<p class="p-hint">${recMark(recNow(p) ? 'Recording now' : 'Will record')} ${ruleOf(p) && seesRule(ruleOf(p)) ? `by the “${esc(ruleOf(p).title)}” rule` : ''}, to ${clock(p.at + p.len + 2)}.</p>
-        <div class="p-rows"><a class="p-row" href="#live/rule/${p.rule || 'new-' + p.id}">${icon('pencil')}${p.rule ? 'Change the rule' : 'Recording options'}${icon('right')}</a>${S.recording[p.id] ? `<button class="p-row" data-lv-p="unrecord">${icon('close')}Stop recording this</button>` : ''}</div>`
+        <div class="p-rows"><a class="p-row" href="#live/rule/${ruleOf(p) && seesRule(ruleOf(p)) ? p.rule : 'new-' + p.id}">${icon('pencil')}${ruleOf(p) && seesRule(ruleOf(p)) ? 'Change the rule' : 'Recording options'}${icon('right')}</a>${S.recording[p.id] ? `<button class="p-row" data-lv-p="unrecord">${icon('close')}Stop recording this</button>` : ''}</div>`
       : `<div class="p-rows lv-recrows">
           <button class="p-row" data-lv-p="rec-one">${icon('rec')}<span>This ${workOf(p)?.kind === 'film' ? 'movie' : 'program'}<small>${esc(p.title)}, from ${clock(p.at)}: what’s aired is in the buffer only, so it starts from now</small></span></button>
           ${series ? `<button class="p-row" data-lv-p="rec-series">${icon('series')}<span>The series<small>Every episode of ${esc(p.title)} the guide shows, on any channel</small></span></button>` : ''}
@@ -850,7 +850,7 @@
   }
   lp.addEventListener('click', e => { const t = e.target.closest('[data-lv-p]'); if (t && t.getAttribute('aria-disabled') !== 'true') { e.preventDefault(); act(t.dataset.lvP, t); } });
   document.addEventListener('keydown', e => {
-    if (lp.hidden || e.target.closest?.('input,select,textarea') || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (lp.hidden || dlg.open || e.target.closest?.('input,select,textarea') || e.metaKey || e.ctrlKey || e.altKey) return;
     const k = e.key;
     if (k === 'Escape') { if (!lp.querySelector('.p-help').hidden) return act('help-close'); if (LP.panel) return act('panel-close'); return act('close'); }
     const map = { ' ': 'toggle', k: 'toggle', K: 'toggle', j: 'back10', J: 'back10', l: 'fwd10', L: 'fwd10', e: 'live', E: 'live', g: 'guide', G: 'guide', r: 'record', R: 'record', m: 'mute', M: 'mute', ArrowLeft: 'back10', ArrowRight: 'fwd10', f: 'full', F: 'full', PageUp: 'ch-up', PageDown: 'ch-down', '?': 'help', ChannelUp: 'ch-up', ChannelDown: 'ch-down' };
@@ -886,7 +886,10 @@
         const p = progById(pid); if (!p) return;
         const wk = workOf(p);
         ruleDialog({ kind: wk?.kind === 'film' ? 'program' : kind, title: wk?.kind === 'episode' ? wk.title : p.title, channel: kind === 'series' ? 'any' : p.ch, episodes: 'all', before: 0, after: 2, keep: 'all', priority: 'normal', library: wk?.kind === 'film' ? 'Movies' : 'TV Shows' }, p);
-      } else { const r = ruleById(a); if (!r) return; ruleDialog(r, null); }
+      } else {
+        // Another profile's rule isn't a member's to open, change or stop.
+        const r = ruleById(a); if (!r || !seesRule(r)) { location.replace('#live/recordings/rules'); return; } ruleDialog(r, null);
+      }
       if (!lp.hidden && LP.ch) dlg.dataset.back = `#live/watch/${LP.ch}`;
       openDialog();
       return;
@@ -918,11 +921,11 @@
     const recS = t.closest('[data-lv-record-series]'); if (recS) { dlg.close(); location.hash = `#live/rule/series-${recS.dataset.lvRecordSeries}`; return; }
     const un = t.closest('[data-lv-unrecord]'); if (un) { const p = progById(un.dataset.lvUnrecord); delete S.recording[p.id]; programDialog(p); openDialog(); refreshUnder(); return; }
     const save = t.closest('[data-lv-save-rule]');
-    if (save) { e.preventDefault(); const pid = save.dataset.program; if (pid) S.recording[pid] = dlg.querySelector('[name=lv-kind]:checked')?.value === 'series' ? 'series' : 'program'; const r = ruleById(save.dataset.lvSaveRule); if (r) { r.priority = dlg.querySelector('[name=lv-pri]:checked').value; if (r.id === 'r-lasso' && r.priority === 'high') S.fixed = 'priority'; } S.flash = r ? `Saved the “${esc(r.title)}” rule.` : 'Recording added.'; const fromPlayer = !lp.hidden && dlg.dataset.back?.startsWith('#live/watch/') ? dlg.dataset.back : ''; dlg.close(); location.hash = fromPlayer || '#live/recordings'; return; }
+    if (save) { e.preventDefault(); const pid = save.dataset.program; if (pid) S.recording[pid] = dlg.querySelector('[name=lv-kind]:checked')?.value === 'series' ? 'series' : 'program'; const r = ruleById(save.dataset.lvSaveRule); if (r) { r.priority = dlg.querySelector('[name=lv-pri]:checked').value; if (r.id === 'r-lasso') S.fixed = r.priority === 'high' ? 'priority' : S.fixed === 'priority' ? null : S.fixed; } const fromPlayer = !lp.hidden && dlg.dataset.back?.startsWith('#live/watch/') ? dlg.dataset.back : ''; if (fromPlayer) say(r ? 'Saved the rule.' : 'Recording added.'); else S.flash = r ? `Saved the “${esc(r.title)}” rule.` : 'Recording added.'; dlg.close(); location.hash = fromPlayer || '#live/recordings'; return; }
     const drop = t.closest('[data-lv-drop-rule]');
     // Stopping a rule asks first, in place: the button turns into the question.
     if (drop && !drop.dataset.sure) { drop.dataset.sure = '1'; drop.textContent = 'Yes, stop it: what it recorded stays'; drop.focus(); return; }
-    if (drop) { const i = RULES.findIndex(r => r.id === drop.dataset.lvDropRule); const [r] = RULES.splice(i, 1); S.flash = `Stopped the “${esc(r.title)}” rule. What it recorded stays in your library.`; dlg.close(); location.hash = '#live/recordings/rules'; return; }
+    if (drop) { const i = RULES.findIndex(r => r.id === drop.dataset.lvDropRule); if (i < 0 || !seesRule(RULES[i])) return; const [r] = RULES.splice(i, 1); S.flash = `Stopped the “${esc(r.title)}” rule. What it recorded stays in your library.`; dlg.close(); location.hash = '#live/recordings/rules'; return; }
     const fix = t.closest('[data-lv-fix]');
     if (fix) { S.fixed = fix.dataset.lvFix; if (S.fixed === 'priority') { ruleById('r-lasso').priority = 'high'; ruleById('r-desk').priority = 'normal'; } S.flash = S.fixed === 'airing' ? 'Ted Lasso records on Friday at 11:05 PM instead. Thursday’s conflict is gone.' : 'Ted Lasso is high priority now. The Night Desk will be missed on Thursday.'; route(); view.querySelector('.lv-notice.good')?.focus(); return; }
   });
