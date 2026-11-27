@@ -17,7 +17,7 @@ use api::{Api, Auth, Viewer};
 use axum::body::Body;
 use axum::http::{HeaderMap, Method, Request, StatusCode};
 use axum::response::Response;
-use catalog::{Catalog, NewLibrary, NewLocation, PlayedTo, Probed};
+use catalog::{Catalog, Mark, NewLibrary, NewLocation, PlayedTo, Probed};
 use context::{Context, ManualClock, SeededRandom};
 use http_body_util::BodyExt;
 use integrations::{Connections, Registry, Role, SecretKey};
@@ -517,6 +517,9 @@ async fn a_season_and_a_show_are_marked_with_undo() {
     assert_eq!(left_out["episodes"], json!([]), "{left_out}");
     let unreadable = s.send("sam", Method::PUT, &uri, Some(json!({ "watched": false, "restore": "nope" }))).await;
     assert_eq!(unreadable.status(), StatusCode::BAD_REQUEST);
+    // A mark needs to say which.
+    let neither = s.send("sam", Method::PUT, &uri, Some(json!({}))).await;
+    assert_eq!(neither.status(), StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]
@@ -548,6 +551,22 @@ async fn a_double_episode_is_marked_as_one() {
             .await;
         assert_eq!(refused.status(), StatusCode::BAD_REQUEST, "{restore}");
     }
+
+    // Undo puts back neither once either has changed since.
+    let unmarked = s.put("sam", &format!("/api/v1/works/{s1e2}/watched"), json!({ "watched": false })).await;
+    s.watched(SAM.profile, s1e2).await;
+    let undo = json!({ "watched": true, "restore": unmarked["undo"] });
+    let refused = s.send("sam", Method::PUT, &format!("/api/v1/works/{s1e2}/watched"), Some(undo)).await;
+    assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(watched_of(&s.show_page("sam").await), 2, "both still as the play left them");
+
+    // Its own mark unchanged, its Undo still names it.
+    s.catalog.mark_watched(SAM.profile, s1e1, Mark::Unwatched).await.unwrap();
+    let marked = s.put("sam", &format!("/api/v1/works/{s1e2}/watched"), json!({ "watched": true })).await;
+    assert_eq!(marked["was_watched"], true);
+    let undo = json!({ "watched": true, "restore": marked["undo"] });
+    s.put("sam", &format!("/api/v1/works/{s1e2}/watched"), undo).await;
+    assert_eq!(watched_of(&s.show_page("sam").await), 1, "the other half put back");
 }
 
 #[tokio::test]

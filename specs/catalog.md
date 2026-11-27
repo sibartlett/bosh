@@ -702,7 +702,9 @@ From Pley's rules:
   a next episode. A show never started has no card.
 - **Two episodes in one file** play as one: finishing the file marks
   both watched, and its place is kept on the episode played. Marking
-  either watched or unwatched marks both, and its Undo puts both back.
+  either watched or unwatched marks both (a half the person may not see
+  apart), and its Undo puts both back, or neither once either's mark
+  has changed since.
   Its row's runtime is the two added up.
 - **A show's Play** plays its card's episode; never started, its first
   episode (its first special if it has only specials); caught up, its
@@ -714,7 +716,7 @@ From Pley's rules:
   episode's mark back as it was before, leaving any whose mark has
   changed since (a play that finished it, another mark) as it is now,
   and any the person may no longer see, or that's gone, left out. One
-  mark covers at most 20,000 episodes.
+  mark covers at most 15,000 episodes.
 - Built: the rules above (`catalog::next_up`), Continue Watching on Home
   with episode cards (the show's name, the season and number, the last
   number of a double episode, "Next episode" or the time left, the

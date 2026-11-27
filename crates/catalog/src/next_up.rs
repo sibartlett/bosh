@@ -23,8 +23,13 @@ use uuid::Uuid;
 use crate::played::{Resume, as_json};
 use crate::{Access, Catalog, CatalogError, now_ms};
 
-/// Shows looked at for Continue Watching, at most, for each card it holds.
+/// Shows looked at for Continue Watching at a time, for each card it
+/// holds.
 const SHOWS_PER_CARD: u32 = 3;
+
+/// Pages of shows looked at for Continue Watching, at most: past them,
+/// shows played long ago and caught up aren't read on every Home.
+const SHOW_PAGES: u32 = 4;
 
 /// An episode of a show, as Next up reads it for a profile.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -214,9 +219,8 @@ pub fn following(
         Some((at, again)) => (next_from(episodes, at, again), again),
         None => match show_place(episodes) {
             Some((place, _)) => {
-                // Its next episode, through a rewatch, goes on through it.
-                let again = matches!(place, ShowPlace::Next(_))
-                    && last_watched(episodes).is_some_and(|last| going_through_again(episodes, last));
+                // Through a rewatch, it goes on through it.
+                let again = last_watched(episodes).is_some_and(|last| going_through_again(episodes, last));
                 (Some(place.at()), again)
             }
             None => (first_episode(episodes), false),
@@ -238,6 +242,11 @@ pub fn following(
         };
     }
     found
+}
+
+/// When any of `episodes` was last finished, marked or stopped part way.
+fn latest(episodes: &[ShowEpisode]) -> i64 {
+    episodes.iter().flat_map(|e| [e.last_watched, e.resume.map(|r| r.updated)]).flatten().max().unwrap_or(0)
 }
 
 /// A card of Continue Watching (catalog.md#home-and-rows).
@@ -397,11 +406,15 @@ impl Catalog {
         // The shows whose episodes it played or marked most recently, that
         // it sees and hasn't taken off.
         // Looked at a page at a time, till the cards are found or the shows
-        // run out: a show with nothing to offer (caught up) gives none.
+        // run out (SHOW_PAGES at most): a show with nothing to offer
+        // (caught up) gives none.
         let page = i64::from(limit.saturating_mul(SHOWS_PER_CARD).max(1));
         let mut offset = 0_i64;
         let mut found = 0;
-        while found < limit {
+        for _ in 0..SHOW_PAGES {
+            if found >= limit {
+                break;
+            }
             let shows = sqlx::query!(
                 r#"SELECT w.id AS "show!: Uuid", MAX(x.at) AS "at!: i64" FROM (
                    SELECT work_id, last_watched AS at FROM work_states
@@ -438,9 +451,9 @@ impl Catalog {
                 let episodes = self.show_episodes(access, profile, show.show).await?;
                 if let Some((place, at)) = show_place(&episodes) {
                     let next = matches!(place, ShowPlace::Next(_));
-                    // Its next episode is dated by the show's latest play or
-                    // mark, specials' too.
-                    let at = if next { at.max(show.at) } else { at };
+                    // Its next episode is dated by the latest play or mark
+                    // of the episodes it sees, specials' too.
+                    let at = if next { at.max(latest(&episodes)) } else { at };
                     cards.push(Continuing { work: episodes[place.at()].id, show: Some(show.show), next, at });
                     found += 1;
                 }
@@ -509,6 +522,18 @@ impl Catalog {
         .fetch_optional(self.db.read())
         .await?
         .map(|r| (r.show, r.number)))
+    }
+
+    /// The episodes `work` shares a file with (a double episode's other
+    /// half) that `access` sees: marked with it, as they play as one.
+    pub async fn played_with_seen(&self, access: &Access, work: Uuid) -> Result<Vec<Uuid>, CatalogError> {
+        let mut seen = Vec::new();
+        for other in self.played_with(&[work]).await?.remove(&work).unwrap_or_default() {
+            if self.sees(access, other).await? {
+                seen.push(other);
+            }
+        }
+        Ok(seen)
     }
 
     /// The works of `episodes` that play together with each: a double

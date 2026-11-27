@@ -150,6 +150,27 @@ impl Catalog {
     /// [`CHANGES_KEPT`] behind (a long show marked) misses some, as it
     /// would any burst, and reads the show again.
     pub async fn mark_many(&self, profile: Uuid, marks: &[(Uuid, Mark)]) -> Result<Vec<(Uuid, Marked)>, CatalogError> {
+        Ok(self.mark_batch(profile, marks, false).await?.unwrap_or_default())
+    }
+
+    /// Marks `marks`' works for `profile` together, all or none (a double
+    /// episode's two, which play as one): each as [`Catalog::mark_watched`]
+    /// would, but an Undo of any whose mark has changed since refuses them
+    /// all, and `None`, nothing kept, if any is gone.
+    pub async fn mark_together(
+        &self,
+        profile: Uuid,
+        marks: &[(Uuid, Mark)],
+    ) -> Result<Option<Vec<(Uuid, Marked)>>, CatalogError> {
+        self.mark_batch(profile, marks, true).await
+    }
+
+    async fn mark_batch(
+        &self,
+        profile: Uuid,
+        marks: &[(Uuid, Mark)],
+        together: bool,
+    ) -> Result<Option<Vec<(Uuid, Marked)>>, CatalogError> {
         let now = now_ms(&self.context);
         for (_, mark) in marks {
             check_restore(*mark, now)?;
@@ -163,9 +184,11 @@ impl Catalog {
                     done.push((*work, marked));
                     changes.extend(seq.map(|seq| (*work, seq)));
                 }
+                // Gone: together, nothing is kept.
+                Ok(None) if together => return Ok(None),
                 Ok(None) => {}
                 // Changed since: what happened after stays.
-                Err(CatalogError::Invalid { why: "catalog.invalid.undoChanged", .. }) => {}
+                Err(CatalogError::Invalid { why: "catalog.invalid.undoChanged", .. }) if !together => {}
                 Err(err) => return Err(err),
             }
         }
@@ -173,7 +196,7 @@ impl Catalog {
         for (work, seq) in changes {
             self.changed(PeopleChange { profile, work, seq, fields: vec![DataField::Watched, DataField::Progress] });
         }
-        Ok(done)
+        Ok(Some(done))
     }
 
     /// Takes `work` off `profile`'s Continue Watching until it's played

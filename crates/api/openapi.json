@@ -13747,8 +13747,11 @@
             "description": "Undo: an earlier answer's `undo`, sent back to put each episode's\nmark back as it was before that change. An episode whose mark has\nchanged since is left as it is now."
           },
           "watched": {
-            "type": "boolean",
-            "description": "Watched, or not seen. Ignored with `restore`."
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Watched, or not seen: needed without `restore`, ignored with it."
           }
         }
       },

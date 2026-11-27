@@ -28,15 +28,15 @@ use crate::watched::{failed, from_undo, undo};
 use crate::works::internal;
 
 /// Episodes one mark, and so one Undo, may cover: more than any show has,
-/// and its Undo still fits a request's body.
-const UNDO_AT_MOST: usize = 20_000;
+/// and its Undo (about 65 bytes an episode) still fits a request's body.
+const UNDO_AT_MOST: usize = 15_000;
 
 /// What to make a season's or a show's episodes' marks.
 #[derive(Deserialize, ToSchema)]
 pub(crate) struct EpisodesChange {
-    /// Watched, or not seen. Ignored with `restore`.
+    /// Watched, or not seen: needed without `restore`, ignored with it.
     #[serde(default)]
-    watched: bool,
+    watched: Option<bool>,
     /// Undo: an earlier answer's `undo`, sent back to put each episode's
     /// mark back as it was before that change. An episode whose mark has
     /// changed since is left as it is now.
@@ -157,7 +157,11 @@ async fn mark(
             if episodes.len() > UNDO_AT_MOST {
                 return ApiError::new(ErrorCode::BadRequest, "watched.tooMany").into_response();
             }
-            let mark = if request.watched { Mark::Watched } else { Mark::Unwatched };
+            let mark = match request.watched {
+                Some(true) => Mark::Watched,
+                Some(false) => Mark::Unwatched,
+                None => return ApiError::new(ErrorCode::BadRequest, "watched.notAMark").into_response(),
+            };
             episodes.into_iter().map(|e| (e, mark)).collect()
         }
         Some(token) => {
@@ -179,7 +183,7 @@ async fn mark(
         Ok(marked) => marked,
         Err(err) => return failed(&err),
     };
-    let undo = to_token(&marked);
+    let undo = to_token(&marked, None);
     let episodes = marked.into_iter().map(|(id, m)| EpisodeMark { id, watched: m.now.watched }).collect();
     Json(EpisodesMarked { episodes, undo }).into_response()
 }
@@ -206,12 +210,12 @@ async fn covered(
     }
 }
 
-/// The Undo of works marked together: each changed one as
-/// `<work>:<a work's undo>`, joined by commas.
-pub(crate) fn to_token(marked: &[(Uuid, Marked)]) -> String {
+/// The Undo of works marked together: each changed one (and `always`,
+/// changed or not) as `<work>:<a work's undo>`, joined by commas.
+pub(crate) fn to_token(marked: &[(Uuid, Marked)], always: Option<Uuid>) -> String {
     marked
         .iter()
-        .filter(|(_, m)| m.was != m.now)
+        .filter(|(w, m)| m.was != m.now || always == Some(*w))
         .map(|(e, m)| format!("{}:{}", e.simple(), undo(m.was, m.now, m.changes)))
         .collect::<Vec<_>>()
         .join(",")

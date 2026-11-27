@@ -79,12 +79,16 @@ async fn mark(jellyfin: &Jellyfin, caller: &Caller, id: &str, mark: Mark) -> JfR
     if let Some(kind @ ("show" | "season")) = kind.as_deref() {
         return mark_episodes(jellyfin, caller, work, kind == "show", mark).await;
     }
-    // Read before the first mark, so a failed read leaves no mark.
-    let joined = if kind.as_deref() == Some("episode") { joined(jellyfin, caller, work).await? } else { Vec::new() };
-    let marked = catalog.mark_watched(profile, work, mark).await?.ok_or(JfError::NotFound)?;
-    for joined in joined {
-        catalog.mark_watched(profile, joined, mark).await?;
-    }
+    // A double episode's two halves play as one, so they're marked as one
+    // (catalog.md#next-up), as the web marks them.
+    let with = catalog.played_with_seen(&caller.limits.access, work).await?;
+    let marked = if with.is_empty() {
+        catalog.mark_watched(profile, work, mark).await?.ok_or(JfError::NotFound)?
+    } else {
+        let marks: Vec<_> = std::iter::once(work).chain(with).map(|w| (w, mark)).collect();
+        let marked = catalog.mark_together(profile, &marks).await?.ok_or(JfError::NotFound)?;
+        marked.into_iter().find(|(w, _)| *w == work).map(|(_, m)| m).ok_or(JfError::NotFound)?
+    };
     let data = match catalog.people_data(profile, &[work]).await {
         Ok(mut data) => data.remove(&work),
         Err(err) => {
@@ -135,13 +139,4 @@ async fn mark_episodes(
     let here = i64::try_from(counted).unwrap_or(i64::MAX);
     let watched = if mark == Mark::Watched { here } else { 0 };
     Ok(Json(folder_data(&hex(work), here, watched)))
-}
-
-/// The episodes in `episode`'s file after it, a double episode's second:
-/// its item stands for them too.
-async fn joined(jellyfin: &Jellyfin, caller: &Caller, episode: uuid::Uuid) -> JfResult<Vec<uuid::Uuid>> {
-    let parents = jellyfin.inner.catalog.parents(&[episode]).await?;
-    let Some((_, show)) = parents.get(&episode) else { return Ok(Vec::new()) };
-    let Some(tree) = shows::tree(jellyfin, caller, *show).await? else { return Ok(Vec::new()) };
-    Ok(tree.episodes.into_iter().find(|e| e.row.id == episode).map(|e| e.joined).unwrap_or_default())
 }
