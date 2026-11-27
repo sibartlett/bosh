@@ -321,6 +321,7 @@ addMock('Queue', [
   ['Up next from the queue', `#play/${ep}/resume/state-queue-credits`],
   ['Up next, autoplay off', `#play/${ep}/resume/state-autoplay-off`],
   ['Still watching?', `#play/${ep}/resume/state-still-watching`],
+  ['A queue kept from earlier', `#play/${ep}/resume/state-queue-kept`],
   ['A film’s More: Play next, Add to queue', `#play/${ep}/resume/state-browse-film`],
   ['A show’s episodes, each with More', `#play/${ep}/resume/state-browse-show`],
 ].map(([l, h]) => `<a href="${h}">${l}</a>`).join('') + '<hr><a href="#home" data-mock-cast-queue>Casting: Kitchen TV’s queue</a><a href="#home" data-mock-cast-queue="empty">Casting: nothing queued</a><a href="#account/profile">Account → Profile: Autoplay</a>');

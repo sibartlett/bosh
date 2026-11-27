@@ -202,6 +202,13 @@ body.player-full{overflow:hidden}
 .p-qcount{position:absolute;top:4px;right:2px;display:grid;place-items:center;min-width:18px;height:18px;padding:0 5px;border-radius:var(--radius-full);background:var(--color-spring-soft);color:var(--color-on-spring);font:700 var(--text-2xs)/1 var(--font-sans);font-variant-numeric:tabular-nums;box-shadow:0 0 0 2px var(--color-night)}
 .p-qcount[hidden]{display:none}
 .p-qbtn[aria-expanded="true"]{color:var(--color-spring)}
+/* A queue kept from a session that ended: said once, with Show it and Clear it. */
+.p-kept{display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;max-width:440px}
+.p-kept[hidden]{display:none}
+.p-kept p{display:flex;align-items:center;gap:10px;margin:0}
+.p-kept p .p-icon{width:20px;height:20px;color:var(--color-spring)}
+.p-kept-actions{display:flex;gap:16px;margin-left:30px}
+.p-kept-actions .p-link{min-height:44px}
 /* Up next waiting (autoplay off, or Still watching?): no count, so no ring. */
 .p-upnext.is-waiting .p-ring{display:none}
 

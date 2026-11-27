@@ -774,6 +774,11 @@ one set of rows (`queue.js`, `queue.css`; **Mockup states → Queue**).
   watching and Not now, and waits (`state-still-watching`). A title that
   ends with autoplay off says "You've finished …" with Play and the next
   one's name first.
+- **A queue kept from earlier** (a reload, a closed tab, within 15
+  minutes) is said once in the player's corner, as its other notices
+  are: the queue icon in `spring`, "Your queue from earlier is still
+  here: 3 up next.", and **Show it** and **Clear it** as links
+  (`state-queue-kept`).
 - **A title's More** begins, while something plays where Play goes, with
   **Play next** ("After Slow Horses here") and **Add to queue** ("After
   3 more here", or "on Kitchen TV" while Play goes there), each with its

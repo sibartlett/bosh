@@ -206,6 +206,7 @@ function build() {
   </div>
   <div class="p-cornered">
     <div class="p-notice" hidden></div>
+    <div class="p-notice p-kept" role="status" hidden><p>${pIcon('queue')}<span>Your queue from earlier is still here: <strong class="p-kept-count"></strong>.</span></p><span class="p-kept-actions"><button class="p-link" data-p="kept-open">Show it</button><button class="p-link" data-p="kept-clear">Clear it</button></span></div>
     <button class="p-pill" data-p="skip-intro" hidden>${pIcon('skip')}Skip intro</button>
     <button class="p-pill" data-p="next-now" hidden>${pIcon('next')}Next episode</button>
     <section class="p-upnext" aria-labelledby="p-upnext-title" hidden>
@@ -702,10 +703,12 @@ function sampleState(s) {
   // The queue's states (queue.js holds the sample entries).
   if (s.startsWith('queue') || s === 'autoplay-off' || s === 'still-watching' || s.startsWith('browse-')) {
     BQ.autoplay = s !== 'autoplay-off'; BQ.autoRun = s === 'still-watching' ? 3 : 0;
-    if (['queue', 'queue-credits'].includes(s) || s.startsWith('browse-')) BQ.sample(); else BQ.lists.here = [];
+    if (['queue', 'queue-credits', 'queue-kept'].includes(s) || s.startsWith('browse-')) BQ.sample(); else BQ.lists.here = [];
     BQ.changed('here');
     if (s === 'queue' || s === 'queue-empty' || s === 'queue-source') { play(at); P.playing = false; sync(); openQueue(); return; }
     if (s === 'browse-film') { play(at); location.replace('#title/film-6825120884'); setTimeout(() => { const m = document.querySelector('.sheet-more'); m?.click(); document.querySelector('#more-menu [data-queue-add]')?.focus(); }, 250); return; }
+    // A queue left on this device by a session that ended (a reload, a closed tab) within 15 minutes.
+    if (s === 'queue-kept') { BQ.sample(); BQ.changed('here'); play(at); const k = $('.p-kept'); k.querySelector('.p-kept-count').textContent = `${BQ.list('here').length} up next`; k.hidden = false; return; }
     if (s === 'browse-show') { play(at); location.replace('#show/show-ted-lasso'); return; }
     play(it.credits + 1); return;
   }
@@ -875,6 +878,8 @@ root.addEventListener('click', e => {
     prev: () => playNext(it.prev?.route), next: () => goNext(),
     queue: () => ($('.p-queue').hidden ? openQueue(b) : closeQueue(true)), 'queue-close': () => closeQueue(true),
     'queue-from-card': () => openQueue(b),
+    'kept-open': () => { $('.p-kept').hidden = true; openQueue(); },
+    'kept-clear': () => { $('.p-kept').hidden = true; const was = BQ.clear('here'); P.qNote = null; notice(`Cleared ${was.length} from the queue.`); $('.p-play').focus(); },
     mute: () => { P.muted = !P.muted; if (!P.muted && P.volume === 0) P.volume = 50; sync(); },
     full: () => { document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen?.().catch(() => {}); },
     pip: () => { P.pip = !P.pip; sync(); announce(P.pip ? 'Playing in picture in picture' : 'Back in the player'); },

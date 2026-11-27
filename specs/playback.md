@@ -893,8 +893,9 @@ all see and change the same one.
   closed, 90 seconds without a report) leaves its queue with the device
   for the profile for 15 minutes, as long as the session is remembered:
   the device's next session for that profile picks it up, so a reload, a
-  crash or a closed tab loses nothing, and its player says "Your queue
-  is still here" with Clear. After that it's forgotten. Queues are kept
+  crash or a closed tab loses nothing, and its player says so once
+  ("Your queue from earlier is still here: 3 up next.", with Show it and
+  Clear it). After that it's forgotten. Queues are kept
   in memory, like sessions, so a restart forgets them; a queue is a list
   for this evening, not something to keep; that's a playlist.
 - **Moving**: a session's queue goes with it when the session is
