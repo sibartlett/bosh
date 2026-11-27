@@ -354,7 +354,7 @@ time left on the end's status.
 - Movie and collection posters use a 2:3 width-to-height ratio wherever they appear.
 - **Badges** on posters: watched, in progress, a new episode, and where a
   copy is (another server's name) when it isn't local. A show the profile
-  has started shows how many aired episodes are left; one it has
+  has started shows how many aired episodes here are left; one it has
   finished shows watched. Unavailable (every copy offline) shows to
   everyone; not matched (waiting in Needs a match) shows to
   administrators, who can match it, and to others such a work's details
@@ -427,10 +427,22 @@ What it shows and in what order comes with the work from the server:
   season of the next episode and kept in the address; episodes as rows
   with a still, number, title, runtime, air date and two lines of
   summary, marked watched or with their progress. Episodes still to air
-  are listed with when they arrive and can't be played. While something
+  are listed with when they arrive and can't be played. An aired episode
+  with no file here is listed in its place as not in the library, can't
+  be played, and is marked only by its own toggle; a season only partly
+  here says how many it lacks. Specials (season 0) are the last tab,
+  after the show's seasons. Two episodes in one file with no chapters
+  are one row ("1–2"). An episode has no page of its own: its title
+  opens its row, with the whole summary (and its file, for
+  administrators), and the show's address with the season and the
+  episode (`/works/{show}/season-5/episode-4`) opens the page there.
+  While something
   plays where Play goes, each aired episode's row has a More (⋯) with
-  Play next and Add to queue. The show's order
-  (aired, DVD, absolute) where it has more than one.
+  Play next and Add to queue. For administrators, More holds the show's
+  episode order (aired, DVD, absolute) where it has more than one
+  ([catalog.md](catalog.md#show-orders)).
+- **Continue Watching** names an episode by its show, then its code and
+  title ("S5 E4 · Missiles"), then the time left or "Next episode".
 - **Where to watch**: the services it streams on in the person's country,
   with JustWatch named, where the administrator hasn't turned it off
   ([catalog.md](catalog.md#where-to-watch)).

@@ -142,15 +142,15 @@ function rawPage(raw, show) {
   const library = accessibleLibraries.find(l => l.id === raw.library) || { id: 'library', name: 'Movies' };
   const what = isShow ? 'show' : raw.path.includes('Home videos') ? 'video' : 'movie';
   const notice = raw.kind === 'match'
-    ? `<strong>Not matched yet.</strong> Bosh couldn't tell which ${what} this is, so it shows the name from ${isShow ? 'its folder' : 'its file'}. It plays like any other.${mock.admin ? ' Choose the match from More.' : ''}`
+    ? `<strong>Not matched yet.</strong> Bosh couldn't tell which ${what} this is, so it shows the name from ${isShow ? 'its folder' : 'its file'}. It plays like any other.${mock.admin ? ` Choose the match from More, or with the others in <a href="#settings/libraries/match">Needs a match</a>.` : ''}`
     : `<strong>Details on the way.</strong> Bosh is fetching this ${what}'s poster and summary. It plays already.`;
   const episodes = show ? `<section class="episodes raw-episodes" aria-labelledby="raw-episodes-title"><div class="episodes-head"><h2 id="raw-episodes-title">Season ${show.seasons[0].number}</h2></div>
     <ol>${show.seasons[0].episodes.map(ep => `<li><button class="raw-episode" data-play="${raw.id}/1/${ep[0]}/start" aria-label="Play episode ${ep[0]}">${draw(paths.play, 'icon play-glyph')}<span class="episode-number">${ep[0]}</span><span>Episode ${ep[0]}</span>${mock.admin ? `<small>${escapeText(fileName(raw.path).replace('E01', 'E' + String(ep[0]).padStart(2, '0')))}</small>` : ''}</button></li>`).join('')}</ol></section>` : '';
   const facts = [raw.year ? `<span class="media-meta">${raw.year}</span>` : '', `<span>Named from its ${isShow ? 'folder' : 'file'}</span>`].filter(Boolean).join('<span aria-hidden="true">·</span>');
   return `<div class="film-banner poster-only"><a href="#${library.id}" class="back">← ${escapeText(library.name)}</a></div>
   <section class="film-sheet raw-sheet">
-  <aside class="sheet-side"><span class="sheet-poster cover placeholder">${placeholderArt(raw.title, raw.year, isShow ? paths.tv : movieIcon)}</span>
-   <dl>${mock.admin ? `<dt>${isShow ? 'Folder' : 'File'}</dt><dd class="raw-path">${escapeText(isShow ? raw.path.split('/').slice(0, -2).join('/') : fileName(raw.path))}</dd>` : ''}<dt>Copy</dt><dd>${isShow ? `${show ? show.seasons[0].episodes.length : 'Some'} episodes` : resolutionOf(raw.path)}</dd></dl></aside>
+  <aside class="sheet-side"><span class="sheet-poster cover placeholder">${placeholderArt(raw.title, raw.year, scan ? ticketMark : isShow ? paths.tv : movieIcon)}</span>
+   <dl>${mock.admin ? `<dt>${isShow ? 'Folder' : 'File'}</dt><dd class="raw-path">${escapeText(isShow ? raw.path.split('/').slice(0, -2).join('/') : fileName(raw.path)).replace(/\//g, '/<wbr>')}</dd>` : ''}<dt>${isShow ? 'Episodes' : 'Copy'}</dt><dd>${isShow ? (show ? show.seasons[0].episodes.length : 'Some') : resolutionOf(raw.path)}</dd></dl></aside>
   <div class="sheet-main"><div class="sheet-info"><h1>${escapeText(raw.title)}</h1><div class="sheet-facts">${facts}</div></div>
   <div class="sheet-actions"><button class="action" data-play="${raw.id}"><i></i>${isShow ? 'Play episode 1' : 'Play'}</button>
   <button class="sheet-secondary" data-save-film="${raw.id}" aria-pressed="${myList.has(raw.id)}">${listLabel(myList.has(raw.id))}</button></div>
