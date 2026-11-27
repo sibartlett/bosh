@@ -158,6 +158,10 @@ jobs:
           for f in scripts/start-stop-status scripts/preinst scripts/postinst scripts/preuninst scripts/postuninst scripts/preupgrade scripts/postupgrade; do
             awk -v f="$f" '$NF == f && $1 == "-rwxr-xr-x" { found = 1 } END { exit !found }' <<<"$listing" || fail "$f isn't executable"
           done
+          # Root's, with nothing of the runner's account.
+          awk '$2 != "0/0" { bad = 1; print } END { exit bad }' <<<"$listing" || fail "the package has files that aren't root's"
+          tar -xOf "$spk" package.tgz | tar -tvzf - > package.list
+          awk '$2 != "0/0" { bad = 1; print } END { exit bad }' package.list || fail "package.tgz has files that aren't root's"
           mkdir package
           tar -xOf "$spk" package.tgz | tar -xzf - -C package
           for f in bin/bosh bin/bosh-transcoder app/config app/bosh.sc app/images/bosh-256.png bosh.example.toml LICENSE.txt LICENSING.md; do

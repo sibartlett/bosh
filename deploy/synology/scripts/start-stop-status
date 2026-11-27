@@ -92,8 +92,14 @@ start() {
 
     # Wait for Bosh to take requests (/health/ready, through `bosh health`).
     # A start that migrates the database takes longer than one that
-    # doesn't. The pid file is written just after Bosh starts.
+    # doesn't. The pid file is written just after Bosh starts. Another
+    # server on the same port answers /health/ready too, so an answer
+    # counts once this start has said "Bosh started", which it does once
+    # it listens, or given the setup link just after. "Bosh started" is an
+    # info line, which a quieter log level leaves out: then an answer
+    # counts if this Bosh still runs when the wait is over.
     ready=false
+    answered=false
     i=0
     while [ $i -lt 30 ]; do
         sleep 1
@@ -103,10 +109,14 @@ start() {
             return 1
         fi
         if [ -s "$pid_file" ] && "$bosh" health > /dev/null 2>&1; then
-            ready=true
-            break
+            answered=true
+            if grep -q -e 'Bosh started' -e 'setup?code=' "$start_log" 2>/dev/null; then
+                ready=true
+                break
+            fi
         fi
     done
+    [ "$answered" = true ] && running && ready=true
     if [ "$ready" != true ]; then
         say "Bosh is still starting. Its log says how it's going: $log_file"
         return 0
@@ -124,8 +134,7 @@ start() {
         sleep 1
         j=$((j + 1))
     done
-    # Another server on the same port answers /health/ready too; this one
-    # then stops, unable to listen.
+    # Stopped since, unable to listen: another server has the port.
     if ! running; then
         failed
         return 1

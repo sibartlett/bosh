@@ -132,8 +132,9 @@ another.
 - `scripts/start-stop-status` starts `bosh run` with `BOSH_DATA_DIR` set
   to the data folder, and SynoCommunity's FFmpeg in `BOSH_FFMPEG` and
   `BOSH_FFPROBE` unless `bosh.toml` names them. Bosh starts its
-  transcoder beside it. The script waits until Bosh has started and
-  `bosh health` says it takes requests (`/health/ready`), and shows the
+  transcoder beside it. The script waits until `bosh health` says Bosh
+  takes requests (`/health/ready`) and Bosh's log says it started, so
+  another server on the same port doesn't pass for it, and shows the
   setup link in Package Center the first time. A stop gives Bosh 45
   seconds before it's killed. `scripts/preinst` refuses to install without an
   FFmpeg package.
@@ -147,10 +148,11 @@ another.
 
 Packages from CI carry the workflow's run number in their version
 (`0.0.0-123`), so a newer build upgrades an older one of the same
-version. To install your own build over one of them, give it a larger
-number: `BOSH_SPK_BUILD=<number>` before `scripts/build-spk.sh`. To build the package yourself, make the static Linux archive
+version. To build the package yourself, make the static Linux archive
 (`scripts/build.sh --target x86_64-unknown-linux-musl`; on a Mac,
 `BOSH_ZIGBUILD=1` with
 [cargo-zigbuild](https://github.com/rust-cross/cargo-zigbuild)), unpack
 it in `dist/`, then run
-`scripts/build-spk.sh dist/bosh-<version>-linux-x86_64-static`.
+`scripts/build-spk.sh dist/bosh-<version>-linux-x86_64-static`. To
+install your own build over one from CI, give it a larger build number:
+`BOSH_SPK_BUILD=<number>` before `scripts/build-spk.sh`.
