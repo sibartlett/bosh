@@ -739,12 +739,15 @@ fn space(path: &Path) -> Option<(DiskKey, u64, u64)> {
 #[cfg(not(unix))]
 fn space(path: &Path) -> Option<(DiskKey, u64, u64)> {
     let path = std::fs::canonicalize(path).ok()?;
-    let disks = sysinfo::Disks::new_with_refreshed_list();
-    let disk = disks
-        .list()
-        .iter()
-        .filter(|d| path.starts_with(d.mount_point()))
-        .max_by_key(|d| d.mount_point().as_os_str().len())?;
+    // Windows canonicalizes to a verbatim path (`\\?\C:\...`), whose
+    // prefix isn't a mount point's (`C:\`): compared without it.
+    let path = match path.to_str().and_then(|text| text.strip_prefix(r"\\?\")) {
+        Some(plain) if !plain.starts_with("UNC\\") => PathBuf::from(plain),
+        _ => path,
+    };
+    let disks = sysinfo::Disks::new_with_refreshed_list().ok()?;
+    let disk =
+        disks.iter().filter(|d| path.starts_with(d.mount_point())).max_by_key(|d| d.mount_point().as_os_str().len())?;
     Some((disk.mount_point().to_string_lossy().into_owned(), disk.available_space(), disk.total_space()))
 }
 
