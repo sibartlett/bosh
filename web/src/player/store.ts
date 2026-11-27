@@ -13,6 +13,14 @@ export interface Opened {
   copy?: string;
   audio?: number;
   subtitles?: number | null;
+  /**
+   * Taken from the queue (specs/playback.md#the-queue): the session it
+   * follows, whose queue carries on, the entry it plays, and whether
+   * autoplay played it.
+   */
+  replaces?: string;
+  entry?: string;
+  autoplayed?: boolean;
 }
 
 /** The work playing, what opened it, and which opening this is: a new one starts afresh. */
@@ -48,7 +56,8 @@ function set(next: Playing | null) {
  */
 function choosesOther(opened: Opened | null, was: Opened | Choice | null): boolean {
   if (!opened) return false;
-  if (typeof opened.start_ms === "number") return true;
+  // An entry of the queue plays anew, even what plays now.
+  if (typeof opened.start_ms === "number" || typeof opened.entry === "string") return true;
   return (["copy", "audio", "subtitles"] as const).some((key) => opened[key] !== undefined && opened[key] !== was?.[key]);
 }
 
@@ -69,9 +78,13 @@ export function openPlayer(work: string, opened: Opened | null) {
   set({ work, opened, key: openings });
 }
 
-/** Stops what plays and closes the player. */
-export function closePlayer() {
-  if (playing) set(null);
+/**
+ * Stops what plays and closes the player; given the opening's `key`, only
+ * while that one plays, so a player ended as the queue opens the next
+ * work doesn't close the one taking its place.
+ */
+export function closePlayer(key?: number) {
+  if (playing && (key === undefined || playing.key === key)) set(null);
 }
 
 function subscribe(listener: () => void) {
@@ -113,4 +126,35 @@ export function lastPosition(): Position | null {
     if (at) return at;
   }
   return null;
+}
+
+/**
+ * The playback session the player plays now, while something plays: a
+ * title's More adds to its queue (specs/web.md#a-title). Null when nothing
+ * plays, or it ended.
+ */
+let session: string | null = null;
+const sessionListeners = new Set<() => void>();
+
+/** The player says which session plays now; null once nothing does. */
+export function noteSession(id: string | null) {
+  if (session === id) return;
+  session = id;
+  for (const listener of sessionListeners) listener();
+}
+
+/** The player that said `id` plays no more: unless another said its own since. */
+export function forgetSession(id: string) {
+  if (session === id) noteSession(null);
+}
+
+export function usePlayingSession(): string | null {
+  return useSyncExternalStore(
+    (listener) => {
+      sessionListeners.add(listener);
+      return () => void sessionListeners.delete(listener);
+    },
+    () => session,
+    () => null,
+  );
 }

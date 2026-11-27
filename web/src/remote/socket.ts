@@ -73,6 +73,12 @@ export interface Remote {
   targets: Target[];
   /** Where Play and Resume go: a target, or null for this browser. */
   chosen: Chosen | null;
+  /**
+   * This browser's own queue, in short, as the server lists its player
+   * (specs/playback.md#the-queue): its version moves with each change,
+   * from here or from another device.
+   */
+  mine: Target["queue"];
 }
 
 /**
@@ -95,7 +101,7 @@ function loadChosen(): Chosen | null {
   }
 }
 
-let remote: Remote = { online: false, self: null, targets: [], chosen: loadChosen() };
+let remote: Remote = { online: false, self: null, targets: [], chosen: loadChosen(), mine: null };
 /** Every target as the server listed it, this browser's own included. */
 let listed: Target[] = [];
 const listeners = new Set<() => void>();
@@ -112,7 +118,7 @@ function byName(a: Target, b: Target): number {
 /** Puts the listing in `remote`, without this browser's own player. */
 function relist(next: Target[]) {
   listed = next.map(worded).sort(byName);
-  update({ targets: listed.filter((t) => t.id !== remote.self) });
+  update({ targets: listed.filter((t) => t.id !== remote.self), mine: listed.find((t) => t.id === remote.self)?.queue ?? null });
 }
 
 /** The tab's socket, and what it's waiting on. */
@@ -323,7 +329,7 @@ function open() {
     if (socket !== ws) return;
     socket = null;
     listed = [];
-    update({ online: false, self: null, targets: [] });
+    update({ online: false, self: null, targets: [], mine: null });
     dropPending(t("remote:lostConnection"));
     clearTimeout(held);
     held = undefined;
@@ -357,7 +363,7 @@ export function startRemote(given: Handlers): () => void {
     ws?.close(1000);
     listed = [];
     dropPending(t("remote:lostConnection"));
-    update({ online: false, self: null, targets: [] });
+    update({ online: false, self: null, targets: [], mine: null });
   };
 }
 
@@ -506,5 +512,5 @@ export function forgetRemote() {
   } catch {
     // Nothing kept.
   }
-  remote = { online: false, self: null, targets: [], chosen: null };
+  remote = { online: false, self: null, targets: [], chosen: null, mine: null };
 }

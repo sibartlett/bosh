@@ -11,6 +11,7 @@ import { STOPPED_EVENT } from "../shell/events";
 import { commandFor } from "./keys";
 import { closePlayer, notePlaying, openPlayer, usePlaying } from "./store";
 import { inIntro, NO_MARKERS, UpNext, useUpNext, type Markers } from "./markers";
+import type { Entry, NextUp } from "../queue/data";
 
 // jsdom has no Media Source Extensions: hls.js only says what it loads.
 const hlsLoaded: string[] = [];
@@ -975,41 +976,104 @@ const credits: Markers = {
   ...NO_MARKERS,
   intro: { start_ms: 52_000, end_ms: 130_000 },
   credits_ms: 100_000,
-  next: { work: "w2", title: "S1 E2 · The next one" },
 };
 
-test("Up Next counts down at the credits, plays what's next, or stays", () => {
-  const go = vi.fn();
-  const { result, rerender } = renderHook(({ time }) => useUpNext(credits, time, true, go), { initialProps: { time: 90_000 } });
-  expect(result.current.counting).toBe(false);
-  rerender({ time: 100_000 });
-  expect(result.current).toMatchObject({ counting: true, left: 10 });
-  rerender({ time: 104_000 });
-  expect(result.current.left).toBe(6);
-  rerender({ time: 110_000 });
-  expect(go).toHaveBeenCalledWith(credits.next);
-
-  // Staying leaves a pill; seeking back before the credits counts afresh.
-  const stay = renderHook(({ time }) => useUpNext(credits, time, true, go), { initialProps: { time: 101_000 } });
-  act(() => stay.result.current.stay());
-  expect(stay.result.current).toMatchObject({ counting: false, pill: true });
-  stay.rerender({ time: 50_000 });
-  stay.rerender({ time: 100_500 });
-  expect(stay.result.current).toMatchObject({ counting: true, left: 10 });
-  // Nothing next, or no credits marked: no Up Next.
-  expect(renderHook(() => useUpNext(NO_MARKERS, 110_000, true, go)).result.current.counting).toBe(false);
+const nextEntry: Entry = { id: "e2", work: "w2", kind: "episode", title: "The next one", show: "Slow Horses", season: 1, episode: 2 };
+const nextUp = (more: Partial<NextUp> = {}): NextUp => ({
+  entry: nextEntry,
+  from_source: true,
+  autoplay: true,
+  count_s: 10,
+  still_watching: false,
+  ...more,
 });
 
-test("Up Next's card plays now or stays, and Skip intro shows in the intro", async () => {
+test("Up next counts down from what the server says, plays what's next, or stays", () => {
+  const go = vi.fn();
+  const next = nextUp();
+  const { result, rerender } = renderHook(({ time, n }) => useUpNext(n, time, true, true, go), {
+    initialProps: { time: 90_000, n: null as NextUp | null },
+  });
+  expect(result.current).toMatchObject({ card: false, counting: false });
+  rerender({ time: 100_000, n: next });
+  expect(result.current).toMatchObject({ card: true, counting: true, left: 10 });
+  rerender({ time: 104_000, n: next });
+  expect(result.current.left).toBe(6);
+  rerender({ time: 110_000, n: next });
+  expect(go).toHaveBeenCalledWith(nextEntry);
+  expect(go).toHaveBeenCalledTimes(1);
+
+  // Staying leaves a pill; seeking back before the count counts afresh.
+  const stay = renderHook(({ time, n }) => useUpNext(n, time, true, true, go), { initialProps: { time: 101_000, n: next as NextUp | null } });
+  act(() => stay.result.current.stay());
+  expect(stay.result.current).toMatchObject({ card: false, counting: false, pill: true });
+  stay.rerender({ time: 50_000, n: null });
+  stay.rerender({ time: 100_500, n: next });
+  expect(stay.result.current).toMatchObject({ counting: true, left: 10 });
+});
+
+test("Up next waits with Autoplay off, and asks Still watching? without counting", () => {
+  const go = vi.fn();
+  const off = renderHook(() => useUpNext(nextUp(), 120_000, true, false, go));
+  expect(off.result.current).toMatchObject({ card: true, counting: false, asking: false });
+  const serverOff = renderHook(() => useUpNext(nextUp({ autoplay: false }), 120_000, true, true, go));
+  expect(serverOff.result.current).toMatchObject({ card: true, counting: false });
+  const asking = renderHook(() => useUpNext(nextUp({ still_watching: true }), 120_000, true, true, go));
+  expect(asking.result.current).toMatchObject({ card: true, counting: false, asking: true });
+  // Not live (ended, or another device): nothing shows.
+  expect(renderHook(() => useUpNext(nextUp(), 120_000, false, true, go)).result.current.card).toBe(false);
+  expect(go).not.toHaveBeenCalled();
+});
+
+test("Up next's card counts with Play now, Stay and Queue; waits; or asks Still watching?", async () => {
+  const user = userEvent.setup();
   const play = vi.fn();
   const stay = vi.fn();
-  render(<UpNext next={credits.next!} left={6.2} paused={false} onPlay={play} onStay={stay} />);
+  const queue = vi.fn();
+  const card = (more: Partial<Parameters<typeof UpNext>[0]>) =>
+    render(
+      <UpNext
+        title="S1 E2 · The next one"
+        from="Next in Slow Horses"
+        left={6.2}
+        seconds={10}
+        paused={false}
+        counting
+        asking={false}
+        onPlay={play}
+        onStay={stay}
+        onQueue={queue}
+        {...more}
+      />,
+    );
+  card({});
   expect(screen.getByRole("heading", { name: "S1 E2 · The next one" })).toBeTruthy();
-  expect(screen.getByText("Up next, in 7 s")).toBeTruthy();
-  await userEvent.setup().click(screen.getByRole("button", { name: "Play now" }));
-  await userEvent.setup().click(screen.getByRole("button", { name: "Stay" }));
+  expect(screen.getByText("Next in Slow Horses · in 7 s")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Play now" }));
+  await user.click(screen.getByRole("button", { name: "Stay" }));
+  await user.click(screen.getByRole("button", { name: "Queue" }));
   expect(play).toHaveBeenCalled();
   expect(stay).toHaveBeenCalled();
+  expect(queue).toHaveBeenCalled();
+  cleanup();
+
+  card({ paused: true });
+  expect(screen.getByText("Next in Slow Horses · paused")).toBeTruthy();
+  cleanup();
+
+  card({ counting: false });
+  expect(screen.getByText("Next in Slow Horses. Autoplay is off.")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Play" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Not now" })).toBeTruthy();
+  cleanup();
+
+  card({ counting: false, asking: true });
+  expect(screen.getByRole("heading", { name: "Still watching?" })).toBeTruthy();
+  expect(screen.getByText("Next: S1 E2 · The next one")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Keep watching" })).toBeTruthy();
+});
+
+test("Skip intro shows in the intro", () => {
   expect(inIntro(credits, 60_000)).toBe(true);
   expect(inIntro(credits, 129_500)).toBe(false);
   expect(inIntro(NO_MARKERS, 60_000)).toBe(false);

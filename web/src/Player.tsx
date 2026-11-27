@@ -21,7 +21,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { api, call, Failure, type Me } from "./api";
-import { audioLabel, clock } from "./format";
+import { audioLabel, clock, timeLeft } from "./format";
 import { i18n, t } from "./i18n";
 import { Measurer } from "./measure";
 import { cuesOfPart, partAt, playsParts, type Part } from "./parts";
@@ -30,14 +30,18 @@ import { EndedCard, ErrorCard, ResumeCard, StartingCard } from "./player/cards";
 import { Help } from "./player/Help";
 import { PIcon } from "./player/icons";
 import { commandFor, type Command } from "./player/keys";
-import { inIntro, NO_MARKERS, UpNext, useUpNext, type Markers, type Next } from "./player/markers";
+import { inIntro, NO_MARKERS, UpNext, useUpNext, type Markers } from "./player/markers";
+import { QueuePanel } from "./player/QueuePanel";
 import { CUES_ADDED, keepCuesClear } from "./player/cueLift";
 import { useMedia, type Handle } from "./player/media";
 import { loadStyle, loadVolume, pipCueSize, saveStyle, saveVolume, SPEEDS, speedLabel, type SubtitleStyle, type Volume } from "./player/prefs";
 import { askToPlay, problemOf, type Problem } from "./player/problems";
 import { SeekBar } from "./player/SeekBar";
-import { notePlaying, notePosition, type Opened } from "./player/store";
-import { obey, reportState, type PlayerCommand, type TargetState } from "./remote/socket";
+import { forgetSession, notePlaying, notePosition, noteSession, type Opened } from "./player/store";
+import { browserCodes, obey, reportState, useRemote, wordedName, type PlayerCommand, type TargetState } from "./remote/socket";
+import { useAutoplay } from "./queue/Autoplay";
+import { change as queueChange, entryLabel, entryName, entryPictures, queueQuery, upcoming, type Entry, type NextUp } from "./queue/data";
+import { QIcon } from "./queue/icons";
 import { deviceId, deviceProfile } from "./profile";
 import { STOPPED_EVENT, type StoppedNote } from "./shell/events";
 import { qualityLabel, type QualityName } from "./quality";
@@ -69,6 +73,8 @@ const SUBTITLE_RETRIES = 3;
 const HIDE_AFTER_MS = 3_000;
 /** A notice in the corner shows this long. */
 const NOTICE_FOR_MS = 6_000;
+/** A queue kept from earlier is said this long, with Show it and Clear it. */
+const KEPT_FOR_MS = 15_000;
 
 /** Why Automatic stepped down, in words. */
 function loweredFor(reason: string): string {
@@ -87,6 +93,9 @@ interface Ask {
   subtitles?: number | null;
   copy?: string;
   beside?: boolean;
+  /** The queue's entry it plays, autoplayed or not (specs/playback.md#the-queue). */
+  entry?: string;
+  autoplayed?: boolean;
 }
 
 /** Whether the page that opened the player chose where to start: else the player asks. */
@@ -102,6 +111,10 @@ function firstAsk(opened: Opened | null): Ask {
   if (typeof opened.copy === "string") ask.copy = opened.copy;
   if (typeof opened.audio === "number") ask.audio = opened.audio;
   if (typeof opened.subtitles === "number" || opened.subtitles === null) ask.subtitles = opened.subtitles;
+  // Taken from the queue: the session it follows, so the queue carries on.
+  if (typeof opened.replaces === "string") ask.replaces = opened.replaces;
+  if (typeof opened.entry === "string") ask.entry = opened.entry;
+  if (opened.autoplayed === true) ask.autoplayed = true;
   return ask;
 }
 
@@ -143,7 +156,7 @@ export function PlayerPage(props: {
   /** Brings the small player back over the window. */
   onExpand: (title?: string) => void;
 }) {
-  const { t } = useTranslation(["common", "player"]);
+  const { t } = useTranslation(["common", "player", "queue"]);
   const { work, mini } = props;
   const location = useLocation();
   const navigate = useNavigate();
@@ -175,6 +188,8 @@ export function PlayerPage(props: {
   const [next, setNext] = useState<Decision | null>(null);
   const [error, setError] = useState<Error | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // Up next's count from a queue this device left earlier, picked up as this played: said once.
+  const [kept, setKept] = useState<number | null>(null);
   const [ended, setEnded] = useState<Ended | null>(null);
   // Asked where to start, with the place: when the player opened without being told.
   const [prompt, setPrompt] = useState<{ at: number; length: number | null } | null>(null);
@@ -252,6 +267,8 @@ export function PlayerPage(props: {
           quality: ask.quality ?? null,
           copy: ask.copy ?? null,
           audio: ask.audio ?? null,
+          ...(ask.entry ? { entry: ask.entry } : {}),
+          ...(ask.autoplayed ? { autoplayed: true } : {}),
           // Left out, the subtitles chosen before; null, none.
           ...(ask.subtitles === undefined ? {} : { subtitles: ask.subtitles }),
         },
@@ -267,8 +284,11 @@ export function PlayerPage(props: {
         if (ask.beside) setNext(decided);
         else {
           setBusy(false);
-          setReplaced(!!ask.replaces);
+          // Taken from the queue, it starts as a first stream does: not muted for want of a tap.
+          setReplaced(!!ask.replaces && !ask.entry);
           setDecision(decided);
+          // A queue this device left earlier, picked up: said once.
+          if (decided.queue_kept) setKept(decided.queue_kept);
         }
       },
       (failed: Error) => {
@@ -399,11 +419,20 @@ export function PlayerPage(props: {
     const gone = setTimeout(() => setNotice(null), NOTICE_FOR_MS);
     return () => clearTimeout(gone);
   }, [notice]);
+  useEffect(() => {
+    if (kept === null) return;
+    const gone = setTimeout(() => setKept(null), KEPT_FOR_MS);
+    return () => clearTimeout(gone);
+  }, [kept]);
 
   // ---- Panels, details and help ----
   const [panel, setPanel] = useState<{ name: PanelName; view: string } | null>(null);
   const [details, setDetails] = useState(false);
   const [help, setHelp] = useState(false);
+  // The queue's panel, and what opened it, for focus to go back to.
+  const [queueOpen, setQueueOpen] = useState(false);
+  const queueButton = useRef<HTMLButtonElement>(null);
+  const queueFrom = useRef<HTMLElement | null>(null);
   const tracksButton = useRef<HTMLButtonElement>(null);
   const settingsButton = useRef<HTMLButtonElement>(null);
   const playButton = useRef<HTMLButtonElement>(null);
@@ -418,7 +447,22 @@ export function PlayerPage(props: {
   };
   const togglePanel = (name: PanelName) => {
     setDetails(false);
+    setQueueOpen(false);
     setPanel(panel?.name === name ? null : { name, view: "main" });
+  };
+  // One panel at a time: the queue, the menus and How it plays close each other.
+  const openQueue = (from?: HTMLElement | null) => {
+    setPanel(null);
+    setDetails(false);
+    setHelp(false);
+    queueFrom.current = from ?? queueButton.current;
+    setQueueOpen(true);
+  };
+  const closeQueue = (focus = true) => {
+    setQueueOpen(false);
+    if (!focus) return;
+    const back = queueFrom.current?.isConnected ? queueFrom.current : queueButton.current;
+    back?.focus({ preventScroll: true });
   };
   // How it plays opens from Settings or from the badge, and gives focus
   // back to the one it opened from.
@@ -432,10 +476,49 @@ export function PlayerPage(props: {
   // ---- The work's timeline: none of it from the server yet ----
   const markers: Markers = NO_MARKERS;
   const length = decision?.duration_ms ?? info.data?.duration_ms ?? media.length ?? 0;
-  // In place of this one: Back goes where this was opened from.
-  const playNext = (to: Next) => navigate(`/play/${to.work}`, { replace: true, state: { title: to.title, start_ms: 0 } });
   const live = !!decision && !ended && !error;
-  const upNext = useUpNext(markers, media.time, live, playNext);
+
+  // ---- The queue (specs/playback.md#the-queue): the session's, on the server ----
+  const session = decision?.session ?? null;
+  // A title's More adds to this session's queue while it plays.
+  useEffect(() => {
+    if (!session) return;
+    noteSession(live ? session : null);
+    return () => forgetSession(session);
+  }, [session, live]);
+  const queue = useQuery({ ...queueQuery(session ?? ""), enabled: !!session, retry: false });
+  // A change from anywhere (another device, a title's More, a remote) moves its version.
+  const mine = useRemote().mine;
+  useEffect(() => {
+    if (session && mine?.session === session && queue.data && mine.version !== queue.data.version) void queue.refetch();
+  }, [session, mine?.session, mine?.version]);
+  // Up next as a report's answer names it, from 30 seconds before the end.
+  const [nextUp, setNextUp] = useState<NextUp | null>(null);
+  // Someone pressed a key or tapped since the last report: autoplay counts its titles in a row afresh.
+  const touched = useRef(false);
+  const autoplay = useAutoplay();
+  const showing = queue.data?.now?.kind === "episode" ? (queue.data.now.show ?? null) : null;
+  const coming = nextUp ? { entry: nextUp.entry, fromSource: nextUp.from_source } : upcoming(queue.data);
+  /** Plays a queue's entry in place of this one: the queue carries on; Back goes where this was opened from. */
+  const playEntry = (entry: Entry, autoplayed = false) => {
+    if (!decision) return;
+    if (!autoplayed) touched.current = true;
+    navigate(`/play/${entry.work}`, {
+      replace: true,
+      state: { title: entryLabel(entry), resume: true, replaces: decision.session, entry: entry.id, ...(autoplayed ? { autoplayed: true } : {}) } satisfies Opened,
+    });
+  };
+  const upCount = queue.data?.next.length ?? (mine?.session === session ? mine.count : 0);
+  // This browser, as the server names a device that added to a queue: its own additions aren't labeled.
+  const ownDevice = wordedName(browserCodes());
+  const goNext = () => (coming ? playEntry(coming.entry) : say(t("queue:upNextCard.nothingNext")));
+  const upNext = useUpNext(nextUp, media.time, live, autoplay.on, (entry) => playEntry(entry, true));
+  // Played to its end while counting: what's next plays now.
+  const wasCounting = useRef(false);
+  if (live) wasCounting.current = upNext.counting;
+  useEffect(() => {
+    if (ended?.why === "end" && nextUp && wasCounting.current) playEntry(nextUp.entry, true);
+  }, [ended]);
 
   // ---- What's shown over the picture ----
   const firstStream = handoff === null && !replaced;
@@ -471,11 +554,13 @@ export function PlayerPage(props: {
       />
     );
   } else if (ended) {
+    const after = coming?.entry;
     card = (
       <EndedCard
         why="end"
         title={title}
         at={ended.at}
+        next={after ? { label: entryName(after, showing), onPlay: () => playEntry(after) } : undefined}
         onAgain={() => {
           failures.current = 0;
           again(0, undefined, endedOn.current);
@@ -517,7 +602,7 @@ export function PlayerPage(props: {
   const dragging = useRef(false);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const canHide = useRef(false);
-  canHide.current = !mini && !media.paused && !panel && !details && !help && !blocked && !hovering.current && !dragging.current;
+  canHide.current = !mini && !media.paused && !panel && !details && !help && !queueOpen && !blocked && !hovering.current && !dragging.current;
   const poke = () => {
     setIdle(false);
     clearTimeout(hideTimer.current);
@@ -649,14 +734,16 @@ export function PlayerPage(props: {
       fullScreen: toggleFullScreen,
       mute: toggleMute,
       subtitles: toggleSubtitles,
-      next: () => (markers.next ? playNext(markers.next) : say(t("player:ui.nothingNext"))),
+      next: goNext,
       previous: () => say(t("player:ui.nothingBefore")),
       slower: () => stepRate(-1),
       faster: () => stepRate(1),
       help: () => {
         setPanel(null);
+        setQueueOpen(false);
         setHelp(true);
       },
+      queue: () => (queueOpen ? closeQueue() : openQueue()),
     };
     commands[command]();
   };
@@ -670,6 +757,7 @@ export function PlayerPage(props: {
       if (help) setHelp(false);
       else if (panel && panel.view !== "main") setPanel({ ...panel, view: "main" });
       else if (panel) closePanel();
+      else if (queueOpen) closeQueue();
       else if (details) closeDetails();
       else if (document.fullscreenElement) return;
       else props.onLeave();
@@ -684,13 +772,16 @@ export function PlayerPage(props: {
       return;
     }
     poke();
+    // Any key but Q, which only shows the queue, counts against Still watching?
+    if (event.key !== "q" && event.key !== "Q" && event.key !== "Shift") touched.current = true;
     const command = commandFor(event.key, {
       inField: !!target?.matches("input, select, textarea"),
       onButton: !!target?.matches("button, a"),
       inPanel: !!panel,
     });
     if (command === null) return;
-    if (blocked && command !== "fullScreen" && command !== "help" && !(converting && command === "toggle")) return;
+    if (blocked && command !== "fullScreen" && command !== "help" && command !== "queue" && !(converting && command === "toggle")) return;
+    if (command === "queue" && !decision) return;
     event.preventDefault();
     run(command);
   };
@@ -710,6 +801,7 @@ export function PlayerPage(props: {
     pause: () => (!blocked || converting) && handle?.video.pause(),
     seekbackward: () => seekBy(-10_000),
     seekforward: () => seekBy(10_000),
+    nexttrack: () => !blocked && coming && playEntry(coming.entry),
   };
   const artwork = info.data?.backdrop?.address ?? info.data?.poster?.address ?? null;
   useEffect(() => {
@@ -724,7 +816,7 @@ export function PlayerPage(props: {
     } catch {
       // A browser that refuses the picture keeps what it had.
     }
-    const actions: MediaSessionAction[] = ["play", "pause", "seekbackward", "seekforward"];
+    const actions: MediaSessionAction[] = ["play", "pause", "seekbackward", "seekforward", "nexttrack"];
     for (const action of actions) {
       try {
         session.setActionHandler(action, () => sessionActions.current[action]?.());
@@ -759,6 +851,7 @@ export function PlayerPage(props: {
     setPanel(null);
     setDetails(false);
     setHelp(false);
+    setQueueOpen(false);
     setIdle(false);
     if (document.fullscreenElement) void document.exitFullscreen?.()?.catch(() => undefined);
     if (!keepable) props.onClose();
@@ -783,6 +876,8 @@ export function PlayerPage(props: {
   // ---- A remote's commands, and what it's told (specs/api.md#remote-control) ----
   const told = useRef<(command: PlayerCommand) => boolean>(() => false);
   told.current = (command) => {
+    // A remote's command counts as a touch, for Still watching?
+    touched.current = true;
     switch (command.type) {
       case "pause":
         if (!handle || (blocked && !converting)) return false;
@@ -862,14 +957,16 @@ export function PlayerPage(props: {
       data-sub-color={style.color}
       data-sub-back={style.back}
       onPointerMove={() => !mini && poke()}
+      onPointerDown={() => (touched.current = true)}
     >
       <div
         className="p-frame"
         onClick={() => {
           if (mini) props.onExpand(title ?? undefined);
-          else if (panel || details) {
+          else if (panel || details || queueOpen) {
             closePanel(false);
             setDetails(false);
+            setQueueOpen(false);
           } else if (coarse()) {
             if (idle) poke();
             else setIdle(true);
@@ -900,6 +997,8 @@ export function PlayerPage(props: {
               onRecovered={() => (failures.current = 0)}
               onFailed={(at) => (active ? failed(at, d.session) : notReady())}
               onChange={stepped}
+              onNext={(said) => active && setNextUp(said)}
+              touched={touched}
               onReady={ready}
               onMuted={() => {
                 setVolumeState((v) => ({ ...v, muted: true }));
@@ -991,22 +1090,69 @@ export function PlayerPage(props: {
                 {t("player:ui.skipIntro")}
               </button>
             )}
-            {upNext.pill && markers.next && (
-              <button type="button" className="p-pill" onClick={() => playNext(markers.next!)}>
+            {kept !== null && (
+              <div className="p-notice p-kept" role="status">
+                <p>
+                  <QIcon name="queue" className="p-icon" />
+                  <span>{t("queue:kept", { count: kept })}</span>
+                </p>
+                <span className="p-kept-actions">
+                  <button
+                    type="button"
+                    className="p-link"
+                    onClick={(event) => {
+                      setKept(null);
+                      openQueue(event.currentTarget.closest(".player")?.querySelector<HTMLElement>(".p-qbtn") ?? null);
+                    }}
+                  >
+                    {t("queue:showIt")}
+                  </button>
+                  <button
+                    type="button"
+                    className="p-link"
+                    onClick={() => {
+                      const count = kept;
+                      setKept(null);
+                      playButton.current?.focus();
+                      if (!session) return;
+                      queueChange.clear(session).then(
+                        (answer) => {
+                          client.setQueryData(queueQuery(answer.session).queryKey, answer);
+                          setNotice(t("queue:keptCleared", { count }));
+                        },
+                        (failed: Error) => setNotice(failed.message),
+                      );
+                    }}
+                  >
+                    {t("queue:clearIt")}
+                  </button>
+                </span>
+              </div>
+            )}
+            {upNext.pill && nextUp && (
+              <button type="button" className="p-pill" onClick={() => playEntry(nextUp.entry)}>
                 <PIcon name="next" />
-                {t("player:ui.nextTitle", { title: markers.next.title })}
+                {t("queue:next", { title: entryName(nextUp.entry, showing) })}
               </button>
             )}
-            {upNext.counting && markers.next && (
+            {upNext.card && nextUp && (
               <UpNext
-                next={markers.next}
+                title={entryName(nextUp.entry, showing)}
+                picture={entryPictures(nextUp.entry)[0]}
+                from={nextUp.from_source && queue.data?.source ? t("queue:upNextCard.inSource", { name: queue.data.source.title }) : t("queue:upNextCard.inQueue")}
                 left={upNext.left}
+                seconds={upNext.seconds}
                 paused={paused}
-                onPlay={() => playNext(markers.next!)}
+                counting={upNext.counting}
+                asking={upNext.asking}
+                onPlay={() => playEntry(nextUp.entry)}
                 onStay={() => {
+                  touched.current = true;
                   upNext.stay();
-                  say(t("player:ui.staying"));
+                  if (upNext.counting) say(t("queue:upNextCard.staying"));
+                  setTimeout(() => document.querySelector<HTMLElement>(".p-cornered .p-pill")?.focus(), 0);
                 }}
+                onQueue={() => openQueue(queueButton.current)}
               />
             )}
           </div>
@@ -1034,8 +1180,14 @@ export function PlayerPage(props: {
                 <button type="button" className="p-button p-step" aria-label={t("player:ui.forward10")} title={t("player:ui.withKey", { what: t("player:ui.forward10"), key: "L" })} onClick={() => seekBy(10_000)}>
                   <PIcon name="fwd10" />
                 </button>
-                {markers.next && (
-                  <button type="button" className="p-button" aria-label={t("player:ui.nextTitle", { title: markers.next.title })} title={t("player:ui.withKey", { what: t("player:ui.next"), key: "N" })} onClick={() => playNext(markers.next!)}>
+                {coming && (
+                  <button
+                    type="button"
+                    className="p-button"
+                    aria-label={t("queue:next", { title: entryName(coming.entry, showing) })}
+                    title={t("player:ui.withKey", { what: t("player:ui.next"), key: "N" })}
+                    onClick={goNext}
+                  >
                     <PIcon name="next" />
                   </button>
                 )}
@@ -1107,6 +1259,24 @@ export function PlayerPage(props: {
                   onClick={() => togglePanel("settings")}
                 >
                   <PIcon name="gear" />
+                </button>
+                <button
+                  ref={queueButton}
+                  type="button"
+                  className="p-button p-qbtn"
+                  aria-label={upCount ? t("queue:buttonCount", { count: upCount }) : t("queue:button")}
+                  title={t("player:ui.withKey", { what: t("queue:button"), key: "Q" })}
+                  aria-expanded={queueOpen}
+                  aria-controls="p-queue"
+                  disabled={!decision}
+                  onClick={() => (queueOpen ? closeQueue() : openQueue())}
+                >
+                  <QIcon name="queue" className="p-icon" />
+                  {upCount > 0 && (
+                    <span className="p-qcount" aria-hidden="true">
+                      {upCount}
+                    </span>
+                  )}
                 </button>
                 {pipOffered && (
                   <button type="button" className="p-button p-pip" aria-label={t("player:ui.pip")} aria-pressed={pip} title={t("player:ui.pip")} onClick={togglePip}>
@@ -1206,6 +1376,18 @@ export function PlayerPage(props: {
               waiting={media.waiting}
               frames={frames ? { total: frames.totalVideoFrames, dropped: frames.droppedVideoFrames } : null}
               onClose={closeDetails}
+            />
+          )}
+          {queueOpen && decision && (
+            <QueuePanel
+              queue={queue.data}
+              problem={queue.error ? queue.error.message : null}
+              nowLine={length > 0 ? timeLeft(media.time, length) : null}
+              ownDevice={ownDevice}
+              onPlay={(entry) => playEntry(entry)}
+              onClose={() => closeQueue()}
+              say={say}
+              onProblem={setNotice}
             />
           )}
           {help && <Help onClose={() => setHelp(false)} />}
@@ -1348,6 +1530,10 @@ function Playing(props: {
   onRecovered: () => void;
   /** Automatic stepped. */
   onChange: (change: Change) => void;
+  /** A report's answer named what plays next, or nothing. */
+  onNext: (next: NextUp | null) => void;
+  /** Someone touched the player since the last report: said in the next, and forgotten. */
+  touched: { current: boolean };
   /** Made ready beside the one playing, it can play now. */
   onReady: () => void;
   /** The browser wouldn't play it with sound on taking over: it plays muted. */
@@ -1449,13 +1635,19 @@ function Playing(props: {
       }
     };
     const shown = () => on.current.active && !document.hidden;
+    // Said once, in the next report but a stop's, then forgotten.
+    const touch = (state: State) => {
+      if (state === "stopped" || !on.current.touched.current) return {};
+      on.current.touched.current = false;
+      return { touched: true };
+    };
     const report = (state: State, keepalive = false) => {
       if (gone || !on.current.active) return;
       const measures = (state === "playing" || state === "buffering") && shown() ? measurer.take(performance.now()) : {};
       void api
         .POST("/api/v1/playback/{id}/report", {
           params: { path: { id: decision.session } },
-          body: { position_ms: position(), state, ...measures },
+          body: { position_ms: position(), state, ...measures, ...touch(state) },
           keepalive,
         })
         .then(({ data, error, response }) => {
@@ -1463,9 +1655,11 @@ function Playing(props: {
             gone = true;
             video.pause();
             on.current.onEnded(position(), "gone", stopOf(error));
-          } else if (data?.change && !gone && on.current.active) {
-            on.current.onChange(data.change);
+            return;
           }
+          if (!response.ok || gone || !on.current.active) return;
+          if (data?.change) on.current.onChange(data.change);
+          on.current.onNext(data?.next ?? null);
         })
         .catch(() => undefined);
     };

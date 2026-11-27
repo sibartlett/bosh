@@ -451,6 +451,32 @@
   margin-top: auto;
   padding: 4px 8px 8px;
 }
+/* What's next in the session's queue, and Clear the queue beside Stop…. */
+.sess-next {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--text-xs);
+  color: var(--color-ink-soft);
+}
+.sess-next span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sess-next .q-menu-icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.sess-foot-end {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+}
 /* Quiet buttons in rows: the card's foot, and Tasks' rows. */
 .sess-button,
 .act-button {

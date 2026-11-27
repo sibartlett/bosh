@@ -4,7 +4,8 @@
 // send things, this browser first, then the account's other players
 // (and, with casting, its devices); above it, what the chosen one plays,
 // with its controls. While one is chosen, the trigger says its name.
-import { useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "../api";
 import { clock } from "../format";
@@ -12,6 +13,9 @@ import { i18n, t } from "../i18n";
 import { deviceId } from "../profile";
 import { away, chooseTarget, playsOn, sendCommand, useRemote, type Command, type Target } from "../remote/socket";
 import { cx, Icon, Menu } from "../ui";
+import { entryName, queueQuery, upcoming } from "../queue/data";
+import { QIcon } from "../queue/icons";
+import { QueueView } from "../queue/QueueView";
 
 /** What a target is, for the line under its name: a Jellyfin app by its own name ("Swiftfin 1.3"). */
 function kindOf(target: Target): string {
@@ -63,13 +67,28 @@ const rowIcon = "size-[34px] rounded-sm bg-sunken p-2 text-primary-soft";
 
 export function DeviceMenu() {
   const remote = useRemote();
-  const { t } = useTranslation("shell");
+  const { t } = useTranslation(["shell", "queue"]);
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState("");
+  // A device's queue, shown in the menu in place of the list, by the target's id.
+  const [queueOf, setQueueOf] = useState<string | null>(null);
+  // Said to screen readers from the queue's view.
+  const [said, setSaid] = useState({ text: "", n: 0 });
   const trigger = useRef<HTMLButtonElement>(null);
   const on = playsOn(remote);
   const missing = away(remote);
   const playing = remote.targets.filter((t) => t.reachable && playingLine(t)).length;
+  const showingQueue = queueOf && on?.id === queueOf && on.queue ? on : null;
+  const closeMenu = () => {
+    setOpen(false);
+    setQueueOf(null);
+  };
+  /** Back to Casting, focus on the line that opened the queue. */
+  const backToList = () => {
+    const was = queueOf;
+    setQueueOf(null);
+    setTimeout(() => document.querySelector<HTMLElement>(`[data-cast-queue="${was}"]`)?.focus(), 0);
+  };
   const label = on ? t("devices.labelGoesTo", { name: on.name }) : t("devices.label");
   const choose = (target: Target | null) => {
     if (target && !target.reachable) {
@@ -91,6 +110,7 @@ export function DeviceMenu() {
         onClick={() => {
           if (!open) lookForDevices();
           setOpen(!open);
+          setQueueOf(null);
         }}
         className={cx(
           "relative grid h-[42px] min-w-[42px] cursor-pointer place-items-center rounded-full text-ink hover:bg-tint-soft",
@@ -104,16 +124,28 @@ export function DeviceMenu() {
         )}
       </button>
       <Menu
-        label={t("devices.label")}
-        title={t("devices.casting")}
+        label={showingQueue ? t("queue:queueOn", { name: showingQueue.name }) : t("devices.label")}
+        title={showingQueue ? undefined : t("devices.casting")}
         open={open}
-        onClose={() => setOpen(false)}
+        onClose={closeMenu}
         trigger={trigger}
-        className="wide:top-full wide:right-0 wide:mt-2 wide:w-[22rem]"
+        className={cx("wide:top-full wide:right-0 wide:mt-2", showingQueue ? "wide:w-[25rem]" : "wide:w-[22rem]")}
       >
+        {showingQueue ? (
+          <CastQueue
+            target={showingQueue}
+            onBack={backToList}
+            onDone={() => {
+              closeMenu();
+              trigger.current?.focus();
+            }}
+            say={(text) => setSaid((was) => ({ text, n: was.n + 1 }))}
+          />
+        ) : (
+          <>
         <h2 className="hidden px-2 pt-1 font-display text-subheading wide:block">{t("devices.casting")}</h2>
         <div id="remote" aria-live="polite">
-          {on && <NowPlaying key={on.id} target={on} />}
+          {on && <NowPlaying key={on.id} target={on} onQueue={() => setQueueOf(on.id)} />}
           {missing && <p className="px-2.5 pt-1 pb-2 text-sm text-muted">{missing}</p>}
         </div>
         <p className="px-2.5 pt-1 pb-1.5 text-xs font-medium text-muted">{t("devices.goTo")}</p>
@@ -161,13 +193,18 @@ export function DeviceMenu() {
         <p role="status" className="px-2.5 text-sm text-muted empty:hidden">
           {note}
         </p>
+          </>
+        )}
+        <p className="sr-only" aria-live="polite">
+          <span key={said.n}>{said.text}</span>
+        </p>
       </Menu>
     </div>
   );
 }
 
-/** What the chosen target plays, with Pause or Resume, and Stop. */
-function NowPlaying({ target }: { target: Target }) {
+/** What the chosen target plays, with Pause or Resume, and Stop; and what's next there, opening its queue. */
+function NowPlaying({ target, onQueue }: { target: Target; onQueue: () => void }) {
   const [problem, setProblem] = useState("");
   const { t } = useTranslation("shell");
   const line = playingLine(target);
@@ -216,11 +253,106 @@ function NowPlaying({ target }: { target: Target }) {
           </button>
         )}
       </div>
+      {target.queue && <NextLine target={target} onOpen={onQueue} />}
       {problem && (
         <p role="alert" className="px-2.5 text-sm text-danger">
           {problem}
         </p>
       )}
+    </div>
+  );
+}
+
+/** A device's queue, read again as its version moves while the menu shows it. */
+function useTargetQueue(target: Target) {
+  const session = target.queue?.session ?? "";
+  const queue = useQuery({ ...queueQuery(session), enabled: !!target.queue, retry: false });
+  const version = target.queue?.version;
+  useEffect(() => {
+    if (queue.data && version !== undefined && version !== queue.data.version) void queue.refetch();
+  }, [version]);
+  return queue;
+}
+
+/** "Next: The Holdovers · 2 more" (or "Nothing next"), under what a device plays, opening its queue. */
+function NextLine({ target, onOpen }: { target: Target; onOpen: () => void }) {
+  const { t } = useTranslation("queue");
+  const queue = useTargetQueue(target);
+  const info = target.queue!;
+  const read = queue.data && queue.data.session === info.session ? queue.data : null;
+  const coming = read ? upcoming(read) : info.first ? { entry: info.first, fromSource: false } : null;
+  const count = read ? read.next.length : info.count;
+  // The count keeps its room; the title gives way.
+  const more = Math.max(0, count - (coming && !coming.fromSource ? 1 : 0));
+  const what = coming ? t("next", { title: entryName(coming.entry, read?.now?.show) }) : t("nothingNextShort");
+  return (
+    <button
+      type="button"
+      data-cast-queue={target.id}
+      aria-label={t("queueOnLabel", { name: target.name, line: more ? t("nextMore", { title: coming ? entryName(coming.entry, read?.now?.show) : "", count: more }) : what })}
+      onClick={onOpen}
+      className="mt-0.5 flex w-full cursor-pointer items-center gap-2 rounded-sm px-2.5 py-2 text-left text-sm text-ink-soft hover:bg-well"
+    >
+      <QIcon name="queue" className="q-menu-icon size-4 shrink-0" />
+      <span className="min-w-0 flex-1 truncate">{what}</span>
+      {more > 0 && <small className="shrink-0 text-xs text-muted">{t("moreCount", { count: more })}</small>}
+      <QIcon name="go" className="q-menu-icon size-4 shrink-0 text-muted" />
+    </button>
+  );
+}
+
+/**
+ * A device's queue in the menu itself (DESIGN.md#the-queue): Back and
+ * "Queue on Kitchen TV" at the top (Done too, on phones), then the
+ * queue's sections on paper. Escape or Back returns to Casting.
+ */
+function CastQueue(props: { target: Target; onBack: () => void; onDone: () => void; say: (text: string) => void }) {
+  const { t } = useTranslation(["queue", "ui"]);
+  const { target } = props;
+  const queue = useTargetQueue(target);
+  const back = useRef<HTMLButtonElement>(null);
+  useEffect(() => back.current?.focus(), []);
+  const paused = target.state.playing === "paused";
+  return (
+    <div
+      className="q-paper flex min-h-0 flex-col"
+      aria-labelledby="cq-title"
+      onKeyDown={(event: KeyboardEvent) => {
+        if (event.key !== "Escape") return;
+        // Back to Casting, rather than closing the menu.
+        event.preventDefault();
+        props.onBack();
+      }}
+    >
+      <div className="mb-2.5 flex items-center gap-2">
+        <button
+          ref={back}
+          type="button"
+          aria-label={t("back")}
+          title={t("back")}
+          onClick={props.onBack}
+          className="-ml-1.5 grid size-9 shrink-0 cursor-pointer place-items-center rounded-full hover:bg-well pointer-coarse:size-11"
+        >
+          <QIcon name="back" className="q-menu-icon size-5" />
+        </button>
+        <h2 id="cq-title" className="min-w-0 flex-1 truncate font-display text-subheading">
+          {t("queueOn", { name: target.name })}
+        </h2>
+        <button type="button" className="min-h-11 cursor-pointer px-2 text-sm font-semibold text-primary-strong wide:hidden" onClick={props.onDone}>
+          {t("ui:menu.done")}
+        </button>
+      </div>
+      <div className="-mx-1.5 max-h-[min(62vh,560px)] overflow-auto overscroll-contain px-1.5 max-wide:max-h-none">
+        {queue.data ? (
+          <QueueView queue={queue.data} id="cq" nowLine={paused ? t("paused") : t("playing")} ownDevice={target.name} say={props.say} />
+        ) : queue.error ? (
+          <p role="alert" className="px-1 text-sm text-danger">
+            {queue.error.message}
+          </p>
+        ) : (
+          <div className="min-h-32" aria-busy="true" />
+        )}
+      </div>
     </div>
   );
 }

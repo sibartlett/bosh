@@ -1,0 +1,406 @@
+// The queue's view (DESIGN.md#the-queue; mockups/web/queue.js): Now
+// playing, Up next (the titles added by hand, which play first, each
+// moved by dragging or by Move up and Move down, and removed, with Undo),
+// then the source's next three, which play in order. Drawn the same in the
+// player's panel (night) and in the cast menu (paper): `queue.css` draws
+// the rows, each surface its colors.
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState, type DragEvent } from "react";
+import { useTranslation } from "react-i18next";
+import { Failure } from "../api";
+import { duration } from "../format";
+import { change, entryLabel, entryPictures, episodeLine, queueKey, rowLine, rowTitle, type Entry, type Queue } from "./data";
+import { QIcon } from "./icons";
+import "./queue.css";
+
+/** What a change said, at the view's top, and how to take it back. */
+interface Note {
+  text: string;
+  undo?: () => Promise<Queue>;
+}
+
+/** At most this many changes a second go to the server (it refuses more than 10). */
+const CHANGES_AT_ONCE = 9;
+const PACE_MS = 1100;
+
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+/** Whether this is a TV's browser (shell/tv.ts), where nothing drags. */
+function onTv(): boolean {
+  return typeof document !== "undefined" && document.documentElement.classList.contains("tv");
+}
+
+/** An entry's still, the other picture failing that, else the empty frame. */
+function Art({ entry }: { entry: Entry }) {
+  const pictures = entryPictures(entry);
+  const [tried, setTried] = useState(0);
+  return (
+    <span className="q-art">
+      {tried < pictures.length && (
+        <img src={pictures[tried]} alt="" loading="lazy" decoding="async" onError={() => setTried((n) => n + 1)} />
+      )}
+    </span>
+  );
+}
+
+/** A row's words: its title, its line, and who added it from another device. */
+function Words({ entry, ownDevice, line = rowLine(entry) }: { entry: Entry; ownDevice?: string | null; line?: string }) {
+  const { t } = useTranslation("queue");
+  const by = entry.added_by?.device;
+  return (
+    <span className="q-text">
+      <strong>
+        <bdi>{rowTitle(entry)}</bdi>
+      </strong>
+      {line && <small>{line}</small>}
+      {by && by !== ownDevice && <small className="q-by">{t("addedOn", { device: by })}</small>}
+    </span>
+  );
+}
+
+export function QueueView(props: {
+  queue: Queue;
+  /** Its ids' start, so headings are unique per surface. */
+  id: string;
+  /** What plays now's line: the time left, Playing or Paused. */
+  nowLine?: string | null;
+  /** What plays now is an extra, which nothing follows. */
+  alone?: boolean;
+  /** The device whose queue this is, by the name the server gives it: its own additions aren't labeled. */
+  ownDevice?: string | null;
+  /** Plays an entry now; left out, the rows aren't buttons. */
+  onPlay?: (entry: Entry) => void;
+  /** Says something to screen readers only. */
+  say: (text: string) => void;
+}) {
+  const { t } = useTranslation("queue");
+  const { queue, id } = props;
+  const client = useQueryClient();
+  const root = useRef<HTMLDivElement>(null);
+  const [note, setNote] = useState<Note | null>(null);
+  const busy = useRef(false);
+  // Where focus goes once the change is drawn.
+  const focusNext = useRef<string | null>(null);
+  // A row being dragged, and the order it would leave.
+  const [drag, setDrag] = useState<{ id: string; order: string[]; dropped: boolean } | null>(null);
+  const readOnly = queue.held_by === "app";
+  const draggable = !readOnly && !onTv();
+
+  useEffect(() => {
+    const selector = focusNext.current;
+    if (!selector) return;
+    focusNext.current = null;
+    root.current?.querySelector<HTMLElement>(selector)?.focus({ preventScroll: false });
+  });
+
+  /** Keeps the answer, unless a newer one came meanwhile. */
+  const keep = (answer: Queue) => {
+    client.setQueryData<Queue>(queueKey(answer.session), (was) => (was && was.version > answer.version ? was : answer));
+  };
+  /** Sends a change; `then` says it and moves focus once it's answered. */
+  const run = async (action: () => Promise<Queue>, then?: (answer: Queue) => void) => {
+    if (busy.current) return;
+    busy.current = true;
+    try {
+      const answer = await action();
+      keep(answer);
+      then?.(answer);
+    } catch (error) {
+      // Changed elsewhere meanwhile (an entry gone): shown as it is now.
+      if (error instanceof Failure && error.status === 409) setNote({ text: t("changedElsewhere") });
+      else setNote({ text: error instanceof Error ? error.message : String(error) });
+      void client.invalidateQueries({ queryKey: queueKey(queue.session) });
+    } finally {
+      busy.current = false;
+    }
+  };
+
+  const session = queue.session;
+  const entries = queue.next;
+  const byId = new Map(entries.map((entry) => [entry.id, entry]));
+  const shown = drag ? drag.order.map((key) => byId.get(key)).filter((entry): entry is Entry => !!entry) : entries;
+
+  const remove = (entry: Entry, index: number) => {
+    const before = entries[index - 1]?.id ?? null;
+    void run(
+      () => change.remove(session, entry.id),
+      (answer) => {
+        const next = answer.next[index] ?? answer.next[index - 1];
+        focusNext.current = next ? `[data-entry="${next.id}"] .q-main` : `#${id}-next`;
+        setNote({
+          text: t("removed", { title: entry.kind === "episode" ? episodeLine(entry) : entry.title }),
+          // Back where it was: added again, then put after the one it followed.
+          undo: async () => {
+            const added = await change.add(session, [entry.work], "last");
+            const again = added.next.filter((e) => e.work === entry.work).at(-1);
+            if (!again) return added;
+            const after = before && added.next.some((e) => e.id === before) ? before : index === 0 ? null : undefined;
+            return after === undefined ? added : change.move(session, again.id, after);
+          },
+        });
+      },
+    );
+  };
+  const move = (entry: Entry, index: number, by: -1 | 1) => {
+    const order = entries.map((e) => e.id);
+    if (index + by < 0 || index + by >= order.length) return;
+    const after = by < 0 ? (order[index - 2] ?? null) : order[index + 1]!;
+    void run(
+      () => change.move(session, entry.id, after),
+      () => {
+        // Focus stays on the button pressed, now in its new row; the move is said only.
+        focusNext.current = `[data-entry="${entry.id}"] [data-q="${by < 0 ? "up" : "down"}"]`;
+        props.say(by < 0 ? t("movedUp") : t("movedDown"));
+      },
+    );
+  };
+  const clear = () => {
+    const was = entries.map((e) => e.work);
+    void run(
+      () => change.clear(session),
+      () => {
+        focusNext.current = `#${id}-next`;
+        setNote({ text: t("cleared"), undo: () => change.add(session, was, "last") });
+      },
+    );
+  };
+  const shuffle = () => {
+    const was = entries.map((e) => e.id);
+    void run(
+      () => change.shuffle(session),
+      () => {
+        focusNext.current = `#${id}-shuffle`;
+        setNote({
+          text: t("shuffled"),
+          // The order before, for the entries still here, each put after the
+          // one before it; those added since stay after them.
+          undo: async () => {
+            let current = client.getQueryData<Queue>(queueKey(session)) ?? queue;
+            let after: string | null = null;
+            let sent = 0;
+            for (const key of was) {
+              if (!current.next.some((e) => e.id === key)) continue;
+              if (sent > 0 && sent % CHANGES_AT_ONCE === 0) await wait(PACE_MS);
+              current = await change.move(session, key, after);
+              sent += 1;
+              after = key;
+            }
+            return current;
+          },
+        });
+      },
+    );
+  };
+  const undo = () => {
+    const taken = note?.undo;
+    if (!taken) return;
+    void run(taken, () => {
+      setNote(null);
+      focusNext.current = `#${id}-next`;
+      props.say(t("undone"));
+    });
+  };
+
+  // Dragging a row, for a pointer; the buttons stay for keys and the remote.
+  const dragStart = (event: DragEvent, entry: Entry) => {
+    setDrag({ id: entry.id, order: entries.map((e) => e.id), dropped: false });
+    event.dataTransfer.effectAllowed = "move";
+    try {
+      event.dataTransfer.setData("text/plain", entry.id);
+    } catch {
+      // A browser that won't carry it still drags.
+    }
+  };
+  const dragOver = (event: DragEvent, over: Entry) => {
+    if (!drag) return;
+    event.preventDefault();
+    if (over.id === drag.id) return;
+    const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    const before = event.clientY < box.top + box.height / 2;
+    const order = drag.order.filter((key) => key !== drag.id);
+    const at = order.indexOf(over.id) + (before ? 0 : 1);
+    order.splice(at, 0, drag.id);
+    if (order.join() !== drag.order.join()) setDrag({ ...drag, order });
+  };
+  const drop = (event: DragEvent) => {
+    if (!drag) return;
+    event.preventDefault();
+    const { id: key, order } = drag;
+    setDrag({ ...drag, dropped: true });
+    const at = order.indexOf(key);
+    const after = order[at - 1] ?? null;
+    const was = entries.findIndex((e) => e.id === key);
+    if ((entries[was - 1]?.id ?? null) === after) {
+      setDrag(null);
+      return;
+    }
+    void run(
+      () => change.move(session, key, after),
+      () => {
+        focusNext.current = `[data-entry="${key}"] .q-main`;
+        props.say(t("moved"));
+      },
+    ).finally(() => setDrag(null));
+  };
+  // Let go outside the list, or ended with Escape: the row goes back.
+  const dragEnd = () => setDrag((was) => (was && !was.dropped ? null : was));
+
+  const now = queue.now;
+  const source = queue.source;
+  const sourceNext = source?.next ?? [];
+  const nothing = !entries.length && !sourceNext.length;
+  return (
+    <div ref={root} className="q-view">
+      {note && (
+        <p className="q-note" role="status">
+          <span>{note.text}</span>
+          {note.undo && (
+            <button type="button" className="q-link q-undo" onClick={undo}>
+              {t("undo")}
+            </button>
+          )}
+        </p>
+      )}
+      <div className="q-body">
+        {now && (
+          <section className="q-section" aria-labelledby={`${id}-now`}>
+            <h4 id={`${id}-now`}>{t("nowPlaying")}</h4>
+            <div className="q-row is-now">
+              <Art entry={now} />
+              <Words
+                entry={now}
+                line={now.kind === "episode" ? [rowLine(now), props.nowLine].filter(Boolean).join(" · ") : (props.nowLine ?? rowLine(now))}
+              />
+            </div>
+          </section>
+        )}
+        <section className="q-section" aria-labelledby={`${id}-next`}>
+          <div className="q-head">
+            <h4 id={`${id}-next`} tabIndex={-1}>
+              {t("upNext")}
+              {entries.length > 0 && <span className="q-count">{entries.length}</span>}
+            </h4>
+            {!readOnly && entries.length > 1 && (
+              <button type="button" id={`${id}-shuffle`} className="q-link" onClick={shuffle}>
+                <QIcon name="shuffle" className="" />
+                {t("shuffle")}
+              </button>
+            )}
+            {!readOnly && entries.length > 0 && (
+              <button type="button" className="q-link" onClick={clear}>
+                {t("clear")}
+              </button>
+            )}
+          </div>
+          {entries.length > 0 ? (
+            <ol className="q-list" aria-labelledby={`${id}-next`} onDragOver={(event) => drag && event.preventDefault()} onDrop={drop}>
+              {shown.map((entry, index) => {
+                const label = entryLabel(entry);
+                const at = entries.indexOf(entry);
+                return (
+                  <li
+                    key={entry.id}
+                    className={drag?.id === entry.id ? "q-row is-dragging" : "q-row"}
+                    data-entry={entry.id}
+                    draggable={draggable}
+                    onDragStart={draggable ? (event) => dragStart(event, entry) : undefined}
+                    onDragOver={draggable ? (event) => dragOver(event, entry) : undefined}
+                    onDragEnd={draggable ? dragEnd : undefined}
+                  >
+                    {!readOnly && (
+                      <span className="q-grip" aria-hidden="true" title={t("drag")}>
+                        <QIcon name="grip" />
+                      </span>
+                    )}
+                    {props.onPlay && !readOnly ? (
+                      <button type="button" className="q-main" aria-label={t("playNow", { title: label })} onClick={() => props.onPlay?.(entry)}>
+                        <Art entry={entry} />
+                        <Words entry={entry} ownDevice={props.ownDevice} />
+                      </button>
+                    ) : (
+                      <span className="q-main">
+                        <Art entry={entry} />
+                        <Words entry={entry} ownDevice={props.ownDevice} />
+                      </span>
+                    )}
+                    {!readOnly && (
+                      <span className="q-actions">
+                        <button
+                          type="button"
+                          className="q-btn"
+                          data-q="up"
+                          aria-label={t("moveUp", { title: label })}
+                          title={t("moveUpShort")}
+                          aria-disabled={index === 0 || undefined}
+                          onClick={() => index > 0 && move(entry, at, -1)}
+                        >
+                          <QIcon name="up" />
+                        </button>
+                        <button
+                          type="button"
+                          className="q-btn"
+                          data-q="down"
+                          aria-label={t("moveDown", { title: label })}
+                          title={t("moveDownShort")}
+                          aria-disabled={index === shown.length - 1 || undefined}
+                          onClick={() => index < shown.length - 1 && move(entry, at, 1)}
+                        >
+                          <QIcon name="down" />
+                        </button>
+                        <button
+                          type="button"
+                          className="q-btn"
+                          data-q="remove"
+                          aria-label={t("remove", { title: label })}
+                          title={t("removeShort")}
+                          onClick={() => remove(entry, at)}
+                        >
+                          <QIcon name="remove" />
+                        </button>
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+          ) : (
+            <div className="q-empty">
+              <span className="q-chip">
+                <QIcon name="queue" />
+              </span>
+              <div>
+                <p className="q-empty-title">{nothing ? t("nothingNext") : t("nothingAdded")}</p>
+                <p>
+                  {nothing && now ? `${t("whenEnds", { title: entryLabel(now) })} ` : ""}
+                  {readOnly ? t("appHolds") : t("howToAdd")}
+                </p>
+              </div>
+            </div>
+          )}
+        </section>
+        {source && sourceNext.length > 0 && (
+          <section className="q-section" aria-labelledby={`${id}-source`}>
+            <h4 id={`${id}-source`}>
+              {t("nextIn", { name: source.title })}
+            </h4>
+            <ol className="q-list is-source">
+              {sourceNext.map((entry) => (
+                <li key={entry.id} className="q-row is-source">
+                  <Art entry={entry} />
+                  <span className="q-text">
+                    <strong>
+                      <bdi>{entry.kind === "episode" ? episodeLine(entry) : entry.title}</bdi>
+                    </strong>
+                    {entry.duration_ms ? <small>{duration(entry.duration_ms)}</small> : null}
+                  </span>
+                </li>
+              ))}
+            </ol>
+            {!props.alone && <p className="q-hint">{entries.length ? t("inOrderAfter") : t("inOrder")}</p>}
+          </section>
+        )}
+        {props.alone && !nothing && <p className="q-hint">{t("afterExtra")}</p>}
+      </div>
+    </div>
+  );
+}

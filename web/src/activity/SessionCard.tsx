@@ -1,13 +1,17 @@
 // The session card (DESIGN.md#the-session-card): the title's picture on
 // night with where it is, then who and on what, how it plays, and the
-// copy; at its foot How it plays, which opens the player's details for
-// this session, and Stop….
+// copy, and what's next in its queue; at its foot How it plays, which
+// opens the player's details for this session, Clear the queue, and Stop….
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { clock } from "../format";
 import { Face } from "../signin/Face";
 import { Icon, type IconName } from "../ui";
 import { qualityName } from "../quality";
+import { change, entryName, queueQuery, upcoming, type Queue } from "../queue/data";
+import { QIcon } from "../queue/icons";
+import { useSay } from "../settings/common";
 import {
   appName,
   copyWords,
@@ -20,6 +24,7 @@ import {
   reasonWords,
   timeOf,
   type Session,
+  SESSIONS_AGAIN_MS,
 } from "./data";
 
 const deviceIcons: Record<Session["device"]["kind"], IconName> = {
@@ -39,8 +44,30 @@ function workLine(session: Session, t: (key: "card.episode", values: Record<stri
   return [work.year ? String(work.year) : null, work.library].filter(Boolean).join(" · ");
 }
 
-export function SessionCard({ session, onStop }: { session: Session; onStop: () => void }) {
-  const { t } = useTranslation(["activity", "player", "common"]);
+export function SessionCard({ session, onStop, admin = false }: { session: Session; onStop: () => void; admin?: boolean }) {
+  const { t } = useTranslation(["activity", "player", "common", "queue"]);
+  const say = useSay();
+  const client = useQueryClient();
+  // Its queue (specs/web.md#activity): what's next, and for administrators Clear the queue, which
+  // empties what was added by hand. They don't add to or reorder someone's queue.
+  const queue = useQuery({ ...queueQuery(session.id), retry: false, refetchInterval: SESSIONS_AGAIN_MS });
+  const [clearing, setClearing] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const held: Queue | undefined = queue.data;
+  const coming = upcoming(held);
+  const added = held?.next.length ?? 0;
+  const more = Math.max(0, added - (coming && !coming.fromSource ? 1 : 0));
+  const clear = () => {
+    setClearing(true);
+    setProblem(null);
+    change.clear(session.id).then(
+      (answer) => {
+        client.setQueryData(queueQuery(session.id).queryKey, answer);
+        say(t("queue:activity.cleared", { name: session.profile.name }));
+      },
+      (failed: Error) => setProblem(failed.message),
+    ).finally(() => setClearing(false));
+  };
   const [open, setOpen] = useState(false);
   const id = useId();
   const who = session.profile.name;
@@ -113,16 +140,45 @@ export function SessionCard({ session, onStop }: { session: Session; onStop: () 
           </span>
         </div>
         {copy && <p className="sess-copy">{t("card.from", { copy })}</p>}
+        {coming && (
+          <p className="sess-next">
+            <QIcon name="queue" className="q-menu-icon" />
+            <span>
+              {more > 0
+                ? t("queue:nextMore", { title: entryName(coming.entry, held?.now?.show), count: more })
+                : t("queue:next", { title: entryName(coming.entry, held?.now?.show) })}
+            </span>
+          </p>
+        )}
+        {problem && (
+          <p className="sess-copy" role="alert">
+            {problem}
+          </p>
+        )}
       </div>
       <div className="sess-foot">
         <button type="button" className="sess-button" aria-expanded={open} aria-controls={`${id}-details`} onClick={() => setOpen(!open)}>
           {t("card.howItPlays")}
           <Icon name="down" className="chev" />
         </button>
-        <button type="button" className="sess-button" onClick={onStop}>
-          <Icon name="stop" />
-          {t("card.stop")}
-        </button>
+        <span className="sess-foot-end">
+          {admin && added > 0 && held?.held_by === "server" && (
+            <button
+              type="button"
+              className="sess-button"
+              aria-label={t("queue:activity.clearFor", { name: who })}
+              aria-disabled={clearing || undefined}
+              onClick={() => !clearing && clear()}
+            >
+              <QIcon name="queue" className="icon q-menu-icon" />
+              {t("queue:activity.clear")}
+            </button>
+          )}
+          <button type="button" className="sess-button" onClick={onStop}>
+            <Icon name="stop" />
+            {t("card.stop")}
+          </button>
+        </span>
       </div>
       <div className="sess-details" id={`${id}-details`} hidden={!open}>
         {open && <HowItPlays session={session} device={device} />}

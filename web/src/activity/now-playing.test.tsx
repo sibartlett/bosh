@@ -262,3 +262,29 @@ test("nothing waiting says Bosh is caught up and keeps Coming up", async () => {
   expect(await screen.findByRole("heading", { name: "Nothing waiting" })).toBeTruthy();
   expect(screen.getByRole("heading", { name: "Coming up" })).toBeTruthy();
 });
+
+test("a session's queue says what's next, and an administrator clears it", async () => {
+  const entry = (id: string, title: string) => ({ id, work: `w-${id}`, kind: "film", title });
+  let next = [entry("e1", "The Thing"), entry("e2", "Alien")];
+  const queue = () => ({ session: "s1", version: next.length ? 1 : 2, kind: "video", next, held_by: "server", autoplay: true });
+  const sent = signedIn({
+    "GET /api/v1/playback/s1/queue": () => ({ status: 200, body: queue() }),
+    "DELETE /api/v1/playback/s1/queue": () => {
+      next = [];
+      return { status: 200, body: queue() };
+    },
+  });
+  const user = userEvent.setup();
+  start("/activity");
+  const card = await screen.findByRole("listitem", { name: "Slow Horses: Priya on Living Room Apple TV" });
+  expect((await within(card).findByText(/^Next: The Thing/)).textContent).toBe("Next: The Thing · 1 more");
+  // A session whose queue can't be read shows none.
+  const other = screen.getByRole("listitem", { name: /Toy Story 5/ });
+  expect(within(other).queryByRole("button", { name: /Clear the queue/ })).toBeNull();
+
+  await user.click(within(card).getByRole("button", { name: "Clear the queue for Priya" }));
+  await waitFor(() => expect(sent.some((s) => s.route === "DELETE /api/v1/playback/s1/queue")).toBe(true));
+  await waitFor(() => expect(within(card).queryByText(/^Next:/)).toBeNull());
+  expect(within(card).queryByRole("button", { name: /Clear the queue/ })).toBeNull();
+  expect(await screen.findByText("Cleared the queue for Priya.")).toBeTruthy();
+});

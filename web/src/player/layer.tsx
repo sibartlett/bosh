@@ -74,7 +74,7 @@ export function PlayerLayer() {
           mini={!full}
           onLeave={back}
           onClose={() => {
-            closePlayer();
+            closePlayer(playing.key);
             if (full) back();
           }}
           onExpand={(title) => navigate(`/play/${playing.work}`, { state: title ? { title } : null })}

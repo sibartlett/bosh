@@ -90,6 +90,7 @@
       "subtitles": "Subtitles on or off",
       "next": "Next",
       "previous": "Previous",
+      "queue": "The queue",
       "speed": "Slower or faster",
       "jump": "Jump to a tenth of the way: 3 is 30%",
       "help": "These shortcuts",
@@ -115,12 +116,6 @@
     "label": "Seek",
     "value": "{{at}} of {{length}}",
     "valueInChapter": "{{at}} of {{length}}, {{chapter}}"
-  },
-  "upNext": {
-    "paused": "Up next, paused",
-    "in": "Up next, in {{left, number}} s",
-    "playNow": "Play now",
-    "stay": "Stay"
   },
   "speed": {
     "normal": "Normal",
@@ -240,7 +235,6 @@
     "subtitlesOff": "Subtitles: Off",
     "noSubtitles": "This has no subtitles",
     "subtitlesSaid": "Subtitles: {{track}}",
-    "nothingNext": "Nothing comes next",
     "nothingBefore": "Nothing comes before this",
     "play": "Play",
     "pause": "Pause",
@@ -257,8 +251,6 @@
     "forward10": "Forward 10 seconds",
     "introSkipped": "Intro skipped",
     "skipIntro": "Skip intro",
-    "nextTitle": "Next: {{title}}",
-    "staying": "Staying for the credits",
     "next": "Next",
     "unmute": "Unmute",
     "mute": "Mute",

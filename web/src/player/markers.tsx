@@ -1,11 +1,14 @@
 // What the player knows about a work's timeline beyond its length
-// (specs/web.md#the-player): chapters, the intro and the credits, what
-// plays next, and pictures for the seek bar's preview. The server's play
-// answer carries none of these yet, so the player gets `NO_MARKERS`; the
-// pieces that use them (the chapter ticks and list, Skip intro, Up Next,
-// the preview's picture) show as soon as it does.
+// (specs/web.md#the-player): chapters, the intro and the credits, and
+// pictures for the seek bar's preview. The server's play answer carries
+// none of these yet, so the player gets `NO_MARKERS`; the pieces that use
+// them (the chapter ticks and list, Skip intro, the preview's picture) show
+// as soon as it does. What plays next is the queue's: Up next at the
+// credits comes from a report's answer.
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
+import type { Entry, NextUp } from "../queue/data";
+import { QIcon } from "../queue/icons";
 import { PIcon } from "./icons";
 
 export interface Chapter {
@@ -22,26 +25,17 @@ export interface Sprite {
   height: number;
 }
 
-/** What plays next in a show or a playlist. */
-export interface Next {
-  work: string;
-  title: string;
-  /** Its picture, if it has one. */
-  picture?: string | null;
-}
-
 export interface Markers {
   chapters: Chapter[];
   intro: { start_ms: number; end_ms: number } | null;
   /** Where the credits start, in ms. */
   credits_ms: number | null;
-  next: Next | null;
   /** The picture at a time, for the seek bar's preview. */
   preview: ((ms: number) => Sprite | null) | null;
 }
 
 /** What the server gives today. */
-export const NO_MARKERS: Markers = { chapters: [], intro: null, credits_ms: null, next: null, preview: null };
+export const NO_MARKERS: Markers = { chapters: [], intro: null, credits_ms: null, preview: null };
 
 /** The chapter `ms` is in, if there are chapters. */
 export function chapterAt(chapters: Chapter[], ms: number): Chapter | null {
@@ -50,67 +44,111 @@ export function chapterAt(chapters: Chapter[], ms: number): Chapter | null {
   return found;
 }
 
-/** How long Up Next counts down before playing what's next, in seconds. */
-export const UP_NEXT_SECONDS = 10;
-
 /**
- * Up Next at the credits: counts down while it plays, then plays what's
- * next, unless the person stays. Seeking back before the credits starts it
- * afresh.
+ * Up next at the credits (specs/playback.md#the-queue), as a report's
+ * answer names it from 30 seconds before the end: with autoplay, a count
+ * of `count_s` seconds of playing, then what's next plays, unless the
+ * person stays; without it (autoplay off, or Still watching? after three
+ * in a row played on their own), the same card, waiting for a press. A
+ * new `next` (another entry, or one named afresh after a seek back) starts
+ * the count again.
  */
-export function useUpNext(markers: Markers, time: number, live: boolean, onGo: (next: Next) => void) {
-  const [stayed, setStayed] = useState(false);
-  const since = useRef<number | null>(null);
-  const gone = useRef(false);
-  const inCredits = live && markers.next !== null && markers.credits_ms !== null && time >= markers.credits_ms;
-  if (!inCredits) {
-    since.current = null;
-  } else if (since.current === null || time < since.current) {
-    since.current = time;
-  }
-  const left = since.current === null ? UP_NEXT_SECONDS : Math.max(0, UP_NEXT_SECONDS - (time - since.current) / 1000);
+export function useUpNext(next: NextUp | null, time: number, live: boolean, autoplay: boolean, onGo: (entry: Entry) => void) {
+  const [stayed, setStayed] = useState<string | null>(null);
+  const since = useRef<{ entry: string; at: number } | null>(null);
+  const gone = useRef<string | null>(null);
+  const shown = live && next !== null;
+  const asking = shown && next.still_watching;
+  const counting = shown && next.autoplay && autoplay && !asking && stayed !== next.entry.id;
+  if (!counting) since.current = null;
+  else if (since.current?.entry !== next.entry.id || time < since.current.at) since.current = { entry: next.entry.id, at: time };
+  const seconds = next?.count_s || UP_NEXT_SECONDS;
+  const left = since.current === null ? seconds : Math.max(0, seconds - (time - since.current.at) / 1000);
+  // Nothing next any more (a seek back): staying is forgotten.
   useEffect(() => {
-    if (markers.credits_ms !== null && time < markers.credits_ms) setStayed(false);
-  }, [time, markers.credits_ms]);
+    if (!next) setStayed(null);
+  }, [next]);
   useEffect(() => {
-    if (inCredits && !stayed && left <= 0 && markers.next && !gone.current) {
-      gone.current = true;
-      onGo(markers.next);
+    if (counting && left <= 0 && next && gone.current !== next.entry.id) {
+      gone.current = next.entry.id;
+      onGo(next.entry);
     }
   });
   return {
-    /** The card counting down. */
-    counting: inCredits && !stayed,
+    /** The card shows: counting, waiting, or asking. */
+    card: shown && stayed !== next.entry.id,
+    counting,
+    /** Still watching? waits for a press. */
+    asking,
     /** The pill left once the person stayed. */
-    pill: inCredits && stayed,
+    pill: shown && stayed === next.entry.id,
     left,
-    stay: () => setStayed(true),
+    seconds,
+    stay: () => next && setStayed(next.entry.id),
   };
 }
 
-export function UpNext(props: { next: Next; left: number; paused: boolean; onPlay: () => void; onStay: () => void }) {
-  const { t } = useTranslation("player");
+/** How long Up Next counts down before playing what's next, in seconds, where the server doesn't say. */
+export const UP_NEXT_SECONDS = 10;
+
+/**
+ * Up next's card (DESIGN.md#the-queue): the still, what's next, where it
+ * comes from and the count, with Play now (its ring running down), Stay
+ * and Queue; waiting, no ring and no count; asking, "Still watching?".
+ */
+export function UpNext(props: {
+  title: string;
+  picture?: string | null;
+  /** "In your queue", "Next in Slow Horses". */
+  from: string;
+  left: number;
+  seconds: number;
+  paused: boolean;
+  counting: boolean;
+  asking: boolean;
+  onPlay: () => void;
+  onStay: () => void;
+  onQueue: () => void;
+}) {
+  const { t } = useTranslation("queue");
   const left = Math.ceil(props.left);
+  const [pictureFailed, setPictureFailed] = useState(false);
   return (
-    <section className="p-upnext" aria-labelledby="p-upnext-title">
-      {props.next.picture && <img alt="" src={props.next.picture} />}
+    <section className={props.counting ? "p-upnext" : "p-upnext is-waiting"} aria-labelledby="p-upnext-title">
+      {props.picture && !pictureFailed && <img alt="" src={props.picture} onError={() => setPictureFailed(true)} />}
       <div className="p-upnext-text">
-        <h3 id="p-upnext-title">{props.next.title}</h3>
-        <p className="p-upnext-count">{props.paused ? t("upNext.paused") : t("upNext.in", { left })}</p>
+        <h3 id="p-upnext-title">{props.asking ? t("upNextCard.stillWatching") : props.title}</h3>
+        <p className="p-upnext-count">
+          {props.asking
+            ? t("next", { title: props.title })
+            : !props.counting
+              ? t("upNextCard.off", { from: props.from })
+              : props.paused
+                ? t("upNextCard.paused", { from: props.from })
+                : t("upNextCard.counting", { from: props.from, left })}
+        </p>
       </div>
       <div className="p-upnext-actions">
         <button type="button" className="p-action" onClick={props.onPlay}>
-          <span className="p-ring" aria-hidden="true" style={{ "--left": String(props.left / UP_NEXT_SECONDS) } as CSSProperties}>
-            <svg viewBox="0 0 36 36">
-              <circle className="p-ring-track" cx="18" cy="18" r="16" />
-              <circle cx="18" cy="18" r="16" />
-            </svg>
+          {props.counting ? (
+            <span className="p-ring" aria-hidden="true" style={{ "--left": String(props.left / props.seconds) } as CSSProperties}>
+              <svg viewBox="0 0 36 36">
+                <circle className="p-ring-track" cx="18" cy="18" r="16" />
+                <circle cx="18" cy="18" r="16" />
+              </svg>
+              <PIcon name="play" />
+            </span>
+          ) : (
             <PIcon name="play" />
-          </span>
-          {t("upNext.playNow")}
+          )}
+          {props.asking ? t("upNextCard.keepWatching") : props.counting ? t("upNextCard.playNow") : t("upNextCard.play")}
         </button>
         <button type="button" className="p-quiet" onClick={props.onStay}>
-          {t("upNext.stay")}
+          {props.counting ? t("upNextCard.stay") : t("upNextCard.notNow")}
+        </button>
+        <button type="button" className="p-quiet p-upnext-queue" onClick={props.onQueue}>
+          <QIcon name="queue" className="p-icon" />
+          {t("upNextCard.queue")}
         </button>
       </div>
     </section>
