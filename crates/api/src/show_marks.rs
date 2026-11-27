@@ -17,7 +17,7 @@ use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
-use catalog::{Access, Mark};
+use catalog::{Access, Mark, Marked};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -27,13 +27,15 @@ use crate::error::{ApiError, ErrorCode};
 use crate::watched::{failed, from_undo, undo};
 use crate::works::internal;
 
-/// Episodes one Undo may name: more than any show's season.
-const UNDO_AT_MOST: usize = 5000;
+/// Episodes one mark, and so one Undo, may cover: more than any show has,
+/// and its Undo still fits a request's body.
+const UNDO_AT_MOST: usize = 20_000;
 
 /// What to make a season's or a show's episodes' marks.
 #[derive(Deserialize, ToSchema)]
 pub(crate) struct EpisodesChange {
     /// Watched, or not seen. Ignored with `restore`.
+    #[serde(default)]
     watched: bool,
     /// Undo: an earlier answer's `undo`, sent back to put each episode's
     /// mark back as it was before that change. An episode whose mark has
@@ -71,7 +73,7 @@ pub(crate) struct EpisodesMarked {
     request_body = EpisodesChange,
     responses(
         (status = 200, description = "Marked", body = EpisodesMarked),
-        (status = 400, description = "The body isn't a mark, or its `restore` can't be read", body = ApiError),
+        (status = 400, description = "The body isn't a mark, its `restore` can't be read, or it covers too many episodes", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 404, description = "There's no such show", body = ApiError),
     ),
@@ -105,7 +107,7 @@ pub(crate) async fn mark_show(
     request_body = EpisodesChange,
     responses(
         (status = 200, description = "Marked", body = EpisodesMarked),
-        (status = 400, description = "The body isn't a mark, or its `restore` can't be read", body = ApiError),
+        (status = 400, description = "The body isn't a mark, its `restore` can't be read, or it covers too many episodes", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 404, description = "There's no such show or season", body = ApiError),
     ),
@@ -152,6 +154,9 @@ async fn mark(
                 Ok(episodes) => episodes,
                 Err(err) => return internal(&err),
             };
+            if episodes.len() > UNDO_AT_MOST {
+                return ApiError::new(ErrorCode::BadRequest, "watched.tooMany").into_response();
+            }
             let mark = if request.watched { Mark::Watched } else { Mark::Unwatched };
             episodes.into_iter().map(|e| (e, mark)).collect()
         }
@@ -166,22 +171,15 @@ async fn mark(
                 }
                 Err(err) => return internal(&err),
             };
-            if restores.iter().any(|(e, _)| !seen.contains(e)) {
-                return ApiError::new(ErrorCode::BadRequest, "catalog.invalid.undoUnreadable").into_response();
-            }
-            restores
+            // One gone, or hidden since, is left out: the rest go back.
+            restores.into_iter().filter(|(e, _)| seen.contains(e)).collect()
         }
     };
     let marked = match state.catalog.mark_many(viewer.profile, &marks).await {
         Ok(marked) => marked,
         Err(err) => return failed(&err),
     };
-    let undo = marked
-        .iter()
-        .filter(|(_, m)| m.was != m.now)
-        .map(|(e, m)| format!("{}:{}", e.simple(), undo(m.was, m.now, m.changes)))
-        .collect::<Vec<_>>()
-        .join(",");
+    let undo = to_token(&marked);
     let episodes = marked.into_iter().map(|(id, m)| EpisodeMark { id, watched: m.now.watched }).collect();
     Json(EpisodesMarked { episodes, undo }).into_response()
 }
@@ -208,9 +206,20 @@ async fn covered(
     }
 }
 
-/// An Undo's episodes and the marks to put back: `None` when it can't be
-/// read. Each is `<episode>:<a work's undo>`, joined by commas.
-fn from_token(token: &str) -> Option<Vec<(Uuid, Mark)>> {
+/// The Undo of works marked together: each changed one as
+/// `<work>:<a work's undo>`, joined by commas.
+pub(crate) fn to_token(marked: &[(Uuid, Marked)]) -> String {
+    marked
+        .iter()
+        .filter(|(_, m)| m.was != m.now)
+        .map(|(e, m)| format!("{}:{}", e.simple(), undo(m.was, m.now, m.changes)))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// An Undo's works and the marks to put back: `None` when it can't be
+/// read. Each is `<work>:<a work's undo>`, joined by commas.
+pub(crate) fn from_token(token: &str) -> Option<Vec<(Uuid, Mark)>> {
     if token.is_empty() {
         return Some(Vec::new());
     }

@@ -106,9 +106,13 @@ fn going_through_again(episodes: &[ShowEpisode], at: usize) -> bool {
     if !this.rewatched() {
         return false;
     }
-    let before = episodes[..at].iter().rposition(|e| !e.special() && e.playable());
+    // A double episode's second is one step with its first: the step
+    // before is the one before its first.
+    let start = this.follows.and_then(|first| episodes[..at].iter().position(|e| e.id == first)).unwrap_or(at);
+    let before = episodes[..start].iter().rposition(|e| !e.special() && e.playable());
     let Some(before) = before else { return true };
     let previous = &episodes[before];
+    let step = |n: usize, e: &ShowEpisode| n == at || n == start || n == before || e.follows == Some(previous.id);
     // The one before it was watched again, and nothing else of the show's
     // since.
     previous.rewatched()
@@ -116,7 +120,7 @@ fn going_through_again(episodes: &[ShowEpisode], at: usize) -> bool {
             episodes
                 .iter()
                 .enumerate()
-                .all(|(n, e)| n == at || n == before || e.special() || e.last_watched.is_none_or(|other| other <= when))
+                .all(|(n, e)| step(n, e) || e.special() || e.last_watched.is_none_or(|other| other <= when))
         })
 }
 
@@ -208,7 +212,15 @@ pub fn following(
 ) -> Vec<usize> {
     let (first, again) = match from {
         Some((at, again)) => (next_from(episodes, at, again), again),
-        None => (show_place(episodes).map(|(place, _)| place.at()).or_else(|| first_episode(episodes)), false),
+        None => match show_place(episodes) {
+            Some((place, _)) => {
+                // Its next episode, through a rewatch, goes on through it.
+                let again = matches!(place, ShowPlace::Next(_))
+                    && last_watched(episodes).is_some_and(|last| going_through_again(episodes, last));
+                (Some(place.at()), again)
+            }
+            None => (first_episode(episodes), false),
+        },
     };
     let mut found = Vec::new();
     let mut at = first;
@@ -384,9 +396,14 @@ impl Catalog {
         .collect();
         // The shows whose episodes it played or marked most recently, that
         // it sees and hasn't taken off.
-        let shown = i64::from(limit.saturating_mul(SHOWS_PER_CARD));
-        let shows = sqlx::query!(
-            r#"SELECT w.id AS "show!: Uuid", MAX(x.at) AS "at!: i64" FROM (
+        // Looked at a page at a time, till the cards are found or the shows
+        // run out: a show with nothing to offer (caught up) gives none.
+        let page = i64::from(limit.saturating_mul(SHOWS_PER_CARD).max(1));
+        let mut offset = 0_i64;
+        let mut found = 0;
+        while found < limit {
+            let shows = sqlx::query!(
+                r#"SELECT w.id AS "show!: Uuid", MAX(x.at) AS "at!: i64" FROM (
                    SELECT work_id, last_watched AS at FROM work_states
                    WHERE profile_id = ?1 AND last_watched IS NOT NULL
                    UNION ALL SELECT work_id, updated FROM progress WHERE profile_id = ?1) x
@@ -403,53 +420,38 @@ impl Catalog {
                OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
                     AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
-               GROUP BY w.id ORDER BY MAX(x.at) DESC, w.id LIMIT ?2"#,
-            profile,
-            shown,
-            libraries,
-            rules
-        )
-        .fetch_all(self.db.read())
-        .await?;
-        let mut found = 0;
-        for show in shows {
-            if found >= limit {
-                break;
+               GROUP BY w.id ORDER BY MAX(x.at) DESC, w.id LIMIT ?2 OFFSET ?5"#,
+                profile,
+                page,
+                libraries,
+                rules,
+                offset
+            )
+            .fetch_all(self.db.read())
+            .await?;
+            let last_page = i64::try_from(shows.len()).unwrap_or(0) < page;
+            offset += page;
+            for show in shows {
+                if found >= limit {
+                    break;
+                }
+                let episodes = self.show_episodes(access, profile, show.show).await?;
+                if let Some((place, at)) = show_place(&episodes) {
+                    let next = matches!(place, ShowPlace::Next(_));
+                    // Its next episode is dated by the show's latest play or
+                    // mark, specials' too.
+                    let at = if next { at.max(show.at) } else { at };
+                    cards.push(Continuing { work: episodes[place.at()].id, show: Some(show.show), next, at });
+                    found += 1;
+                }
             }
-            let episodes = self.show_episodes(access, profile, show.show).await?;
-            if let Some((place, at)) = show_place(&episodes) {
-                cards.push(Continuing {
-                    work: episodes[place.at()].id,
-                    show: Some(show.show),
-                    next: matches!(place, ShowPlace::Next(_)),
-                    at,
-                });
-                found += 1;
+            if last_page {
+                break;
             }
         }
         cards.sort_by(|a, b| b.at.cmp(&a.at).then(a.work.cmp(&b.work)));
         cards.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
         Ok(cards)
-    }
-
-    /// The next episode of each of `shows` for `profile`, as `access` sees
-    /// them: what its Play plays (the episode part way, else its next, else
-    /// its first), and whether the profile is caught up (its Play starts
-    /// again from the first). A show with nothing to play is left out.
-    pub async fn shows_next(
-        &self,
-        access: &Access,
-        profile: Uuid,
-        shows: &[Uuid],
-    ) -> Result<HashMap<Uuid, ShowNext>, CatalogError> {
-        let mut next = HashMap::new();
-        for show in shows {
-            let episodes = self.show_episodes(access, profile, *show).await?;
-            if let Some(found) = show_next(&episodes) {
-                next.insert(*show, found);
-            }
-        }
-        Ok(next)
     }
 
     /// How many of each of `shows`' own episodes (specials apart) have
@@ -661,6 +663,19 @@ mod tests {
         // A gap filled: on from the furthest.
         let episodes = vec![seen(ep(1, 1), 10), seen(ep(1, 2), 100), seen(ep(1, 3), 30), ep(1, 4)];
         assert_eq!(code(&episodes, next_up(&episodes)), Some((1, 4)));
+        // A favorite double episode seen again is one step, not a rewatch
+        // of the show.
+        let first = ep(1, 2);
+        let second = ShowEpisode { follows: Some(first.id), ..ep(1, 3) };
+        let episodes = vec![
+            seen(ep(1, 1), 10),
+            again(first, 100),
+            again(second, 100),
+            seen(ep(1, 4), 40),
+            seen(ep(1, 5), 50),
+            ep(1, 6),
+        ];
+        assert_eq!(code(&episodes, next_up(&episodes)), Some((1, 6)));
     }
 
     #[test]
@@ -699,5 +714,8 @@ mod tests {
         assert_eq!(skipped, vec![1, 4], "one in Up next passed over");
         assert_eq!(following(&episodes, Some((5, false)), 3, |_| false), vec![6], "specials after a special");
         assert_eq!(following(&episodes, None, 1, |_| false), vec![1], "from the show: its next up");
+        // From the show, through a rewatch: on in order, seen or not.
+        let episodes = vec![again(ep(1, 1), 100), again(ep(1, 2), 110), seen(ep(1, 3), 30), ep(1, 4)];
+        assert_eq!(following(&episodes, None, 2, |_| false), vec![2, 3]);
     }
 }

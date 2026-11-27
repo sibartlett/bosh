@@ -894,7 +894,12 @@ impl Playback {
                 if let Some(episodes) = self.episodes_added(profile, access, title).await? {
                     let room = ADD_AT_MOST - titles.len();
                     let items = catalog.queue_titles(access, &episodes).await?;
+                    let before = titles.len();
                     titles.extend(items.into_iter().filter(|t| queueable(t, &today)).take(room));
+                    // Nothing to play in it: as a title never queued.
+                    if titles.len() == before {
+                        return Err(QueueError::NotQueueable);
+                    }
                     continue;
                 }
                 if !queueable(title, &today) {

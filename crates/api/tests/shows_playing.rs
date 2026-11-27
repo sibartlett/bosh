@@ -501,7 +501,8 @@ async fn a_season_and_a_show_are_marked_with_undo() {
         s.put("sam", &format!("/api/v1/shows/{}/seasons/0/watched", s.show), json!({ "watched": true })).await;
     assert_eq!(specials["episodes"].as_array().unwrap().len(), 2, "the two here");
 
-    // A season it doesn't have, or an Undo of another show's, is refused.
+    // A season it doesn't have is refused; an Undo's episode of another
+    // show is left out.
     let none = s
         .send(
             "sam",
@@ -512,8 +513,41 @@ async fn a_season_and_a_show_are_marked_with_undo() {
         .await;
     assert_eq!(none.status(), StatusCode::NOT_FOUND);
     let forged = format!("{}:w0.0.-.w1.1.1795000000000.1", Uuid::from_u128(99).simple());
-    let refused = s.send("sam", Method::PUT, &uri, Some(json!({ "watched": false, "restore": forged }))).await;
-    assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+    let left_out = s.put("sam", &uri, json!({ "watched": false, "restore": forged })).await;
+    assert_eq!(left_out["episodes"], json!([]), "{left_out}");
+    let unreadable = s.send("sam", Method::PUT, &uri, Some(json!({ "watched": false, "restore": "nope" }))).await;
+    assert_eq!(unreadable.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn a_double_episode_is_marked_as_one() {
+    let s = server().await;
+    let (s1e1, s1e2) = (s.episode(1, 1).await, s.episode(1, 2).await);
+    let watched_of = |page: &Value| season(page, 1)["watched"].clone();
+    // Either half marks both; its Undo puts both back.
+    let marked = s.put("sam", &format!("/api/v1/works/{s1e2}/watched"), json!({ "watched": true })).await;
+    assert_eq!((marked["watched"].clone(), marked["was_watched"].clone()), (json!(true), json!(false)));
+    assert_eq!(watched_of(&s.show_page("sam").await), 2);
+    let undo = json!({ "watched": false, "restore": marked["undo"] });
+    let undone = s.put("sam", &format!("/api/v1/works/{s1e2}/watched"), undo).await;
+    assert_eq!(undone["watched"], false, "{undone}");
+    assert_eq!(watched_of(&s.show_page("sam").await), 0);
+    s.put("sam", &format!("/api/v1/works/{s1e1}/watched"), json!({ "watched": true })).await;
+    assert_eq!(watched_of(&s.show_page("sam").await), 2);
+    // An Undo that doesn't name the work, or names it as it wasn't, is refused.
+    let other = format!("{}:w0.0.-.w1.1.1795000000000.1", s1e1.simple());
+    let as_it_wasnt = format!("{}:w1.1.1795000000000.w0.0.-.1", s1e2.simple());
+    for restore in [other, as_it_wasnt] {
+        let refused = s
+            .send(
+                "sam",
+                Method::PUT,
+                &format!("/api/v1/works/{s1e2}/watched"),
+                Some(json!({ "watched": false, "restore": restore })),
+            )
+            .await;
+        assert_eq!(refused.status(), StatusCode::BAD_REQUEST, "{restore}");
+    }
 }
 
 #[tokio::test]

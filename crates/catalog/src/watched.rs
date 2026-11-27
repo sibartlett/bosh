@@ -146,6 +146,9 @@ impl Catalog {
     /// [`Catalog::mark_watched`] would. An Undo of one whose mark has
     /// changed since is left as it is, so Undo never takes back what
     /// happened after; a work that's gone is left out. What each did.
+    /// Each change goes out on its own: a receiver more than
+    /// [`CHANGES_KEPT`] behind (a long show marked) misses some, as it
+    /// would any burst, and reads the show again.
     pub async fn mark_many(&self, profile: Uuid, marks: &[(Uuid, Mark)]) -> Result<Vec<(Uuid, Marked)>, CatalogError> {
         let now = now_ms(&self.context);
         for (_, mark) in marks {

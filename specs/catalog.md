@@ -692,15 +692,18 @@ From Pley's rules:
   (specials apart) last finished or marked watched. **Going through
   again** is when it was seen more than once and so was the one before
   it in order, watched just before it (or it's the show's first); a
-  single episode seen again, the one before it not, is a favorite.
+  single episode seen again, the one before it not, is a favorite (a
+  double episode is one step here too).
 - **Continue Watching** has one card per show: its episode stopped part
   way, when it was stopped after the show's last finished episode, else
-  its next episode ("Next episode"), dated by when it was last played.
+  its next episode ("Next episode"), dated by when any of the show's
+  episodes, specials too, was last played or marked.
   A special stopped part way is resumed there too; specials never make
   a next episode. A show never started has no card.
 - **Two episodes in one file** play as one: finishing the file marks
-  both watched, and its place is kept on the episode played. Its row's
-  runtime is the two added up.
+  both watched, and its place is kept on the episode played. Marking
+  either watched or unwatched marks both, and its Undo puts both back.
+  Its row's runtime is the two added up.
 - **A show's Play** plays its card's episode; never started, its first
   episode (its first special if it has only specials); caught up, its
   first again, and the page says when the next arrives.
@@ -709,7 +712,9 @@ From Pley's rules:
   the show's own, specials apart. Missing episodes are marked only by
   their own toggle, episodes still to air never. Undo puts each
   episode's mark back as it was before, leaving any whose mark has
-  changed since (a play that finished it, another mark) as it is now.
+  changed since (a play that finished it, another mark) as it is now,
+  and any the person may no longer see, or that's gone, left out. One
+  mark covers at most 20,000 episodes.
 - Built: the rules above (`catalog::next_up`), Continue Watching on Home
   with episode cards (the show's name, the season and number, the last
   number of a double episode, "Next episode" or the time left, the

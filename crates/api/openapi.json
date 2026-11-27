@@ -9450,7 +9450,7 @@
             }
           },
           "400": {
-            "description": "The body isn't a mark, or its `restore` can't be read",
+            "description": "The body isn't a mark, its `restore` can't be read, or it covers too many episodes",
             "content": {
               "application/json": {
                 "schema": {
@@ -9524,7 +9524,7 @@
             }
           },
           "400": {
-            "description": "The body isn't a mark, or its `restore` can't be read",
+            "description": "The body isn't a mark, its `restore` can't be read, or it covers too many episodes",
             "content": {
               "application/json": {
                 "schema": {
@@ -13738,9 +13738,6 @@
       "EpisodesChange": {
         "type": "object",
         "description": "What to make a season's or a show's episodes' marks.",
-        "required": [
-          "watched"
-        ],
         "properties": {
           "restore": {
             "type": [
