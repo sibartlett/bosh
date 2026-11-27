@@ -160,15 +160,16 @@ async fn mark_with(state: &AppState, profile: Uuid, work: Uuid, with: &[Uuid], r
         }
     };
     let marked = match state.catalog.mark_together(profile, &marks).await {
-        Ok(Some(marked)) => marked,
-        Ok(None) => return ApiError::not_found().into_response(),
+        Ok(marked) => marked,
         Err(err) => return failed(&err),
     };
     let Some((_, own)) = marked.iter().find(|(w, _)| *w == work) else {
         return ApiError::not_found().into_response();
     };
     let (was, now) = (own.was, own.now);
-    let token = crate::show_marks::to_token(&marked, Some(work));
+    // Each half named, changed or not, so a change to either since refuses
+    // the Undo.
+    let token = crate::show_marks::to_token(&marked, &together);
     answer(state, profile, work, was, now, token).await
 }
 

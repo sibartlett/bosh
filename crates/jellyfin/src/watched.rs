@@ -86,7 +86,7 @@ async fn mark(jellyfin: &Jellyfin, caller: &Caller, id: &str, mark: Mark) -> JfR
         catalog.mark_watched(profile, work, mark).await?.ok_or(JfError::NotFound)?
     } else {
         let marks: Vec<_> = std::iter::once(work).chain(with).map(|w| (w, mark)).collect();
-        let marked = catalog.mark_together(profile, &marks).await?.ok_or(JfError::NotFound)?;
+        let marked = catalog.mark_together(profile, &marks).await?;
         marked.into_iter().find(|(w, _)| *w == work).map(|(_, m)| m).ok_or(JfError::NotFound)?
     };
     let data = match catalog.people_data(profile, &[work]).await {

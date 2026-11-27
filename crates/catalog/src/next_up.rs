@@ -411,6 +411,8 @@ impl Catalog {
         let page = i64::from(limit.saturating_mul(SHOWS_PER_CARD).max(1));
         let mut offset = 0_i64;
         let mut found = 0;
+        // A show moved up between pages is read once.
+        let mut read = std::collections::HashSet::new();
         for _ in 0..SHOW_PAGES {
             if found >= limit {
                 break;
@@ -447,6 +449,9 @@ impl Catalog {
             for show in shows {
                 if found >= limit {
                     break;
+                }
+                if !read.insert(show.show) {
+                    continue;
                 }
                 let episodes = self.show_episodes(access, profile, show.show).await?;
                 if let Some((place, at)) = show_place(&episodes) {

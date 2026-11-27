@@ -716,7 +716,7 @@ From Pley's rules:
   episode's mark back as it was before, leaving any whose mark has
   changed since (a play that finished it, another mark) as it is now,
   and any the person may no longer see, or that's gone, left out. One
-  mark covers at most 15,000 episodes.
+  mark covers at most 12,000 episodes.
 - Built: the rules above (`catalog::next_up`), Continue Watching on Home
   with episode cards (the show's name, the season and number, the last
   number of a double episode, "Next episode" or the time left, the

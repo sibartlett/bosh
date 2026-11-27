@@ -28,8 +28,9 @@ use crate::watched::{failed, from_undo, undo};
 use crate::works::internal;
 
 /// Episodes one mark, and so one Undo, may cover: more than any show has,
-/// and its Undo (about 65 bytes an episode) still fits a request's body.
-const UNDO_AT_MOST: usize = 15_000;
+/// and its Undo (85 bytes an episode at most) still fits a request's
+/// body.
+const UNDO_AT_MOST: usize = 12_000;
 
 /// What to make a season's or a show's episodes' marks.
 #[derive(Deserialize, ToSchema)]
@@ -183,7 +184,7 @@ async fn mark(
         Ok(marked) => marked,
         Err(err) => return failed(&err),
     };
-    let undo = to_token(&marked, None);
+    let undo = to_token(&marked, &[]);
     let episodes = marked.into_iter().map(|(id, m)| EpisodeMark { id, watched: m.now.watched }).collect();
     Json(EpisodesMarked { episodes, undo }).into_response()
 }
@@ -210,12 +211,12 @@ async fn covered(
     }
 }
 
-/// The Undo of works marked together: each changed one (and `always`,
-/// changed or not) as `<work>:<a work's undo>`, joined by commas.
-pub(crate) fn to_token(marked: &[(Uuid, Marked)], always: Option<Uuid>) -> String {
+/// The Undo of works marked together: each changed one (and those of
+/// `always`, changed or not) as `<work>:<a work's undo>`, joined by commas.
+pub(crate) fn to_token(marked: &[(Uuid, Marked)], always: &[Uuid]) -> String {
     marked
         .iter()
-        .filter(|(w, m)| m.was != m.now || always == Some(*w))
+        .filter(|(w, m)| m.was != m.now || always.contains(w))
         .map(|(e, m)| format!("{}:{}", e.simple(), undo(m.was, m.now, m.changes)))
         .collect::<Vec<_>>()
         .join(",")
