@@ -305,12 +305,17 @@ impl Lineups {
         if !is_lineup_id(id) {
             return Err(LineupsError::Refused(Reason::new("schedulesdirect.no_such_lineup")));
         }
+        let removing = method == Method::DELETE;
         let answer: Result<wire::ChangeAnswer, SdError> =
             self.client.call(method, &format!("lineups/{id}"), Body::<()>::None, SMALL_AT_MOST, true).await;
         // The status is asked for again either way: the account's lineups
         // may have changed.
         *self.status.lock().await = None;
         let answer = answer?;
+        if removing && let Ok(folder) = self.cache.path().await {
+            // Its stations go from the lineups kept too.
+            let _ = tokio::fs::remove_file(folder.join("lineups").join(format!("{id}.json"))).await;
+        }
         self.log.info(&format!("the lineup {id} changed on the account"));
         Ok(LineupChange { changes_remaining: answer.changes_remaining })
     }
@@ -324,11 +329,27 @@ impl Lineups {
 
     pub(crate) async fn read_stations(&self) -> Result<Vec<GuideChannel>, SdError> {
         let _one = self.stations.lock().await;
-        let status = self.status(false).await?;
         let folder = self.cache.path().await.map_err(|err| SdError::Unavailable(err.to_string()))?.join("lineups");
+        let lineups: Vec<wire::LineupAnswer> = match self.status(false).await {
+            Ok(status) => {
+                let mut lineups = Vec::with_capacity(status.lineups.len());
+                for (id, modified) in &status.lineups {
+                    lineups.push(self.lineup(&folder, id, modified).await?);
+                }
+                lineups
+            }
+            // The service can't be asked: the lineups kept, while it can't.
+            Err(err @ (SdError::Busy(_) | SdError::Unavailable(_))) => {
+                let kept = kept_lineups(&folder).await;
+                if kept.is_empty() {
+                    return Err(err);
+                }
+                kept
+            }
+            Err(err) => return Err(err),
+        };
         let mut by_id: BTreeMap<String, GuideChannel> = BTreeMap::new();
-        for (id, modified) in &status.lineups {
-            let lineup = self.lineup(&folder, id, modified).await?;
+        for lineup in &lineups {
             let mut numbers: BTreeMap<&str, Vec<String>> = BTreeMap::new();
             for entry in &lineup.map {
                 let Some(station) = entry.station_id.as_deref() else { continue };
@@ -400,6 +421,23 @@ impl Lineups {
         }
         Ok(kept.lineup)
     }
+}
+
+/// Every lineup kept in `folder`, for when the service can't say which
+/// the account has.
+async fn kept_lineups(folder: &std::path::Path) -> Vec<wire::LineupAnswer> {
+    let mut lineups = Vec::new();
+    let Ok(mut entries) = tokio::fs::read_dir(folder).await else { return lineups };
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        let path = entry.path();
+        if path.extension().is_some_and(|e| e == "json")
+            && let Some(kept) = read_json::<KeptLineup>(&path).await
+            && lineups.len() < LINEUPS_AT_MOST
+        {
+            lineups.push(kept.lineup);
+        }
+    }
+    lineups
 }
 
 #[derive(serde::Deserialize, Serialize)]

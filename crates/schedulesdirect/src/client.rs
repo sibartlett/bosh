@@ -159,8 +159,8 @@ pub(crate) struct Account {
     sessions: Mutex<Vec<Arc<Session>>>,
 }
 
-/// The sessions an account keeps: the credentials open now, and those of
-/// changes that didn't open.
+/// The sessions an account keeps, beyond those in use: the credentials
+/// open now, and those of changes that didn't open.
 const SESSIONS_AT_MOST: usize = 4;
 
 /// One set of credentials: the user name and the password's SHA-1, in
@@ -230,8 +230,11 @@ impl Account {
             held: Mutex::new(None),
         });
         sessions.push(session.clone());
-        if sessions.len() > SESSIONS_AT_MOST {
-            sessions.remove(0);
+        // The oldest a connection no longer uses goes: never the one open.
+        if sessions.len() > SESSIONS_AT_MOST
+            && let Some(at) = sessions.iter().position(|s| Arc::strong_count(s) == 1)
+        {
+            sessions.remove(at);
         }
         session
     }
@@ -294,9 +297,17 @@ impl Client {
         let mut call = Call::new(Method::POST, self.url("token")?).timeout(CALL_TIMEOUT).at_most(64 * 1024);
         call.headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
         call.body = Some(body.to_vec());
-        // A sign-in counts once the service answers it: one that never
-        // reached it (the network down) doesn't.
-        let answer = self.http.send(call).await.map_err(outside)?;
+        // A sign-in counts once the service has it: one that never reached
+        // it (the network down) doesn't.
+        let answer = match self.http.send(call).await {
+            Ok(answer) => answer,
+            // An answer too slow or too large was sent, and counted.
+            Err(err @ (OutsideError::TimedOut { .. } | OutsideError::TooLarge { .. })) => {
+                self.account.signed_in(now);
+                return Err(outside(err));
+            }
+            Err(err) => return Err(outside(err)),
+        };
         self.account.signed_in(now);
         let got = match read_answer::<wire::TokenAnswer>(answer.status, &answer.headers, answer.body, 64 * 1024) {
             Ok(got) if got.code.unwrap_or(0) == 0 => got,
@@ -324,6 +335,8 @@ impl Client {
     /// offline; gives `err` back.
     fn hold(&self, err: SdError, now: i64) -> SdError {
         let wait = match &err {
+            // A lapsed account still signs in and reads its status.
+            SdError::Account(reason) if reason.key == "schedulesdirect.lapsed" => None,
             SdError::Account(_) | SdError::Token => Some(AFTER_REFUSAL_MS),
             SdError::Busy(reason) if reason.key == "schedulesdirect.service_offline" => Some(AFTER_OFFLINE_MS),
             _ => None,

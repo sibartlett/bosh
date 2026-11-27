@@ -13,6 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use futures_util::stream::{self, BoxStream, StreamExt};
 use integrations::{BoxFuture, CacheDir, Log, Method};
@@ -110,7 +111,8 @@ impl Guide {
         let last = utc(window.end.checked_sub(jiff::SignedDuration::from_millis(1)).unwrap_or(window.end));
         let mut dates = Vec::new();
         let mut date = first;
-        while date <= last && dates.len() < DAYS_AT_MOST {
+        // The day before the window is one more.
+        while date <= last && dates.len() <= DAYS_AT_MOST {
             dates.push(date);
             match date.tomorrow() {
                 Ok(next) => date = next,
@@ -136,7 +138,10 @@ impl Guide {
         for chunk in stations.chunks(MD5_STATIONS_A_CALL) {
             let mut hashes: BTreeMap<&str, Hashes> = BTreeMap::new();
             for station in chunk {
-                hashes.insert(station, read_json(&index(&folder, station)).await.unwrap_or_default());
+                // Hashes without their days are none: the days are fetched.
+                let days = tokio::fs::try_exists(file(&folder, station)).await.unwrap_or(false);
+                let kept = if days { read_json(&index(&folder, station)).await } else { None };
+                hashes.insert(station, kept.unwrap_or_default());
             }
             let ask: Vec<wire::StationDays<'_>> =
                 chunk.iter().map(|s| wire::StationDays { station_id: s, date: dates.clone() }).collect();
@@ -207,6 +212,8 @@ impl Guide {
             }
         }
         fetched.programs = got.len();
+        // What the service hasn't ready: their days are fetched again.
+        let missing: BTreeSet<&String> = wanted.keys().filter(|id| !got.contains_key(*id)).collect();
 
         let yesterday = self.yesterday().to_string();
         for (station, have) in &mut kept {
@@ -222,9 +229,10 @@ impl Guide {
                 have.days.values().flat_map(|d| d.airings.iter().map(|a| a.program_id.as_str())).collect();
             have.programs.retain(|id, _| aired.contains(id.as_str()));
             // A day missing a program, or with one kept as it was before
-            // it changed, is fetched again next time.
+            // the service changed it, is fetched again next time.
             for day in have.days.values_mut() {
-                let stale = |a: &wire::Airing| have.programs.get(&a.program_id).is_none_or(|p| p.md5 != a.md5);
+                let stale =
+                    |a: &wire::Airing| missing.contains(&a.program_id) || !have.programs.contains_key(&a.program_id);
                 if day.airings.iter().any(stale) {
                     day.md5 = None;
                 }
@@ -247,7 +255,11 @@ impl Guide {
     /// A station's kept programs that overlap `window`, by start.
     async fn kept(&self, station: &str, window: &Range<DateTime>) -> Vec<Program> {
         let Ok(folder) = self.folder().await else { return Vec::new() };
-        let Some(have) = read_json::<KeptStation>(&file(&folder, station)).await else { return Vec::new() };
+        let Some(have) = read_json::<KeptStation>(&file(&folder, station)).await else {
+            // Days that can't be read are fetched again.
+            let _ = tokio::fs::remove_file(index(&folder, station)).await;
+            return Vec::new();
+        };
         let mut found: Vec<Program> = have
             .days
             .values()
@@ -263,11 +275,10 @@ impl Guide {
         found
     }
 
-    /// Fetches what changed: the stations whose kept programs are then
-    /// given. When the service can't be asked (the account lapsed, the
-    /// service down), the guide kept is given while it lasts, and the
-    /// connection's health says why; with nothing kept, why it can't.
-    async fn fetch_for(&self, channels: &[GuideChannelId], window: &Range<DateTime>) -> Result<Vec<String>, SdError> {
+    /// Fetches what changed, and gives the stations whose kept programs
+    /// are then read, with why the fetch failed if it did: the guide kept
+    /// is then given while it lasts, and the connection's health says why.
+    async fn fetch_for(&self, channels: &[GuideChannelId], window: &Range<DateTime>) -> (Vec<String>, Option<SdError>) {
         let mut stations: Vec<String> =
             channels.iter().map(|c| c.as_str().to_owned()).filter(|s| is_station_id(s)).collect();
         stations.sort();
@@ -280,17 +291,11 @@ impl Guide {
                     fetched.programs,
                     stations.len()
                 ));
-                Ok(stations)
+                (stations, None)
             }
             Err(err) => {
                 self.log.info(&format!("the guide couldn't be fetched, so it's the one kept: {err}"));
-                let folder = self.folder().await?;
-                for station in &stations {
-                    if tokio::fs::try_exists(file(&folder, station)).await.unwrap_or(false) {
-                        return Ok(stations);
-                    }
-                }
-                Err(err)
+                (stations, Some(err))
             }
         }
     }
@@ -299,10 +304,15 @@ impl Guide {
 /// Whether a connection's cache folder has a guide kept.
 pub(crate) async fn kept_any(cache: &CacheDir) -> bool {
     let Ok(folder) = cache.path().await else { return false };
-    match tokio::fs::read_dir(folder.join("stations")).await {
-        Ok(mut entries) => entries.next_entry().await.ok().flatten().is_some(),
-        Err(_) => false,
+    let Ok(mut entries) = tokio::fs::read_dir(folder.join("stations")).await else { return false };
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.ends_with(".json") && !name.ends_with(".hashes.json") {
+            return true;
+        }
     }
+    false
 }
 
 impl GuideSource for Guide {
@@ -319,20 +329,31 @@ impl GuideSource for Guide {
     ) -> BoxStream<'a, live_api::Result<Program>> {
         let asked = window.clone();
         stream::once(async move { self.fetch_for(channels, &asked).await })
-            .flat_map(move |found| -> BoxStream<'a, live_api::Result<Program>> {
-                match found {
-                    Ok(stations) => {
+            .flat_map(move |(stations, failed)| -> BoxStream<'a, live_api::Result<Program>> {
+                let window = window.clone();
+                let gave = Arc::new(AtomicBool::new(false));
+                let given = gave.clone();
+                let kept = stream::iter(stations)
+                    .then(move |station| {
                         let window = window.clone();
-                        stream::iter(stations)
-                            .then(move |station| {
-                                let window = window.clone();
-                                async move { self.kept(&station, &window).await }
-                            })
-                            .flat_map(|programs| stream::iter(programs.into_iter().map(Ok)))
-                            .boxed()
+                        async move { self.kept(&station, &window).await }
+                    })
+                    .flat_map(move |programs| {
+                        if !programs.is_empty() {
+                            given.store(true, Ordering::Relaxed);
+                        }
+                        stream::iter(programs.into_iter().map(Ok))
+                    });
+                // A fetch that failed, with nothing kept for the window, is
+                // said: no guide, and why.
+                let why = stream::once(async move {
+                    match failed {
+                        Some(err) if !gave.load(Ordering::Relaxed) => Some(Err(err.into())),
+                        _ => None,
                     }
-                    Err(err) => stream::iter([Err(err.into())]).boxed(),
-                }
+                })
+                .filter_map(std::future::ready);
+                kept.chain(why).boxed()
             })
             .boxed()
     }

@@ -317,6 +317,15 @@ async fn a_lapsed_account_shows_offline_and_the_guide_kept_lasts() {
         "{health:?}"
     );
     assert_eq!(collect().await.unwrap(), kept, "the guide it has, while it lasts");
+    let later = at("2026-12-20T00:00:00Z")..at("2026-12-21T00:00:00Z");
+    let ran_out = {
+        use futures_util::TryStreamExt;
+        guide.programs(&channels, later).try_collect::<Vec<_>>().await
+    };
+    assert!(
+        matches!(&ran_out, Err(live_api::GuideError::Refused(r)) if r.key == "schedulesdirect.lapsed"),
+        "{ran_out:?}"
+    );
     let err = lineups(&connection).countries().await.unwrap_err();
     assert!(matches!(&err, LineupsError::Refused(r) if r.key == "schedulesdirect.lapsed"), "{err:?}");
 
@@ -396,6 +405,15 @@ async fn an_offline_service_is_left_alone_for_an_hour_and_the_guide_kept_still_o
     setup.advance(Duration::from_secs(24 * 60 * 60));
     let summary = setup.connections.open(id).await.unwrap();
     assert_eq!(summary.facts[0].key, "schedulesdirect.service_offline");
+    let reopened = setup.connections.get(id).unwrap();
+    let stations = guide(&reopened).guide_channels().await.unwrap();
+    assert_eq!(stations.len(), 3, "the lineups kept");
+    {
+        use futures_util::TryStreamExt;
+        let window = at("2026-11-27T12:00:00Z")..at("2026-11-27T13:00:00Z");
+        let kept = guide(&reopened).programs(&channels, window).try_collect::<Vec<_>>().await.unwrap();
+        assert_eq!(kept.len(), 1, "the guide kept");
+    }
     let fresh = setup.add(PASSWORD).await;
     let err = setup.connections.open(fresh).await.unwrap_err();
     assert!(matches!(&err, OpenFailed::Open(e) if e.reason.key == "schedulesdirect.service_offline"), "{err:?}");

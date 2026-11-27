@@ -291,7 +291,9 @@ As built (`crates/schedulesdirect`, behind the `schedulesdirect` feature):
   lapsed account is offline (`schedulesdirect.lapsed`, with its date) and
   still opens, so the guide kept is served while it lasts, as does one
   whose service can't be reached when the server starts, once it has a
-  guide kept. A service offline, or an account refused, makes it offline;
+  guide kept: its stations then come from the lineups kept. When nothing
+  kept covers a window and the service can't be asked, the guide says
+  why. A service offline, or an account refused, makes it offline;
   one ending within 14 days is degraded (`schedulesdirect.expiring`), as
   is a busy service.
   "Test" says the lineups, the stations and the date the account is
