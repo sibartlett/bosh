@@ -21,7 +21,8 @@ use catalog::{Catalog, EpisodeGuess, FileFacts, Guess, NewLibrary, NewLocation, 
 use context::{Clock, Context, ManualClock, SystemRandom};
 use integrations::{Connections, Registry, Role, SecretKey};
 use live::recordings::{
-    Asker, Keep, NewRule, Priority, RecordTimings, RecordingState, RecordingView, Recordings, RuleChange, RuleKind,
+    Asker, Keep, NewRule, Priority, RecordTimings, RecordingChange, RecordingState, RecordingView, Recordings,
+    RuleChange, RuleKind,
 };
 use live::tuning::{Timings, Tuning};
 use live::{Filter, Live, ProviderChange, Seeing};
@@ -349,6 +350,22 @@ impl Setup {
     }
 }
 
+/// Waits until `changes` tells of recording `id` reaching `state`.
+async fn until_told(changes: &mut tokio::sync::broadcast::Receiver<RecordingChange>, id: Uuid, state: RecordingState) {
+    let told = async {
+        loop {
+            match changes.recv().await {
+                Ok(RecordingChange::Changed { recording, state: now, .. }) if recording == id && now == state => return,
+                Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => panic!("the changes ended"),
+            }
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(30), told)
+        .await
+        .unwrap_or_else(|_| panic!("never told {id} is {state:?}"));
+}
+
 const EPISODE: &str = "<episode-num system=\"xmltv_ns\">0.1.</episode-num>";
 
 #[tokio::test]
@@ -588,10 +605,14 @@ async fn a_rule_keeps_its_latest_or_what_its_profile_has_not_watched() {
     let rule = s.recordings.add_rule(&sam(), rule).await.unwrap();
     let planned: Vec<Uuid> = s.schedule(&sam()).await.iter().map(|r| r.id).collect();
     assert_eq!(planned.len(), 3);
+    // Keeping runs once a recording's import is written, so its deletes
+    // are waited for as they're told.
+    let mut changes = s.recordings.changes();
     for &id in &planned {
         s.record_through(id).await;
     }
     // The first went once the third came.
+    until_told(&mut changes, planned[0], RecordingState::Deleted).await;
     assert_eq!(s.state_of(planned[0]).await, RecordingState::Deleted);
     assert_eq!(s.state_of(planned[1]).await, RecordingState::Recorded);
     let kept = s.recordings.recordings(&sam()).await.unwrap();
