@@ -334,8 +334,11 @@
   /* ---------- The guide ---------- */
 
   const PPM = () => matchMedia('(max-width: 680px)').matches ? 4 : window.boshTV?.on ? 6 : 5.2;
+  let clashP = null;
   function guidePage() {
     const d = S.day, ppm = PPM(), width = (TO - FROM) * ppm;
+    // The clash outline, worked out once a render, and only for a profile that sees the missed rule.
+    const k = limits().record ? conflict() : null; clashP = k && seesRule(k.missed.r) ? k.missed.p : null;
     const secs = sections();
     const ticks = [];
     // A half hour's mark gives way to the now flag when they'd touch.
@@ -379,7 +382,7 @@
       const art = wk && w >= 240 ? `<img class="lv-cell-art" src="${esc(wk.art)}" alt="" loading="lazy" onerror="this.remove()">` : '';
       const rec = isRecorded(p) && !past ? `<i class="lv-dot" title="${recNow(p) ? 'Recording now' : 'Will record'}"></i>` : '';
       const label = `${esc(p.title)}${progLine(p) ? ', ' + esc(progLine(p)) : ''}, ${span(p.at, p.at + p.len)}${now ? `, on now, ${p.at + p.len - NOW} minutes left` : ''}${p.fresh ? ', new' : ''}${p.live ? ', live' : ''}${isRecorded(p) && !past ? (recNow(p) ? ', recording now' : ', will record') : ''}`;
-      return `<button type="button" class="lv-cell${now ? ' is-now' : ''}${past ? ' is-past' : ''}${art ? ' has-art' : ''}${conflict()?.missed.p === p ? ' is-clash' : ''}" style="left:${x}px;width:${w}px" data-lv-program="${p.id}" tabindex="-1" aria-label="${label}" role="gridcell">
+      return `<button type="button" class="lv-cell${now ? ' is-now' : ''}${past ? ' is-past' : ''}${art ? ' has-art' : ''}${clashP === p ? ' is-clash' : ''}" style="left:${x}px;width:${w}px" data-lv-program="${p.id}" tabindex="-1" aria-label="${label}" role="gridcell">
         ${art}<span class="lv-cell-text"><strong>${rec}${esc(p.title)}</strong><small>${now ? `${p.at + p.len - NOW} min left` : clock(p.at)}${progLine(p) && w > 120 ? ' · ' + esc(progLine(p)) : ''}</small></span>${tags(p) && w > 100 ? `<span class="lv-cell-tags">${tags(p)}</span>` : ''}
         ${now ? `<span class="lv-cell-progress" style="width:${pct}%"></span>` : ''}</button>`;
     };
@@ -739,7 +742,8 @@
     drawSeek(); drawNotice();
     if (LP.panel === 'guide') lp.querySelector('.lv-pg-row.is-here')?.scrollIntoView({ block: 'center' });
   }
-  function say(t) { const l = lp.querySelector('[data-lv-live]'); if (!l) return; l.textContent = ''; setTimeout(() => { l.textContent = t; }, 60); }
+  // The region is looked up when it speaks: a save from a dialog redraws the player first.
+  function say(t) { const l = lp.querySelector('[data-lv-live]'); if (l) l.textContent = ''; setTimeout(() => { const n = lp.querySelector('[data-lv-live]'); if (n) n.textContent = t; }, 150); }
   // The buffer as a bar: what's held, where you are, and how far behind live.
   function drawSeek() {
     const bar = lp.querySelector('.lv-bar-live'); if (!bar) return;
@@ -776,7 +780,7 @@
     const has = isRecorded(p);
     return `<div class="p-panel lv-recpanel" id="lv-record" role="dialog" aria-label="Record" ${LP.panel === 'record' ? '' : 'hidden'}>
       <div class="p-view-head p-sheet-head"><h3>Record</h3><button class="p-quiet p-done" data-lv-p="panel-close">Done</button></div>
-      ${has ? `<p class="p-hint">${recMark(recNow(p) ? 'Recording now' : 'Will record')} ${ruleOf(p) && seesRule(ruleOf(p)) ? `by the “${esc(ruleOf(p).title)}” rule` : ''}, to ${clock(p.at + p.len + 2)}.</p>
+      ${has ? `<p class="p-hint">${recMark(recNow(p) ? 'Recording now' : 'Will record')} ${ruleOf(p) && seesRule(ruleOf(p)) ? `by the “${esc(ruleOf(p).title)}” rule` : ''}, to ${clock(p.at + p.len + (ruleOf(p) && seesRule(ruleOf(p)) ? ruleOf(p).after : 2))}.</p>
         <div class="p-rows"><a class="p-row" href="#live/rule/${ruleOf(p) && seesRule(ruleOf(p)) ? p.rule : 'new-' + p.id}">${icon('pencil')}${ruleOf(p) && seesRule(ruleOf(p)) ? 'Change the rule' : 'Recording options'}${icon('right')}</a>${S.recording[p.id] ? `<button class="p-row" data-lv-p="unrecord">${icon('close')}Stop recording this</button>` : ''}</div>`
       : `<div class="p-rows lv-recrows">
           <button class="p-row" data-lv-p="rec-one">${icon('rec')}<span>This ${workOf(p)?.kind === 'film' ? 'movie' : 'program'}<small>${esc(p.title)}, from ${clock(p.at)}: what’s aired is in the buffer only, so it starts from now</small></span></button>
@@ -921,7 +925,7 @@
     const recS = t.closest('[data-lv-record-series]'); if (recS) { dlg.close(); location.hash = `#live/rule/series-${recS.dataset.lvRecordSeries}`; return; }
     const un = t.closest('[data-lv-unrecord]'); if (un) { const p = progById(un.dataset.lvUnrecord); delete S.recording[p.id]; programDialog(p); openDialog(); refreshUnder(); return; }
     const save = t.closest('[data-lv-save-rule]');
-    if (save) { e.preventDefault(); const pid = save.dataset.program; if (pid) S.recording[pid] = dlg.querySelector('[name=lv-kind]:checked')?.value === 'series' ? 'series' : 'program'; const r = ruleById(save.dataset.lvSaveRule); if (r) { r.priority = dlg.querySelector('[name=lv-pri]:checked').value; if (r.id === 'r-lasso') S.fixed = r.priority === 'high' ? 'priority' : S.fixed === 'priority' ? null : S.fixed; } const fromPlayer = !lp.hidden && dlg.dataset.back?.startsWith('#live/watch/') ? dlg.dataset.back : ''; if (fromPlayer) say(r ? 'Saved the rule.' : 'Recording added.'); else S.flash = r ? `Saved the “${esc(r.title)}” rule.` : 'Recording added.'; dlg.close(); location.hash = fromPlayer || '#live/recordings'; return; }
+    if (save) { e.preventDefault(); const pid = save.dataset.program; if (pid) S.recording[pid] = dlg.querySelector('[name=lv-kind]:checked')?.value === 'series' ? 'series' : 'program'; const r = ruleById(save.dataset.lvSaveRule); if (r) { r.priority = dlg.querySelector('[name=lv-pri]:checked').value; if (r.id === 'r-lasso' && S.fixed !== 'airing') S.fixed = r.priority === 'high' ? 'priority' : null; } const fromPlayer = !lp.hidden && dlg.dataset.back?.startsWith('#live/watch/') ? dlg.dataset.back : ''; if (fromPlayer) say(r ? 'Saved the rule.' : 'Recording added.'); else S.flash = r ? `Saved the “${esc(r.title)}” rule.` : 'Recording added.'; dlg.close(); location.hash = fromPlayer || '#live/recordings'; return; }
     const drop = t.closest('[data-lv-drop-rule]');
     // Stopping a rule asks first, in place: the button turns into the question.
     if (drop && !drop.dataset.sure) { drop.dataset.sure = '1'; drop.textContent = 'Yes, stop it: what it recorded stays'; drop.focus(); return; }
