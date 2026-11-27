@@ -6,6 +6,7 @@
     "playingOn": "Playing {{title}} on {{name}}.",
     "cantPlayOn": "Can't play on {{name}}: {{why}}",
     "verbOn": "{{verb}} on {{where}}",
+    "verbCode": "{{verb}} {{code}}",
     "moreWays": "More ways to play",
     "justThisTime": "Just this time",
     "fromStart": "From the start",

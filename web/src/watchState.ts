@@ -21,16 +21,32 @@ export function hideFromContinue(work: string, hidden: boolean): Promise<HiddenS
 
 /** The lists that show a work's badge and place: libraries', search, people's pages. */
 function refreshLists(client: QueryClient): Promise<unknown> {
-  return Promise.all([
-    client.invalidateQueries({ queryKey: ["works"] }),
-    client.invalidateQueries({ queryKey: ["search"] }),
-    client.invalidateQueries({ queryKey: ["person"] }),
-  ]);
+  return Promise.all([client.invalidateQueries({ queryKey: ["works"] }), client.invalidateQueries({ queryKey: ["search"] }), client.invalidateQueries({ queryKey: ["person"] })]);
 }
 
-/** The work's page and Home, which show its place first. */
+/**
+ * The work's page and Home, which show its place first; and, for an
+ * episode, its season's rows and its show's Play.
+ */
 function refreshPlace(client: QueryClient, work: string): Promise<unknown> {
-  return Promise.all([client.invalidateQueries({ queryKey: ["work", work] }), client.invalidateQueries({ queryKey: ["home"] })]);
+  // An episode in a season asked for: that season and its show's page. One
+  // not known to be a film, yet in no season asked for: every show page
+  // open, as its show can't be told.
+  const listed = client.getQueriesData({ queryKey: ["season"] }).filter(([, data]) => lists(data, work));
+  const kind = (client.getQueryData(["work", work]) as { kind?: string } | undefined)?.kind;
+  const shows =
+    listed.length > 0
+      ? listed.flatMap(([key]) => [client.invalidateQueries({ queryKey: key, exact: true }), client.invalidateQueries({ queryKey: ["show", key[1]] })])
+      : kind === undefined || kind === "episode"
+        ? [client.invalidateQueries({ queryKey: ["show"] }), client.invalidateQueries({ queryKey: ["season"] })]
+        : [];
+  return Promise.all([client.invalidateQueries({ queryKey: ["work", work] }), client.invalidateQueries({ queryKey: ["home"] }), ...shows]);
+}
+
+/** Whether a season's page, as asked for, lists episode `work`. */
+function lists(data: unknown, work: string): boolean {
+  const episodes = (data as { episodes?: { id: string; also?: { id: string }[] }[] } | undefined)?.episodes;
+  return !!episodes?.some((e) => e.id === work || e.also?.some((a) => a.id === work));
 }
 
 /** Everything that shows `work`'s watched mark or place, asked for again; done once they're back. */

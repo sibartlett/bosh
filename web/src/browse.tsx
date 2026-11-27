@@ -62,8 +62,16 @@ export function PosterCard({ work, arriving = false }: { work: WorkSummary; arri
   const noted = arriving && !work.poster ? "justFound" : waiting ? "notMatchedYet" : unidentified && known === false ? "onTheWay" : null;
   const note = noted && t(`poster.notes.${noted}`);
   const said = noted ?? (arriving ? "justFound" : null);
-  const states = [work.watched ? t("poster.watched") : null, work.available ? null : t("poster.unavailable"), said && t(`poster.states.${said}`)].filter(Boolean);
-  const label = [work.title, work.year, ...states].filter((part) => part != null).join(", ");
+  // A show's badge is its episodes': how many aired here are left once
+  // it's begun, or watched once every one is (DESIGN.md#poster).
+  const left = work.kind === "show" ? (work.left ?? 0) : 0;
+  const watched = !!work.watched;
+  const begun = left > 0 && (work.watched_episodes ?? 0) > 0;
+  const states = [watched ? t("poster.watched") : null, begun ? t("poster.left", { count: left }) : null, work.available ? null : t("poster.unavailable"), said && t(`poster.states.${said}`)].filter(
+    Boolean,
+  );
+  const seasons = work.kind === "show" && work.seasons ? t("poster.seasons", { count: work.seasons }) : null;
+  const label = [work.title, work.year, seasons, ...states].filter((part) => part != null).join(", ");
   const place = share(work.resume);
   const look = ["entry", work.available ? null : "unavailable", arriving ? "arriving" : null].filter(Boolean).join(" ");
   return (
@@ -86,9 +94,14 @@ export function PosterCard({ work, arriving = false }: { work: WorkSummary; arri
             {t("poster.notMatched")}
           </span>
         )}
-        {(work.watched || !work.available) && (
+        {begun && (
+          <span className="count-badge" title={t("poster.left", { count: left })} aria-hidden="true">
+            {t("poster.leftShort", { count: left })}
+          </span>
+        )}
+        {(watched || !work.available) && (
           <span className="badges">
-            {work.watched && (
+            {watched && (
               <span className="badge watched" title={t("poster.watched")}>
                 <Icon name="check" />
               </span>
@@ -105,11 +118,7 @@ export function PosterCard({ work, arriving = false }: { work: WorkSummary; arri
       <strong>
         <bdi>{work.title}</bdi>
       </strong>
-      {(work.year != null || note) && (
-        <small>
-          {[work.year, note].filter((part) => part != null).join(" · ")}
-        </small>
-      )}
+      {(work.year != null || note || seasons) && <small>{[work.year, seasons, note].filter((part) => part != null).join(" · ")}</small>}
     </Link>
   );
 }
@@ -130,8 +139,7 @@ export function Shelf(props: { title: string; more?: { to: string; label: string
   useEffect(() => {
     const element = row.current;
     if (!element) return;
-    const look = () =>
-      setCan({ back: element.scrollLeft > 1, on: element.scrollLeft + element.clientWidth < element.scrollWidth - 1 });
+    const look = () => setCan({ back: element.scrollLeft > 1, on: element.scrollLeft + element.clientWidth < element.scrollWidth - 1 });
     look();
     element.addEventListener("scroll", look, { passive: true });
     const resized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(look);

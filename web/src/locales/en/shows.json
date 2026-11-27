@@ -1,0 +1,105 @@
+{
+  "code": {
+    "episode": "S{{season}} E{{number}}",
+    "pair": "S{{season}} E{{number}}–{{last}}",
+    "special": "Special {{number}}",
+    "season": "Season {{season}}",
+    "specials": "Specials",
+    "run": "{{number}}–{{last}}"
+  },
+  "seasons": {
+    "season": "Season {{number}}",
+    "specials": "Specials"
+  },
+  "arrives": {
+    "today": "Arrives today",
+    "tomorrow": "Arrives tomorrow",
+    "on": "Arrives {{day}}",
+    "inLine": {
+      "today": "arrives today",
+      "tomorrow": "arrives tomorrow",
+      "on": "arrives {{day}}"
+    }
+  },
+  "facts": {
+    "seasons_one": "{{count, number}} season",
+    "seasons_other": "{{count, number}} seasons"
+  },
+  "side": {
+    "firstAired": "First aired",
+    "watched": "Watched",
+    "watchedOf_one": "{{watched, number}} of {{count, number}} episode",
+    "watchedOf_other": "{{watched, number}} of {{count, number}} episodes",
+    "inLibrary": "In the library",
+    "inLibraryOf_one": "{{here, number}} of {{count, number}} aired episode",
+    "inLibraryOf_other": "{{here, number}} of {{count, number}} aired episodes",
+    "episodes": "Episodes",
+    "episodeCount_one": "{{count, number}} episode",
+    "episodeCount_other": "{{count, number}} episodes"
+  },
+  "next": {
+    "going": "“{{title}}” · {{left}}",
+    "notBegun": "“{{title}}” · {{length}}",
+    "titleOnly": "“{{title}}”",
+    "caughtUp": "You’re caught up. {{code}}, “{{title}}”, {{when}}.",
+    "soon": "arrives soon",
+    "watchedAll": "You’ve watched every episode.",
+    "noneHere": "None of its episodes are in the library.",
+    "fromStartOf": "Play {{code}} from the start"
+  },
+  "player": {
+    "title": "{{show}} · {{code}} · {{title}}",
+    "short": "{{show}} · {{line}}"
+  },
+  "card": {
+    "next": "Next episode",
+    "resume": "Resume {{show}}, {{line}}, {{detail}}",
+    "play": "Play {{show}}, {{line}}, {{detail}}"
+  },
+  "mark": {
+    "allAsWatched": "Mark all as watched",
+    "allAsUnwatched": "Mark all as unwatched",
+    "allHint": "Its aired episodes here, at once",
+    "allWatched": "Marked every episode as watched.",
+    "allUnwatched": "Marked every episode as unwatched."
+  },
+  "story": {
+    "createdBy": "Created by",
+    "starring": "Starring"
+  },
+  "episodes": {
+    "title": "Episodes",
+    "seasons": "Seasons"
+  },
+  "season": {
+    "episodes_one": "{{count, number}} episode",
+    "episodes_other": "{{count, number}} episodes",
+    "specials_one": "{{count, number}} special",
+    "specials_other": "{{count, number}} specials",
+    "toAir_one": "{{count, number}} still to air",
+    "toAir_other": "{{count, number}} still to air",
+    "missing_one": "{{count, number}} not in the library",
+    "missing_other": "{{count, number}} not in the library",
+    "markWatched": "Mark season {{number}} as watched",
+    "markUnwatched": "Mark season {{number}} as unwatched",
+    "markSpecialsWatched": "Mark specials as watched",
+    "markSpecialsUnwatched": "Mark specials as unwatched",
+    "specialsName": "Specials",
+    "marked": "{{name}} marked as watched.",
+    "unmarked": "{{name}} marked as unwatched.",
+    "undone": "Undone.",
+    "undo": "Undo"
+  },
+  "row": {
+    "twoInOne": "Two episodes, one file",
+    "notInLibrary": "Not in the library",
+    "watched": "Watched",
+    "play": "Play {{code}}, {{title}}",
+    "resume": "Resume {{code}}, {{title}}, {{left}}",
+    "watchedToggle": "Watched: {{code}}, {{title}}",
+    "markedWatched": "{{code}}, {{title}}: watched.",
+    "markedUnwatched": "{{code}}, {{title}}: not watched.",
+    "label": "{{code}}, {{title}}",
+    "file": "File:"
+  }
+}

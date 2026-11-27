@@ -67,3 +67,12 @@ html.tv .entry:focus-visible strong {
     transform: none;
   }
 }
+
+/* Play has no ▾ on a TV where From the start is a quiet button of its own
+   after it (DESIGN.md#hero-and-banner); elsewhere ▾ keeps its ways. */
+html.tv .sheet-actions:has(.tv-start) .split-play .play-where {
+  display: none;
+}
+html.tv .sheet-actions:has(.tv-start) .split-play .action:first-child {
+  border-radius: var(--radius-full);
+}

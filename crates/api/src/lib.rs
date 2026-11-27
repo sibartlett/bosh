@@ -605,6 +605,7 @@ fn libraries_and_works() -> OpenApiRouter<AppState> {
         .routes(routes!(problems::list))
         .routes(routes!(problems::retry))
         .routes(routes!(libraries::works))
+        .routes(routes!(libraries::genres))
         .routes(routes!(artwork::get, manage::choose_artwork))
         .routes(routes!(manage::artwork))
         .routes(routes!(manage::artwork_option))

@@ -10,7 +10,8 @@ import { Link, useLocation, useSearchParams } from "react-router";
 import { api, call, type Me } from "./api";
 import { count } from "./format";
 import { librariesQuery, searchFieldId } from "./shell";
-import { GridSkeleton, PosterCard } from "./browse";
+import { GridSkeleton, Picture, PosterCard } from "./browse";
+import { episodeCode, episodePath } from "./shows/episodes";
 import { knownAs, Portrait } from "./person";
 import { Button, EmptyState, Icon, kindIcon, Problem, Stale } from "./ui";
 
@@ -90,8 +91,11 @@ export function SearchPage({ me }: { me: Me }) {
       </div>
     );
   }
-  const { titles, people } = found.data;
-  const total = titles.length + people.length;
+  // Episodes are listed apart, each in its show, opening its row there.
+  const titles = found.data.titles.filter((work) => work.kind !== "episode");
+  const episodes = found.data.titles.filter((work) => work.kind === "episode" && work.show);
+  const { people } = found.data;
+  const total = titles.length + episodes.length + people.length;
   // A failure after they're shown leaves them shown, and says so above.
   const stale = <Stale className="mb-4" error={found.isRefetchError ? found.error : null} retry={() => void found.refetch()} />;
   if (total === 0) {
@@ -118,10 +122,15 @@ export function SearchPage({ me }: { me: Me }) {
   }
   // The kinds found, as a segmented choice with their counts, when there's
   // more than one to choose between.
-  const titlesLabel = titles.every((work) => work.kind === "movie") ? t("kinds.movies") : t("kinds.titles");
+  const titlesLabel = titles.every((work) => work.kind === "movie")
+    ? t("kinds.movies")
+    : titles.every((work) => work.kind === "show")
+      ? t("kinds.shows")
+      : t("kinds.titles");
   const kinds = (
     [
       ["titles", titlesLabel, titles.length],
+      ["episodes", t("kinds.episodes"), episodes.length],
       ["people", t("kinds.people"), people.length],
     ] as const
   ).filter(([, , n]) => n > 0);
@@ -162,6 +171,33 @@ export function SearchPage({ me }: { me: Me }) {
                 <PosterCard work={work} />
               </li>
             ))}
+          </ul>
+        </section>
+      )}
+      {shows("episodes") && episodes.length > 0 && (
+        <section className="search-kind" aria-label={t("kinds.episodes")}>
+          <h2>{t("kinds.episodes")}</h2>
+          <ul className="episode-hits" role="list">
+            {episodes.map((work) => {
+              const place = work.show!;
+              const code = place.season != null ? episodeCode(place.season, place.number) : null;
+              const line = code ? t("episode.line", { code, title: work.title }) : work.title;
+              return (
+                <li key={work.id} onClickCapture={() => recent.keep(query)}>
+                  <Link className="episode-hit" to={episodePath(place.id, place.season ?? 1, place.number)} aria-label={t("episode.label", { show: place.title, line })}>
+                    <span className="episode-hit-still">{work.poster ? <Picture src={work.poster.address} width={work.poster.width} height={work.poster.height} /> : <Icon name="tv" />}</span>
+                    <span className="episode-hit-text">
+                      <strong>
+                        <bdi>{place.title}</bdi>
+                      </strong>
+                      <small>
+                        <bdi>{line}</bdi>
+                      </small>
+                    </span>
+                  </Link>
+                </li>
+              );
+            })}
           </ul>
         </section>
       )}

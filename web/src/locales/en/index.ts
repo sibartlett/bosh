@@ -24,12 +24,13 @@ import queue from "./queue.json";
 import remote from "./remote.json";
 import search from "./search.json";
 import shell from "./shell.json";
+import shows from "./shows.json";
 import signin from "./signin.json";
 import ui from "./ui.json";
 import work from "./work.json";
 
 /** The words built in: each area's, and the early part of those that come later. */
-export const en = { common, ui, shell, browse, home, library, search, person, work, player, remote, settings, backups, setup, signin, profiles, confirm, queue };
+export const en = { common, ui, shell, browse, home, library, search, person, work, shows, player, remote, settings, backups, setup, signin, profiles, confirm, queue };
 
 /** The words that come with the pages loaded on demand (only their types are read here). */
 type Later = {

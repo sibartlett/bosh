@@ -5,6 +5,28 @@
   "scanQueued": "A scan is queued; works arrive here as it finds them.",
   "titles_one": "{{shown}} title",
   "titles_other": "{{shown}} titles",
+  "shows_one": "{{shown}} show",
+  "shows_other": "{{shown}} shows",
+  "filters": {
+    "title": "Filters",
+    "titleCount": "Filters ({{count, number}})",
+    "watch": "Watch status",
+    "watchOptions": {
+      "not_started": "Not started",
+      "started": "Started",
+      "watched": "Watched"
+    },
+    "genre": "Genre",
+    "available": "Availability",
+    "availableOnly": "Available now",
+    "any": "Any",
+    "remove": "Remove {{name}} filter: {{value}}",
+    "clear": "Clear filters",
+    "clearAll": "Clear all filters",
+    "noShows": "No shows match these filters",
+    "noTitles": "No titles match these filters",
+    "noneHint": "Take a filter off above, or clear them all to see everything."
+  },
   "empty": {
     "title": "Nothing here yet",
     "admin": "Its works arrive as its folders are read. Scan now if you've just added files.",

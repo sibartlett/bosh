@@ -47,6 +47,7 @@ import { STOPPED_EVENT, type StoppedNote } from "./shell/events";
 import { qualityLabel, type QualityName } from "./quality";
 import type { components } from "./schema";
 import { AGAIN_EVERY_MS, addCues, fetchSubtitles, parseCues, subtitleLabel, type Shown } from "./subtitles";
+import { episodeCode } from "./shows/episodes";
 import "./player/player.css";
 
 type Decision = components["schemas"]["Decision"];
@@ -184,6 +185,9 @@ export function PlayerPage(props: {
     refetchOnMount: "always",
   });
   const title = opened?.title ?? info.data?.title ?? null;
+  // An episode's title line: its show, then "S5 E4 · Missiles" under it.
+  const place = info.data?.show;
+  const episodeLine = place && info.data ? (place.season != null ? `${episodeCode(place.season, place.number)} · ${info.data.title}` : info.data.title) : null;
 
   const [decision, setDecision] = useState<Decision | null>(null);
   // A stream being made ready to take over from `decision`.
@@ -1063,7 +1067,8 @@ export function PlayerPage(props: {
               <PIcon name="minimize" />
             </button>
             <div className="p-titles">
-              <h2 id="p-title">{title ?? t("player:ui.playing")}</h2>
+              <h2 id="p-title">{place?.title ?? title ?? t("player:ui.playing")}</h2>
+              {episodeLine && <p className="p-episode">{episodeLine}</p>}
               {part && (
                 <p>
                   {t("player:ui.part", { n: part.index + 1, of: part.of })}

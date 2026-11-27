@@ -26,6 +26,7 @@ use crate::language::Lang;
 use crate::libraries::{ProviderId, ResumeInfo, WorkInfo, cards, cards_with};
 use crate::people::CreditInfo;
 use crate::play::SubtitleTrackInfo;
+use crate::search::EpisodeShow;
 
 /// How many works Continue Watching holds.
 const CONTINUE_AT_MOST: u32 = 20;
@@ -197,6 +198,10 @@ pub(crate) struct WorkDetail {
     /// goes back to.
     #[serde(skip_serializing_if = "Option::is_none")]
     library: Option<WorkLibrary>,
+    /// An episode's show, and its season and number there: where its row
+    /// is on the show's page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    show: Option<EpisodeShow>,
     /// Whether the profile has watched it.
     watched: bool,
     /// Where the profile may resume it, if anywhere.
@@ -398,6 +403,11 @@ async fn detail(
         })
         .collect();
     let credits = catalog.credits(id).await?.into_iter().map(CreditInfo::from).collect();
+    let show = if work.kind == "episode" {
+        catalog.episode_places(&[id]).await?.remove(&id).map(EpisodeShow::from)
+    } else {
+        None
+    };
     Ok(Some(WorkDetail {
         id: work.id,
         kind: work.kind,
@@ -416,6 +426,7 @@ async fn detail(
         poster: catalog.chosen_picture(id, "poster").await?.map(|p| PictureInfo::new(id, p)),
         backdrop: catalog.chosen_picture(id, "backdrop").await?.map(|p| PictureInfo::new(id, p)),
         library: library.map(WorkLibrary::from),
+        show,
         watched: data.watched,
         resume: data.resume.map(ResumeInfo::from),
         held: data.held.map(ResumeInfo::from),

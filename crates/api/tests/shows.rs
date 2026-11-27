@@ -417,3 +417,67 @@ async fn a_shows_match_is_fixed_by_hand_with_its_seasons() {
     assert_eq!(copies, [2, 2], "The Office's episodes are Severance's now");
     assert_eq!(season["episodes"][1]["also"][0]["number"], 3, "its second and third in one file, one row");
 }
+
+/// Marks `work` watched for the owner, as a mark by hand would.
+async fn mark(s: &Server, work: Uuid) {
+    let response =
+        s.send(Method::PUT, &format!("/api/v1/works/{work}/watched"), Some(json!({ "watched": true }))).await;
+    assert_eq!(response.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_show_library_filters_by_watch_status_and_genre() {
+    let s = server().await;
+    let titles = |list: Value| -> Vec<String> {
+        list["items"].as_array().unwrap().iter().map(|w| w["title"].as_str().unwrap().to_owned()).collect()
+    };
+    let at = |query: &str| format!("/api/v1/libraries/{}/works?{query}", s.library);
+    assert_eq!(titles(s.get(&at("watch=not_started")).await), ["The Office", "Severance"], "by sort title");
+    let card =
+        |list: Value| list["items"].as_array().unwrap().iter().find(|w| w["title"] == "Severance").unwrap().clone();
+    let before = card(s.get(&at("")).await);
+    assert_eq!(
+        (before["left"].as_i64(), before["watched_episodes"].as_i64()),
+        (Some(2), Some(0)),
+        "not begun: no badge"
+    );
+    mark(&s, s.work("episode", "Good News About Hell").await).await;
+    let after = card(s.get(&at("")).await);
+    assert_eq!((after["left"].as_i64(), after["watched_episodes"].as_i64()), (Some(1), Some(1)), "begun: one left");
+    assert_eq!(titles(s.get(&at("watch=started")).await), ["Severance"]);
+    assert_eq!(titles(s.get(&at("watch=not_started")).await), ["The Office"]);
+    mark(&s, s.work("episode", "Half Loop").await).await;
+    let watched = s.get(&at("watch=watched")).await;
+    assert_eq!(watched["total"], 1, "every episode aired here is watched");
+    assert_eq!(titles(watched), ["Severance"]);
+    let drama = s.get(&at("genre=Drama")).await;
+    assert_eq!(drama["total"], 1);
+    assert_eq!(titles(drama), ["Severance"]);
+    assert!(titles(s.get(&at("genre=Drama&watch=not_started")).await).is_empty());
+    let bad = s.send(Method::GET, &at("watch=halfway"), None).await;
+    assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn a_library_lists_its_genres_with_their_counts() {
+    let s = server().await;
+    let genres = s.get(&format!("/api/v1/libraries/{}/genres", s.library)).await;
+    assert_eq!(
+        genres["items"],
+        json!([{ "name": "Drama", "works": 1 }, { "name": "Mystery", "works": 1 }]),
+        "{genres}"
+    );
+    let missing = s.send(Method::GET, &format!("/api/v1/libraries/{}/genres", Uuid::from_u128(99)), None).await;
+    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn an_episodes_page_says_where_it_is_in_its_show() {
+    let s = server().await;
+    let show = s.work("show", "Severance").await;
+    let episode = s.work("episode", "Half Loop").await;
+    let work = s.get(&format!("/api/v1/works/{episode}")).await;
+    assert_eq!(work["show"], json!({ "id": show.to_string(), "title": "Severance", "season": 1, "number": 2 }));
+    let whole = s.get(&format!("/api/v1/works/{show}")).await;
+    assert!(whole.get("show").is_none(), "only an episode has one");
+}

@@ -9,6 +9,8 @@
   "kinds": {
     "movies": "Movies",
     "titles": "Titles",
+    "shows": "TV Shows",
+    "episodes": "Episodes",
     "people": "People",
     "all": "All"
   },
@@ -20,6 +22,10 @@
   "titles_one": "{{shown}} title",
   "titles_other": "{{shown}} titles",
   "title": "Search",
+  "episode": {
+    "line": "{{code}} · {{title}}",
+    "label": "{{show}}, {{line}}"
+  },
   "person": {
     "label": "{{name}}, {{known}}, {{works}}",
     "line": "{{known}} · {{works}}"
