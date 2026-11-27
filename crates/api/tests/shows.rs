@@ -70,7 +70,8 @@ fn severance() -> FakeShow {
 }
 
 /// A show library with two episodes of Severance, matched on TMDB, and
-/// The Office with one, matched too.
+/// The Office with its first episode and a file of its second and third,
+/// matched too.
 async fn server() -> Server {
     let dir = tempfile::tempdir().unwrap();
     let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
@@ -119,9 +120,10 @@ async fn server() -> Server {
         Arc::new(Signed(OWNER)),
     );
     let s = Server { _dir: dir, db, catalog, api, library: added.library.id, location };
-    s.add("Severance", 1, 1, 1).await;
-    s.add("Severance", 1, 2, 2).await;
-    s.add("The Office", 1, 1, 3).await;
+    s.add("Severance", 1, &[1], 1).await;
+    s.add("Severance", 1, &[2], 2).await;
+    s.add("The Office", 1, &[1], 3).await;
+    s.add("The Office", 1, &[2, 3], 4).await;
     let matcher = Matcher::new(context, s.catalog.clone(), connections);
     let matched = matcher.match_library(s.library, || false).await.unwrap();
     assert_eq!(matched.matched, 2, "{matched:?}");
@@ -129,7 +131,8 @@ async fn server() -> Server {
 }
 
 impl Server {
-    async fn add(&self, show: &str, season: i64, number: i64, n: u8) {
+    async fn add(&self, show: &str, season: i64, numbers: &[i64], n: u8) {
+        let number = numbers[0];
         let part = NewPart {
             file: FileFacts {
                 path: format!("{show}/Season {season}/{show} S{season:02}E{number:02}.mkv"),
@@ -148,7 +151,7 @@ impl Server {
             edition: None,
             episode: Some(EpisodeGuess {
                 season: Some(season),
-                numbers: vec![number],
+                numbers: numbers.to_vec(),
                 show_folder: show.into(),
                 ..EpisodeGuess::default()
             }),
@@ -197,6 +200,7 @@ async fn a_show_has_its_facts_credits_and_seasons_counted() {
     assert_eq!(detail["title"], "Severance");
     assert_eq!(detail["status"], "continuing");
     assert_eq!(detail["episode_order"], "aired");
+    assert_eq!(detail["episode_orders"], json!(["aired"]), "absolute numbers aren't an order TMDB gives");
     assert_eq!(detail["content_rating"], "TV-MA");
     assert_eq!(detail["first_aired"], "2022-02-18", "specials aside");
     assert_eq!(detail["last_aired"], "2022-02-25");
@@ -204,16 +208,16 @@ async fn a_show_has_its_facts_credits_and_seasons_counted() {
     assert_eq!(detail["library"]["id"], s.library.to_string());
     let roles: Vec<&str> = detail["credits"].as_array().unwrap().iter().map(|c| c["role"].as_str().unwrap()).collect();
     assert!(roles.contains(&"creator"), "{roles:?}");
-    let seasons: Vec<(i64, i64, i64, i64)> = detail["seasons"]
+    let seasons: Vec<(i64, i64, i64, i64, i64)> = detail["seasons"]
         .as_array()
         .unwrap()
         .iter()
         .map(|s| {
             let n = |k: &str| s[k].as_i64().unwrap();
-            (n("number"), n("episodes"), n("aired"), n("copied"))
+            (n("number"), n("episodes"), n("aired"), n("copied"), n("missing"))
         })
         .collect();
-    assert_eq!(seasons, [(1, 3, 3, 2), (2, 1, 0, 0), (0, 1, 1, 0)], "specials last");
+    assert_eq!(seasons, [(1, 3, 3, 2, 1), (2, 1, 0, 0, 0), (0, 1, 1, 0, 1)], "specials last");
 }
 
 #[tokio::test]
@@ -272,6 +276,10 @@ async fn a_season_lists_its_episodes_with_the_profiles_place() {
         ]
     );
     assert_eq!(episodes[0]["absolute"], 1.0);
+    let states: Vec<&str> = episodes.iter().map(|e| e["state"].as_str().unwrap()).collect();
+    assert_eq!(states, ["here", "here", "missing"]);
+    let to_air = s.get(&format!("/api/v1/shows/{show}/seasons/2")).await;
+    assert_eq!(to_air["episodes"][0]["state"], "to_air");
     assert_eq!(episodes[0]["watched"], true);
     assert_eq!(episodes[1]["resume"]["position_ms"], 60_000);
     assert_eq!(episodes[2]["available"], false);
@@ -279,6 +287,34 @@ async fn a_season_lists_its_episodes_with_the_profiles_place() {
     assert_eq!(detail["seasons"][0]["watched"], 1);
     let specials = s.get(&format!("/api/v1/shows/{show}/seasons/0")).await;
     assert_eq!(specials["title"], "Specials");
+}
+
+#[tokio::test]
+async fn a_file_of_two_episodes_is_one_row() {
+    let s = server().await;
+    let office = s.work("show", "The Office").await;
+    let season = s.get(&format!("/api/v1/shows/{office}/seasons/1")).await;
+    let rows: Vec<(i64, Vec<i64>, &str)> = season["episodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            let also = e
+                .get("also")
+                .map_or(Vec::new(), |a| a.as_array().unwrap().iter().map(|j| j["number"].as_i64().unwrap()).collect());
+            (e["number"].as_i64().unwrap(), also, e["state"].as_str().unwrap())
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            (1, vec![], "here"),
+            (2, vec![3], "here"),
+            (4, vec![], "missing"),
+            (5, vec![], "missing"),
+            (6, vec![], "missing"),
+        ]
+    );
 }
 
 #[tokio::test]
@@ -315,7 +351,11 @@ async fn a_show_library_lists_its_shows_with_their_seasons() {
         })
         .collect();
     shows.sort_unstable();
-    assert_eq!(shows, [("show", "Severance", 2, 2), ("show", "The Office", 1, 1)], "the shows alone");
+    assert_eq!(
+        shows,
+        [("show", "Severance", 2, 2), ("show", "The Office", 1, 3)],
+        "the shows alone, with their episodes here"
+    );
 }
 
 #[tokio::test]
@@ -364,5 +404,6 @@ async fn a_shows_match_is_fixed_by_hand_with_its_seasons() {
     let season = s.get(&format!("/api/v1/shows/{severance}/seasons/1")).await;
     let copies: Vec<i64> =
         season["episodes"].as_array().unwrap().iter().map(|e| e["copies"].as_i64().unwrap()).collect();
-    assert_eq!(copies, [2, 1, 0], "The Office's S01E01 is Severance's now");
+    assert_eq!(copies, [2, 2], "The Office's episodes are Severance's now");
+    assert_eq!(season["episodes"][1]["also"][0]["number"], 3, "its second and third in one file, one row");
 }

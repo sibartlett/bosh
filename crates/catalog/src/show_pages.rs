@@ -25,6 +25,11 @@ pub struct ShowOwnFacts {
     pub last_aired: Option<String>,
     /// Its next episode to air, after today, with its date.
     pub next_aired: Option<String>,
+    /// The orders its provider numbers its episodes in, `aired` first:
+    /// those an administrator may choose among. The absolute numbers
+    /// worked out from TMDB's aired order place files numbered so, and
+    /// aren't an order offered.
+    pub episode_orders: Vec<String>,
 }
 
 /// A season of a show, as its page lists it.
@@ -45,6 +50,8 @@ pub struct SeasonListed {
     pub copied: i64,
     /// Those with one that plays now.
     pub reachable: i64,
+    /// Those aired without a copy here: missing.
+    pub missing: i64,
     /// Those the profile has watched.
     pub watched: i64,
 }
@@ -70,6 +77,11 @@ pub struct EpisodeListed {
     pub reachable: i64,
     /// Its newest copy's duration that's known, in milliseconds.
     pub duration: Option<i64>,
+    /// Whether it airs after today.
+    pub to_air: bool,
+    /// The episode whose file it's in (a double episode's first), when
+    /// every copy of it is such a file's.
+    pub follows: Option<Uuid>,
 }
 
 impl Catalog {
@@ -95,7 +107,16 @@ impl Catalog {
         else {
             return Ok(None);
         };
+        let episode_orders = sqlx::query_scalar!(
+            r#"SELECT DISTINCT n."order" AS "order!: String" FROM episode_numbers n JOIN works e ON e.id = n.work_id
+               WHERE e.root_id = ?1 AND n."order" <> 'absolute'
+               ORDER BY n."order" <> 'aired', n."order""#,
+            show
+        )
+        .fetch_all(self.db.read())
+        .await?;
         Ok(Some(ShowOwnFacts {
+            episode_orders,
             tagline: row.tagline,
             episode_order: row.episode_order.unwrap_or_else(|| "aired".to_owned()),
             status: row.status,
@@ -127,6 +148,10 @@ impl Catalog {
                       (SELECT COUNT(*) FROM works e WHERE e.parent_id = s.id AND EXISTS (
                          SELECT 1 FROM library_works lw WHERE lw.work_id = e.id AND lw.reachable > 0
                            AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2))))) AS "reachable!: i64",
+                      (SELECT COUNT(*) FROM works e WHERE e.parent_id = s.id
+                         AND (e.date IS NULL OR e.date <= date(?4, 'unixepoch')) AND NOT EXISTS (
+                         SELECT 1 FROM library_works lw WHERE lw.work_id = e.id AND lw.copies > 0
+                           AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2))))) AS "missing!: i64",
                       (SELECT COUNT(*) FROM works e JOIN work_states st ON st.work_id = e.id
                          WHERE e.parent_id = s.id AND st.profile_id = ?3 AND st.watched = 1) AS "watched!: i64"
                FROM works s WHERE s.parent_id = ?1 AND s.kind = 'season' AND s."index" IS NOT NULL
@@ -149,6 +174,7 @@ impl Catalog {
             aired: r.aired,
             copied: r.copied,
             reachable: r.reachable,
+            missing: r.missing,
             watched: r.watched,
         })
         .collect())
@@ -175,6 +201,7 @@ impl Catalog {
             return Ok(None);
         };
         let libraries = access.libraries_json();
+        let today = now_ms(&self.context) / 1000;
         let episodes = sqlx::query!(
             r#"SELECT e.id AS "id!: Uuid", e."index" AS "number?: i64", e.title, e.summary, e.date, e.runtime,
                       (SELECT n.number FROM episode_numbers n WHERE n.work_id = e.id AND n."order" = 'absolute')
@@ -184,16 +211,23 @@ impl Catalog {
                       IFNULL((SELECT SUM(lw.reachable) FROM library_works lw WHERE lw.work_id = e.id
                          AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2)))), 0) AS "reachable!: i64",
                       (SELECT c.duration FROM copies c WHERE c.work_id = e.id AND c.duration IS NOT NULL
-                         ORDER BY c.added DESC LIMIT 1) AS "duration?: i64"
+                         ORDER BY c.added DESC LIMIT 1) AS "duration?: i64",
+                      coalesce(e.date > date(?3, 'unixepoch'), 0) AS "to_air!: bool",
+                      (SELECT m.work_id FROM copies f JOIN copies m ON m.id = f.part_of WHERE f.work_id = e.id
+                         AND NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = e.id AND c.part_of IS NULL)
+                         ORDER BY m.added LIMIT 1) AS "follows?: Uuid"
                FROM works e WHERE e.parent_id = ?1 AND e.kind = 'episode'
                ORDER BY e."index" IS NULL, e."index", e.date, e.title, e.id"#,
             season,
-            libraries
+            libraries,
+            today
         )
         .fetch_all(self.db.read())
         .await?
         .into_iter()
         .map(|r| EpisodeListed {
+            to_air: r.to_air,
+            follows: r.follows,
             id: r.id,
             number: r.number,
             absolute: r.absolute,

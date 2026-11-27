@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT e.id AS \"id!: Uuid\", e.\"index\" AS \"number?: i64\", e.title, e.summary, e.date, e.runtime,\n                      (SELECT n.number FROM episode_numbers n WHERE n.work_id = e.id AND n.\"order\" = 'absolute')\n                        AS \"absolute?: f64\",\n                      IFNULL((SELECT SUM(lw.copies) FROM library_works lw WHERE lw.work_id = e.id\n                         AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2)))), 0) AS \"copies!: i64\",\n                      IFNULL((SELECT SUM(lw.reachable) FROM library_works lw WHERE lw.work_id = e.id\n                         AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2)))), 0) AS \"reachable!: i64\",\n                      (SELECT c.duration FROM copies c WHERE c.work_id = e.id AND c.duration IS NOT NULL\n                         ORDER BY c.added DESC LIMIT 1) AS \"duration?: i64\"\n               FROM works e WHERE e.parent_id = ?1 AND e.kind = 'episode'\n               ORDER BY e.\"index\" IS NULL, e.\"index\", e.date, e.title, e.id",
+  "query": "SELECT e.id AS \"id!: Uuid\", e.\"index\" AS \"number?: i64\", e.title, e.summary, e.date, e.runtime,\n                      (SELECT n.number FROM episode_numbers n WHERE n.work_id = e.id AND n.\"order\" = 'absolute')\n                        AS \"absolute?: f64\",\n                      IFNULL((SELECT SUM(lw.copies) FROM library_works lw WHERE lw.work_id = e.id\n                         AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2)))), 0) AS \"copies!: i64\",\n                      IFNULL((SELECT SUM(lw.reachable) FROM library_works lw WHERE lw.work_id = e.id\n                         AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2)))), 0) AS \"reachable!: i64\",\n                      (SELECT c.duration FROM copies c WHERE c.work_id = e.id AND c.duration IS NOT NULL\n                         ORDER BY c.added DESC LIMIT 1) AS \"duration?: i64\",\n                      coalesce(e.date > date(?3, 'unixepoch'), 0) AS \"to_air!: bool\",\n                      (SELECT m.work_id FROM copies f JOIN copies m ON m.id = f.part_of WHERE f.work_id = e.id\n                         AND NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = e.id AND c.part_of IS NULL)\n                         ORDER BY m.added LIMIT 1) AS \"follows?: Uuid\"\n               FROM works e WHERE e.parent_id = ?1 AND e.kind = 'episode'\n               ORDER BY e.\"index\" IS NULL, e.\"index\", e.date, e.title, e.id",
   "describe": {
     "columns": [
       {
@@ -102,10 +102,27 @@
             "name": "duration"
           }
         }
+      },
+      {
+        "name": "to_air!: bool",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "follows?: Uuid",
+        "ordinal": 11,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "copies",
+            "name": "work_id"
+          }
+        }
       }
     ],
     "parameters": {
-      "Right": 2
+      "Right": 3
     },
     "nullable": [
       true,
@@ -117,8 +134,10 @@
       true,
       false,
       false,
+      true,
+      false,
       true
     ]
   },
-  "hash": "87aa4784c1e3488898e02801c226745c779c73da9f2921eebf8f6d80c540ebbc"
+  "hash": "f1119405e49de81cdbed62ec38fee5b93edf75c8c5de512fe8607aa720813895"
 }

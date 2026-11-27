@@ -5,6 +5,8 @@
 //! a work, so `/works/{id}` has the rest of it (its guest stars and crew,
 //! its copies' files and tracks).
 
+use std::collections::HashMap;
+
 use axum::Json;
 use axum::extract::rejection::PathRejection;
 use axum::extract::{Path, State};
@@ -59,6 +61,9 @@ pub(crate) struct ShowDetail {
     /// The order its episodes are numbered and played in: `aired`, `dvd`
     /// or `absolute` (catalog.md#show-orders).
     episode_order: String,
+    /// The orders its provider gives, `aired` first: what an
+    /// administrator may choose among, where there's more than one.
+    episode_orders: Vec<String>,
     /// Its first episode's air date and its last aired so far, specials
     /// aside, `YYYY-MM-DD`.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -102,6 +107,8 @@ pub(crate) struct SeasonInfo {
     copied: i64,
     /// Those with a copy that plays now.
     available: i64,
+    /// Those aired with no copy here: listed as not in the library.
+    missing: i64,
     /// Those the profile has watched.
     watched: i64,
     /// Its poster, else none: a client shows the show's.
@@ -126,6 +133,31 @@ pub(crate) struct SeasonDetail {
     episodes: Vec<EpisodeInfo>,
 }
 
+/// Whether an episode is here, missing or yet to air.
+#[derive(Serialize, ToSchema, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum EpisodeState {
+    /// It has a copy in a library the profile sees (`available` says
+    /// whether it plays now).
+    Here,
+    /// It has aired (or has no date) but has no copy here: not in the
+    /// library.
+    Missing,
+    /// It airs after today.
+    ToAir,
+}
+
+/// Another episode a row's file holds: a double episode's second.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct JoinedEpisode {
+    id: Uuid,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    number: Option<i64>,
+    title: String,
+    /// Whether the profile has watched it.
+    watched: bool,
+}
+
 /// An episode, as a season's list shows it.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct EpisodeInfo {
@@ -134,6 +166,12 @@ pub(crate) struct EpisodeInfo {
     /// Its number in its season, in the aired order.
     #[serde(skip_serializing_if = "Option::is_none")]
     number: Option<i64>,
+    /// Here, missing or yet to air.
+    state: EpisodeState,
+    /// The other episodes its file holds (`S01E01-E02`), in order: one
+    /// row covers them all ("1–2"), and plays them as one.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    also: Vec<JoinedEpisode>,
     /// Its number counted from the show's first episode, specials aside.
     #[serde(skip_serializing_if = "Option::is_none")]
     absolute: Option<f64>,
@@ -244,6 +282,7 @@ async fn show(
         origin: facts.origin,
         status: own.status,
         episode_order: own.episode_order,
+        episode_orders: own.episode_orders,
         first_aired: own.first_aired,
         last_aired: own.last_aired,
         next_aired: own.next_aired,
@@ -264,6 +303,7 @@ async fn show(
                 aired: s.aired,
                 copied: s.copied,
                 available: s.reachable,
+                missing: s.missing,
                 watched: s.watched,
             })
             .collect(),
@@ -329,6 +369,20 @@ async fn season_detail(
     let ids: Vec<Uuid> = episodes.iter().map(|e| e.id).collect();
     let mut stills = catalog.chosen_pictures(&ids, "thumb").await?;
     let mut data = catalog.people_data(profile, &ids).await?;
+    // A double episode's second joins its first's row.
+    let mut joined: HashMap<Uuid, Vec<JoinedEpisode>> = HashMap::new();
+    let mut rows = Vec::new();
+    for e in episodes {
+        match e.follows.filter(|first| ids.contains(first)) {
+            Some(first) => joined.entry(first).or_default().push(JoinedEpisode {
+                watched: data.get(&e.id).is_some_and(|d| d.watched),
+                id: e.id,
+                number: e.number,
+                title: e.title,
+            }),
+            None => rows.push(e),
+        }
+    }
     Ok(Some(SeasonDetail {
         id,
         show,
@@ -336,12 +390,21 @@ async fn season_detail(
         title: season.title,
         summary: season.summary,
         poster: catalog.chosen_picture(id, "poster").await?.map(|p| PictureInfo::new(id, p)),
-        episodes: episodes
+        episodes: rows
             .into_iter()
             .map(|e| {
                 let data = data.remove(&e.id).unwrap_or_default();
+                let state = if e.copies > 0 {
+                    EpisodeState::Here
+                } else if e.to_air {
+                    EpisodeState::ToAir
+                } else {
+                    EpisodeState::Missing
+                };
                 EpisodeInfo {
                     still: stills.remove(&e.id).map(|p| PictureInfo::new(e.id, p)),
+                    also: joined.remove(&e.id).unwrap_or_default(),
+                    state,
                     id: e.id,
                     number: e.number,
                     absolute: e.absolute,

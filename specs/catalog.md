@@ -194,9 +194,11 @@ Built: the `aired` and `absolute` numbers from TMDB, in
 `episode_numbers` (an absolute number counts the episodes of seasons 1
 on, specials aside); the order is `aired` for every show, set when it's
 first matched. An episode a file numbers absolutely, or by its air date,
-is placed by them once the show is matched. Not yet: DVD order (TMDB
-gives it only through episode groups), and the owner choosing the
-order.
+is placed by them once the show is matched. A show's page lists the
+orders its provider gives (`aired` from TMDB; the absolute numbers worked
+out from it place files and aren't offered). Not yet: DVD order (TMDB
+gives it only through episode groups, TheTVDB directly), and an
+administrator choosing the order.
 
 ## Files and copies
 
@@ -332,7 +334,13 @@ listings say how many of the children the person may see are available
 library count their episodes with a copy there and those reachable, and
 were added when their newest episode was; a show's page counts each
 season's episodes, those aired, those here in the libraries the profile
-sees, those that play now and those it has watched.
+sees, those aired with no copy there (missing), those that play now
+and those it has watched; a season's episodes are each here (a copy in
+a library the profile sees), missing (aired, or without a date, with
+none) or to air (after today), and a double episode's second is listed
+in its first's row when its only copies are that file's. Not yet: labels
+on a season or an episode (a rule reads the show's), so nothing in a
+show is hidden but the whole show.
 
 ### When works go
 

@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT n.\"order\" AS \"order!: String\" FROM episode_numbers n JOIN works e ON e.id = n.work_id\n               WHERE e.root_id = ?1 AND n.\"order\" <> 'absolute'\n               ORDER BY n.\"order\" <> 'aired', n.\"order\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "order!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "episode_numbers",
+            "name": "order"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7a8b74d0876ab728447b0bd5c4c5347f42e5ca8d581e73a12614401927dce2a2"
+}

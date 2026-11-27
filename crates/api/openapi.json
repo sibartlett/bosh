@@ -12619,6 +12619,7 @@
         "description": "An episode, as a season's list shows it.",
         "required": [
           "id",
+          "state",
           "title",
           "copies",
           "available",
@@ -12632,6 +12633,13 @@
             ],
             "format": "double",
             "description": "Its number counted from the show's first episode, specials aside."
+          },
+          "also": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JoinedEpisode"
+            },
+            "description": "The other episodes its file holds (`S01E01-E02`), in order: one\nrow covers them all (\"1–2\"), and plays them as one."
           },
           "available": {
             "type": "boolean",
@@ -12689,6 +12697,10 @@
             "format": "int64",
             "description": "How long it runs, as the provider says."
           },
+          "state": {
+            "$ref": "#/components/schemas/EpisodeState",
+            "description": "Here, missing or yet to air."
+          },
           "still": {
             "oneOf": [
               {
@@ -12745,6 +12757,15 @@
             "type": "string"
           }
         }
+      },
+      "EpisodeState": {
+        "type": "string",
+        "description": "Whether an episode is here, missing or yet to air.",
+        "enum": [
+          "here",
+          "missing",
+          "to_air"
+        ]
       },
       "Error": {
         "type": "object",
@@ -13642,6 +13663,35 @@
               "$ref": "#/components/schemas/KindView"
             },
             "description": "What waits, by class in order, each with its kinds."
+          }
+        }
+      },
+      "JoinedEpisode": {
+        "type": "object",
+        "description": "Another episode a row's file holds: a double episode's second.",
+        "required": [
+          "id",
+          "title",
+          "watched"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "title": {
+            "type": "string"
+          },
+          "watched": {
+            "type": "boolean",
+            "description": "Whether the profile has watched it."
           }
         }
       },
@@ -17191,6 +17241,7 @@
           "aired",
           "copied",
           "available",
+          "missing",
           "watched"
         ],
         "properties": {
@@ -17224,6 +17275,11 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "missing": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Those aired with no copy here: listed as not in the library."
           },
           "number": {
             "type": "integer",
@@ -17756,6 +17812,7 @@
           "credits",
           "origin",
           "episode_order",
+          "episode_orders",
           "available",
           "seasons"
         ],
@@ -17791,6 +17848,13 @@
           "episode_order": {
             "type": "string",
             "description": "The order its episodes are numbered and played in: `aired`, `dvd`\nor `absolute` (catalog.md#show-orders)."
+          },
+          "episode_orders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The orders its provider gives, `aired` first: what an\nadministrator may choose among, where there's more than one."
           },
           "first_aired": {
             "type": [
