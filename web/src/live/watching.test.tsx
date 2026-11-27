@@ -333,3 +333,23 @@ function serveLater(tuned: Promise<unknown>) {
   });
   return sent;
 }
+
+test("two groups pinned quickly both stay pinned", async () => {
+  const groups = Array.from({ length: 14 }, (_, i) => groupView(`g${i}`, `Group ${i}`, 10));
+  let pinned: string[] = [];
+  const sent = signedIn({
+    "GET /api/v1/live/groups": () => ({ status: 200, body: { favorites: 0, recent: 0, items: groups } }),
+    "GET /api/v1/live/start": () => ({ status: 200, body: { favorites: false, recent: false, groups: pinned.length ? pinned : ["g0"], pinned: pinned.length > 0 } }),
+    "PUT /api/v1/live/pins": (body) => {
+      pinned = (body as { groups: string[] }).groups;
+      return { status: 204 };
+    },
+  });
+  start("/live");
+  await userEvent.click(await screen.findByRole("button", { name: /Groups/ }));
+  const picker = await screen.findByRole("dialog", { name: "Groups" });
+  await userEvent.click(within(picker).getByRole("button", { name: "Pin Group 3" }));
+  await userEvent.click(within(picker).getByRole("button", { name: "Pin Group 5" }));
+  await waitFor(() => expect(sent.filter((s) => s.route === "PUT /api/v1/live/pins").map((s) => s.body)).toEqual([{ groups: ["g3"] }, { groups: ["g3", "g5"] }]));
+  expect(pinned).toEqual(["g3", "g5"]);
+});

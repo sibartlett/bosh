@@ -122,21 +122,28 @@ function GuidePage({ groups, admin }: { groups: Groups; admin: boolean }) {
   const [said, setSaid] = useState("");
 
   // ---- A pin ----
-  // Each pin is drawn at once and sent in turn, the whole list each time,
-  // so two quick pins both stay.
-  const pinning = useRef<Promise<void>>(Promise.resolve());
+  // Each pin is drawn at once and sent in turn, the whole list each time;
+  // the list meant is kept until the last is sent, so quick pins all stay.
+  const pinning = useRef<{ chain: Promise<void>; queued: number; wanted: string[] | null }>({ chain: Promise.resolve(), queued: 0, wanted: null });
   const pin = (group: string, on: boolean) => {
-    const now = pinsOf(client.getQueryData<Start>(startQuery.queryKey));
+    const q = pinning.current;
+    const now = q.wanted ?? pinsOf(client.getQueryData<Start>(startQuery.queryKey));
     const next = on ? [...now.filter((id) => id !== group), group].slice(0, PINS_AT_MOST) : now.filter((id) => id !== group);
-    if (next.length > 0) client.setQueryData<Start>(startQuery.queryKey, (was) => (was ? { ...was, groups: next, pinned: true } : was));
+    q.wanted = next;
+    q.queued += 1;
+    void client.cancelQueries({ queryKey: startQuery.queryKey });
+    client.setQueryData<Start>(startQuery.queryKey, (was) => (was ? { ...was, groups: next, pinned: next.length > 0 } : was));
     const name = byId.get(group)?.name ?? "";
-    pinning.current = pinning.current.then(async () => {
+    q.chain = q.chain.then(async () => {
       try {
         await call(api.PUT("/api/v1/live/pins", { body: { groups: next } }));
         setSaid(on ? t("picker.pinned", { name }) : t("picker.unpinned", { name }));
       } catch (failed) {
         setSaid(failed instanceof Error ? failed.message : String(failed));
       }
+      q.queued -= 1;
+      if (q.queued > 0) return;
+      q.wanted = null;
       await Promise.all([client.invalidateQueries({ queryKey: ["live", "start"] }), client.invalidateQueries({ queryKey: ["live", "groups"] })]);
     });
   };

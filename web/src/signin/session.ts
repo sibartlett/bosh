@@ -87,6 +87,8 @@ export function useSwitchProfile(done?: (me: Me) => void) {
       nowWatching(client, me);
       done?.(me);
     },
+    // Refused (a wrong PIN, say): the channel stopped all the same, so its player goes too.
+    onError: () => closeLive(),
   });
 }
 

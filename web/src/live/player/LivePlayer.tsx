@@ -341,7 +341,10 @@ export default function LivePlayer(props: {
   const toLive = () => {
     if (!watching) return;
     // Already live and playing: nothing to do (a raw stream would reopen).
-    if (!paused && behindNow() < LIVE_WITHIN_MS) return;
+    if (!paused && behindNow() < LIVE_WITHIN_MS) {
+      say(t("watch.saidLive"));
+      return;
+    }
     if (paused) {
       pausedAt.current = null;
       setPaused(false);

@@ -55,8 +55,7 @@ export function liveProfile(video?: HTMLVideoElement): DeviceProfile {
   return ts ? { ...profile, containers: [...(profile.containers ?? []), "ts"] } : profile;
 }
 
-/** Asks to watch `channel`: in the small player, or taking over a connection. */
-export async function watch(channel: string, options: { small?: boolean; takeOver?: string | null } = {}): Promise<Asked> {
+async function asked(channel: string, options: { small?: boolean; takeOver?: string | null } = {}): Promise<Asked> {
   try {
     const { data, error, response } = await api.POST("/api/v1/live/channels/{id}/watch", {
       params: { path: { id: channel } },
@@ -121,6 +120,8 @@ export async function stop(session: string, onPurpose: boolean): Promise<void> {
 
 /** The channel this browser watches now, as its player says: stopped before another profile signs in. */
 let watchingNow: string | null = null;
+/** A channel being asked for, not answered yet. */
+let asking: Promise<Asked> | null = null;
 
 export function watchingSession(session: string | null) {
   watchingNow = session;
@@ -132,9 +133,25 @@ export function watchingSession(session: string | null) {
  * it from after.
  */
 export async function stopWatching(): Promise<void> {
+  const pending = asking;
   const session = watchingNow;
   watchingNow = null;
   if (session) await stop(session, true);
+  // One still tuning is stopped once it answers, while it's still theirs.
+  if (pending) {
+    const answer = await pending;
+    if (answer.kind === "watching" && answer.watching.session !== session) await stop(answer.watching.session, true);
+  }
+}
+
+/** Asks to watch `channel`: in the small player, or taking over a connection. */
+export function watch(channel: string, options: { small?: boolean; takeOver?: string | null } = {}): Promise<Asked> {
+  const pending = asked(channel, options);
+  asking = pending;
+  void pending.finally(() => {
+    if (asking === pending) asking = null;
+  });
+  return pending;
 }
 
 /** A channel's label: "104 Seven", or its name. */
