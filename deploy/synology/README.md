@@ -147,7 +147,8 @@ another.
 
 Packages from CI carry the workflow's run number in their version
 (`0.0.0-123`), so a newer build upgrades an older one of the same
-version. To build the package yourself, make the static Linux archive
+version. To install your own build over one of them, give it a larger
+number: `BOSH_SPK_BUILD=<number>` before `scripts/build-spk.sh`. To build the package yourself, make the static Linux archive
 (`scripts/build.sh --target x86_64-unknown-linux-musl`; on a Mac,
 `BOSH_ZIGBUILD=1` with
 [cargo-zigbuild](https://github.com/rust-cross/cargo-zigbuild)), unpack

@@ -41,8 +41,14 @@ out=$(cd "$out" && pwd)
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-# Plain ustar archives: no ._ files or extended attributes from macOS.
+# Plain ustar archives, owned by root: no ._ files or extended attributes
+# from macOS, and nothing of the builder's account.
 export COPYFILE_DISABLE=1
+if tar --version 2>/dev/null | grep -q 'GNU tar'; then
+    owner="--owner=0 --group=0 --numeric-owner"
+else
+    owner="--uid 0 --gid 0"
+fi
 
 # package.tgz: what DSM extracts to /var/packages/bosh/target. The example
 # config file isn't in the release archive, so it comes from this checkout.
@@ -52,7 +58,8 @@ chmod 755 "$work/package/bin/"*
 cp "$release/LICENSE.txt" "$release/LICENSING.md" "$release/README.md" "$work/package/"
 cp "$root/crates/bosh/bosh.example.toml" "$work/package/"
 cp -R "$syn/app" "$work/package/app"
-tar --format=ustar -C "$work/package" -czf "$work/package.tgz" .
+# shellcheck disable=SC2086 # $owner is several options.
+tar --format=ustar $owner -C "$work/package" -czf "$work/package.tgz" .
 
 # The package: INFO, icons, scripts, conf, wizards and package.tgz.
 cp -R "$syn/scripts" "$syn/conf" "$syn/WIZARD_UIFILES" "$work/"
@@ -74,5 +81,6 @@ fi
 
 spk="$out/bosh-$version-synology-x86_64.spk"
 rm -f "$spk"
-(cd "$work" && tar --format=ustar -cf "$spk" INFO PACKAGE_ICON.PNG PACKAGE_ICON_256.PNG package.tgz scripts conf WIZARD_UIFILES)
+# shellcheck disable=SC2086
+(cd "$work" && tar --format=ustar $owner -cf "$spk" INFO PACKAGE_ICON.PNG PACKAGE_ICON_256.PNG package.tgz scripts conf WIZARD_UIFILES)
 echo "wrote $spk"

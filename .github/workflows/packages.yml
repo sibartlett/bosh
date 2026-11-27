@@ -151,11 +151,12 @@ jobs:
           # Read once: grep -q stopping early under pipefail would fail a pipe.
           listing=$(tar -tvf "$spk")
           echo "$listing"
+          names=$(awk '{print $NF}' <<<"$listing")
           for f in INFO PACKAGE_ICON.PNG PACKAGE_ICON_256.PNG package.tgz scripts/start-stop-status scripts/preinst scripts/postinst scripts/preuninst scripts/postuninst scripts/preupgrade scripts/postupgrade conf/privilege conf/resource WIZARD_UIFILES/uninstall_uifile; do
-            grep -Eq " $f\$" <<<"$listing" || fail "$spk lacks $f"
+            grep -Fxq "$f" <<<"$names" || fail "$spk lacks $f"
           done
           for f in scripts/start-stop-status scripts/preinst scripts/postinst scripts/preuninst scripts/postuninst scripts/preupgrade scripts/postupgrade; do
-            grep -Eq "^-rwxr-xr-x .* $f\$" <<<"$listing" || fail "$f isn't executable"
+            awk -v f="$f" '$NF == f && $1 == "-rwxr-xr-x" { found = 1 } END { exit !found }' <<<"$listing" || fail "$f isn't executable"
           done
           mkdir package
           tar -xOf "$spk" package.tgz | tar -xzf - -C package
