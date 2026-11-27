@@ -78,7 +78,8 @@ jobs:
           - { name: windows-x86_64, os: windows-latest }
           - { name: windows-arm64, os: windows-11-arm }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    # Windows x86_64 takes 21 to 27 minutes, most of it building.
+    timeout-minutes: 45
     steps:
       # The x86_64 runner's disk filled while the cache was saved; the
       # SDKs it comes with that Bosh doesn't use free about 25 GB.
