@@ -950,7 +950,8 @@
     const grab = film.show ? film.show.seasons.find(s => s.number !== 0)?.episodes[0]?.[5] : `stills/${n}.jpg`;
     const grabbed = grab ? [[grab, 'Frame grab from the file', 'Made by Bosh']] : [];
     const poster = [[film.show?.poster || `${film[0]}.jpg`, 'TMDB · English', '2000 × 3000'], ...grabbed];
-    const backdrop = [...(providerBackdrops[film[0]]?.src ? [[providerBackdrops[film[0]].src, 'TMDB · No text', '3840 × 2160']] : []), ...grabbed];
+    const provided = providerBackdrops[film[0]]?.src || film.show?.backdrop?.src;
+    const backdrop = [...(provided ? [[provided, 'TMDB · No text', '3840 × 2160']] : []), ...grabbed];
     const grid = (kind, opts) => `<fieldset class="art-grid art-${kind}"><legend class="adm-sr">${cap(kind)}</legend>${opts.map(([src, from, size], i) => {
       const on = chosen[kind] ? chosen[kind] === src : i === 0;
       return `<label class="art-opt"><input type="radio" name="art-${kind}" value="${src}"${on ? ' checked' : ''}><img src="${src}" alt="" loading="lazy"><span><strong>${from}</strong><small>${size}${i === 0 ? ' · Automatic choice' : ''}</small></span></label>`;

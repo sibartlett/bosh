@@ -127,17 +127,22 @@ function itemFor(parts) {
   // Two episodes in one file are one entry, and an episode with no file is skipped.
   const order = (season === 0
     ? (show.seasons.find(s => s.number === 0)?.episodes || []).map(ep => ({ season: 0, ep, state: episodeState(show, 0, ep) }))
-    : showEpisodes(show)).filter(e => !e.ep[6]?.withPrev && !e.ep[6]?.missing);
-  const number = nums[1] ?? showSummary(show).next?.ep[0] ?? 1;
-  const index = order.findIndex(e => e.season === season && e.ep[0] === number);
-  const entry = order[index] || order[0];
+    : showEpisodes(show)).filter(e => !e.ep[6]?.withPrev && !e.ep[6]?.missing && e.state.kind !== 'upcoming');
+  if (!order.length) return null;
+  // A season alone starts at its first episode; the second of a pair plays the pair.
+  const next = showSummary(show).next;
+  let number = nums[1] ?? (nums[0] === undefined ? next?.ep[0] : undefined);
+  if (number !== undefined && show.seasons.find(s => s.number === season)?.episodes.find(e => e[0] === number)?.[6]?.withPrev) number -= 1;
+  let index = order.findIndex(e => e.season === season && e.ep[0] === number);
+  // An episode that can't play here: the season's first that can, else the show's first.
+  if (index < 0) index = Math.max(0, order.findIndex(e => e.season === season));
+  const entry = order[index];
   const raw = rawIds().has(id) || show.raw;
   const [, name, minutes, , , still] = entry.ep;
   const duration = ((minutes || 45) + (pairedWith(show, entry.season, entry.ep)?.[2] || 0)) * 60;
   const backdrop = raw ? null : show.backdrop?.src || null;
   const neighbour = step => {
-    // An address for an episode that can't play here plays the first, and goes on from it.
-    const other = order[Math.max(index, 0) + step];
+    const other = order[index + step];
     if (!other || other.state.kind === 'upcoming') return null;
     return { route: `#play/${id}/${other.season}/${other.ep[0]}/start`, label: `${epCode(show, other.season, other.ep)} · ${titleOfEpisode(show, other.season, other.ep)}`, line: show.title, frame: other.ep[5] || backdrop };
   };
