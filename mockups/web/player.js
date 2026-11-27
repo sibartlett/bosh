@@ -127,7 +127,7 @@ function itemFor(parts) {
   // Two episodes in one file are one entry, and an episode with no file is skipped.
   const order = (season === 0
     ? (show.seasons.find(s => s.number === 0)?.episodes || []).map(ep => ({ season: 0, ep, state: episodeState(show, 0, ep) }))
-    : showEpisodes(show)).filter(e => !e.ep[6]?.withPrev && e.state.kind !== 'missing');
+    : showEpisodes(show)).filter(e => !e.ep[6]?.withPrev && !e.ep[6]?.missing);
   const number = nums[1] ?? showSummary(show).next?.ep[0] ?? 1;
   const index = order.findIndex(e => e.season === season && e.ep[0] === number);
   const entry = order[index] || order[0];
@@ -150,7 +150,7 @@ function itemFor(parts) {
     chapters: [{ at: 0, name: 'Opening' }, { at: intro[0], name: 'Intro' }, { at: intro[1], name: 'Part one' }, { at: Math.round(duration * 0.38), name: 'Part two' }, { at: Math.round(duration * 0.7), name: 'Part three' }, { at: duration - 95, name: 'Credits' }],
     intro, credits: duration - 95,
     next: neighbour(1), prev: neighbour(-1),
-    copy: { ...copyFor(copyRes === '4K' ? '4K' : '1080p', copyRange || 'SDR'), path: rawPath(id) || `/volume1/media/TV/${show.title}/Season ${entry.season}/${show.title} - ${episodeCode(entry.season, entry.ep[0]).replace(' ', '')}.mkv` },
+    copy: { ...copyFor(copyRes === '4K' ? '4K' : '1080p', copyRange || 'SDR'), path: rawPath(id) || `/volume1/media/TV/${show.title}/Season ${String(entry.season).padStart(2, '0')}/${show.title} - S${String(entry.season).padStart(2, '0')}E${String(entry.ep[0]).padStart(2, '0')}${pairedWith(show, entry.season, entry.ep) ? '-E' + String(pairedWith(show, entry.season, entry.ep)[0]).padStart(2, '0') : ''}.mkv` },
   };
 }
 function offered(copy) {

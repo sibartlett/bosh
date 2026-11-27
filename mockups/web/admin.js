@@ -771,16 +771,25 @@
         </dl></details></li>`).join('')}</ul></details>`;
     view.append(files);
   }
-  const tmdbOf = id => id === 'film-1538251548' ? '577922' : id === 'show-slow-horses' ? '95480' : String(parseInt(NUM(id), 10) % 900000 + 10000);
+  // A sample TMDB id for each work: Tenet's and Slow Horses' real ones, else made from the id.
+  const tmdbOf = id => id === 'film-1538251548' ? '577922' : id === 'show-slow-horses' ? '95480'
+    : id.startsWith('show-') ? String([...id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 90000, 7) + 10000)
+    : String(parseInt(NUM(id), 10) % 900000 + 10000);
 
   // A show's More, for administrators: the same items as a film's, and the
   // show's episode order where its providers give more than one (catalog.md →
   // Show orders). Episodes follow their show's match; they have none of their own.
   const showOrders = {};
   const orderNames = { aired: 'Aired order', dvd: 'DVD order', absolute: 'Absolute order' };
+  const orderInLine = { aired: 'aired order', dvd: 'DVD order', absolute: 'absolute order' };
   const asWork = show => Object.assign([show.id, show.title, show.year, show.genres.join(', '), show.description], { show });
   function decorateShow(show) {
-    if (!mock.admin || !view.querySelector('.film-sheet')) return;
+    if (!view.querySelector('.film-sheet')) return;
+    // What an administrator changed stays through every redraw, as a film's does.
+    const m = S.meta[show.id];
+    if (m?.title?.value) view.querySelector('.sheet-info h1').textContent = m.title.value;
+    if (S.art[show.id]?.poster) view.querySelector('.sheet-poster').src = S.art[show.id].poster;
+    if (!mock.admin) return;
     if (show.raw) {
       // A show waiting for a match: its More holds the administrators' items alone.
       const waiting = serverSample.needsMatch.some(n => n.id === show.id);
@@ -822,7 +831,7 @@
       ['absolute', 'Absolute order', `One run, numbered 1 to ${episodes}, as anime often is. From TheTVDB.`],
     ];
     openDialog(`${closeX}<h2 id="adm-dialog-title">Episode order</h2>
-      <p class="dialog-lede">How ${esc(show.title)}'s seasons and episodes are numbered, for everyone and in every app. Watched marks and places stay with their episodes. Files named in another order still match.</p>
+      <p class="dialog-lede">How ${esc(show.title)}'s seasons and episodes are numbered, for everyone and in every app. Watched marks and places stay with their episodes, and its files are matched again by the new numbers.</p>
       <fieldset class="order-choice"><legend class="adm-sr">Episode order</legend>${orders.map(([id, name, what]) => `<label class="copy-opt order-opt"><input type="radio" name="show-order" value="${id}"${id === chosen ? ' checked' : ''}><span><strong>${name}</strong>${id === chosen ? ' <span class="pill ok">Now</span>' : ''}<small>${what}</small></span></label>`).join('')}</fieldset>
       <div class="dialog-foot"><button type="button" class="btn secondary" data-close>Cancel</button><button type="button" class="btn primary" data-set-order="${show.id}">Use this order</button></div>`, false);
     dialog.querySelector('input[name="show-order"]:checked').focus();
@@ -880,6 +889,18 @@
   const metaFields = film => {
     const meta = filmCredits[film[0]] || {};
     const name = film[1].replace(/ \(\d{4}\)$/, '');
+    // A show's own: its rating, and when it first aired.
+    if (film.show) {
+      const first = film.show.seasons.find(s => s.number !== 0)?.episodes[0]?.[3] || `${film[2]}-01-01`;
+      return [
+        ['title', 'Title', name, 'TMDB'],
+        ['sort', 'Sort title', name.replace(/^(The|A|An) /, ''), 'the title'],
+        ['released', 'First aired', first, 'TMDB'],
+        ['rating', 'Rating', film.show.rating || '', 'TMDB, for the United States'],
+        ['genres', 'Genres', film[3], 'TMDB'],
+        ['summary', 'Summary', film[4] || '', 'TMDB'],
+      ];
+    }
     return [
       ['title', 'Title', name, 'TMDB'],
       ['sort', 'Sort title', name.replace(/^(The|A|An) /, ''), 'the title'],
@@ -925,8 +946,10 @@
   function artDialog(film) {
     const n = NUM(film[0]);
     const chosen = S.art[film[0]] || {};
-    const poster = [[film.show?.poster || `${film[0]}.jpg`, 'TMDB · English', '2000 × 3000'], [`stills/${n}.jpg`, 'Frame grab from the file', 'Made by Bosh']];
-    const backdrop = [[providerBackdrops[film[0]]?.src || `stills/${n}.jpg`, 'TMDB · No text', '3840 × 2160'], [`stills/${n}.jpg`, 'Frame grab from the file', 'Made by Bosh']];
+    // A show's frame grab comes from its first episode's file.
+    const grab = film.show ? film.show.seasons.find(s => s.number !== 0)?.episodes[0]?.[5] || film.show.backdrop?.src : `stills/${n}.jpg`;
+    const poster = [[film.show?.poster || `${film[0]}.jpg`, 'TMDB · English', '2000 × 3000'], [grab, 'Frame grab from the file', 'Made by Bosh']];
+    const backdrop = [[providerBackdrops[film[0]]?.src || grab, 'TMDB · No text', '3840 × 2160'], [grab, 'Frame grab from the file', 'Made by Bosh']];
     const grid = (kind, opts) => `<fieldset class="art-grid art-${kind}"><legend class="adm-sr">${cap(kind)}</legend>${opts.map(([src, from, size], i) => {
       const on = chosen[kind] ? chosen[kind] === src : i === 0;
       return `<label class="art-opt"><input type="radio" name="art-${kind}" value="${src}"${on ? ' checked' : ''}><img src="${src}" alt="" loading="lazy"><span><strong>${from}</strong><small>${size}${i === 0 ? ' · Automatic choice' : ''}</small></span></label>`;
@@ -1072,8 +1095,8 @@
       if (value === was) return;
       showOrders[id] = value;
       route();
-      flashOnPage(`${esc(show.title)} now goes by ${orderNames[value].toLowerCase()}. Bosh is numbering its seasons and episodes again; the page changes when it's done.`);
-      say(`${show.title} now goes by ${orderNames[value].toLowerCase()}.`);
+      flashOnPage(`${esc(show.title)} now goes by ${orderInLine[value]}. Bosh is numbering its seasons and episodes again.`);
+      say(`${show.title} now goes by ${orderInLine[value]}.`);
       return;
     }
     // The limits' steppers, as in setup: a step saves like typing does.

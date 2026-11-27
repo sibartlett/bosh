@@ -1211,7 +1211,8 @@ function paintCastLine(){
 function titleOf(spec){
  const [id,season,number]=spec.split('/'), film=films.find(f=>f[0]===id), show=shows.find(x=>x.id===id);
  if(film)return [film[0],film[1]];
- if(show)return [show.id,show.title+(/^\d+$/.test(season||'')?' · '+episodeCode(season,number):'')];
+ const ep=/^\d+$/.test(season||'')&&show?.seasons.find(s=>s.number===Number(season))?.episodes.find(e=>e[0]===Number(number));
+ if(show)return [show.id,show.title+(ep?' · '+epCode(show,Number(season),ep):'')];
  return [id,id];
 }
 // Asks the server to cast a title to a device (by default where Play sends
@@ -1376,7 +1377,7 @@ function episodeState(show,season,ep){
  if(marked===false)return {kind:ep[6]?.missing?'missing':'unwatched'};
  if(ep[6]?.missing)return {kind:'missing'};
  if(season===0)return {kind:'unwatched'};
- if(p.playing&&p.playing[0]===season&&p.playing[1]===ep[0])return {kind:'playing',percent:p.playing[2],left:Math.max(1,Math.round(ep[2]*(100-p.playing[2])/100))+' min left'};
+ if(p.playing&&p.playing[0]===season&&p.playing[1]===ep[0])return {kind:'playing',percent:p.playing[2],left:Math.max(1,Math.round(runtimeOf(show,season,ep)*(100-p.playing[2])/100))+' min left'};
  if(p.through&&(season<p.through[0]||season===p.through[0]&&ep[0]<=p.through[1]))return {kind:'watched'};
  return {kind:'unwatched'};
 }
@@ -1387,11 +1388,15 @@ const showEpisodes=show=>show.seasons.filter(s=>s.number!==0).flatMap(s=>s.episo
 function showSummary(show){
  const all=showEpisodes(show), aired=all.filter(e=>e.state.kind!=='upcoming'&&!e.ep[6]?.missing);
  const watched=aired.filter(e=>e.state.kind==='watched').length;
- const playable=all.filter(e=>!e.ep[6]?.withPrev);
+ const playable=all.filter(e=>!e.ep[6]?.withPrev&&!e.ep[6]?.missing);
  const next=playable.find(e=>e.state.kind==='playing')||playable.find(e=>e.state.kind==='unwatched');
  return {aired,watched,next,missing:all.filter(e=>e.ep[6]?.missing&&e.ep[3]<=today).length,started:watched>0||next?.state.kind==='playing',upcoming:all.find(e=>e.state.kind==='upcoming'),
    lastAired:aired.at(-1)?.ep[3]||'',endYear:(aired.at(-1)?.ep[3]||String(show.year)).slice(0,4)};
 }
+// An episode's runtime, or the file's when two episodes share it.
+const runtimeOf=(show,season,ep)=>ep[2]+(pairedWith(show,season,ep)?.[2]||0);
+// Its title, or both titles when two episodes share a file.
+const titleOfEpisode=(show,season,ep)=>ep[1]+(pairedWith(show,season,ep)?' / '+pairedWith(show,season,ep)[1]:'');
 // The episode after this one when both are in one file, for its number and title.
 const pairedWith=(show,season,ep)=>{const list=show.seasons.find(s=>s.number===season)?.episodes||[];const next=list.find(e=>e[0]===ep[0]+1);return next?.[6]?.withPrev?next:null};
 const epCode=(show,season,ep)=>episodeCode(season,ep[0],pairedWith(show,season,ep)?.[0]);
@@ -1571,17 +1576,19 @@ function episodeRow(show,season,ep){
  const code=episodeCode(season,number,pair?.[0]), title=escapeText(name)+(pair?` <span class="ep-and">/</span> ${escapeText(pair[1])}`:'');
  const plain=name+(pair?' / '+pair[1]:'');
  const key=`${show.id}/${season}/${number}`, open=openEpisode===key;
- const status={watched:'Watched',playing:state.left,upcoming:airsLabel(aired),missing:'Not in the library',unwatched:''}[state.kind];
+ // An episode with no file can't play, whatever its mark says.
+ const missing=Boolean(ep[6]?.missing&&state.kind!=='upcoming');
+ const status=[missing?'Not in the library':'',{watched:'Watched',playing:state.left,upcoming:airsLabel(aired),missing:'',unwatched:''}[state.kind]].filter(Boolean).join(' · ');
  const art=`${still?`<img src="${still}" alt="" loading="lazy">`:''}${state.kind==='playing'?`<progress max="100" value="${state.percent}" aria-hidden="true"></progress>`:''}`;
  const media=state.kind==='upcoming'?`<span class="episode-still">${art}</span>`:
-   state.kind==='missing'?`<span class="episode-still is-blank" aria-hidden="true"><span>${number}</span></span>`:
+   missing?`<span class="episode-still is-blank" aria-hidden="true"><span>${number}</span></span>`:
    `<button class="episode-still" data-play="${key}/${state.kind==='playing'?'resume':'start'}" aria-label="${state.kind==='playing'?'Resume':'Play'} ${code}, ${escapeText(plain)}${state.kind==='playing'?', '+state.left:''}">${art}<i class="play-mark" aria-hidden="true"></i></button>`;
  const runtime=minutes+(pair?.[2]||0);
- const meta=[state.kind==='upcoming'||state.kind==='missing'?'':`<span class="media-meta">${runtime} min</span>`,aired?dateLabel(aired):'',pair?'Two episodes, one file':'',status].filter(Boolean).join(' · ');
+ const meta=[state.kind==='upcoming'||missing?'':`<span class="media-meta">${runtime} min</span>`,aired?dateLabel(aired):'',pair?'Two episodes, one file':'',status].filter(Boolean).join(' · ');
  const seen=state.kind==='upcoming'?'':`<button type="button" class="ep-seen" data-ep-seen="${key}" aria-pressed="${state.kind==='watched'}" aria-label="Watched: ${code}, ${escapeText(plain)}">${icon('check')}</button>`;
  const more=pair&&pair[4]?`<p>${escapeText(pair[4])}</p>`:'';
- const file=mock.admin&&state.kind!=='upcoming'&&state.kind!=='missing'?`<p class="episode-file"><span class="media-meta">${escapeText(`/volume1/media/TV/${show.title}/Season ${String(season).padStart(2,'0')}/${show.title} - S${String(season).padStart(2,'0')}E${String(number).padStart(2,'0')}${pair?'-E'+String(pair[0]).padStart(2,'0'):''}.mkv`)}</span></p>`:'';
- return `<li class="episode is-${state.kind}${open?' is-open':''}" id="ep-${season}-${number}"><div class="ep-media">${media}${seen}</div><div class="episode-text"><div class="episode-heading">${state.kind==='upcoming'||state.kind==='missing'?'':window.queueRowMenu?.(key,`${code}, ${plain}`)||''}<h3><button type="button" class="ep-open" data-ep-open="${key}" aria-expanded="${open}" aria-controls="ep-more-${season}-${number}"><span class="episode-number">${pair?number+'–'+pair[0]:number}</span> ${title}${icon('down')}</button></h3><p class="episode-meta">${meta}</p></div><div class="episode-summary" id="ep-more-${season}-${number}">${summary?`<p>${escapeText(summary)}</p>`:''}${open?more+file:''}</div></div></li>`;
+ const file=mock.admin&&state.kind!=='upcoming'&&!missing?`<p class="episode-file"><span class="media-meta">${escapeText(`/volume1/media/TV/${show.title}/Season ${String(season).padStart(2,'0')}/${show.title} - S${String(season).padStart(2,'0')}E${String(number).padStart(2,'0')}${pair?'-E'+String(pair[0]).padStart(2,'0'):''}.mkv`)}</span></p>`:'';
+ return `<li class="episode is-${state.kind}${missing?' is-missing':''}${open?' is-open':''}" id="ep-${season}-${number}"><div class="ep-media">${media}${seen}</div><div class="episode-text"><div class="episode-heading">${state.kind==='upcoming'||missing?'':window.queueRowMenu?.(key,`${code}, ${plain}`)||''}<h3><button type="button" class="ep-open" data-ep-open="${key}" aria-expanded="${open}" aria-controls="ep-more-${season}-${number}"><span class="episode-number">${pair?number+'–'+pair[0]:number}</span> ${title}${icon('down')}</button></h3><p class="episode-meta">${meta}</p></div><div class="episode-summary" id="ep-more-${season}-${number}">${summary?`<p>${escapeText(summary)}</p>`:''}${open?more+file:''}</div></div></li>`;
 }
 function seasonPanel(show,number){
  const season=show.seasons.find(s=>s.number===number);
@@ -1599,14 +1606,15 @@ function seasonPanel(show,number){
 function showDetails(show,seasonParam){
  const sum=showSummary(show), title=escapeText(show.title);
  const defaultSeason=(sum.next||sum.upcoming||{season:seasonOrder(show)[0].number}).season;
- const requested=Number((seasonParam||'').replace('season-',''));
+ const requested=seasonParam?Number(seasonParam.replace('season-','')):NaN;
  const selected=show.seasons.some(s=>s.number===requested)?requested:defaultSeason;
  const {next,upcoming}=sum, playing=next?.state.kind==='playing';
  let primary,note;
  if(next){
    const code=epCode(show,next.season,next.ep);
    primary=next.state.kind==='playing'?`Resume ${code}`:`Play ${code}`;
-   note=next.state.kind==='playing'?`<progress max="100" value="${next.state.percent}" aria-label="Watched so far"></progress>“${escapeText(next.ep[1])}” · ${next.state.left}`:`“${escapeText(next.ep[1])}” · ${next.ep[2]} min`;
+   const named=escapeText(titleOfEpisode(show,next.season,next.ep));
+   note=next.state.kind==='playing'?`<progress max="100" value="${next.state.percent}" aria-label="Watched so far"></progress>“${named}” · ${next.state.left}`:`“${named}” · ${runtimeOf(show,next.season,next.ep)} min`;
  }else{
    primary='Play from the start';
    note=upcoming?`You’re caught up. ${episodeCode(upcoming.season,upcoming.ep[0])}, “${escapeText(upcoming.ep[1])}”, ${airsLabel(upcoming.ep[3]).toLowerCase()}.`:'You’ve watched every episode.';
@@ -1642,11 +1650,11 @@ function selectSeason(tab,focus){
  const section=tab.closest('.episodes'), show=shows.find(s=>s.id===section.dataset.show), number=Number(tab.dataset.season);
  section.querySelectorAll('[role=tab]').forEach(t=>{const on=t===tab;t.setAttribute('aria-selected',on);t.tabIndex=on?0:-1});
  const panel=section.querySelector('#season-panel');
+ openEpisode='';
  panel.setAttribute('aria-labelledby',tab.id);panel.innerHTML=seasonPanel(show,number);
  revealTab(tab);
  if(focus)tab.focus({preventScroll:true});
- openEpisode='';
- history.replaceState(null,'',`#show/${show.id}/season-${number}`);
+ history.replaceState(null,'',`#show/${show.id}/season-${number}`);shownHash=location.hash;
 }
 
 // Home, in catalog.md's order: the most recent thing in progress as the
@@ -1697,6 +1705,8 @@ document.addEventListener('click',e=>{
  }
 });
 
+// The address the page was last drawn for, so a redraw in place is told from arriving.
+let shownHash='';
 function render(){
  detachBackdrop?.();
  detachBackdrop=null;
@@ -1794,7 +1804,8 @@ function render(){
  if(page==='show'){
    // #show/id/season-5/episode-4 opens the show on that season, with that episode's row open.
    const episode=location.hash.split('/')[3]?.replace('episode-',''), season=(collectionId||'').replace('season-','');
-   const opening=Boolean(episode&&season&&openEpisode!==`${show.id}/${season}/${episode}`);
+   // Opened from its address (a link, Back): show the row. A redraw in place doesn't move the page.
+   const opening=Boolean(episode&&season&&location.hash!==shownHash);
    openEpisode=episode&&season?`${show.id}/${season}/${episode}`:'';
    view.innerHTML=showDetails(show,collectionId);
    if(opening){const row=document.getElementById(`ep-${season}-${episode}`);if(row)requestAnimationFrame(()=>{row.scrollIntoView({block:'center'});row.querySelector('.ep-open')?.focus({preventScroll:true})})}
@@ -1850,7 +1861,7 @@ view.addEventListener('click',e=>{
  if(epOpen){
    const key=epOpen.dataset.epOpen, [id,season,number]=key.split('/');
    openEpisode=openEpisode===key?'':key;
-   history.replaceState(null,'',`#show/${id}/season-${season}${openEpisode?'/episode-'+number:''}`);
+   history.replaceState(null,'',`#show/${id}/season-${season}${openEpisode?'/episode-'+number:''}`);shownHash=location.hash;
    const show=shows.find(s=>s.id===id), panel=view.querySelector('#season-panel');
    panel.innerHTML=seasonPanel(show,Number(season));
    panel.querySelector(`[data-ep-open="${key}"]`)?.focus();
@@ -1899,7 +1910,7 @@ view.addEventListener('click',e=>{
    }else{
      const was={...episodeMarks}, show=shows.find(x=>x.id===id);
      restore=()=>{for(const k in episodeMarks)delete episodeMarks[k];Object.assign(episodeMarks,was)};
-     showEpisodes(show).forEach(({season,ep,state})=>{if(state.kind!=='upcoming'&&state.kind!=='missing')episodeMarks[`${id}/${season}/${ep[0]}`]=on});
+     showEpisodes(show).forEach(({season,ep,state})=>{if(state.kind!=='upcoming'&&!ep[6]?.missing)episodeMarks[`${id}/${season}/${ep[0]}`]=on});
    }
    rerenderWork(on?'Marked as watched.':'Marked as unwatched.','.sheet-more',restore);return;
  }
@@ -1973,7 +1984,7 @@ view.addEventListener('click',e=>{
    row.scrollBy({left:Number(step.dataset.step)*row.clientWidth,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
  }
  if(e.target.closest('[data-play]'))openPlayer(e.target.closest('[data-play]').dataset.play)});
-function route(){if(!location.hash.startsWith('#person/'))personFrom=null;render();paintWhere();renderHooks.forEach(hook=>hook(location.hash.slice(1).split('/')))}
+function route(){if(!location.hash.startsWith('#person/'))personFrom=null;render();shownHash=location.hash;paintWhere();renderHooks.forEach(hook=>hook(location.hash.slice(1).split('/')))}
 // Redraw a work's page in place after a change to it, keeping the scroll and focus.
 let undoMark=null, undoAt='.sheet-actions';
 function rerenderWork(message,focusSel='.sheet-more',undo=null,at='.sheet-actions'){
@@ -1981,7 +1992,7 @@ function rerenderWork(message,focusSel='.sheet-more',undo=null,at='.sheet-action
  // A show stays on the season in view: a mark can change which season Play's
  // episode is in, and the page mustn't jump to it.
  const tab=view.querySelector('.season-tabs [aria-selected=true]'), [route0,id,season]=location.hash.slice(1).split('/');
- if(route0==='show'&&tab&&!season)history.replaceState(null,'',`#show/${id}/season-${tab.dataset.season}`);
+ if(route0==='show'&&tab&&!season){history.replaceState(null,'',`#show/${id}/season-${tab.dataset.season}`);shownHash=location.hash}
  const y=scrollY;route();scrollTo(0,y);
  if(undo)view.querySelector(at)?.insertAdjacentHTML('beforeend',`<p class="work-note">${escapeText(message)} <button type="button" class="link-button" data-undo-mark>Undo</button></p>`);
  view.querySelector(focusSel)?.focus({preventScroll:true});
