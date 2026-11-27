@@ -500,3 +500,13 @@ html.tv .lv-card-main:focus-visible .lv-card-art{transform:scale(1.04);outline-w
 .lv-rule-foot{position:sticky;bottom:0;z-index:2;margin-inline:calc(-1 * clamp(20px,3vw,28px));margin-bottom:-24px;padding:12px clamp(20px,3vw,28px) 16px;background:var(--color-raised)}
 .lv-dialog h2:focus{outline:0}
 .lva-chs .pill .adm-icon,.lva-prov .pill .adm-icon{width:14px;height:14px}
+/* After the finish review */
+.lv-pguide{background:var(--color-night-raised)}
+.lv-player:has(.lv-pguide:not([hidden])) .p-bottom{visibility:hidden}
+.lv-pg-row{position:relative}
+.lv-pg-here{position:absolute;right:10px;top:50%;transform:translateY(-50%)}
+dialog [tabindex="-1"]:focus{outline:0}
+@media(max-width:680px){
+ .lv-rule-foot .lv-btn.danger{order:3;flex-basis:100%;justify-content:flex-start;padding-inline:0}
+ .lv-pg-here{top:10px;transform:none}
+}

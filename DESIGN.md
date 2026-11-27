@@ -1424,7 +1424,8 @@ ways inside itself, up to the window's height less the head.
 - **A program** is a `sunken` cell, `radius-sm`, its width its length
   (5.2px a minute; 4 on phones, 6 on TVs): the title in `ink` medium, then
   the start time (or "18 min left" while on) and the episode in `muted`;
-  the work's still at 72×40 where the cell is 150px or wider; New and Live
+  the work's still at 72×40 where the cell is 240px or wider (45 minutes),
+  so a half hour keeps its words; New and Live
   as outline tags at the right. On now: `tint-soft`, the title in
   `primary-strong`, and a 3px `accent` progress bar along its foot. Past:
   no fill, the title in `ink-soft`. A program begun before the left edge
@@ -1463,15 +1464,23 @@ own. Then **Also airs** (its other airings). After Record the dialog
 shows the mark with when it records, **Recording options** (or **Change
 the rule** for a series) and **Don't record**.
 
-**A recording rule** (`#live/rule/<id>`, a dialog): what to record as a
-segmented choice (This program, The series, New episodes only, The movie);
-which channel (this one, or any that airs it); padding before and after
-(selects); keep (All, The latest *n*, Until watched); priority (Low,
-Normal, High) for its owner and administrators; the library it goes to.
-An existing rule ends with **Stop recording…**, which asks first and
-says what's recorded stays.
+**A recording rule** (`#live/rule/<id>`, a dialog): what it records in a
+`tint-soft` box (the title, the channel); **Record** as a segmented choice,
+This episode or The series (This program, or The movie for a film);
+for a series, **Episodes** (Every episode, "Except ones already in your
+library", or New episodes only, "As the guide marks them") and
+**Channel** (any it airs on, or only this one) as radios; Start early and
+End late (selects); Keep (All, The latest *n*, Until watched); Priority
+(Low, Normal, High) for its owner and administrators; the library it goes
+to. The foot stays in view while the choices scroll: **Stop recording
+this series…** at the left (it asks in place: the button becomes "Yes,
+stop it: what it recorded stays"), Cancel and **Save** at the right; on
+phones the stop takes its own line under them. Opening, focus goes to the
+chosen kind.
 
-**Recordings** (`#live/recordings`): Coming up, by day, then Rules.
+**Recordings** (`#live/recordings`): two sub-tabs with counts, **Coming
+up** (by day, each day headed with its date) and **Rules**
+(`#live/recordings/rules`).
 
 - **A conflict** comes first, as a `caution-soft` card: "Thursday at
   9:00 PM: 3 recordings, 2 connections", a bar for each recording on a

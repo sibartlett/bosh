@@ -60,7 +60,9 @@
     { id: 'ppv3', num: '291', name: 'PPV 3', group: 'Pay-per-view', mono: 'P3', tone: 4, feeds: [{ prov: 'iptv', q: 'FHD' }], guide: null, hidden: true },
     { id: 'shop', num: '801', name: 'Shop One', group: 'Shopping', mono: 'S1', tone: 1, feeds: [{ prov: 'm3u', q: 'SD' }], guide: 'xmltv', hidden: true },
   ];
-  const lineup = () => [...L.CH.map(c => ({ ...c, apart: c.id === 'seven' ? ['seven1'] : [] })), ...extra];
+  // A removed provider's feeds leave their channels, and a channel left with none leaves the lineup.
+  const kept = c => ({ ...c, feeds: c.feeds.filter(f => prov(f.prov)) });
+  const lineup = () => [...L.CH.map(c => ({ ...c, apart: c.id === 'seven' ? ['seven1'] : [] })), ...extra].map(kept).filter(c => c.feeds.length);
   const feedState = (c, f) => c.offline ? 'offline' : f.prov === 'm3u' && T.health.m3u === 'trouble' ? 'offline' : (c.id === 'field1' && f.q === 'FHD') || (c.id === 'drama' && f.prov === 'iptv') || (c.id === 'kbsh') ? 'in use' : 'online';
   const guideName = c => c.guide === 'sd' ? `${c.name} (Schedules Direct)` : c.guide === 'xmltv' ? `${c.name.toLowerCase().replace(/\W/g, '')}.us (XMLTV)` : c.guide === 'iptv' ? `${c.name} (Northwind IPTV)` : '';
   const ALL_GROUPS = [...L.GROUPS, 'Pay-per-view', 'Shopping', 'Adult'];
@@ -335,11 +337,11 @@
     return `${A.areaHead('live-tv')}${tabs('groups')}${flash()}
       <p class="order-line" id="lva-g-help">Everyone sees groups in this order, after their own Favorites and Recently watched: in the guide, the channel grid and their Jellyfin apps. ${T.groupOrder ? '<button type="button" class="link-btn" data-lva-gorder-reset>Use the providers’ order again</button>' : 'It’s the providers’ own order until you move one.'}</p>
       <div class="lva-bulk" ${T.gPicked?.size ? '' : 'hidden'} role="region" aria-label="Chosen groups"><strong>${T.gPicked?.size || 0} chosen</strong><button type="button" class="btn secondary small" data-lva-gmerge${(T.gPicked?.size || 0) < 2 ? ' aria-disabled="true"' : ''}>${svg('merge')}Merge</button><button type="button" class="btn quiet small" data-lva-gunpick>Clear</button></div>
-      <ol class="lva-groups" aria-describedby="lva-g-help">${order.map((g, i) => { const hidden = T.hiddenGroups.has(g); const from = GROUP_FROM[g] || [];
+      <ol class="lva-groups" aria-describedby="lva-g-help">${order.map((g, i) => { const hidden = T.hiddenGroups.has(g); const from = (GROUP_FROM[g] || []).filter(([p]) => prov(p));
         return `<li class="lva-group${hidden ? ' is-hidden' : ''}">
           <span class="grip" aria-hidden="true">${svg('grip')}</span>
           <label class="lva-pick"><input type="checkbox" data-lva-gpick="${esc(g)}"${T.gPicked?.has(g) ? ' checked' : ''}><span class="adm-sr">Choose ${esc(g)}</span></label>
-          <span class="lva-g-name"><strong>${esc(g)}</strong><small>${chs(g)} ${chs(g) === 1 ? 'channel' : 'channels'} · from ${from.map(([p, n]) => `${esc(prov(p).name)}’s <span class="mono">${esc(n)}</span>`).join(' and ')}${from.length > 1 ? ' (merged)' : ''}</small></span>
+          <span class="lva-g-name"><strong>${esc(g)}</strong><small>${chs(g)} ${chs(g) === 1 ? 'channel' : 'channels'} ${from.length ? ` · from ${from.map(([p, n]) => `${esc(prov(p).name)}’s <span class="mono">${esc(n)}</span>`).join(' and ')}${from.length > 1 ? ' (merged)' : ''}` : ''}</small></span>
           <button type="button" class="btn quiet small" data-lva-rename="${esc(g)}">${svg('pencil')}Rename</button>
           <div class="switch-row lva-gshow"><label class="switch" for="lva-g-${i}"><input type="checkbox" role="switch" id="lva-g-${i}" data-lva-gshow="${esc(g)}"${hidden ? '' : ' checked'}><span class="track" aria-hidden="true"></span><span class="switch-label">Shown</span></label></div>
           <div class="lib-order" role="group" aria-label="Order"><button type="button" class="icon-btn" data-lva-gmove="${esc(g)}" data-by="-1" aria-label="Move ${esc(g)} up"${i === 0 ? ' aria-disabled="true"' : ''}>${svg('up')}</button><button type="button" class="icon-btn" data-lva-gmove="${esc(g)}" data-by="1" aria-label="Move ${esc(g)} down"${i === order.length - 1 ? ' aria-disabled="true"' : ''}>${svg('down')}</button></div>

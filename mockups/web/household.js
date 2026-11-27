@@ -125,6 +125,9 @@
       age, unrated: l.unrated && (top === null || T.unrated),
       hide: [...new Set([...T.hide, ...l.hide])],
       streams: Math.min(l.streams, T.streams), away: l.away && T.away, conversion: l.conversion && T.conversion, subtitles: l.subtitles && T.subtitles,
+      // Live TV narrows the same way: off for the main profile is off here, and only groups both allow.
+      live: l.live !== false && T.live !== false, record: l.record !== false && T.record !== false,
+      liveGroups: (T.liveGroups || 'all') === 'all' ? l.liveGroups : (l.liveGroups || 'all') === 'all' ? T.liveGroups : l.liveGroups.filter(g => T.liveGroups.includes(g)),
       // What the main profile's limits add, for the summary to say.
       show: l.show.filter(x => !T.hide.includes(x)), ceilingHidesUnrated: top !== null && !T.unrated,
       within: mainOf(accountOf(p.account)).name, onlyShown: T.showOnly && T.show.length ? T.show : null };
@@ -212,7 +215,7 @@
     if (l.show.length && (l.showOnly || age !== null)) lines.push(['show', l.showOnly ? `Only works labeled ${l.show.join(' or ')}.` : l.within ? `Always works labeled ${l.show.join(' or ')}, within ${possessive(l.within)} limits.` : `Always works labeled ${l.show.join(' or ')}, whatever their rating.`]);
     if (l.onlyShown) lines.push(['show', `${l.showOnly && l.show.length ? 'And also' : 'Only works'} labeled ${l.onlyShown.join(' or ')}, as for ${l.within}.`]);
     lines.push(['play', `${l.streams} ${l.streams === 1 ? 'stream' : 'streams'} at a time, ${l.away ? 'at home and away' : 'at home only'}.`]);
-    const own = p.limits || {};
+    const own = l;
     if (own.live === false) lines.push(['live', 'No Live TV.']);
     else if (own.liveGroups && own.liveGroups !== 'all') lines.push(['live', `Live TV: ${own.liveGroups.join(' and ')} only${own.record === false ? ', without recording' : ''}.`]);
     else if (own.record === false) lines.push(['live', 'Live TV, without recording.']);

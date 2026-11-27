@@ -308,14 +308,16 @@
   }
 
   // Live TV's connections, by provider (live.md → Connections): in use
-  // against each one's limit; a reserved one is for recordings.
+  // against each one's limit. The reserve is kept for this home: paired
+  // servers never take it. At 10:42 PM only Robin's channel is running.
   function liveConnections(idle) {
     const L = window.boshLive; if (!L || L.S.noProviders) return '';
-    const inUse = { iptv: idle ? 0 : 1, hdhr: 0, m3u: 0 };
+    const live = !idle && sessions.some(s => s.live);
+    const inUse = { iptv: live ? 1 : 0, hdhr: 0, m3u: 0 };
     return `<div class="srv-part">
         <p class="srv-label">Live TV connections <a href="#settings/live-tv">Providers</a></p>
-        <ul class="meters">${L.PROVIDERS.map(p => { const n = inUse[p.id] || 0; return `<li><span class="m-name">${esc(p.name)}</span><span class="m-fig">${n} of ${p.limit}</span><span class="m-bar" role="meter" aria-label="${esc(p.name)}: connections in use" aria-valuemin="0" aria-valuemax="${p.limit}" aria-valuenow="${n}" aria-valuetext="${n} of ${p.limit}${p.reserve ? `, ${p.reserve} kept for recordings` : ''}"><span style="width:${n / p.limit * 100}%"></span></span></li>`; }).join('')}</ul>
-        <p class="srv-note">${idle ? 'No one is watching or recording.' : 'Robin on 7.1 Seven. One of Northwind IPTV’s is kept for recordings.'}</p>
+        <ul class="meters">${L.PROVIDERS.map(p => { const n = inUse[p.id] || 0; return `<li><span class="m-name">${esc(p.name)}</span><span class="m-fig">${n} of ${p.limit}</span><span class="m-bar" role="meter" aria-label="${esc(p.name)}: connections in use" aria-valuemin="0" aria-valuemax="${p.limit}" aria-valuenow="${n}" aria-valuetext="${n} of ${p.limit}${p.reserve ? `, ${p.reserve} kept for this home` : ''}"><span style="width:${n / p.limit * 100}%"></span></span></li>`; }).join('')}</ul>
+        <p class="srv-note">${live ? 'Robin on 7.1 Seven.' : 'No one is watching or recording.'} One of Northwind IPTV’s is kept for this home: paired servers never use it.</p>
       </div>`;
   }
 
@@ -680,7 +682,7 @@
       el.querySelector('.sess-progress span').style.width = Math.min(100, s.at / s.length * 100) + '%';
       el.querySelector('.sess-progress').setAttribute('aria-valuenow', Math.round(s.at));
       el.querySelector('.sess-progress').setAttribute('aria-valuetext', `${hms(s.at)} of ${hms(s.length)}`);
-      el.querySelector('[data-pos]').textContent = hms(s.at);
+      const pos = el.querySelector('[data-pos]'); if (pos) pos.textContent = hms(s.at); // a live channel has no place to count
       const m = el.querySelector('[data-mbps]'); if (m) m.textContent = mbps(s.mbps);
     });
     const list = visible(), sent = view.querySelector('[data-t="sent"]'), away = view.querySelector('[data-t="away"]');

@@ -64,7 +64,7 @@
   const dayName = new Intl.DateTimeFormat('en-US', { weekday: 'long' });
   const dayShort = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
   const dayLabel = d => d === 0 ? 'Today' : d === 1 ? 'Tomorrow' : dayName.format(dayDates[d]);
-  const dayLong = d => `${dayLabel(d)}${d > 1 ? '' : ', ' + dayShort.format(dayDates[d]).replace(/^\w+, /, '')}`;
+  const dayLong = d => `${dayLabel(d)}, ${dayShort.format(dayDates[d]).replace(/^\w+, /, '')}`;
   function clock(m, withDay = false) {
     const mm = ((m % 1440) + 1440) % 1440, h = Math.floor(mm / 60), x = mm % 60;
     return `${(h + 11) % 12 + 1}:${String(x).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
@@ -223,7 +223,7 @@
     { id: 'r-stick', kind: 'series', title: 'Stick', work: 'show-stick', episodes: 'new', channel: 'pilot', before: 0, after: 2, keep: 'all', priority: 'normal', by: 'simon', library: 'TV Shows' },
     { id: 'r-harbor', kind: 'series', title: 'Harbor Patrol', episodes: 'new', channel: 'kbsh', before: 0, after: 0, keep: 'watched', priority: 'normal', by: 'simon', library: 'TV Shows' },
     { id: 'r-desk', kind: 'series', title: 'The Night Desk', episodes: 'all', channel: 'drama', before: 0, after: 2, keep: 'latest', keepN: 5, priority: 'normal', by: 'simon', library: 'TV Shows' },
-    { id: 'r-lasso', kind: 'series', title: 'Ted Lasso', work: 'show-ted-lasso', episodes: 'new', channel: 'pilot', before: 0, after: 0, keep: 'latest', keepN: 5, priority: 'low', by: 'priya', library: 'TV Shows' },
+    { id: 'r-lasso', kind: 'series', title: 'Ted Lasso', work: 'show-ted-lasso', episodes: 'all', channel: 'pilot', before: 0, after: 0, keep: 'latest', keepN: 5, priority: 'low', by: 'priya', library: 'TV Shows' },
     { id: 'r-football', kind: 'program', title: 'Football: Rovers v Albion', channel: 'field1', before: 5, after: 30, keep: 'watched', priority: 'high', by: 'alex', library: 'TV Shows' },
     { id: 'r-beast', kind: 'movie', title: 'Heart of the Beast', work: 'film-6808370288', channel: 'any', before: 2, after: 10, keep: 'all', priority: 'normal', by: 'simon', library: 'Movies' },
   ];
@@ -241,13 +241,21 @@
       const r = ruleById(p.rule); if (!r || S.skipped[p.id]) continue;
       out.push({ p, r, c, d, now: d === 0 && p.at <= NOW && NOW < p.at + p.len });
     }
+    // What Record was chosen on, as a rule of one (or the series, from this airing): the profile's own.
+    for (const [id, kind] of Object.entries(S.recording)) {
+      const p = progById(id); if (!p || (p.day === 0 && p.at + p.len < NOW) || out.some(x => x.p === p)) continue;
+      const r = { id: 'one-' + id, kind: kind === 'series' ? 'series' : 'program', episodes: 'all', title: p.title, channel: p.ch, before: 1, after: 5, keep: 'all', priority: 'normal', by: mock.profile.id, library: 'TV Shows' };
+      out.push({ p, r, c: chById(p.ch), d: p.day, now: p.day === 0 && p.at <= NOW && NOW < p.at + p.len });
+    }
     // Ted Lasso's moved airing, once its fix was chosen.
     if (S.fixed === 'airing') { const p = progById('pilot-3-late'); if (p) out.push({ p, r: ruleById('r-lasso'), c: chById('pilot'), d: 3, moved: true }); }
-    return out.sort((a, b) => a.d - b.d || a.p.at - b.p.at);
+    // By when the recording starts, early padding included: that's the time the list shows.
+    return out.sort((a, b) => a.d - b.d || (a.p.at - (a.r.before || 0)) - (b.p.at - (b.r.before || 0)));
   }
   // The conflict: Thursday at 9 PM, three recordings for Northwind IPTV's two connections.
   function conflict() {
-    if (S.fixed) return null;
+    // Another airing removes the clash; a raised priority only moves who is missed.
+    if (S.fixed === 'airing') return null;
     const list = scheduled().filter(x => x.d === 2 && ['r-lasso', 'r-desk', 'r-football'].includes(x.r.id));
     if (list.length < 3) return null;
     const order = { high: 0, normal: 1, low: 2 };
@@ -268,8 +276,9 @@
   };
   // What a profile may watch: Kids sees only the Kids group, and doesn't record (household.js's limits).
   const limits = () => {
-    const prof = window.boshHousehold?.profiles?.[mock.profile.id];
-    const l = prof && prof.role !== 'admin' && prof.role !== 'owner' ? prof.limits : null;
+    const H = window.boshHousehold, prof = H?.profiles?.[mock.profile.id];
+    // The profile's own limits within its main profile's (household.js effective).
+    const l = prof && prof.role !== 'admin' && prof.role !== 'owner' ? (H.effective?.(mock.profile.id) || prof.limits) : null;
     if (l) return { live: l.live !== false, groups: l.liveGroups === 'all' || !l.liveGroups ? null : l.liveGroups, record: l.record !== false };
     return mock.profile.id === 'kids' ? { live: true, groups: ['Kids'], record: false } : mock.profile.id === 'theo' ? { live: false, groups: null, record: false } : { live: true, groups: null, record: true };
   };
@@ -287,7 +296,10 @@
 
   const logo = (c, cls = '') => `<span class="lv-logo tone-${c.tone}${c.offline ? ' is-off' : ''} ${cls}" aria-hidden="true">${esc(c.mono)}</span>`;
   const recMark = (label = 'Recording') => `<span class="lv-rec"><i aria-hidden="true"></i>${label}</span>`;
-  const isRecorded = p => !!(p.rule || S.recording[p.id]);
+  // A program records when its rule still exists and the profile may see it (a member sees only their own), or when Record was chosen on it.
+  const ruleOf = p => (p.rule && ruleById(p.rule)) || null;
+  const isRecorded = p => !!(S.recording[p.id] || (ruleOf(p) && seesRule(ruleOf(p))));
+  const recNow = p => isRecorded(p) && p.day === 0 && p.at <= NOW && NOW < p.at + p.len;
   const tags = p => [p.fresh ? '<span class="lv-tag">New</span>' : '', p.live ? '<span class="lv-tag">Live</span>' : ''].join('');
   function head(current) {
     const lim = limits();
@@ -364,9 +376,9 @@
       const x = (Math.max(p.at, FROM) - FROM) * ppm, w = Math.max(2, (Math.min(p.at + p.len, TO) - Math.max(p.at, FROM)) * ppm - 2);
       const past = d === 0 && p.at + p.len <= NOW, now = d === 0 && p.at <= NOW && NOW < p.at + p.len;
       const wk = workOf(p), pct = now ? Math.round((NOW - p.at) / p.len * 100) : 0;
-      const art = wk && w >= 150 ? `<img class="lv-cell-art" src="${esc(wk.art)}" alt="" loading="lazy" onerror="this.remove()">` : '';
-      const rec = isRecorded(p) && !past ? `<i class="lv-dot" title="${p.recording ? 'Recording now' : 'Will record'}"></i>` : '';
-      const label = `${esc(p.title)}${progLine(p) ? ', ' + esc(progLine(p)) : ''}, ${span(p.at, p.at + p.len)}${now ? `, on now, ${p.at + p.len - NOW} minutes left` : ''}${p.fresh ? ', new' : ''}${p.live ? ', live' : ''}${isRecorded(p) && !past ? (p.recording ? ', recording now' : ', will record') : ''}`;
+      const art = wk && w >= 240 ? `<img class="lv-cell-art" src="${esc(wk.art)}" alt="" loading="lazy" onerror="this.remove()">` : '';
+      const rec = isRecorded(p) && !past ? `<i class="lv-dot" title="${recNow(p) ? 'Recording now' : 'Will record'}"></i>` : '';
+      const label = `${esc(p.title)}${progLine(p) ? ', ' + esc(progLine(p)) : ''}, ${span(p.at, p.at + p.len)}${now ? `, on now, ${p.at + p.len - NOW} minutes left` : ''}${p.fresh ? ', new' : ''}${p.live ? ', live' : ''}${isRecorded(p) && !past ? (recNow(p) ? ', recording now' : ', will record') : ''}`;
       return `<button type="button" class="lv-cell${now ? ' is-now' : ''}${past ? ' is-past' : ''}${art ? ' has-art' : ''}${p.conflict && !S.fixed ? ' is-clash' : ''}" style="left:${x}px;width:${w}px" data-lv-program="${p.id}" tabindex="-1" aria-label="${label}" role="gridcell">
         ${art}<span class="lv-cell-text"><strong>${rec}${esc(p.title)}</strong><small>${now ? `${p.at + p.len - NOW} min left` : clock(p.at)}${progLine(p) && w > 120 ? ' · ' + esc(progLine(p)) : ''}</small></span>${tags(p) && w > 100 ? `<span class="lv-cell-tags">${tags(p)}</span>` : ''}
         ${now ? `<span class="lv-cell-progress" style="width:${pct}%"></span>` : ''}</button>`;
@@ -384,13 +396,15 @@
     </div>`;
   }
   // One stop in the tab order for the whole guide; the arrows move within it.
-  function mountGuide(focusId) {
+  // Where today's guide opens and where Now goes back to: the half hour at least 30 minutes before now.
+  const nowLeft = () => (Math.floor((NOW - 30) / 30) * 30 - FROM) * PPM();
+  function mountGuide(focusId, keepX) {
     const g = view.querySelector('[data-lv-guide]'); if (!g) return;
     const sc = g.querySelector('.lv-guide-scroll');
     const nowX = (NOW - FROM) * PPM();
     // Today opens at the half hour at least 30 minutes before now, so what's on keeps its title; another day at 6 PM.
-    const target = S.day === 0 ? (Math.floor((NOW - 30) / 30) * 30 - FROM) * PPM() : (18 * 60 - FROM) * PPM();
-    sc.scrollLeft = target;
+    const target = S.day === 0 ? nowLeft() : (18 * 60 - FROM) * PPM();
+    sc.scrollLeft = keepX ?? target;
     // A section's heading spans what's in view, not the whole day.
     const fit = () => g.style.setProperty('--scw', sc.clientWidth + 'px'); fit(); new ResizeObserver(fit).observe(sc);
     // A program that began before the left edge keeps its title in view, as a TV guide's does.
@@ -474,7 +488,7 @@
     const now = d === 0 && p.at <= NOW && NOW < p.at + p.len, past = d === 0 && p.at + p.len <= NOW;
     const pct = now ? Math.round((NOW - p.at) / p.len * 100) : 0;
     const r = p.rule && ruleById(p.rule), lim = limits();
-    const recState = p.recording ? 'Recording now' : r ? (seesRule(r) ? (r.kind === 'series' ? `Will record: your “${esc(r.title)}” rule` : 'Will record') : 'Another profile records this') : S.recording[p.id] === 'series' ? 'Will record: the series' : S.recording[p.id] ? 'Will record' : '';
+    const recState = !isRecorded(p) ? '' : recNow(p) ? 'Recording now' : r && seesRule(r) ? (r.kind === 'series' ? `Will record: your “${esc(r.title)}” rule` : 'Will record') : S.recording[p.id] === 'series' ? 'Will record: the series' : S.recording[p.id] ? 'Will record' : '';
     const others = wk?.kind === 'episode' || wk?.kind === 'film' ? airings(p).slice(0, 3) : [];
     const series = wk?.kind === 'episode' || /S\d+ E\d+/.test(p.line || '');
     // Without a picture (no match, or none found), the channel's plate stands in.
@@ -491,7 +505,7 @@
         ${c.offline ? `<div class="lv-notice trouble">${icon('offline')}<p><strong>${esc(c.name)} is offline.</strong> None of its feeds is playing right now; Bosh keeps trying them.</p></div>` : ''}
         <div class="lv-dlg-actions">
           ${now ? `<a class="lv-btn primary" href="#live/watch/${c.id}" data-lv-go>${icon('play')}Watch</a>` : ''}
-          ${!past && lim.record && !p.rule && !S.recording[p.id] ? `<button type="button" class="lv-btn ${now ? 'secondary' : 'primary'}" data-lv-record="${p.id}">${icon('rec')}${wk?.kind === 'film' ? 'Record this movie' : 'Record'}</button>${series ? `<button type="button" class="lv-btn secondary" data-lv-record-series="${p.id}">${icon('series')}Record series</button>` : ''}` : ''}
+          ${!past && lim.record && !isRecorded(p) ? `<button type="button" class="lv-btn ${now ? 'secondary' : 'primary'}" data-lv-record="${p.id}">${icon('rec')}${wk?.kind === 'film' ? 'Record this movie' : 'Record'}</button>${series ? `<button type="button" class="lv-btn secondary" data-lv-record-series="${p.id}">${icon('series')}Record series</button>` : ''}` : ''}
           ${!past && lim.record && (S.recording[p.id] || (r && seesRule(r))) ? `<a class="lv-btn secondary" href="#live/rule/${r ? r.id : 'new-' + p.id}" data-lv-go>${icon('pencil')}${r?.kind === 'series' ? 'Change the rule' : 'Recording options'}</a>${S.recording[p.id] ? `<button type="button" class="lv-btn quiet" data-lv-unrecord="${p.id}">Don’t record</button>` : ''}` : ''}
           ${wk ? `<a class="lv-btn quiet lv-dlg-work" href="${wk.href}" data-lv-go>${icon(wk.kind === 'film' ? 'film' : 'tv')}${wk.kind === 'episode' ? `${esc(wk.title)} in your library` : 'In your library'}${icon('right')}</a>` : ''}
         </div>
@@ -511,7 +525,8 @@
     dlgReturn = document.activeElement?.closest?.('main, .player') ? document.activeElement : dlgReturn;
     if (!dlg.open) dlg.showModal();
     (dlg.querySelector('h2') || dlg).setAttribute('tabindex', '-1');
-    dlg.querySelector('.lv-dlg-actions .lv-btn, [autofocus], h2')?.focus();
+    // The first action, else the rule's chosen kind, else the heading (querySelector would take whichever comes first in the page).
+    (dlg.querySelector('.lv-dlg-actions .lv-btn') || dlg.querySelector('[autofocus]') || dlg.querySelector('[name=lv-kind]:checked') || dlg.querySelector('h2'))?.focus();
   }
 
   /* ---------- A recording rule ---------- */
@@ -586,13 +601,13 @@
     const who = x => seesRule(x.r) ? (mock.admin && !mine(x.r) ? `${esc(nameOf(x.r.by))}’s` : 'Your') : 'Another profile’s';
     return `<section class="lv-clash" aria-labelledby="clash-h">
       <div class="lv-clash-head">${icon('alert')}<div><h2 id="clash-h">${dayLabel(k.day)} at ${clock(k.at)}: 3 recordings, 2 connections</h2>
-        <p>${esc(k.provider.name)} plays 2 channels at once. The lowest priority, <strong>${esc(missed.p.title)}</strong>, will be missed unless something changes.</p></div></div>
+        <p>${esc(k.provider.name)} plays 2 channels at once. The lowest priority, <strong>${seesRule(missed.r) ? esc(missed.p.title) : 'another recording'}</strong>, will be missed unless something changes.</p></div></div>
       <ol class="lv-clash-list">${k.list.map(x => `<li class="${x === missed ? 'is-out' : ''}"><span class="lv-clash-bar" style="--a:${(x.p.at - 1200) / 180};--b:${(x.p.at + x.p.len - 1200) / 180}"><i></i></span>
         <span><strong>${seesRule(x.r) ? esc(x.p.title) : 'Another recording'}</strong><small>${span(x.p.at - x.r.before, x.p.at + x.p.len + x.r.after)} · ${seesRule(x.r) ? esc(chLabel(x.c)) + ' · ' : ''}${who(x)} rule, ${PRI[x.r.priority].toLowerCase()} priority</small></span>
         ${x === missed ? '<span class="lv-will-miss">Will be missed</span>' : '<span class="lv-sched">Records</span>'}</li>`).join('')}</ol>
       ${canFix ? `<div class="lv-clash-fixes"><p class="lv-clash-label">Ways to fix it</p>
-        ${later ? `<button type="button" class="lv-fix" data-lv-fix="airing"><strong>Record another airing</strong><small>${dayLabel(later.day)} at ${clock(later.at)} on ${esc(chLabel(chById(later.ch)))}. Nothing else needs Northwind IPTV then.</small></button>` : ''}
-        <button type="button" class="lv-fix" data-lv-fix="priority"><strong>Raise ${esc(missed.p.title)}’s priority</strong><small>Then ${esc(k.list[1].p.title)}${seesRule(k.list[1].r) ? '' : ' (another recording)'} is missed instead.</small></button>
+        ${later && !S.fixed ? `<button type="button" class="lv-fix" data-lv-fix="airing"><strong>Record another airing</strong><small>${dayLabel(later.day)} at ${clock(later.at)} on ${esc(chLabel(chById(later.ch)))}. Nothing else needs Northwind IPTV then.</small></button>` : ''}
+        ${S.fixed ? '' : `<button type="button" class="lv-fix" data-lv-fix="priority"><strong>Raise ${esc(missed.p.title)}’s priority</strong><small>Then ${seesRule(k.list[1].r) ? esc(k.list[1].p.title) : 'another recording'} is missed instead.</small></button>`}
         <a class="lv-fix" href="#settings/live-tv"><strong>${mock.admin ? 'Add a connection' : 'Ask for another connection'}</strong><small>${mock.admin ? 'A second provider for these channels, or a bigger plan with Northwind.' : 'An administrator can add a provider.'}</small></a>
       </div>` : `<p class="lv-clash-label">${mock.admin ? '' : 'It isn’t yours to change: ask whoever made the rule.'}</p>`}
     </section>`;
@@ -661,7 +676,8 @@
     LP.timer = setInterval(tick, 1000);
     if (sample === 'failover') setTimeout(() => { LP.failedOver = false; drawNotice(); }, 9000);
     // A card's first focus is its way on (Choose another channel, Next channel), never Take over: one press on a remote mustn't stop someone's picture.
-    lp.querySelector(LP.state ? '.p-card-actions .p-action, .p-card-actions a, .p-card h3' : '[data-lv-p="toggle"]')?.focus();
+    // After the router's own focus on main, which runs once this render returns.
+    setTimeout(() => (LP.state ? lp.querySelector('.p-card-actions .p-action') || lp.querySelector('.p-card-actions a') : lp.querySelector('[data-lv-p="toggle"]'))?.focus());
   }
   function closePlayer(to = '#live') {
     clearInterval(LP.timer); lp.hidden = true; lp.innerHTML = ''; document.body.classList.remove('player-full');
@@ -677,14 +693,14 @@
   function drawPlayer() {
     const c = chById(LP.ch), p = onNow(c), n = p && nextOf(c, p), wk = workOf(p);
     const up = neighbor(c, -1), down = neighbor(c, 1);
-    const rec = p && (p.recording || S.recording[p.id] || (p.rule && ruleById(p.rule)));
+    const rec = p && isRecorded(p);
     lp.className = 'player lv-player' + (LP.paused ? ' is-paused' : '') + (LP.state ? ' is-blocked' : '');
     lp.innerHTML = `
       <div class="p-frame">${frameFor(c, p)}</div>
       <div class="p-scrim" aria-hidden="true"></div>
       <div class="p-top">
         <button class="p-button" data-lv-p="close" aria-label="Back to the guide (stops watching)" title="Back to the guide">${icon('left')}</button>
-        <div class="p-titles lv-ptitles">${logo(c)}<div><h2>${esc(p?.title || c.name)}${rec ? ` <span class="lv-prec">${recMark(p.recording ? 'Recording' : 'Will record')}</span>` : ''}</h2><p>${esc(chLabel(c))}${p ? ` · ${progLine(p) ? esc(progLine(p)) + ' · ' : ''}${span(p.at, p.at + p.len)}` : ''}</p></div></div>
+        <div class="p-titles lv-ptitles">${logo(c)}<div><h2>${esc(p?.title || c.name)}${rec ? ` <span class="lv-prec">${recMark(recNow(p) ? 'Recording' : 'Will record')}</span>` : ''}</h2><p>${esc(chLabel(c))}${p ? ` · ${progLine(p) ? esc(progLine(p)) + ' · ' : ''}${span(p.at, p.at + p.len)}` : ''}</p></div></div>
         <button class="p-button" data-lv-p="help" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">${icon('keyboard')}</button>
       </div>
       <div class="p-center"><button class="p-button p-big" data-lv-p="toggle" aria-label="${LP.paused ? 'Play' : 'Pause'}">${filled(LP.paused ? 'play' : 'pause')}</button></div>
@@ -718,7 +734,7 @@
       ${playerGuide(c)}
       <div class="p-overlay"${LP.state ? '' : ' hidden'}>${LP.state ? blockCard(c, p) : ''}</div>
       <div class="p-help" role="dialog" aria-modal="true" aria-labelledby="lv-help-title" hidden><div class="p-help-card"><div class="p-view-head"><h3 id="lv-help-title">Keyboard shortcuts</h3><button class="p-button" data-lv-p="help-close" aria-label="Close keyboard shortcuts">${icon('close')}</button></div>
-        <dl class="p-keys">${[['<kbd>Space</kbd> or <kbd>K</kbd>', 'Pause, or play from where you paused'], ['<kbd>J</kbd> and <kbd>L</kbd>', 'Back or forward 10 seconds, within the pause buffer'], ['<kbd>E</kbd>', 'Back to live'], ['<kbd>Page Up</kbd> and <kbd>Page Down</kbd>', 'Channel up or down'], ['<kbd>G</kbd>', 'The guide over the picture'], ['<kbd>R</kbd>', 'Record'], ['<kbd>F</kbd>', 'Full screen'], ['<kbd>M</kbd>', 'Mute'], ['<kbd>Esc</kbd>', 'Close a panel, or back to the guide']].map(([k, d]) => `<div><dt>${k}</dt><dd>${d}</dd></div>`).join('')}</dl></div></div>
+        <dl class="p-keys">${[['<kbd>Space</kbd> or <kbd>K</kbd>', 'Pause, or play from where you paused'], ['<kbd>J</kbd> and <kbd>L</kbd>, or <kbd>←</kbd> and <kbd>→</kbd>', 'Back or forward 10 seconds, within the pause buffer'], ['<kbd>E</kbd>', 'Back to live'], ['<kbd>Page Up</kbd> and <kbd>Page Down</kbd>', 'Channel up or down'], ['<kbd>G</kbd>', 'The guide over the picture'], ['<kbd>R</kbd>', 'Record'], ['<kbd>F</kbd>', 'Full screen'], ['<kbd>M</kbd>', 'Mute'], ['<kbd>Esc</kbd>', 'Close a panel, or back to the guide']].map(([k, d]) => `<div><dt>${k}</dt><dd>${d}</dd></div>`).join('')}</dl></div></div>
       <p class="p-sr" aria-live="polite" data-lv-live></p>`;
     drawSeek(); drawNotice();
     if (LP.panel === 'guide') lp.querySelector('.lv-pg-row.is-here')?.scrollIntoView({ block: 'center' });
@@ -757,10 +773,10 @@
   function recordPanel(c, p) {
     if (!p || !limits().record) return '';
     const series = !!workOf(p) && workOf(p).kind === 'episode' || /S\d+ E\d+/.test(p.line || '');
-    const has = p.rule || S.recording[p.id];
+    const has = isRecorded(p);
     return `<div class="p-panel lv-recpanel" id="lv-record" role="dialog" aria-label="Record" ${LP.panel === 'record' ? '' : 'hidden'}>
       <div class="p-view-head p-sheet-head"><h3>Record</h3><button class="p-quiet p-done" data-lv-p="panel-close">Done</button></div>
-      ${has ? `<p class="p-hint">${recMark(p.recording ? 'Recording now' : 'Will record')} ${p.rule ? `by the “${esc(ruleById(p.rule).title)}” rule` : ''}, to ${clock(p.at + p.len + 2)}.</p>
+      ${has ? `<p class="p-hint">${recMark(recNow(p) ? 'Recording now' : 'Will record')} ${ruleOf(p) && seesRule(ruleOf(p)) ? `by the “${esc(ruleOf(p).title)}” rule` : ''}, to ${clock(p.at + p.len + 2)}.</p>
         <div class="p-rows"><a class="p-row" href="#live/rule/${p.rule || 'new-' + p.id}">${icon('pencil')}${p.rule ? 'Change the rule' : 'Recording options'}${icon('right')}</a>${S.recording[p.id] ? `<button class="p-row" data-lv-p="unrecord">${icon('close')}Stop recording this</button>` : ''}</div>`
       : `<div class="p-rows lv-recrows">
           <button class="p-row" data-lv-p="rec-one">${icon('rec')}<span>This ${workOf(p)?.kind === 'film' ? 'movie' : 'program'}<small>${esc(p.title)}, from ${clock(p.at)}: what’s aired is in the buffer only, so it starts from now</small></span></button>
@@ -827,7 +843,7 @@
       case 'retry': return drawPlayer();
       case 'help': lp.querySelector('.p-help').hidden = false; lp.querySelector('[data-lv-p="help-close"]').focus(); return;
       case 'help-close': lp.querySelector('.p-help').hidden = true; lp.querySelector('[data-lv-p="help"]').focus(); return;
-      case 'mute': LP.muted = !LP.muted; t.setAttribute('aria-pressed', LP.muted); return say(LP.muted ? 'Muted.' : 'Sound on.');
+      case 'mute': LP.muted = !LP.muted; (t || lp.querySelector('[data-lv-p="mute"]'))?.setAttribute('aria-pressed', LP.muted); return say(LP.muted ? 'Muted.' : 'Sound on.');
       case 'full': return say('Full screen.');
       case 'tracks': return say('Audio and subtitles: English, stereo. Subtitles off.');
     }
@@ -837,8 +853,10 @@
     if (lp.hidden || e.target.closest?.('input,select,textarea') || e.metaKey || e.ctrlKey || e.altKey) return;
     const k = e.key;
     if (k === 'Escape') { if (!lp.querySelector('.p-help').hidden) return act('help-close'); if (LP.panel) return act('panel-close'); return act('close'); }
-    const map = { ' ': 'toggle', k: 'toggle', K: 'toggle', j: 'back10', J: 'back10', l: 'fwd10', L: 'fwd10', e: 'live', E: 'live', g: 'guide', G: 'guide', r: 'record', R: 'record', m: 'mute', M: 'mute', f: 'full', F: 'full', PageUp: 'ch-up', PageDown: 'ch-down', '?': 'help', ChannelUp: 'ch-up', ChannelDown: 'ch-down' };
+    const map = { ' ': 'toggle', k: 'toggle', K: 'toggle', j: 'back10', J: 'back10', l: 'fwd10', L: 'fwd10', e: 'live', E: 'live', g: 'guide', G: 'guide', r: 'record', R: 'record', m: 'mute', M: 'mute', ArrowLeft: 'back10', ArrowRight: 'fwd10', f: 'full', F: 'full', PageUp: 'ch-up', PageDown: 'ch-down', '?': 'help', ChannelUp: 'ch-up', ChannelDown: 'ch-down' };
     if (k === ' ' && e.target.closest?.('button,a')) return;
+    // The arrows seek in the buffer only from the bar or with nothing focused; on a button they move focus (tv.js).
+    if ((k === 'ArrowLeft' || k === 'ArrowRight') && e.target.closest?.('button,a')) return;
     if (map[k] && !(LP.state && !['ch-up', 'ch-down', 'guide'].includes(map[k]))) { e.preventDefault(); act(map[k]); }
   });
 
@@ -848,7 +866,8 @@
   function render(parts) {
     const [, sub = '', a = ''] = parts;
     view.classList.add('lv-page');
-    if (sub !== 'watch' && !lp.hidden) closePlayer(null);
+    // A rule opened from the player's Record opens over it; anything else leaves the player.
+    if (sub !== 'watch' && !(sub === 'rule' && !lp.hidden) && !lp.hidden) closePlayer(null);
     if (!limits().live) { view.innerHTML = notAllowed(); return; }
     if (S.noProviders) { view.innerHTML = notSetUp(); return; }
     if (sub === 'watch') {
@@ -868,6 +887,7 @@
         const wk = workOf(p);
         ruleDialog({ kind: wk?.kind === 'film' ? 'program' : kind, title: wk?.kind === 'episode' ? wk.title : p.title, channel: kind === 'series' ? 'any' : p.ch, episodes: 'all', before: 0, after: 2, keep: 'all', priority: 'normal', library: wk?.kind === 'film' ? 'Movies' : 'TV Shows' }, p);
       } else { const r = ruleById(a); if (!r) return; ruleDialog(r, null); }
+      if (!lp.hidden && LP.ch) dlg.dataset.back = `#live/watch/${LP.ch}`;
       openDialog();
       return;
     }
@@ -892,25 +912,34 @@
     if (star) { const id = star.dataset.lvStar; S.favorites.has(id) ? S.favorites.delete(id) : S.favorites.add(id); const was = star.dataset.lvStar; redraw(); view.querySelector(`[data-lv-star="${was}"]`)?.focus(); return; }
     const grp = t.closest('[data-lv-group]'); if (grp) { S.group = grp.dataset.lvGroup; return redraw(); }
     const day = t.closest('[data-lv-day]'); if (day && day.getAttribute('aria-disabled') !== 'true') { location.hash = Number(day.dataset.lvDay) ? `#live/day-${day.dataset.lvDay}` : '#live'; return; }
-    if (t.closest('[data-lv-now]')) { if (S.day) { location.hash = '#live'; return; } const sc = view.querySelector('.lv-guide-scroll'); sc?.scrollTo({ left: Math.max(0, (NOW - FROM - 30) * PPM()), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); view.querySelector('.lv-cell.is-now')?.focus({ preventScroll: true }); return; }
+    if (t.closest('[data-lv-now]')) { if (S.day) { location.hash = '#live'; return; } const sc = view.querySelector('.lv-guide-scroll'); sc?.scrollTo({ left: Math.max(0, nowLeft()), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); view.querySelector('.lv-cell.is-now')?.focus({ preventScroll: true }); return; }
     if (t.closest('[data-lv-clear]')) { S.find = ''; return redraw(); }
     const rec = t.closest('[data-lv-record]'); if (rec) { const p = progById(rec.dataset.lvRecord); S.recording[p.id] = 'program'; programDialog(p); openDialog(); dlg.querySelector('.lv-dlg-rec')?.setAttribute('role', 'status'); refreshUnder(); return; }
     const recS = t.closest('[data-lv-record-series]'); if (recS) { dlg.close(); location.hash = `#live/rule/series-${recS.dataset.lvRecordSeries}`; return; }
     const un = t.closest('[data-lv-unrecord]'); if (un) { const p = progById(un.dataset.lvUnrecord); delete S.recording[p.id]; programDialog(p); openDialog(); refreshUnder(); return; }
     const save = t.closest('[data-lv-save-rule]');
-    if (save) { e.preventDefault(); const pid = save.dataset.program; if (pid) S.recording[pid] = dlg.querySelector('[name=lv-kind]:checked')?.value === 'series' ? 'series' : 'program'; const r = ruleById(save.dataset.lvSaveRule); if (r) { r.priority = dlg.querySelector('[name=lv-pri]:checked').value; if (r.id === 'r-lasso' && r.priority !== 'low') S.fixed = 'priority'; } S.flash = r ? `Saved the “${esc(r.title)}” rule.` : 'Recording added.'; dlg.close(); location.hash = '#live/recordings'; return; }
-    const drop = t.closest('[data-lv-drop-rule]'); if (drop) { const i = RULES.findIndex(r => r.id === drop.dataset.lvDropRule); const [r] = RULES.splice(i, 1); S.flash = `Stopped the “${esc(r.title)}” rule. What it recorded stays in your library.`; dlg.close(); location.hash = '#live/recordings/rules'; return; }
+    if (save) { e.preventDefault(); const pid = save.dataset.program; if (pid) S.recording[pid] = dlg.querySelector('[name=lv-kind]:checked')?.value === 'series' ? 'series' : 'program'; const r = ruleById(save.dataset.lvSaveRule); if (r) { r.priority = dlg.querySelector('[name=lv-pri]:checked').value; if (r.id === 'r-lasso' && r.priority === 'high') S.fixed = 'priority'; } S.flash = r ? `Saved the “${esc(r.title)}” rule.` : 'Recording added.'; const fromPlayer = !lp.hidden && dlg.dataset.back?.startsWith('#live/watch/') ? dlg.dataset.back : ''; dlg.close(); location.hash = fromPlayer || '#live/recordings'; return; }
+    const drop = t.closest('[data-lv-drop-rule]');
+    // Stopping a rule asks first, in place: the button turns into the question.
+    if (drop && !drop.dataset.sure) { drop.dataset.sure = '1'; drop.textContent = 'Yes, stop it: what it recorded stays'; drop.focus(); return; }
+    if (drop) { const i = RULES.findIndex(r => r.id === drop.dataset.lvDropRule); const [r] = RULES.splice(i, 1); S.flash = `Stopped the “${esc(r.title)}” rule. What it recorded stays in your library.`; dlg.close(); location.hash = '#live/recordings/rules'; return; }
     const fix = t.closest('[data-lv-fix]');
     if (fix) { S.fixed = fix.dataset.lvFix; if (S.fixed === 'priority') { ruleById('r-lasso').priority = 'high'; ruleById('r-desk').priority = 'normal'; } S.flash = S.fixed === 'airing' ? 'Ted Lasso records on Friday at 11:05 PM instead. Thursday’s conflict is gone.' : 'Ted Lasso is high priority now. The Night Desk will be missed on Thursday.'; route(); view.querySelector('.lv-notice.good')?.focus(); return; }
   });
   // A change in the dialog redraws the guide under it, so its marks agree.
-  function refreshUnder() { const sc = view.querySelector('.lv-guide-scroll'); const x = sc?.scrollLeft; if (view.querySelector('[data-lv-guide]')) { view.innerHTML = guidePage(); const s2 = view.querySelector('.lv-guide-scroll'); if (s2 && x != null) s2.scrollLeft = x; } }
+  function refreshUnder() {
+    const sc = view.querySelector('.lv-guide-scroll'); if (!sc || !view.querySelector('[data-lv-guide]')) return;
+    const x = sc.scrollLeft, back = dlgReturn?.dataset?.lvProgram;
+    view.innerHTML = guidePage(); mountGuide(undefined, x);
+    // The dialog gives focus back to the same program, now redrawn.
+    if (back) dlgReturn = view.querySelector(`[data-lv-program="${CSS.escape(back)}"]`) || dlgReturn;
+  }
   document.addEventListener('input', e => {
     const f = e.target.closest('[data-lv-find]'); if (!f) return;
     S.find = f.value; const pos = f.selectionStart;
     const sc = view.querySelector('.lv-guide-scroll')?.scrollLeft;
     view.innerHTML = location.hash.startsWith('#live/channels') ? channelsPage() : guidePage();
-    const s2 = view.querySelector('.lv-guide-scroll'); if (s2 && sc != null) s2.scrollLeft = sc; else mountGuide();
+    if (view.querySelector('[data-lv-guide]')) mountGuide(undefined, sc);
     const nf = view.querySelector('[data-lv-find]'); nf.focus(); nf.setSelectionRange(pos, pos);
   });
   view.addEventListener('keydown', e => {
@@ -948,6 +977,8 @@
         file: { ...files, path: '/volume1/media/Kids/Home Alone (1990)/Home Alone (1990) - recorded 2026-11-20.ts', video: 'H.264 High · 1280×720 · 59.94 fps · 4.2 Mbps', audio: ['English · AAC 2.0 (default)', 'Spanish · AAC 2.0'], probed: '2026-11-21T01:52' } },
     ];
   }
+  // Thursday's Ted Lasso (S4 E3) isn't in the library, so Priya's series rule wants it.
+  { const e = (typeof shows !== 'undefined' ? shows : []).find(s => s.id === 'show-ted-lasso')?.seasons.find(s => s.number === 4)?.episodes.find(x => x[0] === 3); if (e) e[6] = { ...(e[6] || {}), missing: true }; }
   window.boshLive = { PROVIDERS, GROUPS, CH, chById, programs, onNow, logo, icon, filled, clock, NOW, S, RULES, limits, clearPrograms, recMark, nameOf };
 
   /* ---------- The mockup's controls ---------- */
