@@ -2,9 +2,10 @@ name: Packages
 
 # The release archives, the Synology package and the Docker images
 # (specs/practices.md#ci), from Pley's server workflow. Built on pull
-# requests that change the packaging, and by hand (Actions -> Packages -> Run workflow), which also builds the
-# macOS archive and, on main, publishes the image to GitHub's registry as
-# ghcr.io/<owner>/bosh:main and :sha-<commit>.
+# requests that change the packaging, and by hand (Actions -> Packages ->
+# Run workflow), which also builds the macOS archive and, on main,
+# publishes the image to GitHub's registry as ghcr.io/<owner>/bosh:main
+# and :sha-<commit>.
 #
 # While the repository is private, to save Actions minutes: not on every
 # change to the crates, and macOS only by hand. The release workflow, with
