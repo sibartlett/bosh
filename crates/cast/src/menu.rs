@@ -90,6 +90,12 @@ impl Target for CastTarget {
         self.casting().map(|c| c.target_state(&self.key, None)).unwrap_or_default()
     }
 
+    fn session(&self) -> Option<Uuid> {
+        let casting = self.casting()?;
+        let state = casting.state();
+        state.sessions.iter().find(|(_, live)| live.device.key() == self.key).map(|(session, _)| *session)
+    }
+
     fn state_for(&self, who: &Who) -> TargetState {
         self.casting().map(|c| c.target_state(&self.key, Some(who.profile))).unwrap_or_default()
     }
@@ -106,13 +112,13 @@ impl Target for CastTarget {
             let casting = self.casting().ok_or(TargetError::Gone)?;
             let caster = Caster { account: from.account, profile: from.profile };
             match command {
-                Command::Play { work, start_ms, copy, audio, subtitles, .. } => {
+                Command::Play { work, start_ms, copy, audio, subtitles, queue_from, .. } => {
                     let subtitles = match subtitles {
                         None => SubtitlesAsked::Unasked,
                         Some(None) => SubtitlesAsked::Off,
                         Some(Some(track)) => SubtitlesAsked::Track(track),
                     };
-                    let cast = Cast { device: self.key.clone(), work, start_ms, copy, audio, subtitles };
+                    let cast = Cast { device: self.key.clone(), work, start_ms, copy, audio, subtitles, queue_from };
                     casting.play_on(caster, cast).await
                 }
                 Command::Pause => casting.control_device(&self.key, Control::Pause, from).await,

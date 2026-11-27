@@ -49,7 +49,25 @@ pub struct Profile {
     pub subtitle_language: Option<String>,
     /// Its theme, font set and text size: its own, set only by itself.
     pub appearance: Appearance,
+    /// How it plays: its own, set only by itself.
+    pub playing: Playing,
     pub created: i64,
+}
+
+/// How a profile plays (playback.md#the-queue): its own, set only by
+/// itself, and kept on the server so it follows the profile to every
+/// screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Playing {
+    /// What's next in the queue plays after a 10-second count at the
+    /// credits; on by default.
+    pub autoplay: bool,
+}
+
+impl Default for Playing {
+    fn default() -> Self {
+        Self { autoplay: true }
+    }
 }
 
 /// A fixed list of names, the first the default: what a profile's
@@ -243,6 +261,8 @@ pub struct ProfileChange {
     pub subtitle_language: Option<Option<String>>,
     /// The profile's own alone: refused from any other profile's session.
     pub appearance: AppearanceChange,
+    /// Its autoplay: the profile's own alone, as its appearance.
+    pub autoplay: Option<bool>,
 }
 
 /// A picture to keep for a profile.
@@ -304,7 +324,7 @@ impl Accounts {
             r#"SELECT p.id AS "id: Uuid", p.account_id AS "account: Uuid", p.name, p.role, p.main AS "main: bool",
                       p.pin_hash IS NOT NULL AS "has_pin!: bool", pp.updated AS picture,
                       p.language, p.audio_language, p.subtitles, p.subtitle_language, p.created,
-                      p.theme, p.fonts, p.text_size
+                      p.theme, p.fonts, p.text_size, p.autoplay AS "autoplay: bool"
                FROM profiles p LEFT JOIN profile_pictures pp ON pp.profile_id = p.id
                WHERE ?1 IS NULL OR p.account_id = ?1
                ORDER BY p.main DESC, p.created, p.id"#,
@@ -327,9 +347,19 @@ impl Accounts {
                 subtitles: Subtitles::from_name(&row.subtitles).unwrap_or_default(),
                 subtitle_language: row.subtitle_language,
                 appearance: Appearance::kept(&row.theme, &row.fonts, &row.text_size),
+                playing: Playing { autoplay: row.autoplay },
                 created: row.created,
             })
             .collect())
+    }
+
+    /// How the profile `id` plays: its own settings, the defaults for a
+    /// profile that isn't there.
+    pub async fn playing(&self, id: Uuid) -> Result<Playing, AccountsError> {
+        let autoplay = sqlx::query_scalar!(r#"SELECT autoplay AS "autoplay: bool" FROM profiles WHERE id = ?1"#, id)
+            .fetch_optional(self.inner.db.read())
+            .await?;
+        Ok(autoplay.map_or_else(Playing::default, |autoplay| Playing { autoplay }))
     }
 
     /// The profile `id`, if there is one.
@@ -800,6 +830,10 @@ impl Accounts {
         if !change.appearance.is_empty() && viewer.profile != id {
             return Err(AccountsError::Forbidden(Forbid::AppearanceNotYours));
         }
+        // So is how it plays (playback.md#the-queue).
+        if change.autoplay.is_some() && viewer.profile != id {
+            return Err(AccountsError::Forbidden(Forbid::PlayingNotYours));
+        }
         let theme =
             checked_name("appearance.theme", change.appearance.theme.as_deref(), Theme::from_name, Theme::name)?;
         let fonts =
@@ -837,6 +871,9 @@ impl Accounts {
         }
         if let Some(size) = size {
             sqlx::query!("UPDATE profiles SET text_size = ?2 WHERE id = ?1", id, size).execute(&mut *tx).await?;
+        }
+        if let Some(autoplay) = change.autoplay {
+            sqlx::query!("UPDATE profiles SET autoplay = ?2 WHERE id = ?1", id, autoplay).execute(&mut *tx).await?;
         }
         tx.commit().await?;
         self.profile_row(id).await?.ok_or(AccountsError::NotFound)

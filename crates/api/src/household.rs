@@ -7,7 +7,7 @@
 //! those are the limits' routes', for administrators and main profiles.
 
 use accounts::household::{
-    Account, AccountChange, Appearance, AppearanceChange, FontSet, Profile, ProfileChange, Session, Subtitles,
+    Account, AccountChange, Appearance, AppearanceChange, FontSet, Playing, Profile, ProfileChange, Session, Subtitles,
     TextSize, Theme,
 };
 use std::collections::HashSet;
@@ -122,6 +122,21 @@ impl From<Appearance> for AppearanceView {
     }
 }
 
+/// How a profile plays, wherever it watches: set only by itself
+/// (playback.md#the-queue).
+#[derive(Serialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PlayingView {
+    /// What's next in the queue plays after a 10-second count at the
+    /// credits.
+    autoplay: bool,
+}
+
+impl From<Playing> for PlayingView {
+    fn from(p: Playing) -> Self {
+        Self { autoplay: p.autoplay }
+    }
+}
+
 /// A profile: who is watching. Never its limits.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct ProfileView {
@@ -143,6 +158,7 @@ pub(crate) struct ProfileView {
     /// Subtitles' language; none for the profile's own.
     subtitle_language: Option<String>,
     appearance: AppearanceView,
+    playing: PlayingView,
     created: String,
 }
 
@@ -165,6 +181,7 @@ impl From<Profile> for ProfileView {
             subtitles: p.subtitles.into(),
             subtitle_language: p.subtitle_language,
             appearance: p.appearance.into(),
+            playing: p.playing.into(),
             created: rfc3339(p.created),
         }
     }
@@ -557,6 +574,18 @@ pub(crate) struct ProfileChangeRequest {
     /// Its theme, font set and text size: only what changes. The profile's
     /// own alone, from its own session; refused from any other's.
     appearance: Option<AppearanceChangeRequest>,
+    /// How it plays: only what changes. The profile's own alone, as its
+    /// appearance.
+    playing: Option<PlayingChangeRequest>,
+}
+
+/// A change to how a profile plays: each left out to keep it.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PlayingChangeRequest {
+    /// What's next in the queue plays after a 10-second count at the
+    /// credits.
+    autoplay: Option<bool>,
 }
 
 /// A change to a profile's appearance: each a name from its list, or left
@@ -609,6 +638,7 @@ pub(crate) async fn change_profile(
             .appearance
             .map(|a| AppearanceChange { theme: a.theme, fonts: a.fonts, size: a.size })
             .unwrap_or_default(),
+        autoplay: request.playing.and_then(|p| p.autoplay),
     };
     let looks = !change.appearance.is_empty();
     let changed = state.accounts.change_profile(&viewer, id, change).await;
@@ -1355,6 +1385,7 @@ mod tests {
             subtitles: Subtitles::Foreign,
             subtitle_language: None,
             appearance: Appearance::default(),
+            playing: Playing::default(),
             created: 0,
         };
         let account = Account {

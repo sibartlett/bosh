@@ -11,7 +11,8 @@
 //! ([`automatic`]) with the network's memory ([`network`]), and the
 //! subtitles chosen and how they show ([`subtitles`]), with the tracks'
 //! languages compared alike ([`language`]), and copies of several parts
-//! played as one ([`parts`]); and for Activity, History's plays
+//! played as one ([`parts`]), and each session's queue with autoplay
+//! ([`queue`], playback.md#the-queue); and for Activity, History's plays
 //! ([`history`]) and the server's numbers ([`machine`]).
 
 pub mod automatic;
@@ -29,6 +30,7 @@ pub mod parts;
 pub mod probe;
 pub mod profile;
 pub mod quality;
+pub mod queue;
 pub mod sessions;
 pub mod settings;
 pub mod sidecars;
@@ -48,6 +50,10 @@ pub use output::{AudioOut, StreamOut, VideoOut};
 pub use probe::{EVERY_LOCATION, PROBE, PROBE_EVERY, ProbeError, ProbeRun, Prober};
 pub use profile::DeviceProfile;
 pub use quality::{Offered, Quality, QualityId};
+pub use queue::{
+    ADD_AT_MOST, AUTOPLAY_COUNT_S, AddedBy, At, Autoplay, Changer, Entry, EntryKind, HeldBy, QUEUE_AT_MOST, QueueError,
+    QueueKind, QueueListener, QueueSummary, QueueView, Queued, SourceKind, SourceRef, SourceView, WhatsNext,
+};
 pub use sessions::{
     Change, Cut, Limit, LimitsNow, PlayError, PlayLimits, PlayRequest, PlayState, Playback, Played, PlayedPart,
     PlayedQuality, PlayedSubtitles, Report, Reported, SUBTITLES_FILE, StreamAnswer, StreamError, SubtitleTrack,

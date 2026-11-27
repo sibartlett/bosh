@@ -170,6 +170,7 @@ impl Setup {
             direct_only: false,
             client: playback::Client::default(),
             limits: playback::PlayLimits::default(),
+            queued: Default::default(),
         }
     }
 
@@ -179,7 +180,11 @@ impl Setup {
 
     async fn report(&self, who: Who, played: &Played, position_ms: i64, state: PlayState) -> Result<(), PlayError> {
         self.playback
-            .report(who.profile, played.session, Report { position_ms, state, measures: Measures::default() })
+            .report(
+                who.profile,
+                played.session,
+                Report { position_ms, state, measures: Measures::default(), touched: false },
+            )
             .await
             .map(|_| ())
     }
@@ -466,7 +471,7 @@ async fn what_doesnt_play_says_why() {
                 .report(
                     ALEX,
                     played.session,
-                    Report { position_ms: 0, state: PlayState::Playing, measures: Measures::default() }
+                    Report { position_ms: 0, state: PlayState::Playing, measures: Measures::default(), touched: false }
                 )
                 .await,
             Err(PlayError::NotFound)
@@ -653,7 +658,7 @@ impl Setup {
     }
 
     async fn measured(&self, who: Who, played: &Played, position_ms: i64, measures: Measures) -> Reported {
-        let report = Report { position_ms, state: PlayState::Playing, measures };
+        let report = Report { position_ms, state: PlayState::Playing, measures, touched: false };
         self.playback.report(who.profile, played.session, report).await.unwrap()
     }
 }

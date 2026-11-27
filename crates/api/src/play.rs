@@ -68,6 +68,28 @@ pub(crate) struct PlayBody {
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<i64>)]
     subtitles: Option<Option<i64>>,
+    /// The queue's entry it plays, with `replaces` (playback.md#the-queue):
+    /// it leaves Up next, and those before it stay.
+    entry: Option<Uuid>,
+    /// What it's played from: a show, a playlist or a collection, whose
+    /// next titles follow Up next. Left out (and no `entry`), the queue has
+    /// no source; Up next stays.
+    from: Option<FromBody>,
+    /// The player played it on its own, at the end of the one before
+    /// (autoplay): after three in a row with nothing touched, the next waits.
+    #[serde(default)]
+    autoplayed: bool,
+    /// The session whose queue goes with it: what played on another device
+    /// moved here (a browser's to a cast device). The profile's own only.
+    queue_from: Option<Uuid>,
+}
+
+/// What a session was started from.
+#[derive(Deserialize, ToSchema, Clone, Copy)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct FromBody {
+    kind: crate::queue::SourceKindName,
+    id: Uuid,
 }
 
 /// A field that may be null, told apart from one left out: `Some(None)`
@@ -340,6 +362,10 @@ pub(crate) struct Decision {
     /// What the stream sends, as the transcoder was asked for it and made
     /// it; null for `direct`, which sends the file as it is.
     output: Option<OutputAnswer>,
+    /// Up next's count, when this session picked up the queue the device
+    /// left earlier: said once ("Your queue from earlier is still here").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    queue_kept: Option<usize>,
 }
 
 /// What a stream sends.
@@ -570,6 +596,7 @@ impl Decision {
             }),
             subtitle_tracks: played.subtitle_tracks.iter().map(SubtitleTrackInfo::from).collect(),
             output: played.output.as_ref().map(OutputAnswer::from),
+            queue_kept: played.queue_kept,
         }
     }
 }
@@ -640,6 +667,13 @@ pub(crate) async fn play(
             user_agent: headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).map(str::to_owned),
             ..playback::Client::default()
         },
+        queued: playback::Queued {
+            entry: body.entry,
+            from: body.from.map(|f| playback::SourceRef { kind: f.kind.kind(), id: f.id }),
+            autoplayed: body.autoplayed,
+            queue_from: body.queue_from,
+            app: false,
+        },
     };
     crate::history::describe_browser(&state, &headers, body.device).await;
     match playback.play(Who { profile: viewer.profile, device: body.device }, request).await {
@@ -673,6 +707,10 @@ pub(crate) struct ReportBody {
     frames: Option<u64>,
     /// Decoder errors since the last report.
     decoder_errors: Option<u32>,
+    /// Someone touched the player since its last report (a key, a tap):
+    /// autoplay counts its titles in a row afresh.
+    #[serde(default)]
+    touched: bool,
 }
 
 /// A wait for data while the player was meant to play.
@@ -732,6 +770,26 @@ pub(crate) struct ReportAnswer {
     /// A step of Automatic: play again at `quality`, with `replaces` this
     /// session and `quality: "auto"`. Said again in each answer until then.
     change: Option<QualityChange>,
+    /// What plays next, from 30 seconds before the end (playback.md#the-queue):
+    /// played with `replaces` this session and its `entry`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    next: Option<NextAnswer>,
+}
+
+/// What plays next, near the end.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct NextAnswer {
+    entry: crate::queue::EntryAnswer,
+    /// From the source (the show, playlist or collection), rather than Up
+    /// next.
+    from_source: bool,
+    /// Count down `count_s` seconds, with Play now and Stay, then play it.
+    /// False: offer it and wait (autoplay off, or Still watching?).
+    autoplay: bool,
+    count_s: u32,
+    /// Three titles played on their own in a row: ask "Still watching?"
+    /// and wait for a press.
+    still_watching: bool,
 }
 
 /// A step of Automatic.
@@ -797,6 +855,7 @@ pub(crate) async fn report(
             ReportState::Buffering => PlayState::Buffering,
             ReportState::Stopped => PlayState::Stopped,
         },
+        touched: body.touched,
     };
     match playback.report(viewer.profile, id, report).await {
         Ok(reported) => Json(ReportAnswer {
@@ -806,6 +865,13 @@ pub(crate) async fn report(
                     Lowered::Network => LoweredFor::Network,
                     Lowered::Device => LoweredFor::Device,
                 }),
+            }),
+            next: reported.next.map(|n| NextAnswer {
+                entry: crate::queue::entry_answer(&n.entry),
+                from_source: n.from_source,
+                autoplay: n.autoplay,
+                count_s: playback::AUTOPLAY_COUNT_S,
+                still_watching: n.still_watching,
             }),
         })
         .into_response(),
@@ -836,7 +902,12 @@ pub(crate) struct LastPosition {
 /// goes on.
 pub(crate) async fn stop_at(state: &AppState, profile: Uuid, last: Option<LastPosition>) {
     let (Some(last), Some(playback)) = (last, state.playback.get()) else { return };
-    let report = Report { measures: Measures::default(), position_ms: last.position_ms, state: PlayState::Stopped };
+    let report = Report {
+        measures: Measures::default(),
+        position_ms: last.position_ms,
+        state: PlayState::Stopped,
+        touched: false,
+    };
     if let Err(err) = playback.report(profile, last.id, report).await {
         tracing::debug!("a last position wasn't taken: {err}");
     }

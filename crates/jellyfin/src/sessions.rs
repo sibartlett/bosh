@@ -187,6 +187,8 @@ pub(crate) struct SignIn {
     pub(crate) token: Uuid,
     pub(crate) who: Who,
     pub(crate) admin: bool,
+    /// The device it signed in on, as the app named it.
+    pub(crate) device_id: String,
 }
 
 impl SignIn {
@@ -195,6 +197,7 @@ impl SignIn {
             token: token.id,
             who: Who { account: token.account, profile: token.profile },
             admin: token.role.is_admin(),
+            device_id: token.device_id.clone(),
         }
     }
 }
@@ -297,6 +300,8 @@ pub(crate) struct AppTarget {
     pub(crate) id: Uuid,
     who: Who,
     token: Uuid,
+    /// The device its plays are playback's sessions on.
+    device: Uuid,
     /// Whether its profile is an administrator, as last seen: for what it
     /// may play.
     admin: AtomicBool,
@@ -404,6 +409,7 @@ impl AppTarget {
             id: inner.keys.app_target(sign_in.who.account, sign_in.token),
             who: sign_in.who,
             token: sign_in.token,
+            device: inner.keys.device(sign_in.token, &sign_in.device_id),
             admin: AtomicBool::new(sign_in.admin),
             description: Mutex::new(Description {
                 // Until it says its name.
@@ -624,6 +630,10 @@ impl targets::Target for AppTarget {
         targets::player_reach(self.who, who)
     }
 
+    fn session(&self) -> Option<Uuid> {
+        self.inner.upgrade()?.playback.live_session(self.who.profile, self.device)
+    }
+
     fn send(&self, command: Command, from: Who) -> Sent<'_> {
         Box::pin(async move {
             let inner = self.inner.upgrade().ok_or(TargetError::Gone)?;
@@ -679,7 +689,7 @@ async fn command_messages(
     };
     let messages = match command {
         Command::Play { work, start_ms, copy, audio, subtitles, .. } => {
-            let play = Play { work, start_ms, copy, audio, subtitles, by };
+            let play = Play { work, start_ms, copy, audio, subtitles, by, then: Vec::new(), command: PlayCommand::Now };
             vec![play_message(jellyfin, app, play).await?]
         }
         Command::Pause => vec![playstate_message(inner, "Pause", None, by)],
@@ -734,11 +744,16 @@ struct Play {
     audio: Option<i64>,
     subtitles: Option<Option<i64>>,
     by: Uuid,
+    /// Titles after it, for the app's own queue: those its profile sees.
+    then: Vec<Uuid>,
+    command: PlayCommand,
 }
 
 /// `Play`: the title, from where it was asked to start or else the app's
-/// profile's resume point, with the copy and tracks chosen. A title the
-/// app's profile may not see isn't sent.
+/// profile's resume point, with the copy and tracks chosen, and the titles
+/// after it the app's profile sees, with the `PlayCommand` it came with (a
+/// Jellyfin app keeps its own queue). A first title the app's profile may
+/// not see isn't sent.
 async fn play_message(jellyfin: &Jellyfin, app: &AppTarget, play: Play) -> Result<String, TargetError> {
     let inner = &jellyfin.inner;
     let broken = || TargetError::Said(targets::Refusal::Broken, i18n::Text::new("jellyfin.unreadable"));
@@ -755,9 +770,10 @@ async fn play_message(jellyfin: &Jellyfin, app: &AppTarget, play: Play) -> Resul
             Some(_) => None,
             None => inner.catalog.people_data(profile, &[play.work]).await?.get(&play.work).and_then(|d| d.resume),
         };
-        Ok::<_, catalog::CatalogError>(Some((found, resume.map(|r| r.position))))
+        let then = inner.catalog.queue_titles(&limits.access, &play.then).await?;
+        Ok::<_, catalog::CatalogError>(Some((found, resume.map(|r| r.position), then)))
     };
-    let (found, resume) = match read.await {
+    let (found, resume, then) = match read.await {
         Ok(Some(found)) => found,
         Ok(None) => {
             return Err(TargetError::Said(targets::Refusal::NotFound, i18n::Text::new("jellyfin.titleNotSeen")));
@@ -767,11 +783,14 @@ async fn play_message(jellyfin: &Jellyfin, app: &AppTarget, play: Play) -> Resul
             return Err(broken());
         }
     };
+    let ids: Vec<String> =
+        std::iter::once(play.work).chain(then.iter().map(|t| t.id).filter(|w| *w != play.work)).map(hex).collect();
     let mut data = json!({
-        "ItemIds": [hex(play.work)],
-        "PlayCommand": "PlayNow",
+        "ItemIds": ids,
+        "PlayCommand": play.command.name(),
         "ControllingUserId": hex(play.by),
     });
+    let resume = resume.filter(|_| play.command == PlayCommand::Now);
     if let Some(ms) = play.start_ms.or(resume).filter(|ms| *ms > 0) {
         data["StartPositionTicks"] = ms.saturating_mul(TICKS_PER_MS).into();
     }
@@ -1003,10 +1022,19 @@ pub(crate) struct SessionInfo {
     is_active: bool,
     supports_media_control: bool,
     supports_remote_control: bool,
-    now_playing_queue: [(); 0],
+    now_playing_queue: Vec<QueueItem>,
     has_custom_device_name: bool,
     server_id: String,
     supported_commands: Vec<String>,
+}
+
+/// An entry of a session's queue (`QueueItem`): its work, and the entry's
+/// own id.
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "PascalCase")]
+struct QueueItem {
+    id: String,
+    playlist_item_id: String,
 }
 
 #[derive(Serialize, Debug)]
@@ -1036,6 +1064,9 @@ struct PlayState {
     media_source_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     play_method: Option<&'static str>,
+    /// The queue's entry playing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    playlist_item_id: Option<String>,
     repeat_mode: &'static str,
     playback_order: &'static str,
 }
@@ -1237,7 +1268,16 @@ pub(crate) async fn session_list(
             },
             None => None,
         };
-        let seen = Seen { who, device_id: session_device, user_name, language, now: &now };
+        // Its session's queue, as its profile sees it: to the profile only
+        // (a cast device another profile casts to lists none).
+        let playback = &jellyfin.inner.playback;
+        let queue = jellyfin
+            .targets()
+            .session_of(&who, listed.id)
+            .filter(|session| playback.queue_owner(*session) == Some(who.profile))
+            .map(|session| playback.queue_items(session))
+            .unwrap_or_default();
+        let seen = Seen { who, device_id: session_device, user_name, language, now: &now, queue };
         sessions.push(session_info(jellyfin, listed, app.as_deref(), seen));
     }
     // The caller's own, as Jellyfin always lists it, though it's no
@@ -1259,7 +1299,7 @@ pub(crate) async fn session_list(
             reachable: false,
         };
         let user_name = jellyfin.inner.accounts.me(who.account, who.profile).await?.map(|me| me.profile_name);
-        let seen = Seen { who, device_id, user_name, language, now: &now };
+        let seen = Seen { who, device_id, user_name, language, now: &now, queue: Default::default() };
         sessions.push(session_info(jellyfin, listed, Some(&app), seen));
     }
     let playing = sessions.iter().filter_map(|s| s.now_playing_item.as_ref().map(|item| item.work)).collect();
@@ -1278,6 +1318,9 @@ struct Seen<'a> {
     user_name: Option<String>,
     language: &'static str,
     now: &'a str,
+    /// Its session's queue: the entry playing, and every entry by its id
+    /// and work.
+    queue: (Option<Uuid>, Vec<(Uuid, Uuid)>),
 }
 
 fn session_info(jellyfin: &Jellyfin, listed: targets::Listed, app: Option<&AppTarget>, seen: Seen<'_>) -> SessionInfo {
@@ -1310,6 +1353,7 @@ fn session_info(jellyfin: &Jellyfin, listed: targets::Listed, app: Option<&AppTa
             subtitle_stream_index: playing.map(|_| state.subtitles.unwrap_or(-1)),
             media_source_id: None,
             play_method: playing.map(|_| "DirectPlay"),
+            playlist_item_id: playing.and(seen.queue.0).map(hex),
             repeat_mode: "RepeatNone",
             playback_order: "Default",
         },
@@ -1347,7 +1391,12 @@ fn session_info(jellyfin: &Jellyfin, listed: targets::Listed, app: Option<&AppTa
         is_active: true,
         supports_media_control: control,
         supports_remote_control: control,
-        now_playing_queue: [],
+        now_playing_queue: seen
+            .queue
+            .1
+            .iter()
+            .map(|(entry, work)| QueueItem { id: hex(*work), playlist_item_id: hex(*entry) })
+            .collect(),
         has_custom_device_name: false,
         server_id: jellyfin.server_id(),
         supported_commands: commands,
@@ -1363,6 +1412,12 @@ fn session_id(id: &str) -> JfResult<Uuid> {
 /// own remote control would; answers as Jellyfin does.
 async fn send(jellyfin: &Jellyfin, caller: &Caller, id: Uuid, command: Command) -> JfResult<StatusCode> {
     let who = Who { account: caller.token.account, profile: caller.token.profile };
+    // A remote's command is someone there: autoplay's run starts again,
+    // as the server's own remote's (before it's sent, while the session it
+    // stops or replaces still holds the queue).
+    if let Some(session) = jellyfin.targets().session_of(&who, id) {
+        jellyfin.inner.playback.queue_touched_session(session);
+    }
     jellyfin.targets().send(&who, id, command).await.map_err(refused)?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -1395,35 +1450,246 @@ fn refused(err: TargetError) -> JfError {
     }
 }
 
-/// `POST /Sessions/{id}/Playing?ItemIds=…&PlayCommand=PlayNow
-/// &StartPositionTicks=…`: plays the first title on the session. Only
-/// playing now is taken: the server has no queues.
+/// A `PlayCommand` (playback.md#the-queue).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PlayCommand {
+    /// Plays the first title now; the rest go first in Up next.
+    Now,
+    /// Play next: first in Up next.
+    Next,
+    /// Add to queue: last in Up next.
+    Last,
+    /// The queue becomes the titles in a random order, the first playing.
+    Shuffle,
+}
+
+impl PlayCommand {
+    fn of(name: &str) -> Option<Self> {
+        match name.to_ascii_lowercase().as_str() {
+            "playnow" => Some(Self::Now),
+            "playnext" => Some(Self::Next),
+            "playlast" => Some(Self::Last),
+            "playshuffle" => Some(Self::Shuffle),
+            _ => None,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Now => "PlayNow",
+            Self::Next => "PlayNext",
+            Self::Last => "PlayLast",
+            Self::Shuffle => "PlayShuffle",
+        }
+    }
+}
+
+/// Titles one `POST /Sessions/{id}/Playing` names at most: as many as the
+/// queue takes at once, and with `PlayNow` the one played besides. Those
+/// past it are left out.
+const PLAY_IDS_AT_MOST: usize = playback::ADD_AT_MOST + 1;
+
+/// `POST /Sessions/{id}/Playing?ItemIds=…&PlayCommand=…&StartIndex=…
+/// &StartPositionTicks=…` ([playback.md](../../../specs/playback.md#the-queue)).
+/// `PlayNow` plays the title at `StartIndex` and puts those after it first
+/// in Up next; `PlayNext` and `PlayLast` add to Up next, to an idle player
+/// as a queue its next session takes up; `PlayShuffle` replaces the queue
+/// with the titles shuffled and plays the first. A Jellyfin app keeps its
+/// own queue: the command goes to it as it came.
 async fn play(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<String>, q: Q) -> JfResult<StatusCode> {
     let id = session_id(&id)?;
-    let command = q.get("PlayCommand").unwrap_or("PlayNow");
-    if !command.eq_ignore_ascii_case("PlayNow") {
-        return Err(JfError::BadRequest("jellyfin.notSupported"));
-    }
+    let command = PlayCommand::of(q.get("PlayCommand").unwrap_or("PlayNow"))
+        .ok_or(JfError::BadRequest("jellyfin.notSupported"))?;
     let ids = q.list("ItemIds");
-    let start = usize::try_from(q.number("StartIndex").unwrap_or(0)).unwrap_or(0);
-    let work = ids.get(start).and_then(|i| parse(i)).ok_or(JfError::BadRequest("jellyfin.noItem"))?;
-    if !jellyfin.inner.catalog.sees(&caller.limits.access, work).await? {
+    let start = match command {
+        PlayCommand::Now => usize::try_from(q.number("StartIndex").unwrap_or(0)).unwrap_or(0),
+        _ => 0,
+    };
+    let first = ids.get(start).and_then(|i| parse(i)).ok_or(JfError::BadRequest("jellyfin.noItem"))?;
+    let most = match command {
+        PlayCommand::Now => PLAY_IDS_AT_MOST,
+        PlayCommand::Next | PlayCommand::Last | PlayCommand::Shuffle => playback::ADD_AT_MOST,
+    };
+    let mut works: Vec<Uuid> = Vec::new();
+    for work in std::iter::once(first).chain(ids.iter().skip(start + 1).filter_map(|i| parse(i))) {
+        if !works.contains(&work) {
+            works.push(work);
+        }
+        if works.len() >= most {
+            break;
+        }
+    }
+    let who = Who { account: caller.token.account, profile: caller.token.profile };
+    let listed = jellyfin.targets().find(&who, id).ok_or(JfError::NotFound)?;
+    if !listed.reachable {
+        return Err(JfError::Forbidden);
+    }
+    let app = jellyfin.apps().by_target(id);
+    if let Some(app) = app {
+        return app_play(&jellyfin, &caller, &app, command, works, &q).await;
+    }
+    let playback = &jellyfin.inner.playback;
+    let session = jellyfin.targets().session_of(&who, id);
+    // Another profile's queue (a cast device it casts to) isn't this one's
+    // to change; playing now replaces what plays, as it always has, with
+    // a queue of the caller's own.
+    let others = session.is_some_and(|s| playback.queue_owner(s).is_some_and(|owner| owner != caller.token.profile));
+    if others && command != PlayCommand::Now {
+        return Err(JfError::Forbidden);
+    }
+    let session = session.filter(|_| !others);
+    let device = listed.description.device;
+    let changer = playback::Changer::Own { device: device_name(&caller.token) };
+    let access = &caller.limits.access;
+    let (play, rest) = match command {
+        PlayCommand::Next | PlayCommand::Last => {
+            let at = if command == PlayCommand::Next { playback::At::Next } else { playback::At::Last };
+            match (session, device) {
+                (Some(session), _) => playback.queue_add(session, &changer, &works, at).await.map(drop),
+                (None, Some(device)) => {
+                    playback
+                        .queue_for_device(
+                            caller.token.profile,
+                            device,
+                            &device_name(&caller.token),
+                            &works,
+                            access.clone(),
+                        )
+                        .await
+                }
+                (None, None) => return Err(JfError::Unavailable(i18n::Text::new("remote.reason.nothingPlays"))),
+            }
+            .map_err(queue_refused)?;
+            return Ok(StatusCode::NO_CONTENT);
+        }
+        PlayCommand::Shuffle => match session {
+            Some(session) => {
+                (playback.queue_replace_shuffled(session, &changer, &works).await.map_err(queue_refused)?, Vec::new())
+            }
+            None => {
+                shuffle(&mut works, &jellyfin.inner.context);
+                (works.remove(0), works)
+            }
+        },
+        PlayCommand::Now => (works.remove(0), works),
+    };
+    if !jellyfin.inner.catalog.sees(access, play).await? {
         return Err(JfError::NotFound);
     }
-    let copy = match q.get("MediaSourceId") {
-        Some(source) => crate::play::copy_named(&jellyfin, &caller.token, work, source).await?,
+    // The rest go first in Up next before the first plays: the session
+    // that plays it takes the queue of the one it replaces, or the one kept
+    // for its device. A cast device, idle, has neither: its are added once
+    // it plays.
+    let queued = !rest.is_empty() && (session.is_some() || device.is_some());
+    if queued {
+        let staged = match (session, device) {
+            (Some(session), _) => playback.queue_add(session, &changer, &rest, playback::At::Next).await.map(drop),
+            (None, Some(device)) => {
+                playback
+                    .queue_for_device(caller.token.profile, device, &device_name(&caller.token), &rest, access.clone())
+                    .await
+            }
+            (None, None) => Ok(()),
+        };
+        // The title asked for plays all the same.
+        if let Err(err) = staged {
+            tracing::debug!("titles after the one played aren't queued: {err}");
+        }
+    }
+    let copy = match q.get("MediaSourceId").filter(|_| command == PlayCommand::Now) {
+        Some(source) => crate::play::copy_named(&jellyfin, &caller.token, play, source).await?,
         None => None,
     };
-    let title = jellyfin.inner.catalog.work_to_play(&caller.limits.access, work).await?.map(|found| found.title);
+    let title = jellyfin.inner.catalog.work_to_play(access, play).await?.map(|found| found.title);
+    let now = command == PlayCommand::Now;
     let command = Command::Play {
-        work,
-        start_ms: q.number("StartPositionTicks").map(|t| (t / TICKS_PER_MS).max(0)),
+        work: play,
+        start_ms: q.number("StartPositionTicks").filter(|_| now).map(|t| (t / TICKS_PER_MS).max(0)),
         title,
         copy,
-        audio: q.number("AudioStreamIndex"),
-        subtitles: q.number("SubtitleStreamIndex").map(|i| (i >= 0).then_some(i)),
+        audio: q.number("AudioStreamIndex").filter(|_| now),
+        subtitles: q.number("SubtitleStreamIndex").filter(|_| now).map(|i| (i >= 0).then_some(i)),
+        queue_from: None,
     };
-    send(&jellyfin, &caller, id, command).await
+    send(&jellyfin, &caller, id, command).await?;
+    if !queued
+        && !rest.is_empty()
+        && let Some(session) = jellyfin.targets().session_of(&who, id)
+        && playback.queue_owner(session) == Some(caller.token.profile)
+        && let Err(err) = playback.queue_add(session, &changer, &rest, playback::At::Next).await
+    {
+        tracing::debug!("titles after the one cast aren't queued: {err}");
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The name a controlling app's additions are shown with: its device's,
+/// else the app's.
+fn device_name(token: &accounts::TokenViewer) -> String {
+    if token.device.trim().is_empty() { token.app.clone() } else { token.device.clone() }
+}
+
+/// `works` in a random order.
+fn shuffle(works: &mut [Uuid], context: &context::Context) {
+    for i in (1..works.len()).rev() {
+        let j = usize::try_from(context.random().u64() % (i as u64 + 1)).unwrap_or(0);
+        works.swap(i, j);
+    }
+}
+
+/// A play command to a Jellyfin app, which keeps its own queue: `Play`
+/// with the `PlayCommand` it came with, and the titles its profile sees.
+/// Queueing goes only to an app that listed `PlayNext`: what it didn't say
+/// it takes is refused rather than sent to be ignored.
+async fn app_play(
+    jellyfin: &Jellyfin,
+    caller: &Caller,
+    app: &AppTarget,
+    command: PlayCommand,
+    mut works: Vec<Uuid>,
+    q: &Q,
+) -> JfResult<StatusCode> {
+    let now = command == PlayCommand::Now;
+    if !now && !app.supports("PlayNext") {
+        return Err(JfError::BadRequest("jellyfin.notSupported"));
+    }
+    let work = works.remove(0);
+    let copy = match q.get("MediaSourceId").filter(|_| now) {
+        Some(source) => crate::play::copy_named(jellyfin, &caller.token, work, source).await?,
+        None => None,
+    };
+    let play = Play {
+        work,
+        start_ms: q.number("StartPositionTicks").filter(|_| now).map(|t| (t / TICKS_PER_MS).max(0)),
+        copy,
+        audio: q.number("AudioStreamIndex").filter(|_| now),
+        subtitles: q.number("SubtitleStreamIndex").filter(|_| now).map(|i| (i >= 0).then_some(i)),
+        by: caller.token.profile,
+        then: works,
+        command,
+    };
+    let message = play_message(jellyfin, app, play).await.map_err(refused)?;
+    app.pass(vec![message]).map_err(refused)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// A queue's refusal as Jellyfin answers it.
+fn queue_refused(err: playback::QueueError) -> JfError {
+    use playback::QueueError;
+    match err {
+        QueueError::NotFound | QueueError::Gone => JfError::NotFound,
+        QueueError::NotAllowed => JfError::Forbidden,
+        QueueError::HeldByApp => JfError::BadRequest("queue.heldByApp"),
+        QueueError::NotQueueable => JfError::BadRequest("queue.notQueueable"),
+        QueueError::Kind => JfError::BadRequest("queue.kind"),
+        QueueError::Full => JfError::BadRequest("jellyfin.queueFull"),
+        QueueError::Conflict(_) => JfError::BadRequest("queue.changed"),
+        QueueError::TooMany => JfError::TooMany(1),
+        QueueError::Catalog(err) => {
+            tracing::error!("a queue can't be read: {err}");
+            JfError::Internal
+        }
+    }
 }
 
 /// `POST /Sessions/{id}/Playing/{command}`, a `PlaystateCommand`:

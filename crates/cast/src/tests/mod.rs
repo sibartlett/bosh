@@ -210,6 +210,7 @@ impl Setup {
             copy: None,
             audio: None,
             subtitles: SubtitlesAsked::Unasked,
+            queue_from: None,
         }
     }
 
@@ -236,11 +237,12 @@ impl Setup {
             direct_only: false,
             client: playback::Client::default(),
             limits: playback::PlayLimits::default(),
+            queued: Default::default(),
         };
         let who = Who { profile: SAM.profile, device: Uuid::from_u128(77) };
         let played = self.playback.play(who, request).await.unwrap();
         for state in [playback::PlayState::Playing, playback::PlayState::Stopped] {
-            let report = playback::Report { position_ms, state, measures: Default::default() };
+            let report = playback::Report { position_ms, state, measures: Default::default(), touched: false };
             self.playback.report(SAM.profile, played.session, report).await.unwrap();
             self.clock.advance(Duration::from_secs(2));
         }
@@ -384,7 +386,12 @@ async fn a_new_cast_to_a_device_ends_the_one_before_once_it_plays() {
     s.casts_become(1).await;
     assert_eq!(s.casting.sessions(SAM.account)[0].session, second.session);
     // The first's session ended in playback: reports to it are refused.
-    let report = playback::Report { position_ms: 0, state: playback::PlayState::Playing, measures: Default::default() };
+    let report = playback::Report {
+        position_ms: 0,
+        state: playback::PlayState::Playing,
+        measures: Default::default(),
+        touched: false,
+    };
     assert!(s.playback.report(SAM.profile, first.session, report).await.is_err());
 }
 
@@ -560,6 +567,7 @@ async fn an_airplay_casts_playlists_name_its_subtitles() {
         direct_only: false,
         client: playback::Client::default(),
         limits: playback::PlayLimits::default(),
+        queued: Default::default(),
     };
     let played = s.playback.play(Who { profile: SAM.profile, device: Uuid::from_u128(5) }, request).await.unwrap();
     assert!(played.method.is_stream());
@@ -823,6 +831,7 @@ async fn play_from_the_menu_casts_as_the_sender_and_shows_the_work_only_to_who_m
         copy: None,
         audio: None,
         subtitles: None,
+        queue_from: None,
     };
     s.targets.send(&who(SAM), id, play).await.unwrap();
     let (_, load) = next(&mut sent, "LOAD").await;
@@ -841,8 +850,15 @@ async fn play_from_the_menu_casts_as_the_sender_and_shows_the_work_only_to_who_m
     );
     assert_ne!(kids.playing, targets::Playing::Idle);
     // And a kid can't cast it.
-    let play =
-        targets::Command::Play { work: s.work, start_ms: None, title: None, copy: None, audio: None, subtitles: None };
+    let play = targets::Command::Play {
+        work: s.work,
+        start_ms: None,
+        title: None,
+        copy: None,
+        audio: None,
+        subtitles: None,
+        queue_from: None,
+    };
     // As one the profile may not see: not found, as over HTTP.
     assert!(matches!(
         s.targets.send(&who(KID), id, play).await,
@@ -898,8 +914,15 @@ async fn a_device_playing_and_added_by_address_too_is_listed_once() {
     s.sees(vec![tv.clone()]);
     s.casting.devices().await.unwrap();
     let id = crate::menu::target_id(&tv.key());
-    let play =
-        targets::Command::Play { work: s.work, start_ms: None, title: None, copy: None, audio: None, subtitles: None };
+    let play = targets::Command::Play {
+        work: s.work,
+        start_ms: None,
+        title: None,
+        copy: None,
+        audio: None,
+        subtitles: None,
+        queue_from: None,
+    };
     s.targets.send(&who(SAM), id, play).await.unwrap();
     next(&mut sent, "LOAD").await;
     let (_, added) = s.casting.add(&address.to_string()).await.unwrap();
@@ -917,8 +940,15 @@ async fn an_airplay_device_wanting_a_pin_says_so_to_the_menu() {
     s.sees(vec![tv.clone()]);
     s.casting.devices().await.unwrap();
     let id = crate::menu::target_id(&tv.key());
-    let play =
-        targets::Command::Play { work: s.work, start_ms: None, title: None, copy: None, audio: None, subtitles: None };
+    let play = targets::Command::Play {
+        work: s.work,
+        start_ms: None,
+        title: None,
+        copy: None,
+        audio: None,
+        subtitles: None,
+        queue_from: None,
+    };
     assert_eq!(s.targets.send(&who(SAM), id, play).await, Err(targets::TargetError::PairingNeeded));
     // The PIN routes know it by its target id too.
     assert_eq!(s.casting.device_key(&id.to_string()), tv.key());

@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT autoplay AS \"autoplay: bool\" FROM profiles WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "autoplay: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "autoplay"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d010e4a176a0bdf7ca55b2451b95c21eb6335ae8bfa932a333bcda813057ffae"
+}

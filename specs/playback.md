@@ -181,6 +181,10 @@ Where profiles come from:
                                   // more than it reports, "stream" for a player whose direct play failed
   replaces?: Id;                  // the session this one takes over from (a step, a track change, the next episode)
   keep_previous?: boolean;        // the replaced session plays on until the player moves over
+  entry?: Id;                     // the queue's entry it plays (The queue)
+  from?: { kind: "show" | "playlist" | "collection"; id: Id }; // what it was started from: the queue's source
+  autoplayed?: boolean;           // played on its own, by autoplay: counted for Still watching?
+  queue_from?: Id;                // the session whose queue it takes, on a move to another player
 }
 ```
 
@@ -208,6 +212,7 @@ The answer is the **decision**:
   original_only: boolean;         // the server converts no video (Quality)
   markers: Marker[]; chapters: Chapter[]; previews?: string;
   reasons: Reason[];              // why it plays this way, as keys the client translates
+  queue_kept?: number;            // it picked up the device's queue from earlier: how many are in Up next
 }
 ```
 
@@ -829,8 +834,9 @@ in recordings found from the transcoder's measurements and marked as
 
 ## The queue
 
-What plays after this. Specced and designed with phase 1b2 (Shows), for
-films and episodes; tracks join it with music. One queue per playback
+What plays after this. Built with phase 1b2 (Shows), for films and
+episodes, on the server first (the web client's views follow); tracks
+join it with music. One queue per playback
 session, held by the server, so the player, a remote, a cast and an app
 all see and change the same one.
 
@@ -885,7 +891,8 @@ all see and change the same one.
   the place and the queue carry on. Stay plays nothing more this time;
   the queue is kept. With autoplay off, the player offers what's next and
   waits. Autoplay is the profile's, on by default (`autoplay` in the
-  profile's `playing`, `PATCH /api/v1/me`, as its appearance is), changed
+  profile's `playing`, `PATCH /api/v1/profiles/{id}` as its appearance
+  is, and refused `playing_not_yours` from any other profile), changed
   in the player's queue view and in Account → Profile. After three titles
   in a row have played on their own with nothing touched (no key, tap,
   remote command or report of a pause), the fourth waits for a press:
@@ -923,7 +930,7 @@ all see and change the same one.
 - **Jellyfin apps keep their own**: an app plays its own list and doesn't
   ask the server what's next, so its queue isn't the server's. The server
   passes `PlayNext`, `PlayLast` and `PlayShuffle` to an app that listed
-  them ([jellyfin.md](jellyfin.md#sessions-and-remote-control)), and
+  `PlayNext` ([jellyfin.md](jellyfin.md#sessions-and-remote-control)), and
   shows the queue it reports (`NowPlayingQueue` in its progress reports)
   without Remove, Move or Clear, which Jellyfin can't send it.
 
@@ -942,6 +949,7 @@ DELETE /api/v1/playback/{session}/queue                  → Queue   // clears U
 
 ```ts
 {
+  session: Id;
   version: number;                // goes up with each change
   kind: "video" | "audio";
   now: Entry | null;
@@ -952,11 +960,37 @@ DELETE /api/v1/playback/{session}/queue                  → Queue   // clears U
   autoplay: boolean;              // the session's profile's
 }
 // Entry: { id, work, kind: "film" | "episode", title, show?, season?, episode?,
-//          duration_ms, still?, added_by?: { profile: Id; device: string } }
+//          duration_ms, added_by?: { profile: Id; device: string } }
 ```
 
 - A play request takes `entry` with `replaces`: the entry leaves Up next
-  and plays (`POST /api/v1/play`, [Asking to play](#asking-to-play)).
+  and plays (`POST /api/v1/play`, [Asking to play](#asking-to-play)). It
+  names its source with `from` (a session started from a collection's or
+  a playlist's page), `autoplayed` when autoplay played it, and
+  `queue_from` with the session whose queue it takes when what plays
+  moves to another player (a cast: `POST /api/v1/cast` takes it too). Its
+  decision says `queue_kept` when it picked up its device's queue from
+  earlier, for the player to say so once; a play of one of that queue's
+  entries knows it, and isn't told.
+- A report's answer names what plays next from 30 seconds before the end
+  (credits markers aren't kept yet): `next: { entry, from_source,
+  autoplay, count_s, still_watching }`, with `autoplay` false where the
+  profile's is off or Still watching? waits. A report says `touched` when
+  someone pressed a key or tapped since the last; a pause counts too, and
+  so does a remote's command, the server's or a Jellyfin app's. The same
+  title played again (a step, a track change, a move, a reload) keeps the
+  source; the run of titles autoplayed goes on only through a hand-over
+  (a replace, or a session named within 30 seconds of its end), and a
+  queue picked up from earlier starts it again.
+- A title of a kind never queued answers `not_supported` (422), unless it
+  comes inside a collection or playlist, which skips it; more than 100
+  ids in one add answer `bad_request`; an add that doesn't fit answers
+  `queue_full` and adds none of it; more than 10 changes a second by a
+  profile answer `too_many_requests`.
+- A Play next or Add to queue from a Jellyfin app to a player playing
+  nothing makes a queue for the device, which its next session for that
+  profile picks up without saying so. A cast device has no queue of its
+  own until it plays, and no autoplay: it can't be told what's next.
 - The remote socket's target state carries `queue`: the `session`, the
   `version`, how many are in Up next and the first of them, so a remote's
   bar says what's next without asking; a client asks for the whole queue

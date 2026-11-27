@@ -266,6 +266,7 @@ mod tests {
             include_str!("people.rs"),
             include_str!("played.rs"),
             include_str!(concat!("profile_libraries", ".rs")),
+            include_str!(concat!("queued", ".rs")),
             include_str!("scanned.rs"),
             // Not as one literal, which reads as a key of the catalogs.
             include_str!(concat!("search", ".rs")),
@@ -278,7 +279,7 @@ mod tests {
             checks += source.matches(start).count();
             alike += source.matches(canonical.as_str()).count();
         }
-        assert!(checks >= 15, "{checks} checks found");
+        assert!(checks >= 18, "{checks} checks found");
         assert_eq!(alike, checks, "a query checks the rules differently from RULES_SQL");
     }
 

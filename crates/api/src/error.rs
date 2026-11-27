@@ -84,6 +84,11 @@ pub enum ErrorCode {
     /// The PIN stopped working after 100 wrong in a row, until it's set
     /// again (accounts.md#pins).
     PinLocked,
+    /// Music into a queue of films and episodes, or the other way round
+    /// (playback.md#the-queue).
+    QueueKind,
+    /// The queue is at its limit; `details.most` says what it is.
+    QueueFull,
 }
 
 impl ErrorCode {
@@ -109,7 +114,7 @@ impl ErrorCode {
             | Self::PinLocked => StatusCode::FORBIDDEN,
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
-            Self::Conflict | Self::PairingNeeded => StatusCode::CONFLICT,
+            Self::Conflict | Self::PairingNeeded | Self::QueueKind | Self::QueueFull => StatusCode::CONFLICT,
             Self::Gone => StatusCode::GONE,
             Self::PreconditionFailed => StatusCode::PRECONDITION_FAILED,
             Self::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,

@@ -101,6 +101,10 @@ pub(crate) struct CastBody {
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<i64>)]
     subtitles: Option<Option<i64>>,
+    /// The playback session whose queue goes with the cast: what plays
+    /// here moving to the device (playback.md#the-queue). The profile's own
+    /// only.
+    queue_from: Option<Uuid>,
 }
 
 /// A cast that plays.
@@ -257,6 +261,7 @@ pub(crate) async fn cast(
             Some(None) => SubtitlesAsked::Off,
             Some(Some(track)) => SubtitlesAsked::Track(track),
         },
+        queue_from: body.queue_from,
     };
     let caster = Caster { account: viewer.account, profile: viewer.profile };
     match casting.cast(caster, request).await {

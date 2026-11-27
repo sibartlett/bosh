@@ -54,6 +54,7 @@ use crate::output::StreamOut;
 use crate::parts;
 use crate::profile::DeviceProfile;
 use crate::quality::{self, CopySize, Offered, Quality, QualityId};
+use crate::queue::{Autoplay, EntryKind, QueueKind, QueueListener, Queued, Queues, Takeover, WhatsNext};
 use crate::settings::{PictureSubtitles, Settings, SettingsError};
 use crate::sidecars;
 use crate::subtitles::{self, Wanted};
@@ -183,16 +184,22 @@ struct Inner {
     limits: std::sync::OnceLock<Arc<dyn LimitsNow>>,
     /// Sessions starting, changing, ending and stopped, for Activity.
     changes: tokio::sync::broadcast::Sender<LiveChange>,
+    /// Profiles' autoplay, read as what plays next is named.
+    autoplay: std::sync::OnceLock<Arc<dyn Autoplay>>,
+    /// Told of each change to a queue.
+    queue_listener: std::sync::OnceLock<QueueListener>,
 }
 
 #[derive(Default)]
-struct State {
+pub(crate) struct State {
     sessions: HashMap<Uuid, Session>,
     /// Stream keys to their sessions.
     keys: HashMap<String, Uuid>,
     /// Each profile's play requests in the last second.
     plays: HashMap<Uuid, VecDeque<Duration>>,
     networks: Option<NetworkMemory>,
+    /// The sessions' queues (playback.md#the-queue).
+    pub(crate) queues: Queues,
 }
 
 struct Session {
@@ -203,6 +210,10 @@ struct Session {
     work: Uuid,
     copy: Uuid,
     edition_key: String,
+    /// The work's title and kind, for its queue.
+    title: String,
+    entry_kind: EntryKind,
+    queue_kind: QueueKind,
     duration: Option<i64>,
     method: Method,
     stream: Stream,
@@ -406,6 +417,9 @@ pub struct PlayRequest {
     pub limits: PlayLimits,
     /// What it plays on, for Activity (web.md#activity).
     pub client: Client,
+    /// What it plays of the session's queue, and where it was started from
+    /// (playback.md#the-queue).
+    pub queued: Queued,
 }
 
 /// What a profile's limits allow in playing (accounts.md#limits): the
@@ -468,6 +482,9 @@ pub struct Played {
     pub subtitle_tracks: Vec<SubtitleTrack>,
     /// What the stream sends; `None` played as it is.
     pub output: Option<StreamOut>,
+    /// Up next's count, when the session picked up the queue its device
+    /// left earlier: said once ("Your queue from earlier is still here").
+    pub queue_kept: Option<usize>,
 }
 
 /// A part of the copy a session plays, in the copy's timeline.
@@ -552,14 +569,20 @@ pub struct Report {
     pub position_ms: i64,
     pub state: PlayState,
     pub measures: Measures,
+    /// Someone touched the player since its last report (a key, a tap):
+    /// autoplay's run starts again.
+    pub touched: bool,
 }
 
 /// The answer to a report.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Reported {
     /// A step of Automatic: the player asks to play again at the quality,
     /// replacing the session.
     pub change: Option<Change>,
+    /// What plays next, from [`crate::queue::NEXT_BEFORE_END_MS`] before
+    /// the end (playback.md#the-queue).
+    pub next: Option<WhatsNext>,
 }
 
 /// A step of Automatic, as the player is told it.
@@ -812,6 +835,8 @@ impl Playback {
                 writing: tokio::sync::Mutex::new(()),
                 limits: std::sync::OnceLock::new(),
                 changes: tokio::sync::broadcast::channel(CHANGES_KEPT).0,
+                autoplay: std::sync::OnceLock::new(),
+                queue_listener: std::sync::OnceLock::new(),
             }),
         }
     }
@@ -830,6 +855,111 @@ impl Playback {
 
     fn now(&self) -> Duration {
         self.inner.context.clock().elapsed()
+    }
+
+    /// Reads profiles' autoplay from `autoplay` (playback.md#the-queue),
+    /// from now on; without it, every profile autoplays. Set once.
+    pub fn set_autoplay(&self, autoplay: Arc<dyn Autoplay>) {
+        if self.inner.autoplay.set(autoplay).is_err() {
+            tracing::warn!("playback's autoplay was set twice: the first stays");
+        }
+    }
+
+    /// Tells `listener` of each change to a queue, by its session: the API
+    /// sends the targets' state again. Set once.
+    pub fn set_queue_listener(&self, listener: QueueListener) {
+        if self.inner.queue_listener.set(listener).is_err() {
+            tracing::warn!("playback's queue listener was set twice: the first stays");
+        }
+    }
+
+    pub(crate) fn state_lock(&self) -> std::sync::MutexGuard<'_, State> {
+        self.state()
+    }
+
+    pub(crate) fn inner_queue_listener(&self) -> Option<&QueueListener> {
+        self.inner.queue_listener.get()
+    }
+
+    pub(crate) fn autoplay_reader(&self) -> Option<&Arc<dyn Autoplay>> {
+        self.inner.autoplay.get()
+    }
+
+    pub(crate) fn inner_catalog(&self) -> &Catalog {
+        &self.inner.catalog
+    }
+
+    pub(crate) fn inner_context(&self) -> &Context {
+        &self.inner.context
+    }
+
+    pub(crate) fn new_id(&self) -> Uuid {
+        self.inner.context.new_id()
+    }
+
+    pub(crate) fn now_elapsed(&self) -> Duration {
+        self.now()
+    }
+
+    pub(crate) fn limits_are_read(&self) -> bool {
+        self.inner.limits.get().is_some()
+    }
+
+    pub(crate) async fn limits_now_of(&self, profile: Uuid) -> Result<Option<catalog::Access>, PlayError> {
+        self.limits_now(profile).await
+    }
+
+    /// The live session `device` plays for `profile`, the newest when two
+    /// are (one kept while its replacement gets ready).
+    pub(crate) fn live_session_of(&self, profile: Uuid, device: Uuid) -> Option<Uuid> {
+        let state = self.state();
+        state
+            .sessions
+            .values()
+            .filter(|s| s.profile == profile && s.device == device && s.ended.is_none())
+            .filter(|s| s.kept.is_none_or(|(by, _)| !is_live(&state, by)))
+            .max_by_key(|s| s.id)
+            .map(|s| s.id)
+    }
+
+    /// Tells the listener a session started, with its queue.
+    fn queue_changed_of(&self, session: Uuid) {
+        if let Some(listener) = self.inner.queue_listener.get() {
+            listener(session);
+        }
+    }
+
+    /// What a session was started from, with its title as `profile` sees
+    /// it; `None` for one it doesn't see, which then starts nothing.
+    async fn source_title(
+        &self,
+        profile: Uuid,
+        access: &catalog::Access,
+        from: crate::queue::SourceRef,
+    ) -> Option<(crate::queue::SourceRef, String)> {
+        use crate::queue::SourceKind;
+        let catalog = &self.inner.catalog;
+        let title = match from.kind {
+            SourceKind::Show => catalog
+                .queue_titles(access, &[from.id])
+                .await
+                .ok()
+                .and_then(|t| t.into_iter().find(|t| t.kind == "show"))
+                .map(|t| t.title),
+            SourceKind::Playlist => catalog
+                .list_items(access, profile, catalog::ListKind::Playlist, from.id)
+                .await
+                .ok()
+                .flatten()
+                .map(|l| l.title),
+            SourceKind::Collection => catalog
+                .list_items(access, profile, catalog::ListKind::Collection, from.id)
+                .await
+                .ok()
+                .flatten()
+                .map(|l| l.title),
+        };
+        title.map(|title| (from, title))
     }
 
     /// Asks to play a work (playback.md#asking-to-play): chooses the copy,
@@ -905,6 +1035,10 @@ impl Playback {
             candidates = direct;
         }
         self.check_streams(who, request.replaces, request.limits.streams)?;
+        let from = match request.queued.from {
+            Some(from) => self.source_title(who.profile, &request.limits.access, from).await,
+            None => None,
+        };
         let mut why = Unplayable::SourceUnreadable;
         let mut no_stream = None;
         // Once the transcoder can't start a stream, no other copy's stream
@@ -933,7 +1067,7 @@ impl Playback {
                     started.network = request.address.and_then(|address| {
                         self.state().networks.as_ref().map(|n| n.id(who.profile, who.device, address))
                     });
-                    let mut played = self.register(who, &request, started).await?;
+                    let mut played = self.register(who, &request, started, from.clone()).await?;
                     self.still_allowed(who, work.id, &played).await?;
                     self.asked(who, &asking).await;
                     self.subtitles_asked(who, &work, &request, &candidate).await;
@@ -1512,6 +1646,15 @@ impl Playback {
             work: work.id,
             copy: copy.id,
             edition_key: copy.edition_key.clone(),
+            title: work.title.clone(),
+            entry_kind: if work.kind == "episode" {
+                EntryKind::Episode
+            } else if work.kind == "track" {
+                EntryKind::Track
+            } else {
+                EntryKind::Film
+            },
+            queue_kind: QueueKind::of(&work.kind).unwrap_or(QueueKind::Video),
             duration,
             method: decision.method,
             stream,
@@ -1643,7 +1786,13 @@ impl Playback {
 
     /// Holds the started session, checking the limits again now that it's
     /// running: two requests at once may both have passed them.
-    async fn register(&self, who: Who, request: &PlayRequest, mut session: Session) -> Result<Played, PlayError> {
+    async fn register(
+        &self,
+        who: Who,
+        request: &PlayRequest,
+        mut session: Session,
+        from: Option<(crate::queue::SourceRef, String)>,
+    ) -> Result<Played, PlayError> {
         let replaces = request.replaces;
         let id = session.id;
         let conversions = self.conversion_limits();
@@ -1683,7 +1832,9 @@ impl Playback {
             }),
             subtitle_tracks: Vec::new(),
             output: None,
+            queue_kept: None,
         };
+        let mut played = played;
         let (hold, jobs) = match &session.stream {
             Stream::Files(_) => (self.inner.transcoders.current(), None),
             Stream::Hls { transcoder, jobs, .. } => (None, Some((transcoder.clone(), jobs.clone()))),
@@ -1731,6 +1882,29 @@ impl Playback {
                         session.record = old.record.carried(old.state, now.saturating_sub(old.last_report));
                         old.record.handed = true;
                     }
+                    // Its queue: the one moved to it, the one of the
+                    // session it replaces, the device's own, or the one the
+                    // device left for the profile (playback.md#the-queue).
+                    let from_sessions: Vec<Uuid> =
+                        request.queued.queue_from.into_iter().chain(replaces).chain(replaced.iter().copied()).collect();
+                    let takeover = Takeover {
+                        session: id,
+                        profile: who.profile,
+                        device: who.device,
+                        kind: session.queue_kind,
+                        work: session.work,
+                        entry_kind: session.entry_kind,
+                        title: session.title.clone(),
+                        duration_ms: session.duration,
+                        access: request.limits.access.clone(),
+                        entry: request.queued.entry,
+                        from,
+                        autoplayed: request.queued.autoplayed,
+                        app: request.queued.app,
+                        from_sessions,
+                    };
+                    let context = &self.inner.context;
+                    played.queue_kept = state.queues.take_over(takeover, now, || context.new_id());
                     let mut ended = Vec::new();
                     for old in replaced {
                         // The one it replaces, on this device, plays on while
@@ -1770,6 +1944,7 @@ impl Playback {
         for ended in ended {
             self.finish(ended).await;
         }
+        self.queue_changed_of(id);
         Ok(played)
     }
 
@@ -1782,7 +1957,7 @@ impl Playback {
     /// quality to play, until the player replaces the session.
     pub async fn report(&self, profile: Uuid, id: Uuid, report: Report) -> Result<Reported, PlayError> {
         let now = self.now();
-        let (write, mut ended, hold, touch, answer) = {
+        let (write, mut ended, hold, touch, mut answer, near_end) = 'report: {
             let mut state = self.state();
             // Kept while another, still live, gets ready.
             let handing_over = state.sessions.get(&id).and_then(|s| s.kept).is_some_and(|(by, _)| is_live(&state, by));
@@ -1817,16 +1992,27 @@ impl Playback {
                 }
                 remember = auto.take_remembered();
             }
-            let answer = Reported { change: session.change };
+            let answer = Reported { change: session.change, next: None };
             let network = session.network;
             if let (Some(kbps), Some(network), Some(networks)) = (remember, network, state.networks.as_mut()) {
                 networks.set(now, network, kbps);
             }
             let Some(session) = state.sessions.get_mut(&id) else { return Err(PlayError::Gone) };
             if since < REPORT_EVERY && report.state == session.state {
-                return Ok(answer);
+                // Too soon to keep, but a key pressed is someone there.
+                // What's next is named on reports kept, at most one a
+                // second, as working it out reads the catalog.
+                if report.touched {
+                    state.queues.touched(id);
+                }
+                break 'report (false, Vec::new(), None, None, answer, false);
             }
             let changed = report.state != session.state;
+            // A pause, or a key or a tap, is someone there: autoplay's run
+            // starts again.
+            let touched = report.touched || (changed && report.state == PlayState::Paused);
+            let near_end = report.state != PlayState::Stopped
+                && session.duration.is_some_and(|d| position >= d.saturating_sub(crate::queue::NEXT_BEFORE_END_MS));
             session.record.note(session.state, since);
             session.record.dirty |= changed || report.state == PlayState::Playing;
             session.record.shown |= report.state == PlayState::Playing;
@@ -1866,6 +2052,9 @@ impl Playback {
             let write = (changed || seek) && since >= REPORT_EVERY;
             let first_play = report.state == PlayState::Playing && !std::mem::replace(&mut session.played, true);
             let mut ended: Vec<Ended> = Vec::new();
+            if touched {
+                state.queues.touched(id);
+            }
             if report.state == PlayState::Stopped {
                 ended.extend(end(&mut state, id, now));
             }
@@ -1879,7 +2068,7 @@ impl Playback {
                     .collect();
                 ended.extend(kept.into_iter().filter_map(|old| end(&mut state, old, now)));
             }
-            (write, ended, hold, touch, answer)
+            (write, ended, hold, touch, answer, near_end)
         };
         if let Some(transcoder) = hold {
             hold_background(transcoder);
@@ -1899,6 +2088,9 @@ impl Playback {
         }
         for ended in ended.drain(..) {
             self.finish(ended).await;
+        }
+        if near_end && !this_ended {
+            answer.next = self.whats_next(id).await;
         }
         Ok(answer)
     }
@@ -2219,6 +2411,7 @@ impl Playback {
                 state.keys.remove(&key);
             }
             state.plays.retain(|_, times| times.back().is_some_and(|t| now.saturating_sub(*t) < REPORT_EVERY));
+            state.queues.forget(now);
             // Ended ones too: a write that failed as one ended is tried
             // again. And those playing, whose play's length History shows.
             let dirty: Vec<Uuid> = state
@@ -2295,6 +2488,9 @@ impl Playback {
     /// have their files stopped too. A session that can't be checked (the
     /// catalog busy) is left to play. How many ended.
     pub async fn end_unseen(&self, profile: Uuid, access: &catalog::Access) -> usize {
+        // What its queues hold that it no longer sees is hidden at once,
+        // and what it sees again shown.
+        self.queues_unseen(profile, access).await;
         if access.is_everything() {
             return 0;
         }
@@ -2734,6 +2930,7 @@ fn end(state: &mut State, id: Uuid, now: Duration) -> Option<Ended> {
     let session = state.sessions.get_mut(&id).filter(|s| s.ended.is_none())?;
     session.ended = Some(now);
     session.record.dirty = true;
+    state.queues.left(id, now);
     let jobs = match &session.stream {
         Stream::Hls { transcoder, jobs, .. } => Some((transcoder.clone(), jobs.clone())),
         Stream::Files(_) => None,

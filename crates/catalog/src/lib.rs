@@ -22,6 +22,7 @@ mod people;
 mod played;
 mod probed;
 mod profile_libraries;
+mod queued;
 pub mod ratings;
 mod scanned;
 mod search;
@@ -58,6 +59,7 @@ pub use probed::{
     ToProbe, Track, TrackKind, probe_again_after,
 };
 pub use profile_libraries::ProfileLibrary;
+pub use queued::{ListItems, ListKind, QUEUED_AT_MOST, QueueTitle};
 pub use scanned::{
     FileFacts, Group, GroupFile, GroupPart, Guess, KnownFile, MISSING_FOR, NewPart, Regrouped, ScanTarget, WatchTarget,
     WorkSummary, WorksPage, edition_key, sort_title,

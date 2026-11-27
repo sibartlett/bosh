@@ -1344,6 +1344,34 @@ async fn a_profiles_appearance_is_its_own_to_choose() {
 }
 
 #[tokio::test]
+async fn a_profiles_autoplay_is_its_own_to_turn_off() {
+    let s = server().await;
+    let (sam, _) = owner(&s).await;
+    let (jo, jo_me) = join(&s, &sam, "jo", "member").await;
+    let jo_uri = format!("/api/v1/profiles/{}", id(&jo_me["profile"]));
+
+    // On to start with, and /me says so.
+    assert_eq!(jo_me["profile"]["playing"], json!({ "autoplay": true }));
+    let (_, me) = call(&s, Method::GET, "/api/v1/me", Some(&jo), None).await;
+    assert_eq!(me["profile"]["playing"], json!({ "autoplay": true }));
+
+    // The profile turns it off.
+    let off = json!({ "playing": { "autoplay": false } });
+    let (status, changed) = call(&s, Method::PATCH, &jo_uri, Some(&jo), Some(off.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{changed}");
+    assert_eq!(changed["playing"], json!({ "autoplay": false }));
+    let (_, me) = call(&s, Method::GET, "/api/v1/me", Some(&jo), None).await;
+    assert_eq!(me["profile"]["playing"], json!({ "autoplay": false }));
+
+    // No one else does, the owner neither.
+    let on = json!({ "playing": { "autoplay": true } });
+    let (status, body) = call(&s, Method::PATCH, &jo_uri, Some(&sam), Some(on)).await;
+    assert_eq!((status, body["details"]["reason"].as_str()), (StatusCode::FORBIDDEN, Some("playing_not_yours")));
+    let (_, me) = call(&s, Method::GET, "/api/v1/me", Some(&jo), None).await;
+    assert_eq!(me["profile"]["playing"], json!({ "autoplay": false }));
+}
+
+#[tokio::test]
 async fn a_change_of_appearance_reaches_the_profiles_other_clients_alone() {
     let s = server().await;
     let (sam, sam_profile) = owner(&s).await;

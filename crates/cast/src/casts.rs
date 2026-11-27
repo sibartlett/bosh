@@ -79,6 +79,9 @@ pub struct Cast {
     pub copy: Option<Uuid>,
     pub audio: Option<i64>,
     pub subtitles: SubtitlesAsked,
+    /// The playback session whose queue goes with it: what played on
+    /// another device moving here (playback.md#the-queue).
+    pub queue_from: Option<Uuid>,
 }
 
 /// A cast that plays.
@@ -542,7 +545,7 @@ impl Casting {
     /// Ends `session` of `profile` where it is: progress kept as a report
     /// that it stopped would keep it.
     async fn end_session(&self, profile: Uuid, session: Uuid, position_ms: i64) {
-        let report = Report { position_ms, state: PlayState::Stopped, measures: Default::default() };
+        let report = Report { position_ms, state: PlayState::Stopped, measures: Default::default(), touched: false };
         let _ = self.inner.playback.report(profile, session, report).await;
     }
 }
@@ -592,7 +595,7 @@ impl Attempt<'_> {
                 () = self.ours.cancelled() => break Err(Tried::Superseded),
                 loaded = &mut load => break loaded,
                 _ = starting.tick() => {
-                    let report = Report { position_ms: start_ms, state: PlayState::Buffering, measures: Default::default() };
+                    let report = Report { position_ms: start_ms, state: PlayState::Buffering, measures: Default::default(), touched: false };
                     let _ = self.casting.inner.playback.report(self.caster.profile, session, report).await;
                 }
             }
@@ -633,6 +636,21 @@ impl Attempt<'_> {
         self.ask_at(model, asked, subtitles, self.cast.start_ms).await
     }
 
+    /// The session whose queue the next try takes over: this cast's last
+    /// try's, else the one moved to it, else what the caster's profile plays
+    /// on the device now.
+    fn queue_from(&self) -> Option<Uuid> {
+        let tried = self.started.lock().unwrap_or_else(PoisonError::into_inner).as_ref().map(|(session, ..)| *session);
+        tried.or(self.cast.queue_from).or_else(|| {
+            let state = self.casting.state();
+            state
+                .sessions
+                .iter()
+                .find(|(_, live)| live.device.key() == self.device.key() && live.caster.profile == self.caster.profile)
+                .map(|(session, _)| *session)
+        })
+    }
+
     async fn ask_at(
         &self,
         model: Model,
@@ -666,6 +684,10 @@ impl Attempt<'_> {
                 user_agent: None,
                 cast_by: Some(self.caster.profile),
             },
+            // The queue moved here, else the one of what the caster's
+            // profile plays on the device now: each try is a device of its
+            // own to playback, and the queue goes with what plays.
+            queued: playback::Queued { queue_from: self.queue_from(), ..playback::Queued::default() },
         };
         // A device of its own for each try: playback ends a device's last
         // session as its next starts, and the cast playing on the device
@@ -885,7 +907,7 @@ impl Following {
                             }
                             menu::changed(&state, &device.key());
                         }
-                        let report = Report { position_ms: last, state: report_state, measures: Default::default() };
+                        let report = Report { position_ms: last, state: report_state, measures: Default::default(), touched: false };
                         if let Err(PlayError::NotFound | PlayError::Gone) =
                             casting.inner.playback.report(caster.profile, session, report).await
                         {
