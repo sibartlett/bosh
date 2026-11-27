@@ -113,9 +113,14 @@
     "then": ", then ",
     "later": {
       "title": "Coming with Live TV",
-      "watching": "Watching and recording: the pause buffer, and the recordings folder.",
+      "watching": "Recording: the recordings folder, and which channels Jellyfin apps list.",
       "sharing": "Sharing Live TV with paired servers comes with phase 2: which groups a paired server gets."
     },
+    "watching": "Watching and recording",
+    "bufferLabel": "Pause buffer, in minutes",
+    "bufferHint": "How far back people can pause and rewind a channel. Each channel playing keeps this much on the scratch disk: about {{size}} in HD.",
+    "bufferSaid_one": "Saved. The pause buffer is {{count, number}} minute.",
+    "bufferSaid_other": "Saved. The pause buffer is {{count, number}} minutes.",
     "status": {
       "choosing": "Choose what to bring in",
       "lapsed": "Subscription ended",

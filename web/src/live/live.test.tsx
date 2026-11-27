@@ -66,7 +66,7 @@ function signedIn(routes: Record<string, Handler> = {}, who: unknown = me) {
     "GET /api/v1/live/guides": () => ({ status: 200, body: { items: [] } }),
     "GET /api/v1/live/admin/groups": () => ({ status: 200, body: { items: [] } }),
     "GET /api/v1/live/groups": () => ({ status: 200, body: { items: [] } }),
-    "GET /api/v1/live/settings": () => ({ status: 200, body: { days_ahead: 7 } }),
+    "GET /api/v1/live/settings": () => ({ status: 200, body: { days_ahead: 7, buffer_minutes: 5, buffer_megabytes: 4096 } }),
     ...routes,
   });
 }
@@ -135,6 +135,19 @@ test("an Xtream provider is tested, then added", async () => {
   );
   expect(await screen.findByText(/Added Northwind IPTV\./)).toBeTruthy();
   expect(await screen.findByRole("heading", { name: "Northwind IPTV" })).toBeTruthy();
+});
+
+test("the pause buffer is set under the providers, with what it costs on disk", async () => {
+  const sent = signedIn({
+    "GET /api/v1/live/providers": () => ({ status: 200, body: { items: [provider()] } }),
+    "PUT /api/v1/live/settings": (body) => ({ status: 200, body: { days_ahead: 7, buffer_megabytes: 4096, ...(body as object) } }),
+  });
+  start("/settings/live-tv");
+  const minutes = await screen.findByRole("spinbutton", { name: "Pause buffer, in minutes" });
+  expect(minutes).toHaveProperty("value", "5");
+  expect(screen.getByText(/about 225 MB in HD/)).toBeTruthy();
+  await userEvent.click(within(screen.getByRole("region", { name: "Watching and recording" })).getByRole("button", { name: /More/ }));
+  await waitFor(() => expect(sent.filter((s) => s.route === "PUT /api/v1/live/settings").map((s) => s.body)).toEqual([{ buffer_minutes: 6 }]));
 });
 
 test("a large provider is chosen region by region before anything of it shows", async () => {

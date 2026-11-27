@@ -45,6 +45,10 @@ export const START_AT_MOST = 8;
 export const LISTED_AT_MOST = 300;
 /** Days of guide kept ahead. */
 export const DAYS = { min: 1, max: 14 };
+/** The pause buffer's minutes, as the server allows them. */
+export const BUFFER = { min: 1, max: 60 };
+/** About what a minute of HD takes in the pause buffer, in megabytes. */
+export const BUFFER_MB_A_MINUTE = 45;
 
 export function isLarge(channels: number, groups: number): boolean {
   return channels > LARGE.channels || groups > LARGE.groups;

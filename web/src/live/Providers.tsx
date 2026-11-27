@@ -8,16 +8,19 @@ import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call } from "../api";
-import { count, when } from "../format";
-import { AreaHead, AskFirst, asError, fieldError, useFlash, useSay } from "../settings/common";
+import { count, size, when } from "../format";
+import { AreaHead, AskFirst, asError, fieldError, Section, useFlash, useSay } from "../settings/common";
 import { connectionsQuery } from "../settings/tmdb";
 import { Badge, Button, buttonClass, cx, Dialog, EmptyState, Field, Icon, LaterBox, Notice, NumberStepper, Problem, Skeleton } from "../ui";
 import {
   adminGroupsQuery,
+  BUFFER,
+  BUFFER_MB_A_MINUTE,
   factsLine,
   healthOf,
   kindName,
   liveKey,
+  liveSettingsQuery,
   providersQuery,
   troubleWords,
   day,
@@ -122,6 +125,7 @@ export function ProvidersPage() {
           </ol>
         </div>
       )}
+      {items.length > 0 && <PauseBuffer />}
       {items.length > 0 && (
         <section aria-labelledby="live-later-h" className="flex max-w-[44rem] flex-col gap-3 border-t border-line pt-6">
           <h2 id="live-later-h" className="font-display text-subheading">
@@ -491,5 +495,46 @@ function EditProvider({ provider: p, connection, onClose, onRemoved }: { provide
         </div>
       </form>
     </Dialog>
+  );
+}
+
+/** Watching and recording: the pause buffer each channel playing keeps, and what it costs on disk. */
+function PauseBuffer() {
+  const { t } = useTranslation("live");
+  const client = useQueryClient();
+  const say = useSay();
+  const settings = useQuery(liveSettingsQuery);
+  const [saved, setSaved] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const save = useMutation({
+    scope: { id: "live-buffer" },
+    mutationFn: (minutes: number) => call(api.PUT("/api/v1/live/settings", { body: { buffer_minutes: minutes } })),
+    onSuccess: (answer) => {
+      client.setQueryData(liveSettingsQuery.queryKey, answer);
+      setSaved(true);
+      say(t("providers.bufferSaid", { count: answer.buffer_minutes }));
+    },
+    onError: () => setRevision((n) => n + 1),
+  });
+  const minutes = settings.data?.buffer_minutes;
+  return (
+    <Section id="live-buffer" title={t("providers.watching")} saved={saved}>
+      {settings.error && <Problem error={settings.error} retry={() => void settings.refetch()} />}
+      {minutes !== undefined && (
+        <NumberStepper
+          label={t("providers.bufferLabel")}
+          value={minutes}
+          min={BUFFER.min}
+          max={BUFFER.max}
+          revision={revision}
+          hint={t("providers.bufferHint", { size: size(minutes * BUFFER_MB_A_MINUTE * 1_000_000) })}
+          onChange={(n) => {
+            setSaved(false);
+            save.mutate(n);
+          }}
+        />
+      )}
+      {save.error != null && <Problem error={asError(save.error)} />}
+    </Section>
   );
 }
