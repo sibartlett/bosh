@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE works SET parent_id = ?2, root_id = ?3, seq = ?4, min_age = (SELECT min_age FROM works WHERE id = ?3)\n         WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "657428019ad03b9b34dd089d3ff844e3c8942fa0daddbfb37d36c57d7c2d6171"
+}

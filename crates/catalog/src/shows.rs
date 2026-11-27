@@ -700,12 +700,25 @@ pub(crate) async fn reparent(
     root: Uuid,
     seq: i64,
 ) -> Result<(), CatalogError> {
-    sqlx::query!("UPDATE works SET parent_id = ?2, root_id = ?3, seq = ?4 WHERE id = ?1", work, parent, root, seq)
-        .execute(&mut **tx)
-        .await?;
-    sqlx::query!("UPDATE works SET root_id = ?2, seq = ?3 WHERE parent_id = ?1", work, root, seq)
-        .execute(&mut **tx)
-        .await?;
+    // A child takes its new show's age, as its age limits read it.
+    sqlx::query!(
+        "UPDATE works SET parent_id = ?2, root_id = ?3, seq = ?4, min_age = (SELECT min_age FROM works WHERE id = ?3)
+         WHERE id = ?1",
+        work,
+        parent,
+        root,
+        seq
+    )
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query!(
+        "UPDATE works SET root_id = ?2, seq = ?3, min_age = (SELECT min_age FROM works WHERE id = ?2) WHERE parent_id = ?1",
+        work,
+        root,
+        seq
+    )
+    .execute(&mut **tx)
+    .await?;
     sqlx::query!("UPDATE library_works SET parent_id = ?2, root_id = ?3 WHERE work_id = ?1", work, parent, root)
         .execute(&mut **tx)
         .await?;
