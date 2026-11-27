@@ -507,6 +507,11 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   listed (`reachable: false`, its name only: its state is shown idle) and
   its commands answer `other_profile` (403), until switching profile ([accounts.md](accounts.md#switching-profile))
   lands with profiles, which then decides it.
+- **The queue** (designed: [playback.md](playback.md#the-queue)): a
+  target's state carries `queue`, with the `session` that plays, the
+  queue's `version`, how many are in Up next and the first of them; a
+  change to the queue sends the state again, and clients fetch the whole
+  queue from the session's routes when the `version` moves.
 - **Progress** is never the socket's: a player told to play asks to play
   with its own session, whose reports keep the place
   ([playback.md](playback.md#sessions)).

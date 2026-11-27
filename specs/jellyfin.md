@@ -405,8 +405,9 @@ As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
   Only Jellyfin's values are used in its enumerations (Swiftfin refuses a
   list with one it doesn't know);
   `ControllableByUserId` keeps those its commands reach, and `DeviceId`
-  those of a device. `POST /Sessions/{id}/Playing` (`PlayNow` only: the
-  server has no queues), `/Playing/{command}` (all of `PlaystateCommand`:
+  those of a device. `POST /Sessions/{id}/Playing` (`PlayNow`, and
+  `PlayNext`, `PlayLast` and `PlayShuffle` once the queue is built:
+  Queues, below), `/Playing/{command}` (all of `PlaystateCommand`:
   `PlayPause` by the state, `Rewind` and `FastForward` 10 seconds),
   `/Command` and `/Command/{command}` (`SetVolume`, `VolumeUp`,
   `VolumeDown`, `Mute`, `Unmute`, `ToggleMute`, `SetAudioStreamIndex`,
@@ -418,6 +419,32 @@ As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
   Jellyfin app that lists `DisplayMessage`; the server's own players and
   cast devices don't show messages. Sessions of other accounts are never
   listed or reachable.
+- **Queues** ([playback.md](playback.md#the-queue)): designed, not
+  built, so today only `PlayNow` is taken and the others answer `400`.
+  Once built, on a session whose queue the server holds (the web
+  client's players, casts):
+  - `PlayNow` plays `ItemIds[StartIndex]` now, and with more than one id
+    puts the ones after it at the front of Up next, in order, as Play next
+    would (Jellyfin's apps send an album or a season this way).
+  - `PlayNext` is Play next, and `PlayLast` is Add to queue, with every
+    id in `ItemIds`, in order; a show, season, playlist or collection
+    adds what the queue's rules say it adds.
+  - `PlayShuffle` is Play shuffled: the ids' titles (a show's or season's
+    aired episodes, a playlist's or collection's items) in a random order,
+    the first playing now, replacing the queue.
+  - Each title is checked against the session's profile; one it can't
+    see answers `404` and nothing is added. A full queue answers `400`,
+    naming it; a track into a queue of video, `400` too.
+  - `GET /Sessions` reports the queue as `NowPlayingQueue`: what plays
+    now, then Up next, then the source's next one, each as
+    `{ "Id", "PlaylistItemId" }` (the work's id and the entry's id), and
+    `PlayState.PlaylistItemId` as what plays now; `NowPlayingQueueFullItems`
+    stays empty, as Jellyfin's apps that show a queue fetch the items
+    themselves.
+  - On a Jellyfin app's session, the command is sent to the app as
+    Jellyfin's `Play` with that `PlayCommand`, where the app listed it
+    (Moonfin does; Swiftfin is checked in phase 1c); the app keeps its
+    own queue, and its `NowPlayingQueue` is what it reports.
 - **What Moonfin and Swiftfin do**: Moonfin can be controlled fully
   (play, pause, seek, next and previous, tracks, volume, messages) and
   controls other sessions from its remote and its "play on". Swiftfin can
@@ -467,7 +494,9 @@ so people get it without installing anything:
 
 - **What it gives**: a media player for each controllable session of the
   account (the web client's players, Jellyfin apps, casts), with play,
-  pause, seek, stop, volume and playing a chosen title; a sensor counting
+  pause, seek, stop, volume and playing a chosen title, and once the
+  queue is built its "Play next" and "Add to queue" (`PlayNext` and
+  `PlayLast`; Queues, in [Sessions](#sessions-and-remote-control)); a sensor counting
   active sessions; and browsing the libraries in Home Assistant's media
   browser, to play titles on its other players (speakers, Cast devices).
 - **Signing in**: its form asks for the server's address, a name and a

@@ -59,8 +59,8 @@ network it doesn't know, away or not), changing a stream's bitrate for
 players that go black between streams (Automatic takes no steps on them
 yet), the quality limits of profiles and a server that converts no video
 (`original_only` is always false), Automatic's size kept to the screen by
-the server (the web client's hls.js keeps it to the player), watching
-together, downloads, music, Live TV, copies on other servers and at
+the server (the web client's hls.js keeps it to the player), the queue
+(designed: [The queue](#the-queue)), watching together, downloads, music, Live TV, copies on other servers and at
 addresses, the read proxy (no backend needs it yet: `local` gives the
 transcoder paths), a transcoder on another computer, and the server's
 playback settings.
@@ -85,7 +85,7 @@ Contents: [Terms](#terms) · [Device profiles](#device-profiles) ·
 [The transcoder](#the-transcoder) ·
 [Copies on other servers](#copies-on-other-servers) ·
 [Copies at an address](#copies-at-an-address) ·
-[Progress and markers](#progress-and-markers) ·
+[Progress and markers](#progress-and-markers) · [The queue](#the-queue) ·
 [Watching together](#watching-together) · [Downloads](#downloads) ·
 [Music](#music) ·
 [Live TV](#live-tv) · [Errors](#errors) · [Limits](#limits) ·
@@ -812,9 +812,11 @@ by the same decision, with these differences:
   ([below](#ad-breaks)). Players offer "Skip ad break" at each; a profile
   can choose to skip them without asking (off by default).
 - **Up next**: at the credits marker (else 30 seconds before the end) the
-  report's answer names the next episode, by the show's order; players
-  count down 10 seconds before playing it, with the choice to stay, and
-  playing it is a new request with `replaces`.
+  report's answer names what plays next, from the queue: what was added
+  by hand, else the show's next episode by its order
+  ([The queue](#the-queue)); players count down 10 seconds before playing
+  it, with the choice to stay, and playing it is a new request with
+  `replaces`.
 - **Chapters** with their pictures, and **seek previews** as sprite sheets
   (`previews`), made in the background for each file once, by fingerprint.
 
@@ -824,6 +826,143 @@ Under consideration ([PLAN.md](../PLAN.md#under-consideration)); the design
 is in [considered/ad-breaks.md](considered/ad-breaks.md). In short: breaks
 in recordings found from the transcoder's measurements and marked as
 `Commercial` markers to skip, never cut.
+
+## The queue
+
+What plays after this. Specced and designed with phase 1b2 (Shows), for
+films and episodes; tracks join it with music. One queue per playback
+session, held by the server, so the player, a remote, a cast and an app
+all see and change the same one.
+
+- **What it holds**: films and episodes, mixed. A film after an episode,
+  or an episode of another show, is how a household actually watches,
+  and both play the same way on the same players. Tracks, from the music
+  phase, make a queue of their own kind: a queue is video or audio, never
+  both, since a track would play over a dark screen and a speaker can't
+  play a film. Adding the other kind is refused (`queue_kind`), and the
+  client offers to play it now instead, which starts a new queue. Extras,
+  trailers, audiobooks and Live TV channels are never queued: extras and
+  trailers play on their own, a book is never cut short (Music), and a
+  channel doesn't end. An episode still to air can't be added.
+- **Entries**: each has its own id, so the same title can be in twice,
+  and moves and removals name the entry, never a place in the list, which
+  two remotes could see differently. An entry keeps who added it (the
+  profile and the device's name) for the queue's view.
+- **Two parts**: what plays now, then the entries added by hand (**Up
+  next**), then what follows from where it was started (its **source**).
+  Entries added by hand always go first: someone who asks for a film
+  next means next, not after the show runs out. Once they've played, the
+  source carries on.
+- **The source** is the show, playlist or collection the session was
+  started from, or none (a film played from its page). For a show it's
+  the next episode by [Next up](catalog.md#next-up)'s rules from the last
+  of its episodes played, worked out when it's reached, so an episode of
+  that show added by hand and played moves the show on past it; an
+  episode already in Up next is skipped. For a playlist or a collection,
+  the item after the last of its items played, in its order. The queue's
+  view shows the source's next three. Starting the session again from
+  something else (Play on another page) changes the source and keeps Up
+  next, so a queue built by hand isn't lost to one Play.
+- **Actions**: **Play next** puts titles at the front of Up next, in the
+  order given; **Add to queue** puts them at its end. **Remove** takes out
+  one entry; **Move** puts one after another entry, or first; **Clear**
+  empties Up next (the source stays: turning autoplay off, or Stay, is
+  how a show stops); **Shuffle** puts Up next in a random order, once (it
+  isn't a mode that stays on). **Play now** on an entry plays it at once,
+  and the entries before it stay. **Play shuffled** (Jellyfin's
+  `PlayShuffle`, below) replaces the queue: the titles in a random order,
+  the first playing now, and no source.
+- **What a title adds**: a film or an episode, itself. A show, its next
+  episode (what its Play would play). A season, a show for Play
+  shuffled, a playlist or a collection, its items, in order, up to the
+  queue's limit: aired episodes, and only what the profile sees.
+- **Autoplay**: at the credits marker (else 30 seconds before the end),
+  the report's answer names what plays next: Up next's first entry, else
+  the source's next. Players count down 10 seconds, with Play now and
+  Stay; playing it is a new request with `replaces` and the `entry`, so
+  the place and the queue carry on. Stay plays nothing more this time;
+  the queue is kept. With autoplay off, the player offers what's next and
+  waits. Autoplay is the profile's, on by default (`autoplay` in the
+  profile's `playing`, `PATCH /api/v1/me`, as its appearance is), changed
+  in the player's queue view and in Account → Profile. After three titles
+  in a row have played on their own with nothing touched (no key, tap,
+  remote command or report of a pause), the fourth waits for a press:
+  "Still watching?", so a queue doesn't play to an empty room all night.
+- **Ends**: playing the queue's last title to its end with no source
+  ends the session as now. A session that ends any other way (stopped,
+  closed, 90 seconds without a report) leaves its queue with the device
+  for the profile for 15 minutes, as long as the session is remembered:
+  the device's next session for that profile picks it up, so a reload, a
+  crash or a closed tab loses nothing, and its player says so once
+  ("Your queue from earlier is still here: 3 up next.", with Show it and
+  Clear it). After that it's forgotten. Queues are kept
+  in memory, like sessions, so a restart forgets them; a queue is a list
+  for this evening, not something to keep; that's a playlist.
+- **Moving**: a session's queue goes with it when the session is
+  replaced (the next title, a track or quality change, a step of
+  Automatic), when what plays in a browser is moved to a cast device
+  ([web.md](web.md#casting-and-remote-control)), and when a player
+  starts a group for watching together, where the group's queue is the
+  one it started with ([Watching together](#watching-together)).
+- **Who may change it**: the session's own profile, from the player
+  itself, any remote of that profile ([api.md](api.md#remote-control)),
+  and a Jellyfin app of that profile through `/Sessions`. Another profile
+  of the account is refused `other_profile` (403), as the remote's other
+  commands are until profiles decide it. An administrator sees the queue
+  in Activity's session and may remove entries or clear it, as they may
+  stop a session, but never adds or moves: they step in, they don't
+  choose what someone watches ([web.md](web.md#activity)).
+- **Limits**: every title added is checked against the session's
+  profile, not the sender's: a profile can't queue what it can't see,
+  and a remote of another account never reaches it. A title the profile
+  stops seeing once queued (a limit changed, a library removed) is left
+  out of the queue's view at once and skipped when reached, never named.
+  A Kids profile's queue holds only what Kids sees, whoever adds to it.
+- **Jellyfin apps keep their own**: an app plays its own list and doesn't
+  ask the server what's next, so its queue isn't the server's. The server
+  passes `PlayNext`, `PlayLast` and `PlayShuffle` to an app that listed
+  them ([jellyfin.md](jellyfin.md#sessions-and-remote-control)), and
+  shows the queue it reports (`NowPlayingQueue` in its progress reports)
+  without Remove, Move or Clear, which Jellyfin can't send it.
+
+The API, in the shape of the other routes, for a session the caller may
+change (its `queue` field in the remote's target state says which session
+plays):
+
+```
+GET    /api/v1/playback/{session}/queue                  → Queue
+POST   /api/v1/playback/{session}/queue                  { works: Id[], at: "next" | "last" } → Queue
+POST   /api/v1/playback/{session}/queue/shuffle          → Queue
+POST   /api/v1/playback/{session}/queue/{entry}/move     { after: Id | null } → Queue   // null: first
+DELETE /api/v1/playback/{session}/queue/{entry}          → Queue
+DELETE /api/v1/playback/{session}/queue                  → Queue   // clears Up next
+```
+
+```ts
+{
+  version: number;                // goes up with each change
+  kind: "video" | "audio";
+  now: Entry | null;
+  next: Entry[];                  // Up next, in order
+  source: { kind: "show" | "playlist" | "collection"; id: Id; title: string;
+            next: Entry[] } | null; // its next three
+  held_by: "server" | "app";      // "app": a Jellyfin app's own, read only
+  autoplay: boolean;              // the session's profile's
+}
+// Entry: { id, work, kind: "film" | "episode", title, show?, season?, episode?,
+//          duration_ms, still?, added_by?: { profile: Id; device: string } }
+```
+
+- A play request takes `entry` with `replaces`: the entry leaves Up next
+  and plays (`POST /api/v1/play`, [Asking to play](#asking-to-play)).
+- The remote socket's target state carries `queue`: the `session`, the
+  `version`, how many are in Up next and the first of them, so a remote's
+  bar says what's next without asking; a client asks for the whole queue
+  when the `version` moves and its view is open. Each change sends the
+  target's state again ([api.md](api.md#remote-control)).
+- Changes are idempotent where they can be: removing an entry already
+  gone answers the queue as it is, and a move after an entry that's gone
+  answers `conflict` with the queue, for the client to show it again.
 
 ## Watching together
 
@@ -861,8 +1000,13 @@ night with friends) are [under consideration](../PLAN.md#under-consideration).
   device that started it playing sound; the others are muted, and one tap
   unmutes any of them.
 - **Control**: any player in the group, or any remote of the account, can
-  play, pause, seek and move to the next title. The group's queue is the
-  next episode, or a playlist the group was started from.
+  play, pause, seek and move to the next title. The group has one queue,
+  the one its first player had ([The queue](#the-queue)). A group of one
+  profile's players is changed as any queue is. In a group of several
+  profiles, only the first player's profile and its remotes change it
+  (the others still play, pause and seek), and a title is added only if
+  every profile in the group can see it: otherwise it's refused
+  (`not_found`), named to no one.
 - **Keeping together**: the server holds the group's clock. Each player
   measures its offset from the server's clock (`GET /api/v1/time`, a few
   samples, the one with the shortest round trip) and is told "play from P
@@ -970,8 +1114,9 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
 - **Gapless**: the server gives each track's encoder delay and padding
   from its probe, and the web client joins them with Media Source
   Extensions; converted tracks are converted gaplessly.
-- **The queue** is the server's, per session, so it moves with a cast or a
-  remote: play next, add to the queue, shuffle, repeat.
+- **The queue** is the session's, as for video
+  ([The queue](#the-queue)), of its own kind: tracks never mix with films
+  and episodes. Music adds repeat (one, all) to it.
 - Speakers and speaker groups: [casting.md](casting.md#targets).
 
 **Audiobooks** follow in the same phase, on the same audio playback:
@@ -1007,6 +1152,9 @@ In the API's shape ([api.md](api.md#errors)):
 | `unavailable` | 503 | Every copy's location or source is offline, a copy's address no longer works, or a conversion is needed and no transcoder answers (`details` says which) |
 | `limit_reached` | 429 | A stream or conversion limit (Sessions) |
 | `gone` | 410 | A session that ended, at its report or stream addresses |
+| `queue_kind` | 409 | A track added to a queue of films and episodes, or the other way round |
+| `queue_full` | 409 | The queue is at its limit |
+| `conflict` | 409 | A queue entry moved after one that's gone; the answer carries the queue |
 
 ## Limits
 
@@ -1016,6 +1164,8 @@ In the API's shape ([api.md](api.md#errors)):
 - Speed test: 50 MB at most per test, one per device a minute.
 - Play requests: 10 a second per profile (the device is the client's
   word, so it isn't what's counted).
+- The queue: 500 entries; 100 titles in one add (a season or playlist
+  past that adds its first 100); 10 changes a second per profile.
 
 ## Security
 
@@ -1031,7 +1181,29 @@ In the API's shape ([api.md](api.md#errors)):
   address, and is deleted after 7 days unused.
 - Profiles and reports are bounded and checked; a profile can't make the
   server convert above the quality caps or past its limits.
+- A queue is changed only by its session's profile (and cleared by an
+  administrator); every title added is checked against that profile's
+  access when it's added and again when it plays, and one it can no
+  longer see is never named to it. A watching-together group's queue
+  takes only titles every profile in the group can see.
 
 ## Open questions
 
-None at the moment.
+On the queue ([The queue](#the-queue)), each written as recommended:
+
+- **When it's built**: with phase 1b2, for the web client's players and
+  casts, with Jellyfin's `PlayNext`, `PlayLast` and `PlayShuffle`, since
+  Up next is built there and Home Assistant's queue commands are refused
+  today. Recommended.
+- **Play keeps Up next**: a new Play changes what plays and the source,
+  and keeps what was added by hand (as Spotify does), rather than
+  replacing the whole queue (as Plex does). Recommended: one Play
+  shouldn't lose a queue built by hand; Clear is one tap.
+- **Still watching?** after three titles in a row played on their own.
+  Recommended; three is about an evening of episodes.
+- **Kept 15 minutes, in memory**: a queue outlives its session only as
+  long as the session is remembered, and a restart forgets it.
+  Recommended; keeping queues in the database for days would make them
+  playlists by another name.
+- **Administrators clear, but don't add**: recommended, as for stopping
+  a session.

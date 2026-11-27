@@ -137,6 +137,11 @@
         ${pr.subs !== 'off' ? select('ap-sublang', 'Subtitle language', ['English', 'Deutsch', 'Español', 'Français'], pr.subLang) : ''}
         <p class="hint">A film remembers what you choose in How it plays, for that film.</p>
       </section>
+      <section class="pb-section" aria-labelledby="ap-play-h">
+        <div class="pb-head"><h2 id="ap-play-h">Playing</h2>${saved('play')}</div>
+        <div class="switch-row"><label class="switch" for="ap-autoplay"><input type="checkbox" role="switch" id="ap-autoplay" data-q-autoplay${window.boshQueue?.autoplay === false ? '' : ' checked'} aria-describedby="ap-autoplay-hint"><span class="track" aria-hidden="true"></span><span class="switch-label">Autoplay</span></label>
+          <p class="hint" id="ap-autoplay-hint">${window.boshQueue?.autoplay === false ? 'Off: when one ends, the next waits for you. For your profile, on every device.' : 'The next one plays after a 10-second count. For your profile, on every device.'}</p></div>
+      </section>
       <section class="pb-section" aria-labelledby="ap-pin-h">
         <div class="pb-head"><h2 id="ap-pin-h">PIN</h2>${saved('pin')}</div>
         <p class="area-sub">${p.main ? (p.pin ? `Asked when someone switches to ${esc(p.name)} from a profile on this account that sees less.` : `Without one, anyone on this account can switch to ${esc(p.name)}.`) : `${p.pin ? `Asked when someone switches to ${esc(p.name)} from a profile on this account that sees less.` : `Without one, anyone on this account can switch to ${esc(p.name)}.`} ${esc(mainOf(myAccount()).name)}, the account's main profile, is never asked, and can change or remove it.`}</p>
@@ -380,6 +385,7 @@
       window.boshTheme.save(mock.profile.id, { [which]: t.value }); mark('look'); lookLine();
       A.say(`${named(list, t.value)} ${which === 'palette' ? 'theme' : 'fonts'}. Saved for ${me().name}.`); return;
     }
+    if (t.id === 'ap-autoplay') { mark('play'); A.say(t.checked ? 'Autoplay on. Saved.' : 'Autoplay off. Saved.'); return; }
     if (t.id === 'ap-language') { pr.language = t.value; mark('lang'); A.say('Saved.'); return; }
     if (t.id === 'ap-audio') { pr.audio = t.value; mark('lang'); A.say('Saved.'); return; }
     if (t.name === 'ap-subs') { pr.subs = t.value; rerender(`[name=ap-subs][value=${t.value}]`); mark('lang'); A.say('Saved.'); return; }

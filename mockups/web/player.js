@@ -42,6 +42,7 @@ const P_ICONS = {
   search: 'M15.5 15.5 20 20 M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0',
   minus: 'M6 12h12',
   plus: 'M12 6v12M6 12h12',
+  queue: 'M4 6h12M4 11h12M4 16h6M14 13.5v7l6-3.5z',
 };
 const filled = new Set(['play', 'pause']);
 const pIcon = (name, cls = '') => `<svg class="p-icon ${filled.has(name) ? 'p-filled' : ''} ${cls}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${P_ICONS[name]}"/></svg>`;
@@ -205,6 +206,7 @@ function build() {
   </div>
   <div class="p-cornered">
     <div class="p-notice" hidden></div>
+    <div class="p-notice p-kept" role="status" hidden><p>${pIcon('queue')}<span>Your queue from earlier is still here: <strong class="p-kept-count"></strong>.</span></p><span class="p-kept-actions"><button class="p-link" data-p="kept-open">Show it</button><button class="p-link" data-p="kept-clear">Clear it</button></span></div>
     <button class="p-pill" data-p="skip-intro" hidden>${pIcon('skip')}Skip intro</button>
     <button class="p-pill" data-p="next-now" hidden>${pIcon('next')}Next episode</button>
     <section class="p-upnext" aria-labelledby="p-upnext-title" hidden>
@@ -213,6 +215,7 @@ function build() {
       <div class="p-upnext-actions">
         <button class="p-action" data-p="next-now"><span class="p-ring" aria-hidden="true"><svg viewBox="0 0 36 36"><circle class="p-ring-track" cx="18" cy="18" r="16"/><circle cx="18" cy="18" r="16"/></svg>${pIcon('play')}</span>Play now</button>
         <button class="p-quiet" data-p="stay">Stay</button>
+        <button class="p-quiet" data-p="queue-from-card">${pIcon('queue')}Queue</button>
       </div>
     </section>
   </div>
@@ -235,7 +238,7 @@ function build() {
         <button class="p-button p-play" data-p="toggle" aria-label="Play" title="Play (K)">${pIcon('play')}</button>
         <button class="p-button p-step" data-p="back10" aria-label="Back 10 seconds" title="Back 10 seconds (J)">${pIcon('back10')}</button>
         <button class="p-button p-step" data-p="fwd10" aria-label="Forward 10 seconds" title="Forward 10 seconds (L)">${pIcon('fwd10')}</button>
-        ${it.next ? `<button class="p-button" data-p="next" aria-label="Next: ${escapeText(it.next.label)}" title="Next (N)">${pIcon('next')}</button>` : ''}
+        <button class="p-button" data-p="next" aria-label="Next" title="Next (N)" hidden>${pIcon('next')}</button>
         <div class="p-volume">
           <button class="p-button" data-p="mute" aria-label="Mute" title="Mute (M)">${pIcon('volume')}</button>
           <input type="range" min="0" max="100" step="5" value="${P.volume}" aria-label="Volume">
@@ -246,6 +249,7 @@ function build() {
         <button class="p-mode" data-p="mode" aria-label="How it plays" title="How it plays" aria-expanded="false" aria-controls="p-details"><span></span></button>
         <button class="p-button" data-p="panel-tracks" aria-label="Audio and subtitles" title="Audio and subtitles" aria-expanded="false" aria-controls="p-tracks">${pIcon('subtitles')}</button>
         <button class="p-button" data-p="panel-settings" aria-label="Settings: quality, speed, chapters and details" title="Settings" aria-expanded="false" aria-controls="p-settings">${pIcon('gear')}</button>
+        <button class="p-button p-qbtn" data-p="queue" aria-label="Queue" title="Queue (Q)" aria-expanded="false" aria-controls="p-queue">${pIcon('queue')}<span class="p-qcount" aria-hidden="true" hidden></span></button>
         <button class="p-button p-pip" data-p="pip" aria-label="Picture in picture" aria-pressed="false" title="Picture in picture">${pIcon('pip')}</button>
         <button class="p-button" data-p="full" aria-label="Full screen" title="Full screen (F)">${pIcon('full')}</button>
       </div>
@@ -308,6 +312,8 @@ function build() {
     </div>
   </div>
 
+  <aside class="p-queue" id="p-queue" aria-labelledby="p-queue-title" data-q-target="here" hidden></aside>
+
   <aside class="p-details" id="p-details" aria-labelledby="p-details-title" hidden>
     <div class="p-view-head"><h3 id="p-details-title">How it plays</h3><button class="p-button" data-p="details-close" aria-label="Close details">${pIcon('close')}</button></div>
     <div class="p-details-body"></div>
@@ -318,7 +324,7 @@ function build() {
       <div class="p-view-head"><h3 id="p-help-title">Keyboard shortcuts</h3><button class="p-button" data-p="help-close" aria-label="Close keyboard shortcuts">${pIcon('close')}</button></div>
       <dl class="p-keys">
         ${[['<kbd>Space</kbd> or <kbd>K</kbd>', 'Play or pause'], ['<kbd>J</kbd> and <kbd>L</kbd>', 'Back or forward 10 seconds'], ['<kbd>Left</kbd> and <kbd>Right</kbd> arrows', 'Back or forward 5 seconds'], ['<kbd>Up</kbd> and <kbd>Down</kbd> arrows', 'Volume up or down'],
-           ['<kbd>F</kbd>', 'Full screen'], ['<kbd>M</kbd>', 'Mute'], ['<kbd>C</kbd>', 'Subtitles on or off'], ['<kbd>N</kbd>', 'Next'], ['<kbd>Shift</kbd>+<kbd>N</kbd>', 'Previous'],
+           ['<kbd>F</kbd>', 'Full screen'], ['<kbd>M</kbd>', 'Mute'], ['<kbd>C</kbd>', 'Subtitles on or off'], ['<kbd>Q</kbd>', 'The queue'], ['<kbd>N</kbd>', 'Next'], ['<kbd>Shift</kbd>+<kbd>N</kbd>', 'Previous'],
            ['<kbd>&lt;</kbd> and <kbd>&gt;</kbd>', 'Slower or faster'], ['<kbd>0</kbd> to <kbd>9</kbd>', 'Jump to a tenth of the way: 3 is 30%'], ['<kbd>?</kbd>', 'These shortcuts'], ['<kbd>Esc</kbd>', 'Close a menu, or leave the player']]
           .map(([k, d]) => `<div><dt>${k}</dt><dd>${d}</dd></div>`).join('')}
       </dl>
@@ -337,6 +343,9 @@ function build() {
 
   <p class="p-sr" aria-live="polite" data-live></p>
   <p class="p-sr" role="alert" data-alert></p>`;
+  const q = root.querySelector('#p-queue');
+  q.addEventListener('queue-said', e => { P.qNote = e.detail.note ? e.detail : null; drawQueue(e.detail.focus); const say = e.detail.note || e.detail.say; if (say) announce(say); });
+  q.addEventListener('queue-play', e => { const entry = BQ.list('here').find(x => x.id === e.detail.id); if (!entry) return; BQ.remove('here', entry.id); BQ.fromQueue = true; BQ.autoRun = 0; playNext(BQ.info(entry.spec).route); });
   root.querySelector('.p-volume input').oninput = e => { P.volume = Number(e.target.value); P.muted = P.volume === 0; sync(); };
 }
 
@@ -398,14 +407,25 @@ function sync() {
   // Markers
   const live = P.state === 'playing' || P.state === 'buffering';
   $('[data-p="skip-intro"]').hidden = !(live && it.intro && P.time >= it.intro[0] && P.time < it.intro[1] - 1);
-  const inCredits = live && it.next && P.time >= it.credits;
+  // What comes next is the queue's: Up next's first, else the show's or playlist's next.
+  const nx = nextUp(), counting = BQ.autoplay && !stillAsk();
+  const nextBtn = $('[data-p="next"]'); nextBtn.hidden = !nx; if (nx) nextBtn.setAttribute('aria-label', `Next: ${nextLabel(nx)}`);
+  const count = BQ.list('here').length, qb = $('.p-qcount');
+  qb.hidden = !count; qb.textContent = count; $('[data-p="queue"]').setAttribute('aria-label', count ? `Queue, ${count} up next` : 'Queue');
+  const inCredits = live && nx && P.time >= it.credits;
   $('.p-upnext').hidden = !(inCredits && !P.stayed);
-  $('.p-cornered [data-p="next-now"].p-pill').hidden = !(inCredits && P.stayed);
+  const pill = $('.p-cornered [data-p="next-now"].p-pill');
+  pill.hidden = !(inCredits && P.stayed);
+  if (nx) pill.lastChild.textContent = nx.kind === 'episode' && !nx.entry ? 'Next episode' : 'Next';
   if (inCredits && !P.stayed) {
     const left = Math.max(0, Math.ceil(P.upNext ?? 10));
-    const art = $('.p-upnext img'); if (it.next.frame) { art.hidden = false; if (art.getAttribute('src') !== it.next.frame) art.src = it.next.frame; } else art.hidden = true;
-    $('#p-upnext-title').textContent = it.next.label;
-    $('.p-upnext-count').textContent = P.playing ? `Up next, in ${left} s` : 'Up next, paused';
+    const art = $('.p-upnext img'); if (nx.frame) { art.hidden = false; if (art.getAttribute('src') !== nx.frame) { art.onerror = () => { art.onerror = null; if (nx.fallback) art.src = nx.fallback; }; art.src = nx.frame; } } else art.hidden = true;
+    $('.p-upnext').classList.toggle('is-waiting', !counting);
+    $('.p-upnext').classList.toggle('is-asking', stillAsk());
+    $('#p-upnext-title').textContent = stillAsk() ? 'Still watching?' : nextLabel(nx);
+    $('.p-upnext-count').textContent = stillAsk() ? `Next: ${nextLabel(nx)}` : !counting ? `${nx.from}. Autoplay is off.` : P.playing ? `${nx.from} · in ${left} s` : `${nx.from} · paused`;
+    $('.p-upnext [data-p="next-now"]').lastChild.textContent = stillAsk() ? 'Keep watching' : counting ? 'Play now' : 'Play';
+    $('.p-upnext [data-p="stay"]').textContent = counting ? 'Stay' : 'Not now';
     $('.p-ring').style.setProperty('--left', String((P.upNext ?? 10) / 10));
   }
   if (!$('.p-details').hidden) details();
@@ -435,7 +455,7 @@ function overlay() {
       <div class="p-card-actions">${e.actions || ''}${e.retry ? `<button class="p-action" data-p="retry">${pIcon('retry')}${e.retry}</button>` : ''}${back}</div></div>`;
   } else if (P.state === 'ended') {
     html = `<div class="p-card"><h3 id="p-overlay-title">You’ve finished ${escapeText(it.kind === 'episode' ? it.line : it.title)}</h3><p>It’s marked as watched.</p>
-      <div class="p-card-actions"><button class="p-action" data-p="start-over">${pIcon('restart')}Play again</button>${back}</div></div>`;
+      <div class="p-card-actions">${nextUp() ? `<button class="p-action" data-p="next-now">${pIcon('play')}Play ${escapeText(nextLabel(nextUp()))}</button><button class="p-quiet" data-p="start-over">${pIcon('restart')}Play again</button>` : `<button class="p-action" data-p="start-over">${pIcon('restart')}Play again</button>`}${back}</div></div>`;
   }
   o.hidden = !html;
   o.innerHTML = html;
@@ -576,19 +596,66 @@ function stepDown(to, reason) {
   if (!P.steppedTo.has(to)) { P.steppedTo.add(to); notice(`Quality lowered to ${qLabel(to)}`); }
   buffer(400);
 }
-function playNext(route) { if (route) location.hash = route; }
+// The same route again (an entry for what's playing) opens it again: there's no hashchange.
+function playNext(route) { if (!route) return; if (location.hash === route) open(route.slice(1).split('/')); else location.hash = route; }
+// ---- The queue (queue.js keeps it; specs/playback.md → The queue) ----------
+const BQ = window.boshQueue;
+BQ.autoRun = 0;
+// Extras play on their own: nothing follows them.
+const nextUp = () => P.item?.kind === 'extra' ? null : BQ.upcoming('here');
+const nextLabel = n => n.kind === 'episode' ? (n.entry && n.title !== P.item?.title ? `${n.title} · ${n.line}` : n.line) : n.title;
+// After three in a row played on their own with nothing touched, the next waits.
+const stillAsk = () => BQ.autoRun >= 3;
+function goNext(auto = false) {
+  const n = nextUp();
+  if (!n) { announce('Nothing comes next'); return; }
+  BQ.autoRun = auto ? BQ.autoRun + 1 : 0;
+  if (n.entry) { BQ.take('here'); BQ.fromQueue = true; }
+  playNext(n.route);
+}
+let qTrigger = null;
+function drawQueue(focus) {
+  const q = $('#p-queue'); if (!q || q.hidden) return;
+  const it = P.item, left = `${Math.max(1, Math.round((it.duration - P.time) / 60))} min left`;
+  const note = P.qNote ? `<p class="q-note" role="status">${escapeText(P.qNote.note)}${P.qNote.undo ? ` <button type="button" class="q-link" data-q="undo">Undo</button>` : ''}</p>` : '';
+  q.innerHTML = `<div class="p-view-head"><h3 id="p-queue-title">Queue</h3><button class="p-button" data-p="queue-close" aria-label="Close the queue">${pIcon('close')}</button></div>
+    ${note}<div class="p-queue-body">${BQ.body('here', { spec: it.key, left, alone: it.kind === 'extra' }, 'pq')}</div>${BQ.autoplaySwitch('pq')}`;
+  if (focus) (q.querySelector(focus) || q.querySelector('[data-p="queue-close"]')).focus();
+}
+function openQueue(from) {
+  closePanels(false); closeDetails();
+  qTrigger = from || $('[data-p="queue"]');
+  P.qNote = null;
+  const q = $('#p-queue'); q.hidden = false;
+  $('[data-p="queue"]').setAttribute('aria-expanded', 'true');
+  drawQueue(BQ.list('here').length ? '.q-main' : '[data-p="queue-close"]');
+}
+function closeQueue(returnFocus) {
+  const q = $('#p-queue'); if (!q || q.hidden) return;
+  q.hidden = true; $('[data-p="queue"]').setAttribute('aria-expanded', 'false');
+  if (returnFocus) (qTrigger && root.contains(qTrigger) && !qTrigger.closest('[hidden]') ? qTrigger : $('[data-p="queue"]')).focus();
+}
+// A change from anywhere (another device, the More menu) redraws what shows, keeping focus where it was.
+BQ.listeners.add(t => {
+  if (t !== 'here' || !P.item || !root.firstElementChild) return;
+  sync();
+  const q = $('#p-queue'); if (!q || q.hidden) return;
+  const a = document.activeElement, row = q.contains(a) ? a.closest('[data-entry]') : null;
+  drawQueue(row ? `[data-entry="${row.dataset.entry}"] ${a.dataset.q ? `[data-q="${a.dataset.q}"]` : '.q-main'}` : q.contains(a) && a.id ? `#${a.id}` : null);
+});
 
 setInterval(() => {
   if (!P.item || P.state !== 'playing' || !P.playing) return;
   const it = P.item;
   P.time = Math.min(it.duration, P.time + 0.25 * P.rate);
-  if (it.next && P.time >= it.credits && !P.stayed) {
+  const nx = nextUp(), counting = nx && BQ.autoplay && !stillAsk();
+  if (counting && P.time >= it.credits && !P.stayed) {
     P.upNext = (P.upNext ?? 10) - 0.25;
-    if (P.upNext === 9.75) announce(`Up next: ${it.next.label}. Playing in 10 seconds.`);
-    if (P.upNext <= 0) return playNext(it.next.route);
+    if (P.upNext === 9.75) announce(`Up next: ${nextLabel(nx)}. Playing in 10 seconds.`);
+    if (P.upNext <= 0) return goNext(true);
   }
   if (P.time >= it.duration) {
-    if (it.next) return playNext(it.next.route);
+    if (counting && !P.stayed) return goNext(true);
     P.state = 'ended'; P.playing = false; overlay(); sync();
     setTimeout(() => root.querySelector('.p-overlay .p-action')?.focus(), 60);
     return;
@@ -609,14 +676,17 @@ function setInert(on) {
   document.body.classList.toggle('player-full', on);
 }
 function open(parts) {
+  // Taken from the queue: it plays from the start even if it's what plays now.
+  const fromQ = BQ.fromQueue; BQ.fromQueue = false;
   const item = itemFor(parts);
   if (!item) return; // kids.js answers it: Nothing here
-  const same = P.item && P.item.key === item.key && P.state !== 'idle';
+  const same = P.item && P.item.key === item.key && P.state !== 'idle' && !fromQ;
   P.open = true; P.mini = false;
   setInert(true);
   root.hidden = false;
   if (same && !item.sample) { closePanels(); sync(); overlay(); focusPlayer(); return; }
-  if (P.item && P.item.key !== item.key) { P.upNext = null; P.stayed = false; }
+  if (P.item && (P.item.key !== item.key || fromQ)) { P.upNext = null; P.stayed = false; P.qNote = null; }
+  BQ.started('here', item.key, fromQ);
   P.item = item; P.hold = false; P.idle = false; P.panel = null; P.lastStep = null; P.steppedTo = new Set(); P.autoAt = 'original'; P.remembered = false; P.pip = false;
   build();
   mediaSession();
@@ -636,6 +706,18 @@ function sampleState(s) {
   if (s === 'paused') { play(at); P.playing = false; sync(); return; }
   if (s === 'intro') { play(it.intro ? it.intro[0] + 4 : at); return; }
   if (s === 'credits') { play(it.credits + 1); return; }
+  // The queue's states (queue.js holds the sample entries).
+  if (s.startsWith('queue') || s === 'autoplay-off' || s === 'still-watching' || s.startsWith('browse-')) {
+    BQ.autoplay = s !== 'autoplay-off'; BQ.autoRun = s === 'still-watching' ? 3 : 0;
+    if (['queue', 'queue-credits', 'queue-kept'].includes(s) || s.startsWith('browse-')) BQ.sample(); else BQ.lists.here = [];
+    BQ.changed('here');
+    if (s === 'queue' || s === 'queue-empty' || s === 'queue-source') { play(at); P.playing = false; sync(); openQueue(); return; }
+    if (s === 'browse-film') { play(at); location.replace('#title/film-6825120884'); setTimeout(() => { const m = document.querySelector('.sheet-more'); m?.click(); document.querySelector('#more-menu [data-queue-add]')?.focus(); }, 250); return; }
+    // A queue left on this device by a session that ended (a reload, a closed tab) within 15 minutes.
+    if (s === 'queue-kept') { BQ.sample(); BQ.changed('here'); play(at); const k = $('.p-kept'); k.querySelector('.p-kept-count').textContent = `${BQ.list('here').length} up next`; k.hidden = false; return; }
+    if (s === 'browse-show') { play(at); location.replace('#show/show-ted-lasso'); return; }
+    play(it.credits + 1); return;
+  }
   if (s === 'details') { play(at); openDetails(); return; }
   // Away from home, Automatic starts where this network's memory puts it.
   if (s === 'remembered') { P.autoAt = '8m'; P.remembered = true; play(at); openDetails(); return; }
@@ -654,12 +736,13 @@ function sampleState(s) {
 }
 function minimize() {
   if (!P.open) return;
-  closePanels(); closeHelp(); closeDetails();
+  closePanels(); closeHelp(); closeDetails(); closeQueue(false);
   const keep = ['playing', 'buffering', 'starting', 'converting'].includes(P.state);
   setInert(false);
   if (document.fullscreenElement) document.exitFullscreen?.();
   P.open = false;
-  if (!keep) { stop(); return; }
+  // After the route that's drawing now, which still saw something playing.
+  if (!keep) { stop(); setTimeout(dropQueueActions, 0); return; }
   P.mini = true; P.idle = false;
   document.body.classList.add('has-mini');
   sync();
@@ -671,6 +754,11 @@ function stop() {
   setInert(false);
   document.body.classList.remove('has-mini');
 }
+// Closing the small player: a page showing Play next and Add to queue loses
+// them, with nothing playing now.
+function dropQueueActions() {
+  if (document.querySelector('.workspace [data-queue-add], .workspace [data-ep-queue]')) rerenderWork('', '[data-none]');
+}
 function leave(to) {
   const target = to || P.returnTo || P.item?.back || '#home';
   location.hash = target.startsWith('#play/') ? P.item.back : target;
@@ -681,7 +769,7 @@ function mediaSession() {
   try {
     navigator.mediaSession.metadata = new MediaMetadata({ title: it.kind === 'episode' ? it.line : it.title, artist: it.kind === 'episode' ? it.title : '', artwork: it.frame ? [{ src: new URL(it.frame, location.href).href }] : [] });
   } catch {}
-  const handlers = { play: () => { if (!P.playing) toggle(); }, pause: () => { if (P.playing) toggle(); }, seekbackward: () => seek(P.time - 10), seekforward: () => seek(P.time + 10), nexttrack: () => playNext(P.item?.next?.route), previoustrack: () => playNext(P.item?.prev?.route) };
+  const handlers = { play: () => { if (!P.playing) toggle(); }, pause: () => { if (P.playing) toggle(); }, seekbackward: () => seek(P.time - 10), seekforward: () => seek(P.time + 10), nexttrack: () => goNext(), previoustrack: () => playNext(P.item?.prev?.route) };
   // Media keys can arrive after the player has closed: nothing to act on then.
   for (const [k, f] of Object.entries(handlers)) { try { navigator.mediaSession.setActionHandler(k, () => { if (P.item) f(); }); } catch {} }
 }
@@ -689,7 +777,7 @@ function mediaSession() {
 // ---- Panels ----------------------------------------------------------------
 let panelTrigger = null;
 function openPanel(name, view = 'main') {
-  closeDetails();
+  closeDetails(); closeQueue(false);
   const panel = $(`#p-${name}`);
   const was = P.panel;
   closePanels(false);
@@ -725,7 +813,7 @@ function modeBadge() {
 let detailsTrigger = null;
 function openDetails(from) {
   detailsTrigger = from || $('[data-p="panel-settings"]');
-  closePanels(false);
+  closePanels(false); closeQueue(false);
   $('.p-details').hidden = false;
   details();
   setTimeout(() => $('[data-p="details-close"]').focus(), 0);
@@ -746,7 +834,7 @@ function poke() {
   clearTimeout(P.hideTimer);
   P.hideTimer = setTimeout(() => {
     const hovering = root.querySelector('.p-bottom:hover, .p-top:hover');
-    if (P.open && P.playing && P.state === 'playing' && !P.panel && $('.p-details')?.hidden && $('.p-help')?.hidden && !hovering && !root.querySelector('.p-bar.dragging')) { P.idle = true; sync(); }
+    if (P.open && P.playing && P.state === 'playing' && !P.panel && $('.p-details')?.hidden && $('.p-help')?.hidden && $('.p-queue')?.hidden && !hovering && !root.querySelector('.p-bar.dragging')) { P.idle = true; sync(); }
     else if (P.open && P.playing) poke();
   }, 3000);
 }
@@ -795,10 +883,15 @@ root.addEventListener('click', e => {
   if (e.target.closest('.p-frame, .p-scrim') && !P.mini) { if (window.matchMedia('(pointer: coarse)').matches) { P.idle ? poke() : (P.idle = true, sync()); } else toggle(); return; }
   const b = e.target.closest('[data-p]');
   if (!b || b.getAttribute('aria-disabled') === 'true') return;
+  if (e.isTrusted) BQ.autoRun = 0;
   const it = P.item;
   ({
     toggle, back10: () => seek(P.time - 10, true), fwd10: () => seek(P.time + 10, true),
-    prev: () => playNext(it.prev?.route), next: () => playNext(it.next?.route),
+    prev: () => playNext(it.prev?.route), next: () => goNext(),
+    queue: () => ($('.p-queue').hidden ? openQueue(b) : closeQueue(true)), 'queue-close': () => closeQueue(true),
+    'queue-from-card': () => openQueue(b),
+    'kept-open': () => { $('.p-kept').hidden = true; openQueue(); },
+    'kept-clear': () => { $('.p-kept').hidden = true; const was = BQ.clear('here'); P.qNote = null; notice(`Cleared ${was.length} from the queue.`); $('.p-play').focus(); },
     mute: () => { P.muted = !P.muted; if (!P.muted && P.volume === 0) P.volume = 50; sync(); },
     full: () => { document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen?.().catch(() => {}); },
     pip: () => { P.pip = !P.pip; sync(); announce(P.pip ? 'Playing in picture in picture' : 'Back in the player'); },
@@ -811,7 +904,7 @@ root.addEventListener('click', e => {
     'sub-later': () => { P.subOffset = Math.min(600, +(P.subOffset + 0.5).toFixed(1)); sync(); },
     'sub-reset': () => { P.subOffset = 0; sync(); announce('Subtitles back to the file’s timing'); },
     'skip-intro': () => { seek(it.intro[1]); announce('Intro skipped'); $('.p-play').focus(); },
-    'next-now': () => playNext(it.next?.route),
+    'next-now': () => goNext(),
     stay: () => { P.stayed = true; P.upNext = null; sync(); announce('Staying for the credits'); $('.p-pill[data-p="next-now"]').focus(); },
     resume: () => { root.querySelector('.p-overlay').hidden = true; start(it.resumeAt); },
     'start-over': startOver,
@@ -825,7 +918,7 @@ root.addEventListener('click', e => {
       setTimeout(() => document.querySelector('#view .play-where')?.click(), 120);
     },
     'to-settings': () => { const to = b.dataset.to; stop(); location.hash = to; },
-    close: () => { const full = P.open; const back = it.back; stop(); if (full) location.hash = P.returnTo && !P.returnTo.startsWith('#play/') ? P.returnTo : back; },
+    close: () => { const full = P.open; const back = it.back; stop(); if (!full) { dropQueueActions(); return; } location.hash = P.returnTo && !P.returnTo.startsWith('#play/') ? P.returnTo : back; },
     expand: () => { location.hash = '#play/' + P.item.key; },
   })[b.dataset.p]?.();
 });
@@ -849,6 +942,7 @@ document.addEventListener('keydown', e => {
   if (k === 'Escape') {
     if (!$('.p-help').hidden) { closeHelp(); e.preventDefault(); return; }
     if (P.panel) { const panel = $(`#p-${P.panel}`); if (panel.dataset.view !== 'main') showView(panel, 'main'); else closePanels(); e.preventDefault(); return; }
+    if (!$('.p-queue').hidden) { closeQueue(true); e.preventDefault(); return; }
     if (!$('.p-details').hidden) { closeDetails(true); e.preventDefault(); return; }
     if (document.fullscreenElement) return;
     leave(); e.preventDefault(); return;
@@ -859,6 +953,8 @@ document.addEventListener('keydown', e => {
     return;
   }
   poke();
+  // Any key but Q counts against Still watching?
+  if (!['q', 'Q', 'Shift', 'CapsLock'].includes(k)) BQ.autoRun = 0;
   if (k === '?') { openHelp(); e.preventDefault(); return; }
   const inField = e.target.matches?.('input, select, textarea');
   const onSlider = e.target.matches?.('.p-bar');
@@ -869,8 +965,8 @@ document.addEventListener('keydown', e => {
     if (k === 'Home') { seek(0, true); e.preventDefault(); return; }
     if (k === 'End') { seek(it.duration - 1, true); e.preventDefault(); return; }
   }
-  if (inField && !['k', 'j', 'l', 'f', 'm', 'c', 'n', 'N', '<', '>'].includes(k)) return;
-  if (inField && e.target.type === 'range' && !['k', 'j', 'l', 'f', 'm', 'c', 'n', 'N'].includes(k)) return;
+  if (inField && !['k', 'j', 'l', 'f', 'm', 'c', 'n', 'N', 'q', 'Q', '<', '>'].includes(k)) return;
+  if (inField && e.target.type === 'range' && !['k', 'j', 'l', 'f', 'm', 'c', 'n', 'N', 'q', 'Q'].includes(k)) return;
   const blocked = !['playing', 'buffering'].includes(P.state);
   const act = {
     ' ': () => { if (onButton) return false; toggle(); },
@@ -882,7 +978,8 @@ document.addEventListener('keydown', e => {
     f: () => $('[data-p="full"]').click(), F: () => $('[data-p="full"]').click(),
     m: () => { P.muted = !P.muted; sync(); announce(P.muted ? 'Muted' : 'Sound on'); },
     c: () => { P.sub = P.sub ? 0 : P.lastSub; sync(); announce(`Subtitles: ${SUB_TRACKS[P.sub]}`); const r = root.querySelector(`input[name="p-sub"][value="${P.sub}"]`); if (r) r.checked = true; },
-    n: () => it.next ? playNext(it.next.route) : announce('Nothing comes next'),
+    n: () => goNext(),
+    q: () => ($('.p-queue').hidden ? openQueue() : closeQueue(true)), Q: () => ($('.p-queue').hidden ? openQueue() : closeQueue(true)),
     N: () => it.prev ? playNext(it.prev.route) : announce('Nothing comes before this'),
     '<': () => { const i = SPEEDS.indexOf(P.rate); P.rate = SPEEDS[Math.max(0, i - 1)]; sync(); announce(`Speed: ${speedLabel(P.rate)}`); },
     '>': () => { const i = SPEEDS.indexOf(P.rate); P.rate = SPEEDS[Math.min(SPEEDS.length - 1, i + 1)]; sync(); announce(`Speed: ${speedLabel(P.rate)}`); },
@@ -890,7 +987,7 @@ document.addEventListener('keydown', e => {
   if (/^[0-9]$/.test(k) && !inField) { if (!blocked) seek(it.duration * Number(k) / 10, true); e.preventDefault(); return; }
   const f = act[k];
   if (!f) return;
-  if (blocked && !['f', 'F'].includes(k)) return;
+  if (blocked && !['f', 'F', 'q', 'Q'].includes(k)) return;
   if (f() !== false) e.preventDefault();
 });
 document.addEventListener('fullscreenchange', sync);

@@ -377,7 +377,7 @@ and balance; numbers that change in place (times, counts) are tabular.
 | 681px and up | Sidebar; grids fill the width (`minmax(165px, 1fr)`) |
 | to 900px | A work's credits drop to one column |
 | 1310px and up | Library grids hold six posters |
-| TV browsers | Samsung's and LG's (by their browser's name, or the mockup's switch): text a step larger (`2xs` 13px to `lg` 20px, titles unchanged); a 1920-wide screen lays out as 1280, half as large again; the sidebar keeps to its icons (88px), a library whose icon another shares adding its initial, and opens over the page when focus reaches it, on the page you're in (Left from a film lands on Movies, never on the logo); no casting (the cast menu and Play's ▾ are hidden: it's the TV; From the start, which the ▾ holds elsewhere, is a button of its own); the Home hero is shorter, its title a step smaller and its story two lines, so Continue Watching shows on the first screen; Continue Watching's × appears only on the card with focus; Who's watching? takes the whole screen (no sidebar or Light or dark) in one row of 120px faces. See [Focus and keyboard](#focus-and-keyboard) |
+| TV browsers | Samsung's and LG's (by their browser's name, or the mockup's switch): text a step larger (`2xs` 13px to `lg` 20px, titles unchanged); a 1920-wide screen lays out as 1280, half as large again; the sidebar keeps to its icons (88px), a library whose icon another shares adding its initial, and opens over the page when focus reaches it, on the page you're in (Left from a film lands on Movies, never on the logo); no casting (the cast menu and Play's ▾ are hidden: it's the TV; From the start, which the ▾ holds elsewhere, is a button of its own); the Home hero is shorter, its title a step smaller and its story two lines, so Continue Watching shows on the first screen; Continue Watching's × appears only on the card with focus, as the queue's Move and Remove appear only on the row with focus; Who's watching? takes the whole screen (no sidebar or Light or dark) in one row of 120px faces. See [Focus and keyboard](#focus-and-keyboard) |
 | Container queries | Components that sit in narrow places (Light or dark in the setup foot, the scan status) reflow by their own width |
 
 ### The player
@@ -598,7 +598,11 @@ screens, where its target is 44px. Beside a season's summary, **Mark
 season as watched** (or unwatched, once it all is) marks its aired
 episodes at once, with Undo beside it. Episodes to come are
 listed with when they arrive and can't be played; seasons are tabs
-(`index.html#show/show-slow-horses`).
+(`index.html#show/show-slow-horses`). While something plays where Play
+goes, each aired episode's heading ends in a quiet **More** (⋯, 36px,
+44px to a finger, `ink-soft`), opening a menu with Play next and Add to
+queue for that episode ([The queue](#the-queue)); with nothing playing
+there it isn't drawn, so the row stays as it was.
 
 ### Buttons
 
@@ -683,8 +687,10 @@ All on night (`index.html#play/film-1538251548/resume`), with black (`letterbox`
   vertical stripes (`on-night` at 70 %, 2px on, 3px off), so they read
   as a stretch without a second color; then play, ±10 s, volume, the
   time; at the right, the play-mode badge, audio and
-  subtitles, settings (quality, speed, how it plays), picture in picture,
-  full screen. Previous and next where there's a show or playlist.
+  subtitles, settings (quality, speed, how it plays), **the queue**,
+  picture in picture, full screen. Previous where there's a show or
+  playlist; Next wherever the queue has something next, named for it
+  ("Next: Project Hail Mary").
 - **The play-mode badge**: how it plays in a few words ("As it is",
   "Streamed", "Streamed · Audio converted", "Video converted", "Video and
   audio converted"), a `full`-cornered outline pill in `text-xs` semibold,
@@ -708,6 +714,97 @@ All on night (`index.html#play/film-1538251548/resume`), with black (`letterbox`
   browser, as the volume is); a browser that ignores `::cue` draws its own.
   While the controls show, subtitles the file doesn't place itself rise
   above the seek bar, and go back down as the controls hide.
+
+### The queue
+
+What plays after this ([playback.md](specs/playback.md#the-queue)),
+drawn the same in the player (night) and in the cast menu (paper), from
+one set of rows (`queue.js`, `queue.css`; **Mockup states → Queue**).
+
+- **The Queue button** (a list with a play mark) sits between Settings
+  and picture in picture, and carries Up next's count as a small
+  `spring-soft` badge with `on-spring` numerals, ringed in `night` so it
+  reads on the picture; none when Up next is empty. Its name says the
+  count ("Queue, 3 up next"); `spring` while open. Q opens and closes it.
+- **The panel** opens beside the picture as How it plays does: the right
+  edge, full height, 440px at most, `night-raised` with `shadow-lg`,
+  headed "Queue" in the display face with Close; on phones a sheet from
+  the bottom (85% at most), rounded at the top
+  (`#play/show-slow-horses/5/4/resume/state-queue`). It and the menus and
+  How it plays close each other: one panel at a time.
+- **Its sections**, each with a `text-sm` semibold heading:
+  1. **Now playing**: one row on a faint `on-night` 7% fill, the title in
+     `spring`, and the time left.
+  2. **Up next** with its count (a `spring-soft` pill) and, at the
+     heading's end, **Shuffle** (with two or more) and **Clear**, quiet
+     text buttons. Each entry is a row: a grip (dots), its still (80px,
+     16:9, `radius-xs`), the title and a line (a film's year and length;
+     an episode's "S4 E1 · Home"), "Added on Simon's Mac Studio" when
+     another device added it, then Move up, Move down and Remove as 36px
+     round icon buttons (44px to a finger). The row itself is **Play
+     now**. On a desk, Move and Remove show on the row being pointed at
+     or holding focus; on touch screens, always. Dragging a row moves
+     it; the buttons are there for keys and the remote. The first row's
+     Move up and the last's Move down are disabled, not hidden, so the
+     columns stay put.
+  3. **Next in Slow Horses** (or the playlist's name): the source's next
+     three, still and "S5 E5 · Circus" with its length, with no controls,
+     and a hint: "These play in order once Up next is done." While an
+     extra plays, one hint at the end says instead: "Nothing plays after
+     an extra: these wait for the next title you play."
+  4. At the foot, under a rule, **Autoplay**: the profile's switch, on
+     `spring-soft` when on, with what it does beneath ("The next one plays
+     after a 10-second count. For your profile, on every device.").
+- **Removing, clearing and shuffling** say so at the panel's top in a
+  faint note, "Removed The Sheep Detectives." with **Undo** (underlined,
+  `spring`); focus moves to the next row, or to Up next's heading
+  (after Shuffle, it stays on Shuffle). Moves are said to screen readers
+  only; focus stays on the button pressed, now in its new row. A drag
+  let go outside the list, or ended with Escape, puts the row back.
+- **Empty**: Up next with nothing in it shows the empty pattern small,
+  inside the section: the queue icon in a faint chip, "Nothing added
+  yet", and how to add ("To add a film or episode, choose Add to queue in
+  its page's More."); with no source either, "Nothing's next" and "When
+  Heart of the Beast ends, playing stops." first
+  (`#play/film-6808370288/start/state-queue-empty`).
+- **Up next at the credits** keeps its card (still, title, Play now with
+  the ring, Stay) and says where it comes from in the count's line: "In
+  your queue · in 8 s", "Next in Slow Horses · in 8 s". A third button,
+  **Queue**, opens the panel. With autoplay off there's no ring and no
+  count: "Next in Slow Horses. Autoplay is off.", Play and Not now
+  (`state-autoplay-off`). After three in a row played on their own, the
+  card asks **Still watching?** with "Next: S5 E5 · Circus", Keep
+  watching and Not now, and waits (`state-still-watching`). A title that
+  ends with autoplay off says "You've finished …" with Play and the next
+  one's name first.
+- **A queue kept from earlier** (a reload, a closed tab, within 15
+  minutes) is said once in the player's corner, as its other notices
+  are: the queue icon in `spring`, "Your queue from earlier is still
+  here: 3 up next.", and **Show it** and **Clear it** as links
+  (`state-queue-kept`).
+- **A title's More** begins, while something plays where Play goes, with
+  **Play next** ("After Slow Horses here") and **Add to queue** ("After
+  3 more here", or "on Kitchen TV" while Play goes there), each with its
+  icon, then a rule and the rest of More. Done is said under the actions
+  with Undo ("Project Hail Mary plays next here."). With nothing playing
+  there, they aren't in More (`state-browse-film`, `state-browse-show`).
+  The mockup's cards have no menus, so cards have no queue actions.
+- **In the cast menu**, each cast under Now playing has a line beneath
+  its title, "Next: Sense and Sensibility · 1 more" (or "Nothing next")
+  with the queue icon and a chevron, opening that device's queue in the
+  menu itself: Back and "Queue on Kitchen TV" at the top (Done too, on
+  phones), then the
+  same sections on paper (`well` for Now playing and hovers, `tint` for
+  the count, `tint-soft` for the note and the empty chip), 400px wide on
+  a desk, the sheet on phones. Escape or Back returns to Casting with
+  focus on that line. Autoplay isn't here: it's the profile's, set in the
+  player and in Account.
+- **Account → Profile → Playing**: the Autoplay switch, with the same
+  line beneath, between Languages and PIN.
+- **On a TV**: the panel is reached with the arrows from the control bar;
+  Move and Remove show only on the row holding focus, as Continue
+  Watching's × does, the row tinted; the grip is gone, as nothing drags.
+  Play next and Add to queue are in More, as elsewhere.
 
 ### Progress and status bars
 
@@ -1388,9 +1485,10 @@ What the mockup uses, and the rules for the client:
   `primary-strong`.
 - **The player's keys**, listed with `?`: space or K pause, J and L ±10 s,
   arrows seek 5 s and change volume 5 %, Page Up and Page Down seek a
-  minute on the bar, F full screen, M mute, C subtitles, N next, Shift+N
-  previous, < and > speed, 0 to 9 jump to a tenth of the way, Escape
-  closes a panel, then a menu, then leaves to the small player.
+  minute on the bar, F full screen, M mute, C subtitles, Q the queue, N
+  next (the queue's next), Shift+N previous, < and > speed, 0 to 9 jump to a tenth of the way, Escape
+  closes a panel (the queue among them), then a menu, then leaves to the
+  small player.
 
 ## Icons and the brand
 
