@@ -35,7 +35,7 @@
   // The mockup's today: November 25, 2026.
   const today = { y: 2026, m: 11 };
 
-  const defaults = () => ({ libraries: 'all', age: { how: 'none' }, unrated: true, hide: [], show: [], showOnly: false, live: true, record: true, streams: 3, away: true, conversion: true, awayQuality: 'Original', subtitles: true, downloads: false });
+  const defaults = () => ({ libraries: 'all', age: { how: 'none' }, unrated: true, hide: [], show: [], showOnly: false, live: true, liveGroups: 'all', record: true, streams: 3, away: true, conversion: true, awayQuality: 'Original', subtitles: true, downloads: false });
   const limits = over => Object.assign(defaults(), over);
 
   // Accounts, in the order the list shows them. `seen` is the last use of any session.
@@ -50,7 +50,7 @@
     simon: { name: 'Simon', role: 'owner', tone: 1, main: true, account: 'simon' },
     alex: { name: 'Alex', role: 'member', tone: 2, pin: true, account: 'simon', limits: limits({}) },
     robin: { name: 'Robin', role: 'member', tone: 3, account: 'simon', limits: limits({ age: { how: 'rating', country: 'United Kingdom', rating: '15' }, hide: ['Too sad'] }) },
-    kids: { name: 'Kids', role: 'member', tone: 4, account: 'simon', limits: limits({ libraries: ['kids-movies'], age: { how: 'birthday', month: 3, year: 2017 }, unrated: false, hide: ['Scary'], show: ['Family Night'], live: false, record: false, streams: 1, away: false, awayQuality: '720p', subtitles: false }) },
+    kids: { name: 'Kids', role: 'member', tone: 4, account: 'simon', limits: limits({ libraries: ['kids-movies'], age: { how: 'birthday', month: 3, year: 2017 }, unrated: false, hide: ['Scary'], show: ['Family Night'], live: true, liveGroups: ['Kids'], record: false, streams: 1, away: false, awayQuality: '720p', subtitles: false }) },
     jordan: { name: 'Jordan', role: 'admin', tone: 2, main: true, account: 'jordan' },
     priya: { name: 'Priya', role: 'member', tone: 3, main: true, account: 'priya', limits: limits({ libraries: ['library', 'kids-movies'], age: { how: 'rating', country: 'United States', rating: 'R' }, hide: ['Not for kids'], streams: 2, record: false }) },
     mila: { name: 'Mila', role: 'member', tone: 1, account: 'priya', pin: false, limits: limits({ libraries: ['kids-movies'], age: { how: 'age', age: 8 }, unrated: false, hide: ['Not for kids', 'Scary'], streams: 1, record: false }) },
@@ -59,7 +59,7 @@
   };
   // The mockup's bigger household (sample.js → moreProfiles) joins Simon's account.
   for (const [id, sp] of Object.entries(sampleProfiles)) if (!profiles[id]) {
-    profiles[id] = { name: sp.name, role: 'member', tone: sp.tone, account: 'simon', limits: limits(id === 'theo' ? { libraries: ['kids-movies'], age: { how: 'age', age: 6 }, unrated: false, streams: 1 } : {}) };
+    profiles[id] = { name: sp.name, role: 'member', tone: sp.tone, account: 'simon', limits: limits(id === 'theo' ? { libraries: ['kids-movies'], age: { how: 'age', age: 6 }, unrated: false, streams: 1, live: false, record: false } : {}) };
     accounts[0].profiles.push(id);
   }
   // The bigger household, for the list at 30 accounts (the mockup's Users group).
@@ -212,6 +212,10 @@
     if (l.show.length && (l.showOnly || age !== null)) lines.push(['show', l.showOnly ? `Only works labeled ${l.show.join(' or ')}.` : l.within ? `Always works labeled ${l.show.join(' or ')}, within ${possessive(l.within)} limits.` : `Always works labeled ${l.show.join(' or ')}, whatever their rating.`]);
     if (l.onlyShown) lines.push(['show', `${l.showOnly && l.show.length ? 'And also' : 'Only works'} labeled ${l.onlyShown.join(' or ')}, as for ${l.within}.`]);
     lines.push(['play', `${l.streams} ${l.streams === 1 ? 'stream' : 'streams'} at a time, ${l.away ? 'at home and away' : 'at home only'}.`]);
+    const own = p.limits || {};
+    if (own.live === false) lines.push(['live', 'No Live TV.']);
+    else if (own.liveGroups && own.liveGroups !== 'all') lines.push(['live', `Live TV: ${own.liveGroups.join(' and ')} only${own.record === false ? ', without recording' : ''}.`]);
+    else if (own.record === false) lines.push(['live', 'Live TV, without recording.']);
     return lines;
   }
   // A line for lists: libraries and the age limit, in a few words.
@@ -220,14 +224,14 @@
     const libs = l.libraries === 'all' ? 'Every library' : l.libraries.map(libName).join(', ') || 'No library';
     return `${libs} · ${age === null ? 'Any rating' : `Up to ${l.age.how === 'rating' ? l.age.rating : age}${l.age.how === 'birthday' ? ', growing' : ''}`}${l.hide.length ? ` · ${l.hide.length} ${l.hide.length === 1 ? 'label' : 'labels'} hidden` : ''}`;
   }
-  const summaryIcons = { library: 'film', age: 'clock', unrated: 'minus', hide: 'hidden', show: 'check', play: 'tv' };
+  const summaryIcons = { library: 'film', age: 'clock', unrated: 'minus', hide: 'hidden', show: 'check', play: 'tv', live: 'tv' };
   function seenPanel(id) {
     const p = profiles[id], n = seenCount(effective(id));
     return `<aside class="seen-panel" aria-labelledby="seen-h">
       <h2 id="seen-h">What ${esc(p.name)} sees</h2>
       <div class="seen-count" id="seen-count"><p><strong>${A.num(n)}</strong> of ${A.num(allWorks)} works</p><span class="seen-bar" aria-hidden="true"><span style="width:${Math.max(2, n / allWorks * 100).toFixed(1)}%"></span></span></div>
       <ul class="seen-lines" id="seen-lines">${summary(id).map(([k, t]) => `<li>${svg(summaryIcons[k])}<span>${esc(t)}</span></li>`).join('')}</ul>
-      <nav class="seen-jump" aria-label="Go to">${[['lim-lib-h', 'Libraries'], ['lim-age-h', 'Age'], ['lim-lbl-h', 'Labels'], ['lim-play-h', 'Playing']].map(([to, t]) => `<button type="button" class="link-btn" data-jump="${to}">${t}</button>`).join('<span aria-hidden="true"> · </span>')}</nav>
+      <nav class="seen-jump" aria-label="Go to">${[['lim-lib-h', 'Libraries'], ['lim-age-h', 'Age'], ['lim-lbl-h', 'Labels'], ['lim-play-h', 'Playing'], ['lim-live-h', 'Live TV']].map(([to, t]) => `<button type="button" class="link-btn" data-jump="${to}">${t}</button>`).join('<span aria-hidden="true"> · </span>')}</nav>
       <form class="seen-check" id="seen-check" role="search" novalidate>
         <label for="seen-q">Check a title</label>
         <div class="seen-q"><input id="seen-q" type="search" autocomplete="off" placeholder="Toy Story, Tenet…" aria-describedby="seen-q-hint" aria-controls="seen-results">${svg('search')}</div>
@@ -289,9 +293,20 @@
       ${l.away && l.conversion ? `<div class="field lim-quality"><label for="lim-quality">Best quality away from home</label><div class="control"><select id="lim-quality">${['Original', '1080p, 8 Mbps', '720p, 4 Mbps', '480p, 2 Mbps'].map(q => `<option${q.startsWith(l.awayQuality) ? ' selected' : ''}>${q}</option>`).join('')}</select>${svg('down', 'chev')}</div></div>` : ''}
       ${lsw('lim-subtitles', 'Add subtitles to copies', l.subtitles, T && !T.subtitles, 'Uploading them, or fetching them from a subtitle service.')}
     </section>
-    <section class="pb-section lim lim-later" aria-labelledby="lim-live-h">
-      <div class="pb-head"><h2 id="lim-live-h">Live TV</h2>${later('Phase 3')}</div>
-      <fieldset disabled class="lim-later-set">${lsw('lim-live', 'Watch Live TV', l.live, false, 'Which channel groups, and whether it records, come with Live TV.')}</fieldset>
+    <section class="pb-section lim" aria-labelledby="lim-live-h">
+      <div class="pb-head"><h2 id="lim-live-h">Live TV</h2>${savedNote('live')}</div>
+      ${lsw('lim-live', 'Watch Live TV', l.live, T && T.live === false, T && T.live === false ? `Off for ${esc(owner.name)}, so off for ${name} too.` : l.live ? 'The guide and its channels, in the groups below.' : `Live TV isn't in ${esc(possessive(p.name))} sidebar.`)}
+      ${l.live && !(T && T.live === false) ? (() => {
+        const groups = window.boshLive?.GROUPS || [];
+        const topGroups = T && T.liveGroups && T.liveGroups !== 'all' ? T.liveGroups : null;
+        const all = l.liveGroups === 'all' || !l.liveGroups;
+        return `<fieldset class="choice lim-live-groups"><legend>Channel groups</legend>
+          <label><input type="radio" name="lim-live-groups" value="all"${all ? ' checked' : ''}${topGroups ? ' disabled' : ''}><span>Every group<small>And new ones as providers add them</small></span></label>
+          <label><input type="radio" name="lim-live-groups" value="some"${all ? '' : ' checked'}><span>Only these</span></label>
+          <ul class="lim-lib-list lim-group-list">${groups.map(g => { const ok = !topGroups || topGroups.includes(g); const on = all || l.liveGroups.includes(g); return `<li><label class="${ok ? '' : 'is-off'}"><input type="checkbox" data-lim-group="${esc(g)}"${on && ok ? ' checked' : ''}${!ok || all ? ' disabled' : ''}><span>${esc(g)}<small>${ok ? (n => `${n} ${n === 1 ? 'channel' : 'channels'}`)((window.boshLive?.CH || []).filter(c => c.group === g).length) : `Not one of ${esc(possessive(owner.name))} groups`}</small></span></label></li>`; }).join('')}</ul>
+          <p class="hint">Hidden channels and groups are nobody's. Favorites only ever hold channels in these groups.</p></fieldset>
+        ${lsw('lim-record', 'Record programs', l.record, T && T.record === false, l.record ? 'Its own recording rules, from the groups it sees. Recordings land in the libraries it sees.' : 'It watches, but has no Record and no Recordings page.')}`;
+      })() : ''}
     </section>
     <section class="pb-section lim lim-later" aria-labelledby="lim-dl-h">
       <div class="pb-head"><h2 id="lim-dl-h">Downloads</h2>${later('Phase 6, with the apps')}</div>
@@ -397,7 +412,7 @@
   /* ---------- Changes: each saves on its own ---------- */
 
   let current = null; // the profile being edited
-  const savedKey = { 'lim-libs': 'lib', 'lim-how': 'age', 'lim-country': 'age', 'lim-rating': 'age', 'lim-age': 'age', 'lim-month': 'age', 'lim-year': 'age', 'lim-unrated': 'age', 'lim-show-mode': 'lbl', 'lim-streams': 'play', 'lim-away': 'play', 'lim-conversion': 'play', 'lim-quality': 'play', 'lim-subtitles': 'play' };
+  const savedKey = { 'lim-libs': 'lib', 'lim-how': 'age', 'lim-country': 'age', 'lim-rating': 'age', 'lim-age': 'age', 'lim-month': 'age', 'lim-year': 'age', 'lim-unrated': 'age', 'lim-show-mode': 'lbl', 'lim-streams': 'play', 'lim-live': 'live', 'lim-live-groups': 'live', 'lim-record': 'live', 'lim-away': 'play', 'lim-conversion': 'play', 'lim-quality': 'play', 'lim-subtitles': 'play' };
   function redraw(key, focusSel, message) {
     const host = document.getElementById('lim-host');
     if (!host) return;
@@ -448,6 +463,15 @@
     if (t.id === 'lim-conversion') { l.conversion = t.checked; return redraw('play', '#lim-conversion'); }
     if (t.id === 'lim-quality') { l.awayQuality = t.value.split(',')[0]; return redraw('play', '#lim-quality'); }
     if (t.id === 'lim-subtitles') { l.subtitles = t.checked; return redraw('play', '#lim-subtitles'); }
+    if (t.id === 'lim-live') { l.live = t.checked; return redraw('live', '#lim-live', t.checked ? 'Saved. Live TV is on.' : 'Saved. Live TV is off.'); }
+    if (t.name === 'lim-live-groups') { const T = ceilingOf(current); l.liveGroups = t.value === 'all' ? 'all' : (T && T.liveGroups && T.liveGroups !== 'all' ? [...T.liveGroups] : [...(window.boshLive?.GROUPS || [])]); return redraw('live', `[name=lim-live-groups][value=${t.value}]`); }
+    if (t.dataset.limGroup) {
+      const on = new Set(l.liveGroups === 'all' ? window.boshLive?.GROUPS || [] : l.liveGroups);
+      if (t.checked) on.add(t.dataset.limGroup); else on.delete(t.dataset.limGroup);
+      if (!on.size) { t.checked = true; A.say('Keep at least one group, or turn Live TV off.'); return; }
+      l.liveGroups = [...on]; return redraw('live', `[data-lim-group="${t.dataset.limGroup}"]`);
+    }
+    if (t.id === 'lim-record') { l.record = t.checked; return redraw('live', '#lim-record'); }
     if (key) redraw(key);
   }
   document.addEventListener('change', e => { if (!profiles[current] || !e.target.closest('#lim-host')) { onLabelChange(e.target); return; } onChange(e); });

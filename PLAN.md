@@ -89,6 +89,14 @@ them; and Activity, the administrators' pages for what's playing and what
 the server is doing, which no phase named either; it's phase 1b3, a small
 one after 1b2 and before 1c. This note goes when 1b closes.
 
+**Live TV's design** (2026-11-27): started ahead of phase 3, at the user's
+choice. The guide, channels, the live player, recordings and their
+conflicts, Settings → Live TV and its limits are in the mockup and
+[DESIGN.md](DESIGN.md#live-tv), with the spec lines they needed in
+[live.md](specs/live.md), [web.md](specs/web.md#live-tv) and
+[accounts.md](specs/accounts.md#live-tv). Nothing is built; phase 3 builds
+it in its turn.
+
 ## Under consideration
 
 Not committed, and in no order. Each is worth doing for the reason given,

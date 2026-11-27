@@ -255,10 +255,13 @@ timestamps over; the web player takes that as Pley's does
 ## Connections
 
 Each provider's connections are counted on their own. A tuner holds one
-connection however many people watch it. It stops a short while after
+connection however many people watch it. It stops 20 seconds after
 no viewer's stream is read and no viewer has reported, so a player that
 opens its stream again keeps it (it reports first: [web.md](web.md#live-tv)),
-and a tab closed without a word frees the connection soon.
+and a tab closed without a word frees the connection soon. A player that
+leaves on purpose (changing channel, closing the player) says so, and a
+tuner it was the last reader of stops at once, so changing channel on a
+provider with one connection free doesn't wait.
 
 ### Who comes first
 
@@ -299,6 +302,15 @@ one no other administrator watches. Everyone ended by a take-over is told,
 in words that name the taker only to people in the same home. A recording
 is never taken over.
 
+The words, as the web player has them: the person taking over sees each
+connection in use, "Take over" beside each they may take, and, for an
+administrator, "Taking over stops Alex's picture, and tells them why"; a
+member sees another person's connection as "Someone in your home". The
+person ended sees "Simon took over this connection", what Simon is
+watching and what still plays ("Channels from your HDHomeRun still
+play"), with another channel and the guide; someone outside the home is
+told only that someone needed the connection.
+
 ### Taken back
 
 When a paired viewer's connection is taken back:
@@ -327,6 +339,16 @@ the buffer behind it.
 - **Rules**: one program, every episode of a series, new episodes only, a
   movie when it airs; with padding before and after, and how many to keep
   (all, the latest *n*, or each until the rule's profile has watched it).
+  A series rule skips an episode already in the library (as a file or an
+  earlier recording); a new-only rule records what the guide marks new.
+- **Whose**: a rule belongs to the profile that made it, which picks its
+  library. A member sees and changes only their own profile's rules and
+  recordings; another's appears to them only as "another recording" when
+  it is the reason for a conflict. Administrators see and change
+  everyone's.
+- **Where**: recordings are written to the recordings folder (Settings →
+  Live TV, beside the pause buffer), then imported into the rule's
+  library as a copy.
 - A rule wants works in automation ([automation.md](automation.md#wants)):
   the same work can be wanted by two rules, or from phase 7 by a rule and
   someone's own want, and the first copy to arrive meets them all.
@@ -338,8 +360,8 @@ the buffer behind it.
   ([playback.md](playback.md#ad-breaks)); channels can be marked ad-free,
   so their recordings aren't searched for breaks. A program matched to no work becomes a work of its own, with the
   guide's metadata.
-- **Conflicts.** Each rule has a priority its owner can set (default
-  normal). When recordings need more connections than there are, the
+- **Conflicts.** Each rule has a priority its owner or an administrator
+  can set (default normal). When recordings need more connections than there are, the
   higher priority gets one; on a tie, the one that starts first keeps it.
   The other moves to another airing where the guide has one, else is marked
   as missed with the reason. Conflicts are worked out as soon as the guide
@@ -404,8 +426,11 @@ A source server can share Live TV with a pairing, as a media type
 
 ## Open questions
 
-1. **How long a tuner outlives its readers.** A tuner stops a short
-   while after no stream of it is read and no viewer has reported
-   ([Connections](#connections)). How long: long enough for a web player
-   to open its stream again, short enough that a closed tab doesn't hold
-   a provider's only connection for long.
+None open. Answered:
+
+1. **How long a tuner outlives its readers**: 20 seconds after the last
+   read or report, and at once when its last viewer leaves on purpose
+   ([Connections](#connections)). The web player's reopening takes a
+   second or two and reports first; the design's channel up and down, and
+   "No connection free" with Try again, need a channel left on purpose to
+   free its connection at once (2026-11-27, with Live TV's design).

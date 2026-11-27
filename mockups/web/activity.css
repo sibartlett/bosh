@@ -15,11 +15,11 @@
 .act-tabs a[aria-current] .count{color:inherit}
 
 /* Live: a quiet word, the dot breathing while updates arrive. */
-.live{display:inline-flex;align-items:center;gap:8px;font:500 var(--text-sm)/1 var(--font-sans);color:var(--color-ink-soft);white-space:nowrap}
-.live:before{content:"";width:8px;height:8px;border-radius:var(--radius-full);background:var(--color-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--color-accent) 22%,transparent);animation:live-breathe 2.4s ease-in-out infinite}
-.live.is-stale:before{background:var(--color-faint);box-shadow:none;animation:none}
+span.live{display:inline-flex;align-items:center;gap:8px;font:500 var(--text-sm)/1 var(--font-sans);color:var(--color-ink-soft);white-space:nowrap}
+span.live:before{content:"";width:8px;height:8px;border-radius:var(--radius-full);background:var(--color-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--color-accent) 22%,transparent);animation:live-breathe 2.4s ease-in-out infinite}
+span.live.is-stale:before{background:var(--color-faint);box-shadow:none;animation:none}
 @keyframes live-breathe{50%{box-shadow:0 0 0 6px color-mix(in srgb,var(--color-accent) 0%,transparent)}}
-@media(prefers-reduced-motion:reduce){.live:before{animation:none}}
+@media(prefers-reduced-motion:reduce){span.live:before{animation:none}}
 
 /* ---------- The stat strip: a few headline numbers in one quiet row ---------- */
 .stat-strip{display:flex;flex-wrap:wrap;margin:0 0 20px;padding:0}
@@ -269,3 +269,6 @@
 .np~.notice,.stat-strip+.notice{margin:0 0 20px}
 .cls-none{margin:14px 0 0;color:var(--color-muted);font-size:var(--text-sm)}
 .hist-kept{margin:20px 0 0;color:var(--color-muted);font-size:var(--text-sm)}
+/* A live channel's session (live.js): the channel's number on the dark tile, behind or live in place of the time */
+.sess-channel{position:absolute;inset:0;display:grid;place-items:center;font:600 2.5rem/1 var(--font-sans);color:var(--color-on-night-soft);opacity:.5;font-variant-numeric:tabular-nums}
+.sess-time.sess-live{font-weight:500;color:var(--color-on-night)}

@@ -113,7 +113,7 @@ there:
 | Libraries | Which libraries it sees (all, or some) |
 | Age limit | The oldest age a work may be rated for: picked as a rating in a country's system, as a plain age, or following a birthday ([Age limits](#age-limits)); unrated works by choice |
 | Labels | Works with these labels hidden, or only works with these labels shown |
-| Live TV | Whether it watches Live TV, which channel groups, whether it records |
+| Live TV | Whether it watches Live TV, which channel groups (all, and new ones as they're added, or some), whether it records ([Live TV](#live-tv)) |
 | Wanting | From phase 7: whether it may want titles, sent to Radarr or Sonarr ([automation.md](automation.md#phase-7-radarr-and-sonarr)); from phase 8, whether it may ask and the approval rules for its requests ([automation.md](automation.md#phase-8-requests)) |
 | Streams | How many it plays at once (default 3), and whether away from home |
 | Conversion | Whether its playback may be converted, and its highest quality away from home |
@@ -175,8 +175,10 @@ there:
 - **Streams and conversion** apply in playback: a profile's streams at
   once, and without conversion, only a copy that plays as it is (else
   `limit_reached`, `no_conversion`). Away from home and its quality are
-  kept until remote access tells home from away (phase 1d); Live TV,
-  subtitles and downloads are kept until those features come.
+  kept until remote access tells home from away (phase 1d); Live TV's
+  limits are kept from phase 3, when Live TV comes (designed ahead of it:
+  [Live TV](#live-tv)); subtitles and downloads are kept until those
+  features come.
 - **What … sees**: for an administrator or the main profile, how many works
   the profile sees of all, its limits (and its main profile's that come
   first) in words, and Check a title: a search among the works the one
@@ -190,6 +192,24 @@ there:
   `forbidden`.
 - The limits decide what the server shows, not what's on the disks: anyone
   who can read the media folders sees everything.
+
+### Live TV
+
+- **Watch Live TV**, on by default. Off, the profile has no Live TV in
+  its navigation, no Live TV now on Home, and no channels in Jellyfin's
+  apps.
+- **Channel groups**: every group (and new ones as providers add them),
+  or only the chosen ones. A channel shows when its group is allowed;
+  Favorites and Recently watched only ever hold channels in those groups,
+  and a channel no longer allowed drops out of them. A group the main
+  profile can't see can't be chosen for its other profiles. Hidden
+  channels and groups ([live.md](live.md#the-lineup)) are nobody's.
+- **Record**, on by default for main profiles and off for others. Off,
+  the profile watches but has no Record, Record series or Recordings tab;
+  its recordings, should it have any from before, keep recording until an
+  administrator or its main profile stops their rules.
+- In "What … sees": "Live TV: Kids only, without recording".
+- An administrator's profile always has all of Live TV.
 
 ### Age limits
 
