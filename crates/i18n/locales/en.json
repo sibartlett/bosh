@@ -122,7 +122,18 @@
       "tmdb": {
         "apiKey": "API key",
         "apiKeyHelp": "Your TMDB API key or read access token, from your account's API settings."
+      },
+      "schedulesdirect": {
+        "username": "User name",
+        "password": "Password",
+        "passwordHelp": "Your Schedules Direct password. The server sends Schedules Direct only a hash of it."
       }
+    },
+    "schedulesDirect": {
+      "notOpen": "The Schedules Direct connection isn't open. Its health says why.",
+      "refused": "Schedules Direct refused that.",
+      "unavailable": "Schedules Direct can't be reached just now. Try again in a moment.",
+      "whereMissing": "Say the country and the postal code."
     }
   },
   "catalog": {

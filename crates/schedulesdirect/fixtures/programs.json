@@ -1,0 +1,57 @@
+[
+  {
+    "programID": "EP012599310061",
+    "titles": [{ "title120": "The Simpsons" }],
+    "episodeTitle150": "Treehouse of Horror",
+    "descriptions": {
+      "description100": [{ "descriptionLanguage": "en", "description": "Halloween stories." }],
+      "description1000": [{ "descriptionLanguage": "en", "description": "Three Halloween stories, told in a treehouse." }]
+    },
+    "originalAirDate": "1990-10-25",
+    "showType": "Series",
+    "entityType": "Episode",
+    "genres": ["Comedy", "Animated"],
+    "metadata": [{ "Gracenote": { "season": 2, "episode": 3, "totalEpisodes": 22 } }],
+    "contentRating": [{ "body": "USA Parental Rating", "code": "TVPG", "country": "USA" }],
+    "hasImageArtwork": true,
+    "duration": 1800,
+    "md5": "Pmh1rgTdMxrdHyWNbAqbYA"
+  },
+  {
+    "programID": "EP012599310062",
+    "titles": [{ "title120": "The Simpsons" }],
+    "episodeTitle150": "Two Cars in Every Garage",
+    "descriptions": {
+      "description1000": [{ "descriptionLanguage": "en", "description": "Homer takes a job at the plant's newest wing." }]
+    },
+    "originalAirDate": "1990-11-01",
+    "showType": "Series",
+    "entityType": "Episode",
+    "genres": ["Comedy", "Animated"],
+    "metadata": [{ "Gracenote": { "season": 2, "episode": 4 } }],
+    "md5": "uS1bqCvqhzw9BCQdtXwkgw"
+  },
+  {
+    "programID": "MV000123450000",
+    "titles": [{ "title120": "Heat" }],
+    "descriptions": {
+      "description1000": [{ "descriptionLanguage": "en", "description": "A thief and a detective, each the best at what they do." }]
+    },
+    "showType": "Feature Film",
+    "entityType": "Movie",
+    "genres": ["Crime", "Drama"],
+    "movie": { "year": "1995", "duration": 10200, "qualityRating": [{ "ratingsBody": "TMS", "rating": "3.5" }] },
+    "contentRating": [{ "body": "Motion Picture Association of America", "code": "R", "country": "USA" }],
+    "md5": "0ws2n3PaGQsWmpqAr1Gh7w"
+  },
+  {
+    "programID": "SP000456780000",
+    "titles": [{ "title120": "College Football" }],
+    "episodeTitle150": "Northwestern at Illinois",
+    "showType": "Sports event",
+    "entityType": "Sports",
+    "genres": ["Football", "Sports event"],
+    "eventDetails": { "venue100": "Memorial Stadium", "teams": [{ "name": "Northwestern" }, { "name": "Illinois", "isHome": true }] },
+    "md5": "y1xLV7Fb0k5gUGqFJvJZ9A"
+  }
+]

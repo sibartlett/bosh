@@ -14,7 +14,8 @@ publish = false
 
 [workspace.dependencies]
 accounts = { path = "crates/accounts" }
-api = { path = "crates/api" }
+# Its features (the integrations' own screens) are turned on by `bosh`.
+api = { path = "crates/api", default-features = false }
 backups = { path = "crates/backups" }
 cast = { path = "crates/cast" }
 catalog = { path = "crates/catalog" }
@@ -25,11 +26,13 @@ integrations = { path = "crates/integrations" }
 jellyfin = { path = "crates/jellyfin" }
 jobs = { path = "crates/jobs" }
 limits = { path = "crates/limits" }
+live-api = { path = "crates/live-api" }
 metadata = { path = "crates/metadata" }
 metadata-api = { path = "crates/metadata-api" }
 metadata-tmdb = { path = "crates/metadata-tmdb" }
 playback = { path = "crates/playback" }
 scan = { path = "crates/scan" }
+schedulesdirect = { path = "crates/schedulesdirect" }
 sources-api = { path = "crates/sources-api" }
 sources-local = { path = "crates/sources-local" }
 targets = { path = "crates/targets" }

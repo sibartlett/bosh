@@ -245,8 +245,11 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         let people_changes = catalog.people_changes();
         // Integrations register here as they're built.
         let mut registry = integrations::Registry::new();
-        let integrations: [Arc<dyn integrations::Integration>; 2] =
-            [Arc::new(sources_local::Local), Arc::new(metadata_tmdb::Tmdb::default())];
+        #[cfg_attr(not(feature = "schedulesdirect"), allow(unused_mut))]
+        let mut integrations: Vec<Arc<dyn integrations::Integration>> =
+            vec![Arc::new(sources_local::Local), Arc::new(metadata_tmdb::Tmdb::default())];
+        #[cfg(feature = "schedulesdirect")]
+        integrations.push(Arc::new(schedulesdirect::SchedulesDirect::new(context.clone())));
         for integration in integrations {
             if let Err(err) = registry.register(integration) {
                 tracing::error!("an integration couldn't register: {err}");

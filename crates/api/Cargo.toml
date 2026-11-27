@@ -24,6 +24,7 @@ metadata.workspace = true
 playback.workspace = true
 rust-embed.workspace = true
 scan.workspace = true
+schedulesdirect = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -40,6 +41,7 @@ uuid = { workspace = true, features = ["serde"] }
 context = { workspace = true, features = ["test-util"] }
 integrations.workspace = true
 metadata-tmdb = { workspace = true, features = ["test-util"] }
+schedulesdirect = { workspace = true, features = ["test-util"] }
 scan = { workspace = true, features = ["test-util"] }
 sources-local.workspace = true
 sqlx.workspace = true
@@ -53,3 +55,8 @@ tower = { version = "0.5.3", default-features = false, features = ["util"] }
 
 [lints]
 workspace = true
+
+[features]
+default = ["schedulesdirect"]
+# Schedules Direct's own screens (its lineups and stations).
+schedulesdirect = ["dep:schedulesdirect"]

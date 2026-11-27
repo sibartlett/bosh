@@ -180,6 +180,7 @@ dependencies = [
  "playback",
  "rust-embed",
  "scan",
+ "schedulesdirect",
  "serde",
  "serde_json",
  "sha2",
@@ -498,6 +499,7 @@ dependencies = [
  "playback",
  "rpassword",
  "scan",
+ "schedulesdirect",
  "serde",
  "serde_json",
  "sources-local",
@@ -2421,6 +2423,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
 
 [[package]]
+name = "live-api"
+version = "0.0.0"
+dependencies = [
+ "futures-util",
+ "integrations",
+ "jiff",
+ "thiserror 2.0.21",
+ "url",
+]
+
+[[package]]
 name = "lock_api"
 version = "0.4.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3867,6 +3880,30 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9cb23c424d8ee841bb4d813677ca237e2a610067d594fec130f87d6093495ab5"
 dependencies = [
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "schedulesdirect"
+version = "0.0.0"
+dependencies = [
+ "context",
+ "db",
+ "flate2",
+ "futures-util",
+ "integrations",
+ "jiff",
+ "live-api",
+ "reqwest",
+ "schedulesdirect",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha1 0.11.0",
+ "tempfile",
+ "tokio",
+ "url",
+ "uuid",
+ "zeroize",
 ]
 
 [[package]]
