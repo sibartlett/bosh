@@ -1001,9 +1001,12 @@ night with friends) are [under consideration](../PLAN.md#under-consideration).
   unmutes any of them.
 - **Control**: any player in the group, or any remote of the account, can
   play, pause, seek and move to the next title. The group has one queue,
-  the one its first player had ([The queue](#the-queue)), which any of
-  them, or any remote of the account, changes; a title one profile in the
-  group can't see is skipped for that profile's players only.
+  the one its first player had ([The queue](#the-queue)). A group of one
+  profile's players is changed as any queue is. In a group of several
+  profiles, only the first player's profile and its remotes change it
+  (the others still play, pause and seek), and a title is added only if
+  every profile in the group can see it: otherwise it's refused
+  (`not_found`), named to no one.
 - **Keeping together**: the server holds the group's clock. Each player
   measures its offset from the server's clock (`GET /api/v1/time`, a few
   samples, the one with the shortest round trip) and is told "play from P
@@ -1181,7 +1184,8 @@ In the API's shape ([api.md](api.md#errors)):
 - A queue is changed only by its session's profile (and cleared by an
   administrator); every title added is checked against that profile's
   access when it's added and again when it plays, and one it can no
-  longer see is never named to it.
+  longer see is never named to it. A watching-together group's queue
+  takes only titles every profile in the group can see.
 
 ## Open questions
 
