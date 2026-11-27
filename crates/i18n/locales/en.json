@@ -127,6 +127,32 @@
         "username": "User name",
         "password": "Password",
         "passwordHelp": "Your Schedules Direct password. The server sends Schedules Direct only a hash of it."
+      },
+      "m3u": {
+        "address": "Playlist address",
+        "addressHelp": "The address of your provider's M3U playlist. It can hold your sign-in, so it's kept as a secret.",
+        "file": "Playlist file",
+        "fileHelp": "Or the full path of a playlist file on this computer."
+      },
+      "xtream": {
+        "server": "Server",
+        "serverHelp": "Your provider's server address, as it gave it.",
+        "username": "Username",
+        "usernameHelp": "Your username with the provider.",
+        "password": "Password",
+        "passwordHelp": "Your password with the provider."
+      },
+      "hdhomerun": {
+        "address": "Tuner address",
+        "addressHelp": "The tuner's address on your network, such as 192.168.1.20.",
+        "deviceId": "Device ID",
+        "deviceIdHelp": "The tuner's ID, so it's known if its address changes."
+      },
+      "xmltv": {
+        "address": "Guide address",
+        "addressHelp": "The address of an XMLTV guide. It can hold your sign-in, so it's kept as a secret.",
+        "file": "Guide file",
+        "fileHelp": "Or the full path of an XMLTV file on this computer."
       }
     },
     "schedulesDirect": {
@@ -446,6 +472,7 @@
   "limits": {
     "invalid": {
       "tooManyLibraries": "That's more libraries than a limit can name.",
+      "tooManyGroups": "That's more Live TV groups than a limit can name.",
       "noSuchRating": "That country's ratings don't have that rating.",
       "ageTooHigh": "An age limit goes up to 21.",
       "birthday": "A birthday needs a month and a year, not in the future.",
@@ -453,6 +480,7 @@
       "tooManyLabels": "A limit can hide, or show, at most 50 labels.",
       "streams": "Streams at once go from 1 to 20.",
       "pastMainLibraries": "That's a library the main profile doesn't see.",
+      "pastMainGroups": "That's a Live TV group the main profile doesn't see.",
       "pastMainAge": "That's past the main profile's age limit.",
       "pastMainUnrated": "The main profile doesn't see unrated works.",
       "pastMain": "That's past the main profile's own limits.",
@@ -522,5 +550,27 @@
     "notAStop": "The body isn't a stop: send an optional message.",
     "messageTooLong": "A message is 200 characters at most.",
     "notAQuery": "The query can't be read."
+  },
+  "liveTv": {
+    "unavailable": "This server has no Live TV.",
+    "providerFailed": "The provider couldn't be read.",
+    "unreadable": "Live TV couldn't be read or written.",
+    "notABody": "The body isn't what this asks for.",
+    "notAllowed": "This profile doesn't watch Live TV.",
+    "notAFilter": "That filter can't be read.",
+    "invalid": {
+      "daysAhead": "Days of guide kept ahead are 1 to 14.",
+      "limit": "Connections are 1 to 1,000, or 0 for the provider's own.",
+      "reserve": "Connections kept are 0 to 1,000.",
+      "refreshHours": "Hours between refreshes are 1 to 168.",
+      "cursor": "That isn't a page of this list.",
+      "window": "A window of the guide is at most three days, and ends after it starts.",
+      "tooManyPins": "That's more than 8 groups.",
+      "noSuchGroup": "That isn't one of the groups.",
+      "tooLong": "That's too long.",
+      "guideChannel": "That isn't one of the guide's channels.",
+      "mergeTwo": "Choose two or more different ones.",
+      "emptyName": "A name can't be empty."
+    }
   }
 }

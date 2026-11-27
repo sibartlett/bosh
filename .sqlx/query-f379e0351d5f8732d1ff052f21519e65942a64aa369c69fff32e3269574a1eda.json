@@ -1,0 +1,122 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id: Uuid\", name, region, renamed, hidden, is_new, start_here, admin_position, channels\n               FROM live_groups ORDER BY rank",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_groups",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_groups",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "region",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_groups",
+            "name": "region"
+          }
+        }
+      },
+      {
+        "name": "renamed",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_groups",
+            "name": "renamed"
+          }
+        }
+      },
+      {
+        "name": "hidden",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_groups",
+            "name": "hidden"
+          }
+        }
+      },
+      {
+        "name": "is_new",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_groups",
+            "name": "is_new"
+          }
+        }
+      },
+      {
+        "name": "start_here",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_groups",
+            "name": "start_here"
+          }
+        }
+      },
+      {
+        "name": "admin_position",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_groups",
+            "name": "admin_position"
+          }
+        }
+      },
+      {
+        "name": "channels",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_groups",
+            "name": "channels"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "f379e0351d5f8732d1ff052f21519e65942a64aa369c69fff32e3269574a1eda"
+}

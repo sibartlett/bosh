@@ -1,0 +1,86 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT guide AS \"guide: Uuid\", channel, name, match_key, call_sign, numbers FROM live_guide_channels",
+  "describe": {
+    "columns": [
+      {
+        "name": "guide: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_guide_channels",
+            "name": "guide"
+          }
+        }
+      },
+      {
+        "name": "channel",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_guide_channels",
+            "name": "channel"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_guide_channels",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "match_key",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_guide_channels",
+            "name": "match_key"
+          }
+        }
+      },
+      {
+        "name": "call_sign",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_guide_channels",
+            "name": "call_sign"
+          }
+        }
+      },
+      {
+        "name": "numbers",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_guide_channels",
+            "name": "numbers"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "0301b3c87dfee22387e5feffd2b832de37e2761b2ccc48873fd246209aa4a947"
+}

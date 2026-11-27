@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM live_favorites WHERE profile_id = ?1 AND channel_id = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "24302744ea0819098047eeb66833ded31c92b0f8d9eefdb1cda45ffbadbeb5a4"
+}

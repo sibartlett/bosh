@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_feeds SET missing_since = COALESCE(missing_since, ?2), offline_since = NULL\n                 WHERE provider = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "8be5a7e74660faeb9ea8758099ad87817d402175b1c045ac009a5b7db37b72a2"
+}

@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT connection_id AS \"id: Uuid\" FROM live_providers ORDER BY position",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_providers",
+            "name": "connection_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ea1a4c7d7696100ff511e0942802208f593e4339322d09c99132af028bcc5560"
+}

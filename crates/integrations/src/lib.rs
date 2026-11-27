@@ -42,7 +42,7 @@ pub use budget::{Budget, Limits, Permit, Priority};
 pub use connections::{Connections, HEALTH_CHECK, HEALTH_CHECK_EVERY, HealthCheck, OpenFailed};
 pub use health::{Health, HealthBoard, HealthChange, Reason};
 pub use locator::Locator;
-pub use outside::{Answer, Call, Method, OutsideClient, OutsideError, Reach, StatusCode};
+pub use outside::{Answer, Call, Method, OutsideClient, OutsideError, Reach, StatusCode, Streamed};
 pub use registry::{Registry, RegistryError};
 pub use secrets::{Redactor, Secret, SecretKey, Secrets, Unreadable};
 pub use settings::{Config, SettingsError};

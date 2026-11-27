@@ -5728,6 +5728,2750 @@
         "x-access": "session"
       }
     },
+    "/api/v1/live/admin/groups": {
+      "get": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Every group, in Group order, hidden ones too.",
+        "operationId": "list_live_groups_admin",
+        "responses": {
+          "200": {
+            "description": "The groups",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/live/admin/groups/merge": {
+      "post": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Merges groups into one.",
+        "operationId": "merge_live_groups",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MergeGroups"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Merged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupEdit"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a merge",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such group",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Fewer than two groups",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/live/admin/groups/order": {
+      "put": {
+        "tags": [
+          "live"
+        ],
+        "summary": "The administrators' Group order: those named first, the rest as the\nproviders list them.",
+        "operationId": "order_live_groups",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Order"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Ordered"
+          },
+          "400": {
+            "description": "The body isn't an order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/live/admin/groups/{id}": {
+      "patch": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Renames, hides or shows a group, or picks it to start on.",
+        "operationId": "change_live_group",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The group's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupEdit"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such group",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/live/channels": {
+      "get": {
+        "tags": [
+          "live"
+        ],
+        "summary": "The profile's channels, 100 at a time, with how many there are in all.",
+        "operationId": "list_live_channels",
+        "parameters": [
+          {
+            "name": "group",
+            "in": "query",
+            "description": "One group's channels.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "favorites",
+            "in": "query",
+            "description": "The profile's Favorites.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "recent",
+            "in": "query",
+            "description": "Its Recently watched, most recent first.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "A name, or a number.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "An earlier answer's `next`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 to 200 channels (100 for the guide); 100 if not said.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of channels",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The profile doesn't watch Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A filter can't be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/live/channels/place": {
+      "get": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Where the channel with a number is in a view, for jumping to it.",
+        "operationId": "find_live_channel_place",
+        "parameters": [
+          {
+            "name": "number",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "group",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "favorites",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "recent",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Its place",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Place"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The profile doesn't watch Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A filter can't be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/live/channels/{id}/favorite": {
+      "put": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Stars a channel: it's in the profile's Favorites.",
+        "operationId": "add_live_favorite",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The channel's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Starred"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The profile doesn't watch Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such channel the profile sees",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "delete": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Unstars a channel.",
+        "operationId": "remove_live_favorite",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The channel's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Unstarred"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The profile doesn't watch Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/live/channels/{id}/logo": {
+      "get": {
+        "tags": [
+          "live"
+        ],
+        "summary": "A channel's logo: JPEG, PNG, WebP or GIF, fetched through its provider\nthe first time it's shown.",
+        "operationId": "get_live_logo",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The channel's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The logo",
+            "content": {
+              "image/*": {}
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The profile doesn't watch Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such channel the profile sees, or it has no logo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/live/discover": {
+      "get": {
+        "tags": [
+          "live"
+        ],
+        "summary": "The tuners on the local network, to add.",
+        "operationId": "discover_live_tuners",
+        "responses": {
+          "200": {
+            "description": "The tuners that answered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Discovered"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/live/groups": {
+      "get": {
+        "tags": [
+          "live"
+        ],
+        "summary": "The profile's groups in Group order, with how many Favorites and\nRecently watched it has.",
+        "operationId": "list_live_groups",
+        "responses": {
+          "200": {
+            "description": "Its groups",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Groups"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The profile doesn't watch Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/live/guide": {
+      "get": {
+        "tags": [
+          "live"
+        ],
+        "summary": "A window of the profile's guide: up to 100 rows, and their programs in\na window of time.",
+        "operationId": "get_live_guide",
+        "parameters": [
+          {
+            "name": "group",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "favorites",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "recent",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Rows, 1 to 100.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "The window's start and end, in ms since 1970: at most three days.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A window of the guide",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuidePage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The profile doesn't watch Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A filter or the window can't be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/live/guides": {
+      "get": {
+        "tags": [
+          "live"
+        ],
+        "summary": "The guides, in the order channels take them after their providers' own.",
+        "operationId": "list_live_guides",
+        "responses": {
+          "200": {
+            "description": "The guides",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuideList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/live/guides/order": {
+      "put": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Puts the guides in order.",
+        "operationId": "order_live_guides",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Order"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Ordered"
+          },
+          "400": {
+            "description": "The body isn't an order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/live/guides/{id}/refresh": {
+      "post": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Reads a guide again, now.",
+        "operationId": "refresh_live_guide",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The guide's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Queued"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such guide",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/live/lineup": {
+      "get": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Every channel with its feeds, filtered, with how many of each state the\nrest of the filter matches.",
+        "operationId": "get_live_lineup",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "region",
+            "in": "query",
+            "description": "A region, as groups' names give it: `UK`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "group",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "description": "`shown`, `hidden`, `no_guide` or `offline`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "A name, or a number.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "An earlier answer's `next`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 to 200; 100 if not said.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of the lineup",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditorPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A filter can't be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/live/lineup/apart": {
+      "post": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Keeps two channels apart, for good.",
+        "operationId": "keep_live_channels_apart",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeepApart"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Kept apart",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Apart"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't two channels",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such channel",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "One channel twice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/live/lineup/bulk": {
+      "post": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Hides, shows or regroups channels: those named, or all matching a\nfilter.",
+        "operationId": "change_live_lineup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Bulk"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Changed"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/live/lineup/merge": {
+      "post": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Merges channels into one, for good.",
+        "operationId": "merge_live_channels",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Merge"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Merged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditorChannel"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a merge",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such channel",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Fewer than two channels",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/live/lineup/split": {
+      "post": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Splits a feed off into a channel of its own, for good.",
+        "operationId": "split_live_feed",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Split"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Split off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditorChannel"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a split",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such feed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/live/lineup/{id}": {
+      "patch": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Sets a channel's fields by hand, or hides it.",
+        "operationId": "change_live_channel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The channel's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChannelChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditorChannel"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such channel",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/live/lineup/{id}/release": {
+      "post": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Lets refreshes decide a channel's feeds again: merges, splits and\nkeeping apart by hand let go.",
+        "operationId": "release_live_channel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The channel's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Let go"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such channel",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/live/pins": {
+      "put": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Pins groups for the profile to start on, in place of its pins.",
+        "operationId": "set_live_pins",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Pins"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Pinned",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Pins"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't groups",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The profile doesn't watch Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "More than 8, or a group it doesn't see",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/live/providers": {
+      "get": {
+        "tags": [
+          "live"
+        ],
+        "summary": "The providers, in the administrators' order.",
+        "operationId": "list_live_providers",
+        "responses": {
+          "200": {
+            "description": "The providers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      },
+      "post": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Adds a provider: saved, opened at once as \"Test\" does (and removed if it\ndoesn't open), and its lineup read.",
+        "operationId": "add_live_provider",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewProvider"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Added and open; its lineup is being read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddedProvider"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a provider",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field can't be used, or it didn't open; `details.reason` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/live/providers/order": {
+      "put": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Puts the providers in order: the order channels take their name,\nnumber, logo and group from, and Group order's.",
+        "operationId": "order_live_providers",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Order"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Ordered"
+          },
+          "400": {
+            "description": "The body isn't an order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/live/providers/test": {
+      "post": {
+        "tags": [
+          "live"
+        ],
+        "summary": "\"Test\": opens a provider with these settings without keeping it, and\nsays what it found.",
+        "operationId": "test_live_provider",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderTest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "It opened",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestedProvider"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a test",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "It didn't open; `details.reason` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/live/providers/{id}": {
+      "delete": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Removes a provider, its connection, and its feeds, groups and channels.",
+        "operationId": "remove_live_provider",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The provider's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such provider",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      },
+      "patch": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Changes how Live TV uses a provider. Its address and credentials are\nits connection's (`PATCH /connections/{id}`).",
+        "operationId": "change_live_provider",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The provider's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such provider",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/live/providers/{id}/choice": {
+      "get": {
+        "tags": [
+          "live"
+        ],
+        "summary": "A large provider's regions and groups to choose from, with what the\nchoice starts with: the server's country, without its adult, shopping\nand radio groups.",
+        "operationId": "get_live_choice",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The provider's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Its regions and groups",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Choice"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such provider",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      },
+      "put": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Brings in a provider's chosen groups.",
+        "operationId": "set_live_choice",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The provider's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Chosen"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Chosen"
+          },
+          "400": {
+            "description": "The body isn't a choice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such provider",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A group isn't the provider's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/live/providers/{id}/refresh": {
+      "post": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Reads a provider's lineup again, now.",
+        "operationId": "refresh_live_provider",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The provider's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Queued"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such provider",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/live/settings": {
+      "get": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Live TV's settings.",
+        "operationId": "get_live_settings",
+        "responses": {
+          "200": {
+            "description": "The settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Settings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      },
+      "put": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Changes Live TV's settings.",
+        "operationId": "set_live_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Settings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Settings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/live/start": {
+      "get": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Where the profile's guide and channel list open.",
+        "operationId": "get_live_start",
+        "responses": {
+          "200": {
+            "description": "Where it starts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Start"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The profile doesn't watch Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/me": {
       "get": {
         "tags": [
@@ -11871,6 +14615,25 @@
           }
         }
       },
+      "AddedProvider": {
+        "type": "object",
+        "required": [
+          "provider",
+          "facts"
+        ],
+        "properties": {
+          "facts": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "What it said as it opened: its channels, groups, connections."
+          },
+          "provider": {
+            "$ref": "#/components/schemas/ProviderView"
+          }
+        }
+      },
       "AgeLimit": {
         "oneOf": [
           {
@@ -12044,6 +14807,24 @@
             "type": "integer",
             "format": "int64",
             "description": "Milliseconds since 1970."
+          }
+        }
+      },
+      "Apart": {
+        "type": "object",
+        "description": "Two channels kept apart.",
+        "required": [
+          "a",
+          "b"
+        ],
+        "properties": {
+          "a": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "b": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -12781,6 +15562,41 @@
           }
         }
       },
+      "Bulk": {
+        "type": "object",
+        "properties": {
+          "all_matching": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "…or all matching this filter."
+          },
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Put in this group, by hand."
+          },
+          "hidden": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "These channels…"
+          }
+        },
+        "additionalProperties": false
+      },
       "ByMethodView": {
         "type": "object",
         "description": "Plays in a bucket, by how they play: for hours, the most at once; for\ndays, the plays started.",
@@ -13090,6 +15906,154 @@
           }
         }
       },
+      "Changed": {
+        "type": "object",
+        "required": [
+          "changed"
+        ],
+        "properties": {
+          "changed": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "ChannelChange": {
+        "type": "object",
+        "description": "A change to a channel, by hand: what isn't sent stays.",
+        "properties": {
+          "clear_group": {
+            "type": "boolean",
+            "description": "Its group from its first feed again."
+          },
+          "clear_guide": {
+            "type": "boolean",
+            "description": "Its guide chosen again as the lineup has it."
+          },
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "guide": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Its guide, and that guide's channel."
+          },
+          "guide_channel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hidden": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its name; empty for its first feed's again."
+          },
+          "number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its number; empty for its first feed's again."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ChannelPage": {
+        "type": "object",
+        "description": "A page of channels.",
+        "required": [
+          "items",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChannelView"
+            }
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The next page's cursor; null at the end."
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The channels in the view, all told."
+          }
+        }
+      },
+      "ChannelView": {
+        "type": "object",
+        "description": "A channel, as a profile sees it.",
+        "required": [
+          "id",
+          "name",
+          "logo",
+          "favorite",
+          "offline"
+        ],
+        "properties": {
+          "favorite": {
+            "type": "boolean"
+          },
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Its group; null for a provider's channels without one."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "logo": {
+            "type": "boolean",
+            "description": "Whether it has a logo, at `/live/channels/{id}/logo`."
+          },
+          "name": {
+            "type": "string"
+          },
+          "number": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "offline": {
+            "type": "boolean",
+            "description": "Every feed of it missing or offline."
+          },
+          "quality": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its best feed's: `sd`, `hd`, `fhd`, `uhd`."
+          }
+        }
+      },
       "CheckReason": {
         "type": "object",
         "description": "A reason a work is shown to a profile or not.",
@@ -13157,6 +16121,96 @@
             "format": "int64"
           }
         }
+      },
+      "Choice": {
+        "type": "object",
+        "required": [
+          "regions"
+        ],
+        "properties": {
+          "regions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChoiceRegion"
+            }
+          }
+        }
+      },
+      "ChoiceGroup": {
+        "type": "object",
+        "description": "A group in a large provider's choice.",
+        "required": [
+          "id",
+          "name",
+          "channels",
+          "chosen",
+          "suggested"
+        ],
+        "properties": {
+          "channels": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The provider's channels in it."
+          },
+          "chosen": {
+            "type": "boolean",
+            "description": "Shown now."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "suggested": {
+            "type": "boolean",
+            "description": "What the choice starts with: the server's country, without its\nadult, shopping and radio groups."
+          }
+        }
+      },
+      "ChoiceRegion": {
+        "type": "object",
+        "description": "A region in a large provider's choice; no region for groups without one.",
+        "required": [
+          "channels",
+          "groups"
+        ],
+        "properties": {
+          "channels": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChoiceGroup"
+            }
+          },
+          "region": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Chosen": {
+        "type": "object",
+        "required": [
+          "groups"
+        ],
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The provider's groups to bring in; the rest are hidden, and kept."
+          }
+        },
+        "additionalProperties": false
       },
       "ClassName": {
         "type": "string",
@@ -13941,6 +16995,20 @@
           "airplay"
         ]
       },
+      "Discovered": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FoundTuner"
+            }
+          }
+        }
+      },
       "DiscoveryState": {
         "type": "string",
         "description": "Whether the server answers Jellyfin apps looking for servers, now.",
@@ -14032,6 +17100,159 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0
+          }
+        }
+      },
+      "EditorChannel": {
+        "type": "object",
+        "description": "A channel, in the editor.",
+        "required": [
+          "id",
+          "name",
+          "shown",
+          "hidden",
+          "offline",
+          "set",
+          "logo",
+          "feeds",
+          "apart"
+        ],
+        "properties": {
+          "apart": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Channels it's kept apart from."
+          },
+          "feeds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EditorFeed"
+            }
+          },
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "guide": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The guide it takes its programs from, and that guide's channel."
+          },
+          "guide_channel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hidden": {
+            "type": "boolean",
+            "description": "Hidden by hand."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "logo": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "number": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "offline": {
+            "type": "boolean"
+          },
+          "set": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The fields set by hand: `name`, `number`, `group`, `guide`."
+          },
+          "shown": {
+            "type": "boolean"
+          }
+        }
+      },
+      "EditorFeed": {
+        "type": "object",
+        "description": "A feed, in the editor.",
+        "required": [
+          "provider",
+          "feed_id",
+          "name",
+          "missing",
+          "pinned"
+        ],
+        "properties": {
+          "feed_id": {
+            "type": "string",
+            "description": "The provider's own id for it."
+          },
+          "missing": {
+            "type": "boolean",
+            "description": "The provider stopped listing it."
+          },
+          "name": {
+            "type": "string"
+          },
+          "pinned": {
+            "type": "string",
+            "description": "`none`, `held` (merged or kept apart by hand) or `alone` (split\noff)."
+          },
+          "provider": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "quality": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "EditorPage": {
+        "type": "object",
+        "description": "A page of the lineup editor.",
+        "required": [
+          "items",
+          "total",
+          "counts"
+        ],
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/LineupCounts"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EditorChannel"
+            }
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -14662,6 +17883,34 @@
           }
         }
       },
+      "FoundTuner": {
+        "type": "object",
+        "required": [
+          "integration",
+          "device_id",
+          "address"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "Its address on the local network."
+          },
+          "device_id": {
+            "type": "string"
+          },
+          "integration": {
+            "type": "string"
+          },
+          "tuners": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
       "FromBody": {
         "type": "object",
         "description": "What a session was started from.",
@@ -14711,6 +17960,289 @@
               "$ref": "#/components/schemas/GenreInfo"
             },
             "description": "By name, each with how many of the works the profile sees have it."
+          }
+        }
+      },
+      "GroupChange": {
+        "type": "object",
+        "description": "A change to a group: what isn't sent stays.",
+        "properties": {
+          "hidden": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "seen": {
+            "type": "boolean",
+            "description": "Looked over: no longer new."
+          },
+          "start_here": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "GroupEdit": {
+        "type": "object",
+        "description": "A group, as administrators see it.",
+        "required": [
+          "id",
+          "name",
+          "renamed",
+          "hidden",
+          "is_new",
+          "start_here",
+          "channels",
+          "providers"
+        ],
+        "properties": {
+          "admin_position": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Its place in the administrators' order, if dragged into it."
+          },
+          "channels": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its shown channels."
+          },
+          "hidden": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "is_new": {
+            "type": "boolean",
+            "description": "A large provider's, new since the choice."
+          },
+          "name": {
+            "type": "string"
+          },
+          "providers": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The providers whose groups it's made of."
+          },
+          "region": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "renamed": {
+            "type": "boolean"
+          },
+          "start_here": {
+            "type": "boolean"
+          }
+        }
+      },
+      "GroupList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupEdit"
+            }
+          }
+        }
+      },
+      "GroupView": {
+        "type": "object",
+        "description": "A group, as a profile sees it.",
+        "required": [
+          "id",
+          "name",
+          "channels",
+          "pinned",
+          "start_here"
+        ],
+        "properties": {
+          "channels": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its channels the profile sees."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name; empty for channels a provider put in no group."
+          },
+          "pinned": {
+            "type": "boolean"
+          },
+          "region": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The region its provider's name gave it (\"UK\")."
+          },
+          "start_here": {
+            "type": "boolean",
+            "description": "One the administrators picked to start on."
+          }
+        }
+      },
+      "Groups": {
+        "type": "object",
+        "description": "The profile's groups in Group order, with its Favorites and Recently\nwatched first.",
+        "required": [
+          "favorites",
+          "recent",
+          "items"
+        ],
+        "properties": {
+          "favorites": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupView"
+            }
+          },
+          "recent": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "GuideList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GuideView"
+            }
+          }
+        }
+      },
+      "GuidePage": {
+        "type": "object",
+        "description": "A window of the guide's rows.",
+        "required": [
+          "rows",
+          "total"
+        ],
+        "properties": {
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GuideRow"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "GuideRow": {
+        "type": "object",
+        "description": "A row of the guide: a channel and its programs in the window.",
+        "required": [
+          "channel",
+          "programs"
+        ],
+        "properties": {
+          "channel": {
+            "$ref": "#/components/schemas/ChannelView"
+          },
+          "programs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProgramView"
+            }
+          }
+        }
+      },
+      "GuideView": {
+        "type": "object",
+        "description": "A guide, as administrators see it.",
+        "required": [
+          "id",
+          "name",
+          "integration",
+          "position",
+          "channels",
+          "used_by"
+        ],
+        "properties": {
+          "channels": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Its connection's id."
+          },
+          "integration": {
+            "type": "string",
+            "description": "`xmltv`, `xtream`, `hdhomerun`, `schedules_direct`."
+          },
+          "name": {
+            "type": "string"
+          },
+          "position": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "refresh_error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why its last refresh failed, or what it found amiss (an empty\nlineup, kept as it was): a key the client words."
+          },
+          "refreshed": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "used_by": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The lineup's channels that take their programs from it."
           }
         }
       },
@@ -15393,6 +18925,24 @@
           }
         }
       },
+      "KeepApart": {
+        "type": "object",
+        "required": [
+          "a",
+          "b"
+        ],
+        "properties": {
+          "a": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "b": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
       "KeptOut": {
         "type": "object",
         "description": "What keeping plays for a time would remove now.",
@@ -15859,9 +19409,21 @@
             "description": "The libraries it sees; null for every library, and new ones as\nthey're added.",
             "default": null
           },
+          "live_groups": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The Live TV groups it sees; null for every group, and new ones as\nthey come (live.md#the-lineup).",
+            "default": null
+          },
           "live_tv": {
             "$ref": "#/components/schemas/LiveTv",
-            "description": "Live TV: stored until Live TV comes (phase 3).",
+            "description": "Live TV: whether it watches and records.",
             "default": {
               "record": true,
               "watch": true
@@ -15895,6 +19457,39 @@
             "type": "boolean",
             "description": "With an age limit, whether works with no rating show.",
             "default": false
+          }
+        }
+      },
+      "LineupCounts": {
+        "type": "object",
+        "description": "How many channels of each state the filter's other parts match.",
+        "required": [
+          "all",
+          "shown",
+          "hidden",
+          "no_guide",
+          "offline"
+        ],
+        "properties": {
+          "all": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "hidden": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "no_guide": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "offline": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "shown": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -16141,6 +19736,40 @@
           }
         }
       },
+      "Merge": {
+        "type": "object",
+        "required": [
+          "channels"
+        ],
+        "properties": {
+          "channels": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Two or more; merged into the first."
+          }
+        },
+        "additionalProperties": false
+      },
+      "MergeGroups": {
+        "type": "object",
+        "required": [
+          "groups"
+        ],
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Two or more; merged into the first."
+          }
+        },
+        "additionalProperties": false
+      },
       "MoveBody": {
         "type": "object",
         "description": "Where an entry moves.",
@@ -16350,6 +19979,30 @@
         },
         "additionalProperties": false
       },
+      "NewProvider": {
+        "type": "object",
+        "required": [
+          "integration",
+          "settings"
+        ],
+        "properties": {
+          "integration": {
+            "type": "string",
+            "description": "`m3u`, `xtream` or `hdhomerun`."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "settings": {
+            "type": "object",
+            "description": "Its settings, as its integration's form has them; secrets included."
+          }
+        },
+        "additionalProperties": false
+      },
       "NextAnswer": {
         "type": "object",
         "description": "What plays next, near the end.",
@@ -16420,6 +20073,23 @@
             "minimum": 0
           }
         }
+      },
+      "Order": {
+        "type": "object",
+        "required": [
+          "ids"
+        ],
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Ids in their new order; those not named keep theirs, after."
+          }
+        },
+        "additionalProperties": false
       },
       "OtherAppsSettings": {
         "type": "object",
@@ -16921,6 +20591,36 @@
           }
         },
         "additionalProperties": false
+      },
+      "Pins": {
+        "type": "object",
+        "required": [
+          "groups"
+        ],
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Up to 8 groups, in order."
+          }
+        },
+        "additionalProperties": false
+      },
+      "Place": {
+        "type": "object",
+        "properties": {
+          "place": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The channel's place in the view, from 0; null when it isn't in it."
+          }
+        }
       },
       "PlayBody": {
         "type": "object",
@@ -17816,6 +21516,118 @@
           }
         }
       },
+      "ProgramView": {
+        "type": "object",
+        "description": "A program in the guide.",
+        "required": [
+          "start",
+          "stop",
+          "title",
+          "categories",
+          "new",
+          "live"
+        ],
+        "properties": {
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "episode": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "live": {
+            "type": "boolean"
+          },
+          "new": {
+            "type": "boolean"
+          },
+          "rating": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "season": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "start": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "stop": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "subtitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "ProviderChange": {
+        "type": "object",
+        "description": "A change to how Live TV uses a provider: what isn't sent stays.",
+        "properties": {
+          "connection_limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Connections at most, 1 to 1,000; 0 for the provider's own."
+          },
+          "refresh_hours": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Hours between refreshes, 1 to 168."
+          },
+          "reserve": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "sort_groups": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "ProviderId": {
         "type": "object",
         "description": "An id a provider knows a work by.",
@@ -17830,6 +21642,152 @@
           },
           "value": {
             "type": "string"
+          }
+        }
+      },
+      "ProviderList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProviderView"
+            }
+          }
+        }
+      },
+      "ProviderTest": {
+        "type": "object",
+        "required": [
+          "integration",
+          "settings"
+        ],
+        "properties": {
+          "integration": {
+            "type": "string"
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "A provider's own, to test a change to it: its saved secrets fill\nthose not sent."
+          },
+          "settings": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ProviderView": {
+        "type": "object",
+        "description": "A provider, as administrators see it: never its address or credentials.",
+        "required": [
+          "id",
+          "name",
+          "integration",
+          "position",
+          "reserve",
+          "sort_groups",
+          "refresh_hours",
+          "large",
+          "choosing",
+          "new_groups",
+          "channels",
+          "groups"
+        ],
+        "properties": {
+          "channels": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its channels, dividers not counted."
+          },
+          "choosing": {
+            "type": "boolean",
+            "description": "Large, and nothing chosen from it yet: nothing of it is shown."
+          },
+          "connection_limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The connections set by hand; null for the provider's own."
+          },
+          "expires": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When its subscription ends, in ms since 1970."
+          },
+          "groups": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Its connection's id."
+          },
+          "integration": {
+            "type": "string",
+            "description": "`m3u`, `xtream`, `hdhomerun`."
+          },
+          "large": {
+            "type": "boolean",
+            "description": "Its first refresh was large (live.md#a-large-lineup)."
+          },
+          "name": {
+            "type": "string"
+          },
+          "new_groups": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Groups it added since the choice, hidden until looked over."
+          },
+          "position": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "refresh_error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why its last refresh failed, or what it found amiss (an empty\nlineup, kept as it was): a key the client words."
+          },
+          "refresh_hours": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "refreshed": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Its lineup's last refresh, in ms since 1970."
+          },
+          "reserve": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Connections kept for local viewers."
+          },
+          "sort_groups": {
+            "type": "boolean"
+          },
+          "subscription": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`active`, `trial`, `expired` or `disabled`, where it says."
           }
         }
       },
@@ -19877,6 +23835,21 @@
           }
         }
       },
+      "Settings": {
+        "type": "object",
+        "description": "Live TV's settings.",
+        "required": [
+          "days_ahead"
+        ],
+        "properties": {
+          "days_ahead": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Days of guide kept ahead, 1 to 14.",
+            "minimum": 0
+          }
+        }
+      },
       "SetupCode": {
         "type": "object",
         "required": [
@@ -20541,6 +24514,53 @@
           }
         }
       },
+      "Split": {
+        "type": "object",
+        "required": [
+          "provider",
+          "feed_id"
+        ],
+        "properties": {
+          "feed_id": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Start": {
+        "type": "object",
+        "description": "Where a profile's guide and channel list open.",
+        "required": [
+          "favorites",
+          "recent",
+          "groups",
+          "pinned"
+        ],
+        "properties": {
+          "favorites": {
+            "type": "boolean"
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Its pinned groups, or until it pins any, those the administrators\npicked to start on."
+          },
+          "pinned": {
+            "type": "boolean",
+            "description": "Whether `groups` are its own pins."
+          },
+          "recent": {
+            "type": "boolean"
+          }
+        }
+      },
       "StopBody": {
         "type": "object",
         "description": "How a session is stopped.",
@@ -20902,6 +24922,20 @@
             ],
             "format": "uuid",
             "description": "The work playing; left out when nothing does."
+          }
+        }
+      },
+      "TestedProvider": {
+        "type": "object",
+        "required": [
+          "facts"
+        ],
+        "properties": {
+          "facts": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
           }
         }
       },
@@ -21891,6 +25925,10 @@
     {
       "name": "cast",
       "description": "Casting to the network's Google Cast and AirPlay devices, and Settings → Network"
+    },
+    {
+      "name": "live",
+      "description": "Live TV: providers, the lineup, groups and guides for administrators; channels, groups, the guide and favorites for profiles"
     },
     {
       "name": "activity",

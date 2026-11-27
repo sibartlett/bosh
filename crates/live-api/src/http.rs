@@ -1,0 +1,82 @@
+//! What providers that stream over HTTP share: counting the connections
+//! this server holds, tuning an address through the connection's
+//! [`OutsideClient`], and fetching a logo.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
+
+use bytes::Bytes;
+use futures_util::StreamExt;
+use integrations::{Call, OutsideClient, OutsideError};
+use url::Url;
+
+use crate::{LiveError, LiveResult as Result, Locator, PICTURE_AT_MOST, Tuned, leased};
+
+/// How long a stream may take to start.
+const TUNE_WAIT: Duration = Duration::from_secs(15);
+/// How long a logo may take.
+const LOGO_WAIT: Duration = Duration::from_secs(20);
+
+/// The connections this server's leases hold on one provider.
+#[derive(Debug, Clone, Default)]
+pub struct InUse(Arc<AtomicU32>);
+
+impl InUse {
+    pub fn count(&self) -> u32 {
+        self.0.load(Ordering::SeqCst)
+    }
+
+    /// One more, until the [`Held`] is dropped.
+    pub fn hold(&self) -> Held {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Held(self.0.clone())
+    }
+}
+
+/// One connection held; dropping it gives it back.
+#[derive(Debug)]
+pub struct Held(Arc<AtomicU32>);
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Starts the stream `call` asks for, as an interactive call, and leases
+/// it: the bytes go through the server's read proxy, since the address
+/// holds credentials. An answer that says the provider has no connection
+/// free (`403`, `429`, `458`, `503`, `509`, as IPTV panels and tuners
+/// say it) is [`LiveError::Limited`].
+pub async fn tune_address(http: &OutsideClient, call: Call, in_use: &InUse) -> Result<Tuned> {
+    let held = in_use.hold();
+    let streamed = http.stream(call.interactive().timeout(TUNE_WAIT)).await.map_err(unavailable)?;
+    match streamed.status.as_u16() {
+        200..=299 => {}
+        401 => return Err(LiveError::Refused),
+        403 | 429 | 458 | 503 | 509 => return Err(LiveError::Limited),
+        status => return Err(LiveError::Unavailable(format!("the feed answered {status}"))),
+    }
+    let body = streamed.body.map(|chunk| chunk.map_err(unavailable)).boxed();
+    let (stream, lease) = leased(body, held);
+    Ok(Tuned { locator: Locator::Proxy, stream: Some(stream), lease, taken_back: None })
+}
+
+/// A logo, at most [`PICTURE_AT_MOST`] bytes.
+pub async fn fetch_logo(http: &OutsideClient, url: &Url) -> Result<Bytes> {
+    let call = Call::get(url.clone()).timeout(LOGO_WAIT).at_most(PICTURE_AT_MOST);
+    let answer = http.send(call).await.map_err(unavailable)?;
+    if !answer.status.is_success() {
+        return Err(LiveError::NotFound);
+    }
+    Ok(Bytes::from(answer.body))
+}
+
+/// What a call that went wrong is, for a provider.
+pub fn unavailable(err: OutsideError) -> LiveError {
+    match err {
+        OutsideError::TooLarge { .. } => LiveError::TooLarge,
+        err => LiveError::Unavailable(err.to_string()),
+    }
+}

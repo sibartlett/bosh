@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT guide AS \"guide: Uuid\", channel FROM live_programs",
+  "describe": {
+    "columns": [
+      {
+        "name": "guide: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_programs",
+            "name": "guide"
+          }
+        }
+      },
+      {
+        "name": "channel",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_programs",
+            "name": "channel"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "423bf21db0a953403314d5c17c4e10c888da41b7865a1fe3ccee9efddefa2d2d"
+}

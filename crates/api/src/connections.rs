@@ -237,7 +237,7 @@ pub(crate) async fn add(
 
 /// Saves a connection of `integration` and opens it; one that doesn't open
 /// is removed, and the answer says why.
-async fn add_and_open(
+pub(crate) async fn add_and_open(
     connections: &Connections,
     integration: Arc<dyn Integration>,
     name: &str,
@@ -261,7 +261,10 @@ async fn add_and_open(
             // find it; closing then lets go of any still opening.
             // One that can't be deleted stays saved, offline and retried.
             match connections.store().delete(info.id).await {
-                Ok(_) => connections.close(info.id).await,
+                Ok(_) => {
+                    connections.close(info.id).await;
+                    connections.remove_cache(info.id).await;
+                }
                 Err(err) => {
                     tracing::error!(connection = %info.id, "a connection that didn't open can't be removed: {err}");
                 }
@@ -485,6 +488,7 @@ pub(crate) async fn remove(
     match state.connections.store().delete(id).await {
         Ok(true) => {
             state.connections.close(id).await;
+            state.connections.remove_cache(id).await;
             StatusCode::NO_CONTENT.into_response()
         }
         Ok(false) => {

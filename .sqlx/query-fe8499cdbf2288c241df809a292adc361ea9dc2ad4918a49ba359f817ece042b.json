@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_feeds SET pinned = ?2 WHERE channel_id = ?1 AND pinned = ?3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "fe8499cdbf2288c241df809a292adc361ea9dc2ad4918a49ba359f817ece042b"
+}

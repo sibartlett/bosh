@@ -1,0 +1,299 @@
+//! Guides (live.md#the-guide): each guide connection's channels and, for
+//! those the lineup's feeds point to, their programs for the days kept
+//! ahead, refreshed as a Live job; then each channel's guide chosen again.
+
+use std::collections::{HashMap, HashSet};
+
+use futures_util::StreamExt;
+use live_api::{GuideChannelId, GuideError, Program, guide_source_of, match_channel};
+use serde::Serialize;
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use crate::names::{loose_id, match_key};
+use crate::{Live, LiveError};
+
+/// Programs before now kept, for what's on.
+const KEPT_BEHIND: i64 = 6 * 3_600_000;
+/// The most programs a channel keeps a day.
+const PROGRAMS_A_DAY: usize = 200;
+/// Programs written in one transaction, so a large guide never holds the
+/// database's writer for long.
+const PROGRAMS_A_WRITE: usize = 2_000;
+
+/// A guide, as administrators see it.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct GuideView {
+    /// Its connection's id.
+    pub id: Uuid,
+    pub name: String,
+    /// `xmltv`, `xtream`, `hdhomerun`, `schedules_direct`.
+    pub integration: String,
+    pub position: i64,
+    pub refreshed: Option<i64>,
+    /// Why its last refresh failed, or what it found amiss (an empty
+    /// lineup, kept as it was): a key the client words.
+    pub refresh_error: Option<String>,
+    pub channels: i64,
+    /// The lineup's channels that take their programs from it.
+    pub used_by: i64,
+}
+
+impl Live {
+    /// The guides, in order.
+    pub async fn guides(&self) -> Result<Vec<GuideView>, LiveError> {
+        let rows = sqlx::query!(
+            r#"SELECT g.connection_id AS "id: Uuid", g.position, g.refreshed, g.refresh_error,
+                      (SELECT COUNT(*) FROM live_guide_channels c WHERE c.guide = g.connection_id) AS "channels!: i64",
+                      (SELECT COUNT(*) FROM live_channels c WHERE c.guide = g.connection_id) AS "used_by!: i64"
+               FROM live_guides g ORDER BY g.position"#
+        )
+        .fetch_all(self.0.db.read())
+        .await?;
+        let mut out = Vec::with_capacity(rows.len());
+        for row in rows {
+            let Some(info) = self.0.connections.store().get(row.id).await? else { continue };
+            out.push(GuideView {
+                id: row.id,
+                name: info.name,
+                integration: info.integration,
+                position: row.position,
+                refreshed: row.refreshed,
+                refresh_error: row.refresh_error,
+                channels: row.channels,
+                used_by: row.used_by,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Reads `guide` again: its channels, and the programs of those the
+    /// lineup points to, for the days kept ahead.
+    pub async fn refresh_guide(&self, guide: Uuid) -> Result<usize, LiveError> {
+        match self.refresh_guide_inner(guide).await {
+            Ok(done) => Ok(done),
+            Err(err) => {
+                let key = match &err {
+                    LiveError::Provider(key) => key.clone(),
+                    _ => "live.refresh_failed".to_owned(),
+                };
+                let mut tx = self.0.db.write().await?;
+                sqlx::query!("UPDATE live_guides SET refresh_error = ?2 WHERE connection_id = ?1", guide, key)
+                    .execute(&mut *tx)
+                    .await?;
+                tx.commit().await?;
+                Err(err)
+            }
+        }
+    }
+
+    async fn refresh_guide_inner(&self, id: Uuid) -> Result<usize, LiveError> {
+        let connection = self.0.connections.get(id).ok_or_else(|| LiveError::Provider("live.not_open".into()))?;
+        let source = guide_source_of(connection.as_ref())
+            .ok_or_else(|| LiveError::Provider("live.not_a_guide_source".into()))?;
+        let channels = source.guide_channels().await.map_err(|err| LiveError::Provider(guide_reason(&err)))?;
+
+        // The guide's channels the lineup's feeds point to, by id or name:
+        // feeds of providers chosen from, in groups shown or on channels
+        // shown, not every feed of a lineup of thousands.
+        let feeds = sqlx::query!(
+            r#"SELECT DISTINCT f.guide_id, f.name, f.number, c.integration AS "integration?" FROM live_feeds f
+             JOIN live_providers p ON p.connection_id = f.provider AND p.choosing = 0
+             LEFT JOIN connections c ON c.id = f.provider
+             LEFT JOIN live_group_sources s ON s.provider = f.provider AND s.source_name = f.source_group
+             LEFT JOIN live_groups g ON g.id = s.group_id
+             WHERE f.divider = 0 AND f.missing_since IS NULL
+               AND (COALESCE(g.hidden, 0) = 0 OR f.channel_id IN (SELECT id FROM live_channels WHERE shown = 1))"#
+        )
+        .fetch_all(self.0.db.read())
+        .await?;
+        let ids: HashSet<String> = feeds.iter().filter_map(|f| f.guide_id.as_deref().map(loose_id)).collect();
+        let names: HashSet<String> = feeds.iter().map(|f| match_key(&f.name)).collect();
+        // A tuner's channels, matched to the guide's stations by number,
+        // then call sign (Schedules Direct's, a tuner's own guide).
+        let mut stations: HashSet<String> = HashSet::new();
+        for feed in feeds.iter().filter(|f| f.integration.as_deref().is_some_and(is_tuner)) {
+            if let Some((station, _)) = match_channel(&channels, feed.number.as_deref(), &feed.name) {
+                stations.insert(station.id.0.clone());
+            }
+        }
+        drop(feeds);
+        let chosen: HashSet<String> = sqlx::query_scalar!(
+            r#"SELECT set_guide_channel AS "c!" FROM live_channels WHERE set_guide = ?1 AND set_guide_channel IS NOT NULL"#,
+            id
+        )
+        .fetch_all(self.0.db.read())
+        .await?
+        .into_iter()
+        .collect();
+        let wanted: Vec<GuideChannelId> = channels
+            .iter()
+            .filter(|c| {
+                chosen.contains(&c.id.0)
+                    || stations.contains(&c.id.0)
+                    || ids.contains(&loose_id(&c.id.0))
+                    || names.contains(&match_key(&c.name))
+            })
+            .map(|c| c.id.clone())
+            .collect();
+
+        let mut tx = self.0.db.write().await?;
+        sqlx::query!("DELETE FROM live_guide_channels WHERE guide = ?1", id).execute(&mut *tx).await?;
+        for channel in &channels {
+            let key = match_key(&channel.name);
+            let numbers = serde_json::to_string(&channel.numbers).unwrap_or_else(|_| "[]".into());
+            sqlx::query!(
+                "INSERT INTO live_guide_channels (guide, channel, name, match_key, call_sign, numbers, affiliate)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                 ON CONFLICT (guide, channel) DO NOTHING",
+                id,
+                channel.id.0,
+                channel.name,
+                key,
+                channel.call_sign,
+                numbers,
+                channel.affiliate
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        drop(channels);
+
+        let days = i64::from(self.settings().await?.days_ahead);
+        let now = self.now();
+        let moment = |ms: i64| {
+            jiff::Timestamp::from_millisecond(ms).map_err(|_| LiveError::Provider("live.refresh_failed".into()))
+        };
+        let window = moment(now - KEPT_BEHIND)?..moment(now + days * 86_400_000)?;
+        let per_channel = PROGRAMS_A_DAY * usize::try_from(days + 1).unwrap_or(1);
+        let mut counts: HashMap<String, usize> = HashMap::new();
+        let mut batch: Vec<Program> = Vec::with_capacity(PROGRAMS_A_WRITE);
+        let mut kept = 0;
+        // All of them in one read: a guide service counts each as a request.
+        // Written as they come, a batch at a time, each marked with this
+        // refresh; those it didn't see go at the end.
+        let mut stream = source.programs(&wanted, window);
+        while let Some(program) = stream.next().await {
+            let program = program.map_err(|err| LiveError::Provider(guide_reason(&err)))?;
+            let count = counts.entry(program.channel.0.clone()).or_default();
+            if *count < per_channel {
+                *count += 1;
+                batch.push(program);
+            }
+            if batch.len() >= PROGRAMS_A_WRITE {
+                kept += self.write_programs(id, now, &mut batch).await?;
+            }
+        }
+        drop(stream);
+        kept += self.write_programs(id, now, &mut batch).await?;
+
+        let mut tx = self.0.db.write().await?;
+        sqlx::query!("DELETE FROM live_programs WHERE guide = ?1 AND seen != ?2", id, now).execute(&mut *tx).await?;
+        sqlx::query!("UPDATE live_guides SET refreshed = ?2, refresh_error = NULL WHERE connection_id = ?1", id, now)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        self.rebuild().await?;
+        Ok(kept)
+    }
+
+    /// Writes a batch of a guide's programs, marked as seen by the refresh
+    /// at `seen`; the batch is emptied.
+    async fn write_programs(&self, id: Uuid, seen: i64, batch: &mut Vec<Program>) -> Result<usize, LiveError> {
+        if batch.is_empty() {
+            return Ok(0);
+        }
+        let mut tx = self.0.db.write().await?;
+        // The first of two programs at one start is kept, as the guide
+        // lists them.
+        let mut written = 0;
+        for p in batch.iter() {
+            let categories = serde_json::to_string(&p.genres).unwrap_or_else(|_| "[]".into());
+            let image: Option<&str> = None;
+            let (new, live) = (i64::from(p.new), 0_i64);
+            let (start, stop) = (p.start.as_millisecond(), p.end.as_millisecond());
+            let (season, episode, year) = (p.season.map(i64::from), p.episode.map(i64::from), p.year.map(i64::from));
+            let air_date = p.original_air_date.map(|d| d.to_string());
+            let rating = p.ratings.first().map(|r| r.code.as_str());
+            written += sqlx::query!(
+                "INSERT INTO live_programs (guide, channel, start, stop, title, subtitle, description, categories,
+                     image, season, episode, year, series_id, episode_id, original_air_date, new, live, rating, seen)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
+                 ON CONFLICT (guide, channel, start) DO UPDATE SET
+                     stop = excluded.stop, title = excluded.title, subtitle = excluded.subtitle,
+                     description = excluded.description, categories = excluded.categories, image = excluded.image,
+                     season = excluded.season, episode = excluded.episode, year = excluded.year,
+                     series_id = excluded.series_id, episode_id = excluded.episode_id,
+                     original_air_date = excluded.original_air_date, new = excluded.new, live = excluded.live,
+                     rating = excluded.rating, seen = excluded.seen
+                 WHERE live_programs.seen != excluded.seen",
+                id,
+                p.channel.0,
+                start,
+                stop,
+                p.title,
+                p.episode_title,
+                p.description,
+                categories,
+                image,
+                season,
+                episode,
+                year,
+                p.series_id,
+                p.program_id,
+                air_date,
+                new,
+                live,
+                rating,
+                seen
+            )
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+        }
+        tx.commit().await?;
+        batch.clear();
+        Ok(usize::try_from(written).unwrap_or(usize::MAX))
+    }
+
+    /// Puts the guides in `order`; those it doesn't name keep theirs, after.
+    pub async fn order_guides(&self, order: &[Uuid]) -> Result<(), LiveError> {
+        let mut tx = self.0.db.write().await?;
+        let known: Vec<Uuid> =
+            sqlx::query_scalar!(r#"SELECT connection_id AS "id: Uuid" FROM live_guides ORDER BY position"#)
+                .fetch_all(&mut *tx)
+                .await?;
+        let mut ordered: Vec<Uuid> = Vec::new();
+        for id in order.iter().chain(known.iter()) {
+            if known.contains(id) && !ordered.contains(id) {
+                ordered.push(*id);
+            }
+        }
+        for (position, id) in ordered.iter().enumerate() {
+            let position = i64::try_from(position).unwrap_or(i64::MAX);
+            sqlx::query!("UPDATE live_guides SET position = ?2 WHERE connection_id = ?1", id, position)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        self.rebuild().await
+    }
+}
+
+/// The integrations that are tuners: their channels are matched to a
+/// guide's stations by number and call sign.
+pub(crate) fn is_tuner(integration: &str) -> bool {
+    integration == "hdhomerun"
+}
+
+/// Why a guide couldn't be read, as a key the client words: the account's
+/// own reason where the guide gives one.
+fn guide_reason(err: &GuideError) -> String {
+    match err {
+        GuideError::Refused(reason) => reason.key.clone(),
+        GuideError::RateLimited => "live.limited".into(),
+        GuideError::Unavailable(_) => "cant_connect".into(),
+        GuideError::Malformed(_) => "live.malformed".into(),
+    }
+}

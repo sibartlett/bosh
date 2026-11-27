@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT set_guide_channel AS \"c!\" FROM live_channels WHERE set_guide = ?1 AND set_guide_channel IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "c!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "set_guide_channel"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "38bedaf9dc5d577399a153ca21184dbc96dfbc35a54264d49465fe498e9008f9"
+}

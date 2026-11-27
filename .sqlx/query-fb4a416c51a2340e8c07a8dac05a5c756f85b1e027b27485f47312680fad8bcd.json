@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_groups SET admin_position = (\n                     SELECT MIN(admin_position) FROM live_groups WHERE id IN (?1, ?2))\n                 WHERE id = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "fb4a416c51a2340e8c07a8dac05a5c756f85b1e027b27485f47312680fad8bcd"
+}

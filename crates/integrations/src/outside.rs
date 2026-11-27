@@ -205,6 +205,19 @@ impl Call {
     }
 }
 
+/// An answer whose body comes as it's read ([`OutsideClient::stream`]).
+pub struct Streamed {
+    pub status: StatusCode,
+    pub headers: HeaderMap,
+    pub body: futures_util::stream::BoxStream<'static, Result<bytes::Bytes, OutsideError>>,
+}
+
+impl fmt::Debug for Streamed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Streamed").field("status", &self.status).finish_non_exhaustive()
+    }
+}
+
 /// An answer, read whole.
 #[derive(Debug)]
 pub struct Answer {
@@ -335,8 +348,64 @@ impl OutsideClient {
         result
     }
 
-    /// The call and the redirects it's sent on, each checked.
+    /// The call and the redirects it's sent on, each checked, read whole.
     async fn exchange(&self, call: &Call) -> Result<Answer, OutsideError> {
+        let (mut response, host) = self.respond(call).await?;
+        let status = response.status();
+        let headers = response.headers().clone();
+        if response.content_length().is_some_and(|len| len > call.at_most as u64) {
+            return Err(OutsideError::TooLarge { host, at_most: call.at_most });
+        }
+        let mut answer = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(|err| self.failed(&host, err))? {
+            if answer.len() + chunk.len() > call.at_most {
+                return Err(OutsideError::TooLarge { host, at_most: call.at_most });
+            }
+            answer.extend_from_slice(&chunk);
+        }
+        Ok(Answer { status, headers, body: answer })
+    }
+
+    /// Makes `call` within the connection's budget and gives its answer's
+    /// body as it comes, for as long as it comes: a live stream, a guide
+    /// too large to hold whole. The call's timeout is for its answer to
+    /// start; its reader bounds the rest (how much, how long). The budget's
+    /// room is given back once the answer starts, so a stream that runs for
+    /// hours doesn't hold it.
+    pub async fn stream(&self, call: Call) -> Result<Streamed, OutsideError> {
+        allowed(self.reach, &call.url)?;
+        let permit = self.budget.acquire(call.priority).await;
+        let started = match tokio::time::timeout(call.timeout, self.respond(&call)).await {
+            Ok(result) => result,
+            Err(_) => Err(OutsideError::TimedOut { host: self.host(&call.url) }),
+        };
+        drop(permit);
+        let (host, path) = (self.host(&call.url), self.redactor.redact(call.url.path()));
+        let (response, host) = match started {
+            Ok(started) => started,
+            Err(err) => {
+                tracing::debug!(method = %call.method, host, path, "outside stream failed: {err}");
+                return Err(err);
+            }
+        };
+        tracing::debug!(method = %call.method, host, path, status = response.status().as_u16(), "outside stream");
+        let status = response.status();
+        let headers = response.headers().clone();
+        let client = self.clone();
+        let body =
+            futures_util::stream::try_unfold((response, client, host), |(mut response, client, host)| async move {
+                match response.chunk().await {
+                    Ok(Some(chunk)) => Ok(Some((chunk, (response, client, host)))),
+                    Ok(None) => Ok(None),
+                    Err(err) => Err(client.failed(&host, err)),
+                }
+            });
+        Ok(Streamed { status, headers, body: Box::pin(body) })
+    }
+
+    /// Sends the call and follows its redirects, each checked, up to the
+    /// answer's start: the answer, and its host as it may be logged.
+    async fn respond(&self, call: &Call) -> Result<(reqwest::Response, String), OutsideError> {
         let (mut method, mut url, mut headers, mut body) =
             (call.method.clone(), call.url.clone(), call.headers.clone(), call.body.clone());
         let mut redirects = 0;
@@ -346,7 +415,7 @@ impl OutsideClient {
             if let Some(body) = &body {
                 request = request.body(body.clone());
             }
-            let mut response = request.send().await.map_err(|err| self.failed(&host, err))?;
+            let response = request.send().await.map_err(|err| self.failed(&host, err))?;
             let status = response.status();
 
             let location = response.headers().get(LOCATION).and_then(|l| l.to_str().ok());
@@ -376,23 +445,12 @@ impl OutsideClient {
                 continue;
             }
 
-            let headers = response.headers().clone();
             if status == StatusCode::TOO_MANY_REQUESTS || status == StatusCode::SERVICE_UNAVAILABLE {
-                self.budget.slow_down(retry_after(&headers));
+                self.budget.slow_down(retry_after(response.headers()));
             } else if status.is_success() {
                 self.budget.went_well();
             }
-            if response.content_length().is_some_and(|len| len > call.at_most as u64) {
-                return Err(OutsideError::TooLarge { host, at_most: call.at_most });
-            }
-            let mut answer = Vec::new();
-            while let Some(chunk) = response.chunk().await.map_err(|err| self.failed(&host, err))? {
-                if answer.len() + chunk.len() > call.at_most {
-                    return Err(OutsideError::TooLarge { host, at_most: call.at_most });
-                }
-                answer.extend_from_slice(&chunk);
-            }
-            return Ok(Answer { status, headers, body: answer });
+            return Ok((response, host));
         }
     }
 

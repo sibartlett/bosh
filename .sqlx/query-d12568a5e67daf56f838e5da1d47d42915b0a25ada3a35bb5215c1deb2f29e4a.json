@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT shown, group_id AS \"group_id: Uuid\" FROM live_channels WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "shown",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "shown"
+          }
+        }
+      },
+      {
+        "name": "group_id: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "group_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "d12568a5e67daf56f838e5da1d47d42915b0a25ada3a35bb5215c1deb2f29e4a"
+}

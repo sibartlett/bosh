@@ -168,6 +168,7 @@ export function noLimits(): Limits {
     downloads: false,
     hidden: [],
     libraries: null,
+    live_groups: null,
     live_tv: { record: true, watch: true },
     show: "as_well",
     shown: [],
@@ -189,6 +190,11 @@ export function clampTo(own: Limits, top: Limits, systems: readonly RatingSystem
   if (top.libraries) {
     // Only ever narrower: none in common stays none, never all of the main profile's.
     out.libraries = own.libraries === null ? [...top.libraries] : own.libraries.filter((id) => top.libraries?.includes(id));
+  }
+  if (top.live_groups) {
+    // Live TV's groups, as libraries: only ever narrower.
+    out.live_groups =
+      own.live_groups === null ? [...top.live_groups] : own.live_groups.filter((id) => top.live_groups?.includes(id));
   }
   const topAge = ageOf(top.age, systems, now);
   if (topAge !== null) {

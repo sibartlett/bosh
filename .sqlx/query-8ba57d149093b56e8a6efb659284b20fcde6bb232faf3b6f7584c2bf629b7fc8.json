@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT provider AS \"provider: Uuid\", source_name, group_id AS \"group_id: Uuid\" FROM live_group_sources",
+  "describe": {
+    "columns": [
+      {
+        "name": "provider: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_group_sources",
+            "name": "provider"
+          }
+        }
+      },
+      {
+        "name": "source_name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_group_sources",
+            "name": "source_name"
+          }
+        }
+      },
+      {
+        "name": "group_id: Uuid",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_group_sources",
+            "name": "group_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "8ba57d149093b56e8a6efb659284b20fcde6bb232faf3b6f7584c2bf629b7fc8"
+}

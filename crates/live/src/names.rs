@@ -1,0 +1,176 @@
+//! What Live TV reads from names: a group's region, a channel's time-shift
+//! marker and its name without its quality, and names compared loosely
+//! with a guide's. Taken from Pley's Live TV.
+
+/// A group name's region and the rest, when it begins with one the way
+/// providers write them (live.md#a-large-lineup): two or three capital
+/// letters before `|` or `:` ("UK| Sport", "|US| News", "DE: Sport"), or in
+/// brackets ("[DE] Sport").
+pub fn split_region(name: &str) -> Option<(&str, &str)> {
+    let name = name.trim().trim_start_matches('|').trim_start();
+    let (region, rest) = if let Some(inner) = name.strip_prefix('[') {
+        inner.split_once(']')?
+    } else {
+        let at = name.find(['|', ':'])?;
+        (&name[..at], &name[at + 1..])
+    };
+    let region = region.trim();
+    let rest = rest.trim().trim_start_matches(['|', ':', '-']).trim();
+    let code = (2..=3).contains(&region.len()) && region.chars().all(|c| c.is_ascii_uppercase());
+    (code && !rest.is_empty()).then_some((region, rest))
+}
+
+/// A group's name as people see it, and its region: "UK| Sport" is
+/// "Sport", region UK. A group without a name is "Other".
+pub fn clean_group(source: &str) -> (String, Option<String>) {
+    match split_region(source) {
+        Some((region, rest)) => (rest.to_owned(), Some(region.to_owned())),
+        None if source.trim().is_empty() => (String::new(), None),
+        None => (source.trim().to_owned(), None),
+    }
+}
+
+/// Whether `region` is `country` (an ISO 3166 code): UK is GB, as
+/// providers write it.
+pub fn region_is(region: &str, country: &str) -> bool {
+    let alias = |c: &str| if c.eq_ignore_ascii_case("UK") { "GB".to_owned() } else { c.to_ascii_uppercase() };
+    alias(region) == alias(country)
+}
+
+/// Whether a group is one a choice starts without: adult, shopping or
+/// radio.
+pub fn left_out_at_first(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    let words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric() && c != '+').filter(|w| !w.is_empty()).collect();
+    const LEFT_OUT: [&str; 10] =
+        ["adult", "adults", "xxx", "18+", "porn", "shopping", "shop", "teleshopping", "radio", "radios"];
+    words.iter().any(|w| LEFT_OUT.contains(w)) || lower.contains("for adults")
+}
+
+/// The time-shift marker a channel's name ends with, lower case: `+1`,
+/// `east`, `west`, `pacific`. Feeds whose markers differ are never merged
+/// automatically (live.md#channels-and-feeds).
+pub fn time_shift(name: &str) -> Option<String> {
+    let words: Vec<String> = words(name);
+    let without_quality: Vec<&String> = words.iter().filter(|w| !is_quality(w)).collect();
+    let last = without_quality.last()?;
+    let marker = last.as_str();
+    let plus = marker
+        .strip_prefix('+')
+        .is_some_and(|n| !n.is_empty() && n.len() <= 2 && n.chars().all(|c| c.is_ascii_digit()));
+    (plus || matches!(marker, "east" | "west" | "pacific" | "mountain" | "central")).then(|| marker.to_owned())
+}
+
+/// A channel's name without its quality and marker, compared loosely: what
+/// variants of one channel share ("BBC One HD" and "BBC One 4K" are both
+/// "bbcone").
+pub fn base_name(name: &str) -> String {
+    let marker = time_shift(name);
+    words(name)
+        .iter()
+        .filter(|w| !is_quality(w) && Some(w.as_str()) != marker.as_deref())
+        .flat_map(|w| w.chars().filter(|c| c.is_alphanumeric()))
+        .collect()
+}
+
+/// A name as compared with a guide's: lower case, letters and digits only,
+/// and a trailing quality said or not (Pley's `normalize`).
+pub fn match_key(name: &str) -> String {
+    let mut s: String = name.to_lowercase().chars().filter(|c| c.is_alphanumeric() || *c == '+').collect();
+    for suffix in ["uhd", "fhd", "hd", "sd", "4k"] {
+        if s.len() > suffix.len() + 1 && s.ends_with(suffix) {
+            s.truncate(s.len() - suffix.len());
+            break;
+        }
+    }
+    s
+}
+
+/// A guide id as compared: lower case, letters and digits only, a separator
+/// between digits kept as one dot (Pley's `loose_id`): `KIKA.de` is
+/// `Kika.de`, and `21.1` isn't `2.11`.
+pub fn loose_id(id: &str) -> String {
+    let mut loose = String::with_capacity(id.len());
+    let mut chars = id.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c.is_alphanumeric() {
+            loose.extend(c.to_lowercase());
+        } else if c == '+' {
+            loose.push('+');
+        } else if loose.ends_with(|p: char| p.is_ascii_digit()) && chars.peek().is_some_and(|n| n.is_ascii_digit()) {
+            loose.push('.');
+        }
+    }
+    loose
+}
+
+/// A channel number to sort by: `5.1` is 5,001; one that isn't a number
+/// sorts after those that are.
+pub fn number_key(number: Option<&str>) -> Option<i64> {
+    let number = number?.trim();
+    let (major, minor) = number.split_once(['.', '-']).unwrap_or((number, "0"));
+    let major: i64 = major.parse().ok().filter(|n: &i64| (0..1_000_000_000).contains(n))?;
+    let minor: i64 = minor.parse().ok().filter(|n: &i64| (0..1000).contains(n)).unwrap_or(0);
+    Some(major * 1000 + minor)
+}
+
+/// A name's words, lower case; a `+1` stays one word.
+fn words(name: &str) -> Vec<String> {
+    name.to_lowercase()
+        .split(|c: char| c.is_whitespace() || matches!(c, '(' | ')' | '[' | ']' | '|' | ':' | '-' | '_'))
+        .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric() && c != '+').to_owned())
+        .filter(|w| !w.is_empty())
+        .collect()
+}
+
+fn is_quality(word: &str) -> bool {
+    matches!(word, "sd" | "hd" | "fhd" | "uhd" | "4k" | "8k" | "hevc" | "h265" | "1080p" | "720p" | "2160p" | "raw")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn regions_are_two_or_three_capitals() {
+        assert_eq!(split_region("UK| Sport"), Some(("UK", "Sport")));
+        assert_eq!(split_region("|US| News"), Some(("US", "News")));
+        assert_eq!(split_region("DE: Sport"), Some(("DE", "Sport")));
+        assert_eq!(split_region("[FR] Cinéma"), Some(("FR", "Cinéma")));
+        assert_eq!(split_region("ARA| MBC"), Some(("ARA", "MBC")));
+        assert_eq!(split_region("Live: Sport"), None);
+        assert_eq!(split_region("24/7| Shows"), None);
+        assert_eq!(split_region("UK|"), None);
+        assert_eq!(clean_group("UK| Sport"), ("Sport".to_owned(), Some("UK".to_owned())));
+        assert_eq!(clean_group("News"), ("News".to_owned(), None));
+        assert!(region_is("UK", "GB") && region_is("gb", "GB") && !region_is("US", "GB"));
+    }
+
+    #[test]
+    fn markers_and_variants() {
+        assert_eq!(time_shift("BBC One East"), Some("east".into()));
+        assert_eq!(time_shift("ITV +1 HD"), Some("+1".into()));
+        assert_eq!(time_shift("Channel 4+1"), None, "only a word of its own");
+        assert_eq!(time_shift("BBC One HD"), None);
+        assert_eq!(base_name("BBC One HD"), base_name("BBC One 4K"));
+        assert_eq!(base_name("BBC One FHD"), "bbcone");
+        assert_ne!(time_shift("ITV +1"), time_shift("ITV"), "a +1 is kept apart by its marker");
+        assert_eq!(base_name("BBC One East"), "bbcone");
+    }
+
+    #[test]
+    fn names_and_ids_compared_loosely() {
+        assert_eq!(match_key("BBC One HD"), match_key("bbc one"));
+        assert_eq!(loose_id("KIKA.de"), loose_id("Kika.de"));
+        assert_ne!(loose_id("21.1"), loose_id("2.11"));
+        assert!(left_out_at_first("XXX Adults") && left_out_at_first("Radio") && left_out_at_first("Teleshopping"));
+        assert!(!left_out_at_first("Sport") && !left_out_at_first("Radiohead live"));
+    }
+
+    #[test]
+    fn numbers_sort_as_numbers() {
+        assert!(number_key(Some("9")) < number_key(Some("10")));
+        assert!(number_key(Some("5.1")) < number_key(Some("5.2")));
+        assert_eq!(number_key(Some("abc")), None);
+    }
+}

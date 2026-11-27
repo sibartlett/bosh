@@ -1,0 +1,177 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id: Uuid\", name, number, group_id AS \"group_id: Uuid\", shown, hidden, offline,\n                      guide AS \"guide: Uuid\", guide_channel, set_name, set_number, set_group AS \"set_group: Uuid\",\n                      set_guide AS \"set_guide: Uuid\", logo_url IS NOT NULL AS \"logo!: bool\"\n               FROM live_channels WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "number",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "number"
+          }
+        }
+      },
+      {
+        "name": "group_id: Uuid",
+        "ordinal": 3,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "group_id"
+          }
+        }
+      },
+      {
+        "name": "shown",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "shown"
+          }
+        }
+      },
+      {
+        "name": "hidden",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "hidden"
+          }
+        }
+      },
+      {
+        "name": "offline",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "offline"
+          }
+        }
+      },
+      {
+        "name": "guide: Uuid",
+        "ordinal": 7,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "guide"
+          }
+        }
+      },
+      {
+        "name": "guide_channel",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "guide_channel"
+          }
+        }
+      },
+      {
+        "name": "set_name",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "set_name"
+          }
+        }
+      },
+      {
+        "name": "set_number",
+        "ordinal": 10,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "set_number"
+          }
+        }
+      },
+      {
+        "name": "set_group: Uuid",
+        "ordinal": 11,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "set_group"
+          }
+        }
+      },
+      {
+        "name": "set_guide: Uuid",
+        "ordinal": 12,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "set_guide"
+          }
+        }
+      },
+      {
+        "name": "logo!: bool",
+        "ordinal": 13,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "aae18971936b367cbc81107289df7358e061be21f4fc4c47d255c63331892239"
+}

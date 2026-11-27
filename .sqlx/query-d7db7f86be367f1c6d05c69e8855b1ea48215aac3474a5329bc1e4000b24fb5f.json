@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT g.connection_id AS \"id: Uuid\" FROM live_guides g JOIN live_providers p\n                   ON p.connection_id = ?1 AND (g.connection_id = p.connection_id OR g.connection_id = p.header_guide)",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_guides",
+            "name": "connection_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d7db7f86be367f1c6d05c69e8855b1ea48215aac3474a5329bc1e4000b24fb5f"
+}

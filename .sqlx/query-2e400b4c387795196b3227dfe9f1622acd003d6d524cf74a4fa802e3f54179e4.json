@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM live_guide_channels WHERE guide = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "2e400b4c387795196b3227dfe9f1622acd003d6d524cf74a4fa802e3f54179e4"
+}

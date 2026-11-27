@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM live_groups WHERE id NOT IN (SELECT group_id FROM live_group_sources)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "1cb636fbf2ecde14855aaf3bf8b0e5fece01f91d178be677390a415044374b9a"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT OR IGNORE INTO live_pins (profile_id, group_id, position)\n                 SELECT profile_id, ?2, position FROM live_pins WHERE group_id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "ce0aec42369a9109d69c161051beebe55fb375fca78a370c495957568f373d10"
+}

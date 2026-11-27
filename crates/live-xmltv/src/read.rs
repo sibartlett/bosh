@@ -1,0 +1,497 @@
+//! XMLTV guides, read as they stream (they run to hundreds of megabytes),
+//! as Pley reads them: the channels, then only the programs of the channels
+//! wanted, within a window of time.
+//!
+//! ```xml
+//! <tv>
+//!   <channel id="bbc1.uk"><display-name>BBC One</display-name><icon src="…"/></channel>
+//!   <programme start="20261029200000 +0000" stop="20261029210000 +0000" channel="bbc1.uk">
+//!     <title>EastEnders</title><sub-title>…</sub-title><desc>…</desc>
+//!     <category>Drama</category><episode-num system="xmltv_ns">39.180.</episode-num><new/>
+//!   </programme>
+//! </tv>
+//! ```
+//!
+//! A guide comes from a provider, so what's read is bounded: each text's
+//! length, the channels (at most [`CHANNELS_AT_MOST`]), and only XML's own
+//! entities are resolved; no DTD is read.
+
+use std::collections::HashSet;
+use std::io::BufRead;
+
+use live_api::{
+    GuideChannel, GuideChannelId, LIST_AT_MOST, LONG_TEXT_AT_MOST, NAME_AT_MOST, Program, ProgramRating, TITLE_AT_MOST,
+    bounded,
+};
+use quick_xml::escape::resolve_predefined_entity;
+use quick_xml::events::{BytesStart, Event};
+use quick_xml::{Reader, XmlVersion};
+use url::Url;
+
+/// The most channels a guide lists that are read: a world's worth.
+pub const CHANNELS_AT_MOST: usize = 100_000;
+/// The most names a channel keeps.
+const NAMES_AT_MOST: usize = 8;
+/// The most text gathered for one element, in bytes, before it's cut.
+const TEXT_BYTES_AT_MOST: usize = LONG_TEXT_AT_MOST * 4;
+/// The most categories a program keeps.
+const CATEGORIES_AT_MOST: usize = 8;
+
+/// Milliseconds since 1970, as the reader counts.
+pub type Millis = i64;
+
+/// A channel as the guide lists it, every name kept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Channel {
+    pub id: GuideChannelId,
+    /// Its names, the first the one to show.
+    pub names: Vec<String>,
+    pub number: Option<String>,
+    pub logo: Option<Url>,
+}
+
+impl Channel {
+    /// As guides give channels: its first name the one shown, its names
+    /// that are numbers its numbers.
+    pub fn into_guide_channel(self) -> GuideChannel {
+        let is_number = |n: &str| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | '-'));
+        let name = self.names.iter().find(|n| !is_number(n)).cloned().unwrap_or_else(|| self.id.0.clone());
+        let mut numbers: Vec<String> = self.number.into_iter().collect();
+        for n in self.names.into_iter().filter(|n| is_number(n)) {
+            if !numbers.contains(&n) && numbers.len() < LIST_AT_MOST {
+                numbers.push(n);
+            }
+        }
+        GuideChannel { id: self.id, name, call_sign: None, numbers, affiliate: None, logo: self.logo }
+    }
+}
+
+/// A program as the guide lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Entry {
+    pub channel: GuideChannelId,
+    pub start: Millis,
+    pub stop: Millis,
+    pub title: String,
+    pub subtitle: Option<String>,
+    pub description: Option<String>,
+    pub categories: Vec<String>,
+    pub image: Option<Url>,
+    pub season: Option<u32>,
+    pub episode: Option<u32>,
+    pub year: Option<u16>,
+    pub new: bool,
+    pub live: bool,
+    pub rating: Option<String>,
+}
+
+impl Entry {
+    /// As guides give programs; `None` for times past what a moment holds.
+    pub fn into_program(self) -> Option<Program> {
+        Some(Program {
+            channel: self.channel,
+            start: jiff::Timestamp::from_millisecond(self.start).ok()?,
+            end: jiff::Timestamp::from_millisecond(self.stop).ok()?,
+            title: self.title,
+            episode_title: self.subtitle,
+            description: self.description,
+            kind: None,
+            program_id: None,
+            series_id: None,
+            season: self.season,
+            episode: self.episode,
+            original_air_date: None,
+            year: self.year.and_then(|y| i16::try_from(y).ok()),
+            new: self.new,
+            genres: self.categories,
+            ratings: self.rating.map(|code| ProgramRating { body: None, code }).into_iter().collect(),
+        })
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ReadError {
+    #[error("the guide isn't XMLTV: {0}")]
+    Xml(String),
+    #[error("the guide is too large")]
+    TooLarge,
+    /// The reader was told to stop.
+    #[error("stopped")]
+    Stopped,
+}
+
+/// Reads the guide in `input`. Each channel is given to `channel_read` as
+/// it's read (they come first); then, at the first program, `wanted` says
+/// which channels' programs to keep (`None`: none, and stop reading), and
+/// each program of those overlapping `window` is given to `program_read`,
+/// which says whether to go on.
+pub fn read<R: BufRead>(
+    input: R,
+    window: std::ops::Range<Millis>,
+    mut channel_read: impl FnMut(Channel),
+    wanted: impl FnOnce() -> Option<HashSet<String>>,
+    mut program_read: impl FnMut(Entry) -> bool,
+) -> Result<(), ReadError> {
+    let mut reader = Reader::from_reader(input);
+    let mut wanted_fn = Some(wanted);
+    let mut keep: HashSet<String> = HashSet::new();
+    let mut buf = Vec::new();
+    let mut channels = 0usize;
+    let mut channel: Option<Channel> = None;
+    let mut program: Option<Entry> = None;
+    let mut text_of: Option<String> = None;
+    let mut episode_system = String::new();
+    let mut text = String::new();
+    let fail = |err: quick_xml::Error| match err {
+        quick_xml::Error::Io(io) if io.kind() == std::io::ErrorKind::FileTooLarge => ReadError::TooLarge,
+        err => ReadError::Xml(err.to_string()),
+    };
+    // The first element is `<tv>`, or this isn't a guide (a web page, say).
+    let mut rooted = false;
+    loop {
+        let event = reader.read_event_into(&mut buf).map_err(fail)?;
+        if !rooted {
+            match &event {
+                Event::Start(e) | Event::Empty(e) if e.name().as_ref() == "tv" => rooted = true,
+                Event::Start(_) | Event::Empty(_) | Event::Eof => return Err(ReadError::Xml("no <tv>".into())),
+                _ => {}
+            }
+        }
+        match event {
+            Event::Eof => break,
+            Event::Start(e) if e.name().as_ref() == "channel" => {
+                let id = attribute(&e, "id").and_then(|id| bounded(&id, NAME_AT_MOST)).unwrap_or_default();
+                channel = Some(Channel { id: GuideChannelId(id), names: Vec::new(), number: None, logo: None });
+            }
+            Event::Empty(e) if e.name().as_ref() == "channel" => {}
+            Event::Start(e) if e.name().as_ref() == "programme" => {
+                if let Some(wanted) = wanted_fn.take() {
+                    match wanted() {
+                        Some(wanted) => keep = wanted,
+                        None => return Ok(()),
+                    }
+                }
+                let id = attribute(&e, "channel").unwrap_or_default();
+                let start = attribute(&e, "start").as_deref().and_then(parse_time);
+                let stop = attribute(&e, "stop").as_deref().and_then(parse_time);
+                program = match (start, stop) {
+                    (Some(start), Some(stop))
+                        if keep.contains(&id) && stop > window.start && start < window.end && stop > start =>
+                    {
+                        Some(Entry { channel: GuideChannelId(id), start, stop, ..Entry::default() })
+                    }
+                    // A program without its end lasts an hour, as said.
+                    (Some(start), None) if keep.contains(&id) && start + HOUR > window.start && start < window.end => {
+                        Some(Entry { channel: GuideChannelId(id), start, stop: start + HOUR, ..Entry::default() })
+                    }
+                    _ => {
+                        reader.read_to_end_into(e.name(), &mut Vec::new()).map_err(fail)?;
+                        None
+                    }
+                };
+            }
+            Event::Empty(e) => {
+                let name = e.name().as_ref().to_owned();
+                if let Some(c) = channel.as_mut()
+                    && name == "icon"
+                {
+                    c.logo = c.logo.take().or_else(|| web_address(attribute(&e, "src")));
+                }
+                if let Some(p) = program.as_mut() {
+                    match name.as_str() {
+                        "icon" | "image" => p.image = p.image.take().or_else(|| web_address(attribute(&e, "src"))),
+                        "new" => p.new = true,
+                        "live" => p.live = true,
+                        _ => {}
+                    }
+                }
+            }
+            Event::Start(e) => {
+                let name = e.name().as_ref().to_owned();
+                if program.is_some() || channel.is_some() {
+                    if name == "episode-num" {
+                        episode_system = attribute(&e, "system").unwrap_or_default();
+                    }
+                    if let Some(p) = program.as_mut() {
+                        match name.as_str() {
+                            "icon" => p.image = p.image.take().or_else(|| web_address(attribute(&e, "src"))),
+                            "new" => p.new = true,
+                            "live" => p.live = true,
+                            _ => {}
+                        }
+                    }
+                    if let Some(c) = channel.as_mut()
+                        && name == "icon"
+                    {
+                        c.logo = c.logo.take().or_else(|| web_address(attribute(&e, "src")));
+                    }
+                    text.clear();
+                    text_of = Some(name);
+                }
+            }
+            Event::Text(t) => {
+                if text_of.is_some() && text.len() < TEXT_BYTES_AT_MOST {
+                    text.push_str(&t.xml10_content());
+                }
+            }
+            // `&amp;`, `&#233;`: XML's own; others (HTML's `&nbsp;`) are
+            // left out.
+            Event::GeneralRef(r) => {
+                if text_of.is_some() && text.len() < TEXT_BYTES_AT_MOST {
+                    if let Ok(Some(c)) = r.resolve_char_ref() {
+                        text.push(c);
+                    } else if let Some(s) = resolve_predefined_entity(&r) {
+                        text.push_str(s);
+                    }
+                }
+            }
+            Event::CData(t) => {
+                if text_of.is_some() && text.len() < TEXT_BYTES_AT_MOST {
+                    text.push_str(&t.xml10_content());
+                }
+            }
+            Event::End(e) => {
+                let name = e.name().as_ref().to_owned();
+                if name == "channel" {
+                    if let Some(c) = channel.take().filter(|c| !c.id.0.is_empty())
+                        && channels < CHANNELS_AT_MOST
+                    {
+                        channels += 1;
+                        channel_read(c);
+                    }
+                } else if name == "programme" {
+                    if let Some(p) = program.take().filter(|p| !p.title.is_empty())
+                        && !program_read(p)
+                    {
+                        return Err(ReadError::Stopped);
+                    }
+                } else if text_of.as_deref() == Some(name.as_str()) {
+                    let value = std::mem::take(&mut text);
+                    text_of = None;
+                    if let Some(c) = channel.as_mut() {
+                        if name == "display-name"
+                            && c.names.len() < NAMES_AT_MOST
+                            && let Some(value) = bounded(&value, NAME_AT_MOST)
+                        {
+                            c.names.push(value);
+                        }
+                    } else if let Some(p) = program.as_mut() {
+                        read_program_text(p, &name, &value, &episode_system);
+                    }
+                }
+            }
+            _ => {}
+        }
+        buf.clear();
+    }
+    if let Some(wanted) = wanted_fn.take() {
+        let _ = wanted();
+    }
+    Ok(())
+}
+
+const HOUR: Millis = 3_600_000;
+
+fn read_program_text(p: &mut Entry, name: &str, value: &str, episode_system: &str) {
+    match name {
+        "title" if p.title.is_empty() => p.title = bounded(value, TITLE_AT_MOST).unwrap_or_default(),
+        "sub-title" if p.subtitle.is_none() => p.subtitle = bounded(value, TITLE_AT_MOST),
+        "desc" if p.description.is_none() => p.description = bounded(value, LONG_TEXT_AT_MOST),
+        "category" => {
+            if let Some(value) = bounded(value, NAME_AT_MOST)
+                && p.categories.len() < CATEGORIES_AT_MOST
+                && !p.categories.contains(&value)
+            {
+                p.categories.push(value);
+            }
+        }
+        "value" if p.rating.is_none() => p.rating = bounded(value, NAME_AT_MOST),
+        "date" if p.year.is_none() => {
+            p.year = value.trim().get(..4).and_then(|y| y.parse().ok()).filter(|y| (1880..=2200).contains(y));
+        }
+        "episode-num" => {
+            let (season, episode) = match episode_system {
+                "xmltv_ns" => xmltv_ns(value),
+                "onscreen" | "" => onscreen(value),
+                _ => (None, None),
+            };
+            p.season = p.season.or(season);
+            p.episode = p.episode.or(episode);
+        }
+        _ => {}
+    }
+}
+
+fn attribute(e: &BytesStart, name: &str) -> Option<String> {
+    let mut attributes = e.attributes();
+    // The first of a name counts: looking for repeats takes time quadratic
+    // in the number of attributes, which a guide can make large.
+    attributes.with_checks(false);
+    attributes
+        .flatten()
+        .find(|a| a.key.as_ref() == name)
+        .and_then(|a| a.normalized_value(XmlVersion::Implicit1_0).ok().map(|v| v.trim().to_owned()))
+        .filter(|v| !v.is_empty())
+}
+
+/// A picture's address, when it's a web address: never a file or another
+/// scheme a guide chose.
+fn web_address(text: Option<String>) -> Option<Url> {
+    let url = Url::parse(text?.trim()).ok()?;
+    (matches!(url.scheme(), "http" | "https") && url.host_str().is_some() && url.as_str().len() <= 2048).then_some(url)
+}
+
+/// `20261029200000 +0100` (seconds and the offset may be missing; no
+/// offset is UTC) as milliseconds since 1970.
+pub fn parse_time(text: &str) -> Option<Millis> {
+    let text = text.trim();
+    let (stamp, offset) = match text.split_once(' ') {
+        Some((stamp, offset)) => (stamp, Some(offset.trim())),
+        None => match text.find(['+', '-']) {
+            Some(i) if i >= 12 => (&text[..i], Some(&text[i..])),
+            _ => (text, None),
+        },
+    };
+    let digits = |range: std::ops::Range<usize>| stamp.get(range).and_then(|s| s.parse::<i64>().ok());
+    let (year, month, day) = (digits(0..4)?, digits(4..6)?, digits(6..8)?);
+    let (hour, minute) = (digits(8..10).unwrap_or(0), digits(10..12).unwrap_or(0));
+    let second = digits(12..14).unwrap_or(0);
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || hour > 23 || minute > 59 || second > 60 {
+        return None;
+    }
+    let mut secs = days_from_civil(year, month, day) * 86_400 + hour * 3600 + minute * 60 + second;
+    if let Some(offset) = offset.filter(|o| o.len() >= 5) {
+        let sign = if offset.starts_with('-') { -1 } else { 1 };
+        let h: i64 = offset.get(1..3)?.parse().ok()?;
+        let m: i64 = offset.get(3..5)?.parse().ok()?;
+        secs -= sign * (h * 3600 + m * 60);
+    }
+    Some(secs * 1000)
+}
+
+/// Days since 1970-01-01 of a date in the proleptic Gregorian calendar.
+fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = (m + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// `xmltv_ns`: `season.episode.part`, counted from 0, each maybe `n/total`.
+fn xmltv_ns(text: &str) -> (Option<u32>, Option<u32>) {
+    let mut parts = text.split('.');
+    let number = |part: Option<&str>| {
+        part.and_then(|p| p.split('/').next())
+            .and_then(|n| n.trim().parse::<u32>().ok())
+            .filter(|n| *n < 10_000)
+            .map(|n| n + 1)
+    };
+    (number(parts.next()), number(parts.next()))
+}
+
+/// `S01E05`, `S1 E5`, `1x05`.
+fn onscreen(text: &str) -> (Option<u32>, Option<u32>) {
+    let upper = text.to_ascii_uppercase();
+    let number_after = |s: &str, tag: char| -> Option<u32> {
+        let i = s.find(tag)?;
+        let digits: String = s[i + 1..].trim_start().chars().take_while(char::is_ascii_digit).take(5).collect();
+        digits.parse().ok()
+    };
+    if upper.contains('S') && upper.contains('E') {
+        return (number_after(&upper, 'S'), number_after(&upper, 'E'));
+    }
+    if let Some((s, e)) = upper.split_once('X') {
+        return (s.trim().parse().ok(), e.trim().parse().ok());
+    }
+    (None, None)
+}
+
+/// A whole guide's channels and its programs for `channels` in `window`,
+/// read from `input`: for tests and small guides.
+pub fn read_all<R: BufRead>(
+    input: R,
+    window: std::ops::Range<Millis>,
+    channels: &[&str],
+) -> Result<(Vec<Channel>, Vec<Entry>), ReadError> {
+    let wanted: HashSet<String> = channels.iter().map(|c| (*c).to_owned()).collect();
+    let (mut found, mut programs) = (Vec::new(), Vec::new());
+    read(
+        input,
+        window,
+        |c| found.push(c),
+        || Some(wanted),
+        |p| {
+            programs.push(p);
+            true
+        },
+    )?;
+    Ok((found, programs))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const GUIDE: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE tv SYSTEM "xmltv.dtd">
+<tv generator-info-name="test">
+  <channel id="bbc1.uk"><display-name lang="en">BBC One</display-name><display-name>BBC1</display-name><icon src="https://l/bbc1.png"/></channel>
+  <channel id="itv.uk"><display-name>ITV</display-name><icon src="file:///etc/passwd"/></channel>
+  <programme start="20261029200000 +0100" stop="20261029210000 +0100" channel="bbc1.uk">
+    <title lang="en">EastEnders &amp; Friends</title>
+    <sub-title>Episode 7</sub-title>
+    <desc><![CDATA[Drama <in> the square.]]></desc>
+    <category>Drama</category><category>Soap</category>
+    <episode-num system="xmltv_ns">39.6.</episode-num>
+    <icon src="https://i/ee.jpg" />
+    <rating system="UK"><value>12</value></rating>
+    <new />
+  </programme>
+  <programme start="20261029210000 +0100" channel="bbc1.uk"><title>News</title><live/>
+    <episode-num system="onscreen">S2 E14</episode-num></programme>
+  <programme start="20261029200000 +0000" stop="20261029210000 +0000" channel="itv.uk"><title>Not wanted</title></programme>
+  <programme start="20200101000000 +0000" stop="20200101010000 +0000" channel="bbc1.uk"><title>Long gone</title></programme>
+</tv>"#;
+
+    #[test]
+    fn reads_the_programmes_of_the_channels_wanted() {
+        let from = parse_time("20261029000000").unwrap_or_default();
+        let (channels, programs) = read_all(GUIDE.as_bytes(), from..from + 14 * 86_400_000, &["bbc1.uk"]).unwrap();
+        assert_eq!(channels.len(), 2);
+        assert_eq!(channels[0].names, ["BBC One", "BBC1"]);
+        assert_eq!(channels[0].logo.as_ref().map(Url::as_str), Some("https://l/bbc1.png"));
+        assert_eq!(channels[1].logo, None, "never a file");
+        assert_eq!(programs.len(), 2);
+        let ee = &programs[0];
+        assert_eq!(ee.title, "EastEnders & Friends");
+        assert_eq!(ee.start, parse_time("20261029190000 +0000").unwrap_or_default());
+        assert_eq!(ee.stop - ee.start, HOUR);
+        assert_eq!(ee.description.as_deref(), Some("Drama <in> the square."));
+        assert_eq!(ee.categories, ["Drama", "Soap"]);
+        assert_eq!((ee.season, ee.episode), (Some(40), Some(7)));
+        assert_eq!((ee.rating.as_deref(), ee.new), (Some("12"), true));
+        let news = &programs[1];
+        assert_eq!((news.live, news.season, news.episode, news.stop - news.start), (true, Some(2), Some(14), HOUR));
+    }
+
+    #[test]
+    fn references_are_xmls_own_and_no_dtd_is_read() {
+        let guide = r#"<!DOCTYPE tv [<!ENTITY x "expanded">]><tv><channel id="a&amp;b"><display-name>Caf&#233; &lt;TV&gt;&x;</display-name></channel></tv>"#;
+        let (channels, _) = read_all(guide.as_bytes(), 0..1, &[]).unwrap();
+        assert_eq!(channels[0].names, ["Café <TV>"]);
+        assert_eq!(channels[0].id.0, "a&b");
+    }
+
+    #[test]
+    fn times_are_read_with_their_offsets() {
+        assert_eq!(parse_time("19700101000000 +0000"), Some(0));
+        assert_eq!(parse_time("19700101010000 +0100"), Some(0));
+        assert_eq!(parse_time("19700101000000 -0130"), Some(5_400_000));
+        assert_eq!(parse_time("197001010100+0100"), Some(0));
+        assert_eq!(parse_time("2026"), None);
+        assert_eq!(onscreen("1x05"), (Some(1), Some(5)));
+    }
+}

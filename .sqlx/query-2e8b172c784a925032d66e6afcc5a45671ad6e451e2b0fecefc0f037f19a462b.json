@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_providers SET header_guide = ?2, header_guide_offered = 1 WHERE connection_id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "2e8b172c784a925032d66e6afcc5a45671ad6e451e2b0fecefc0f037f19a462b"
+}

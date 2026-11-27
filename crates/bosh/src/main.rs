@@ -245,12 +245,7 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         let people_changes = catalog.people_changes();
         // Integrations register here as they're built.
         let mut registry = integrations::Registry::new();
-        #[cfg_attr(not(feature = "schedulesdirect"), allow(unused_mut))]
-        let mut integrations: Vec<Arc<dyn integrations::Integration>> =
-            vec![Arc::new(sources_local::Local), Arc::new(metadata_tmdb::Tmdb::default())];
-        #[cfg(feature = "schedulesdirect")]
-        integrations.push(Arc::new(schedulesdirect::SchedulesDirect::new(context.clone())));
-        for integration in integrations {
+        for integration in built_integrations(&context) {
             if let Err(err) = registry.register(integration) {
                 tracing::error!("an integration couldn't register: {err}");
             }
@@ -345,6 +340,11 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
             Some(keys.pair()),
             database::uploads(catalog.clone()),
         );
+        // Live TV (live.md): providers' lineups and guides refreshed as
+        // Live jobs, tuners found on the network, logos kept in `blobs/`.
+        let live =
+            live::Live::with(context.clone(), db.clone(), connections.clone(), Some(blobs.clone()), tuner_discovery());
+        let [live_due, live_refresh, live_guide] = live.handlers();
         let [daily_backup, backup_now] = backups::jobs::handlers(&backups);
         let jobs = jobs::Jobs::builder(context.clone(), db.clone())
             .handler(daily_backup)
@@ -364,6 +364,10 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
             .schedule(playback::Prober::schedule())
             .handler(playback.prune_handler())
             .schedule(playback::Playback::prune_schedule())
+            .handler(live_due)
+            .handler(live_refresh)
+            .handler(live_guide)
+            .schedule(live::Live::schedule())
             .build();
         let (jellyfin_catalog, jellyfin_blobs, jellyfin_seer) = (catalog.clone(), blobs.clone(), seer.clone());
         // A restore, once it's ready, asks for this.
@@ -400,7 +404,8 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         .with_machine(machine.clone())
         .with_casting(casting)
         .with_scans(scanner, watcher.clone())
-        .with_backups(backups.clone(), restart.clone());
+        .with_backups(backups.clone(), restart.clone())
+        .with_live(live);
         // The Jellyfin-compatible API answers its apps' requests in front
         // of the server's own (jellyfin.md). Both write words in the
         // server's language, the API's one cache of it, read again when
@@ -884,6 +889,44 @@ fn origin(listen: SocketAddr) -> String {
         _ => listen.to_string(),
     };
     format!("http://{at}")
+}
+
+/// The integrations this build has: Live TV's as its features say.
+fn built_integrations(context: &Context) -> Vec<Arc<dyn integrations::Integration>> {
+    #[cfg_attr(
+        not(any(
+            feature = "m3u",
+            feature = "xtream",
+            feature = "hdhomerun",
+            feature = "xmltv",
+            feature = "schedulesdirect"
+        )),
+        expect(unused_mut, reason = "nothing more to add in a build without Live TV's integrations")
+    )]
+    let mut built: Vec<Arc<dyn integrations::Integration>> =
+        vec![Arc::new(sources_local::Local), Arc::new(metadata_tmdb::Tmdb::default())];
+    #[cfg(feature = "m3u")]
+    built.push(Arc::new(live_m3u::M3u));
+    #[cfg(feature = "xtream")]
+    built.push(Arc::new(live_xtream::Xtream));
+    #[cfg(feature = "hdhomerun")]
+    built.push(Arc::new(live_hdhomerun::Hdhomerun::default()));
+    #[cfg(feature = "xmltv")]
+    built.push(Arc::new(live_xmltv::Xmltv));
+    #[cfg(feature = "schedulesdirect")]
+    built.push(Arc::new(schedulesdirect::SchedulesDirect::new(context.clone())));
+    #[cfg(not(feature = "schedulesdirect"))]
+    let _ = context;
+    built
+}
+
+/// How this build finds tuners on the local network.
+fn tuner_discovery() -> Vec<Arc<dyn live_api::Discover>> {
+    #[cfg(feature = "hdhomerun")]
+    let discover: Vec<Arc<dyn live_api::Discover>> = vec![Arc::new(live_hdhomerun::Discovery::default())];
+    #[cfg(not(feature = "hdhomerun"))]
+    let discover: Vec<Arc<dyn live_api::Discover>> = Vec::new();
+    discover
 }
 
 #[cfg(test)]

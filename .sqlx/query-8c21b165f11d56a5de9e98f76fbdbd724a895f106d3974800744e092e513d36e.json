@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM live_feeds WHERE provider = ?1 AND missing_since < ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "8c21b165f11d56a5de9e98f76fbdbd724a895f106d3974800744e092e513d36e"
+}

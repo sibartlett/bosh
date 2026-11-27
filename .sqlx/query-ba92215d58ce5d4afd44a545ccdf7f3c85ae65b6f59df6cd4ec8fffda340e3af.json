@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_channels SET\n                 set_name = CASE WHEN ?2 THEN ?3 ELSE set_name END,\n                 set_number = CASE WHEN ?4 THEN ?5 ELSE set_number END,\n                 set_group = CASE WHEN ?6 THEN NULL ELSE COALESCE(?7, set_group) END,\n                 set_guide = CASE WHEN ?8 THEN NULL ELSE COALESCE(?9, set_guide) END,\n                 set_guide_channel = CASE WHEN ?8 THEN NULL ELSE COALESCE(?10, set_guide_channel) END,\n                 hidden = COALESCE(?11, hidden)\n             WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 11
+    },
+    "nullable": []
+  },
+  "hash": "ba92215d58ce5d4afd44a545ccdf7f3c85ae65b6f59df6cd4ec8fffda340e3af"
+}

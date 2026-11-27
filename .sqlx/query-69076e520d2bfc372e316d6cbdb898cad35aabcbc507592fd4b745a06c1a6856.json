@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_groups SET channels =\n                 (SELECT COUNT(*) FROM live_channels c WHERE c.group_id = live_groups.id AND c.shown = 1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "69076e520d2bfc372e316d6cbdb898cad35aabcbc507592fd4b745a06c1a6856"
+}

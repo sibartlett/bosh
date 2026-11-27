@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_feeds SET channel_id = ?3 WHERE provider = ?1 AND feed_id = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "e2fa2f20d1af93baa022f7053a5966a0e49665cc3bdee9163e8040e78d5a8d36"
+}

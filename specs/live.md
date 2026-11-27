@@ -1,6 +1,10 @@
 # Live TV
 
-Status: **draft**. Expect changes; nothing here is implemented yet.
+Status: **in progress**. Built (wave 1, server only): the providers (M3U,
+Xtream, HDHomeRun, XMLTV), lineups merged into channels, groups and their
+order, guides, a large lineup's choice, and what each profile sees, with
+its favorites and pins ([As built](#as-built)). Who gets a connection,
+the player, pausing, recordings and Live TV through sources are to come.
 Meets LIVE-1 to LIVE-6 in the [overview](overview.md#live-tv-live). Starts
 from Pley's Live TV (its `livetv` module and the Live TV part of its API
 doc), and changes how providers combine.
@@ -45,6 +49,9 @@ pub trait LiveProvider: Send + Sync {
     async fn connections(&self) -> Result<ConnectionStatus>;
     /// Starts one feed. The connection is held until the lease is dropped.
     async fn tune(&self, feed: &FeedId, quality: Option<Quality>) -> Result<Tuned>;
+    /// A feed's logo, fetched through the provider (its address can be the
+    /// provider's own); checked and kept by `live`.
+    async fn logo(&self, logo: &Url) -> Result<Bytes>;
 }
 
 pub struct Feed {
@@ -60,6 +67,7 @@ pub struct Feed {
 
 pub struct Tuned {
     pub locator: Locator,          // usually Proxy: provider URLs hold credentials
+    pub stream: Option<ByteStream>, // the feed's bytes, for the proxy to read
     pub lease: Lease,              // dropping it ends the stream and frees the connection
     pub taken_back: Option<BoxStream<'static, TakenBack>>, // the server provider only
 }
@@ -96,6 +104,9 @@ pub trait GuideSource: Send + Sync {
 - `live-api` has the conformance suite every provider passes: lineups with
   dividers and shared ids, a lease freeing its connection, a stream that
   stops, a limit reached.
+- The traits are written with boxed futures, as the integrations' others
+  are; `live-api` also has `Discover`, how a build finds tuners on the
+  local network (HDHomeRun's discovery), which the server hands `live`.
 
 Each provider also has, in `live`:
 
@@ -228,6 +239,60 @@ is paged.
   administrators' lineup editor, never a profile's guide, the
   Jellyfin-compatible API ([jellyfin.md](jellyfin.md#live-tv)) or a paired
   home server.
+
+### As built
+
+Wave 1 settled these:
+
+- **Crates.** Each integration is its own crate behind a Cargo feature of
+  the server (`live-m3u`, `live-xtream`, `live-hdhomerun`, `live-xmltv`,
+  and `schedulesdirect`; all on by default); the rules are `live`, which depends on none of them.
+- **Feed ids.** M3U has none of its own: a feed's id is a hash of its
+  `tvg-id` and stream address, so it's stable and never an address.
+  Xtream's is its stream id, a tuner's its guide number.
+- **One `GuideSource`.** The guide types are `live-api`'s as Schedules
+  Direct built them: a guide's errors are `GuideError` (a provider's stay
+  `LiveError`), moments are `jiff::Timestamp`s, and a `GuideChannel` has
+  one name with its call sign, numbers and affiliate. XMLTV's channels
+  keep their first name that isn't a number; their numbers are the rest.
+  A tuner's channels (`hdhomerun`) take their guide channel by
+  `live_api::match_channel`, by number then call sign, in each guide in
+  order, and a guide's refresh asks for those stations too.
+- **A playlist's guide.** The XMLTV address an M3U playlist names becomes
+  an `xmltv` connection of its own, its address a secret.
+- **Groups** are one per cleaned name and region, whichever provider lists
+  them; a provider's group names are kept (`live_group_sources`), so
+  renames and merges survive refreshes.
+- **By hand** is kept on the feeds: a merged or kept-apart feed is *held*
+  to its channel (and gathers feeds that match it), a split-off feed stays
+  *alone*. Two held channels never merge. "Let refreshes decide" lets go.
+- **Lapsed accounts.** An expired or disabled subscription marks its
+  provider's feeds offline until it's renewed: the account is read before
+  the lineup, so one whose lineup is refused still shows its state. Its
+  feeds are never marked missing meanwhile, and a lineup that comes back
+  empty is kept the same way, offline, with `live.empty_lineup` as the
+  provider's `refresh_error`.
+- **Merging, carefully.** A guide id no guide has is taken for a
+  placeholder, and merges nothing, once one provider gives it to more than
+  three differently named channels. A provider's variants of a name don't
+  merge when they point to guide channels that differ by more than quality
+  ("Eurosport 1" in UK and in DE).
+- **Guides** are read in one `programs` call each (a guide service counts
+  each call), for the guide channels of feeds in groups or on channels
+  shown, from providers chosen from. Programs are written as they come, a
+  batch at a time, and those the read didn't see go at its end. Guides are
+  read again when a lineup is added, removed or chosen from, and when an
+  edit shows channels or gives one another guide channel.
+- **A playlist's guide** (`url-tvg`) becomes a guide connection once; one
+  an administrator removes isn't made again, and one that doesn't open is
+  tried at the next refresh. It reaches no further than its playlist: one
+  set up with a public address can't name a guide on the local network. A connection's cache folder (a guide's copy)
+  goes when the connection does.
+- **Limits.** A profile's Live TV groups are `live_groups` in its limits
+  (null for every group), within its main profile's as libraries are.
+- **Programs matched to works** aren't yet: programs keep what matching
+  will read (series and episode ids and numbers, a title and year), and
+  matching joins the metadata providers' work in a later wave.
 
 ## The guide
 

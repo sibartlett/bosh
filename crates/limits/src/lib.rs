@@ -35,6 +35,8 @@ pub const STREAMS: u32 = 3;
 pub const STREAMS_AT_MOST: u32 = 20;
 /// Libraries a limit names.
 pub const LIBRARIES_AT_MOST: usize = 1000;
+/// The most Live TV groups a limit names: a lineup's most.
+pub const LIVE_GROUPS_AT_MOST: usize = 5000;
 /// The earliest birth year a birthday limit takes.
 pub const BORN_SINCE: u16 = 1900;
 
@@ -59,8 +61,11 @@ pub struct Limits {
     /// otherwise left over from an age limit since removed, doing nothing.
     pub shown: Vec<String>,
     pub show: ShowMode,
-    /// Live TV: stored until Live TV comes (phase 3).
+    /// Live TV: whether it watches and records.
     pub live_tv: LiveTv,
+    /// The Live TV groups it sees; null for every group, and new ones as
+    /// they come (live.md#the-lineup).
+    pub live_groups: Option<Vec<Uuid>>,
     /// Streams at once, 1 to 20.
     pub streams: u32,
     /// Whether it plays away from home: stored until remote access tells
@@ -90,6 +95,7 @@ impl Default for Limits {
             shown: Vec::new(),
             show: ShowMode::AsWell,
             live_tv: LiveTv::default(),
+            live_groups: None,
             streams: STREAMS,
             away: true,
             conversion: true,
@@ -253,6 +259,9 @@ impl Limits {
         if self.libraries.as_ref().is_some_and(|l| l.len() > LIBRARIES_AT_MOST) {
             return Err(invalid("libraries", "limits.invalid.tooManyLibraries"));
         }
+        if self.live_groups.as_ref().is_some_and(|g| g.len() > LIVE_GROUPS_AT_MOST) {
+            return Err(invalid("live_groups", "limits.invalid.tooManyGroups"));
+        }
         match &self.age {
             Some(AgeLimit::Rating { country, rating }) => {
                 if limit_age(country, rating).is_none() {
@@ -306,10 +315,7 @@ impl Limits {
         };
         self.hidden = keep(&self.hidden);
         self.shown = keep(&self.shown);
-        if let Some(ids) = self.libraries.as_mut() {
-            ids.sort();
-            ids.dedup();
-        }
+        self.sort_ids();
         self
     }
 
@@ -317,11 +323,15 @@ impl Limits {
     pub fn cleaned(mut self) -> Self {
         self.hidden = catalog::clean_labels(&self.hidden).unwrap_or_default();
         self.shown = catalog::clean_labels(&self.shown).unwrap_or_default();
-        if let Some(ids) = self.libraries.as_mut() {
+        self.sort_ids();
+        self
+    }
+
+    fn sort_ids(&mut self) {
+        for ids in [self.libraries.as_mut(), self.live_groups.as_mut()].into_iter().flatten() {
             ids.sort();
             ids.dedup();
         }
-        self
     }
 
     /// The age it holds the profile to in `now`, if any.
@@ -352,6 +362,12 @@ impl Limits {
                     return Err(invalid("libraries", "limits.invalid.pastMainLibraries"));
                 }
                 Some(_) => {}
+            }
+        }
+        if let Some(top) = &ceiling.live_groups {
+            match &self.live_groups {
+                Some(own) if own.iter().all(|g| top.contains(g)) => {}
+                _ => return Err(invalid("live_groups", "limits.invalid.pastMainGroups")),
             }
         }
         if let Some(top) = ceiling.age_in(now) {
@@ -460,21 +476,54 @@ impl Doing {
 pub struct Effective {
     pub access: Access,
     pub playing: Playing,
+    pub live: LiveAccess,
+}
+
+/// What a profile sees of Live TV, its own limits within its main
+/// profile's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveAccess {
+    /// Whether it watches Live TV at all.
+    pub watch: bool,
+    /// The groups it sees; `None` for every group.
+    pub groups: Option<Vec<Uuid>>,
+}
+
+impl Default for LiveAccess {
+    fn default() -> Self {
+        Self { watch: true, groups: None }
+    }
+}
+
+impl LiveAccess {
+    /// Whether it sees the group `group`.
+    pub fn sees(&self, group: Uuid) -> bool {
+        self.watch && self.groups.as_ref().is_none_or(|g| g.contains(&group))
+    }
+}
+
+/// `own` within `top`: `None` is every one.
+fn within_ids(own: Option<&Vec<Uuid>>, top: Option<&Vec<Uuid>>) -> Option<Vec<Uuid>> {
+    match (own, top) {
+        (None, None) => None,
+        (Some(own), None) => Some(own.clone()),
+        (None, Some(top)) => Some(top.clone()),
+        (Some(own), Some(top)) => Some(own.iter().filter(|l| top.contains(l)).copied().collect()),
+    }
 }
 
 impl Effective {
     /// No limits: an administrator's.
     pub fn none() -> Self {
-        Self { access: Access::everything(), playing: Playing::default() }
+        Self { access: Access::everything(), playing: Playing::default(), live: LiveAccess::default() }
     }
 
     /// `own` within `ceiling`, in `now`.
     pub fn of(own: &Limits, ceiling: Option<&Limits>, now: Month) -> Self {
-        let libraries = match (own.libraries.as_ref(), ceiling.and_then(|c| c.libraries.as_ref())) {
-            (None, None) => None,
-            (Some(own), None) => Some(own.clone()),
-            (None, Some(top)) => Some(top.clone()),
-            (Some(own), Some(top)) => Some(own.iter().filter(|l| top.contains(l)).copied().collect()),
+        let libraries = within_ids(own.libraries.as_ref(), ceiling.and_then(|c| c.libraries.as_ref()));
+        let live = LiveAccess {
+            watch: own.live_tv.watch && ceiling.is_none_or(|c| c.live_tv.watch),
+            groups: within_ids(own.live_groups.as_ref(), ceiling.and_then(|c| c.live_groups.as_ref())),
         };
         let mut rules = vec![own.rule(now)];
         rules.extend(ceiling.map(|c| c.rule(now)));
@@ -483,7 +532,7 @@ impl Effective {
             conversion: own.conversion && ceiling.is_none_or(|c| c.conversion),
             downloads: own.downloads && ceiling.is_none_or(|c| c.downloads),
         };
-        Self { access: Access::new(libraries, rules), playing }
+        Self { access: Access::new(libraries, rules), playing, live }
     }
 }
 
