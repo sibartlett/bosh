@@ -258,7 +258,10 @@ async fn mark_in(
     .fetch_optional(&mut *tx)
     .await?
     .map(|r| {
-        (WatchedMark { watched: r.watched, times_watched: r.times_watched, last_watched: r.last_watched }, r.mark_changes)
+        (
+            WatchedMark { watched: r.watched, times_watched: r.times_watched, last_watched: r.last_watched },
+            r.mark_changes,
+        )
     })
     .unwrap_or_default();
     if let Mark::Restore { after, changes: then, .. } = mark
@@ -317,10 +320,13 @@ async fn mark_in(
         .await?;
     }
     // Counted as it's written (the migration's trigger).
-    let changes =
-        sqlx::query_scalar!("SELECT mark_changes FROM work_states WHERE profile_id = ?1 AND work_id = ?2", profile, work)
-            .fetch_one(&mut *tx)
-            .await?;
+    let changes = sqlx::query_scalar!(
+        "SELECT mark_changes FROM work_states WHERE profile_id = ?1 AND work_id = ?2",
+        profile,
+        work
+    )
+    .fetch_one(&mut *tx)
+    .await?;
     Ok(Some((Marked { was, now: next, changes }, Some(seq))))
 }
 

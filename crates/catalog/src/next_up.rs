@@ -113,9 +113,10 @@ fn going_through_again(episodes: &[ShowEpisode], at: usize) -> bool {
     // since.
     previous.rewatched()
         && previous.last_watched.is_some_and(|when| {
-            episodes.iter().enumerate().all(|(n, e)| {
-                n == at || n == before || e.special() || e.last_watched.is_none_or(|other| other <= when)
-            })
+            episodes
+                .iter()
+                .enumerate()
+                .all(|(n, e)| n == at || n == before || e.special() || e.last_watched.is_none_or(|other| other <= when))
         })
 }
 

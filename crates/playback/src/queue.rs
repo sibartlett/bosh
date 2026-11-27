@@ -862,9 +862,7 @@ impl Playback {
             "season" => {
                 let Some(show) = catalog.show_of_season(title.id).await? else { return Ok(Some(Vec::new())) };
                 let episodes = catalog.show_episodes(access, profile, show.0).await?;
-                Ok(Some(
-                    episodes.into_iter().filter(|e| e.season == show.1 && e.playable()).map(|e| e.id).collect(),
-                ))
+                Ok(Some(episodes.into_iter().filter(|e| e.season == show.1 && e.playable()).map(|e| e.id).collect()))
             }
             _ => Ok(None),
         }

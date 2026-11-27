@@ -94,9 +94,9 @@ impl Catalog {
             "SELECT 1 AS one FROM works WHERE id = ?1 AND (root_id = id OR kind IN ('season', 'episode'))",
             work
         )
-            .fetch_optional(&mut *tx)
-            .await?
-            .is_none()
+        .fetch_optional(&mut *tx)
+        .await?
+        .is_none()
         {
             return Ok(None);
         }

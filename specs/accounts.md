@@ -165,6 +165,13 @@ there:
      it would keep out (**"as well as the rest"**). With no age limit,
      shown labels in this mode do nothing: the editor offers "only" then.
      Shown labels left over from an age limit taken off do nothing either.
+
+  Labels go on movies, shows, seasons and episodes (an extra goes by
+  its top-level work's). On a season or an episode a label only hides:
+  a hidden label on one episode hides just it, on a season its
+  episodes, while a shown label counts on the show alone, so an
+  episode's own label never lets it past an age limit or "only"
+  ([catalog.md](catalog.md#access)).
 - **Streams and conversion** apply in playback: a profile's streams at
   once, and without conversion, only a copy that plays as it is (else
   `limit_reached`, `no_conversion`). Away from home and its quality are

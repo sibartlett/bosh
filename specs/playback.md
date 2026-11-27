@@ -867,7 +867,12 @@ all see and change the same one.
   that show added by hand and played moves the show on past it; an
   episode already in Up next is skipped. For a playlist or a collection,
   the item after the last of its items played, in its order. The queue's
-  view shows the source's next three. Starting the session again from
+  view shows the source's next three: for a show, the next by Next up's
+  rules from the episode last played, then on in order, seen episodes
+  passed over unless it's going through the show again (the episode
+  last played seen before), and from a special each next special, seen
+  or not. Started from the show on none of its episodes, it goes on
+  from the show's place. Starting the session again from
   something else (Play on another page) changes the source and keeps Up
   next, so a queue built by hand isn't lost to one Play.
 - **Actions**: **Play next** puts titles at the front of Up next, in the
@@ -880,7 +885,8 @@ all see and change the same one.
   `PlayShuffle`, below) replaces the queue: the titles in a random order,
   the first playing now, and no source.
 - **What a title adds**: a film or an episode, itself. A show, its next
-  episode (what its Play would play). A season, a show for Play
+  episode (what its Play would play: its episode part way, its next, or
+  its first). A season, a show for Play
   shuffled, a playlist or a collection, its items, in order, up to the
   queue's limit: aired episodes with a copy here, and only what the
   profile sees.
