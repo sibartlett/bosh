@@ -337,7 +337,7 @@ type How = "number" | "callSign" | "set" | "ask";
 const NONE = "none";
 
 /** How a channel matches a station: its guide channel already, by number, by call sign, or asked. */
-function matchOf(channel: EditorChannel, sdId: string, stations: readonly SdStation[]): { how: How; station?: SdStation } {
+function matchOf(channel: EditorChannel, sdId: string, stations: readonly SdStation[], tuners: readonly string[]): { how: How; station?: SdStation } {
   if (channel.guide === sdId && channel.guide_channel) {
     const station = stations.find((s) => s.id === channel.guide_channel);
     if (station) {
@@ -345,8 +345,8 @@ function matchOf(channel: EditorChannel, sdId: string, stations: readonly SdStat
       return { how: "set", station };
     }
   }
-  // Another guide set by hand stays; one matched by itself (a tuner's own) is matched here.
-  if (channel.guide && channel.guide !== sdId && channel.set.includes("guide")) return { how: "set" };
+  // Another guide stays, set by hand or matched; only a tuner's own is matched here.
+  if (channel.guide && channel.guide !== sdId && (channel.set.includes("guide") || !tuners.includes(channel.guide))) return { how: "set" };
   if (channel.number) {
     const byNumber = stations.filter((s) => s.numbers.includes(channel.number ?? ""));
     if (byNumber.length === 1) return { how: "number", station: byNumber[0] };
@@ -389,14 +389,16 @@ function Match({ sd }: { sd: Connection }) {
   const hasStations = (stations.data?.items.length ?? 0) > 0;
   const isReading = (data?: { items: { id: string; channels: number }[] }) => {
     const guide = sdGuide(data);
-    return hasStations && guide !== undefined && guide.channels === 0;
+    // Not listed yet is not read yet.
+    return hasStations && (guide === undefined || guide.channels === 0);
   };
-  // Asked every 3 seconds while it's read, for 2 minutes at most.
-  const guides = useQuery({ ...guidesQuery, refetchInterval: (q) => (isReading(q.state.data) && q.state.dataUpdateCount < 40 ? 3000 : false) });
+  // Asked every 3 seconds while it's read, for 2 minutes from opening at most.
+  const [opened] = useState(() => Date.now());
+  const guides = useQuery({ ...guidesQuery, refetchInterval: (q) => (isReading(q.state.data) && Date.now() - opened < 120_000 ? 3000 : false) });
   const reading = isReading(guides.data);
   const [picks, setPicks] = useState<Record<string, string>>({});
   const rows = useMemo(
-    () => (lineup.data?.items ?? []).map((channel) => ({ channel, ...matchOf(channel, sd.id, stations.data?.items ?? []) })),
+    () => (lineup.data?.items ?? []).map((channel) => ({ channel, ...matchOf(channel, sd.id, stations.data?.items ?? [], tunerIds) })),
     [lineup.data, stations.data, sd.id],
   );
   const asked = rows.filter((r) => r.how === "ask");
@@ -412,7 +414,7 @@ function Match({ sd }: { sd: Connection }) {
       }
       await call(api.POST("/api/v1/live/guides/{id}/refresh", { params: { path: { id: sd.id } } }));
       // The channels that take Schedules Direct's guide now: those just set, and those already on it.
-      return rows.filter((r) => (r.how === "ask" ? Boolean(picks[r.channel.id] && picks[r.channel.id] !== NONE) : r.how !== "set" && r.station)).length;
+      return rows.filter((r) => (r.how === "ask" ? Boolean(picks[r.channel.id] && picks[r.channel.id] !== NONE) : Boolean(r.station))).length;
     },
     onSuccess: (changed) => {
       void client.invalidateQueries({ queryKey: liveKey });

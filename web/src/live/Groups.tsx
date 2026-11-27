@@ -45,7 +45,7 @@ function useGroupChange() {
   });
 }
 
-/** Many groups hidden, shown or marked seen in one call, one rebuild. */
+/** Many groups hidden, shown or marked seen: one call and one rebuild for each 5,000. */
 function useGroupsChange() {
   const client = useQueryClient();
   const say = useSay();
