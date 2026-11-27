@@ -73,6 +73,8 @@ const SUBTITLE_RETRIES = 3;
 const HIDE_AFTER_MS = 3_000;
 /** A notice in the corner shows this long. */
 const NOTICE_FOR_MS = 6_000;
+/** How near the end a report's answer names what's next (specs/playback.md#the-queue), with a little to spare. */
+const NEXT_KEPT_MS = 35_000;
 /** A queue kept from earlier is said this long, with Show it and Clear it. */
 const KEPT_FOR_MS = 15_000;
 
@@ -494,6 +496,11 @@ export function PlayerPage(props: {
   }, [session, mine?.session, mine?.version]);
   // Up next as a report's answer names it, from 30 seconds before the end.
   const [nextUp, setNextUp] = useState<NextUp | null>(null);
+  // A report the server answers without working out what's next (one
+  // too soon after the last) leaves it out: Up next stays, counting on and
+  // Stay remembered, while it's still near the end and still what's next.
+  const keptNext = (was: NextUp | null, at: number): NextUp | null =>
+    was && length > 0 && at >= length - NEXT_KEPT_MS && upcoming(queue.data)?.entry.id === was.entry.id ? was : null;
   // Someone pressed a key or tapped since the last report: autoplay counts its titles in a row afresh.
   const touched = useRef(false);
   const autoplay = useAutoplay();
@@ -997,7 +1004,7 @@ export function PlayerPage(props: {
               onRecovered={() => (failures.current = 0)}
               onFailed={(at) => (active ? failed(at, d.session) : notReady())}
               onChange={stepped}
-              onNext={(said) => active && setNextUp(said)}
+              onNext={(said, at) => active && setNextUp((was) => said ?? keptNext(was, at))}
               touched={touched}
               onReady={ready}
               onMuted={() => {
@@ -1531,7 +1538,8 @@ function Playing(props: {
   /** Automatic stepped. */
   onChange: (change: Change) => void;
   /** A report's answer named what plays next, or nothing. */
-  onNext: (next: NextUp | null) => void;
+  /** What a report's answer says plays next, and where the report was. */
+  onNext: (next: NextUp | null, at: number) => void;
   /** Someone touched the player since the last report: said in the next, and forgotten. */
   touched: { current: boolean };
   /** Made ready beside the one playing, it can play now. */
@@ -1659,7 +1667,7 @@ function Playing(props: {
           }
           if (!response.ok || gone || !on.current.active) return;
           if (data?.change) on.current.onChange(data.change);
-          on.current.onNext(data?.next ?? null);
+          on.current.onNext(data?.next ?? null, position());
         })
         .catch(() => undefined);
     };

@@ -515,3 +515,35 @@ test("Account → Profile → Playing sets Autoplay for the profile", async () =
   await vi.waitFor(() => expect(sent.find((s) => s.route === "PATCH /api/v1/profiles/p")?.body).toEqual({ playing: { autoplay: false } }));
   expect(await screen.findByText(/Off: when one ends, the next waits for you/)).toBeTruthy();
 });
+
+test("a report answered without what's next keeps Up next near the end, and drops it once it's further back", async () => {
+  const server = queueServer([thing]);
+  let answer: Record<string, unknown> = { next: { entry: thing, from_source: false, autoplay: true, count_s: 10, still_watching: false } };
+  let length = 20_000;
+  signedIn({
+    ...server.routes,
+    "POST /api/v1/play": () => ({ status: 200, body: { ...decision, duration_ms: length } }),
+    "POST /api/v1/playback/s1/report": () => ({ status: 200, body: answer }),
+  });
+  start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
+  await vi.waitFor(() => expect(video().src).not.toBe(""));
+  video().dispatchEvent(new Event("playing"));
+  await screen.findByRole("region", { name: "The Thing" });
+  // Too soon after the last: the server leaves it out, and the card stays.
+  answer = {};
+  video().dispatchEvent(new Event("pause"));
+  await new Promise((done) => setTimeout(done, 50));
+  expect(screen.getByRole("region", { name: "The Thing" })).toBeTruthy();
+  cleanup();
+
+  // Far from the end (a seek back), a report without it takes it away.
+  length = 6_000_000;
+  answer = { next: { entry: thing, from_source: false, autoplay: true, count_s: 10, still_watching: false } };
+  start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
+  await vi.waitFor(() => expect(video().src).not.toBe(""));
+  video().dispatchEvent(new Event("playing"));
+  await screen.findByRole("region", { name: "The Thing" });
+  answer = {};
+  video().dispatchEvent(new Event("pause"));
+  await vi.waitFor(() => expect(screen.queryByRole("region", { name: "The Thing" })).toBeNull());
+});

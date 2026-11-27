@@ -22,6 +22,8 @@ interface Note {
 /** At most this many changes a second go to the server (it refuses more than 10). */
 const CHANGES_AT_ONCE = 9;
 const PACE_MS = 1100;
+/** At most this many titles go in one Add (the server's ADD_AT_MOST). */
+const ADD_AT_ONCE = 100;
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
@@ -160,7 +162,18 @@ export function QueueView(props: {
       () => change.clear(session),
       () => {
         focusNext.current = `#${id}-next`;
-        setNote({ text: t("cleared"), undo: () => change.add(session, was, "last") });
+        setNote({
+          text: t("cleared"),
+          // Added back as they were, at most ADD_AT_ONCE a request, as the server takes them.
+          undo: async () => {
+            let answer: Queue | null = null;
+            for (let at = 0, sent = 0; at < was.length; at += ADD_AT_ONCE, sent += 1) {
+              if (sent > 0 && sent % CHANGES_AT_ONCE === 0) await wait(PACE_MS);
+              answer = await change.add(session, was.slice(at, at + ADD_AT_ONCE), "last");
+            }
+            return answer ?? (client.getQueryData<Queue>(queueKey(session)) ?? queue);
+          },
+        });
       },
     );
   };
