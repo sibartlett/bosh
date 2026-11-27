@@ -225,11 +225,19 @@ impl Jellyfin {
                                 }
                             }
                         }
-                        // Windows says a datagram was too long, or that an
-                        // earlier answer's sender had gone ("connection
-                        // reset"), as errors of the next receive: neither
-                        // ends listening. A pause keeps one that repeats
-                        // from spinning.
+                        // Windows says an earlier answer's app had closed
+                        // its socket (the ICMP "port unreachable" that came
+                        // back, WSAECONNRESET) as an error of the next
+                        // receive. Nothing is lost: the next datagram is
+                        // still there. (Turning it off at the socket,
+                        // SIO_UDP_CONNRESET, takes `unsafe`, which this
+                        // crate doesn't allow.)
+                        Err(err) if err.kind() == io::ErrorKind::ConnectionReset => {
+                            tracing::trace!("an app answered earlier had gone: {err}");
+                        }
+                        // Windows says a datagram was too long the same
+                        // way; neither ends listening. A pause keeps an
+                        // error that repeats from spinning.
                         Err(err) => {
                             tracing::debug!("a datagram on the discovery port can't be read: {err}");
                             tokio::time::sleep(Duration::from_millis(10)).await;

@@ -86,10 +86,20 @@ async fn new_app() -> UdpSocket {
 }
 
 /// The answer to `question` sent to `at`, if one comes within `wait`.
+/// Windows says a question sent where nothing listens (discovery turned
+/// off) as a "connection reset" of the next receive: no answer, waited past.
 async fn ask(app: &UdpSocket, at: SocketAddr, question: &[u8], wait: Duration) -> Option<String> {
     app.send_to(question, at).await.unwrap();
     let mut answer = [0u8; 1024];
-    let (length, from) = tokio::time::timeout(wait, app.recv_from(&mut answer)).await.ok()?.unwrap();
+    let received = tokio::time::timeout(wait, async {
+        loop {
+            match app.recv_from(&mut answer).await {
+                Err(err) if err.kind() == std::io::ErrorKind::ConnectionReset => {}
+                other => return other,
+            }
+        }
+    });
+    let (length, from) = received.await.ok()?.unwrap();
     assert_eq!(from, at, "answered from the port asked");
     Some(String::from_utf8(answer[..length].to_vec()).unwrap())
 }
@@ -155,6 +165,24 @@ async fn only_the_question_is_answered() {
     let _ = ask(&app, at, &[b'x'; 4000], NOT_ANSWERED).await;
     s.clock.advance(Duration::from_secs(5));
     assert!(ask(&app, at, QUESTION, ANSWERED).await.is_some());
+}
+
+/// An app that asks and closes its socket before the answer comes: on
+/// Windows, the "port unreachable" that comes back is an error of the
+/// listener's next receive, which mustn't stop it answering the next app.
+#[tokio::test]
+async fn an_app_gone_before_its_answer_doesnt_stop_listening() {
+    let s = server().await;
+    let discovery = s.jellyfin.discovery(options(0));
+    let at = answering(&mut discovery.listening()).await;
+    let gone = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    gone.send_to(QUESTION, at).unwrap();
+    drop(gone);
+    // The answer reaches its closed port, and the reset comes back.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let app = new_app().await;
+    assert!(ask(&app, at, QUESTION, ANSWERED).await.is_some());
+    assert_eq!(*discovery.listening().borrow(), Listening::On(at));
 }
 
 #[tokio::test]
