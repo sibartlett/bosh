@@ -263,8 +263,9 @@ same limits as the server's own API: an episode is seen where its show is.
   (its seasons; with `Recursive`, its episodes) or a season (its
   episodes); `IncludeItemTypes` `Series`, `Season`, `Episode`; sorted by
   `SortName`, `PremiereDate`, `DateCreated`, `DatePlayed` or
-  `ProductionYear`; filtered by `IsPlayed` (a show or season is played
-  when every episode here is) and `IsResumable`. Items named by `Ids`
+  `ProductionYear`; filtered by `IsPlayed` (a season is played when
+  every episode here is; a show, every one here but its specials, as
+  [catalog.md](catalog.md#next-up) counts) and `IsResumable`. Items named by `Ids`
   come in the order asked unless a sort is.
 - **`/Shows/{id}/Seasons`**, with `IsMissing`, `IsSpecialSeason` and
   `AdjacentTo`; **`/Shows/{id}/Episodes`**, with `SeasonId` (Swiftfin
@@ -303,7 +304,7 @@ same limits as the server's own API: an episode is seen where its show is.
   episodes; one with one, as the episode.
 - **Playing** an episode is as a movie: `PlaybackInfo`, the stream, the
   reports. Marking a show or season played or unplayed marks each of its
-  episodes here.
+  episodes here; marking a file of two episodes marks both.
 - **Not yet**: missing episodes shown among the others (Jellyfin's
   `DisplayMissingEpisodes`), `AirsBefore…`, `/Shows/Upcoming` (with the
   calendar), and a show taken off Continue Watching leaving Next up.

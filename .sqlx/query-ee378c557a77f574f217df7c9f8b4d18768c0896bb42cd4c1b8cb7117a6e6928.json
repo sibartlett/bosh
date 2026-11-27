@@ -1,0 +1,33 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT lw.work_id AS \"work!: Uuid\",\n                      CASE WHEN w.kind IN ('show', 'season') THEN MAX(lw.added) ELSE MIN(lw.added) END AS \"added!: i64\"\n               FROM library_works lw JOIN works w ON w.id = lw.work_id\n               WHERE lw.work_id IN (SELECT unhex(value) FROM json_each(?1)) AND lw.added IS NOT NULL\n                 AND (?3 IS NULL OR lw.library_id = ?3)\n                 AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2)))\n               GROUP BY lw.work_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "work!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "library_works",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "added!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "ee378c557a77f574f217df7c9f8b4d18768c0896bb42cd4c1b8cb7117a6e6928"
+}

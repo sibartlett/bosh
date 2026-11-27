@@ -29,6 +29,8 @@ pub struct EpisodeRow {
     pub id: Uuid,
     pub show: Uuid,
     pub show_title: String,
+    /// The show's sort title, as its owner may have set it.
+    pub show_sort_title: String,
     pub season: Uuid,
     /// 0 for specials.
     pub season_number: i64,
@@ -46,7 +48,8 @@ pub struct EpisodeRow {
     pub reachable: i64,
     /// Its newest copy's duration that's known, in milliseconds.
     pub duration: Option<i64>,
-    /// When its first copy arrived in a library the profile sees.
+    /// When its first copy arrived in a library the profile sees; for
+    /// [`EpisodesOf::Library`], in that library.
     pub added: Option<i64>,
     /// Whether it airs after today.
     pub to_air: bool,
@@ -58,8 +61,9 @@ pub struct EpisodeRow {
 /// How many of a show's episodes are here and watched, for its card.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ShowCounts {
-    /// Episodes with a copy of their own in a library the profile sees: a
-    /// double episode's second, in its first's file, isn't counted.
+    /// Episodes with a copy of their own in a library the profile sees,
+    /// specials apart (catalog.md#next-up): a double episode's second, in
+    /// its first's file, isn't counted.
     pub here: i64,
     /// Of them, those the profile has watched.
     pub watched: i64,
@@ -88,7 +92,8 @@ impl Catalog {
         let today = now_ms(&self.context) / 1000;
         let limit = limit.map_or(-1, i64::from);
         Ok(sqlx::query!(
-            r#"SELECT e.id AS "id!: Uuid", w.id AS "show!: Uuid", w.title AS show_title, s.id AS "season!: Uuid",
+            r#"SELECT e.id AS "id!: Uuid", w.id AS "show!: Uuid", w.title AS show_title,
+                      w.sort_title AS show_sort_title, s.id AS "season!: Uuid",
                       s."index" AS "season_number!: i64", s.title AS season_title,
                       e."index" AS "number?: i64", e.title, e.date, e.runtime,
                       IFNULL((SELECT SUM(lw.copies) FROM library_works lw WHERE lw.work_id = e.id
@@ -96,6 +101,7 @@ impl Catalog {
                       IFNULL((SELECT SUM(lw.reachable) FROM library_works lw WHERE lw.work_id = e.id
                          AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2)))), 0) AS "reachable!: i64",
                       (SELECT MIN(lw.added) FROM library_works lw WHERE lw.work_id = e.id AND lw.copies > 0
+                         AND (?5 IS NULL OR lw.library_id = ?5)
                          AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2)))) AS "added?: i64",
                       (SELECT c.duration FROM copies c WHERE c.work_id = e.id AND c.duration IS NOT NULL
                          ORDER BY c.added DESC LIMIT 1) AS "duration?: i64",
@@ -121,7 +127,7 @@ impl Catalog {
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
                     AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
                ORDER BY CASE WHEN ?6 THEN (SELECT MIN(lw.added) FROM library_works lw WHERE lw.work_id = e.id
-                                             AND lw.copies > 0
+                                             AND lw.copies > 0 AND (?5 IS NULL OR lw.library_id = ?5)
                                              AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2))))
                         END DESC,
                         w.sort_title, w.id, s."index" = 0, s."index", e."index" IS NULL, e."index", e.date, e.title, e.id
@@ -142,6 +148,7 @@ impl Catalog {
             id: r.id,
             show: r.show,
             show_title: r.show_title,
+            show_sort_title: r.show_sort_title,
             season: r.season,
             season_number: r.season_number,
             season_title: r.season_title,
@@ -171,10 +178,11 @@ impl Catalog {
         let wanted = crate::played::as_json(shows);
         let libraries = access.libraries_json();
         Ok(sqlx::query!(
-            r#"SELECT e.root_id AS "show!: Uuid", COUNT(*) AS "here!: i64",
-                      IFNULL(SUM(CASE WHEN st.watched = 1 THEN 1 ELSE 0 END), 0) AS "watched!: i64",
+            r#"SELECT e.root_id AS "show!: Uuid", IFNULL(SUM(s."index" <> 0), 0) AS "here!: i64",
+                      IFNULL(SUM(s."index" <> 0 AND st.watched = 1), 0) AS "watched!: i64",
                       COUNT(DISTINCT e.parent_id) AS "seasons!: i64"
-               FROM works e LEFT JOIN work_states st ON st.work_id = e.id AND st.profile_id = ?2
+               FROM works e JOIN works s ON s.id = e.parent_id
+               LEFT JOIN work_states st ON st.work_id = e.id AND st.profile_id = ?2
                WHERE e.root_id IN (SELECT unhex(value) FROM json_each(?1)) AND e.kind = 'episode'
                  AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = e.id AND lw.copies > 0
                                AND (?3 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?3))))
@@ -249,18 +257,28 @@ impl Catalog {
         .collect())
     }
 
-    /// When each of `works` first arrived in a library `access` sees (a
-    /// show's, its newest episode), for those that have.
-    pub async fn arrivals(&self, access: &Access, works: &[Uuid]) -> Result<HashMap<Uuid, i64>, CatalogError> {
+    /// When each of `works` first arrived in a library `access` sees, or
+    /// in `library` (a show's and a season's, their newest episode's), for
+    /// those that have.
+    pub async fn arrivals(
+        &self,
+        access: &Access,
+        works: &[Uuid],
+        library: Option<Uuid>,
+    ) -> Result<HashMap<Uuid, i64>, CatalogError> {
         let wanted = crate::played::as_json(works);
         let libraries = access.libraries_json();
         Ok(sqlx::query!(
-            r#"SELECT lw.work_id AS "work!: Uuid", MAX(lw.added) AS "added!: i64" FROM library_works lw
+            r#"SELECT lw.work_id AS "work!: Uuid",
+                      CASE WHEN w.kind IN ('show', 'season') THEN MAX(lw.added) ELSE MIN(lw.added) END AS "added!: i64"
+               FROM library_works lw JOIN works w ON w.id = lw.work_id
                WHERE lw.work_id IN (SELECT unhex(value) FROM json_each(?1)) AND lw.added IS NOT NULL
+                 AND (?3 IS NULL OR lw.library_id = ?3)
                  AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2)))
                GROUP BY lw.work_id"#,
             wanted,
-            libraries
+            libraries,
+            library
         )
         .fetch_all(self.db.read())
         .await?

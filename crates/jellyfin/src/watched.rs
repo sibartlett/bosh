@@ -3,7 +3,8 @@
 //! catalog's one path for marks, so a mark here shows in the web client
 //! and the other way round. A work already so is left as it is, as the
 //! web client's marks are; `datePlayed` isn't taken. A show or a season
-//! is marked by marking each of its episodes here.
+//! is marked by marking each of its episodes here, and a file of two
+//! episodes by marking both.
 
 use axum::Json;
 use axum::Router;
@@ -79,6 +80,11 @@ async fn mark(jellyfin: &Jellyfin, caller: &Caller, id: &str, mark: Mark) -> JfR
         return mark_episodes(jellyfin, caller, work, kind == "show", mark).await;
     }
     let marked = catalog.mark_watched(profile, work, mark).await?.ok_or(JfError::NotFound)?;
+    if kind.as_deref() == Some("episode") {
+        for joined in joined(jellyfin, caller, work).await? {
+            catalog.mark_watched(profile, joined, mark).await?;
+        }
+    }
     let data = match catalog.people_data(profile, &[work]).await {
         Ok(mut data) => data.remove(&work),
         Err(err) => {
@@ -115,12 +121,25 @@ async fn mark_episodes(
         catalog.parents(&[work]).await?.get(&work).map(|(_, show)| *show).ok_or(JfError::NotFound)?
     };
     let tree = shows::tree(jellyfin, caller, show).await?.ok_or(JfError::NotFound)?;
-    let episodes: Vec<uuid::Uuid> =
-        tree.episodes.iter().filter(|e| e.here() && (is_show || e.row.season == work)).map(|e| e.row.id).collect();
+    let episodes: Vec<&shows::Episode> =
+        tree.episodes.iter().filter(|e| e.here() && (is_show || e.row.season == work)).collect();
     for episode in &episodes {
-        catalog.mark_watched(caller.token.profile, *episode, mark).await?;
+        for id in std::iter::once(&episode.row.id).chain(&episode.joined) {
+            catalog.mark_watched(caller.token.profile, *id, mark).await?;
+        }
     }
-    let here = i64::try_from(episodes.len()).unwrap_or(i64::MAX);
+    // A show's count is of its run, specials apart, as its card's.
+    let counted = episodes.iter().filter(|e| !is_show || e.row.season_number != 0).count();
+    let here = i64::try_from(counted).unwrap_or(i64::MAX);
     let watched = if mark == Mark::Watched { here } else { 0 };
     Ok(Json(folder_data(&hex(work), here, watched)))
+}
+
+/// The episodes in `episode`'s file after it, a double episode's second:
+/// its item stands for them too.
+async fn joined(jellyfin: &Jellyfin, caller: &Caller, episode: uuid::Uuid) -> JfResult<Vec<uuid::Uuid>> {
+    let parents = jellyfin.inner.catalog.parents(&[episode]).await?;
+    let Some((_, show)) = parents.get(&episode) else { return Ok(Vec::new()) };
+    let Some(tree) = shows::tree(jellyfin, caller, *show).await? else { return Ok(Vec::new()) };
+    Ok(tree.episodes.into_iter().find(|e| e.row.id == episode).map(|e| e.joined).unwrap_or_default())
 }

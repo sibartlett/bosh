@@ -308,6 +308,16 @@ async fn season(db: &db::Db, show: Uuid, number: i64) -> Uuid {
         .unwrap()
 }
 
+/// Whether Sam has watched `work`, as the catalog keeps it.
+async fn watched(db: &db::Db, work: Uuid) -> bool {
+    sqlx::query_scalar::<_, bool>("SELECT watched FROM work_states WHERE work_id = ?1")
+        .bind(work)
+        .fetch_optional(db.read())
+        .await
+        .unwrap()
+        .unwrap_or(false)
+}
+
 fn hex(id: Uuid) -> String {
     id.simple().to_string()
 }
@@ -448,7 +458,7 @@ async fn swiftfin_browses_a_show_to_its_episodes_and_plays_one() {
     assert_eq!(show["IsFolder"], true);
     assert_eq!(show["Status"], "Continuing");
     assert_eq!(show["ChildCount"], 2, "its first season and specials, here");
-    assert_eq!(show["UserData"]["UnplayedItemCount"], 4, "three files in its season, and a special: {show}");
+    assert_eq!(show["UserData"]["UnplayedItemCount"], 3, "three files in its season, specials apart: {show}");
     for kind in ["Primary", "Logo", "Thumb"] {
         assert!(show["ImageTags"][kind].is_string(), "{kind}: {show}");
     }
@@ -606,7 +616,7 @@ async fn swiftfin_browses_a_show_to_its_episodes_and_plays_one() {
     assert_eq!(seasons[1]["UserData"]["UnplayedItemCount"], 1);
     assert!(seasons[1]["UserData"]["PlayedPercentage"].as_f64().unwrap() > 60.0);
     let opened = s.get(&token, &format!("/Items/{}", hex(severance))).await;
-    assert_eq!(opened["UserData"]["UnplayedItemCount"], 2);
+    assert_eq!(opened["UserData"]["UnplayedItemCount"], 1);
 
     // `/Items` across a show and a season, filtered by played, and the
     // first episode not missing, as Swiftfin's play button asks when
@@ -633,6 +643,14 @@ async fn swiftfin_browses_a_show_to_its_episodes_and_plays_one() {
     let uri = format!("/Items?ids={},{}", hex(season_1), hex(first));
     let named = s.items(&token, &uri).await;
     assert_eq!((named[0]["Type"].as_str(), named[1]["Type"].as_str()), (Some("Season"), Some("Episode")));
+    let uri = format!("/Items?ids={},{}&sortBy=SortName", hex(third), hex(first));
+    assert_eq!(names(&s.items(&token, &uri).await), ["Good News About Hell", "In Perpetuity"], "by their place");
+    // A missing episode, named, is there as a virtual item.
+    let fifth = work(&s.db, "episode", "The Grim Barbarity").await;
+    let uri = format!("/Items?ids={}&isMissing=true", hex(fifth));
+    assert_eq!(names(&s.items(&token, &uri).await), ["The Grim Barbarity"]);
+    let opened = s.get(&token, &format!("/Items/{}", hex(fifth))).await;
+    assert_eq!((opened["LocationType"].as_str(), opened["IndexNumber"].as_i64()), (Some("Virtual"), Some(5)));
     // Recently added, as Swiftfin's home row asks across libraries.
     let uri = "/Items?enableUserData=true&includeItemTypes=Movie,Series&recursive=true&limit=20&sortBy=DateCreated\
                &sortOrder=Descending";
@@ -664,9 +682,15 @@ async fn swiftfin_browses_a_show_to_its_episodes_and_plays_one() {
     assert_eq!((marked["Played"].as_bool(), marked["UnplayedItemCount"].as_i64()), (Some(true), Some(0)));
     let opened = s.get(&token, &format!("/Items/{}", hex(third))).await;
     assert_eq!(opened["UserData"]["Played"], true);
+    let fourth = work(&s.db, "episode", "The You You Are").await;
+    assert!(watched(&s.db, fourth).await, "the second episode of the double file too");
     let unmarked = s.send(Method::DELETE, &format!("/UserPlayedItems/{}", hex(severance)), None, Some(&token)).await;
-    assert_eq!(json(unmarked).await["UnplayedItemCount"], 4);
+    assert_eq!(json(unmarked).await["UnplayedItemCount"], 3);
     assert_eq!(s.get(&token, &format!("/Items/{}", hex(first))).await["UserData"]["Played"], false);
+    assert!(!watched(&s.db, fourth).await);
+    // The double file's item marked alone marks both.
+    s.send(Method::POST, &format!("/UserPlayedItems/{}", hex(third)), None, Some(&token)).await;
+    assert!(watched(&s.db, fourth).await);
 }
 
 #[tokio::test]

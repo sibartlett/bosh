@@ -39,11 +39,12 @@ pub(crate) fn routes() -> Router<Jellyfin> {
 }
 
 /// An episode as listed: its row, and the last number of the other
-/// episodes its file holds (`S01E01-E02`).
+/// episodes its file holds (`S01E01-E02`), and their ids.
 #[derive(Debug, Clone)]
 pub(crate) struct Episode {
     pub(crate) row: EpisodeRow,
     pub(crate) end: Option<i64>,
+    pub(crate) joined: Vec<Uuid>,
 }
 
 impl Episode {
@@ -97,6 +98,7 @@ pub(crate) async fn tree(jellyfin: &Jellyfin, caller: &Caller, show: Uuid) -> Jf
 pub(crate) fn fold(rows: Vec<EpisodeRow>) -> Vec<Episode> {
     let ids: HashSet<Uuid> = rows.iter().map(|r| r.id).collect();
     let mut ends: HashMap<Uuid, i64> = HashMap::new();
+    let mut joined: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
     let mut kept = Vec::with_capacity(rows.len());
     for row in rows {
         match row.follows.filter(|first| ids.contains(first) && *first != row.id) {
@@ -105,12 +107,17 @@ pub(crate) fn fold(rows: Vec<EpisodeRow>) -> Vec<Episode> {
                     let end = ends.entry(first).or_insert(number);
                     *end = (*end).max(number);
                 }
+                joined.entry(first).or_default().push(row.id);
             }
             None => kept.push(row),
         }
     }
     kept.into_iter()
-        .map(|row| Episode { end: ends.get(&row.id).copied().filter(|end| row.number.is_some_and(|n| n < *end)), row })
+        .map(|row| Episode {
+            end: ends.get(&row.id).copied().filter(|end| row.number.is_some_and(|n| n < *end)),
+            joined: joined.remove(&row.id).unwrap_or_default(),
+            row,
+        })
         .collect()
 }
 
@@ -144,9 +151,12 @@ impl Tree {
             id: season.id,
             kind: "season".into(),
             sort_title: catalog::sort_title(&season.title),
+            // Under its show, by the show's sort title and then its id, so
+            // two shows of one name don't mix.
             sort_key: format!(
-                "{}\u{0}{:05}",
-                catalog::sort_title(&self.show.title),
+                "{}\u{0}{}\u{0}{:05}",
+                self.show.sort_title,
+                self.show.id,
                 season.number.clamp(0, AFTER_THE_RUN)
             ),
             title: season.title.clone(),
@@ -178,8 +188,9 @@ pub(crate) fn episode_listed(episode: &Episode) -> Listed {
             None => format!("{:03} - {}", row.season_number, row.title),
         },
         sort_key: format!(
-            "{}\u{0}{:05}{:05}{}\u{0}{}",
-            catalog::sort_title(&row.show_title),
+            "{}\u{0}{}\u{0}{:05}{:05}{}\u{0}{}",
+            row.show_sort_title,
+            row.show,
             season,
             number,
             row.date.as_deref().unwrap_or_default(),
@@ -413,7 +424,10 @@ async fn next_up_route(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -
             Some(id) => Some(parse(id).ok_or(JfError::NotFound)?),
             None => None,
         },
-        library: q.get("ParentId").and_then(parse),
+        library: match q.get("ParentId") {
+            Some(id) => Some(parse(id).ok_or(JfError::NotFound)?),
+            None => None,
+        },
         cutoff: q.get("NextUpDateCutoff").and_then(parse_date),
         first_episode: q.flag("DisableFirstEpisode") != Some(true),
         resumable: q.flag("EnableResumable") != Some(false),
@@ -428,7 +442,15 @@ fn parse_date(text: &str) -> Option<i64> {
     let text = text.trim();
     let number = |from: usize, to: usize| -> Option<i64> { text.get(from..to)?.parse().ok() };
     let (year, month, day) = (number(0, 4)?, number(5, 7)?, number(8, 10)?);
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days_in_month = match month {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        1..=12 => 31,
+        _ => return None,
+    };
+    if !(1..=days_in_month).contains(&day) {
         return None;
     }
     let (hour, minute, second) =
@@ -453,6 +475,7 @@ mod tests {
             id: Uuid::from_u128(id),
             show: Uuid::from_u128(100),
             show_title: "Show".into(),
+            show_sort_title: "show".into(),
             season: Uuid::from_u128(200 + u128::try_from(season).unwrap()),
             season_number: season,
             season_title: format!("Season {season}"),
@@ -548,5 +571,7 @@ mod tests {
         assert_eq!(parse_date("1970-01-02"), Some(86_400_000));
         assert_eq!(parse_date("2026-11-26T12:30:00.000Z"), Some(1_795_696_200_000));
         assert_eq!(parse_date("yesterday"), None);
+        assert_eq!(parse_date("2026-02-30"), None);
+        assert_eq!(parse_date("2028-02-29"), Some(1_835_395_200_000));
     }
 }
