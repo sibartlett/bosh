@@ -30,7 +30,7 @@ const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 /** An Undo that went partway: why it stopped, and Undo again for the rest. */
 class PartlyUndone extends Error {
   constructor(
-    why: unknown,
+    readonly why: unknown,
     readonly rest: () => Promise<Queue>,
   ) {
     super(why instanceof Error ? why.message : String(why));
@@ -119,7 +119,8 @@ export function QueueView(props: {
       then?.(answer);
     } catch (error) {
       // Changed elsewhere meanwhile (an entry gone): shown as it is now.
-      if (error instanceof PartlyUndone) setNote({ text: error.message, undo: error.rest });
+      if (error instanceof PartlyUndone)
+        setNote({ text: error.why instanceof Failure && error.why.status === 409 ? t("changedElsewhere") : error.message, undo: error.rest });
       else if (error instanceof Failure && error.status === 409) setNote({ text: t("changedElsewhere") });
       else setNote({ text: error instanceof Error ? error.message : String(error) });
       void client.invalidateQueries({ queryKey: queueKey(queue.session) });
@@ -175,8 +176,7 @@ export function QueueView(props: {
       try {
         answer = await change.add(session, works.slice(at, at + ADD_AT_ONCE), "last");
       } catch (error) {
-        if (!answer) throw error;
-        keep(answer);
+        if (answer) keep(answer);
         const rest = works.slice(at);
         throw new PartlyUndone(error, () => addBack(rest));
       }

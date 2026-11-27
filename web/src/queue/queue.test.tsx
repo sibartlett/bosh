@@ -333,7 +333,7 @@ test("the player's Queue says how many are next, opens with Q, and a row plays n
 });
 
 test("Up next counts at the end and plays on by itself; Autoplay off waits; Still watching? asks", async () => {
-  const server = queueServer([]);
+  const server = queueServer([thing]);
   let next: Record<string, unknown> = { entry: thing, from_source: false, autoplay: true, count_s: 10, still_watching: false };
   const sent = signedIn({
     ...server.routes,
@@ -552,4 +552,41 @@ test("a report answered without what's next keeps Up next near the end, and drop
   answer = {};
   video().dispatchEvent(new Event("pause"));
   await vi.waitFor(() => expect(screen.queryByRole("region", { name: "The Thing" })).toBeNull());
+});
+
+test("Undo after Clear that the server refuses keeps Undo, to try again", async () => {
+  const server = queueServer();
+  let refuse = true;
+  const add = server.routes["POST /api/v1/playback/s1/queue"]!;
+  server.routes["POST /api/v1/playback/s1/queue"] = (body, url) =>
+    refuse ? { status: 429, body: { code: "too_many_requests", message: "Too many changes at once." } } : add(body, url);
+  await view(server);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Clear" }));
+  await user.click(await screen.findByRole("button", { name: "Undo" }));
+  expect(await screen.findByText("Too many changes at once.")).toBeTruthy();
+  refuse = false;
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  await vi.waitFor(() => expect(server.titles).toEqual(["The Thing", "Alien", "Missiles"]));
+});
+
+test("Up next follows the queue: what's first now takes the card's place, and nothing next takes it away", async () => {
+  const server = queueServer([thing, alien]);
+  signedIn({
+    ...server.routes,
+    "POST /api/v1/playback/s1/report": () => ({
+      status: 200,
+      body: { next: { entry: thing, from_source: false, autoplay: true, count_s: 10, still_watching: false } },
+    }),
+  });
+  const user = userEvent.setup();
+  start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
+  await vi.waitFor(() => expect(video().src).not.toBe(""));
+  video().dispatchEvent(new Event("playing"));
+  await screen.findByRole("region", { name: "The Thing" });
+  await user.click(screen.getByRole("button", { name: "Queue, 2 up next" }));
+  await user.click(screen.getByRole("button", { name: "Remove The Thing from the queue" }));
+  expect(await screen.findByRole("region", { name: "Alien" })).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Remove Alien from the queue" }));
+  await vi.waitFor(() => expect(screen.queryByRole("region", { name: "Alien" })).toBeNull());
 });

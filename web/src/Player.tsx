@@ -500,10 +500,24 @@ export function PlayerPage(props: {
   // too soon after the last) leaves it out: Up next stays, counting on and
   // Stay remembered, while it's still near the end and still what's next.
   const keptNext = (was: NextUp | null, at: number): NextUp | null =>
-    was && length > 0 && at >= length - NEXT_KEPT_MS && (!queue.data || upcoming(queue.data)?.entry.id === was.entry.id) ? was : null;
-  // The queue read again (changed here or elsewhere) without what Up next names: it goes.
+    was && length > 0 && at >= length - NEXT_KEPT_MS && (queue.data || (queue.isPending && !queue.isError)) ? was : null;
+  /**
+   * Up next as the queue read here now has it: changed since the server
+   * worked it out (Play next, a remove, another device), what's first now
+   * takes its place, counting as it did; nothing next, it goes. Passing
+   * through another entry, Stay on this one is kept.
+   */
+  const asQueued = (next: NextUp | null): NextUp | null => {
+    if (!next || !queue.data) return next;
+    const first = upcoming(queue.data);
+    if (!first) return null;
+    return first.entry.id === next.entry.id ? next : { ...next, entry: first.entry, from_source: first.fromSource };
+  };
   useEffect(() => {
-    if (nextUp && queue.data && upcoming(queue.data)?.entry.id !== nextUp.entry.id) setNextUp(null);
+    setNextUp((was) => {
+      const now = asQueued(was);
+      return now?.entry.id === was?.entry.id ? was : now;
+    });
   }, [queue.data]);
   // Someone pressed a key or tapped since the last report: autoplay counts its titles in a row afresh.
   const touched = useRef(false);
@@ -1008,7 +1022,7 @@ export function PlayerPage(props: {
               onRecovered={() => (failures.current = 0)}
               onFailed={(at) => (active ? failed(at, d.session) : notReady())}
               onChange={stepped}
-              onNext={(said, at) => active && setNextUp((was) => said ?? keptNext(was, at))}
+              onNext={(said, at) => active && setNextUp((was) => asQueued(said ?? keptNext(was, at)))}
               touched={touched}
               onReady={ready}
               onMuted={() => {
