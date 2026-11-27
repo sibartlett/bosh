@@ -1,12 +1,14 @@
-//! Browsing (jellyfin.md#what-maps-to-what): the profile's movie libraries
-//! as views, their movies, a movie with its media sources and the
-//! profile's watch state, Continue Watching, and pictures.
+//! Browsing (jellyfin.md#what-maps-to-what): the profile's movie and show
+//! libraries as views, their movies and shows, a show's seasons and
+//! episodes ([`crate::shows`]), an item with its media sources and the
+//! profile's watch state, Continue Watching, Latest, and pictures.
 //!
-//! So far, movie libraries only: shows, music and the rest of `/Items`'
-//! filters and sorts come with phase 1c. Listings are read through the
-//! catalog's keyset pages and paged by `StartIndex` and `Limit` over them.
+//! Music and the rest of `/Items`' filters and sorts come with phase 1c.
+//! A movie library's movies by name are read through the catalog's keyset
+//! pages as far as the page asked for; other listings are gathered,
+//! filtered and sorted here, and paged by `StartIndex` and `Limit`.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use axum::body::Body as HttpBody;
 use axum::extract::{Path, State};
@@ -14,13 +16,14 @@ use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
-use catalog::{CopyToPlay, Library, PeopleData, WorkSummary};
+use catalog::{CopyToPlay, EpisodesOf, Library, PeopleData, ShowCounts, WorkSummary};
 use serde::Serialize;
 use transcoder_api::{DynamicRange, MediaInfo, MediaStream, StreamKind};
 use uuid::Uuid;
 
 use crate::client::Q;
 use crate::ids::{hex, parse};
+use crate::shows::{self, Episode, Season, Tree};
 use crate::users::iso;
 use crate::{Caller, Jellyfin, JfError, JfResult, MaybeCaller};
 
@@ -34,6 +37,11 @@ const WALK_AT_MOST: usize = 100_000;
 const LIMIT_AT_MOST: usize = 2000;
 /// Continue Watching's length.
 const RESUME_AT_MOST: u32 = 50;
+/// Latest's length, unless `Limit` says, and its most.
+const LATEST: usize = 20;
+const LATEST_AT_MOST: usize = 100;
+/// The newest episodes of a library Latest reads to group by show.
+const LATEST_EPISODES_READ: u32 = 500;
 
 pub(crate) fn routes() -> Router<Jellyfin> {
     Router::new()
@@ -47,7 +55,6 @@ pub(crate) fn routes() -> Router<Jellyfin> {
         .route("/users/{user}/items/resume", get(user_resume))
         .route("/items/latest", get(latest))
         .route("/users/{user}/items/latest", get(user_latest))
-        .route("/shows/nextup", get(empty_list))
         .route("/items/{id}/similar", get(empty_list))
         .route("/items/{id}/specialfeatures", get(empty_array))
         .route("/users/{user}/items/{id}/specialfeatures", get(empty_array))
@@ -67,6 +74,16 @@ pub(crate) struct QueryResult<T> {
     start_index: usize,
 }
 
+impl<T> QueryResult<T> {
+    pub(crate) fn new(items: Vec<T>, total_record_count: usize, start_index: usize) -> Self {
+        Self { items, total_record_count, start_index }
+    }
+
+    fn all(items: Vec<T>) -> Self {
+        Self { total_record_count: items.len(), items, start_index: 0 }
+    }
+}
+
 /// What the profile's watch state on an item is, as apps read it.
 #[derive(Serialize, Debug, Clone)]
 #[serde(rename_all = "PascalCase")]
@@ -81,6 +98,9 @@ pub(crate) struct UserData {
     last_played_date: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     played_percentage: Option<f64>,
+    /// A show's or season's episodes here not yet watched.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unplayed_item_count: Option<i64>,
 }
 
 /// An item as Jellyfin lists it. Fields without a value are left out.
@@ -92,12 +112,16 @@ pub(crate) struct Item {
     id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     etag: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    date_created: Option<String>,
     can_delete: bool,
     can_download: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     sort_name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     original_title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    premiere_date: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     production_year: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -106,6 +130,9 @@ pub(crate) struct Item {
     provider_ids: Option<BTreeMap<&'static str, String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     run_time_ticks: Option<i64>,
+    /// A show's: `Continuing` or `Ended`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    status: Option<&'static str>,
     is_folder: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     parent_id: Option<String>,
@@ -120,10 +147,47 @@ pub(crate) struct Item {
     video_type: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     play_access: Option<&'static str>,
+    /// A season's number, or an episode's in its season.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    index_number: Option<i64>,
+    /// The last number a double episode's file holds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    index_number_end: Option<i64>,
+    /// An episode's season's number: 0 for specials.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    parent_index_number: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    series_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    series_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    season_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    season_name: Option<String>,
+    /// A show's seasons, or a season's episodes, here.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    child_count: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     user_data: Option<UserData>,
     image_tags: BTreeMap<&'static str, String>,
     backdrop_image_tags: Vec<String>,
+    /// A season's or an episode's show's pictures, by its id.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    series_primary_image_tag: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    series_thumb_image_tag: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    parent_backdrop_item_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    parent_backdrop_image_tags: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    parent_logo_item_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    parent_logo_image_tag: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    parent_thumb_item_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    parent_thumb_image_tag: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     primary_image_aspect_ratio: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -232,11 +296,21 @@ pub(crate) struct Stream {
     delivery_method: Option<&'static str>,
 }
 
-/// The views: the movie libraries, as Jellyfin's `CollectionFolder`s.
-/// Shows, music and videos come with phase 1c.
-async fn movie_libraries(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<Vec<Library>> {
+/// A library kind's Jellyfin `CollectionType`: movies and shows so far.
+/// Music and videos come with phase 1c.
+fn collection_type(kind: &str) -> Option<&'static str> {
+    match kind {
+        "movies" => Some("movies"),
+        "shows" => Some("tvshows"),
+        _ => None,
+    }
+}
+
+/// The views: the movie and show libraries the profile sees, as
+/// Jellyfin's `CollectionFolder`s.
+async fn libraries(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<Vec<Library>> {
     let seen = jellyfin.inner.catalog.libraries_seen(&caller.limits.access).await?;
-    Ok(seen.into_iter().filter(|l| l.kind == "movies").collect())
+    Ok(seen.into_iter().filter(|l| collection_type(&l.kind).is_some()).collect())
 }
 
 fn view(jellyfin: &Jellyfin, library: &Library) -> Item {
@@ -248,7 +322,7 @@ fn view(jellyfin: &Jellyfin, library: &Library) -> Item {
         sort_name: Some(library.name.to_lowercase()),
         is_folder: true,
         kind: "CollectionFolder",
-        collection_type: Some("movies"),
+        collection_type: collection_type(&library.kind),
         media_type: "Unknown",
         location_type: Some("FileSystem"),
         play_access: Some("Full"),
@@ -266,8 +340,8 @@ async fn views(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
     if let Some(user) = q.get("userId") {
         check_user(&caller, user)?;
     }
-    let items: Vec<Item> = movie_libraries(&jellyfin, &caller).await?.iter().map(|l| view(&jellyfin, l)).collect();
-    Ok(Json(QueryResult { total_record_count: items.len(), items, start_index: 0 }))
+    let items: Vec<Item> = libraries(&jellyfin, &caller).await?.iter().map(|l| view(&jellyfin, l)).collect();
+    Ok(Json(QueryResult::all(items)))
 }
 
 async fn user_views(
@@ -282,26 +356,93 @@ async fn user_views(
 
 /// A work as a listing has it.
 #[derive(Debug, Clone)]
-struct Listed {
-    id: Uuid,
-    kind: String,
-    title: String,
-    sort_title: String,
-    year: Option<i64>,
-    library: Option<Uuid>,
+pub(crate) struct Listed {
+    pub(crate) id: Uuid,
+    /// The catalog's: `movie`, `show`, `season` or `episode`.
+    pub(crate) kind: String,
+    pub(crate) title: String,
+    /// Its sort name, as apps are told it.
+    pub(crate) sort_title: String,
+    /// What it's sorted by: its sort title, or a season's or an episode's
+    /// place in its show.
+    pub(crate) sort_key: String,
+    pub(crate) year: Option<i64>,
+    pub(crate) library: Option<Uuid>,
+    /// A season's place in its show, and an episode's.
+    pub(crate) season: Option<Season>,
+    pub(crate) episode: Option<Episode>,
+    /// A show standing for this many of its newest episodes (Latest).
+    pub(crate) count: Option<i64>,
 }
 
 impl Listed {
-    fn of(summary: WorkSummary, library: Uuid) -> Self {
+    fn of(summary: WorkSummary, library: Option<Uuid>) -> Self {
         Self {
             id: summary.id,
             kind: summary.kind,
             title: summary.title,
+            sort_key: summary.sort_title.clone(),
             sort_title: summary.sort_title,
             year: summary.year,
-            library: Some(library),
+            library,
+            season: None,
+            episode: None,
+            count: None,
         }
     }
+
+    /// The show it's of: its own id for a show.
+    fn show(&self) -> Option<Uuid> {
+        match self.kind.as_str() {
+            "show" => Some(self.id),
+            "season" => self.season.as_ref().map(|s| s.show),
+            "episode" => self.episode.as_ref().map(|e| e.row.show),
+            _ => None,
+        }
+    }
+
+    /// When it aired or was released, `YYYY-MM-DD`, where its listing
+    /// knows.
+    fn date(&self) -> Option<&str> {
+        match (&self.season, &self.episode) {
+            (Some(season), _) => season.date.as_deref(),
+            (_, Some(episode)) => episode.row.date.as_deref(),
+            _ => None,
+        }
+    }
+}
+
+/// The kinds the catalog's works can be listed as.
+const LISTED_KINDS: &[&str] = &["movie", "show", "season", "episode"];
+
+/// What `IncludeItemTypes` asks for, as the catalog's kinds: `None` for
+/// everything, when it isn't there.
+fn kinds(q: &Q) -> Option<Vec<&'static str>> {
+    let asked = q.list("IncludeItemTypes");
+    if asked.is_empty() {
+        return None;
+    }
+    Some(
+        asked
+            .iter()
+            .filter_map(|t| match t.to_ascii_lowercase().as_str() {
+                "movie" => Some("movie"),
+                "series" => Some("show"),
+                "season" => Some("season"),
+                "episode" => Some("episode"),
+                _ => None,
+            })
+            .collect(),
+    )
+}
+
+fn wants(kinds: Option<&[&str]>, kind: &str) -> bool {
+    kinds.is_none_or(|k| k.contains(&kind))
+}
+
+/// Whether `Fields` asks for media sources.
+pub(crate) fn wants_sources(q: &Q) -> bool {
+    q.list("Fields").iter().any(|f| f.eq_ignore_ascii_case("MediaSources"))
 }
 
 /// The top-level works of `library`, by sort title, walking the
@@ -321,7 +462,7 @@ async fn walk(
     loop {
         let page = jellyfin.inner.catalog.library_works(&caller.limits.access, library, after, PAGE, false).await?;
         let total = *total.get_or_insert_with(|| usize::try_from(page.total).unwrap_or(0).min(WALK_AT_MOST));
-        into.extend(page.items.into_iter().map(|w| Listed::of(w, library)));
+        into.extend(page.items.into_iter().map(|w| Listed::of(w, Some(library))));
         match page.next {
             Some(next) if into.len() - before < at_least.min(WALK_AT_MOST) => after = Some(next),
             _ => return Ok(total),
@@ -329,82 +470,151 @@ async fn walk(
     }
 }
 
-/// `/Items`: the movies of a library (`ParentId`), of every movie library
-/// (`Recursive` or `IncludeItemTypes=Movie`), or those named (`Ids`); the
-/// views without any of them. With `Filters` (`IsResumable`, `IsPlayed`,
-/// `IsUnplayed`, `IsFavorite`), `IsPlayed`, `SearchTerm`, `SortBy`
-/// (`SortName`, `ProductionYear`, `DatePlayed`), `SortOrder`, `StartIndex`
-/// and `Limit`.
+/// Every season of every show in `shows`, as listed.
+async fn seasons_of(jellyfin: &Jellyfin, caller: &Caller, shows: &[Listed], into: &mut Vec<Listed>) -> JfResult<()> {
+    for show in shows.iter().filter(|s| s.kind == "show") {
+        if into.len() >= WALK_AT_MOST {
+            break;
+        }
+        if let Some(tree) = shows::tree(jellyfin, caller, show.id).await? {
+            into.extend(tree.seasons());
+        }
+    }
+    Ok(())
+}
+
+/// The episodes with a copy in `library`, of every show, as listed.
+async fn library_episodes(jellyfin: &Jellyfin, caller: &Caller, library: Uuid) -> JfResult<Vec<Listed>> {
+    let rows =
+        jellyfin.inner.catalog.episodes(&caller.limits.access, EpisodesOf::Library(library), false, None).await?;
+    Ok(shows::fold(rows).iter().take(WALK_AT_MOST).map(shows::episode_listed).collect())
+}
+
+/// The works of a library, as `/Items` asks for them: a movie library's
+/// movies, a show library's shows, and with `Recursive` and
+/// `IncludeItemTypes`, its shows' seasons and episodes.
+async fn library_works(
+    jellyfin: &Jellyfin,
+    caller: &Caller,
+    library: &Library,
+    kinds: Option<&[&str]>,
+    recursive: bool,
+    into: &mut Vec<Listed>,
+) -> JfResult<()> {
+    if library.kind == "movies" {
+        if wants(kinds, "movie") {
+            walk(jellyfin, caller, library.id, usize::MAX, into).await?;
+        }
+        return Ok(());
+    }
+    let mut shows = Vec::new();
+    let seasons = recursive && kinds.is_some_and(|k| k.contains(&"season"));
+    if wants(kinds, "show") || seasons {
+        walk(jellyfin, caller, library.id, usize::MAX, &mut shows).await?;
+    }
+    if seasons {
+        seasons_of(jellyfin, caller, &shows, into).await?;
+    }
+    if wants(kinds, "show") {
+        into.append(&mut shows);
+    }
+    if recursive && kinds.is_some_and(|k| k.contains(&"episode")) {
+        into.extend(library_episodes(jellyfin, caller, library.id).await?);
+    }
+    Ok(())
+}
+
+/// The children of a show or season (`ParentId`): a show's seasons, and
+/// with `Recursive` its episodes too; a season's episodes.
+async fn children(
+    jellyfin: &Jellyfin,
+    caller: &Caller,
+    parent: &WorkSummary,
+    kinds: Option<&[&str]>,
+    recursive: bool,
+    into: &mut Vec<Listed>,
+) -> JfResult<()> {
+    match parent.kind.as_str() {
+        "show" => {
+            let Some(tree) = shows::tree(jellyfin, caller, parent.id).await? else { return Ok(()) };
+            if wants(kinds, "season") {
+                into.extend(tree.seasons());
+            }
+            if recursive && wants(kinds, "episode") {
+                into.extend(tree.episodes.iter().map(shows::episode_listed));
+            }
+        }
+        "season" => {
+            let parents = jellyfin.inner.catalog.parents(&[parent.id]).await?;
+            let Some((_, show)) = parents.get(&parent.id) else { return Ok(()) };
+            let Some(tree) = shows::tree(jellyfin, caller, *show).await? else { return Ok(()) };
+            if wants(kinds, "episode") {
+                into.extend(tree.episodes.iter().filter(|e| e.row.season == parent.id).map(shows::episode_listed));
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// `/Items`: a library's movies or shows (`ParentId`), a show's seasons
+/// or a season's episodes (`ParentId` too), every library's
+/// (`Recursive`, or `IncludeItemTypes` with `Movie`, `Series`, `Season`
+/// or `Episode`), or those named (`Ids`); the views without any of them.
+/// With `Filters` (`IsResumable`, `IsPlayed`, `IsUnplayed`,
+/// `IsFavorite`), `IsPlayed`, `IsMissing`, `SearchTerm`,
+/// `NameStartsWith`, `SortBy` (`SortName`, `ProductionYear`,
+/// `PremiereDate`, `DateCreated`, `DatePlayed`), `SortOrder`,
+/// `StartIndex` and `Limit`.
 async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResult<Json<QueryResult<Item>>> {
     if let Some(user) = q.get("userId") {
         check_user(&caller, user)?;
     }
-    let types: Vec<String> = q.list("IncludeItemTypes").iter().map(|t| t.to_ascii_lowercase()).collect();
-    let wants_movies = types.is_empty() || types.iter().any(|t| t == "movie");
-    let libraries = movie_libraries(&jellyfin, &caller).await?;
-    let ids: Vec<Uuid> = q.list("Ids").iter().filter_map(|id| parse(id)).collect();
+    let kinds = kinds(&q);
+    let kinds = kinds.as_deref();
+    let recursive = q.flag("Recursive") == Some(true);
+    let catalog = &jellyfin.inner.catalog;
+    let access = &caller.limits.access;
+    let libraries = libraries(&jellyfin, &caller).await?;
     let mut works: Vec<Listed> = Vec::new();
     if !q.list("Ids").is_empty() {
-        for id in ids.into_iter().take(LIMIT_AT_MOST) {
-            if let Some(work) = jellyfin.inner.catalog.work_to_play(&caller.limits.access, id).await? {
-                works.push(Listed {
-                    id: work.id,
-                    sort_title: catalog::sort_title(&work.title),
-                    kind: work.kind,
-                    title: work.title,
-                    year: work.year,
-                    library: None,
-                });
-            }
-        }
+        let ids: Vec<Uuid> = q.list("Ids").iter().filter_map(|id| parse(id)).take(LIMIT_AT_MOST).collect();
+        let mut summaries = catalog.work_summaries(access, &ids).await?;
+        // In the order asked.
+        works.extend(ids.iter().filter_map(|id| summaries.remove(id)).map(|s| Listed::of(s, None)));
     } else if let Some(parent) = q.get("ParentId") {
         let parent = parse(parent).ok_or(JfError::NotFound)?;
-        if let Some(library) = libraries.iter().find(|l| l.id == parent)
-            && wants_movies
-        {
-            // A library's movies by name, as it pages them, are read only
-            // as far as the page asked for.
-            let plain = ["SearchTerm", "NameStartsWith", "Filters", "IsPlayed", "IsFavorite"]
-                .iter()
-                .all(|name| q.get(name).is_none())
-                && q.list("SortBy").iter().all(|s| s.eq_ignore_ascii_case("SortName"))
-                && !q.get("SortOrder").is_some_and(|o| o.to_ascii_lowercase().starts_with("desc"))
-                && types.iter().all(|t| t == "movie");
-            if plain {
-                let start = usize::try_from(q.number("StartIndex").unwrap_or(0)).unwrap_or(0);
-                let limit = page_limit(&q);
-                let total = walk(&jellyfin, &caller, library.id, start.saturating_add(limit), &mut works).await?;
-                // Movies alone, the library's count is theirs; otherwise
-                // the library is walked and counted below.
-                if works.iter().all(|w| w.kind == "movie") {
-                    let page: Vec<Listed> = works.into_iter().skip(start).take(limit).collect();
-                    let with_sources = q.list("Fields").iter().any(|f| f.eq_ignore_ascii_case("MediaSources"));
-                    let items = build(&jellyfin, &caller, page, with_sources).await?;
-                    return Ok(Json(QueryResult { items, total_record_count: total, start_index: start.min(total) }));
-                }
-                works.clear();
+        if let Some(library) = libraries.iter().find(|l| l.id == parent) {
+            if library.kind == "movies"
+                && wants(kinds, "movie")
+                && let Some(page) = plain_movies(&jellyfin, &caller, library.id, kinds, &q).await?
+            {
+                return Ok(page);
             }
-            walk(&jellyfin, &caller, library.id, usize::MAX, &mut works).await?;
+            library_works(&jellyfin, &caller, library, kinds, recursive, &mut works).await?;
+        } else if let Some(parent) = catalog.work_summaries(access, &[parent]).await?.remove(&parent) {
+            children(&jellyfin, &caller, &parent, kinds, recursive, &mut works).await?;
         }
-    } else if q.flag("Recursive") == Some(true) || !types.is_empty() {
-        if wants_movies {
-            for library in &libraries {
-                walk(&jellyfin, &caller, library.id, usize::MAX, &mut works).await?;
-            }
-            let mut seen = std::collections::HashSet::new();
-            works.retain(|w| seen.insert(w.id));
+    } else if recursive || kinds.is_some() {
+        for library in &libraries {
+            library_works(&jellyfin, &caller, library, kinds, true, &mut works).await?;
         }
+        let mut seen = HashSet::new();
+        works.retain(|w| seen.insert(w.id));
     } else {
         let items: Vec<Item> = libraries.iter().map(|l| view(&jellyfin, l)).collect();
-        return Ok(Json(QueryResult { total_record_count: items.len(), items, start_index: 0 }));
+        return Ok(Json(QueryResult::all(items)));
     }
-    works.retain(|w| w.kind == "movie");
+    works.retain(|w| LISTED_KINDS.contains(&w.kind.as_str()) && wants(kinds, &w.kind));
+    // Missing episodes are listed only where asked for.
+    let missing = q.flag("IsMissing") == Some(true);
+    works.retain(|w| shows::is_virtual(w) == missing);
     if let Some(term) = q.get("SearchTerm").map(str::to_lowercase) {
         works.retain(|w| w.title.to_lowercase().contains(&term));
     }
     // By the sort name, as Jellyfin does: "The Matrix" is under M.
     if let Some(start) = q.get("NameStartsWith").map(catalog::sort_title) {
-        works.retain(|w| w.sort_title.starts_with(&start));
+        works.retain(|w| catalog::sort_title(&w.title).starts_with(&start));
     }
     let filters: Vec<String> = q.list("Filters").iter().map(|f| f.to_ascii_lowercase()).collect();
     let played = q.flag("IsPlayed").or_else(|| {
@@ -417,32 +627,48 @@ async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
         }
     });
     let sorts: Vec<String> = q.list("SortBy").iter().map(|s| s.to_ascii_lowercase()).collect();
-    let needs_data = played.is_some()
-        || filters.iter().any(|f| f == "isresumable")
-        || sorts.iter().any(|s| s == "dateplayed" || s == "datelastcontentadded");
+    let resumable = filters.iter().any(|f| f == "isresumable") || q.flag("IsResumable") == Some(true);
+    let needs_data = played.is_some() || resumable || sorts.iter().any(|s| s == "dateplayed");
     let all_ids: Vec<Uuid> = works.iter().map(|w| w.id).collect();
-    let data = if needs_data {
-        jellyfin.inner.catalog.people_data(caller.token.profile, &all_ids).await?
-    } else {
-        HashMap::new()
-    };
+    let data = if needs_data { catalog.people_data(caller.token.profile, &all_ids).await? } else { HashMap::new() };
     if filters.iter().any(|f| f == "isfavorite" || f == "likes") || q.flag("IsFavorite") == Some(true) {
         // My List comes with phase 1c.
         works.clear();
     }
-    if filters.iter().any(|f| f == "isresumable") {
+    if resumable {
         // As Continue Watching has it: not a work taken off it.
         works.retain(|w| data.get(&w.id).is_some_and(|d| d.resume.is_some() && !d.hidden));
     }
     if let Some(played) = played {
-        works.retain(|w| data.get(&w.id).is_some_and(|d| d.watched) == played);
+        let shown: Vec<Uuid> = works.iter().filter(|w| w.kind == "show").map(|w| w.id).collect();
+        let counts = if shown.is_empty() {
+            HashMap::new()
+        } else {
+            catalog.show_counts(access, caller.token.profile, &shown).await?
+        };
+        works.retain(|w| is_played(w, &data, &counts) == played);
     }
-    // By name, whatever else: libraries are walked one after another, and
-    // a sort this API doesn't know is by name.
-    works.sort_by(|a, b| a.sort_title.cmp(&b.sort_title).then(a.id.cmp(&b.id)));
+    // By name, or a season's and an episode's place, whatever else:
+    // libraries are walked one after another, and a sort this API doesn't
+    // know is by name. Those named by `Ids` stay in the order asked.
+    if q.list("Ids").is_empty() || !sorts.is_empty() {
+        works.sort_by(|a, b| a.sort_key.cmp(&b.sort_key).then(a.id.cmp(&b.id)));
+    }
     match sorts.first().map(String::as_str) {
-        Some("productionyear" | "premieredate") => works.sort_by_key(|a| a.year),
+        Some("productionyear") => works.sort_by_key(|w| w.year),
+        Some("premieredate") => {
+            let dates = catalog.work_facts(&all_ids).await?;
+            works.sort_by(|a, b| {
+                let date =
+                    |w: &Listed| w.date().map(str::to_owned).or_else(|| dates.get(&w.id).and_then(|f| f.date.clone()));
+                (date(a), a.year).cmp(&(date(b), b.year))
+            });
+        }
         Some("dateplayed") => works.sort_by_key(|w| data.get(&w.id).and_then(|d| d.last_watched)),
+        Some("datecreated") => {
+            let arrivals = catalog.arrivals(access, &all_ids).await?;
+            works.sort_by_key(|w| arrivals.get(&w.id).copied());
+        }
         _ => {}
     }
     if q.get("SortOrder").is_some_and(|o| o.to_ascii_lowercase().starts_with("desc")) {
@@ -450,15 +676,56 @@ async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
     }
     let total = works.len();
     let start = usize::try_from(q.number("StartIndex").unwrap_or(0)).unwrap_or(0).min(total);
-    let limit = page_limit(&q);
+    let page: Vec<Listed> = works.into_iter().skip(start).take(page_limit(&q)).collect();
+    let items = build(&jellyfin, &caller, page, wants_sources(&q)).await?;
+    Ok(Json(QueryResult::new(items, total, start)))
+}
+
+/// A movie library's movies by name, as it pages them, read only as far
+/// as the page asked for; `None` when the request asks for more than that
+/// (a search, a filter, another sort or kind), or the library has more
+/// than movies, and is answered by walking it whole.
+async fn plain_movies(
+    jellyfin: &Jellyfin,
+    caller: &Caller,
+    library: Uuid,
+    kinds: Option<&[&str]>,
+    q: &Q,
+) -> JfResult<Option<Json<QueryResult<Item>>>> {
+    let plain = ["SearchTerm", "NameStartsWith", "Filters", "IsPlayed", "IsFavorite", "IsResumable", "IsMissing"]
+        .iter()
+        .all(|name| q.get(name).is_none())
+        && q.list("SortBy").iter().all(|s| s.eq_ignore_ascii_case("SortName"))
+        && !q.get("SortOrder").is_some_and(|o| o.to_ascii_lowercase().starts_with("desc"))
+        && kinds.is_none_or(|k| k.iter().all(|k| *k == "movie"));
+    if !plain {
+        return Ok(None);
+    }
+    let start = usize::try_from(q.number("StartIndex").unwrap_or(0)).unwrap_or(0);
+    let limit = page_limit(q);
+    let mut works = Vec::new();
+    let total = walk(jellyfin, caller, library, start.saturating_add(limit), &mut works).await?;
+    // Movies alone, the library's count is theirs.
+    if !works.iter().all(|w| w.kind == "movie") {
+        return Ok(None);
+    }
     let page: Vec<Listed> = works.into_iter().skip(start).take(limit).collect();
-    let with_sources = q.list("Fields").iter().any(|f| f.eq_ignore_ascii_case("MediaSources"));
-    let items = build(&jellyfin, &caller, page, with_sources).await?;
-    Ok(Json(QueryResult { items, total_record_count: total, start_index: start }))
+    let items = build(jellyfin, caller, page, wants_sources(q)).await?;
+    Ok(Some(Json(QueryResult::new(items, total, start.min(total)))))
+}
+
+/// Whether the profile has watched a work: a show or a season, every
+/// episode of it here.
+fn is_played(work: &Listed, data: &HashMap<Uuid, PeopleData>, counts: &HashMap<Uuid, ShowCounts>) -> bool {
+    match work.kind.as_str() {
+        "show" => counts.get(&work.id).is_some_and(|c| c.here > 0 && c.watched >= c.here),
+        "season" => work.season.as_ref().is_some_and(|s| s.here > 0 && s.watched >= s.here),
+        _ => data.get(&work.id).is_some_and(|d| d.watched),
+    }
 }
 
 /// The most items a page asks for, up to [`LIMIT_AT_MOST`].
-fn page_limit(q: &Q) -> usize {
+pub(crate) fn page_limit(q: &Q) -> usize {
     q.number("Limit").and_then(|n| usize::try_from(n).ok()).unwrap_or(LIMIT_AT_MOST).min(LIMIT_AT_MOST)
 }
 
@@ -472,28 +739,30 @@ async fn user_items(
     items(State(jellyfin), caller, q).await
 }
 
-/// `/Items/{id}`: a movie, with its media sources; or a view.
+/// `/Items/{id}`: a movie or an episode with its media sources, a show, a
+/// season, or a view.
 async fn item(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<String>, q: Q) -> JfResult<Json<Item>> {
     if let Some(user) = q.get("userId") {
         check_user(&caller, user)?;
     }
     let id = parse(&id).ok_or(JfError::NotFound)?;
-    if let Some(library) = movie_libraries(&jellyfin, &caller).await?.iter().find(|l| l.id == id) {
+    if let Some(library) = libraries(&jellyfin, &caller).await?.iter().find(|l| l.id == id) {
         return Ok(Json(view(&jellyfin, library)));
     }
-    let work = jellyfin.inner.catalog.work_to_play(&caller.limits.access, id).await?.ok_or(JfError::NotFound)?;
-    if work.kind != "movie" {
-        return Err(JfError::NotFound);
-    }
-    let listed = Listed {
-        id: work.id,
-        sort_title: catalog::sort_title(&work.title),
-        kind: work.kind,
-        title: work.title,
-        year: work.year,
-        library: None,
-    };
-    build(&jellyfin, &caller, vec![listed], true).await?.into_iter().next().map(Json).ok_or(JfError::NotFound)
+    let work = jellyfin
+        .inner
+        .catalog
+        .work_summaries(&caller.limits.access, &[id])
+        .await?
+        .remove(&id)
+        .filter(|w| LISTED_KINDS.contains(&w.kind.as_str()))
+        .ok_or(JfError::NotFound)?;
+    build(&jellyfin, &caller, vec![Listed::of(work, None)], true)
+        .await?
+        .into_iter()
+        .next()
+        .map(Json)
+        .ok_or(JfError::NotFound)
 }
 
 async fn user_item(
@@ -506,37 +775,43 @@ async fn user_item(
     item(State(jellyfin), caller, Path(id), q).await
 }
 
-/// `/UserItems/Resume`: Continue Watching, the latest first.
+/// `/UserItems/Resume`: Continue Watching's movies and episodes, the
+/// latest first; with `ParentId`, a library's, a show's or a season's.
 async fn resume(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResult<Json<QueryResult<Item>>> {
     if let Some(user) = q.get("userId") {
         check_user(&caller, user)?;
     }
-    let types: Vec<String> = q.list("IncludeItemTypes").iter().map(|t| t.to_ascii_lowercase()).collect();
-    if !types.is_empty() && !types.iter().any(|t| t == "movie") {
-        return Ok(Json(QueryResult { items: Vec::new(), total_record_count: 0, start_index: 0 }));
-    }
+    let kinds = kinds(&q);
+    let kinds = kinds.as_deref();
+    let catalog = &jellyfin.inner.catalog;
     let access = &caller.limits.access;
-    let ids = jellyfin.inner.catalog.resumable(access, caller.token.profile, RESUME_AT_MOST).await?;
-    let mut works = Vec::new();
-    for id in ids {
-        if let Some(work) = jellyfin.inner.catalog.work_to_play(access, id).await?
-            && work.kind == "movie"
-        {
-            works.push(Listed {
-                id: work.id,
-                sort_title: catalog::sort_title(&work.title),
-                kind: work.kind,
-                title: work.title,
-                year: work.year,
-                library: None,
-            });
+    let ids = catalog.resumable(access, caller.token.profile, RESUME_AT_MOST).await?;
+    let mut summaries = catalog.work_summaries(access, &ids).await?;
+    let mut works: Vec<Listed> = ids
+        .iter()
+        .filter_map(|id| summaries.remove(id))
+        .filter(|w| matches!(w.kind.as_str(), "movie" | "episode") && wants(kinds, &w.kind))
+        .map(|w| Listed::of(w, None))
+        .collect();
+    if let Some(parent) = q.get("ParentId") {
+        let parent = parse(parent).ok_or(JfError::NotFound)?;
+        let ids: Vec<Uuid> = works.iter().map(|w| w.id).collect();
+        let parents = catalog.parents(&ids).await?;
+        let mut kept = Vec::with_capacity(works.len());
+        for work in works {
+            let under = parents.get(&work.id).is_some_and(|(season, show)| *season == parent || *show == parent)
+                || catalog.libraries_of(access, work.id).await?.iter().any(|l| l.id == parent);
+            if under {
+                kept.push(work);
+            }
         }
+        works = kept;
     }
-    let limit = q.number("Limit").and_then(|n| usize::try_from(n).ok()).unwrap_or(works.len());
-    works.truncate(limit);
-    let with_sources = q.list("Fields").iter().any(|f| f.eq_ignore_ascii_case("MediaSources"));
-    let items = build(&jellyfin, &caller, works, with_sources).await?;
-    Ok(Json(QueryResult { total_record_count: items.len(), items, start_index: 0 }))
+    let total = works.len();
+    let start = usize::try_from(q.number("StartIndex").unwrap_or(0)).unwrap_or(0).min(total);
+    let page: Vec<Listed> = works.into_iter().skip(start).take(page_limit(&q)).collect();
+    let items = build(&jellyfin, &caller, page, wants_sources(&q)).await?;
+    Ok(Json(QueryResult::new(items, total, start)))
 }
 
 async fn user_resume(
@@ -549,88 +824,396 @@ async fn user_resume(
     resume(State(jellyfin), caller, q).await
 }
 
-/// `/Items/Latest`: none yet. Recently added comes with the home rows.
-async fn latest(_caller: Caller) -> Json<[(); 0]> {
-    Json([])
+/// `/Items/Latest`: what arrived last in a library (`ParentId`) or every
+/// one, the latest first. A movie library's movies; a show library's
+/// episodes, grouped by show as Jellyfin groups them (`GroupItems`, on
+/// unless it's `false`): a show with several new episodes is listed once,
+/// as its show, with how many as its `ChildCount`; one with a single new
+/// episode, as that episode. With `IsPlayed`, only those played or not.
+async fn latest(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResult<Json<Vec<Item>>> {
+    if let Some(user) = q.get("userId") {
+        check_user(&caller, user)?;
+    }
+    let kinds = kinds(&q);
+    let kinds = kinds.as_deref();
+    let catalog = &jellyfin.inner.catalog;
+    let access = &caller.limits.access;
+    let limit = q.number("Limit").and_then(|n| usize::try_from(n).ok()).unwrap_or(LATEST).min(LATEST_AT_MOST);
+    let group = q.flag("GroupItems") != Some(false);
+    let played = q.flag("IsPlayed");
+    let mut libraries = libraries(&jellyfin, &caller).await?;
+    if let Some(parent) = q.get("ParentId") {
+        let parent = parse(parent).ok_or(JfError::NotFound)?;
+        libraries.retain(|l| l.id == parent);
+    }
+    let mut found: Vec<(i64, Listed)> = Vec::new();
+    for library in &libraries {
+        if library.kind == "movies" {
+            if !wants(kinds, "movie") {
+                continue;
+            }
+            let movies =
+                catalog.recently_added(access, library.id, u32::try_from(LATEST_AT_MOST).unwrap_or(100)).await?;
+            let ids: Vec<Uuid> = movies.iter().map(|m| m.id).collect();
+            let arrivals = catalog.arrivals(access, &ids).await?;
+            let data = catalog.people_data(caller.token.profile, &ids).await?;
+            for movie in movies.into_iter().filter(|m| m.kind == "movie") {
+                if played.is_some_and(|p| data.get(&movie.id).is_some_and(|d| d.watched) != p) {
+                    continue;
+                }
+                found.push((arrivals.get(&movie.id).copied().unwrap_or(0), Listed::of(movie, Some(library.id))));
+            }
+            continue;
+        }
+        if !wants(kinds, "episode") && !wants(kinds, "show") {
+            continue;
+        }
+        let rows = catalog.episodes(access, EpisodesOf::Library(library.id), true, Some(LATEST_EPISODES_READ)).await?;
+        let episodes = shows::fold(rows);
+        let ids: Vec<Uuid> = episodes.iter().map(|e| e.row.id).collect();
+        let data = catalog.people_data(caller.token.profile, &ids).await?;
+        // By show, in the order their newest arrived.
+        let mut groups: Vec<(Uuid, Vec<&Episode>)> = Vec::new();
+        for episode in &episodes {
+            if played.is_some_and(|p| data.get(&episode.row.id).is_some_and(|d| d.watched) != p) {
+                continue;
+            }
+            let joins = if group { groups.iter_mut().find(|(show, _)| *show == episode.row.show) } else { None };
+            match joins {
+                Some((_, episodes)) => episodes.push(episode),
+                None => groups.push((episode.row.show, vec![episode])),
+            }
+        }
+        let shows: Vec<Uuid> = groups.iter().filter(|(_, g)| g.len() > 1).map(|(show, _)| *show).collect();
+        let mut summaries = catalog.work_summaries(access, &shows).await?;
+        for (show, episodes) in groups {
+            let at = episodes.iter().filter_map(|e| e.row.added).max().unwrap_or(0);
+            if episodes.len() > 1 {
+                if let Some(summary) = summaries.remove(&show) {
+                    let mut listed = Listed::of(summary, Some(library.id));
+                    listed.count = Some(i64::try_from(episodes.len()).unwrap_or(i64::MAX));
+                    found.push((at, listed));
+                }
+            } else if let Some(episode) = episodes.first() {
+                found.push((at, shows::episode_listed(episode)));
+            }
+        }
+    }
+    found.sort_by_key(|f| std::cmp::Reverse(f.0));
+    let page: Vec<Listed> = found.into_iter().take(limit).map(|(_, listed)| listed).collect();
+    Ok(Json(build(&jellyfin, &caller, page, wants_sources(&q)).await?))
 }
 
-async fn user_latest(caller: Caller, Path(user): Path<String>) -> JfResult<Json<[(); 0]>> {
+async fn user_latest(
+    State(jellyfin): State<Jellyfin>,
+    caller: Caller,
+    Path(user): Path<String>,
+    q: Q,
+) -> JfResult<Json<Vec<Item>>> {
     check_user(&caller, &user)?;
-    Ok(Json([]))
+    latest(State(jellyfin), caller, q).await
 }
 
 async fn empty_list(_caller: Caller) -> Json<QueryResult<()>> {
-    Json(QueryResult { items: Vec::new(), total_record_count: 0, start_index: 0 })
+    Json(QueryResult::all(Vec::new()))
 }
 
 async fn empty_array(_caller: Caller) -> Json<[(); 0]> {
     Json([])
 }
 
-/// Items for `works`, as apps read them: with their watch state, pictures,
-/// and with `with_sources` their media sources, which are made for the
-/// caller's sign-in.
-async fn build(jellyfin: &Jellyfin, caller: &Caller, works: Vec<Listed>, with_sources: bool) -> JfResult<Vec<Item>> {
+/// `works` with each season's and episode's place in its show, read
+/// where its listing didn't give it; those whose show the caller doesn't
+/// see are left out.
+async fn places(jellyfin: &Jellyfin, caller: &Caller, works: Vec<Listed>) -> JfResult<Vec<Listed>> {
+    let lacks = |w: &Listed| (w.kind == "season" && w.season.is_none()) || (w.kind == "episode" && w.episode.is_none());
+    let lacking: Vec<Uuid> = works.iter().filter(|w| lacks(w)).map(|w| w.id).collect();
+    if lacking.is_empty() {
+        return Ok(works);
+    }
+    let parents = jellyfin.inner.catalog.parents(&lacking).await?;
+    let mut trees: HashMap<Uuid, Option<Tree>> = HashMap::new();
+    let mut placed = Vec::with_capacity(works.len());
+    for work in works {
+        if !lacks(&work) {
+            placed.push(work);
+            continue;
+        }
+        let Some((_, show)) = parents.get(&work.id) else { continue };
+        if !trees.contains_key(show) {
+            let tree = shows::tree(jellyfin, caller, *show).await?;
+            trees.insert(*show, tree);
+        }
+        let Some(Some(tree)) = trees.get(show) else { continue };
+        let found = if work.kind == "season" { tree.season_listed(work.id) } else { tree.episode_listed(work.id) };
+        if let Some(mut found) = found {
+            found.library = work.library;
+            found.count = work.count;
+            placed.push(found);
+        }
+    }
+    Ok(placed)
+}
+
+/// A `YYYY-MM-DD` date as Jellyfin writes dates; none for less than a
+/// day.
+fn premiere(date: Option<&str>) -> Option<String> {
+    let day = date?.get(..10)?;
+    (day.len() == 10 && day.as_bytes().get(4) == Some(&b'-')).then(|| format!("{day}T00:00:00.0000000Z"))
+}
+
+/// The pictures of a work and of the show it's of, by kind, as tags.
+struct Pictures {
+    posters: HashMap<Uuid, catalog::Picture>,
+    backdrops: HashMap<Uuid, catalog::Picture>,
+    logos: HashMap<Uuid, catalog::Picture>,
+    thumbs: HashMap<Uuid, catalog::Picture>,
+}
+
+impl Pictures {
+    async fn of(jellyfin: &Jellyfin, works: &[Uuid]) -> JfResult<Self> {
+        let catalog = &jellyfin.inner.catalog;
+        Ok(Self {
+            posters: catalog.chosen_pictures(works, "poster").await?,
+            backdrops: catalog.chosen_pictures(works, "backdrop").await?,
+            logos: catalog.chosen_pictures(works, "logo").await?,
+            thumbs: catalog.chosen_pictures(works, "thumb").await?,
+        })
+    }
+
+    fn tag(map: &HashMap<Uuid, catalog::Picture>, work: Uuid) -> Option<String> {
+        map.get(&work).map(|p| tag(&p.hash))
+    }
+
+    fn poster(&self, work: Uuid) -> Option<String> {
+        Self::tag(&self.posters, work)
+    }
+
+    fn backdrop(&self, work: Uuid) -> Option<String> {
+        Self::tag(&self.backdrops, work)
+    }
+
+    fn logo(&self, work: Uuid) -> Option<String> {
+        Self::tag(&self.logos, work)
+    }
+
+    fn thumb(&self, work: Uuid) -> Option<String> {
+        Self::tag(&self.thumbs, work)
+    }
+
+    /// A season's or an episode's show's pictures, as Jellyfin gives them
+    /// on its item.
+    fn of_show(&self, item: &mut Item, show: Uuid) {
+        let id = hex(show);
+        item.series_primary_image_tag = self.poster(show);
+        if let Some(backdrop) = self.backdrop(show) {
+            item.parent_backdrop_item_id = Some(id.clone());
+            item.parent_backdrop_image_tags = Some(vec![backdrop]);
+        }
+        if let Some(logo) = self.logo(show) {
+            item.parent_logo_item_id = Some(id.clone());
+            item.parent_logo_image_tag = Some(logo);
+        }
+        if let Some(thumb) = self.thumb(show) {
+            item.parent_thumb_item_id = Some(id);
+            item.parent_thumb_image_tag = Some(thumb);
+        }
+    }
+}
+
+/// The aspect ratio of a picture whose size is known.
+fn aspect(picture: Option<&catalog::Picture>) -> Option<f64> {
+    picture.and_then(|p| match (p.width, p.height) {
+        (Some(w), Some(h)) if h > 0 => Some(w as f64 / h as f64),
+        _ => None,
+    })
+}
+
+/// Items for `works`, as apps read them: movies, shows, seasons and
+/// episodes, with their watch state and pictures, a season's and an
+/// episode's show's pictures, and with `with_sources` a movie's or an
+/// episode's media sources, which are made for the caller's sign-in.
+pub(crate) async fn build(
+    jellyfin: &Jellyfin,
+    caller: &Caller,
+    works: Vec<Listed>,
+    with_sources: bool,
+) -> JfResult<Vec<Item>> {
+    let works = places(jellyfin, caller, works).await?;
     let catalog = &jellyfin.inner.catalog;
+    let access = &caller.limits.access;
     let ids: Vec<Uuid> = works.iter().map(|w| w.id).collect();
+    let mut with_shows = ids.clone();
+    for show in works.iter().filter_map(Listed::show) {
+        if !with_shows.contains(&show) {
+            with_shows.push(show);
+        }
+    }
     let facts = catalog.work_facts(&ids).await?;
-    let posters = catalog.chosen_pictures(&ids, "poster").await?;
-    let backdrops = catalog.chosen_pictures(&ids, "backdrop").await?;
+    let pictures = Pictures::of(jellyfin, &with_shows).await?;
     let data = catalog.people_data(caller.token.profile, &ids).await?;
     let durations = catalog.durations(&ids).await?;
+    let arrivals = catalog.arrivals(access, &ids).await?;
+    let shows: Vec<Uuid> = works.iter().filter(|w| w.kind == "show").map(|w| w.id).collect();
+    let counts = if shows.is_empty() {
+        HashMap::new()
+    } else {
+        catalog.show_counts(access, caller.token.profile, &shows).await?
+    };
     let mut items = Vec::with_capacity(works.len());
     for work in works {
         let id = hex(work.id);
-        let duration = durations.get(&work.id).copied();
         let facts = facts.get(&work.id);
-        let mut image_tags = BTreeMap::new();
-        let poster = posters.get(&work.id);
-        if let Some(poster) = poster {
-            image_tags.insert("Primary", tag(&poster.hash));
-        }
         let mut item = Item {
             name: work.title.clone(),
             server_id: jellyfin.server_id(),
             id: id.clone(),
-            etag: None,
-            can_delete: false,
-            can_download: caller.limits.playing.downloads,
+            date_created: arrivals.get(&work.id).copied().map(iso),
             sort_name: Some(work.sort_title.clone()),
-            original_title: facts.and_then(|f| f.original_title.clone()).filter(|t| *t != work.title),
             production_year: work.year,
             overview: facts.and_then(|f| f.summary.clone()),
             provider_ids: facts.map(|f| provider_ids(&f.ids)),
-            run_time_ticks: duration.map(|d| d * TICKS_PER_MS),
-            is_folder: false,
             parent_id: work.library.map(hex),
-            kind: "Movie",
-            collection_type: None,
-            media_type: "Video",
-            location_type: Some("FileSystem"),
-            video_type: Some("VideoFile"),
             play_access: Some("Full"),
-            user_data: Some(user_data(&id, data.get(&work.id), duration)),
-            image_tags,
-            backdrop_image_tags: backdrops.get(&work.id).map(|b| tag(&b.hash)).into_iter().collect(),
-            primary_image_aspect_ratio: poster.and_then(|p| match (p.width, p.height) {
-                (Some(w), Some(h)) if h > 0 => Some(w as f64 / h as f64),
-                _ => None,
-            }),
+            location_type: Some("FileSystem"),
             ..Item::default()
         };
-        if with_sources && let Some(full) = catalog.work_to_play(&caller.limits.access, work.id).await? {
-            let sources: Vec<MediaSource> =
-                full.copies.iter().map(|copy| media_source(jellyfin, caller, &full.title, work.id, copy)).collect();
-            if let Some(first) = sources.first() {
-                item.path = Some(first.path.clone());
-                item.container = first.container.clone();
-                item.media_streams = Some(first.media_streams.clone());
+        match work.kind.as_str() {
+            "show" => {
+                let counts = counts.get(&work.id).copied().unwrap_or_default();
+                item.kind = "Series";
+                item.is_folder = true;
+                item.media_type = "Unknown";
+                item.original_title = facts.and_then(|f| f.original_title.clone()).filter(|t| *t != work.title);
+                item.premiere_date = premiere(facts.and_then(|f| f.date.as_deref()));
+                item.status = match catalog.show_facts(work.id).await?.and_then(|f| f.status).as_deref() {
+                    Some("continuing") => Some("Continuing"),
+                    Some("ended" | "canceled") => Some("Ended"),
+                    _ => None,
+                };
+                // A show standing for its newest episodes counts them, as
+                // Jellyfin's Latest does.
+                item.child_count = Some(work.count.unwrap_or(counts.seasons));
+                item.user_data = Some(folder_data(&id, counts.here, counts.watched));
+                insert(&mut item.image_tags, "Primary", pictures.poster(work.id));
+                insert(&mut item.image_tags, "Logo", pictures.logo(work.id));
+                insert(&mut item.image_tags, "Thumb", pictures.thumb(work.id));
+                item.backdrop_image_tags = pictures.backdrop(work.id).into_iter().collect();
+                item.primary_image_aspect_ratio = aspect(pictures.posters.get(&work.id));
             }
-            item.media_sources = Some(sources);
+            "season" => {
+                let Some(season) = &work.season else { continue };
+                item.kind = "Season";
+                item.is_folder = true;
+                item.media_type = "Unknown";
+                item.index_number = Some(season.number);
+                item.parent_id = Some(hex(season.show));
+                item.series_id = Some(hex(season.show));
+                item.series_name = Some(season.show_title.clone());
+                item.overview = season.summary.clone().or(item.overview);
+                item.premiere_date = premiere(season.date.as_deref());
+                item.child_count = Some(season.here);
+                item.user_data = Some(folder_data(&id, season.here, season.watched));
+                if season.here == 0 {
+                    item.location_type = Some("Virtual");
+                }
+                insert(&mut item.image_tags, "Primary", pictures.poster(work.id));
+                insert(&mut item.image_tags, "Thumb", pictures.thumb(work.id));
+                item.backdrop_image_tags = pictures.backdrop(work.id).into_iter().collect();
+                item.primary_image_aspect_ratio = aspect(pictures.posters.get(&work.id));
+                pictures.of_show(&mut item, season.show);
+            }
+            "episode" => {
+                let Some(episode) = &work.episode else { continue };
+                let row = &episode.row;
+                let duration = durations.get(&work.id).copied().or(row.duration);
+                item.kind = "Episode";
+                item.media_type = "Video";
+                item.can_download = caller.limits.playing.downloads && episode.here();
+                item.index_number = row.number;
+                item.index_number_end = episode.end;
+                item.parent_index_number = Some(row.season_number);
+                item.parent_id = Some(hex(row.season));
+                item.series_id = Some(hex(row.show));
+                item.series_name = Some(row.show_title.clone());
+                item.season_id = Some(hex(row.season));
+                item.season_name = Some(row.season_title.clone());
+                item.premiere_date = premiere(row.date.as_deref());
+                item.run_time_ticks = duration.or(row.runtime).map(|d| d * TICKS_PER_MS);
+                item.user_data = Some(user_data(&id, data.get(&work.id), duration));
+                if episode.here() {
+                    item.video_type = Some("VideoFile");
+                } else {
+                    item.location_type = Some("Virtual");
+                }
+                // An episode's still is its primary picture.
+                insert(&mut item.image_tags, "Primary", pictures.thumb(work.id));
+                item.primary_image_aspect_ratio = aspect(pictures.thumbs.get(&work.id));
+                item.series_thumb_image_tag = pictures.thumb(row.show);
+                pictures.of_show(&mut item, row.show);
+                if with_sources && episode.here() {
+                    sources(jellyfin, caller, work.id, &mut item).await?;
+                }
+            }
+            _ => {
+                let duration = durations.get(&work.id).copied();
+                item.kind = "Movie";
+                item.media_type = "Video";
+                item.can_download = caller.limits.playing.downloads;
+                item.original_title = facts.and_then(|f| f.original_title.clone()).filter(|t| *t != work.title);
+                item.premiere_date = premiere(facts.and_then(|f| f.date.as_deref()));
+                item.run_time_ticks = duration.map(|d| d * TICKS_PER_MS);
+                item.video_type = Some("VideoFile");
+                item.user_data = Some(user_data(&id, data.get(&work.id), duration));
+                insert(&mut item.image_tags, "Primary", pictures.poster(work.id));
+                item.backdrop_image_tags = pictures.backdrop(work.id).into_iter().collect();
+                item.primary_image_aspect_ratio = aspect(pictures.posters.get(&work.id));
+                if with_sources {
+                    sources(jellyfin, caller, work.id, &mut item).await?;
+                }
+            }
         }
         items.push(item);
     }
     Ok(items)
+}
+
+fn insert(tags: &mut BTreeMap<&'static str, String>, kind: &'static str, tag: Option<String>) {
+    if let Some(tag) = tag {
+        tags.insert(kind, tag);
+    }
+}
+
+/// A movie's or an episode's copies as its media sources, the first's
+/// file and tracks as the item's.
+async fn sources(jellyfin: &Jellyfin, caller: &Caller, work: Uuid, item: &mut Item) -> JfResult<()> {
+    let Some(full) = jellyfin.inner.catalog.work_to_play(&caller.limits.access, work).await? else { return Ok(()) };
+    let sources: Vec<MediaSource> =
+        full.copies.iter().map(|copy| media_source(jellyfin, caller, &full.title, work, copy)).collect();
+    if let Some(first) = sources.first() {
+        item.path = Some(first.path.clone());
+        item.container = first.container.clone();
+        item.media_streams = Some(first.media_streams.clone());
+    }
+    item.media_sources = Some(sources);
+    Ok(())
+}
+
+/// A show's or season's watch state as apps read it: played once every
+/// episode here is, and how many are left.
+pub(crate) fn folder_data(id: &str, here: i64, watched: i64) -> UserData {
+    let watched = watched.clamp(0, here.max(0));
+    UserData {
+        playback_position_ticks: 0,
+        play_count: 0,
+        is_favorite: false,
+        played: here > 0 && watched >= here,
+        key: id.to_owned(),
+        item_id: id.to_owned(),
+        last_played_date: None,
+        played_percentage: (here > 0 && watched > 0).then(|| watched as f64 / here as f64 * 100.0),
+        unplayed_item_count: Some(here.max(0) - watched),
+    }
 }
 
 /// A picture's tag: what changes when the picture does.
@@ -671,6 +1254,7 @@ pub(crate) fn user_data(id: &str, data: Option<&PeopleData>, duration: Option<i6
         played_percentage: length
             .filter(|_| position > 0)
             .map(|d| (position as f64 / d as f64 * 100.0).clamp(0.0, 100.0)),
+        unplayed_item_count: None,
     }
 }
 
@@ -875,7 +1459,8 @@ fn picture_kind(kind: &str) -> Option<&'static str> {
     })
 }
 
-/// `/Items/{id}/Images/{kind}`: a work's chosen picture, as it was fetched
+/// `/Items/{id}/Images/{kind}`: a work's chosen picture (an episode's
+/// `Primary` is its still), as it was fetched
 /// (resizing to the size asked for comes later). Apps load pictures
 /// without a token, as Jellyfin lets them: a work's id opens its pictures
 /// and nothing else. With a token, as some apps send, a work its profile
@@ -907,7 +1492,17 @@ async fn picture(jellyfin: &Jellyfin, caller: MaybeCaller, id: &str, kind: &str)
     {
         return Err(JfError::NotFound);
     }
-    let picture = jellyfin.inner.catalog.chosen_picture(work, kind).await?.ok_or(JfError::NotFound)?;
+    let catalog = &jellyfin.inner.catalog;
+    let mut picture = catalog.chosen_picture(work, kind).await?;
+    // An episode's primary picture is its still. (A season's parent is its
+    // show; an episode's, its season.)
+    if picture.is_none()
+        && kind == "poster"
+        && catalog.parents(&[work]).await?.get(&work).is_some_and(|(parent, show)| parent != show)
+    {
+        picture = catalog.chosen_picture(work, "thumb").await?;
+    }
+    let picture = picture.ok_or(JfError::NotFound)?;
     let bytes = match blobs.read(&picture.hash).await {
         Ok(Some(bytes)) => bytes,
         Ok(None) => return Err(JfError::NotFound),

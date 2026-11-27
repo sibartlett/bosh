@@ -1,0 +1,47 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT e.root_id AS \"show!: Uuid\", COUNT(*) AS \"here!: i64\",\n                      IFNULL(SUM(CASE WHEN st.watched = 1 THEN 1 ELSE 0 END), 0) AS \"watched!: i64\",\n                      COUNT(DISTINCT e.parent_id) AS \"seasons!: i64\"\n               FROM works e LEFT JOIN work_states st ON st.work_id = e.id AND st.profile_id = ?2\n               WHERE e.root_id IN (SELECT unhex(value) FROM json_each(?1)) AND e.kind = 'episode'\n                 AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = e.id AND lw.copies > 0\n                               AND (?3 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?3))))\n                 AND EXISTS (SELECT 1 FROM copies c WHERE c.work_id = e.id AND c.part_of IS NULL)\n               GROUP BY e.root_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "show!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "root_id"
+          }
+        }
+      },
+      {
+        "name": "here!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "watched!: i64",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "seasons!: i64",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "dd6fbbd5be7eff876407100cb254cb20c42f17e85824b01bc69fcb05c9387a20"
+}

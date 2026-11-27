@@ -2165,6 +2165,7 @@ dependencies = [
  "jobs",
  "limits",
  "metadata",
+ "metadata-tmdb",
  "playback",
  "scan",
  "serde",

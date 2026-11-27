@@ -37,6 +37,7 @@ db.workspace = true
 http-body-util = "0.1.5"
 integrations.workspace = true
 jobs.workspace = true
+metadata-tmdb = { workspace = true, features = ["test-util"] }
 scan.workspace = true
 sources-local.workspace = true
 sqlx.workspace = true

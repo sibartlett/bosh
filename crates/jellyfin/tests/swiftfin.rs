@@ -1,0 +1,736 @@
+//! Shows as Swiftfin browses and plays them (jellyfin.md#shows), its calls
+//! replayed as it makes them: a TV library's shows, a show's seasons and a
+//! season's episodes, an episode's pictures, playing it and its place in
+//! Continue Watching, Next up, marking it played, Latest grouped by show,
+//! and a limited profile kept from a show its limits hide.
+//!
+//! As of Swiftfin's `main` (its `SeasonLibrary`, `EpisodeLibrary`,
+//! `NextUpLibrary`, `ResumeItemsLibrary`, `LatestInLibrary`,
+//! `ItemLibrary` and `EpisodeMediaPlayerQueue`), with Jellyfin's SDK's
+//! names for the parameters.
+
+#![allow(clippy::unwrap_used)]
+
+mod shapes;
+
+use std::sync::Arc;
+use std::time::{Duration, UNIX_EPOCH};
+
+use api::Api;
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode};
+use axum::response::Response;
+use catalog::{NewLibrary, NewLocation, Probed};
+use context::{Context, ManualClock, SeededRandom};
+use http_body_util::BodyExt;
+use integrations::{Registry, Role, SecretKey};
+use metadata_tmdb::Tmdb;
+use metadata_tmdb::fake::{FakeEpisode, FakeSeason, FakeShow, FakeTmdb};
+use serde_json::{Value, json};
+use tower::ServiceExt;
+use transcoder_api::{MediaInfo, MediaStream, StreamKind};
+use uuid::Uuid;
+
+const PASSWORD: &str = "correct horse battery";
+const KEY: &str = "0123456789abcdef0123456789abcdef";
+const APP: &str = r#"MediaBrowser Client="Swiftfin tvOS", Device="Apple TV", DeviceId="atv-1", Version="1.3.0""#;
+/// Each episode's length.
+const DURATION_MS: i64 = 1_500_000;
+const TICKS_PER_MS: i64 = 10_000;
+/// The fields Swiftfin asks for on posters (`PosterSubtitleField.itemFields`).
+const FIELDS: &str = "MediaStreams,Genres,Studios";
+/// What Swiftfin says it can do, as query parameters, repeated.
+const CAPABILITIES: &str = "/Sessions/Capabilities?playableMediaTypes=Video&supportedCommands=DisplayContent\
+    &supportedCommands=Play&supportedCommands=PlayMediaSource&supportedCommands=PlayState\
+    &supportedCommands=SetAudioStreamIndex&supportedCommands=SetSubtitleStreamIndex&supportsMediaControl=true";
+/// The files: two episodes of Severance, a file of its third and fourth,
+/// a special, and Bluey's first episode.
+const FILES: &[&str] = &[
+    "Severance (2022)/Season 01/Severance S01E01.mp4",
+    "Severance (2022)/Season 01/Severance S01E02.mp4",
+    "Severance (2022)/Season 01/Severance S01E03-E04.mp4",
+    "Severance (2022)/Specials/Severance S00E01.mp4",
+    "Bluey (2018)/Season 01/Bluey S01E01.mp4",
+];
+
+struct Server {
+    _dir: tempfile::TempDir,
+    _media: tempfile::TempDir,
+    _tmdb: FakeTmdb,
+    clock: Arc<ManualClock>,
+    router: Router,
+    db: db::Db,
+    library: Uuid,
+    bytes: Vec<u8>,
+    /// Pictures put in the blob store, by what they are.
+    still: Vec<u8>,
+    logo: Vec<u8>,
+    limits: limits::ProfileLimits,
+}
+
+/// Severance, rated TV-MA: a special, five episodes in its first season
+/// (its fifth not in the library) and one in its second, yet to air (the
+/// clock's today is 2026-11-18).
+fn severance() -> FakeShow {
+    FakeShow {
+        status: "Returning Series",
+        rating: "TV-MA",
+        seasons: vec![
+            FakeSeason { number: 0, episodes: vec![FakeEpisode::new(1, "Main Title", "2022-02-01")] },
+            FakeSeason {
+                number: 1,
+                episodes: vec![
+                    FakeEpisode::new(1, "Good News About Hell", "2022-02-18"),
+                    FakeEpisode::new(2, "Half Loop", "2022-02-18"),
+                    FakeEpisode::new(3, "In Perpetuity", "2022-02-25"),
+                    FakeEpisode::new(4, "The You You Are", "2022-03-04"),
+                    FakeEpisode::new(5, "The Grim Barbarity", "2022-03-11"),
+                ],
+            },
+            FakeSeason { number: 2, episodes: vec![FakeEpisode::new(1, "Hello, Ms. Cobel", "2027-01-17")] },
+        ],
+        ..FakeShow::new(95396, "Severance", "2022-02-18")
+    }
+}
+
+/// Bluey, rated TV-Y: its first two episodes, its second not here.
+fn bluey() -> FakeShow {
+    FakeShow {
+        rating: "TV-Y",
+        seasons: vec![FakeSeason {
+            number: 1,
+            episodes: vec![
+                FakeEpisode::new(1, "Magic Xylophone", "2018-10-01"),
+                FakeEpisode::new(2, "Hospital", "2018-10-01"),
+            ],
+        }],
+        ..FakeShow::new(82728, "Bluey", "2018-10-01")
+    }
+}
+
+/// A PNG's start, `width` by `height`, and a byte to tell it apart.
+fn png(width: u32, height: u32, mark: u8) -> Vec<u8> {
+    let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+    png.extend_from_slice(&width.to_be_bytes());
+    png.extend_from_slice(&height.to_be_bytes());
+    png.extend_from_slice(&[8, 6, 0, 0, 0, mark]);
+    png
+}
+
+/// A server with one account and a TV library of the files, scanned,
+/// probed and matched on a stand-in for TMDB, with pictures for
+/// Severance, its first season and its first episode.
+async fn server() -> Server {
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
+    let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(3)));
+    let tmdb = FakeTmdb::start(KEY, Vec::new()).await;
+    tmdb.add_show(severance());
+    tmdb.add_show(bluey());
+    let mut registry = Registry::new();
+    registry.register(Arc::new(sources_local::Local)).unwrap();
+    registry.register(Arc::new(Tmdb::at(tmdb.api()))).unwrap();
+    let connections = integrations::Connections::new(
+        context.clone(),
+        db.clone(),
+        registry,
+        SecretKey::derive(&[1; 32]),
+        dir.path().join("cache"),
+    );
+    let connection = sources_local::this_computer(&connections).await.unwrap();
+    let provider = connections.registry().get("tmdb").unwrap().clone();
+    let info = connections
+        .store()
+        .create(provider.as_ref(), "TMDB", &[Role::MetadataProvider], json!({ "api_key": KEY }))
+        .await
+        .unwrap();
+    connections.open(info.id).await.unwrap();
+    let accounts = accounts::Accounts::new(context.clone(), db.clone());
+    let device = accounts::Device { user_agent: "test".into(), address: None };
+    let code = accounts.setup_code().await.unwrap().unwrap();
+    accounts.setup(&code, "sam", PASSWORD, None, &device).await.unwrap();
+    let catalog = catalog::Catalog::new(context.clone(), db.clone());
+    let media = tempfile::tempdir().unwrap();
+    let bytes: Vec<u8> = (0..10_000u32).map(|n| (n % 251) as u8).collect();
+    for name in FILES {
+        let file = media.path().join(name);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, &bytes).unwrap();
+        let file = std::fs::File::options().write(true).open(&file).unwrap();
+        file.set_modified(UNIX_EPOCH + Duration::from_secs(1_700_000_000)).unwrap();
+    }
+    let added = catalog
+        .add_library(NewLibrary {
+            name: "TV Shows".into(),
+            kind: "shows".into(),
+            language: "en".into(),
+            country: "US".into(),
+            locations: vec![NewLocation { connection, root: media.path().to_str().unwrap().to_owned() }],
+        })
+        .await
+        .unwrap();
+    let location = added.locations[0].id;
+    scan::Scanner::new(context.clone(), catalog.clone(), connections.clone()).scan(location, || false).await.unwrap();
+    let probe = MediaInfo {
+        container: Some("mp4".into()),
+        duration_ms: Some(DURATION_MS),
+        streams: vec![
+            MediaStream { index: 0, kind: StreamKind::Video, codec: "h264".into(), ..MediaStream::default() },
+            MediaStream {
+                index: 1,
+                kind: StreamKind::Audio,
+                codec: "aac".into(),
+                channels: Some(2),
+                ..MediaStream::default()
+            },
+        ],
+        ..MediaInfo::default()
+    };
+    let files = catalog.files_to_probe(location, 1, None, 10).await.unwrap();
+    assert_eq!(files.len(), FILES.len());
+    for file in files {
+        let probed = Probed {
+            probe: serde_json::to_string(&probe).unwrap(),
+            version: 1,
+            media: playback::probe::summary(&probe),
+        };
+        assert!(catalog.probed(&file, &probed).await.unwrap());
+    }
+    catalog.recount_copy_durations(None).await.unwrap();
+    let matched = metadata::Matcher::new(context.clone(), catalog.clone(), connections.clone())
+        .match_library(added.library.id, || false)
+        .await
+        .unwrap();
+    assert_eq!(matched.matched, 2, "{matched:?}");
+
+    // Pictures: Severance's poster, backdrop, logo and thumb, its first
+    // season's poster and its first episode's still.
+    let blobs = metadata::Blobs::new(dir.path().join("blobs"));
+    let (still, logo) = (png(1920, 1080, 6), png(800, 310, 3));
+    let severance = work(&db, "show", "Severance").await;
+    let season = season(&db, severance, 1).await;
+    let first = work(&db, "episode", "Good News About Hell").await;
+    let pictures = [
+        (severance, "poster", png(1000, 1500, 1)),
+        (severance, "backdrop", png(1920, 1080, 2)),
+        (severance, "logo", logo.clone()),
+        (severance, "thumb", png(1920, 1080, 4)),
+        (season, "poster", png(1000, 1500, 5)),
+        (first, "thumb", still.clone()),
+    ];
+    for (n, (work, kind, bytes)) in pictures.into_iter().enumerate() {
+        let hash = blobs.put(bytes).await.unwrap();
+        let mut tx = db.write().await.unwrap();
+        sqlx::query("UPDATE artwork SET chosen = 0 WHERE work_id = ?1 AND kind = ?2")
+            .bind(work)
+            .bind(kind)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO artwork (id, work_id, kind, source, blob, width, height, chosen)
+             VALUES (?1, ?2, ?3, 'local', ?4, 100, 100, 1)",
+        )
+        .bind(Uuid::from_u128(0xa000 + n as u128))
+        .bind(work)
+        .bind(kind)
+        .bind(format!("blob:{hash}"))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    let jobs = jobs::Jobs::builder(context.clone(), db.clone()).build();
+    let playback = playback::Playback::new(
+        context.clone(),
+        db.clone(),
+        catalog.clone(),
+        connections.clone(),
+        playback::Transcoders::new(),
+    );
+    let profile_limits = limits::ProfileLimits::new(context.clone(), db.clone());
+    let api = Api::new(
+        context.clone(),
+        db.clone(),
+        accounts.clone(),
+        catalog.clone(),
+        connections,
+        jobs,
+        Arc::new(api::SessionAuth::new(accounts.clone())),
+    )
+    .with_playback(playback.clone());
+    let jellyfin = jellyfin::Jellyfin::new(
+        context,
+        accounts.clone(),
+        catalog,
+        playback,
+        Some(blobs),
+        limits::Seer::new(profile_limits.clone(), Arc::new(accounts.clone())),
+        &[5; 32],
+        api.server_language(),
+    )
+    .with_targets(api.targets().clone());
+    let api = api.with_front(Arc::new(move |router| jellyfin.in_front_of(router)));
+    Server {
+        _dir: dir,
+        _media: media,
+        _tmdb: tmdb,
+        clock,
+        router: api.router(),
+        db,
+        library: added.library.id,
+        bytes,
+        still,
+        logo,
+        limits: profile_limits,
+    }
+}
+
+async fn work(db: &db::Db, kind: &str, title: &str) -> Uuid {
+    sqlx::query_scalar("SELECT id FROM works WHERE kind = ?1 AND title = ?2")
+        .bind(kind)
+        .bind(title)
+        .fetch_one(db.read())
+        .await
+        .unwrap()
+}
+
+async fn season(db: &db::Db, show: Uuid, number: i64) -> Uuid {
+    sqlx::query_scalar("SELECT id FROM works WHERE kind = 'season' AND parent_id = ?1 AND \"index\" = ?2")
+        .bind(show)
+        .bind(number)
+        .fetch_one(db.read())
+        .await
+        .unwrap()
+}
+
+fn hex(id: Uuid) -> String {
+    id.simple().to_string()
+}
+
+async fn json(response: Response) -> Value {
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    serde_json::from_slice(&body).unwrap_or(Value::Null)
+}
+
+async fn bytes(response: Response) -> Vec<u8> {
+    response.into_body().collect().await.unwrap().to_bytes().to_vec()
+}
+
+impl Server {
+    async fn send(&self, method: Method, uri: &str, body: Option<Value>, token: Option<&str>) -> Response {
+        let mut request = Request::builder().method(method).uri(uri);
+        if let Some(token) = token {
+            request = request.header("authorization", format!(r#"{APP}, Token="{token}""#));
+        }
+        let body = match body {
+            Some(body) => {
+                request = request.header("content-type", "application/json");
+                Body::from(body.to_string())
+            }
+            None => Body::empty(),
+        };
+        self.router.clone().oneshot(request.body(body).unwrap()).await.unwrap()
+    }
+
+    /// A GET that must answer 200 with JSON.
+    async fn get(&self, token: &str, uri: &str) -> Value {
+        let answer = self.send(Method::GET, uri, None, Some(token)).await;
+        assert_eq!(answer.status(), StatusCode::OK, "{uri}");
+        json(answer).await
+    }
+
+    /// A list's items, each checked against Jellyfin's model.
+    async fn items(&self, token: &str, uri: &str) -> Vec<Value> {
+        let answer = self.get(token, uri).await;
+        shapes::check("BaseItemDtoQueryResult", &answer);
+        let items = answer["Items"].as_array().unwrap().clone();
+        for item in &items {
+            check_item(item);
+        }
+        items
+    }
+
+    /// Signs in: the token, and the user's id.
+    async fn sign_in(&self) -> (String, String) {
+        let body = json!({ "Username": "sam", "Pw": PASSWORD });
+        let answer = self
+            .router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri("/Users/AuthenticateByName")
+                    .header("authorization", APP)
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(answer.status(), StatusCode::OK);
+        let answer = json(answer).await;
+        let token = answer["AccessToken"].as_str().unwrap().to_owned();
+        // What it can do, said as it starts, as query parameters.
+        let said = self.send(Method::POST, CAPABILITIES, None, Some(&token)).await;
+        assert_eq!(said.status(), StatusCode::NO_CONTENT);
+        (token, answer["User"]["Id"].as_str().unwrap().to_owned())
+    }
+
+    /// Plays `episode` as Swiftfin does, and stops at `at_ms`.
+    async fn play(&self, token: &str, user: &str, episode: Uuid, at_ms: i64) {
+        let uri = format!("/Items/{}/PlaybackInfo?UserId={user}", hex(episode));
+        let info = self.send(Method::POST, &uri, Some(json!({})), Some(token)).await;
+        assert_eq!(info.status(), StatusCode::OK);
+        let info = json(info).await;
+        shapes::check("PlaybackInfoResponse", &info);
+        let source = &info["MediaSources"][0];
+        assert_eq!(source["SupportsDirectPlay"], true);
+        let (source, play) = (source["Id"].as_str().unwrap(), info["PlaySessionId"].as_str().unwrap().to_owned());
+        let stream = format!("/Videos/{}/stream?Static=true&MediaSourceId={source}&PlaySessionId={play}", hex(episode));
+        let stream = self.send(Method::GET, &stream, None, None).await;
+        assert_eq!(stream.status(), StatusCode::OK);
+        assert_eq!(bytes(stream).await, self.bytes);
+        let report = |ms: i64| json!({ "ItemId": hex(episode), "PlaySessionId": play, "PositionTicks": ms * TICKS_PER_MS, "IsPaused": false });
+        for (path, at) in
+            [("/Sessions/Playing", 0), ("/Sessions/Playing/Progress", at_ms / 2), ("/Sessions/Playing/Stopped", at_ms)]
+        {
+            let reported = self.send(Method::POST, path, Some(report(at)), Some(token)).await;
+            assert_eq!(reported.status(), StatusCode::NO_CONTENT, "{path}");
+            self.clock.advance(Duration::from_secs(10));
+        }
+    }
+}
+
+/// An item, checked against Jellyfin's model, its watch state too.
+fn check_item(item: &Value) {
+    shapes::check("BaseItemDto", item);
+    if let Some(data) = item.get("UserData") {
+        shapes::check("UserItemDataDto", data);
+    }
+}
+
+fn names(items: &[Value]) -> Vec<&str> {
+    items.iter().map(|i| i["Name"].as_str().unwrap()).collect()
+}
+
+#[tokio::test]
+async fn swiftfin_browses_a_show_to_its_episodes_and_plays_one() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let severance = work(&s.db, "show", "Severance").await;
+    let season_1 = season(&s.db, severance, 1).await;
+    let specials = season(&s.db, severance, 0).await;
+    let first = work(&s.db, "episode", "Good News About Hell").await;
+    let second = work(&s.db, "episode", "Half Loop").await;
+    let third = work(&s.db, "episode", "In Perpetuity").await;
+
+    // The library, as a view of TV shows.
+    let views = s.items(&token, &format!("/UserViews?userId={user}")).await;
+    assert_eq!(views.len(), 1);
+    assert_eq!(views[0]["CollectionType"], "tvshows");
+    assert_eq!(views[0]["Id"], hex(s.library));
+
+    // Its shows, as `ItemLibrary` lists them: not recursive, by name.
+    let uri = format!(
+        "/Items?enableUserData=true&fields={FIELDS}&includeItemTypes=Series&recursive=false&parentId={}\
+         &sortBy=Name&sortOrder=Ascending&startIndex=0&limit=100&userId={user}",
+        hex(s.library)
+    );
+    let shows = s.items(&token, &uri).await;
+    assert_eq!(names(&shows), ["Bluey", "Severance"]);
+    let show = &shows[1];
+    assert_eq!(show["Type"], "Series");
+    assert_eq!(show["IsFolder"], true);
+    assert_eq!(show["Status"], "Continuing");
+    assert_eq!(show["ChildCount"], 2, "its first season and specials, here");
+    assert_eq!(show["UserData"]["UnplayedItemCount"], 4, "three files in its season, and a special: {show}");
+    for kind in ["Primary", "Logo", "Thumb"] {
+        assert!(show["ImageTags"][kind].is_string(), "{kind}: {show}");
+    }
+    assert_eq!(show["BackdropImageTags"].as_array().unwrap().len(), 1);
+    assert_eq!(show["PremiereDate"], "2022-02-18T00:00:00.0000000Z");
+    let logo = format!("/Items/{}/Images/Logo?format=png", hex(severance));
+    assert_eq!(bytes(s.send(Method::GET, &logo, None, None).await).await, s.logo);
+
+    // The show, then its seasons (`SeasonLibrary`): specials first, as
+    // Jellyfin orders them, and the season yet to air only as missing.
+    let opened = s.get(&token, &format!("/Users/{user}/Items/{}", hex(severance))).await;
+    check_item(&opened);
+    assert_eq!(opened["Type"], "Series");
+    let uri = format!("/Shows/{}/Seasons?fields={FIELDS}&isMissing=false&userId={user}", hex(severance));
+    let seasons = s.items(&token, &uri).await;
+    assert_eq!(names(&seasons), ["Specials", "Season 1"]);
+    let season = &seasons[1];
+    assert_eq!(season["Type"], "Season");
+    assert_eq!(season["Id"], hex(season_1));
+    assert_eq!(season["IndexNumber"], 1);
+    assert_eq!(season["SeriesId"], hex(severance));
+    assert_eq!(season["SeriesName"], "Severance");
+    assert_eq!(season["ChildCount"], 3, "a double episode's file is one");
+    assert_eq!(season["UserData"]["UnplayedItemCount"], 3);
+    assert!(season["ImageTags"]["Primary"].is_string(), "its own poster");
+    assert_eq!(season["SeriesPrimaryImageTag"], show["ImageTags"]["Primary"]);
+    assert_eq!(season["ParentBackdropItemId"], hex(severance));
+    assert_eq!(season["ParentBackdropImageTags"], show["BackdropImageTags"]);
+    assert_eq!(season["ParentLogoItemId"], hex(severance));
+    assert_eq!(season["ParentThumbItemId"], hex(severance));
+    assert_eq!(seasons[0]["IndexNumber"], 0);
+    let missing = s.items(&token, &format!("/Shows/{}/Seasons?isMissing=true", hex(severance))).await;
+    assert_eq!(names(&missing), ["Season 2"]);
+    assert_eq!(missing[0]["LocationType"], "Virtual");
+
+    // A season's episodes (`EpisodeLibrary`), the season's id in the path
+    // as Swiftfin sends it.
+    let uri = format!(
+        "/Shows/{season}/Episodes?enableUserData=true&fields={FIELDS},Overview&isMissing=false&seasonId={season}\
+         &userId={user}",
+        season = hex(season_1)
+    );
+    let episodes = s.items(&token, &uri).await;
+    assert_eq!(names(&episodes), ["Good News About Hell", "Half Loop", "In Perpetuity"]);
+    let episode = &episodes[0];
+    assert_eq!(episode["Type"], "Episode");
+    assert_eq!(episode["MediaType"], "Video");
+    assert_eq!(episode["Id"], hex(first));
+    assert_eq!((episode["ParentIndexNumber"].as_i64(), episode["IndexNumber"].as_i64()), (Some(1), Some(1)));
+    assert_eq!(episode["SeasonId"], hex(season_1));
+    assert_eq!(episode["SeasonName"], "Season 1");
+    assert_eq!(episode["SeriesId"], hex(severance));
+    assert_eq!(episode["SeriesName"], "Severance");
+    assert_eq!(episode["ParentId"], hex(season_1));
+    assert_eq!(episode["LocationType"], "FileSystem");
+    assert_eq!(episode["PremiereDate"], "2022-02-18T00:00:00.0000000Z");
+    assert_eq!(episode["RunTimeTicks"], DURATION_MS * TICKS_PER_MS);
+    assert_eq!(episode["UserData"]["Played"], false);
+    assert_eq!(episode["SeriesPrimaryImageTag"], show["ImageTags"]["Primary"]);
+    assert_eq!(episode["SeriesThumbImageTag"], show["ImageTags"]["Thumb"]);
+    assert_eq!(episode["ParentBackdropItemId"], hex(severance));
+    assert_eq!(episode["ParentLogoImageTag"], show["ImageTags"]["Logo"]);
+    assert_eq!(episodes[2]["IndexNumber"], 3);
+    assert_eq!(episodes[2]["IndexNumberEnd"], 4, "S01E03-E04 is one item");
+    assert!(episodes[1].get("IndexNumberEnd").is_none());
+    // Its still is its primary picture.
+    let still =
+        format!("/Items/{}/Images/Primary?tag={}", hex(first), episode["ImageTags"]["Primary"].as_str().unwrap());
+    assert_eq!(bytes(s.send(Method::GET, &still, None, None).await).await, s.still);
+    // Missing episodes only where asked for, as virtual items.
+    let uri = format!("/Shows/{}/Episodes?isMissing=true&seasonId={}", hex(severance), hex(season_1));
+    let gone = s.items(&token, &uri).await;
+    assert_eq!(names(&gone), ["The Grim Barbarity"]);
+    assert_eq!(gone[0]["LocationType"], "Virtual");
+    // Specials are season 0.
+    let uri = format!("/Shows/{}/Episodes?season=0", hex(severance));
+    let special = s.items(&token, &uri).await;
+    assert_eq!(names(&special), ["Main Title"]);
+    assert_eq!(
+        (special[0]["ParentIndexNumber"].as_i64(), special[0]["SeasonId"].as_str()),
+        (Some(0), Some(hex(specials).as_str()))
+    );
+    // The show's episodes in its run's order, specials after; and those
+    // beside one, as Swiftfin's player asks for what's before and after.
+    let all = s.items(&token, &format!("/Shows/{}/Episodes?userId={user}", hex(severance))).await;
+    assert_eq!(names(&all), ["Good News About Hell", "Half Loop", "In Perpetuity", "Main Title"]);
+    let uri = format!("/Shows/{}/Episodes?userId={user}&adjacentTo={}&limit=3", hex(severance), hex(second));
+    assert_eq!(names(&s.items(&token, &uri).await), ["Good News About Hell", "Half Loop", "In Perpetuity"]);
+    let uri = format!("/Shows/{}/Episodes?startItemId={}", hex(severance), hex(third));
+    assert_eq!(names(&s.items(&token, &uri).await), ["In Perpetuity", "Main Title"]);
+
+    // Opened, an episode has its media sources.
+    let opened = s.get(&token, &format!("/Users/{user}/Items/{}", hex(third))).await;
+    check_item(&opened);
+    assert_eq!(opened["IndexNumberEnd"], 4);
+    assert!(opened["MediaSources"][0]["Path"].as_str().unwrap().ends_with("S01E03-E04.mp4"));
+    let opened = s.get(&token, &format!("/Items/{}", hex(season_1))).await;
+    assert_eq!((opened["Type"].as_str(), opened["ChildCount"].as_i64()), (Some("Season"), Some(3)));
+
+    // Nothing started: no Next up, but a show asked for has its first
+    // episode (the series page's play button).
+    assert!(s.items(&token, "/Shows/NextUp?enableUserData=true&limit=20").await.is_empty());
+    let next = s.items(&token, &format!("/Shows/NextUp?seriesId={}", hex(severance))).await;
+    assert_eq!(names(&next), ["Good News About Hell"]);
+    let next = s.items(&token, &format!("/Shows/NextUp?seriesId={}&disableFirstEpisode=true", hex(severance))).await;
+    assert!(next.is_empty());
+
+    // Played part way, it's in Continue Watching with its place.
+    s.play(&token, &user, first, 330_000).await;
+    let uri = format!(
+        "/UserItems/Resume?enableUserData=true&fields={FIELDS}&limit=20&mediaTypes=Video&startIndex=0&userId={user}"
+    );
+    let resume = s.items(&token, &uri).await;
+    assert_eq!(names(&resume), ["Good News About Hell"]);
+    assert_eq!(resume[0]["Type"], "Episode");
+    assert_eq!(resume[0]["SeriesName"], "Severance");
+    assert_eq!(resume[0]["UserData"]["PlaybackPositionTicks"], 330_000 * TICKS_PER_MS);
+    assert!(resume[0]["UserData"]["PlayedPercentage"].as_f64().unwrap() > 20.0);
+    let resume = s.items(&token, &format!("/Users/{user}/Items/Resume?parentId={}", hex(severance))).await;
+    assert_eq!(names(&resume), ["Good News About Hell"]);
+    let bluey = work(&s.db, "show", "Bluey").await;
+    assert!(s.items(&token, &format!("/UserItems/Resume?parentId={}", hex(bluey))).await.is_empty());
+    let resume = s.items(&token, "/UserItems/Resume?includeItemTypes=Movie").await;
+    assert!(resume.is_empty(), "episodes only where they're asked for");
+
+    // Marked played (`/UserPlayedItems`), Next up is the next one, and it
+    // leaves Continue Watching.
+    let marked =
+        s.send(Method::POST, &format!("/UserPlayedItems/{}?userId={user}", hex(first)), None, Some(&token)).await;
+    assert_eq!(marked.status(), StatusCode::OK);
+    let marked = json(marked).await;
+    shapes::check("UserItemDataDto", &marked);
+    assert_eq!(marked["Played"], true);
+    let next =
+        s.items(&token, &format!("/Shows/NextUp?enableUserData=true&fields={FIELDS}&limit=20&startIndex=0")).await;
+    assert_eq!(names(&next), ["Half Loop"]);
+    assert_eq!(next[0]["SeriesName"], "Severance");
+    assert!(s.items(&token, "/UserItems/Resume").await.is_empty());
+    let marked = s.send(Method::POST, &format!("/Users/{user}/PlayedItems/{}", hex(second)), None, Some(&token)).await;
+    assert_eq!(marked.status(), StatusCode::OK);
+    let next = s.items(&token, &format!("/Shows/NextUp?parentId={}", hex(s.library))).await;
+    assert_eq!(names(&next), ["In Perpetuity"]);
+    assert_eq!(next[0]["IndexNumberEnd"], 4);
+    // The double file played, the run has nothing here after it.
+    s.send(Method::POST, &format!("/UserPlayedItems/{}", hex(third)), None, Some(&token)).await;
+    assert!(s.items(&token, "/Shows/NextUp").await.is_empty());
+    let unmarked = s.send(Method::DELETE, &format!("/UserPlayedItems/{}", hex(third)), None, Some(&token)).await;
+    assert_eq!(json(unmarked).await["Played"], false);
+    assert_eq!(names(&s.items(&token, "/Shows/NextUp").await), ["In Perpetuity"]);
+    // A cutoff after the show was last watched leaves it out.
+    assert!(s.items(&token, "/Shows/NextUp?nextUpDateCutoff=2026-12-01T00:00:00.000Z").await.is_empty());
+
+    // The counts follow.
+    let seasons = s.items(&token, &format!("/Shows/{}/Seasons", hex(severance))).await;
+    assert_eq!(seasons[1]["UserData"]["UnplayedItemCount"], 1);
+    assert!(seasons[1]["UserData"]["PlayedPercentage"].as_f64().unwrap() > 60.0);
+    let opened = s.get(&token, &format!("/Items/{}", hex(severance))).await;
+    assert_eq!(opened["UserData"]["UnplayedItemCount"], 2);
+
+    // `/Items` across a show and a season, filtered by played, and the
+    // first episode not missing, as Swiftfin's play button asks when
+    // there's no Next up.
+    let uri = format!(
+        "/Items?includeItemTypes=Episode&isMissing=false&recursive=true&limit=1&parentId={}&sortOrder=Ascending",
+        hex(severance)
+    );
+    assert_eq!(names(&s.items(&token, &uri).await), ["Good News About Hell"]);
+    let uri = format!("/Items?includeItemTypes=Episode&recursive=true&parentId={}&isPlayed=false", hex(severance));
+    assert_eq!(names(&s.items(&token, &uri).await), ["In Perpetuity", "Main Title"]);
+    let uri = format!("/Items?includeItemTypes=Episode&recursive=true&parentId={}&filters=IsPlayed", hex(severance));
+    assert_eq!(names(&s.items(&token, &uri).await), ["Good News About Hell", "Half Loop"]);
+    let uri = format!("/Items?parentId={}", hex(severance));
+    assert_eq!(names(&s.items(&token, &uri).await), ["Specials", "Season 1"], "a show's children are its seasons");
+    let uri = format!("/Items?parentId={}&sortBy=PremiereDate&sortOrder=Descending", hex(season_1));
+    assert_eq!(names(&s.items(&token, &uri).await), ["In Perpetuity", "Half Loop", "Good News About Hell"]);
+    let uri = format!("/Items?parentId={}&recursive=true&includeItemTypes=Episode&sortBy=SortName", hex(s.library));
+    let everything = s.items(&token, &uri).await;
+    assert_eq!(
+        names(&everything),
+        ["Magic Xylophone", "Good News About Hell", "Half Loop", "In Perpetuity", "Main Title"]
+    );
+    let uri = format!("/Items?ids={},{}", hex(season_1), hex(first));
+    let named = s.items(&token, &uri).await;
+    assert_eq!((named[0]["Type"].as_str(), named[1]["Type"].as_str()), (Some("Season"), Some("Episode")));
+    // Recently added, as Swiftfin's home row asks across libraries.
+    let uri = "/Items?enableUserData=true&includeItemTypes=Movie,Series&recursive=true&limit=20&sortBy=DateCreated\
+               &sortOrder=Descending";
+    let recent = s.items(&token, uri).await;
+    assert_eq!(recent.len(), 2);
+    assert!(recent.iter().all(|i| i["Type"] == "Series" && i["DateCreated"].is_string()));
+
+    // Latest in the library (`LatestInLibrary`), grouped by show: a show
+    // with several new episodes as the show, one with one as the episode.
+    let uri =
+        format!("/Items/Latest?enableUserData=true&fields={FIELDS}&limit=16&parentId={}&userId={user}", hex(s.library));
+    let latest = s.get(&token, &uri).await;
+    let latest = latest.as_array().unwrap();
+    latest.iter().for_each(check_item);
+    let mut listed: Vec<(&str, &str)> =
+        latest.iter().map(|i| (i["Type"].as_str().unwrap(), i["Name"].as_str().unwrap())).collect();
+    listed.sort_unstable();
+    assert_eq!(listed, [("Episode", "Magic Xylophone"), ("Series", "Severance")]);
+    let grouped = latest.iter().find(|i| i["Type"] == "Series").unwrap();
+    assert_eq!(grouped["ChildCount"], 4, "its new episodes, a double file once");
+    let uri = format!("/Users/{user}/Items/Latest?parentId={}&groupItems=false", hex(s.library));
+    assert_eq!(s.get(&token, &uri).await.as_array().unwrap().len(), 5);
+    let uri = format!("/Items/Latest?parentId={}&isPlayed=false&groupItems=false", hex(s.library));
+    assert_eq!(s.get(&token, &uri).await.as_array().unwrap().len(), 3, "two played left out");
+
+    // A season marked played marks its episodes here.
+    let marked = s.send(Method::POST, &format!("/UserPlayedItems/{}", hex(season_1)), None, Some(&token)).await;
+    let marked = json(marked).await;
+    assert_eq!((marked["Played"].as_bool(), marked["UnplayedItemCount"].as_i64()), (Some(true), Some(0)));
+    let opened = s.get(&token, &format!("/Items/{}", hex(third))).await;
+    assert_eq!(opened["UserData"]["Played"], true);
+    let unmarked = s.send(Method::DELETE, &format!("/UserPlayedItems/{}", hex(severance)), None, Some(&token)).await;
+    assert_eq!(json(unmarked).await["UnplayedItemCount"], 4);
+    assert_eq!(s.get(&token, &format!("/Items/{}", hex(first))).await["UserData"]["Played"], false);
+}
+
+#[tokio::test]
+async fn a_limited_profile_doesnt_see_the_episodes_of_a_show_its_limits_hide() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let severance = work(&s.db, "show", "Severance").await;
+    let season_1 = season(&s.db, severance, 1).await;
+    let first = work(&s.db, "episode", "Good News About Hell").await;
+    let bluey = work(&s.db, "episode", "Magic Xylophone").await;
+    // Played part way and one played, before the limits.
+    s.play(&token, &user, first, 330_000).await;
+    s.send(Method::POST, &format!("/UserPlayedItems/{}", hex(bluey)), None, Some(&token)).await;
+    assert_eq!(s.items(&token, "/UserItems/Resume").await.len(), 1);
+
+    // Sam's a member here, under an age limit of 12: Severance, rated
+    // TV-MA, is hidden, and Bluey, rated TV-Y, isn't.
+    let profile = Uuid::parse_str(&user).unwrap();
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE profiles SET role = 3 WHERE id = ?1").bind(profile).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let kids = limits::Limits { age: Some(limits::AgeLimit::Age { age: 12 }), ..limits::Limits::default() };
+    s.limits.set(profile, kids).await.unwrap();
+
+    let library = hex(s.library);
+    let shows = s.items(&token, &format!("/Items?parentId={library}&includeItemTypes=Series")).await;
+    assert_eq!(names(&shows), ["Bluey"]);
+    for uri in [
+        format!("/Items?parentId={library}&recursive=true&includeItemTypes=Episode"),
+        "/Items?recursive=true&includeItemTypes=Episode".to_owned(),
+    ] {
+        assert_eq!(names(&s.items(&token, &uri).await), ["Magic Xylophone"], "{uri}");
+    }
+    for uri in [
+        format!("/Items?ids={}", hex(first)),
+        format!("/Items?parentId={}", hex(severance)),
+        format!("/Items?parentId={}", hex(season_1)),
+        "/UserItems/Resume".to_owned(),
+        "/Shows/NextUp".to_owned(),
+        format!("/Shows/NextUp?seriesId={}", hex(severance)),
+    ] {
+        assert!(s.items(&token, &uri).await.is_empty(), "{uri}");
+    }
+    let latest = s.get(&token, &format!("/Items/Latest?parentId={library}")).await;
+    assert_eq!(names(latest.as_array().unwrap()), ["Magic Xylophone"]);
+    for (method, uri) in [
+        (Method::GET, format!("/Users/{user}/Items/{}", hex(first))),
+        (Method::GET, format!("/Items/{}", hex(season_1))),
+        (Method::GET, format!("/Items/{}", hex(severance))),
+        (Method::GET, format!("/Shows/{}/Seasons", hex(severance))),
+        (Method::GET, format!("/Shows/{}/Episodes?seasonId={}", hex(severance), hex(season_1))),
+        (Method::POST, format!("/Items/{}/PlaybackInfo?UserId={user}", hex(first))),
+        (Method::GET, format!("/Items/{}/Images/Primary", hex(first))),
+        (Method::GET, format!("/Items/{}/Images/Backdrop", hex(severance))),
+        (Method::POST, format!("/UserPlayedItems/{}", hex(first))),
+        (Method::POST, format!("/UserPlayedItems/{}", hex(severance))),
+        (Method::GET, format!("/Videos/{}/stream?static=true", hex(first))),
+    ] {
+        let answer = s.send(method.clone(), &uri, None, Some(&token)).await;
+        assert_eq!(answer.status(), StatusCode::NOT_FOUND, "{method} {uri}");
+    }
+
+    // Its limits lifted, the show is there again, where it was left.
+    s.limits.set(profile, limits::Limits::default()).await.unwrap();
+    let resume = s.items(&token, "/UserItems/Resume").await;
+    assert_eq!(names(&resume), ["Good News About Hell"]);
+}
