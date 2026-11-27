@@ -131,8 +131,7 @@ pub trait Auth: Send + Sync + 'static {
     /// for what a client reads again every few seconds (Activity), which
     /// isn't someone using it.
     fn confirmation_held<'a>(&'a self, headers: &'a HeaderMap) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
-        let _ = headers;
-        Box::pin(std::future::ready(true))
+        self.confirmed(headers)
     }
 
     /// Who the request's sign-in is for now, for a connection that checks

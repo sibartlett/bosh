@@ -219,8 +219,9 @@ async fn changer(
 
 /// An administrator asking about a session not their profile's, by
 /// Activity Stop's rules ([web.md](../../../specs/web.md#activity)):
-/// administration confirmed recently, asked before anything is looked up
-/// so a session they don't see and one there isn't answer alike; then
+/// administration confirmed recently, asked before the session's owner
+/// is used, so a session they don't see and one there isn't answer alike;
+/// then
 /// only a session Activity shows them. A session whose account has an
 /// administrator is seen by its own account and the owner alone, so no
 /// other administrator reaches the owner's; any other answers as not
@@ -233,14 +234,10 @@ async fn admin(
     asks: Asks,
 ) -> Result<Viewer, Box<Response>> {
     let not_found = || Box::new(ApiError::new(ErrorCode::NotFound, "queue.notFound").into_response());
-    let confirmed = match asks {
-        Asks::Change => state.auth.confirmed(headers).await,
-        Asks::Read | Asks::Own => state.auth.confirmation_held(headers).await,
-    };
-    if !confirmed {
-        return Err(Box::new(
-            ApiError::new(ErrorCode::ConfirmationRequired, "auth.confirmationRequired").into_response(),
-        ));
+    let unconfirmed =
+        || Box::new(ApiError::new(ErrorCode::ConfirmationRequired, "auth.confirmationRequired").into_response());
+    if !state.auth.confirmation_held(headers).await {
+        return Err(unconfirmed());
     }
     let owner = owner.ok_or_else(not_found)?;
     let audience = match state.accounts.activity_audience(owner).await {
@@ -255,7 +252,14 @@ async fn admin(
         None => true,
         Some(guard) => audience.account == viewer.account || guard == viewer.profile,
     };
-    if seen { Ok(viewer) } else { Err(not_found()) }
+    if !seen {
+        return Err(not_found());
+    }
+    // Only a change that may be made counts as using administration.
+    if asks == Asks::Change && !state.auth.confirmed(headers).await {
+        return Err(unconfirmed());
+    }
+    Ok(viewer)
 }
 
 fn answer(result: Result<QueueView, QueueError>) -> Response {
