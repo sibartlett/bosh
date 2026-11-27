@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="states.css">
 <link rel="stylesheet" href="player.css">
+<link rel="stylesheet" href="queue.css">
 <link rel="stylesheet" href="library-form.css">
 <link rel="stylesheet" href="admin.css">
 <link rel="stylesheet" href="household.css">
@@ -723,7 +724,7 @@ function updateDevices(){
  list.innerHTML=`<button data-device="here" aria-pressed="${selectedDevice===null}"><svg role="img" aria-label="Computer" viewBox="0 0 24 24"><path d="${symbols.Computer}"/></svg><span>This browser<small>Plays here</small></span></button>`+
   devices.map(([name,kind,type],i)=>`<button data-device="${i}" aria-pressed="${selectedDevice===i}"><svg role="img" aria-label="${type}" viewBox="0 0 24 24"><path d="${symbols[type]}"/></svg><span>${name}<small>${kind}${playing(i)}</small></span></button>`).join('');
  // What's playing on each device, each with its own controls.
- remote.innerHTML=casts.size?`<p class="menu-head">Now playing</p>`+[...casts].map(([i,c])=>`<div class="cast-now"><p><strong>${escapeText(devices[i][0])}</strong><small>${c.paused?'Paused':'Playing'} · ${escapeText(c.title[1])}</small></p><button data-transport="${i}" aria-label="${c.paused?'Resume':'Pause'} on ${escapeText(devices[i][0])}" title="${c.paused?'Resume':'Pause'}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${c.paused?'M8 5.5v13l10.5-6.5z':'M8.5 5.5v13M15.5 5.5v13'}"/></svg></button><button data-stop="${i}" aria-label="Stop ${escapeText(c.title[1])} on ${escapeText(devices[i][0])}" title="Stop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7z"/></svg></button></div>`).join(''):'';
+ remote.innerHTML=casts.size?`<p class="menu-head">Now playing</p>`+[...casts].map(([i,c])=>`<div class="cast-now"><p><strong>${escapeText(devices[i][0])}</strong><small>${c.paused?'Paused':'Playing'} · ${escapeText(c.title[1])}</small></p><button data-transport="${i}" aria-label="${c.paused?'Resume':'Pause'} on ${escapeText(devices[i][0])}" title="${c.paused?'Resume':'Pause'}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${c.paused?'M8 5.5v13l10.5-6.5z':'M8.5 5.5v13M15.5 5.5v13'}"/></svg></button><button data-stop="${i}" aria-label="Stop ${escapeText(c.title[1])} on ${escapeText(devices[i][0])}" title="Stop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7z"/></svg></button>${window.queueCastLine?.(i)||''}</div>`).join(''):'';
  const trigger=document.querySelector('.device-trigger');
  // While Play goes to a device, the button says which (its name beside the icon on a desk).
  const goesTo=selectedDevice===null?'':devices[selectedDevice][0];
@@ -743,7 +744,7 @@ devicePicker.onclick=e=>{
    selectedDevice=i===selectedDevice?null:i;
    // Choosing a device moves what plays in this browser there, from where it is.
    const here=window.boshPlayingHere?.();
-   if(selectedDevice!==null&&here){window.boshStopHere();castPlay(here,selectedDevice,false)}
+   if(selectedDevice!==null&&here){window.boshStopHere();castPlay(here,selectedDevice,false);window.boshQueue?.moveTo('here',selectedDevice)}
    focus=`[data-device="${selectedDevice===null?'here':selectedDevice}"]`;
  }
  else if(button.hasAttribute('data-transport')){const c=casts.get(Number(button.dataset.transport));c.paused=!c.paused;focus=`[data-transport="${button.dataset.transport}"]`}
@@ -1204,7 +1205,7 @@ function titleOf(spec){
 function castPlay(spec,device=selectedDevice,open=true){
  if(device===null||document.documentElement.classList.contains('tv'))return false;
  const title=titleOf(spec);
- casts.delete(device);casts.set(device,{title,paused:false});updateDevices();
+ casts.delete(device);casts.set(device,{title,spec,paused:false});window.boshQueue?.started(device,spec);updateDevices();
  const shown=view.querySelector('.split-play [data-play]')?.dataset.play.split('/')[0]===title[0];
  if(open&&!shown&&!devicePicker.matches(':popover-open')){deviceAnchor=document.querySelector('.device-trigger');devicePicker.showPopover()}
  const note=document.getElementById('work-status');note.textContent='';setTimeout(()=>note.textContent=`Playing ${title[1]} on ${devices[device][0]}.`,60);
@@ -1282,14 +1283,14 @@ document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.closest?.('
 // A film marked watched part way through keeps its place: unmarking it
 // brings Resume back.
 const heldPlace={};
-function moreMenu({id,name,watched,what,aired,follows}){
+function moreMenu({id,name,watched,what,aired,follows,queue}){
  const mark=what==='show'
   ?(watched?['Mark all as unwatched','Every episode shows as not seen']:['Mark all as watched',`All ${aired} episodes out so far`])
   :(watched?['Mark as unwatched',heldPlace[id]?`Back to Resume, ${resumePoint.remaining}`:'It shows as not seen again']:['Mark as watched','Takes it off Continue Watching']);
  const label=escapeText(name);
  return `<button class="sheet-secondary sheet-more" popovertarget="more-menu">${icon('more')}More</button>
  <div class="flyout more-menu" id="more-menu" popover aria-label="More for ${label}">
- <button type="button" data-mark-watched="${id}" data-what="${what}" data-watched="${watched}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${watched?'M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0M8 12h8':'M5 12.5l4.5 4.5L19 7.5'}"/></svg><span>${mark[0]}<small>${mark[1]}</small></span></button>
+ ${window.queueMenuItems?.(queue)||''}<button type="button" data-mark-watched="${id}" data-what="${what}" data-watched="${watched}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${watched?'M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0M8 12h8':'M5 12.5l4.5 4.5L19 7.5'}"/></svg><span>${mark[0]}<small>${mark[1]}</small></span></button>
  ${what==='show'?`<button type="button" data-follow="${id}" data-following="${follows}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z M10 20.5a2 2 0 0 0 4 0${follows?' M4 4l16 16':''}"/></svg><span>${follows?'Stop following<small>No more alerts for its new episodes</small>':'Follow<small>An alert when new episodes arrive</small>'}</span></button>`:''}
  </div>`;
 }
@@ -1306,7 +1307,7 @@ function filmDetails(film){
  <div class="sheet-facts"><span class="media-meta">${year}</span><span aria-hidden="true">·</span><span class="media-meta">${hours}h ${minutes}m</span><span class="sheet-rating">${escapeText(meta.rating)}</span><span>${escapeText(genre)}</span></div></div>
  <div class="sheet-actions">${playGroup(splitPlay(`${id}/${status==='In progress'?'resume':'start'}`,status==='In progress'?'Resume':'Play'),status==='In progress'?`<p class="play-place"><progress max="100" value="${resumePoint.percent}" aria-label="Watched so far"></progress>${resumePoint.remaining}</p>`:'')}${status==='In progress'?`<button class="sheet-secondary tv-start" data-play="${id}/start" aria-label="Play from the start">${icon('restart')}From the start</button>`:''}
  <button class="sheet-secondary" data-save-film="${id}" aria-pressed="${myList.has(id)}">${listLabel(myList.has(id))}</button>
- ${ratingChip(id,name)}${moreMenu({id,name,watched:status==='Watched',what:'film'})}${playLine(id,name,'movie',plainCopy(`${resolution} · ${range}`))}</div>
+ ${ratingChip(id,name)}${moreMenu({id,name,watched:status==='Watched',what:'film',queue:id})}${playLine(id,name,'movie',plainCopy(`${resolution} · ${range}`))}</div>
  <section class="sheet-story" aria-label="Synopsis"><p${langOf(id)}>${escapeText(synopsis)}</p><p class="sheet-byline">Directed by ${meta.director.split(/\s*,\s*|\s+and\s+/).map(personLink).join(' and ')}</p></section></div></section>
  ${castSection(meta.cast)}`;
 }
@@ -1513,7 +1514,7 @@ function episodeRow(show,season,ep){
    `<button class="episode-still" data-play="${show.id}/${season}/${number}/${state.kind==='playing'?'resume':'start'}" aria-label="${state.kind==='playing'?'Resume':'Play'} ${code}, ${title}${state.kind==='playing'?', '+state.left:''}">${art}<i class="play-mark" aria-hidden="true"></i></button>`;
  const meta=[state.kind==='upcoming'?'':`<span class="media-meta">${minutes} min</span>`,aired?dateLabel(aired):'',status].filter(Boolean).join(' · ');
  const seen=state.kind==='upcoming'?'':`<button type="button" class="ep-seen" data-ep-seen="${show.id}/${season}/${number}" aria-pressed="${state.kind==='watched'}" aria-label="Watched: ${code}, ${title}">${icon('check')}</button>`;
- return `<li class="episode is-${state.kind}"><div class="ep-media">${media}${seen}</div><div class="episode-text"><div class="episode-heading"><h3><span class="episode-number">${number}</span>${title}</h3><p class="episode-meta">${meta}</p></div>${summary?`<p class="episode-summary">${escapeText(summary)}</p>`:''}</div></li>`;
+ return `<li class="episode is-${state.kind}"><div class="ep-media">${media}${seen}</div><div class="episode-text"><div class="episode-heading">${state.kind==='upcoming'?'':window.queueRowMenu?.(`${show.id}/${season}/${number}`,`${code}, ${name}`)||''}<h3><span class="episode-number">${number}</span>${title}</h3><p class="episode-meta">${meta}</p></div>${summary?`<p class="episode-summary">${escapeText(summary)}</p>`:''}</div></li>`;
 }
 function seasonPanel(show,number){
  const season=show.seasons.find(s=>s.number===number);
@@ -1552,7 +1553,7 @@ function showDetails(show,seasonParam){
  <div class="sheet-facts"><span class="media-meta">${years}</span><span aria-hidden="true">·</span><span>${seasons}</span><span class="sheet-rating">${escapeText(show.rating)}</span><span>${show.genres.slice(0,2).map(escapeText).join(', ')}</span>${following.has(show.id)?`<span class="following-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z M10 20.5a2 2 0 0 0 4 0"/></svg>Following</span>`:''}</div></div>
  <div class="sheet-actions">${playGroup(splitPlay(next?`${show.id}/${next.season}/${next.ep[0]}/${next.state.kind==='playing'?'resume':'start'}`:`${show.id}/${show.seasons[0].number}/1/start`,primary),playing?`<p class="next-note">${note}</p>`:'')}
  <button class="sheet-secondary" data-save-film="${show.id}" aria-pressed="${myList.has(show.id)}">${listLabel(myList.has(show.id))}</button>
- ${ratingChip(show.id,show.title)}${moreMenu({id:show.id,name:show.title,watched:sum.aired.length>0&&sum.watched===sum.aired.length,what:'show',aired:sum.aired.length,follows:following.has(show.id)})}${playLine(show.id,show.title,'show',plainCopy(showCopies[show.id]||'1080p · SDR'))}
+ ${ratingChip(show.id,show.title)}${moreMenu({id:show.id,name:show.title,watched:sum.aired.length>0&&sum.watched===sum.aired.length,what:'show',aired:sum.aired.length,follows:following.has(show.id),queue:next?`${show.id}/${next.season}/${next.ep[0]}`:''})}${playLine(show.id,show.title,'show',plainCopy(showCopies[show.id]||'1080p · SDR'))}
  ${playing?'':`<p class="next-note">${note}</p>`}</div>
  <section class="sheet-story" aria-label="Synopsis"><p>${escapeText(show.description)}</p>${starring?`<p class="sheet-byline">${starring}</p>`:''}</section></div></section>
  <section class="episodes" aria-labelledby="episodes-title" data-show="${show.id}">
@@ -1942,6 +1943,7 @@ addEventListener('DOMContentLoaded',route)
 <script src="sample.js"></script>
 <script src="kids.js"></script>
 <script src="states.js"></script>
+<script src="queue.js"></script>
 <script src="player.js"></script>
 <script src="profiles.js"></script>
 <script src="library-form.js"></script>

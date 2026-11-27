@@ -174,6 +174,37 @@ body.player-full{overflow:hidden}
 .p-chapter strong{display:block;font:500 var(--text-sm)/1.3 var(--font-sans)}
 .p-chapter small{font-size:var(--text-xs);color:var(--color-on-night-soft);font-variant-numeric:tabular-nums}
 
+/* The queue: a panel beside the picture, as How it plays is (queue.css draws
+   its rows; these are its night colors). */
+.p-queue{position:absolute;top:0;right:0;bottom:0;z-index:5;display:flex;flex-direction:column;width:min(440px,100%);padding:16px 16px 20px;background:var(--color-night-raised);box-shadow:var(--shadow-lg)}
+.p-queue[hidden]{display:none}
+.p-queue .p-view-head{padding:0 0 12px 4px}
+.p-queue .p-view-head h3{font:var(--font-display-weight) var(--text-subheading)/var(--text-subheading--line-height) var(--font-display)}
+.p-queue-body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;margin:0 -8px;padding:0 8px}
+.p-queue :is(.q-section h4,.q-head h4){color:var(--color-on-night)}
+.p-queue :is(.q-text small,.q-hint,.q-grip,.q-empty p+p){color:var(--color-on-night-soft)}
+.p-queue .q-count{background:var(--color-spring-soft);color:var(--color-on-spring)}
+.p-queue :is(.q-main,.q-btn:not([aria-disabled="true"]),.q-link):hover{background:color-mix(in srgb,var(--color-on-night) 10%,transparent)}
+.p-queue .q-row.is-now{background:color-mix(in srgb,var(--color-on-night) 7%,transparent)}
+.p-queue .q-row.is-now strong{color:var(--color-spring)}
+.p-queue .q-chip{background:color-mix(in srgb,var(--color-on-night) 12%,transparent);color:var(--color-on-night-soft)}
+.p-queue .q-note{background:color-mix(in srgb,var(--color-on-night) 10%,transparent)}
+.p-queue .q-link[data-q="undo"]{color:var(--color-spring);text-decoration:underline;text-underline-offset:3px}
+.p-queue .q-foot{border-color:color-mix(in srgb,var(--color-on-night) 14%,transparent)}
+.p-queue .q-track{border-color:color-mix(in srgb,var(--color-on-night) 55%,transparent);background:transparent}
+.p-queue .q-track:after{background:var(--color-on-night-soft)}
+.p-queue .q-switch input:checked+.q-track{background:var(--color-spring-soft);border-color:var(--color-spring-soft)}
+.p-queue .q-switch input:checked+.q-track:after{background:var(--color-on-spring)}
+.p-queue .q-switch input:focus-visible+.q-track{outline:3px solid var(--color-spring);outline-offset:2px}
+.p-queue :focus-visible{outline-offset:-1px}
+/* The Queue button carries Up next's count. */
+.p-qbtn{position:relative}
+.p-qcount{position:absolute;top:4px;right:2px;display:grid;place-items:center;min-width:18px;height:18px;padding:0 5px;border-radius:var(--radius-full);background:var(--color-spring-soft);color:var(--color-on-spring);font:700 var(--text-2xs)/1 var(--font-sans);font-variant-numeric:tabular-nums;box-shadow:0 0 0 2px var(--color-night)}
+.p-qcount[hidden]{display:none}
+.p-qbtn[aria-expanded="true"]{color:var(--color-spring)}
+/* Up next waiting (autoplay off, or Still watching?): no count, so no ring. */
+.p-upnext.is-waiting .p-ring{display:none}
+
 /* How it plays: dense, for the curious and for troubleshooting */
 .p-details{position:absolute;top:0;right:0;bottom:0;z-index:5;width:min(460px,100%);overflow:auto;padding:16px 20px 24px;background:var(--color-night-raised);box-shadow:var(--shadow-lg)}
 .p-details[hidden]{display:none}
@@ -257,6 +288,8 @@ body.has-mini:not(.player-full) .mock{bottom:calc(var(--space-gutter) + 280px)}
 /* Phones: the player is the whole screen */
 @media(max-width:680px){
  .p-controls>.p-group:last-child{flex:1;justify-content:flex-end}
+ .p-queue{top:auto;left:0;width:auto;max-height:85%;padding:12px 12px calc(16px + env(safe-area-inset-bottom));border-radius:var(--radius-lg) var(--radius-lg) 0 0}
+ .p-upnext-actions [data-p="queue-from-card"]{flex:0 0 auto}
  .p-mode>span{max-width:none}
  .p-top{padding:12px 8px}
  .p-titles h2{font-size:var(--text-lg);font-family:var(--font-sans);font-weight:600;letter-spacing:0}
