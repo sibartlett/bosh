@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT e.id AS \"id!: Uuid\" FROM works e LEFT JOIN works s ON s.id = e.parent_id\n               WHERE e.root_id = ?1 AND e.kind = 'episode' AND e.title = ?2 COLLATE NOCASE\n                 AND (?3 IS NULL OR s.\"index\" = ?3)\n               ORDER BY e.id LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "ef2ab461ffbb2aa5e484a663519062b18a4c1156ee3e1e4cd0c74b9b8c81d8aa"
+}

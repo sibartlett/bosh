@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT root FROM locations WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "root",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "root"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "272e529552cb2f809ec8a371ab9fa2bf60c9d5e4ea2e5171f647ed4c945fa925"
+}

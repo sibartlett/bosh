@@ -13,6 +13,7 @@ use context::Context;
 
 use crate::matched::{kept_apart, merge, rank};
 use crate::scanned::{Guess, availability, library_of_file, sort_title};
+use crate::shows::EpisodeGuess;
 use crate::{Catalog, CatalogError, next_seq, now_ms};
 
 /// The NFO a file takes, as the scan last read it: its size and times, to
@@ -418,8 +419,11 @@ impl Catalog {
         // `None`: the NFO is another work's, which the copy can't go to; the
         // work is left as it is.
         let mut work = Some(copy.work);
-        // An episode's NFO ids are its show's (a `tvshow.nfo`'s), which
-        // grouping took already: they don't move the episode.
+        // An episode's NFO ids are its show's (a `tvshow.nfo`'s): its show
+        // takes them, or the episode goes to the show that has them.
+        if let Some(nfo) = nfo.filter(|nfo| !nfo.ids.is_empty() && copy.kind == "episode" && !copy.by_owner) {
+            work = Some(self.take_show_ids(&mut tx, file, copy.id, copy.work, nfo, seq, now).await?);
+        }
         if let Some(nfo) = nfo.filter(|nfo| !nfo.ids.is_empty() && copy.kind != "episode") {
             work = if copy.by_owner {
                 // The owner's choice stands; an NFO of another work says
@@ -549,6 +553,121 @@ impl Catalog {
             }
         }
         Ok(Some(into))
+    }
+}
+
+impl Catalog {
+    /// Gives episode `episode`'s show the show ids its NFO names (a
+    /// `tvshow.nfo`'s, found or changed after the episode was placed), as
+    /// a folder whose ids come to agree with another show's joins it
+    /// (scanning.md#names): the show takes them where it has none that
+    /// disagree; it merges into the show that has them where theirs agree;
+    /// else the NFO's word is taken over the show's, and the copy (with a
+    /// double episode's others) goes to the same place in the show the NFO
+    /// names, found or made. The episode the copy is in after.
+    #[allow(clippy::too_many_arguments, reason = "one transaction's state, passed down")]
+    async fn take_show_ids(
+        &self,
+        tx: &mut Transaction<'static, Sqlite>,
+        file: Uuid,
+        copy: Uuid,
+        episode: Uuid,
+        nfo: &NfoSidecar,
+        seq: i64,
+        now: i64,
+    ) -> Result<Uuid, CatalogError> {
+        let ids: Vec<(&'static str, String)> =
+            nfo.ids.iter().filter_map(|(p, v)| Some((provider_name(p)?, v.clone()))).collect();
+        let owned: Vec<(String, String)> = ids.iter().map(|(p, v)| ((*p).to_owned(), v.clone())).collect();
+        if ids.is_empty() {
+            return Ok(episode);
+        }
+        let show = sqlx::query!(
+            r#"SELECT w.root_id AS "id!: Uuid", sh.title, sh.year FROM works w JOIN works sh ON sh.id = w.root_id
+               WHERE w.id = ?1"#,
+            episode
+        )
+        .fetch_one(&mut **tx)
+        .await?;
+        let has = ids_of(tx, show.id).await?;
+        if owned.iter().all(|id| has.contains(id)) {
+            return Ok(episode);
+        }
+        let mut other = None;
+        for (provider, value) in &ids {
+            other = sqlx::query_scalar!(
+                r#"SELECT work_id AS "w!: Uuid" FROM work_ids
+                   WHERE provider = ?1 AND kind = 'show' AND value = ?2 AND work_id != ?3"#,
+                provider,
+                value,
+                show.id
+            )
+            .fetch_optional(&mut **tx)
+            .await?;
+            if other.is_some() {
+                break;
+            }
+        }
+        match other {
+            Some(other) => {
+                let theirs = ids_of(tx, other).await?;
+                if !clash(&has, &theirs) && !kept_apart(tx, show.id, other).await? {
+                    merge(tx, show.id, other, seq, now).await?;
+                    local_artwork(tx, &self.context, other).await?;
+                    return Ok(sqlx::query_scalar!(r#"SELECT work_id AS "w!: Uuid" FROM copies WHERE id = ?1"#, copy)
+                        .fetch_one(&mut **tx)
+                        .await?);
+                }
+            }
+            None if !clash(&owned, &has) => {
+                add_ids(tx, show.id, "show", &owned, seq).await?;
+                return Ok(episode);
+            }
+            None => {}
+        }
+        let library = library_of_file(tx, file).await?;
+        let guess = Guess {
+            kind: "episode",
+            title: nfo.title.clone().unwrap_or(show.title),
+            year: nfo.year.or(show.year.and_then(|y| i32::try_from(y).ok())),
+            ids,
+            edition: None,
+            episode: None,
+        };
+        let into =
+            crate::shows::show_for(tx, &self.context, &library, &guess, &EpisodeGuess::default(), None, seq, now)
+                .await?;
+        if into == show.id {
+            return Ok(episode);
+        }
+        let mut moving = vec![(copy, episode)];
+        moving.extend(
+            sqlx::query!(r#"SELECT id AS "id!: Uuid", work_id AS "work!: Uuid" FROM copies WHERE part_of = ?1"#, copy)
+                .fetch_all(&mut **tx)
+                .await?
+                .into_iter()
+                .map(|r| (r.id, r.work)),
+        );
+        let mut placed = episode;
+        for (at, (copy, from)) in moving.into_iter().enumerate() {
+            let to = crate::shows::episode_like(tx, &self.context, &library, into, from, &guess, seq, now).await?;
+            sqlx::query!("UPDATE copies SET work_id = ?2, seq = ?3 WHERE id = ?1", copy, to, seq)
+                .execute(&mut **tx)
+                .await?;
+            for changed in [from, to] {
+                sqlx::query!("UPDATE works SET revision = revision + 1, seq = ?2 WHERE id = ?1", changed, seq)
+                    .execute(&mut **tx)
+                    .await?;
+                availability(tx, changed, now).await?;
+            }
+            if at == 0 {
+                placed = to;
+            }
+        }
+        for changed in [show.id, into] {
+            local_artwork(tx, &self.context, changed).await?;
+        }
+        Ok(placed)
     }
 }
 

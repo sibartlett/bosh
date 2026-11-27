@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!: Uuid\" FROM works\n               WHERE root_id = ?1 AND kind = 'episode' AND title = ?2 COLLATE NOCASE ORDER BY id LIMIT 1",
+  "query": "SELECT id AS \"id!: Uuid\" FROM works WHERE parent_id = ?1 AND kind = 'season'",
   "describe": {
     "columns": [
       {
@@ -16,11 +16,11 @@
       }
     ],
     "parameters": {
-      "Right": 2
+      "Right": 1
     },
     "nullable": [
       true
     ]
   },
-  "hash": "d833d463cf40740c203f960148223b329289b3b0fab2249126d5d4c9e1849edd"
+  "hash": "1099c0bef925515b703892c84af645e84c261e6a477bba12ae37acb7576e034c"
 }

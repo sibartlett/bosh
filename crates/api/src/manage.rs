@@ -460,7 +460,11 @@ pub(crate) async fn match_work(
     };
     let given = request.id.trim();
     let wanted = match state.catalog.work_kind(work).await {
-        Ok(Some(kind)) => metadata::fix::Wanted::of(&kind),
+        // A season or an episode is matched with its show.
+        Ok(Some(kind)) => match metadata::fix::Wanted::of(&kind) {
+            Some(wanted) => wanted,
+            None => return ApiError::not_found().into_response(),
+        },
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return internal(&err),
     };

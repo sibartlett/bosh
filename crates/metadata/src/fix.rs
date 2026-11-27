@@ -26,9 +26,15 @@ pub enum Wanted {
 }
 
 impl Wanted {
-    /// What a work of `kind` is matched to: a show for a show, else a movie.
-    pub fn of(kind: &str) -> Self {
-        if kind == "show" { Self::Show } else { Self::Movie }
+    /// What a work of `kind` is matched to: a movie or a show as itself;
+    /// nothing for another kind (a season or an episode is matched with
+    /// its show).
+    pub fn of(kind: &str) -> Option<Self> {
+        match kind {
+            "movie" => Some(Self::Movie),
+            "show" => Some(Self::Show),
+            _ => None,
+        }
     }
 }
 
@@ -276,7 +282,9 @@ async fn rematch_one(
     let Some(kind) = catalog.work_kind(work).await? else {
         return Ok((Fixed::Stale, None));
     };
-    let wanted = Wanted::of(&kind);
+    let Some(wanted) = Wanted::of(&kind) else {
+        return Ok((Fixed::Stale, None));
+    };
     let Some(own) = own_id(provider.as_ref(), wanted, provider_name, id).await? else {
         return Ok((Fixed::NotFound, None));
     };
@@ -308,7 +316,7 @@ async fn rematch_one(
         _ => None,
     };
     if let (Some(target), Some(show)) = (target, &show) {
-        crate::shows::write_seasons_of(catalog, provider.provider(), target, show, &language).await?;
+        crate::shows::write_seasons_of(catalog, provider.provider(), target, show, &language, true).await?;
     }
     Ok((fixed, Some((provider.provider(), found))))
 }

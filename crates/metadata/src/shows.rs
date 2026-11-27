@@ -17,7 +17,9 @@ use catalog::{
     ShowFacts, Unmatched, Written,
 };
 use futures_util::{StreamExt, stream};
-use metadata_api::{Credit, Episode, MetadataProvider, MovieSearch, ProviderError, SEASONS_AT_MOST, Season, Show};
+use metadata_api::{
+    Credit, Episode, MetadataProvider, MovieSearch, ProviderError, SEASONS_AT_MOST, Season, SeasonSummary, Show,
+};
 use uuid::Uuid;
 
 use crate::score::{self, Decision};
@@ -181,22 +183,24 @@ impl Matcher {
         found: &FoundShow,
         language: &str,
     ) -> Result<(), MatchError> {
-        write_seasons_of(&self.catalog, provider.provider(), show, found, language).await?;
+        write_seasons_of(&self.catalog, provider.provider(), show, found, language, false).await?;
         Ok(())
     }
 }
 
-/// Writes `found`'s seasons and episodes on `show`, matched to it.
+/// Writes `found`'s seasons and episodes on `show`, matched to it; with
+/// `replace`, over a match before it ([`Catalog::write_seasons`]).
 pub async fn write_seasons_of(
     catalog: &Catalog,
     provider: &str,
     show: Uuid,
     found: &FoundShow,
     language: &str,
+    replace: bool,
 ) -> Result<(), CatalogError> {
-    let facts = ShowFacts { status: found.show.status.map(str::to_owned), last_aired: found.show.last_aired.clone() };
-    let seasons = seasons_found(&found.seasons, language);
-    catalog.write_seasons(show, provider, &facts, &seasons).await?;
+    let facts = ShowFacts { status: found.show.status.map(str::to_owned) };
+    let seasons = seasons_found(&found.seasons, &found.show.seasons, language);
+    catalog.write_seasons(show, provider, &facts, &seasons, replace).await?;
     Ok(())
 }
 
@@ -345,15 +349,24 @@ pub fn show_metadata(show: &Show, country: &str) -> Metadata {
 }
 
 /// A provider's seasons, as the catalog writes them: each episode with its
-/// absolute number, counted across the seasons after the specials.
-pub fn seasons_found(seasons: &[Season], language: &str) -> Vec<SeasonFound> {
+/// absolute number, counted across the seasons after the specials. A
+/// season the show lists (`listed`) that wasn't fetched counts as many
+/// episodes as the listing says, so the seasons after it keep their
+/// numbers.
+pub fn seasons_found(seasons: &[Season], listed: &[SeasonSummary], language: &str) -> Vec<SeasonFound> {
+    let mut counts: std::collections::BTreeMap<u32, i64> =
+        listed.iter().filter(|s| s.number > 0).map(|s| (s.number, i64::from(s.episodes))).collect();
+    for season in seasons.iter().filter(|s| s.number > 0) {
+        counts.insert(season.number, i64::try_from(season.episodes.len()).unwrap_or(i64::MAX));
+    }
     let mut ordered: Vec<&Season> = seasons.iter().collect();
     ordered.sort_by_key(|s| s.number);
-    let mut absolute = 0_i64;
     ordered
         .into_iter()
         .map(|season| {
             let number = i64::from(season.number);
+            let mut absolute: i64 =
+                if season.number > 1 { counts.range(1..season.number).map(|(_, n)| n).sum() } else { 0 };
             SeasonFound {
                 number,
                 metadata: Metadata {
@@ -449,7 +462,7 @@ mod tests {
 
     #[test]
     fn absolute_numbers_count_across_seasons_after_the_specials() {
-        let found = seasons_found(&[season(2, 2), season(0, 3), season(1, 3)], "en");
+        let found = seasons_found(&[season(2, 2), season(0, 3), season(1, 3)], &[], "en");
         let numbers: Vec<(i64, i64, Option<i64>)> =
             found.iter().flat_map(|s| s.episodes.iter().map(move |e| (s.number, e.number, e.absolute))).collect();
         assert_eq!(
@@ -466,6 +479,10 @@ mod tests {
             ]
         );
         assert_eq!(found[0].metadata.title, "Specials");
+        // A season listed but not fetched still counts its episodes.
+        let listed = [SeasonSummary { number: 1, episodes: 3 }, SeasonSummary { number: 2, episodes: 4 }];
+        let found = seasons_found(&[season(1, 3), season(3, 1)], &listed, "en");
+        assert_eq!(found[1].episodes[0].absolute, Some(8), "after 3 and 4");
         assert_eq!(found[1].episodes[0].metadata.title, "Episode 1");
     }
 }

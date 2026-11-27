@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT 1 AS \"x!: i64\" FROM works WHERE id = ?1 AND origin = 'unidentified'\n             AND NOT EXISTS (SELECT 1 FROM copies WHERE work_id = ?1 AND work_by_owner = 1)",
+  "query": "SELECT 1 AS \"x!: i64\" FROM copies c JOIN works w ON w.id = c.work_id\n           WHERE w.root_id = ?1 AND w.kind = 'episode' AND c.work_by_owner = 1 LIMIT 1",
   "describe": {
     "columns": [
       {
@@ -17,5 +17,5 @@
       false
     ]
   },
-  "hash": "927f89df35709a772fb12c5052eb58ea4fc6b1a1d9cafa0935f25759b633e028"
+  "hash": "d0544e1f4ca89919a3d3d3aeccabe9e3cd364669e210094210b7e397b516dd5d"
 }

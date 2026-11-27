@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT e.\"index\" AS \"index?: i64\", s.\"index\" AS \"season?: i64\", e.date,\n                  (SELECT CAST(n.number AS INTEGER) FROM episode_numbers n\n                   WHERE n.work_id = e.id AND n.\"order\" = 'absolute') AS \"absolute?: i64\"\n           FROM works e LEFT JOIN works s ON s.id = e.parent_id WHERE e.id = ?1 AND e.kind = 'episode'",
+  "query": "SELECT e.\"index\" AS \"index?: i64\", s.\"index\" AS \"season?: i64\", e.date, e.title\n           FROM works e LEFT JOIN works s ON s.id = e.parent_id WHERE e.id = ?1",
   "describe": {
     "columns": [
       {
@@ -37,10 +37,15 @@
         }
       },
       {
-        "name": "absolute?: i64",
+        "name": "title",
         "ordinal": 3,
-        "type_info": "Integer",
-        "origin": "Expression"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "title"
+          }
+        }
       }
     ],
     "parameters": {
@@ -50,8 +55,8 @@
       true,
       true,
       true,
-      true
+      false
     ]
   },
-  "hash": "91b00c0b42c3f72e903e347f1c4277de67584e834c49e969f5cd215093fffe49"
+  "hash": "1c9e2c8d56b5c103fb00ac960c70b75529d6139a104838d38a965ef869a136d5"
 }

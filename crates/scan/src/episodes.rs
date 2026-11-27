@@ -67,9 +67,15 @@ static MORE_E: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)^([ ._]*-[ ._]*|[ ._]
 /// A range's end in digits alone: `-02`, but not `-720p` or `-2026`.
 static MORE_DIGITS: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)^-(\d{1,3})(?:$|[^0-9a-z])"));
 /// `1x02`, and a picture's size such as `1920x1080` not.
-static CROSS: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)(?:^|[^a-z0-9])(\d{1,2})x(\d{2,3})(?:$|[^0-9a-z])"));
-/// More episodes after one of `1x02`: `-1x03`, `x03`, `-03`.
-static MORE_CROSS: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)^[ ._]*(-?)[ ._]*(?:\d{1,2})?x(\d{2,3})"));
+static CROSS: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)(?:^|[^a-z0-9])(\d{1,2})x(\d{2,3})(?:$|[^0-9a-z]|x\d)"));
+/// More episodes after one of `1x02`: `x03` straight after it, `-1x03`,
+/// `-03`, ` 1x03`; a codec's `x264` after a separator is none.
+static MORE_CROSS: LazyLock<Regex> =
+    LazyLock::new(|| re(r"(?i)^(?:x|([ ._]*-[ ._]*)(?:\d{1,2}x)?|[ ._]+\d{1,2}x)(\d{2,3})(?:$|[^0-9a-z])"));
+/// `Season 2 Episode 5`, `Series 2 Ep 5`.
+static SEASON_WORD_EPISODE: LazyLock<Regex> = LazyLock::new(|| {
+    re(r"(?i)(?:^|[^a-z0-9])(?:season|series)[ ._-]*(\d{1,4})[ ._-]*(?:episode|ep|e)[ ._-]*(\d{1,4})(?:$|[^0-9a-z])")
+});
 /// A date: `2026-11-22`, `2026.11.22`.
 static DATE: LazyLock<Regex> =
     LazyLock::new(|| re(r"(?:^|[^0-9])((?:19|20)\d{2})[-. _](0[1-9]|1[0-2])[-. _](0[1-9]|[12]\d|3[01])(?:$|[^0-9])"));
@@ -132,11 +138,11 @@ pub fn parse_episode(path: &str, max_year: i32) -> EpisodeName {
         }
         None => {
             let before = &stem[..found.at.min(stem.len())];
-            let (title, year) = title_and_year(before, max_year);
-            if title.is_empty() { (clean_title(stem), None) } else { (title, year) }
+            // Nothing before the numbers: the location is the show, whose
+            // name the catalog takes from the location's folder.
+            title_and_year(before, max_year)
         }
     };
-    let show = if show.is_empty() { stem.to_owned() } else { show };
     let title = found.after.map(|after| episode_title(stem, after)).unwrap_or_else(|| {
         // A name without numbers is its own title.
         (found.episodes.is_empty() && found.date.is_none()).then(|| clean_title(&strip_brackets(stem)))
@@ -206,36 +212,12 @@ struct Numbers {
 fn numbers(stem: &str) -> Numbers {
     // A release group in brackets (`[Group] Show - 05 [1080p]`) holds no
     // numbers that count: blanked to spaces, so places in it still hold.
+    // A season's and an episode's number together count even in brackets
+    // (`Show - [02x05] - Title`), where nothing outside them does.
     let blank = blank_brackets(stem);
     let text = blank.as_str();
-    if let Some(caps) = SEASON_EPISODE.captures(text) {
-        let (Some(whole), Some(s), Some(e)) = (caps.get(0), caps.get(1), caps.get(2)) else {
-            return Numbers::default();
-        };
-        let first: u32 = e.as_str().parse().unwrap_or(0);
-        let (episodes, end) = more(text, whole.end(), first, &MORE_E, true);
-        return Numbers {
-            season: s.as_str().parse().ok(),
-            episodes,
-            at: start_of(text, whole.start()),
-            after: Some(end),
-            ..Numbers::default()
-        };
-    }
-    if let Some(caps) = CROSS.captures(text) {
-        let (Some(whole), Some(s), Some(e)) = (caps.get(0), caps.get(1), caps.get(2)) else {
-            return Numbers::default();
-        };
-        let first: u32 = e.as_str().parse().unwrap_or(0);
-        let end = e.end();
-        let (episodes, end) = more(text, end, first, &MORE_CROSS, false);
-        return Numbers {
-            season: s.as_str().parse().ok(),
-            episodes,
-            at: start_of(text, whole.start()),
-            after: Some(end),
-            ..Numbers::default()
-        };
+    if let Some(found) = season_and_episode(text).or_else(|| season_and_episode(stem)) {
+        return found;
     }
     if let Some(caps) = DATE.captures(text) {
         let (Some(y), Some(m), Some(d)) = (caps.get(1), caps.get(2), caps.get(3)) else { return Numbers::default() };
@@ -279,6 +261,51 @@ fn numbers(stem: &str) -> Numbers {
     Numbers { at: text.len(), ..Numbers::default() }
 }
 
+/// A season's and an episode's numbers in `text`: `S01E02`, `Season 1
+/// Episode 2`, `1x02`, with the episodes after the first.
+fn season_and_episode(text: &str) -> Option<Numbers> {
+    if let Some(caps) = SEASON_EPISODE.captures(text) {
+        let (Some(whole), Some(s), Some(e)) = (caps.get(0), caps.get(1), caps.get(2)) else {
+            return None;
+        };
+        let first: u32 = e.as_str().parse().unwrap_or(0);
+        let (episodes, end) = more(text, whole.end(), first, &MORE_E, true);
+        return Some(Numbers {
+            season: s.as_str().parse().ok(),
+            episodes,
+            at: start_of(text, whole.start()),
+            after: Some(end),
+            ..Numbers::default()
+        });
+    }
+    if let Some(caps) = CROSS.captures(text) {
+        let (Some(whole), Some(s), Some(e)) = (caps.get(0), caps.get(1), caps.get(2)) else {
+            return None;
+        };
+        let first: u32 = e.as_str().parse().unwrap_or(0);
+        let end = e.end();
+        let (episodes, end) = more(text, end, first, &MORE_CROSS, false);
+        return Some(Numbers {
+            season: s.as_str().parse().ok(),
+            episodes,
+            at: start_of(text, whole.start()),
+            after: Some(end),
+            ..Numbers::default()
+        });
+    }
+    if let Some(caps) = SEASON_WORD_EPISODE.captures(text) {
+        let (Some(whole), Some(s), Some(e)) = (caps.get(0), caps.get(1), caps.get(2)) else { return None };
+        return Some(Numbers {
+            season: s.as_str().parse().ok(),
+            episodes: vec![e.as_str().parse().ok()?],
+            at: start_of(text, whole.start()),
+            after: Some(e.end()),
+            ..Numbers::default()
+        });
+    }
+    None
+}
+
 /// The start of a match whose pattern takes the character before it as a
 /// boundary: past that character.
 fn start_of(text: &str, at: usize) -> usize {
@@ -297,7 +324,8 @@ fn more(text: &str, mut end: usize, first: u32, more: &Regex, ranges: bool) -> (
         let rest = &text[end..];
         let next = more.captures(rest).and_then(|c| {
             let dash = c.get(1).is_some_and(|d| d.as_str().contains('-'));
-            Some((dash, c.get(2)?.as_str().parse::<u32>().ok()?, c.get(0)?.end()))
+            let n = c.get(2)?;
+            Some((dash, n.as_str().parse::<u32>().ok()?, n.end()))
         });
         let next = next.or_else(|| {
             ranges.then(|| MORE_DIGITS.captures(rest)).flatten().and_then(|c| {
@@ -361,7 +389,8 @@ fn blank_brackets(stem: &str) -> String {
 fn episode_title(stem: &str, after: usize) -> Option<String> {
     let rest = stem.get(after..)?;
     let rest = spaces(&strip_brackets(rest));
-    let rest = rest.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '-' | '.' | '_' | ':' | '–'));
+    let rest = rest
+        .trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '-' | '.' | '_' | ':' | '–' | ']' | ')' | '}'));
     if rest.is_empty() || JUNK.find(rest).is_some_and(|m| m.start() == 0) {
         return None;
     }
@@ -383,6 +412,7 @@ mod tests {
     fn every_pattern_compiles() {
         for pattern in [
             &SEASON_EPISODE,
+            &SEASON_WORD_EPISODE,
             &MORE_E,
             &MORE_DIGITS,
             &CROSS,
@@ -526,5 +556,43 @@ mod tests {
             let _ = episode(path);
             let _ = stack_key(path);
         }
+    }
+
+    #[test]
+    fn a_codec_after_a_number_is_no_episode() {
+        let name = episode("Show/Show.1x05.x264-GRP.mkv");
+        assert_eq!((name.season, name.episodes.as_slice()), (Some(1), [5].as_slice()));
+        let name = episode("Show/Show - 1x05 - x265.mkv");
+        assert_eq!(name.episodes, [5]);
+        let name = episode("Show/Show.1x05x06.mkv");
+        assert_eq!(name.episodes, [5, 6], "straight after it, another episode");
+        let name = episode("Show/Show - 1x05-1x06 - Title.mkv");
+        assert_eq!((name.episodes.as_slice(), name.title.as_deref()), ([5, 6].as_slice(), Some("Title")));
+    }
+
+    #[test]
+    fn numbers_in_brackets_count_when_theyre_a_season_and_an_episode() {
+        let name = episode("Show/Season 2/Show - [02x05] - Title.avi");
+        assert_eq!((name.season, name.episodes.as_slice()), (Some(2), [5].as_slice()));
+        assert_eq!(name.title.as_deref(), Some("Title"));
+        let name = episode("Show/Show [S01E05].mkv");
+        assert_eq!((name.season, name.episodes.as_slice()), (Some(1), [5].as_slice()));
+        // A group's numbers alone still don't.
+        let name = episode("Show/[Group 2] Show - 07 [1080p].mkv");
+        assert_eq!((name.episodes.as_slice(), name.absolute), ([7].as_slice(), true));
+    }
+
+    #[test]
+    fn season_and_episode_written_as_words() {
+        let name = episode("Show/Show Season 2 Episode 5.mkv");
+        assert_eq!((name.season, name.episodes.as_slice(), name.absolute), (Some(2), [5].as_slice(), false));
+    }
+
+    #[test]
+    fn a_location_that_is_the_show_leaves_its_name_to_the_catalog() {
+        let first = episode("Season 1/01 - Good News.mkv");
+        let second = episode("Season 1/S01E02.mkv");
+        assert_eq!((first.show.as_str(), second.show.as_str()), ("", ""), "one show, the location's");
+        assert_eq!(first.show_folder, "");
     }
 }

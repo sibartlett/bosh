@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT 1 AS \"x!: i64\" FROM works WHERE id = ?1 AND origin = 'unidentified'\n             AND NOT EXISTS (SELECT 1 FROM copies c JOIN works w ON w.id = c.work_id\n                             WHERE w.root_id = ?1 AND c.work_by_owner = 1)",
+  "describe": {
+    "columns": [
+      {
+        "name": "x!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "566153490349adfb2a918e6250f9710050fb0231cc88ca9fab90ed319d019387"
+}

@@ -386,3 +386,79 @@ async fn pictures_go_to_the_episode_its_season_and_its_show() {
     assert_eq!(artwork("season").await, ["poster 680"]);
     assert_eq!(artwork("show").await, ["backdrop 1920", "poster 1000"]);
 }
+
+#[tokio::test]
+async fn an_episode_moved_into_another_shows_folder_is_that_shows() {
+    let s = setup().await;
+    s.file("Wrong Show/Season 1/X - S01E01.mkv");
+    s.file("Right Show/Season 1/Right Show - S01E02.mkv");
+    s.scan().await;
+    s.rename("Wrong Show/Season 1/X - S01E01.mkv", "Right Show/Season 1/X - S01E01.mkv");
+    s.scan().await;
+    assert_eq!(
+        s.episodes().await,
+        [
+            "Right Show | Season 1 | E1 Episode 1: 1",
+            "Right Show | Season 1 | E2 Episode 2: 1",
+            "Wrong Show | Season 1 | E1 Episode 1: 0",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_tvshow_nfo_found_later_gives_its_show_its_ids() {
+    let s = setup().await;
+    s.file("Severance/Season 1/Severance - S01E01.mkv");
+    s.scan().await;
+    assert!(s.show_ids("Severance").await.is_empty());
+    s.text("Severance/tvshow.nfo", "<tvshow><title>Severance</title><uniqueid type=\"tmdb\">95396</uniqueid></tvshow>");
+    s.scan().await;
+    assert_eq!(s.show_ids("Severance").await, [("tmdb".to_owned(), "95396".to_owned())]);
+    // A new episode joins it, not a show of its own.
+    s.file("Severance/Season 1/Severance - S01E02.mkv");
+    s.scan().await;
+    let shows: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM works WHERE kind = 'show'").fetch_one(s.db.read()).await.unwrap();
+    assert_eq!(shows, 1);
+}
+
+#[tokio::test]
+async fn a_double_episode_written_again_as_another_leaves_its_second() {
+    let s = setup().await;
+    s.file("Lost/Season 1/Lost - S01E01-E02.mkv");
+    s.scan().await;
+    s.rename("Lost/Season 1/Lost - S01E01-E02.mkv", "Lost/Season 1/Lost - S01E03.mkv");
+    s.scan().await;
+    let rows: Vec<(Option<i64>, i64)> = sqlx::query_as(
+        r#"SELECT e."index", IFNULL((SELECT SUM(lw.copies) FROM library_works lw WHERE lw.work_id = e.id), 0)
+           FROM works e WHERE e.kind = 'episode' ORDER BY e."index""#,
+    )
+    .fetch_all(s.db.read())
+    .await
+    .unwrap();
+    assert_eq!(rows, [(Some(1), 0), (Some(2), 0), (Some(3), 1)], "neither the first nor the second is here");
+}
+
+#[tokio::test]
+async fn episodes_without_numbers_are_their_seasons() {
+    let s = setup().await;
+    s.file("Show/Season 1/Behind the Scenes.mkv");
+    s.file("Show/Season 2/Behind the Scenes.mkv");
+    s.scan().await;
+    assert_eq!(
+        s.episodes().await,
+        ["Show | Season 1 | - Behind the Scenes: 1", "Show | Season 2 | - Behind the Scenes: 1"]
+    );
+}
+
+#[tokio::test]
+async fn a_location_that_is_the_show_is_one_show_named_after_it() {
+    let s = setup().await;
+    s.file("Season 1/01 - Good News.mkv");
+    s.file("Season 1/S01E02.mkv");
+    s.scan().await;
+    let titles: Vec<String> =
+        sqlx::query_scalar("SELECT title FROM works WHERE kind = 'show'").fetch_all(s.db.read()).await.unwrap();
+    let folder = s.media.path().file_name().unwrap().to_str().unwrap().to_owned();
+    assert_eq!(titles, [folder]);
+}

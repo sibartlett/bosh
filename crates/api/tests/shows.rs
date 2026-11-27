@@ -382,6 +382,16 @@ async fn a_shows_match_is_fixed_by_hand_with_its_seasons() {
     assert_eq!(by_tvdb["items"][0]["id"], "95396", "{by_tvdb}");
     let movies_only = s.send(Method::GET, "/api/v1/metadata/candidates?provider=tvdb&id=371980", None).await;
     assert_eq!(movies_only.status(), StatusCode::UNPROCESSABLE_ENTITY, "a movie has no TVDB id here");
+    // An episode or a season is matched with its show.
+    let episode = s.work("episode", "Half Loop").await;
+    let response = s
+        .send(
+            Method::POST,
+            &format!("/api/v1/works/{episode}/match"),
+            Some(json!({ "provider": "tmdb", "id": "95396" })),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
     let bad = s.send(Method::GET, "/api/v1/metadata/candidates?title=Severance&kind=album", None).await;
     assert_eq!(bad.status(), StatusCode::UNPROCESSABLE_ENTITY);
 

@@ -327,9 +327,13 @@ catalog's `shows.rs`):
 - **Layouts**: `Show (Year)/Season N/…`, `Specials` and `Season 0`, and
   flat folders (`Show (Year)/Show S01E02.mkv`). The show folder is the
   first folder under the location (a season folder's parent where the
-  file is deeper).
-- **Names**: `S01E02`, `s1e2`, `1x02`; several episodes as `S01E01-E02`,
-  `S01E01E02` or `S01E01-02`; a bare number (`Show - 012`) as an absolute
+  file is deeper); a location whose seasons' folders are at its root is
+  the show, named after the location's folder where the files don't
+  name it.
+- **Names**: `S01E02`, `s1e2`, `1x02`, `Season 1 Episode 2`, also in
+  brackets (`[02x05]`, where a bracket's other numbers are a group's and
+  don't count); several episodes as `S01E01-E02`, `S01E01E02`,
+  `S01E01-02` or `1x01x02` (a codec's `x264` after a separator is none); a bare number (`Show - 012`) as an absolute
   number, only when there's no season folder; a date (`2026-11-22`,
   `2026.11.22`) as a daily show's. The episode's title is what follows
   its number. Parts as for movies (`- pt1`, `cd2`), each a part of the
@@ -337,7 +341,10 @@ catalog's `shows.rs`):
 - **Ids in the show folder's name**: Plex's `{tmdb-1396}`, `{tvdb-81189}`,
   `{imdb-tt0903747}` and Jellyfin's `[tmdbid-1396]`, `[tvdbid-81189]`,
   `[imdbid-tt0903747]`, with `-` or `=`, in any case; a season folder
-  under it takes them. A `tvshow.nfo`'s ids are taken whole instead.
+  under it takes them. A `tvshow.nfo`'s ids are taken whole instead; one
+  found or changed later gives the show its ids, merges it into the show
+  that has them, or, where the show's own disagree (a match found by
+  searching), moves its episodes to the show it names.
 - **Until matched**, an episode numbered absolutely or without a number
   is in season 1, and a dated one in the season of its year; matching
   moves them to the provider's season and number (by the absolute
@@ -349,8 +356,10 @@ catalog's `shows.rs`):
   with files in the same show folder of the same location whose ids
   don't clash, else, for a folder without ids, by a show of the same
   title (case folded) and year in the library that has no ids yet; else
-  it's a new show. An episode is found by its season and number, so a
-  file renamed or moved keeps its episode and so its watch state.
+  it's a new show. An episode is found by its season and number (one
+  without, by its title in its season), so a file renamed or moved keeps
+  its episode and so its watch state, unless it moved into another
+  show's folder: then it's that show's.
 - Not yet: punctuation folded in a show's name (only case is); splitting
   a show merged before; walking the whole library when a folder would
   join or leave a show outside what a scan looks at; `season.nfo`;
@@ -628,8 +637,11 @@ match ([web.md](web.md#a-works-page)): `/metadata/candidates`,
   its runtime where it was asked for.
 - **Shows**: Fix the match searches TMDB's shows (`kind=show` on
   `/metadata/candidates`) and takes a TheTVDB id too; choosing one
-  fetches the show and writes its seasons, merging into a show already
-  matched to it.
+  fetches the show and writes its seasons over the match before (their
+  fields and ids replaced), merging into a show already matched to it.
+  The choice is kept on its episodes' copies, so a folder whose name
+  gives other ids stays the show's. A season or an episode isn't matched
+  alone.
 - Not yet: Undo after a choice; Needs a match's list and its close calls
   are still shaped for movies (a waiting show is listed by an episode's
   file).
