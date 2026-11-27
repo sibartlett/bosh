@@ -132,7 +132,8 @@ function GuidePage({ groups, admin }: { groups: Groups; admin: boolean }) {
     q.wanted = next;
     q.queued += 1;
     void client.cancelQueries({ queryKey: startQuery.queryKey });
-    client.setQueryData<Start>(startQuery.queryKey, (was) => (was ? { ...was, groups: next, pinned: next.length > 0 } : was));
+    // None left: the administrators' Start here comes back, as the server says.
+    if (next.length > 0) client.setQueryData<Start>(startQuery.queryKey, (was) => (was ? { ...was, groups: next, pinned: true } : was));
     const name = byId.get(group)?.name ?? "";
     q.chain = q.chain.then(async () => {
       try {

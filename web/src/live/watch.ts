@@ -2,6 +2,7 @@
 // server for a session, its reports, and stopping it. Small and free of
 // the player's code, so the guide and the shell can use it.
 import { api } from "../api";
+import { closeLive } from "../player/store";
 import { deviceId, deviceProfile, type DeviceProfile } from "../profile";
 import type { components } from "../schema";
 
@@ -120,8 +121,10 @@ export async function stop(session: string, onPurpose: boolean): Promise<void> {
 
 /** The channel this browser watches now, as its player says: stopped before another profile signs in. */
 let watchingNow: string | null = null;
-/** A channel being asked for, not answered yet. */
-let asking: Promise<Asked> | null = null;
+/** Channels being asked for, not answered yet. */
+const asking = new Set<Promise<Asked>>();
+/** How long a switch of profile waits for a channel still tuning to answer. */
+const STOP_WAITS_MS = 3000;
 
 export function watchingSession(session: string | null) {
   watchingNow = session;
@@ -133,24 +136,21 @@ export function watchingSession(session: string | null) {
  * it from after.
  */
 export async function stopWatching(): Promise<void> {
-  const pending = asking;
+  // The player first, so it asks for nothing more.
+  closeLive();
   const session = watchingNow;
   watchingNow = null;
-  if (session) await stop(session, true);
-  // One still tuning is stopped once it answers, while it's still theirs.
-  if (pending) {
-    const answer = await pending;
-    if (answer.kind === "watching" && answer.watching.session !== session) await stop(answer.watching.session, true);
-  }
+  const stops = [...asking].map((pending) => pending.then((answer) => (answer.kind === "watching" ? stop(answer.watching.session, true) : undefined)));
+  if (session) stops.push(stop(session, true));
+  // One still tuning is stopped once it answers, while it's still theirs; not waited for long.
+  await Promise.race([Promise.all(stops), new Promise((done) => setTimeout(done, STOP_WAITS_MS))]);
 }
 
 /** Asks to watch `channel`: in the small player, or taking over a connection. */
 export function watch(channel: string, options: { small?: boolean; takeOver?: string | null } = {}): Promise<Asked> {
   const pending = asked(channel, options);
-  asking = pending;
-  void pending.finally(() => {
-    if (asking === pending) asking = null;
-  });
+  asking.add(pending);
+  void pending.finally(() => asking.delete(pending));
   return pending;
 }
 
