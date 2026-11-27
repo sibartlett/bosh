@@ -1573,7 +1573,9 @@ Family".
   a cell the arrows reach scrolls up out from under it. It keeps the buffer and the place behind live, and opening it again
   goes on from there. The full player's top bar is the films' too: Leave
   (it keeps playing) at the left; Keyboard shortcuts and Stop at the
-  right. A card has nothing playing, so leaving one stops the channel.
+  right. A card has nothing playing, so leaving one stops the channel;
+  a card that arrives in the small player (taken over, off air) opens the
+  player, as the bar has no room to say why.
   A film starting stops the channel, and a channel starting stops a
   film's small player.
 - **A small player holds a connection**, so "No connection free" names it

@@ -1,0 +1,124 @@
+// Watching a channel (specs/live.md#tuning, "As built: tuning"): asking the
+// server for a session, its reports, and stopping it. Small and free of
+// the player's code, so the guide and the shell can use it.
+import { api } from "../api";
+import { deviceId, deviceProfile, type DeviceProfile } from "../profile";
+import type { components } from "../schema";
+
+export type Watching = components["schemas"]["Watching"];
+export type SessionState = components["schemas"]["LiveSessionState"];
+export type PlayState = components["schemas"]["LivePlayState"];
+export type ChannelView = components["schemas"]["ChannelView"];
+export type ProgramView = components["schemas"]["ProgramView"];
+
+/** A connection in use, as `no_connection_free` says it (crates/api/src/live_watch.rs). */
+export interface Busy {
+  connection: string;
+  provider: string;
+  channel: { id: string; name: string; number?: string | null };
+  recording: boolean;
+  viewers: { name: string | null; device: string | null; small: boolean }[];
+  people: number;
+  yours: boolean;
+  can_take_over: boolean;
+}
+
+/** Why a session ended, as a `410` or a `live_session_ended` event says it. */
+export interface Ended {
+  reason: string;
+  by?: string | null;
+  channel?: string | null;
+  stopped_by?: string | null;
+  message?: string | null;
+}
+
+/** What asking to watch came to. */
+export type Asked =
+  | { kind: "watching"; watching: Watching }
+  | { kind: "busy"; connections: Busy[] }
+  | { kind: "offline" }
+  | { kind: "gone" }
+  | { kind: "failed"; message: string; status: number };
+
+/** The window event the player hears a session's end by, sent as the event stream says one. */
+export const LIVE_ENDED_EVENT = "bosh:live-session-ended";
+
+/**
+ * The browser's profile for a channel: its own, and the raw MPEG-TS where
+ * mpegts.js can play it (Media Source Extensions with H.264), so the
+ * server sends the channel as it comes when its codecs are among these.
+ */
+export function liveProfile(video?: HTMLVideoElement): DeviceProfile {
+  const profile = deviceProfile(video);
+  const mse = (globalThis as { MediaSource?: { isTypeSupported?: (type: string) => boolean } }).MediaSource;
+  const ts = typeof mse?.isTypeSupported === "function" && mse.isTypeSupported('video/mp4; codecs="avc1.42E01E,mp4a.40.2"');
+  return ts ? { ...profile, containers: [...(profile.containers ?? []), "ts"] } : profile;
+}
+
+/** Asks to watch `channel`: in the small player, or taking over a connection. */
+export async function watch(channel: string, options: { small?: boolean; takeOver?: string | null } = {}): Promise<Asked> {
+  try {
+    const { data, error, response } = await api.POST("/api/v1/live/channels/{id}/watch", {
+      params: { path: { id: channel } },
+      body: {
+        device: deviceId(),
+        profile: liveProfile(),
+        small: options.small ?? false,
+        ...(options.takeOver ? { take_over: options.takeOver } : {}),
+      },
+    });
+    if (data) return { kind: "watching", watching: data };
+    const failure = error as { code?: string; message?: string; details?: { connections?: Busy[] } } | undefined;
+    if (failure?.code === "no_connection_free") return { kind: "busy", connections: failure.details?.connections ?? [] };
+    if (response.status === 503 && failure?.code === "unavailable") return { kind: "offline" };
+    if (response.status === 404) return { kind: "gone" };
+    return { kind: "failed", message: failure?.message ?? response.statusText, status: response.status };
+  } catch (failed) {
+    return { kind: "failed", message: failed instanceof Error ? failed.message : String(failed), status: 0 };
+  }
+}
+
+/** A report's answer: the session's state, or why it ended. */
+export type Reported = { kind: "state"; state: SessionState } | { kind: "ended"; ended: Ended } | { kind: "unknown" };
+
+/** Reports where the player is: the session lives while it does (every 10 s). */
+export async function report(session: string, state: PlayState, behind_ms: number | null): Promise<Reported> {
+  try {
+    const { data, error, response } = await api.POST("/api/v1/live/sessions/{id}/report", {
+      params: { path: { id: session } },
+      body: { state, behind_ms: behind_ms === null ? null : Math.max(0, Math.round(behind_ms)) },
+    });
+    if (data) return { kind: "state", state: data };
+    if (response.status === 410 || response.status === 404) return { kind: "ended", ended: endedOf(error, response.status) };
+  } catch {
+    // Unheard: the next report tries again.
+  }
+  return { kind: "unknown" };
+}
+
+function endedOf(error: unknown, status: number): Ended {
+  const details = (error as { details?: Ended | null } | undefined)?.details;
+  if (details && typeof details.reason === "string") return details;
+  return { reason: status === 404 ? "gone" : "gone" };
+}
+
+/**
+ * Stops a session. `onPurpose`, the viewer stopped it (Stop, changing
+ * channel): its connection is let go at once. Sent so it's heard as the
+ * page goes, too.
+ */
+export async function stop(session: string, onPurpose: boolean): Promise<void> {
+  try {
+    await api.DELETE("/api/v1/live/sessions/{id}", {
+      params: { path: { id: session }, query: onPurpose ? { on_purpose: true } : {} },
+      keepalive: true,
+    });
+  } catch {
+    // Gone already, or the server out of reach: the tuner stops on its own.
+  }
+}
+
+/** A channel's label: "104 Seven", or its name. */
+export function channelLabel(channel: { name: string; number?: string | null }): string {
+  return channel.number ? `${channel.number} ${channel.name}` : channel.name;
+}

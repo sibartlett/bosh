@@ -6,7 +6,8 @@
 // on a work, from another tab, a play or a Jellyfin app; and the profile's
 // theme, fonts and text size, chosen on another screen; for administrators,
 // Activity's sessions as they change; and a stop of what this profile plays,
-// for the player to say who stopped it. While a library is scanned its pages ask again every few seconds,
+// for the player to say who stopped it; and a channel of this profile's
+// ended by someone else, for the live player to say why. While a library is scanned its pages ask again every few seconds,
 // as what it finds arrives as it goes; once it ends they stop.
 //
 // The client opens the stream again itself whenever it drops, from the
@@ -24,6 +25,7 @@ import type { Me } from "../api";
 import type { components } from "../schema";
 import { meQuery } from "../signin/session";
 import { watchChanges } from "../watchState";
+import { LIVE_ENDED_EVENT } from "../live/watch";
 import { known } from "./look";
 
 /** How long after the stream drops it's opened again, at first. */
@@ -222,6 +224,12 @@ export function Events({ profile, children }: { profile: string; children: React
           if (typeof data.session === "string" && typeof data.by === "string") {
             const detail: StoppedNote = { session: data.session, by: data.by, message: typeof data.message === "string" ? data.message : null };
             globalThis.dispatchEvent(new CustomEvent(STOPPED_EVENT, { detail }));
+          }
+          return;
+        case "live_session_ended":
+          // One of this profile's channels ended other than by its player (taken over, a recording, offline): the player says why.
+          if (typeof data.session === "string" && typeof data.reason === "string") {
+            globalThis.dispatchEvent(new CustomEvent(LIVE_ENDED_EVENT, { detail: data }));
           }
           return;
         case "backups_changed":

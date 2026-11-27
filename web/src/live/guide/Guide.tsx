@@ -1,0 +1,580 @@
+// The guide (DESIGN.md#live-tv, "The guide"; specs/web.md#live-tv): channels
+// down, time across, now marked. One panel that scrolls both ways, the
+// times and the channels kept in view. A view of more than 120 rows draws
+// only the rows on screen and six rows' worth either side, in a scroll of
+// the whole list's height, asking the server for each window of 50 as it's
+// reached, so 25,000 channels scroll as 25 do. The guide is one stop in
+// the tab order: the arrows move by program and channel, through rows not
+// drawn yet; Home and End go to a row's ends; Enter opens a program (its
+// detail) or a channel (to watch it). A number typed goes to its channel.
+import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router";
+import { count } from "../../format";
+import { Icon } from "../../ui";
+import { ChannelLogo, RegionTag } from "../parts";
+import { programLine, timeOfDay } from "../player/data";
+import type { ChannelView, ProgramView } from "../watch";
+import {
+  BLOCK,
+  blockQuery,
+  DRAW_ALL_UP_TO,
+  itemsBetween,
+  layout,
+  rowAt,
+  rowTop,
+  type Filter,
+  type GuideRow,
+  type Layout,
+  type Section,
+} from "./views";
+
+/** Pixels a minute: 5.2 on a desktop, 4 on a phone, 6 on a TV. */
+function pixelsAMinute(): number {
+  if (typeof document !== "undefined" && document.documentElement.classList.contains("tv")) return 6;
+  if (typeof globalThis.matchMedia === "function" && globalThis.matchMedia("(max-width: 680px)").matches) return 4;
+  return 5.2;
+}
+
+const HEAD_H = 36;
+const NONE_H = 44;
+/** Rows drawn beyond the screen, either side. */
+const OVER_ROWS = 6;
+const MINUTE = 60_000;
+
+/** The one cell that holds the guide's tab stop, and the time it's at (null: the channel). */
+interface Active {
+  row: number;
+  at: number | null;
+}
+
+export interface GuideHandle {
+  /** Goes to a row: scrolled into view, focused, at now (or the channel). */
+  goTo: (row: number) => void;
+}
+
+export function Guide(props: {
+  sections: Section[];
+  window: { from: number; to: number };
+  today: boolean;
+  /** How far down the guide has scrolled, for a view returned to. */
+  onProgram: (channel: ChannelView, program: ProgramView) => void;
+  onStar: (channel: ChannelView, on: boolean) => void;
+  stars: ReadonlyMap<string, boolean>;
+  /** Set to go to a row once laid out. */
+  goTo: { row: number; n: number } | null;
+  /** A heading's empty line, per section kind. */
+  noneLine: (section: Section) => string;
+  label: string;
+  admin: boolean;
+}) {
+  const { t } = useTranslation("live");
+  const navigate = useNavigate();
+  const client = useQueryClient();
+  // Callbacks the rows keep from render to render, so a row redraws only when it changes.
+  const latest = useRef(props);
+  latest.current = props;
+  const onStar = useCallback((channel: ChannelView, on: boolean) => latest.current.onStar(channel, on), []);
+  const onProgram = useCallback((channel: ChannelView, program: ProgramView) => latest.current.onProgram(channel, program), []);
+  const watch = useCallback(
+    (channel: ChannelView) =>
+      navigate(`/live/watch/${channel.id}`, { state: { name: channel.name, number: channel.number, logo: channel.logo, group: channel.group } }),
+    [navigate],
+  );
+  const onFocusKey = useCallback((key: string) => {
+    const [r, w] = key.split(":");
+    setActive({ row: Number(r), at: w === "c" ? null : Number(w) });
+  }, []);
+  const scroller = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const rowsBox = useRef<HTMLDivElement>(null);
+  const [ppm, setPpm] = useState(pixelsAMinute);
+  const [rowH, setRowH] = useState(64);
+  const [view, setView] = useState({ top: 0, height: 600 });
+  const [timesH, setTimesH] = useState(40);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const every = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(every);
+  }, []);
+
+  // Measured: the row's height as the page's CSS has it (phones, TVs), and a section heading's width.
+  useLayoutEffect(() => {
+    const element = panel.current;
+    const scroll = scroller.current;
+    if (!element || !scroll) return;
+    const measure = () => {
+      const h = parseFloat(getComputedStyle(element).getPropertyValue("--rowh"));
+      if (h > 0) setRowH(h);
+      setPpm(pixelsAMinute());
+      element.style.setProperty("--scw", `${scroll.clientWidth}px`);
+      setView({ top: scroll.scrollTop, height: scroll.clientHeight || 600 });
+      const times = element.querySelector<HTMLElement>(".lv-times");
+      if (times?.offsetHeight) setTimesH(times.offsetHeight);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(scroll);
+    return () => observer.disconnect();
+  }, []);
+
+  // ---- The rows: laid out from the sections' counts, corrected by what the server says ----
+  const [totals, setTotals] = useState<ReadonlyMap<string, number>>(new Map());
+  const sections = useMemo(
+    () => props.sections.map((s) => (totals.has(s.key) ? { ...s, total: totals.get(s.key)! } : s)),
+    [props.sections, totals],
+  );
+  const l = useMemo(() => layout(sections, rowH, HEAD_H, NONE_H), [sections, rowH]);
+  const drawAll = l.rows <= DRAW_ALL_UP_TO;
+  const y0 = drawAll ? 0 : Math.max(0, view.top - timesH - OVER_ROWS * rowH);
+  const y1 = drawAll ? l.height : view.top - timesH + view.height + OVER_ROWS * rowH;
+  const items = useMemo(() => itemsBetween(l, y0, y1), [l, y0, y1]);
+
+  // The blocks of 50 rows the items need, and a search's first, for its count.
+  const blocks = useMemo(() => {
+    const out = new Map<string, { section: Section; block: number }>();
+    for (const item of items) {
+      if (item.kind !== "row") continue;
+      const section = sections[item.section]!;
+      const block = Math.floor(item.index / BLOCK);
+      out.set(`${section.key}:${block}`, { section, block });
+    }
+    for (const section of sections) if (section.total === null) out.set(`${section.key}:0`, { section, block: 0 });
+    return [...out.entries()];
+  }, [items, sections]);
+  const results = useQueries({
+    queries: blocks.map(([, { section, block }]) => blockQuery(section.filter, block, props.window)),
+  });
+  const pages = new Map<string, GuideRow[]>();
+  blocks.forEach(([key], i) => {
+    const data = results[i]?.data;
+    if (data) pages.set(key, data.rows);
+  });
+  // What the server counts wins over the groups' counts: a favorite starred since, a search.
+  useEffect(() => {
+    let changed = false;
+    const next = new Map(totals);
+    blocks.forEach(([, { section, block }], i) => {
+      const data = results[i]?.data;
+      if (!data || block !== 0 || next.get(section.key) === data.total) return;
+      if (section.total === data.total && !next.has(section.key)) return;
+      next.set(section.key, data.total);
+      changed = true;
+    });
+    if (changed) setTotals(next);
+  });
+  useEffect(() => setTotals(new Map()), [props.sections]);
+  const failed = results.find((r) => r.error)?.error ?? null;
+
+  const rowOf = (section: Section, index: number): GuideRow | null => pages.get(`${section.key}:${Math.floor(index / BLOCK)}`)?.[index % BLOCK] ?? null;
+  const rowData = (row: number): GuideRow | null => {
+    const at = rowAt(l, row);
+    return at ? rowOf(sections[at.section]!, at.index) : null;
+  };
+
+  // ---- Scrolling: the window drawn follows; a program begun before the left edge keeps its title in view ----
+  const clipCells = () => {
+    const scroll = scroller.current;
+    const box = rowsBox.current;
+    if (!scroll || !box) return;
+    const x0 = scroll.scrollLeft;
+    for (const cell of box.querySelectorAll<HTMLElement>(".lv-cell")) {
+      const x = Number(cell.dataset.x);
+      const w = Number(cell.dataset.w);
+      const clip = Math.max(0, Math.min(x0 - x, w - 72));
+      cell.style.setProperty("--clip", `${clip}px`);
+      cell.classList.toggle("is-clipped", clip > 0 && w - clip < 160);
+    }
+  };
+  useLayoutEffect(clipCells);
+  useEffect(() => {
+    const scroll = scroller.current;
+    if (!scroll) return;
+    let frame = 0;
+    const scrolled = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        setView((v) => (v.top === scroll.scrollTop && v.height === scroll.clientHeight ? v : { top: scroll.scrollTop, height: scroll.clientHeight || v.height }));
+        clipCells();
+      });
+    };
+    scroll.addEventListener("scroll", scrolled, { passive: true });
+    return () => {
+      scroll.removeEventListener("scroll", scrolled);
+      cancelAnimationFrame(frame);
+    };
+  }, []);
+
+  // Today opens at the half hour at least 30 minutes before now, so what's
+  // on keeps its title; another day at 6 PM.
+  const width = ((props.window.to - props.window.from) / MINUTE) * ppm;
+  const xOf = (ms: number) => ((ms - props.window.from) / MINUTE) * ppm;
+  const openingLeft = () => {
+    if (props.today) {
+      const half = Math.floor((now - 30 * MINUTE) / (30 * MINUTE)) * 30 * MINUTE;
+      return Math.max(0, xOf(half));
+    }
+    const six = new Date(props.window.from);
+    six.setHours(18, 0, 0, 0);
+    return xOf(six.getTime());
+  };
+  useLayoutEffect(() => {
+    const scroll = scroller.current;
+    if (scroll) scroll.scrollLeft = openingLeft();
+  }, [props.window.from, ppm]);
+
+  // ---- The tab stop, and moving it ----
+  const [active, setActive] = useState<Active | null>(null);
+  const wantFocus = useRef(false);
+  useEffect(() => setActive(null), [props.sections, props.window.from]);
+  /** The time at the left of what's in view. */
+  const leftTime = () => props.window.from + ((scroller.current?.scrollLeft ?? 0) / ppm) * MINUTE;
+  const at = props.today ? now : leftTime();
+  /** The program of `row` at `time`: the one on then, else the next, else the last. */
+  const programAt = (programs: readonly ProgramView[], time: number): ProgramView | null => {
+    const shown = programs.filter((p) => p.stop > props.window.from && p.start < props.window.to);
+    return shown.find((p) => p.start <= time && time < p.stop) ?? shown.find((p) => p.start > time) ?? shown.at(-1) ?? null;
+  };
+  /** The key of what holds the stop in a row, as drawn. */
+  const keyIn = (row: number, time: number | null): string | null => {
+    const data = rowData(row);
+    if (!data) return null;
+    if (time === null) return `${row}:c`;
+    const program = programAt(data.programs, time);
+    return program ? `${row}:${program.start}` : `${row}:c`;
+  };
+  const drawnRows = items.filter((i): i is Extract<typeof i, { kind: "row" }> => i.kind === "row");
+  const visibleRows = drawnRows.filter((i) => i.top + rowH > view.top - timesH && i.top < view.top - timesH + view.height);
+  let stop: string | null = active ? keyIn(active.row, active.at) : null;
+  if (!stop || !drawnRows.some((i) => i.row === active?.row)) {
+    stop = null;
+    for (const item of visibleRows.length ? visibleRows : drawnRows) {
+      stop = keyIn(item.row, at);
+      if (stop) break;
+    }
+  }
+
+  /** Scrolls row `row` into view (with `time`'s cell where there's one). */
+  const reveal = (row: number, time: number | null, center = false) => {
+    const scroll = scroller.current;
+    if (!scroll) return;
+    const top = rowTop(l, row);
+    const area = scroll.clientHeight - timesH;
+    // The small player sits over the guide's foot: what's focused scrolls clear of it.
+    const mini = document.body.classList.contains("has-mini") ? Math.min(240, area / 3) : 0;
+    if (center) scroll.scrollTop = Math.max(0, top - area / 2 + rowH / 2);
+    else if (top < scroll.scrollTop) scroll.scrollTop = top;
+    else if (top + rowH > scroll.scrollTop + area - mini) scroll.scrollTop = top + rowH - area + mini;
+    if (time !== null) {
+      const data = rowData(row);
+      const program = data ? programAt(data.programs, time) : null;
+      if (program) {
+        const chw = panel.current ? parseFloat(getComputedStyle(panel.current).getPropertyValue("--chw")) || 220 : 220;
+        const x = xOf(Math.max(program.start, props.window.from));
+        const w = xOf(Math.min(program.stop, props.window.to)) - x;
+        const visible = scroll.clientWidth - chw;
+        if (x < scroll.scrollLeft) scroll.scrollLeft = x;
+        else if (x + Math.min(w, visible) > scroll.scrollLeft + visible) scroll.scrollLeft = x + Math.min(w, visible) - visible;
+      }
+    } else scroll.scrollLeft = scroll.scrollLeft;
+    setView({ top: scroll.scrollTop, height: scroll.clientHeight || view.height });
+  };
+  const moveTo = (next: Active, center = false) => {
+    wantFocus.current = true;
+    setActive(next);
+    reveal(next.row, next.at, center);
+  };
+  useLayoutEffect(() => {
+    if (!wantFocus.current || !stop) return;
+    const element = rowsBox.current?.querySelector<HTMLElement>(`[data-key="${stop}"]`);
+    if (element && active && stop === keyIn(active.row, active.at)) {
+      element.focus({ preventScroll: true });
+      wantFocus.current = false;
+    }
+  });
+  // Asked to go to a row (a number typed, Now).
+  useEffect(() => {
+    if (!props.goTo) return;
+    moveTo({ row: Math.max(0, Math.min(l.rows - 1, props.goTo.row)), at: props.today ? Date.now() : leftTime() }, true);
+  }, [props.goTo?.n]);
+
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const target = (event.target as HTMLElement).closest<HTMLElement>("[data-key]");
+    if (!target || event.altKey || event.ctrlKey || event.metaKey) return;
+    const [rowText, which] = (target.dataset.key ?? "").split(":");
+    const row = Number(rowText);
+    const data = rowData(row);
+    const programs = (data?.programs ?? []).filter((p) => p.stop > props.window.from && p.start < props.window.to);
+    const here = which === "c" ? -1 : programs.findIndex((p) => String(p.start) === which);
+    const current = here >= 0 ? programs[here]! : null;
+    // Up and down keep to the time of what's focused (as much of it as is in view).
+    const mid = current ? Math.max(current.start, Math.min(leftTime() + 20 * MINUTE, current.stop - 1)) : null;
+    const page = Math.max(1, Math.floor((view.height - timesH) / rowH) - 1);
+    let next: Active | null = null;
+    switch (event.key) {
+      case "ArrowRight":
+        if (here < 0) next = programs.length ? { row, at: (programAt(programs, at) ?? programs[0]!).start } : null;
+        else if (here < programs.length - 1) next = { row, at: programs[here + 1]!.start };
+        break;
+      case "ArrowLeft":
+        if (here > 0) next = { row, at: programs[here - 1]!.start };
+        else if (here === 0) next = { row, at: null };
+        break;
+      case "ArrowDown":
+      case "ArrowUp":
+      case "PageDown":
+      case "PageUp": {
+        const by = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : event.key === "PageDown" ? page : -page;
+        const to = Math.max(0, Math.min(l.rows - 1, row + by));
+        if (to !== row) next = { row: to, at: mid };
+        break;
+      }
+      case "Home":
+        next = { row, at: null };
+        break;
+      case "End":
+        if (programs.length) next = { row, at: programs.at(-1)!.start };
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    if (next) moveTo(next);
+  };
+
+  // ---- Drawn ----
+  const ticks: { x: number; label: string }[] = [];
+  const nowX = props.today ? xOf(now) : null;
+  for (let ms = props.window.from; ms < props.window.to; ms += 30 * MINUTE) {
+    const x = xOf(ms);
+    // A half hour's mark gives way to the now flag when they'd touch.
+    const near = nowX !== null && Math.abs(nowX - x) < 70;
+    ticks.push({ x, label: near ? "" : timeOfDay(ms) });
+  }
+
+  return (
+    <>
+      {failed && (
+        <p role="alert" className="lv-notice trouble">
+          <Icon name="alert" className="lv-icon" />
+          <span>{failed.message}</span>
+          <button type="button" className="lv-btn secondary small" onClick={() => void client.refetchQueries({ queryKey: ["live", "guide", "rows"] })}>
+            {t("guide.tryAgain")}
+          </button>
+        </p>
+      )}
+      <div ref={panel} className="lv-guide" style={{ "--w": `${width}px`, "--ppm": `${ppm}px` } as CSSProperties}>
+        <div ref={scroller} className="lv-guide-scroll" tabIndex={-1} onKeyDown={onKeyDown}>
+          <div className="lv-times" aria-hidden="true">
+            <span className="lv-corner">{props.label}</span>
+            <div className="lv-ticks" style={{ width }}>
+              {ticks.map((tick) => (
+                <span key={tick.x} className="lv-tick" style={{ left: tick.x }}>
+                  {tick.label}
+                </span>
+              ))}
+              {nowX !== null && nowX >= 0 && nowX <= width && (
+                <span className="lv-now-flag" style={{ left: nowX }}>
+                  {timeOfDay(now)}
+                </span>
+              )}
+            </div>
+          </div>
+          <div ref={rowsBox} className="lv-rows" role="grid" aria-label={props.label} aria-rowcount={l.rows} style={{ height: l.height }}>
+            {items.map((item) => {
+              const section = sections[item.section]!;
+              if (item.kind === "head")
+                return (
+                  <div key={`h:${section.key}`} className="lv-item" role="none" style={{ top: item.top }}>
+                   <div className="lv-sect-head" role="row">
+                    <h2 role="rowheader">
+                      {section.kind === "favorites" && <Icon name="star" className="lv-icon fill-current" />}
+                      <RegionTag region={section.region} className="lv-region" />
+                      <span className="lv-sect-name">{section.title}</span>
+                      <small>{section.total === null ? "" : count(section.total)}</small>
+                    </h2>
+                   </div>
+                  </div>
+                );
+              if (item.kind === "none")
+                return (
+                  <div key={`n:${section.key}`} className="lv-item" role="none" style={{ top: item.top }}>
+                    <p className="lv-sect-none">{props.noneLine(section)}</p>
+                  </div>
+                );
+              const data = rowOf(section, item.index);
+              return (
+                <Row
+                  key={`r:${section.key}:${item.index}`}
+                  row={item.row}
+                  top={item.top}
+                  data={data}
+                  window={props.window}
+                  ppm={ppm}
+                  now={now}
+                  today={props.today}
+                  width={width}
+                  stop={stop?.startsWith(`${item.row}:`) ? stop : null}
+                  star={data ? (props.stars.get(data.channel.id) ?? data.channel.favorite) : false}
+                  admin={props.admin}
+                  onStar={onStar}
+                  onProgram={onProgram}
+                  onWatch={watch}
+                  onFocusKey={onFocusKey}
+                />
+              );
+            })}
+            {nowX !== null && <span className="lv-now-line" style={{ left: `calc(var(--chw) + ${nowX}px)` }} aria-hidden="true" />}
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
+/** A row of the guide: the channel, and its programs across the day. */
+const Row = memo(function Row(props: {
+  row: number;
+  top: number;
+  data: GuideRow | null;
+  window: { from: number; to: number };
+  ppm: number;
+  now: number;
+  today: boolean;
+  width: number;
+  stop: string | null;
+  star: boolean;
+  admin: boolean;
+  onStar: (channel: ChannelView, on: boolean) => void;
+  onProgram: (channel: ChannelView, program: ProgramView) => void;
+  onWatch: (channel: ChannelView) => void;
+  onFocusKey: (key: string) => void;
+}) {
+  const { t } = useTranslation("live");
+  const { data, window, ppm } = props;
+  if (!data)
+    return (
+      <div className="lv-item" role="none" style={{ top: props.top }}>
+      <div className="lv-row is-loading" role="row" aria-rowindex={props.row + 1}>
+        <div className="lv-chan" role="rowheader">
+          <span className="lv-chan-link" aria-busy="true">
+            <span className="lv-skel lv-skel-logo" />
+            <span className="lv-skel lv-skel-name" />
+          </span>
+        </div>
+        <div className="lv-track" />
+      </div>
+      </div>
+    );
+  const { channel } = data;
+  const xOf = (ms: number) => ((ms - window.from) / MINUTE) * ppm;
+  const programs = data.programs.filter((p) => p.stop > window.from && p.start < window.to);
+  const lastEnd = programs.length ? Math.max(...programs.map((p) => p.stop)) : window.from;
+  const key = (which: string) => `${props.row}:${which}`;
+  const label = channel.number ? `${channel.number} ${channel.name}` : channel.name;
+  return (
+    <div className="lv-item" role="none" style={{ top: props.top }}>
+    <div className={channel.offline ? "lv-row is-offline" : "lv-row"} role="row" aria-rowindex={props.row + 1}>
+      <div className="lv-chan" role="rowheader">
+        <a
+          className="lv-chan-link"
+          href={`/live/watch/${channel.id}`}
+          data-key={key("c")}
+          tabIndex={props.stop === key("c") ? 0 : -1}
+          aria-label={channel.offline ? t("guide.watchOffline", { name: label }) : t("guide.watch", { name: label })}
+          onFocus={() => props.onFocusKey(key("c"))}
+          onClick={(event) => {
+            event.preventDefault();
+            props.onWatch(channel);
+          }}
+        >
+          <ChannelLogo id={channel.id} name={channel.name} logo={channel.logo} offline={channel.offline} className="lv-logo" />
+          <span className="lv-chan-text">
+            {channel.number && <b>{channel.number}</b>}
+            <span>{channel.name}</span>
+            {channel.offline && <small className="lv-off">{t("guide.offline")}</small>}
+          </span>
+        </a>
+        <button
+          type="button"
+          className="lv-star"
+          tabIndex={-1}
+          aria-pressed={props.star}
+          aria-label={props.star ? t("guide.unstar", { name: channel.name }) : t("guide.star", { name: channel.name })}
+          title={props.star ? t("guide.unstarShort") : t("guide.starShort")}
+          onClick={() => props.onStar(channel, !props.star)}
+        >
+          <Icon name="star" className={props.star ? "lv-icon fill-current" : "lv-icon"} />
+        </button>
+      </div>
+      <div className="lv-track" role="presentation">
+        {programs.map((p) => {
+          const x = xOf(Math.max(p.start, window.from));
+          const w = Math.max(2, xOf(Math.min(p.stop, window.to)) - x - 2);
+          const past = props.now >= p.stop;
+          const on = p.start <= props.now && props.now < p.stop;
+          const left = Math.max(1, Math.round((p.stop - props.now) / MINUTE));
+          const line = programLine(p);
+          const words = [p.title, line, t("guide.at", { time: timeOfDay(p.start) })];
+          if (on) words.push(t("guide.onNow", { count: left }));
+          if (p.new) words.push(t("guide.new"));
+          if (p.live) words.push(t("guide.live"));
+          return (
+            <button
+              key={p.start}
+              type="button"
+              role="gridcell"
+              className={["lv-cell", on && "is-now", past && "is-past"].filter(Boolean).join(" ")}
+              style={{ left: x, width: w }}
+              data-x={x}
+              data-w={w}
+              data-key={key(String(p.start))}
+              tabIndex={props.stop === key(String(p.start)) ? 0 : -1}
+              aria-label={words.join(", ")}
+              onFocus={() => props.onFocusKey(key(String(p.start)))}
+              onClick={() => props.onProgram(channel, p)}
+            >
+              <span className="lv-cell-text">
+                <strong>{p.title}</strong>
+                <small>
+                  {on ? t("guide.left", { count: left }) : timeOfDay(p.start)}
+                  {line && w > 120 ? ` · ${line}` : ""}
+                </small>
+              </span>
+              {(p.new || p.live) && w > 100 && (
+                <span className="lv-cell-tags">
+                  {p.new && <span className="lv-tag">{t("guide.newTag")}</span>}
+                  {p.live && <span className="lv-tag">{t("guide.liveTag")}</span>}
+                </span>
+              )}
+              {on && <span className="lv-cell-progress" style={{ width: `${((props.now - p.start) / (p.stop - p.start)) * 100}%` }} />}
+            </button>
+          );
+        })}
+        {programs.length === 0 ? (
+          <span className="lv-noguide" style={{ left: 0, width: props.width - 2 }}>
+            <span className="lv-noguide-text">
+              {t("guide.noGuide")}
+              <small>{props.admin ? t("guide.noGuideAdmin") : t("guide.noGuideLine")}</small>
+            </span>
+          </span>
+        ) : (
+          lastEnd < window.to &&
+          lastEnd > props.now && (
+            <span className="lv-noguide is-end" style={{ left: xOf(lastEnd), width: Math.max(0, xOf(window.to) - xOf(lastEnd) - 2) }}>
+              <span className="lv-noguide-text">
+                {t("guide.ends")}
+                <small>{t("guide.endsLine")}</small>
+              </span>
+            </span>
+          )
+        )}
+      </div>
+    </div>
+    </div>
+  );
+});
+
+export type { Filter, Layout };

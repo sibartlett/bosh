@@ -10,7 +10,7 @@ import type { Me } from "./api";
 import { ConfirmAdmin } from "./confirm/ConfirmAdmin";
 import { HomePage } from "./home";
 import { useLanguage, withWords, type Language } from "./i18n";
-import { PlayerLayer, PlayerRoute } from "./player/layer";
+import { LiveRoute, PlayerLayer, PlayerRoute } from "./player/layer";
 import { LibraryPage } from "./library";
 import { PersonPage } from "./person";
 import { RemoteLink } from "./remote/RemoteLink";
@@ -100,6 +100,10 @@ function Pages() {
       <Route
         path="/play/:work"
         element={<SignedIn>{() => <PlayerRoute />}</SignedIn>}
+      />
+      <Route
+        path="/live/watch/:channel"
+        element={<SignedIn>{() => <LiveRoute />}</SignedIn>}
       />
       {/* One shell for every page in it, kept as pages change. */}
       <Route element={<InShell />}>

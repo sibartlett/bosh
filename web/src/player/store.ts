@@ -75,6 +75,8 @@ export function openPlayer(work: string, opened: Opened | null) {
   // The same opening again (an effect run twice) is the one playing.
   if (playing?.work === work && (playing.opened === opened || !choosesOther(opened, now ?? playing.opened))) return;
   openings += 1;
+  // One thing plays at a time: a channel stops for a film.
+  if (watching) setWatching(null);
   set({ work, opened, key: openings });
 }
 
@@ -155,6 +157,76 @@ export function usePlayingSession(): string | null {
       return () => void sessionListeners.delete(listener);
     },
     () => session,
+    () => null,
+  );
+}
+
+/**
+ * The channel watched in this browser (specs/web.md#live-tv), kept while
+ * the person browses as the small player, as a film is: one thing plays
+ * at a time, so opening one closes the other. `key` tells one opening from
+ * the next, so changing channel in the player keeps it while opening one
+ * from the guide again starts afresh.
+ */
+export interface Watching {
+  channel: string;
+  /** What the page that opened it knew of the channel, to draw before the server answers. */
+  opened: WatchOpened | null;
+  key: number;
+}
+
+/** A channel as the guide had it. */
+export interface WatchOpened {
+  name?: string;
+  number?: string | null;
+  logo?: boolean;
+  group?: string | null;
+}
+
+let watching: Watching | null = null;
+const watchListeners = new Set<() => void>();
+
+function setWatching(next: Watching | null) {
+  watching = next;
+  for (const listener of watchListeners) listener();
+}
+
+/**
+ * Watches `channel`: the one watched already goes on (the small player
+ * brought back); another starts afresh. A film playing stops.
+ */
+export function openLive(channel: string, opened: WatchOpened | null) {
+  if (watching?.channel === channel) {
+    if (opened && !watching.opened) setWatching({ ...watching, opened });
+    return;
+  }
+  if (playing) set(null);
+  openings += 1;
+  setWatching({ channel, opened, key: openings });
+}
+
+/**
+ * The player changed channel itself (channel up, the guide over the
+ * picture): the same opening goes on, on the new channel.
+ */
+export function changeLive(channel: string, opened: WatchOpened | null) {
+  if (!watching) return openLive(channel, opened);
+  if (watching.channel === channel) return;
+  setWatching({ channel, opened, key: watching.key });
+}
+
+/** Stops the channel and closes its player; given `key`, only while that opening plays. */
+export function closeLive(key?: number) {
+  if (watching && (key === undefined || watching.key === key)) setWatching(null);
+}
+
+export function useWatching(): Watching | null {
+  return useSyncExternalStore(
+    (listener) => {
+      watchListeners.add(listener);
+      return () => void watchListeners.delete(listener);
+    },
+    () => watching,
     () => null,
   );
 }
