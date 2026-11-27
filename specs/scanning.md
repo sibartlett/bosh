@@ -639,8 +639,10 @@ match ([web.md](web.md#a-works-page)): `/metadata/candidates`,
   `/metadata/candidates`) and takes a TheTVDB id too; choosing one
   fetches the show and writes its seasons over the match before (their
   fields and ids replaced), merging into a show already matched to it.
-  The choice is kept on its episodes' copies, so a folder whose name
-  gives other ids stays the show's. A season or an episode isn't matched
+  The choice is kept on the show (`works.match_by_owner`), so a folder
+  whose name gives other ids stays the show's (those ids aren't added to
+  it), while its episodes' files still move between episodes as their
+  names say. A season or an episode isn't matched
   alone.
 - Not yet: Undo after a choice; Needs a match's list and its close calls
   are still shaped for movies (a waiting show is listed by an episode's

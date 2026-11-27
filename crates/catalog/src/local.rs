@@ -406,7 +406,7 @@ impl Catalog {
         let copy = sqlx::query!(
             r#"SELECT c.id AS "id!: Uuid", c.work_id AS "work!: Uuid", c.work_by_owner AS "by_owner!: bool", w.kind
                FROM copy_parts p JOIN copies c ON c.id = p.copy_id JOIN works w ON w.id = c.work_id
-               WHERE p.file_id = ?1 AND c.origin = 'scanned' ORDER BY c.id LIMIT 1"#,
+               WHERE p.file_id = ?1 AND c.origin = 'scanned' AND c.part_of IS NULL ORDER BY c.id LIMIT 1"#,
             file
         )
         .fetch_optional(&mut *tx)
@@ -422,7 +422,7 @@ impl Catalog {
         // An episode's NFO ids are its show's (a `tvshow.nfo`'s): its show
         // takes them, or the episode goes to the show that has them.
         if let Some(nfo) = nfo.filter(|nfo| !nfo.ids.is_empty() && copy.kind == "episode" && !copy.by_owner) {
-            work = Some(self.take_show_ids(&mut tx, file, copy.id, copy.work, nfo, seq, now).await?);
+            work = Some(self.take_show_ids(&mut tx, file, copy.id, copy.work, nfo, name_of, seq, now).await?);
         }
         if let Some(nfo) = nfo.filter(|nfo| !nfo.ids.is_empty() && copy.kind != "episode") {
             work = if copy.by_owner {
@@ -573,6 +573,7 @@ impl Catalog {
         copy: Uuid,
         episode: Uuid,
         nfo: &NfoSidecar,
+        name_of: NameOf<'_>,
         seq: i64,
         now: i64,
     ) -> Result<Uuid, CatalogError> {
@@ -609,10 +610,13 @@ impl Catalog {
             }
         }
         match other {
+            // The owner keeps the two apart: the NFO says nothing of it.
+            Some(other) if kept_apart(tx, show.id, other).await? => return Ok(episode),
             Some(other) => {
                 let theirs = ids_of(tx, other).await?;
-                if !clash(&has, &theirs) && !kept_apart(tx, show.id, other).await? {
+                if !clash(&has, &theirs) && !clash(&owned, &theirs) {
                     merge(tx, show.id, other, seq, now).await?;
+                    add_ids(tx, other, "show", &owned, seq).await?;
                     local_artwork(tx, &self.context, other).await?;
                     return Ok(sqlx::query_scalar!(r#"SELECT work_id AS "w!: Uuid" FROM copies WHERE id = ?1"#, copy)
                         .fetch_one(&mut **tx)
@@ -628,8 +632,8 @@ impl Catalog {
         let library = library_of_file(tx, file).await?;
         let guess = Guess {
             kind: "episode",
+            year: if nfo.title.is_some() { nfo.year } else { show.year.and_then(|y| i32::try_from(y).ok()) },
             title: nfo.title.clone().unwrap_or(show.title),
-            year: nfo.year.or(show.year.and_then(|y| i32::try_from(y).ok())),
             ids,
             edition: None,
             episode: None,
@@ -662,6 +666,10 @@ impl Catalog {
             }
             if at == 0 {
                 placed = to;
+                // What the file's NFO gave the episode it left goes with it.
+                let others = others_of(tx, from, file).await?;
+                let keep = |field: &str| others.gives.iter().any(|f| f == field);
+                forget(tx, from, &keep, !others.locked, name_of, seq).await?;
             }
         }
         for changed in [show.id, into] {

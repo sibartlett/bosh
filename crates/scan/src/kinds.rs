@@ -132,6 +132,27 @@ fn episode_guess(name: &EpisodeName, nfo: Option<&NfoSidecar>) -> Guess {
     Guess { kind: "episode", title, year, ids, edition: None, episode: Some(episode) }
 }
 
+/// For a location that is the show (its seasons' folders at its root),
+/// whose files' names don't name it: the show's title and year from the
+/// location's folder (`root`), and the ids in its name where the guess has
+/// none of its own (a `tvshow.nfo`'s).
+pub(crate) fn name_from_location(guess: &mut Guess, root: &str, max_year: i32) {
+    let Some(episode) = &guess.episode else { return };
+    if !guess.title.is_empty() || !episode.show_folder.is_empty() {
+        return;
+    }
+    let folder = root.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or_default();
+    let (title, year) = names::title_and_year(folder, max_year);
+    guess.title = title;
+    guess.year = guess.year.or(year);
+    if guess.ids.is_empty() {
+        let (tmdb, imdb) = names::extract_ids(folder);
+        guess.ids.extend(tmdb.map(|id| ("tmdb", id.to_string())));
+        guess.ids.extend(episodes::tvdb_of(folder).map(|id| ("tvdb", id.to_string())));
+        guess.ids.extend(imdb.map(|id| ("imdb", id)));
+    }
+}
+
 /// Whether the NFO at `path` is a show folder's `tvshow.nfo`.
 pub(crate) fn is_show_nfo(path: &str) -> bool {
     path.rsplit('/').next().is_some_and(|name| name.eq_ignore_ascii_case("tvshow.nfo"))
@@ -165,5 +186,13 @@ mod tests {
         // An episode's own NFO, without its show's, leaves the folder's.
         let own = NfoSidecar { path: "x/Severance - S01E02.nfo".into(), ..NfoSidecar::default() };
         assert_eq!(name.guess(Some(&own)).ids, vec![("tvdb", "371980".to_owned())]);
+    }
+
+    #[test]
+    fn a_location_that_is_the_show_names_it() {
+        let mut guess = Kind::Shows.parse("Season 1/S01E02.mkv", 2028).guess(None);
+        name_from_location(&mut guess, "/media/Severance (2022) {tmdb-95396}/", 2028);
+        assert_eq!((guess.title.as_str(), guess.year), ("Severance", Some(2022)));
+        assert_eq!(guess.ids, vec![("tmdb", "95396".to_owned())]);
     }
 }

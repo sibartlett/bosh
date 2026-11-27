@@ -37,6 +37,32 @@ pub struct EpisodeGuess {
     pub show_folder: String,
 }
 
+/// The shows with files in the show folder `episode` names, the one with
+/// the most first, leaving out the copies of the file `except`.
+async fn folder_shows(
+    tx: &mut Transaction<'static, Sqlite>,
+    library: &Library,
+    episode: &EpisodeGuess,
+    except: Option<Uuid>,
+) -> Result<Vec<Uuid>, CatalogError> {
+    if episode.show_folder.is_empty() {
+        return Ok(Vec::new());
+    }
+    let pattern = format!("{}/%", like_escaped(&episode.show_folder));
+    Ok(sqlx::query_scalar!(
+        r#"SELECT w.root_id AS "w!: Uuid" FROM files f
+           JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id JOIN works w ON w.id = c.work_id
+           WHERE f.location_id = ?1 AND f.path LIKE ?2 ESCAPE '\' AND w.kind = 'episode' AND c.origin = 'scanned'
+             AND c.id NOT IN (SELECT q.copy_id FROM copy_parts q WHERE q.file_id = ?3)
+           GROUP BY w.root_id ORDER BY COUNT(*) DESC, w.root_id LIMIT 4"#,
+        library.location,
+        pattern,
+        except
+    )
+    .fetch_all(&mut **tx)
+    .await?)
+}
+
 /// The show a file of `guess` is of, when there's one: one with an id
 /// the name gives; one whose episodes have files in the same show folder
 /// of the same location (the most of them), unless its ids say it's
@@ -65,20 +91,7 @@ pub(crate) async fn find_show(
         }
     }
     if !episode.show_folder.is_empty() {
-        let pattern = format!("{}/%", like_escaped(&episode.show_folder));
-        let found = sqlx::query_scalar!(
-            r#"SELECT w.root_id AS "w!: Uuid" FROM files f
-               JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id JOIN works w ON w.id = c.work_id
-               WHERE f.location_id = ?1 AND f.path LIKE ?2 ESCAPE '\' AND w.kind = 'episode' AND c.origin = 'scanned'
-                 AND c.id NOT IN (SELECT q.copy_id FROM copy_parts q WHERE q.file_id = ?3)
-               GROUP BY w.root_id ORDER BY COUNT(*) DESC, w.root_id LIMIT 4"#,
-            library.location,
-            pattern,
-            except
-        )
-        .fetch_all(&mut **tx)
-        .await?;
-        for show in found {
+        for show in folder_shows(tx, library, episode, except).await? {
             // A show the owner matched by hand keeps its folder whatever
             // ids the folder's name gives.
             if !ids_clash(tx, show, guess).await? || owners_show(tx, show).await? {
@@ -407,8 +420,13 @@ pub(crate) async fn set_number(
 /// Gives `show` the ids `guess` names that no other show has.
 async fn add_show_ids(tx: &mut Transaction<'static, Sqlite>, show: Uuid, guess: &Guess) -> Result<(), CatalogError> {
     for (provider, value) in &guess.ids {
+        // Not one of a provider the show has another of (a folder's name
+        // the owner's match put right).
         sqlx::query!(
-            "INSERT INTO work_ids (provider, kind, value, work_id) VALUES (?1, 'show', ?2, ?3) ON CONFLICT DO NOTHING",
+            "INSERT INTO work_ids (provider, kind, value, work_id)
+             SELECT ?1, 'show', ?2, ?3
+             WHERE NOT EXISTS (SELECT 1 FROM work_ids WHERE work_id = ?3 AND provider = ?1 AND value <> ?2)
+             ON CONFLICT DO NOTHING",
             provider,
             value,
             show
@@ -419,17 +437,12 @@ async fn add_show_ids(tx: &mut Transaction<'static, Sqlite>, show: Uuid, guess: 
     Ok(())
 }
 
-/// Whether the owner matched `show` by hand: its episodes' copies are
-/// its by the owner.
+/// Whether the owner matched `show` by hand.
 async fn owners_show(tx: &mut Transaction<'static, Sqlite>, show: Uuid) -> Result<bool, CatalogError> {
-    Ok(sqlx::query_scalar!(
-        r#"SELECT 1 AS "x!: i64" FROM copies c JOIN works w ON w.id = c.work_id
-           WHERE w.root_id = ?1 AND w.kind = 'episode' AND c.work_by_owner = 1 LIMIT 1"#,
-        show
-    )
-    .fetch_optional(&mut **tx)
-    .await?
-    .is_some())
+    Ok(sqlx::query_scalar!(r#"SELECT match_by_owner AS "m!: bool" FROM works WHERE id = ?1"#, show)
+        .fetch_optional(&mut **tx)
+        .await?
+        .unwrap_or(false))
 }
 
 /// Whether `show` has an id of a provider `guess` names another of: they
@@ -523,8 +536,34 @@ pub(crate) async fn names_episode(
     } else {
         false
     };
-    // Moved to another show's folder, it's that show's.
-    Ok(numbered && find_show(tx, library, guess, episode, Some(first)).await?.is_none_or(|show| show == row.show))
+    if !numbered {
+        return Ok(false);
+    }
+    // Ids that are another show's name it.
+    for (provider, value) in &guess.ids {
+        let found = sqlx::query_scalar!(
+            r#"SELECT work_id AS "w!: Uuid" FROM work_ids WHERE provider = ?1 AND kind = 'show' AND value = ?2"#,
+            provider,
+            value
+        )
+        .fetch_optional(&mut **tx)
+        .await?;
+        if let Some(show) = found {
+            return Ok(show == row.show);
+        }
+    }
+    // Moved to another show's folder, it's that show's; in a folder its
+    // own show has files in too, it stays.
+    let shows = folder_shows(tx, library, episode, Some(first)).await?;
+    if shows.is_empty() || shows.contains(&row.show) {
+        return Ok(true);
+    }
+    for show in shows {
+        if !ids_clash(tx, show, guess).await? || owners_show(tx, show).await? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// Keeps the copies of a double episode's other episodes beside `copy`,

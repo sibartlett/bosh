@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO work_ids (provider, kind, value, work_id)\n             SELECT ?1, 'show', ?2, ?3\n             WHERE NOT EXISTS (SELECT 1 FROM work_ids WHERE work_id = ?3 AND provider = ?1 AND value <> ?2)\n             ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "3434a3c9ed2f9d1e21a77675dd29ae322f07679f58d588723b843e28ad4df12a"
+}

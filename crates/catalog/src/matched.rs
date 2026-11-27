@@ -546,13 +546,11 @@ impl Catalog {
             Some(into) => {
                 let seq = next_seq(&mut tx).await?;
                 // The owner's choice goes with its copies (scanning.md#identifying).
-                sqlx::query!(
-                    "UPDATE copies SET work_by_owner = 1 WHERE work_id IN (SELECT id FROM works WHERE root_id = ?1)",
-                    work
-                )
-                .execute(&mut *tx)
-                .await?;
+                sqlx::query!("UPDATE copies SET work_by_owner = 1 WHERE work_id = ?1", work).execute(&mut *tx).await?;
                 merge(&mut tx, work, into, seq, now).await?;
+                sqlx::query!("UPDATE works SET match_by_owner = 1 WHERE id = ?1 AND kind = 'show'", into)
+                    .execute(&mut *tx)
+                    .await?;
                 crate::local::local_artwork(&mut tx, &self.context, into).await?;
                 // A work that had the id from its name but wasn't matched
                 // yet takes the provider's metadata, as matching does.
@@ -567,9 +565,7 @@ impl Catalog {
                 if rematch {
                     // The owner's choice is never second-guessed by matching
                     // (scanning.md#identifying).
-                    sqlx::query!("UPDATE copies SET work_by_owner = 1 WHERE work_id IN (SELECT id FROM works WHERE root_id = ?1)", work)
-                        .execute(&mut *tx)
-                        .await?;
+                    owners_copies(&mut tx, work).await?;
                 }
                 Written::Matched
             }
@@ -709,8 +705,7 @@ pub(crate) async fn ids_of(
 async fn waiting(tx: &mut Transaction<'static, Sqlite>, work: Uuid) -> Result<bool, CatalogError> {
     Ok(sqlx::query_scalar!(
         r#"SELECT 1 AS "x!: i64" FROM works WHERE id = ?1 AND origin = 'unidentified'
-             AND NOT EXISTS (SELECT 1 FROM copies c JOIN works w ON w.id = c.work_id
-                             WHERE w.root_id = ?1 AND c.work_by_owner = 1)"#,
+             AND match_by_owner = 0 AND NOT EXISTS (SELECT 1 FROM copies WHERE work_id = ?1 AND work_by_owner = 1)"#,
         work
     )
     .fetch_optional(&mut **tx)

@@ -596,6 +596,9 @@ impl Scanner {
                 let files: Vec<&There> = by_key.get(key.as_str()).into_iter().flatten().map(|&n| &there[n]).collect();
                 groups.extend(group(key, &files, &missing_copies));
             }
+            for group in &mut groups {
+                kinds::name_from_location(&mut group.guess, &target.root, max_year);
+            }
             // A copy goes first to the files that stayed in it, then to
             // those that moved, which leave theirs before new files look
             // for one.

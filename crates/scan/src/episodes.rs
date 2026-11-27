@@ -68,10 +68,11 @@ static MORE_E: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)^([ ._]*-[ ._]*|[ ._]
 static MORE_DIGITS: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)^-(\d{1,3})(?:$|[^0-9a-z])"));
 /// `1x02`, and a picture's size such as `1920x1080` not.
 static CROSS: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)(?:^|[^a-z0-9])(\d{1,2})x(\d{2,3})(?:$|[^0-9a-z]|x\d)"));
-/// More episodes after one of `1x02`: `x03` straight after it, `-1x03`,
-/// `-03`, ` 1x03`; a codec's `x264` after a separator is none.
+/// More episodes after one of `1x02`: `x03` or `-03` straight after it,
+/// `-1x03`, ` - 1x03`, ` 1x03`; a codec's `x264` after a separator is
+/// none, nor a title's number after one (`1x05 - 10 Things`).
 static MORE_CROSS: LazyLock<Regex> =
-    LazyLock::new(|| re(r"(?i)^(?:x|([ ._]*-[ ._]*)(?:\d{1,2}x)?|[ ._]+\d{1,2}x)(\d{2,3})(?:$|[^0-9a-z])"));
+    LazyLock::new(|| re(r"(?i)^(?:x|-(?:\d{1,2}x)?|[ ._]*-[ ._]*\d{1,2}x|[ ._]+\d{1,2}x)(\d{2,3})(?:$|[^0-9a-z])"));
 /// `Season 2 Episode 5`, `Series 2 Ep 5`.
 static SEASON_WORD_EPISODE: LazyLock<Regex> = LazyLock::new(|| {
     re(r"(?i)(?:^|[^a-z0-9])(?:season|series)[ ._-]*(\d{1,4})[ ._-]*(?:episode|ep|e)[ ._-]*(\d{1,4})(?:$|[^0-9a-z])")
@@ -190,7 +191,7 @@ fn part_of(stem: &str) -> (Option<u32>, &str) {
     (caps[2].parse().ok().filter(|n| *n > 0), rest)
 }
 
-fn tvdb_of(name: &str) -> Option<i64> {
+pub(crate) fn tvdb_of(name: &str) -> Option<i64> {
     TVDB_ID.captures(name).and_then(|c| c[1].parse().ok()).filter(|id| *id > 0)
 }
 
@@ -323,8 +324,10 @@ fn more(text: &str, mut end: usize, first: u32, more: &Regex, ranges: bool) -> (
     loop {
         let rest = &text[end..];
         let next = more.captures(rest).and_then(|c| {
-            let dash = c.get(1).is_some_and(|d| d.as_str().contains('-'));
-            let n = c.get(2)?;
+            // A dash anywhere before the number makes a range; the number
+            // is the last group.
+            let dash = c.get(0).is_some_and(|d| d.as_str().contains('-'));
+            let n = c.get(c.len() - 1)?;
             Some((dash, n.as_str().parse::<u32>().ok()?, n.end()))
         });
         let next = next.or_else(|| {
@@ -568,6 +571,13 @@ mod tests {
         assert_eq!(name.episodes, [5, 6], "straight after it, another episode");
         let name = episode("Show/Show - 1x05-1x06 - Title.mkv");
         assert_eq!((name.episodes.as_slice(), name.title.as_deref()), ([5, 6].as_slice(), Some("Title")));
+        let name = episode("Show/Show - 1x05-07.mkv");
+        assert_eq!(name.episodes, [5, 6, 7]);
+        // A title's number isn't another episode.
+        let name = episode("Show/Show - 1x05 - 10 Things I Hate.mkv");
+        assert_eq!((name.episodes.as_slice(), name.title.as_deref()), ([5].as_slice(), Some("10 Things I Hate")));
+        let name = episode("Show/Show - 1x05 - 100 Days.mkv");
+        assert_eq!(name.episodes, [5]);
     }
 
     #[test]

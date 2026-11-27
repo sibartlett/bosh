@@ -8,6 +8,12 @@
 ALTER TABLE copies ADD COLUMN part_of BLOB REFERENCES copies (id) ON DELETE CASCADE;
 CREATE INDEX copies_part_of ON copies (part_of) WHERE part_of IS NOT NULL;
 
+-- A show the owner matched by hand (Fix the match, a close call said
+-- right): its folders stay its whatever ids their names give. A movie's
+-- choice is kept on its copies; a show's copies are its episodes', which
+-- still move between episodes as their names say.
+ALTER TABLE works ADD COLUMN match_by_owner INTEGER NOT NULL DEFAULT 0;
+
 -- A season's name ("Season 1") finds nothing worth finding: search looks
 -- for shows and episodes (catalog.md#search).
 DROP VIEW work_search_names;
