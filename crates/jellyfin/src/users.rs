@@ -260,7 +260,7 @@ struct UserPolicy {
 
 /// The token's profile as apps read a user. Nothing administers the
 /// server through this API, whatever the profile's role.
-fn user_dto(jellyfin: &Jellyfin, me: &Me) -> UserDto {
+fn user_dto(jellyfin: &Jellyfin, me: &Me, live: bool) -> UserDto {
     let now = iso(now_ms(jellyfin));
     UserDto {
         name: me.profile_name.clone(),
@@ -299,7 +299,7 @@ fn user_dto(jellyfin: &Jellyfin, me: &Me) -> UserDto {
             enable_shared_device_control: false,
             enable_remote_access: true,
             enable_live_tv_management: false,
-            enable_live_tv_access: false,
+            enable_live_tv_access: live,
             enable_media_playback: true,
             enable_audio_playback_transcoding: true,
             enable_video_playback_transcoding: true,
@@ -416,17 +416,19 @@ async fn authenticate(
         }
         Err(err) => return Err(err.into()),
     };
-    Ok(signed_in_answer(&jellyfin, client, &signed_in).into_response())
+    Ok(signed_in_answer(&jellyfin, client, &signed_in).await.into_response())
 }
 
 /// A sign-in's answer, by a password or Quick Connect: the user, the
 /// session as the app named itself, and the token.
-pub(crate) fn signed_in_answer(
+pub(crate) async fn signed_in_answer(
     jellyfin: &Jellyfin,
     client: Client,
     signed_in: &JellyfinSignedIn,
 ) -> Json<AuthenticationResult> {
-    let user = user_dto(jellyfin, &signed_in.me);
+    let me = &signed_in.me;
+    let live = crate::live_tv::watches_live(jellyfin, me.profile, me.role.is_admin()).await;
+    let user = user_dto(jellyfin, me, live);
     let now = iso(now_ms(jellyfin));
     let session_info = SessionInfo {
         id: hex(jellyfin.inner.keys.app_target(signed_in.me.account, signed_in.id)),
@@ -463,13 +465,18 @@ fn is_json(headers: &HeaderMap) -> bool {
     kind == "application/json" || kind == "text/json" || (kind.starts_with("application/") && kind.ends_with("+json"))
 }
 
-async fn me(State(jellyfin): State<Jellyfin>, Caller { token, .. }: Caller) -> JfResult<Json<UserDto>> {
-    Ok(Json(user_dto(&jellyfin, &me_of(&jellyfin, &token).await?)))
+async fn me(State(jellyfin): State<Jellyfin>, caller: Caller) -> JfResult<Json<UserDto>> {
+    Ok(Json(user_dto(&jellyfin, &me_of(&jellyfin, &caller.token).await?, live_access(&jellyfin, &caller))))
+}
+
+/// Whether the caller's profile watches Live TV here, for its policy.
+fn live_access(jellyfin: &Jellyfin, caller: &Caller) -> bool {
+    caller.limits.live.watch && crate::live_tv::has_tuning(jellyfin)
 }
 
 /// `/Users`: the token's profile alone.
-async fn users(State(jellyfin): State<Jellyfin>, Caller { token, .. }: Caller) -> JfResult<Json<[UserDto; 1]>> {
-    Ok(Json([user_dto(&jellyfin, &me_of(&jellyfin, &token).await?)]))
+async fn users(State(jellyfin): State<Jellyfin>, caller: Caller) -> JfResult<Json<[UserDto; 1]>> {
+    Ok(Json([user_dto(&jellyfin, &me_of(&jellyfin, &caller.token).await?, live_access(&jellyfin, &caller))]))
 }
 
 /// `/Users/Public`: no one. Profiles on the sign-in screen come with phase
@@ -479,15 +486,11 @@ async fn public_users() -> Json<[(); 0]> {
 }
 
 /// `/Users/{id}`: only the token's own profile.
-async fn user(
-    State(jellyfin): State<Jellyfin>,
-    Caller { token, .. }: Caller,
-    Path(id): Path<String>,
-) -> JfResult<Json<UserDto>> {
-    if parse(&id) != Some(token.profile) {
+async fn user(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<String>) -> JfResult<Json<UserDto>> {
+    if parse(&id) != Some(caller.token.profile) {
         return Err(JfError::NotFound);
     }
-    Ok(Json(user_dto(&jellyfin, &me_of(&jellyfin, &token).await?)))
+    Ok(Json(user_dto(&jellyfin, &me_of(&jellyfin, &caller.token).await?, live_access(&jellyfin, &caller))))
 }
 
 /// `POST /Sessions/Logout`: the token it was sent with ends.

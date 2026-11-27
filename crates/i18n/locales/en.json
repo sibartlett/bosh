@@ -296,7 +296,14 @@
     "unreadable": "Something failed in the server. Try again in a moment.",
     "quickConnectOff": "Quick Connect is disabled on this server.",
     "quickConnectWebOnly": "Quick Connect codes are approved in the server's web client, signed in.",
-    "noDeviceId": "The app must name its device (DeviceId in its Authorization header)."
+    "noDeviceId": "The app must name its device (DeviceId in its Authorization header).",
+    "liveTv": "Live TV",
+    "liveNoConnectionFree": "Every connection is in use, so this channel can't play now. To take one over, use the server's web client.",
+    "liveNotOpened": "This channel can't play now: it's offline, every connection is in use, or this device can't play it.",
+    "liveTakenOver": "{{by}} took over this connection to watch {{channel}}.",
+    "liveRecording": "A recording of {{channel}} needed this connection.",
+    "liveOffline": "This channel went offline: none of its feeds play now.",
+    "liveNotAllowed": "This profile can no longer watch this channel."
   },
   "remote": {
     "notThere": "That player isn't there any more.",

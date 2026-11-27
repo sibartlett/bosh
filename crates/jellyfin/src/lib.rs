@@ -21,6 +21,7 @@ mod client;
 pub mod discovery;
 mod ids;
 mod items;
+mod live_tv;
 mod play;
 mod profile;
 mod quick_connect;
@@ -165,6 +166,10 @@ struct Inner {
     session_check: OnceLock<Duration>,
     /// Set when the server stops: sockets close.
     stopping: tokio::sync::watch::Sender<bool>,
+    /// Tuning, for Live TV ([`Jellyfin::with_live`]); none without it.
+    tuning: OnceLock<live::tuning::Tuning>,
+    /// The live streams and programs given out.
+    live: Mutex<live_tv::LiveState>,
 }
 
 impl Jellyfin {
@@ -202,6 +207,8 @@ impl Jellyfin {
                 library_changes: tokio::sync::broadcast::Sender::new(LIBRARY_CHANGES_KEPT),
                 session_check: OnceLock::new(),
                 stopping: tokio::sync::watch::Sender::new(false),
+                tuning: OnceLock::new(),
+                live: Mutex::default(),
             }),
         }
     }
@@ -275,6 +282,7 @@ impl Jellyfin {
             .merge(quick_connect::routes())
             .merge(items::routes())
             .merge(shows::routes())
+            .merge(live_tv::routes())
             .merge(play::routes())
             .merge(watched::routes())
             .merge(sessions::routes())

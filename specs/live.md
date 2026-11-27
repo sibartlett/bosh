@@ -5,8 +5,10 @@ Xtream, HDHomeRun, XMLTV), lineups merged into channels, groups and their
 order, guides, a large lineup's choice, and what each profile sees, with
 its favorites and pins ([As built](#as-built)). Built (wave 2, server
 only): tuning, who gets a connection and taking one over, and the pause
-buffer ([As built: tuning](#as-built-tuning)). The player, recordings and
-Live TV through sources are to come.
+buffer ([As built: tuning](#as-built-tuning)). Built: Settings → Live TV
+in the web client, and Live TV in Jellyfin's apps, recordings apart
+([jellyfin.md](jellyfin.md#live-tv)). The player, recordings and Live TV
+through sources are to come.
 Meets LIVE-1 to LIVE-6 in the [overview](overview.md#live-tv-live). Starts
 from Pley's Live TV (its `livetv` module and the Live TV part of its API
 doc), and changes how providers combine.

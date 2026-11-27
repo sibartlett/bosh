@@ -18,8 +18,9 @@ episodes, browsed, played, in Next up and Continue Watching, and marked
 ([Shows](#shows)). Not yet: `AllowVideoStreamCopy=false` only rules out
 playing the file as it is, and `AllowAudioStreamCopy=false` isn't taken
 (converting what would be copied needs playback to take them); Quick
-Connect, sessions and remote control, discovery, music, Live TV,
-and the rest of phase 1c.
+Connect, sessions and remote control, discovery, music,
+and the rest of phase 1c. Live TV is built apart from recordings
+([Live TV](#live-tv)).
 Meets JF-1 to JF-7 in the [overview](overview.md#jellyfin-compatible-api-jf).
 Starts from Pley's Jellyfin-compatible API (its `jellyfin` module and the
 Jellyfin part of its COMPATIBILITY.md), and adds Quick Connect, Live TV,
@@ -416,6 +417,52 @@ Jellyfin's Live TV API, over the server's one Live TV area
 - Recording conflicts are worked out by the server; `Timers` show a
   recording that will be missed with its status.
 
+Built so far, in `crates/jellyfin/src/live_tv.rs`, over `live`'s app
+queries (`crates/live/src/apps.rs`):
+
+- Everything in the table but recordings. `/LiveTv/Recordings` (and its
+  `Series`, `Groups` and `Folders`), `/LiveTv/Timers` and
+  `/LiveTv/SeriesTimers` answer with empty lists, so apps' recording rows
+  stay empty rather than failing. The user's policy says
+  `EnableLiveTvManagement: false`, so apps show no record buttons.
+- Live TV is a `livetv` view, and the user's `EnableLiveTvAccess`, where
+  the profile may watch Live TV (its limits). Where it
+  can't, the view, the channels and the guide are empty, and a channel by
+  id is not found. Channels and programs open as items (`/Items/{id}`).
+- A channel's logo is its `Primary` picture, loaded without a token as
+  apps load pictures. Its tag is keyed from the logo's address, never
+  the address itself.
+- A channel's kind comes from its group's name alone; the guide's
+  categories decide only a program's (`IsMovie`, `IsSports` and the rest
+  on `/LiveTv/Programs`). Programs aren't matched to works yet, so they
+  carry no artwork or watch state.
+- Without `ChannelIds`, the guide and `Recommended` read the first 500
+  channels the profile is listed, favorites first. A program's id is
+  keyed from its channel and start, and remembered while the server runs
+  (the most recent 131,072 listed).
+- Playing: `PlaybackInfo` with `AutoOpenLiveStream` (as Swiftfin and
+  Jellyfin Web ask) tunes at once; otherwise the source says
+  `RequiresOpening` with its `OpenToken`, and `/LiveStreams/Open` tunes.
+  The `LiveStreamId` (also the `PlaySessionId`) is 128 random bits, the
+  server's; a `PlaySessionId` the app named is kept for its reports, and
+  opens no stream.
+  A device that plays the channel's codecs in MPEG-TS gets the raw stream
+  as a direct stream (`/Videos/{id}/stream.ts?LiveStreamId=`); others get
+  the transcoder's HLS as a `TranscodingUrl`. A stream request with the
+  `LiveStreamId` needs no token, as Swiftfin's player sends none.
+- Reports keep the session alive and say if it's paused. `Stopped` and
+  `/LiveStreams/Close` leave it, and the connection goes at once. A
+  report on a channel the profile may no longer see ends it. Starting a
+  film on the device ends its channel, and tuning a channel ends its
+  film.
+- **Channels in Jellyfin apps** is `live_settings.jellyfin_channels`
+  (`all` or `favorites_and_pins`) in Settings → Live TV's API. A profile
+  with no pinned groups gets its start-here groups instead. One with
+  neither, and no favorites, has no Live TV in the apps (no view, and
+  `/LiveTv/Info` off) until it stars a channel or pins a group in the web
+  client: Jellyfin's apps can't star a channel here. The web client's
+  switch for the setting comes later.
+
 ## Watch state
 
 As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
@@ -789,6 +836,13 @@ them.
   and a season's episodes, pictures, playing an episode, Continue
   Watching, Next up, marking played, Latest grouped by show, and a
   limited profile kept from a show its limits hide;
+- Swiftfin's and Jellyfin Web's Live TV calls, replayed in CI
+  (`crates/jellyfin/tests/live_tv.rs`) over a local M3U playlist, its
+  XMLTV guide and MPEG-TS feeds: the view and access, channels paged with
+  logos and what's on, the guide by body and by query, recommended,
+  playing through `PlaybackInfo` and `/LiveStreams/Open`, stopping (the
+  connection freed), zapping, no connection free, taken over, a limited
+  profile's groups, the channels setting, and 25,000 channels paged;
 - Tracearr and WatchState against a test server;
 - Seerr against a test server: setup as an administrator, importing users,
   a full and a recent sync finding a movie and a show's seasons by their
