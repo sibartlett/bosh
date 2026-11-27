@@ -634,7 +634,7 @@ async fn build(jellyfin: &Jellyfin, caller: &Caller, works: Vec<Listed>, with_so
 }
 
 /// A picture's tag: what changes when the picture does.
-fn tag(hash: &str) -> String {
+pub(crate) fn tag(hash: &str) -> String {
     hash.chars().take(32).collect()
 }
 

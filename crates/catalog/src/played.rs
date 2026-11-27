@@ -488,6 +488,19 @@ impl Catalog {
         .await?;
         Ok(rows.into_iter().map(|row| (row.work, row.duration)).collect())
     }
+
+    /// The year of each of `works` that has one.
+    pub async fn years(&self, works: &[Uuid]) -> Result<HashMap<Uuid, i64>, CatalogError> {
+        let wanted = as_json(works);
+        let rows = sqlx::query!(
+            r#"SELECT id AS "work!: Uuid", year AS "year!: i64" FROM works
+               WHERE id IN (SELECT unhex(value) FROM json_each(?1)) AND year IS NOT NULL"#,
+            wanted
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(rows.into_iter().map(|row| (row.work, row.year)).collect())
+    }
 }
 
 /// Ids as a JSON array of hex, for one query for all of them.
