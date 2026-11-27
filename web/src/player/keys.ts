@@ -18,6 +18,7 @@ export type Command =
   | "slower"
   | "faster"
   | "help"
+  | "queue"
   | { jump: number };
 
 /** Where focus is when a key is pressed. */
@@ -31,7 +32,7 @@ export interface Focus {
 }
 
 /** Keys a field keeps for itself, unless they're the player's letters. */
-const letters = new Set(["k", "K", "j", "J", "l", "L", "f", "F", "m", "M", "c", "C", "n", "N", "<", ">", "?"]);
+const letters = new Set(["k", "K", "j", "J", "l", "L", "f", "F", "m", "M", "c", "C", "n", "N", "q", "Q", "<", ">", "?"]);
 
 /** What `key` asks of the player; null for a key it leaves alone. */
 export function commandFor(key: string, focus: Focus): Command | null {
@@ -73,6 +74,9 @@ export function commandFor(key: string, focus: Focus): Command | null {
       return "slower";
     case ">":
       return "faster";
+    case "q":
+    case "Q":
+      return "queue";
     case "?":
       return "help";
   }
@@ -95,6 +99,7 @@ export const KEYS: [string[], "or" | "and" | "to" | null, KeyDoes][] = [
   [["C"], null, "subtitles"],
   [["N"], null, "next"],
   [["shift", "N"], null, "previous"],
+  [["Q"], null, "queue"],
   [["<", ">"], "and", "speed"],
   [["0", "9"], "to", "jump"],
   [["?"], null, "help"],
@@ -112,6 +117,7 @@ export type KeyDoes =
   | "subtitles"
   | "next"
   | "previous"
+  | "queue"
   | "speed"
   | "jump"
   | "help"

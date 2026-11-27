@@ -20,6 +20,7 @@ import { andList, audioLabel, date, decimal, duration, isHdr, resolution, size, 
 import { i18n, locale, t } from "./i18n";
 import { NothingHere } from "./nothingHere";
 import { PlayButton } from "./play";
+import { QueueMenuItems, useQueueTarget } from "./queue/QueueMenuItems";
 import { isAdmin, useSetCurrentLibrary } from "./shell";
 import { languageName, subtitleLabel } from "./subtitles";
 import { Picture } from "./browse";
@@ -888,6 +889,9 @@ function MoreMenu(props: { work: WorkDetail; admin: boolean; onDone: (flash: Fla
     setTimeout(() => trigger.current?.focus(), 0);
   };
   const matchWord = tmdb ? t("more.fixMatch") : t("more.chooseMatch");
+  // Play next and Add to queue, while something plays where Play goes: films and episodes only.
+  const target = useQueueTarget();
+  const queueable = target && (work.kind === "movie" || work.kind === "episode") && work.available;
   return (
     <div className="more-group">
       <button ref={trigger} type="button" className="sheet-secondary" aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen(!open)}>
@@ -895,6 +899,31 @@ function MoreMenu(props: { work: WorkDetail; admin: boolean; onDone: (flash: Fla
         {t("more.title")}
       </button>
       <Menu label={t("more.for", { title: work.title })} title={t("more.title")} open={open} onClose={() => setOpen(false)} trigger={trigger} className="more-menu">
+        {queueable && (
+          <QueueMenuItems
+            target={target}
+            work={work.id}
+            title={work.title}
+            onPick={() => {
+              setOpen(false);
+              trigger.current?.focus();
+            }}
+            onAdded={(added) =>
+              onMarked({
+                message: added.message,
+                undo: () =>
+                  void added.undo().then(
+                    (said) => {
+                      onMarked({ message: said });
+                      trigger.current?.focus();
+                    },
+                    (error: Error) => onDone({ tone: "problem", title: error.message }),
+                  ),
+              })
+            }
+            onProblem={(message) => onDone({ tone: "problem", title: message })}
+          />
+        )}
         <button
           type="button"
           disabled={mark.isPending}

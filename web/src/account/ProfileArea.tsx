@@ -16,6 +16,7 @@ import { Face } from "../signin/Face";
 import { AccountHead, Segmented } from "./parts";
 import { PinPart } from "./PinPart";
 import { AppearancePart } from "./AppearancePart";
+import { autoplayHint } from "../queue/Autoplay";
 import type { Appearance } from "../shell/look";
 
 type Change = {
@@ -25,6 +26,7 @@ type Change = {
   subtitles?: Subtitles;
   subtitle_language?: string | null;
   appearance?: Partial<Appearance>;
+  playing?: { autoplay?: boolean };
 };
 
 export function ProfileArea({ me }: { me: Me }) {
@@ -40,6 +42,7 @@ export function ProfileArea({ me }: { me: Me }) {
           <WhoPart profile={profile.data} />
           <AppearancePart profile={profile.data} />
           <LanguagesPart profile={profile.data} />
+          <PlayingPart profile={profile.data} />
           <OwnPin me={me} profile={profile.data} />
           <LibrariesPart profile={profile.data} />
         </>
@@ -246,6 +249,46 @@ function LanguagesPart({ profile }: { profile: Profile }) {
       <p className="text-sm text-muted">{t("profile.filmRemembers")}</p>
       {/* What no field beside it says (a refused subtitles choice among them), said here. */}
       {change.error && !(["language", "audio_language", "subtitle_language"] as const).some((f) => refused(f)) && <Problem error={asError(change.error)} />}
+    </Section>
+  );
+}
+
+/**
+ * How it plays, wherever it watches (specs/playback.md#the-queue):
+ * Autoplay, the next title in the queue after a 10-second count. The
+ * player's queue sets the same switch.
+ */
+function PlayingPart({ profile }: { profile: Profile }) {
+  const { t } = useTranslation(["account", "queue"]);
+  const say = useSay();
+  const change = useProfileChange(profile.id);
+  const client = useQueryClient();
+  const [saved, setSaved] = useState(false);
+  const sending = change.isPending ? change.variables?.change.playing?.autoplay : undefined;
+  const on = sending ?? profile.playing?.autoplay ?? true;
+  return (
+    <Section id="account-playing" title={t("profile.playing")} saved={saved && !change.isPending}>
+      <Switch
+        label={t("queue:autoplay")}
+        hint={autoplayHint(on)}
+        checked={on}
+        className="max-w-[40rem]"
+        onChange={(autoplay) => {
+          setSaved(false);
+          change.mutate(
+            { change: { playing: { autoplay } }, said: autoplay ? t("queue:autoplaySaidOn") : t("queue:autoplaySaidOff") },
+            {
+              onSuccess: () => {
+                setSaved(true);
+                say(autoplay ? t("queue:autoplaySaidOn") : t("queue:autoplaySaidOff"));
+                // The queues carry it.
+                void client.invalidateQueries({ queryKey: ["queue"] });
+              },
+            },
+          );
+        }}
+      />
+      {change.error && <Problem error={asError(change.error)} />}
     </Section>
   );
 }

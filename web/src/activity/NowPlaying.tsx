@@ -3,7 +3,8 @@
 // route leaves out what an administrator who isn't the owner doesn't see,
 // and nothing here hints at it. Positions move on each second between
 // answers; the event stream says when a session starts, changes or ends.
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { Me } from "../api";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Problem, Skeleton, Notice, EmptyState } from "../ui";
@@ -25,6 +26,8 @@ function useSecond(): number {
 export function NowPlaying() {
   const { t } = useTranslation("activity");
   const sessions = useQuery(sessionsQuery);
+  const me = useQueryClient().getQueryData<Me>(["me"]);
+  const admin = !!me && me.profile.role !== "member";
   const now = useSecond();
   const say = useSay();
   const [stopping, setStopping] = useState<Session | null>(null);
@@ -82,7 +85,7 @@ export function NowPlaying() {
       {shown.length ? (
         <ul className="sess-grid" aria-label={t("card.sessions")}>
           {shown.map((s) => (
-            <SessionCard key={s.id} session={s} onStop={() => setStopping(s)} />
+            <SessionCard key={s.id} session={s} admin={admin} onStop={() => setStopping(s)} />
           ))}
         </ul>
       ) : (

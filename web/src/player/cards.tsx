@@ -160,7 +160,7 @@ export function ErrorCard(props: { problem: Problem; title: string | null; admin
         )}
         {said.home ? (
           // A title it can't see isn't named, even one the address came with.
-          <Link className="p-action" to="/" onClick={closePlayer}>
+          <Link className="p-action" to="/" onClick={() => closePlayer()}>
             {t("player:cards.home")}
           </Link>
         ) : (
@@ -178,10 +178,12 @@ export function EndedCard(props: {
   stop?: { by: string; message: string | null };
   title: string | null;
   at: number;
+  /** What's next in the queue, played to its end with autoplay off: offered first. */
+  next?: { label: string; onPlay: () => void };
   onAgain: () => void;
   onBack: () => void;
 }) {
-  const { t } = useTranslation("player");
+  const { t } = useTranslation(["player", "queue"]);
   if (props.why === "end") {
     return (
       <Card>
@@ -189,7 +191,13 @@ export function EndedCard(props: {
           {props.title ? <Trans t={t} i18nKey="cards.finishedTitle" components={{ title: <bdi>{props.title}</bdi> }} /> : t("cards.finished")}
         </h3>
         <div className="p-card-actions">
-          <button type="button" className="p-action" onClick={props.onAgain}>
+          {props.next && (
+            <button type="button" className="p-action" onClick={props.next.onPlay}>
+              <PIcon name="play" />
+              {t("queue:upNextCard.playTitle", { title: props.next.label })}
+            </button>
+          )}
+          <button type="button" className={props.next ? "p-quiet" : "p-action"} onClick={props.onAgain}>
             <PIcon name="restart" />
             {t("cards.playAgain")}
           </button>
