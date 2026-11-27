@@ -114,6 +114,14 @@ async fn pull(
     let mut held = false;
     let mut empty = 0;
     let mut wait = Duration::from_secs(1);
+    // When a segment last came, and how long one lasts: an empty chunk says
+    // the provider still answers, so the gap between long segments isn't
+    // taken for a stall, for as long as a new one is due.
+    let mut last_new = fetch.now();
+    let mut target = 2.0f64;
+    let alive = |last_new: Duration, target: f64| {
+        fetch.now().saturating_sub(last_new) < Duration::from_secs_f64((target * 2.0).clamp(4.0, 30.0))
+    };
     loop {
         if tx.is_closed() {
             return Ok(());
@@ -128,7 +136,11 @@ async fn pull(
             Err(why) if why == NO_SEGMENTS && next.is_some() && empty < EMPTY_AT_MOST => {
                 empty += 1;
                 tokio::time::sleep(wait).await;
-                text = fetch.text(&url, PLAYLIST_WAIT).await?;
+                let (got, ()) = tokio::join!(fetch.text(&url, PLAYLIST_WAIT), refresh(&mut sound, fetch));
+                text = got?;
+                if alive(last_new, target) {
+                    tx.send(Ok(Bytes::new())).await.map_err(|_| GONE.to_owned())?;
+                }
                 continue;
             }
             Err(why) => return Err(why),
@@ -166,7 +178,9 @@ async fn pull(
             };
             send(tx, video).await?;
             next = Some(segment.sequence + 1);
+            last_new = fetch.now();
         }
+        target = playlist.target_duration;
         if playlist.ended {
             return Ok(());
         }
@@ -174,9 +188,11 @@ async fn pull(
         tokio::time::sleep(wait).await;
         let (got, ()) = tokio::join!(fetch.text(&url, PLAYLIST_WAIT), refresh(&mut sound, fetch));
         text = got?;
-        // Nothing to send yet: an empty chunk says the provider answers, so
-        // the gap between long segments isn't taken for a stall.
-        tx.send(Ok(Bytes::new())).await.map_err(|_| GONE.to_owned())?;
+        // A provider whose playlist stops moving on sends no more of them,
+        // and the tuner takes it for stalled.
+        if alive(last_new, target) {
+            tx.send(Ok(Bytes::new())).await.map_err(|_| GONE.to_owned())?;
+        }
     }
 }
 
