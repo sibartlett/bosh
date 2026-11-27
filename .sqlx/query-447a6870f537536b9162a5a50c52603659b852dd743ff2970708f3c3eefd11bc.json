@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO jellyfin_settings (id, discovery) VALUES (1, ?1)\n                      ON CONFLICT (id) DO UPDATE SET discovery = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "447a6870f537536b9162a5a50c52603659b852dd743ff2970708f3c3eefd11bc"
+}

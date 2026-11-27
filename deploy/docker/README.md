@@ -71,6 +71,18 @@ its address in Settings → Network. A server listening only on its own
 computer, behind a reverse proxy, can't cast: TVs fetch the stream from
 Bosh directly, not through the proxy.
 
+## Jellyfin apps finding Bosh
+
+Jellyfin's apps find servers on the local network by a broadcast to UDP
+7359 ([jellyfin.md](../../specs/jellyfin.md#discovery)). Broadcasts don't
+cross into Docker's own network, and Bosh would answer there with its
+address inside it, which apps can't reach: on Docker's own network, give
+the apps Bosh's address instead. With the host's network (`--network
+host`, as for casting) Bosh answers them on the host's UDP 7359; allow it
+in the host's firewall for the local network. Don't publish 7359 with
+`-p` on Docker's own network: the answers would name the container's
+address. Settings → Other apps turns it off.
+
 ## Who it runs as
 
 - Started as an ordinary user (`--user`, Compose's `user:`), Bosh runs as

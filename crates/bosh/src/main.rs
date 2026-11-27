@@ -415,10 +415,22 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         // Jellyfin apps list and control the server's targets, and join
         // them (jellyfin.md#sessions-and-remote-control).
         .with_targets(api.targets().clone());
-        let api = api.with_front(Arc::new({
-            let jellyfin = jellyfin.clone();
-            move |router| jellyfin.in_front_of(router)
-        }));
+        // Jellyfin apps on the local network find the server by themselves
+        // (jellyfin.md#discovery), unless Settings → Other apps turns it
+        // off; a port another program has is said, never a failure.
+        let discovery = jellyfin.discovery(jellyfin::discovery::Options {
+            port: config.discovery_port,
+            ..jellyfin::discovery::Options::new(listen)
+        });
+        let api = api
+            .with_front(Arc::new({
+                let jellyfin = jellyfin.clone();
+                move |router| jellyfin.in_front_of(router)
+            }))
+            .with_discovery(Arc::new({
+                let listening = discovery.listening();
+                move || discovery_state(*listening.borrow())
+            }));
         // Sessions' progress is written every 10 seconds, and all of it at
         // the stop, before the transcoder and the database go.
         let (stop_playback, playback_stopping) = tokio::sync::watch::channel(false);
@@ -493,6 +505,8 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         };
         if let Some(ended) = ended {
             // Serving ends only after a stop; anything else is a failure.
+            jellyfin.stop();
+            discovery.stopped(STOP_WAIT).await;
             jobs.stop();
             if tokio::time::timeout(JOBS_STOP_WAIT, &mut working).await.is_err() {
                 tracing::warn!("the job queue didn't stop within {} s", JOBS_STOP_WAIT.as_secs());
@@ -522,6 +536,7 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
             tokio::time::timeout(STOP_WAIT, &mut serving),
             tokio::time::timeout(JOBS_STOP_WAIT, &mut working)
         );
+        discovery.stopped(STOP_WAIT).await;
         match served {
             Ok(Ok(Ok(()))) => {}
             Ok(Ok(Err(err))) => tracing::warn!("serving ended with an error: {err}"),
@@ -572,6 +587,18 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
     // here, without waiting on it.
     runtime.shutdown_timeout(Duration::from_secs(1));
     result
+}
+
+/// Discovery's state, as Settings → Other apps shows it.
+fn discovery_state(listening: jellyfin::Listening) -> api::DiscoveryState {
+    match listening {
+        jellyfin::Listening::Starting => api::DiscoveryState::Starting,
+        jellyfin::Listening::Off => api::DiscoveryState::Off,
+        jellyfin::Listening::On(_) => api::DiscoveryState::Listening,
+        jellyfin::Listening::PortTaken => api::DiscoveryState::PortTaken,
+        jellyfin::Listening::Failed => api::DiscoveryState::Failed,
+        jellyfin::Listening::NotOnIpv4 => api::DiscoveryState::NotOnIpv4,
+    }
 }
 
 /// Serves only the wait for a backup's keys (`api::gate`) until an

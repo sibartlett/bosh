@@ -13,6 +13,9 @@ use serde::Deserialize;
 /// The server's TCP port (and iroh's UDP port): "BOSH" on a phone keypad.
 pub const DEFAULT_PORT: u16 = 2674;
 
+/// The UDP port Jellyfin's apps ask for servers on.
+pub const DEFAULT_DISCOVERY_PORT: u16 = 7359;
+
 /// The config file's name, in the data folder.
 pub const FILE_NAME: &str = "bosh.toml";
 
@@ -27,6 +30,10 @@ pub struct Flags {
     /// Where to listen: an address and port, or a port alone [default: every address, port 2674]
     #[arg(long, env = "BOSH_LISTEN", value_name = "ADDRESS", global = true)]
     pub listen: Option<String>,
+
+    /// The UDP port to answer Jellyfin apps looking for servers on; apps look on 7359 alone, so 0 (any free port) is for tests [default: 7359]
+    #[arg(long, env = "BOSH_DISCOVERY_PORT", value_name = "PORT", global = true)]
+    pub discovery_port: Option<u16>,
 
     /// Log levels: one for everything (`info`), or per area as well (`info,scan=debug`) [default: info]
     #[arg(long, env = "BOSH_LOG", value_name = "LEVELS", global = true)]
@@ -65,6 +72,7 @@ pub enum LogFormat {
 #[serde(deny_unknown_fields)]
 struct File {
     listen: Option<String>,
+    discovery_port: Option<u16>,
     log: Option<String>,
     log_format: Option<LogFormat>,
     transcoder: Option<PathBuf>,
@@ -77,6 +85,8 @@ struct File {
 pub struct Config {
     pub data_dir: PathBuf,
     pub listen: SocketAddr,
+    /// The UDP port Jellyfin apps looking for servers are answered on.
+    pub discovery_port: u16,
     /// Log levels, in `EnvFilter`'s syntax; checked when logging starts.
     pub log: String,
     pub log_format: LogFormat,
@@ -118,6 +128,7 @@ impl Config {
         };
         Ok(Self {
             listen,
+            discovery_port: flags.discovery_port.or(file.discovery_port).unwrap_or(DEFAULT_DISCOVERY_PORT),
             log: flags.log.clone().or(file.log).unwrap_or_else(|| "info".to_owned()),
             log_format: flags.log_format.or(file.log_format).unwrap_or_default(),
             transcoder: program(flags.transcoder.as_deref(), file.transcoder, &data_dir)?
@@ -206,6 +217,7 @@ mod tests {
         let config = Config::resolve(&flags(dir.path())).unwrap();
         assert_eq!(config.data_dir, dir.path());
         assert_eq!(config.listen, "0.0.0.0:2674".parse().unwrap());
+        assert_eq!(config.discovery_port, DEFAULT_DISCOVERY_PORT);
         assert_eq!(config.log, "info");
         assert_eq!(config.log_format, LogFormat::Text);
     }
@@ -213,10 +225,14 @@ mod tests {
     #[test]
     fn the_file_fills_in_what_flags_leave() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join(FILE_NAME), "listen = \"8000\"\nlog = \"debug\"\nlog_format = \"json\"\n")
-            .unwrap();
+        std::fs::write(
+            dir.path().join(FILE_NAME),
+            "listen = \"8000\"\ndiscovery_port = 7400\nlog = \"debug\"\nlog_format = \"json\"\n",
+        )
+        .unwrap();
         let config = Config::resolve(&Flags { log: Some("warn".into()), ..flags(dir.path()) }).unwrap();
         assert_eq!(config.listen, "0.0.0.0:8000".parse().unwrap());
+        assert_eq!(config.discovery_port, 7400);
         assert_eq!(config.log, "warn", "a flag wins over the file");
         assert_eq!(config.log_format, LogFormat::Json);
     }
@@ -263,6 +279,7 @@ mod tests {
             .collect();
         let all: File = toml::from_str(&uncommented).unwrap();
         assert_eq!(parse_listen(all.listen.as_deref().unwrap()).unwrap().port(), DEFAULT_PORT);
+        assert_eq!(all.discovery_port, Some(DEFAULT_DISCOVERY_PORT));
         assert_eq!(all.log.as_deref(), Some("info"));
         assert_eq!(all.log_format, Some(LogFormat::Text));
         assert!(all.transcoder.is_some() && all.ffmpeg.is_some() && all.ffprobe.is_some());

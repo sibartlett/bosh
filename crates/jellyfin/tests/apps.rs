@@ -723,6 +723,22 @@ async fn an_app_signs_in_with_a_quick_connect_code_approved_in_the_web_client() 
 }
 
 #[tokio::test]
+async fn answering_apps_looking_for_servers_turns_off_in_settings() {
+    let s = server().await;
+    let settings = json(s.web(Method::GET, "/api/v1/other-apps/settings", None).await).await;
+    assert_eq!(settings["discovery"], true, "on by default");
+    assert_eq!(settings["discovery_state"], Value::Null, "nothing listens here");
+    let off = s.web(Method::PATCH, "/api/v1/other-apps/settings", Some(json!({ "discovery": false }))).await;
+    assert_eq!(off.status(), StatusCode::OK);
+    let off = json(off).await;
+    assert_eq!((off["discovery"].clone(), off["quick_connect"].clone()), (json!(false), json!(true)));
+    let settings = json(s.web(Method::GET, "/api/v1/other-apps/settings", None).await).await;
+    assert_eq!(settings["discovery"], false);
+    let on = json(s.web(Method::PATCH, "/api/v1/other-apps/settings", Some(json!({ "discovery": true }))).await).await;
+    assert_eq!(on["discovery"], true);
+}
+
+#[tokio::test]
 async fn quick_connect_turned_off_in_settings_answers_as_jellyfin_does() {
     let s = server().await;
     let settings = s.web(Method::GET, "/api/v1/other-apps/settings", None).await;

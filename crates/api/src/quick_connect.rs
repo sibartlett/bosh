@@ -3,7 +3,8 @@
 //! looks up the code a Jellyfin app shows, sees which app and device asked
 //! and from where, and approves it as one of the account's profiles. Only a
 //! web client session approves: no token, of any scope. And Settings →
-//! Other apps, where administrators turn Quick Connect on or off.
+//! Other apps, where administrators turn Quick Connect, and answering apps
+//! looking for servers, on or off.
 
 use axum::Json;
 use axum::extract::State;
@@ -179,15 +180,58 @@ pub(crate) async fn approve(
 pub(crate) struct OtherAppsSettings {
     /// Jellyfin apps may sign in with Quick Connect. On by default.
     quick_connect: bool,
+    /// The server answers Jellyfin apps looking for servers on the local
+    /// network (UDP 7359). On by default.
+    discovery: bool,
+    /// Whether it's answering now: null where the server doesn't listen
+    /// at all (tests).
+    discovery_state: Option<DiscoveryState>,
 }
 
-/// What changes; a field not sent stays.
+/// Whether the server answers Jellyfin apps looking for servers, now.
+#[derive(Serialize, ToSchema, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DiscoveryState {
+    /// Not started yet, or catching up with a change.
+    Starting,
+    /// Turned off.
+    Off,
+    /// Answering.
+    Listening,
+    /// Another program (a Jellyfin, perhaps) has UDP 7359: tried again
+    /// every minute.
+    PortTaken,
+    /// The port can't be listened on for another reason (the log says
+    /// which): tried again every minute.
+    Failed,
+    /// The server listens on an IPv6 address alone, and apps look over
+    /// IPv4.
+    NotOnIpv4,
+}
+
+/// What tells the API whether discovery is answering: see
+/// [`crate::Api::with_discovery`].
+pub type DiscoveryStateOf = std::sync::Arc<dyn Fn() -> DiscoveryState + Send + Sync>;
+
+/// What changes; a field not sent stays. Each is saved in turn, Quick
+/// Connect first: an error saving the second leaves the first saved.
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct OtherAppsSettingsChange {
     /// Turned off, codes waiting end, and apps hide their Quick Connect
     /// button.
     quick_connect: Option<bool>,
+    /// Turned off, the server stops answering apps looking for servers,
+    /// and lets UDP 7359 go.
+    discovery: Option<bool>,
+}
+
+async fn settings(state: &AppState) -> Result<OtherAppsSettings, accounts::AccountsError> {
+    Ok(OtherAppsSettings {
+        quick_connect: state.accounts.quick_connect_on().await?,
+        discovery: state.accounts.discovery_on().await?,
+        discovery_state: state.discovery.get().map(|of| of()),
+    })
 }
 
 /// Settings → Other apps.
@@ -207,8 +251,8 @@ pub(crate) async fn get_settings(State(state): State<AppState>, headers: HeaderM
     if let Err(response) = admin(&state, &headers).await {
         return *response;
     }
-    match state.accounts.quick_connect_on().await {
-        Ok(quick_connect) => Json(OtherAppsSettings { quick_connect }).into_response(),
+    match settings(&state).await {
+        Ok(settings) => Json(settings).into_response(),
         Err(err) => error(err),
     }
 }
@@ -244,8 +288,13 @@ pub(crate) async fn change_settings(
     {
         return error(err);
     }
-    match state.accounts.quick_connect_on().await {
-        Ok(quick_connect) => (StatusCode::OK, Json(OtherAppsSettings { quick_connect })).into_response(),
+    if let Some(on) = change.discovery
+        && let Err(err) = state.accounts.set_discovery(on).await
+    {
+        return error(err);
+    }
+    match settings(&state).await {
+        Ok(settings) => (StatusCode::OK, Json(settings)).into_response(),
         Err(err) => error(err),
     }
 }

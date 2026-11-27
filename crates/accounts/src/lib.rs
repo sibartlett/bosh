@@ -13,6 +13,7 @@
 //! 1d.
 
 pub mod app_passwords;
+mod discovery;
 pub mod household;
 pub mod invitations;
 mod jellyfin;
@@ -433,6 +434,8 @@ struct Inner {
     attempts: Mutex<Attempts>,
     /// The limits' part, once it's given ([`Accounts::with_limits`]).
     limits: OnceLock<Arc<dyn ProfileLimitsSink>>,
+    /// Told when answering apps looking for servers is turned on or off.
+    discovery_changed: tokio::sync::watch::Sender<()>,
 }
 
 /// The accounts. Cheap to clone.
@@ -496,6 +499,7 @@ impl Accounts {
                 setup: Mutex::new(setup),
                 attempts: Mutex::new(attempts),
                 limits: OnceLock::new(),
+                discovery_changed: tokio::sync::watch::Sender::new(()),
             }),
         }
     }

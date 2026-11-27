@@ -18,6 +18,7 @@ fn bosh(data: &Path, args: &[&str]) -> Command {
         .arg("--data-dir")
         .arg(data)
         .env_remove("BOSH_LISTEN")
+        .env_remove("BOSH_DISCOVERY_PORT")
         .env_remove("BOSH_LOG")
         .env_remove("BOSH_LOG_FORMAT")
         // No transcoder: these tests are of the server alone, which goes on
@@ -27,9 +28,9 @@ fn bosh(data: &Path, args: &[&str]) -> Command {
     command
 }
 
-/// `bosh run` on a port the system picks, so tests can run side by side.
+/// `bosh run` on ports the system picks, so tests can run side by side.
 fn server(data: &Path) -> Command {
-    bosh(data, &["run", "--listen", "127.0.0.1:0"])
+    bosh(data, &["run", "--listen", "127.0.0.1:0", "--discovery-port", "0"])
 }
 
 /// Where a started server's stderr goes: beside its data folder, so
@@ -41,8 +42,25 @@ fn stderr_file(data: &Path) -> std::path::PathBuf {
 /// [`server`] started, its stdout dropped and its stderr kept in
 /// [`stderr_file`].
 fn spawn_server(data: &Path) -> Child {
+    spawn(data, server(data))
+}
+
+fn spawn(data: &Path, mut command: Command) -> Child {
     let stderr = std::fs::File::create(stderr_file(data)).unwrap();
-    server(data).stdout(Stdio::null()).stderr(stderr).spawn().unwrap()
+    command.stdout(Stdio::null()).stderr(stderr).spawn().unwrap()
+}
+
+/// Waits (10 s at most) for a line of the log holding `words`.
+fn log_line(data: &Path, words: &str) -> String {
+    let log = data.join("logs").join("bosh.log");
+    for _ in 0..200 {
+        let text = std::fs::read_to_string(&log).unwrap_or_default();
+        if let Some(line) = text.lines().find(|line| line.contains(words)) {
+            return line.to_owned();
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    panic!("the log never said {words:?}:\n{}", std::fs::read_to_string(&log).unwrap_or_default());
 }
 
 /// Waits (10 s at most) until the log says the server started, and gives
@@ -171,6 +189,52 @@ fn a_port_in_use_is_explained() {
         message.contains(&format!("can't listen on {addr}")) && message.contains("another program has it"),
         "{message}"
     );
+}
+
+/// Jellyfin apps on this computer find the server: the question on its
+/// discovery port, answered with its address, id and name.
+#[test]
+fn jellyfin_apps_find_the_server() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let mut child = spawn_server(&data);
+    let listen = started(&data, &mut child);
+    let line = log_line(&data, "answering Jellyfin apps looking for servers");
+    let at: SocketAddr =
+        line.split_whitespace().find_map(|field| field.strip_prefix("address=")).unwrap().parse().unwrap();
+    let app = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    app.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    app.send_to(b"who is JellyfinServer?", at).unwrap();
+    let mut answer = [0u8; 1024];
+    let got = app.recv_from(&mut answer);
+    let info = get(listen, "/System/Info/Public");
+    child.kill().unwrap();
+    child.wait().unwrap();
+    let (length, from) = got.unwrap();
+    assert_eq!(from, at);
+    let answer = String::from_utf8_lossy(&answer[..length]).into_owned();
+    assert!(answer.starts_with(&format!("{{\"Address\":\"http://{listen}\",\"Id\":\"")), "{answer}");
+    assert!(answer.ends_with("\",\"Name\":\"Bosh\",\"EndpointAddress\":null}"), "{answer}");
+    let id = answer.split('"').nth(7).unwrap();
+    assert!(info.contains(&format!("\"Id\":\"{id}\"")), "the same id as /System/Info/Public: {info}");
+}
+
+/// A Jellyfin on the same computer has the discovery port: the server
+/// starts all the same, and says so.
+#[test]
+fn a_discovery_port_in_use_is_said_and_passed_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let taken = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let port = taken.local_addr().unwrap().port().to_string();
+    let mut child = spawn(&data, bosh(&data, &["run", "--listen", "127.0.0.1:0", "--discovery-port", &port]));
+    let listen = started(&data, &mut child);
+    let warning = log_line(&data, &format!("UDP port {port} is another program's"));
+    let ready = get(listen, "/health/ready");
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert!(warning.contains("WARN"), "{warning}");
+    assert!(ready.starts_with("HTTP/1.1 200"), "{ready}");
 }
 
 #[test]

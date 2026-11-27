@@ -121,9 +121,10 @@ Two places, each for its own kind of setting:
 - **The config file** (`bosh.toml` in the data folder), flags and
   environment variables (`BOSH_…`), for what's needed before the
   database opens or what an owner sets once from outside: the data folder,
-  the port and address to listen on, the HTTPS certificate and key, the
-  transcode folder, FFmpeg's paths, the log level. Flags win over
-  environment variables, which win over the file.
+  the port and address to listen on (and the discovery port, for tests),
+  the HTTPS certificate and key, the transcode folder, FFmpeg's paths,
+  the log level. Flags win over environment variables, which win over the
+  file.
 - **The database**, for everything else, changed in Settings. Nothing is
   set in both places: a setting the file holds shows in Settings as
   "Set in the config file", read-only.

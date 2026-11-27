@@ -83,6 +83,7 @@ use uuid::Uuid;
 pub use auth::{SESSION_COOKIE, SessionAuth, UNCHECKED_AT_MOST};
 pub use error::{ApiError, ErrorCode};
 pub use events::{Audience, Event, EventType, Hub};
+pub use quick_connect::{DiscoveryState, DiscoveryStateOf};
 
 /// The API versions this server answers.
 pub const API_VERSIONS: &[&str] = &["v1"];
@@ -199,6 +200,9 @@ pub(crate) struct Inner {
     pictures: OnceLock<Option<integrations::OutsideClient>>,
     /// What answers in front of the API: set by [`Api::with_front`].
     front: OnceLock<Front>,
+    /// Whether discovery answers Jellyfin apps: set by
+    /// [`Api::with_discovery`].
+    pub(crate) discovery: OnceLock<DiscoveryStateOf>,
     /// Backups and restoring: set by [`Api::with_backups`].
     pub(crate) backups: OnceLock<::backups::Backups>,
     /// Asks the program to restart (after a restore is prepared).
@@ -283,6 +287,7 @@ impl Api {
             scans: OnceLock::new(),
             pictures: OnceLock::new(),
             front: OnceLock::new(),
+            discovery: OnceLock::new(),
             backups: OnceLock::new(),
             restart: OnceLock::new(),
             receiving: tokio::sync::Mutex::new(()),
@@ -358,6 +363,13 @@ impl Api {
     pub fn with_front(self, front: Front) -> Self {
         // Set once, as the API is made.
         let _ = self.state.front.set(front);
+        self
+    }
+
+    /// Shows in Settings → Other apps whether the server answers Jellyfin
+    /// apps looking for servers, as `of` says (jellyfin.md#discovery).
+    pub fn with_discovery(self, of: DiscoveryStateOf) -> Self {
+        let _ = self.state.discovery.set(of);
         self
     }
 

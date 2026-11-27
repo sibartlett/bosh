@@ -94,7 +94,12 @@ If Bosh transcodes only on the CPU:
 The package tells DSM its port. With DSM's firewall on, allow **Bosh**
 (TCP 2674: the web client, the API, Jellyfin's apps and streams) under
 **Control Panel → Security → Firewall → Edit Rules → Select from a list
-of built-in applications**. The Jellyfin- or Plex-compatible API on a
+of built-in applications**. Allow **Bosh (finding the server)** too
+(UDP 7359): Jellyfin's apps on your network find Bosh by themselves
+through it ([jellyfin.md](../../specs/jellyfin.md#discovery)); Bosh answers
+only addresses on the local network, and Settings → Other apps turns it
+off. A Jellyfin on the same NAS already has UDP 7359: Bosh then goes on
+without it and says so there. The Jellyfin- or Plex-compatible API on a
 port of its own (8096, 32400) needs a rule of its own: **Ports: Custom**,
 TCP.
 
@@ -126,8 +131,9 @@ another.
   wizard says so (`WIZARD_UIFILES/uninstall_uifile`,
   `scripts/postuninst`).
 - `conf/resource` asks DSM for the GPU's device files (`video-driver`)
-  and tells it the port (`app/bosh.sc`). `app/config` is the desktop
-  icon. The UDP ports in [specs/ops.md](../../specs/ops.md#ports) join
+  and tells it the ports (`app/bosh.sc`): TCP 2674, and UDP 7359 for
+  Jellyfin's apps looking for servers. `app/config` is the desktop icon.
+  The other UDP ports in [specs/ops.md](../../specs/ops.md#ports) join
   `app/bosh.sc` as the parts that use them are built.
 - `scripts/start-stop-status` starts `bosh run` with `BOSH_DATA_DIR` set
   to the data folder, and SynoCommunity's FFmpeg in `BOSH_FFMPEG` and
