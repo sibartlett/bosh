@@ -31,6 +31,7 @@ metadata-tmdb.workspace = true
 rpassword = "7.4.0"
 playback.workspace = true
 scan.workspace = true
+schedulesdirect = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 sources-local.workspace = true
@@ -49,3 +50,8 @@ tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 
 [lints]
 workspace = true
+
+[features]
+default = ["schedulesdirect"]
+# Integrations, each behind a feature of its own.
+schedulesdirect = ["dep:schedulesdirect", "api/schedulesdirect"]

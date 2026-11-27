@@ -1,0 +1,38 @@
+{
+  "map": [
+    { "stationID": "19651", "channel": "7.1", "uhfVhf": 7, "atscMajor": 7, "atscMinor": 1 },
+    { "stationID": "19652", "channel": "7.2", "uhfVhf": 7, "atscMajor": 7, "atscMinor": 2 },
+    { "stationID": "11299", "channel": "11.1", "uhfVhf": 47, "atscMajor": 11, "atscMinor": 1 }
+  ],
+  "stations": [
+    {
+      "stationID": "19651",
+      "name": "WLS-DT",
+      "callsign": "WLSDT",
+      "affiliate": "ABC",
+      "broadcastLanguage": ["en"],
+      "descriptionLanguage": ["en"],
+      "broadcaster": { "city": "Chicago", "state": "IL", "postalcode": "60601", "country": "United States" },
+      "stationLogo": [
+        { "URL": "https://schedulesdirect-api20141201-logos.s3.dualstack.us-east-1.amazonaws.com/stationLogos/s10003_dark_360w_270h.png?v=1", "height": 270, "width": 360, "md5": "3f2a1e", "source": "Gracenote", "category": "dark" }
+      ],
+      "logo": { "URL": "https://s3.amazonaws.com/schedulesdirect/assets/stationLogos/s10003_h3_aa.png", "height": 270, "width": 360, "md5": "3f2a1e" }
+    },
+    {
+      "stationID": "19652",
+      "name": "WLS-DT2",
+      "callsign": "WLSDT2",
+      "affiliate": "Localish",
+      "broadcastLanguage": ["en"]
+    },
+    {
+      "stationID": "11299",
+      "name": "WTTW-DT",
+      "callsign": "WTTWDT",
+      "affiliate": "PBS",
+      "broadcastLanguage": ["en"],
+      "logo": { "URL": "https://s3.amazonaws.com/schedulesdirect/assets/stationLogos/s11299_h3_aa.png", "height": 270, "width": 360, "md5": "8c41d0" }
+    }
+  ],
+  "metadata": { "lineup": "USA-OTA-60030", "modified": "2026-11-20T15:09:00Z", "transport": "Antenna" }
+}

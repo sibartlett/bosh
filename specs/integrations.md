@@ -5,7 +5,8 @@ the `Integration` and `Connection` traits, the registry, settings and
 secrets, health and its check, budgets, `OutsideClient` and `Locator`; the
 first role crate, `sources-api`, with the `local` integration
 (`crates/sources-local`); `metadata-api` with the `tmdb` integration
-(`crates/metadata-tmdb`); and for administrators, adding, listing,
+(`crates/metadata-tmdb`); `live-api`'s `GuideSource` with the
+`schedulesdirect` integration (`crates/schedulesdirect`); and for administrators, adding, listing,
 changing and removing connections in the API. The other role crates and the read proxy
 come with the first integrations that use them.
 Meets GEN-5 in the [overview](overview.md#general-gen).
@@ -96,6 +97,11 @@ pub trait Connection: Send + Sync {
     /// with a typed accessor (`sources_api::source_of`), since those
     /// crates build on this one.
     fn role(&self, role: Role) -> Option<RoleHandle> { None }
+
+    /// What its integration offers beyond its roles, for the API's own
+    /// screens (Schedules Direct's lineups): read only through that
+    /// integration's crate.
+    fn controls(&self) -> Option<RoleHandle> { None }
 
     /// Called when settings change or the connection is removed.
     async fn close(&self) {}

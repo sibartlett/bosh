@@ -274,6 +274,46 @@ and other countries it lists. From phase 3:
 - **Testing**: against recorded answers from the service in CI, with a
   lineup change and a lapsed account.
 
+As built (`crates/schedulesdirect`, behind the `schedulesdirect` feature):
+
+- **Signing in**: the user name and password are secrets; only the
+  password's SHA-1 is sent, and neither is logged. The token lasts a day
+  and is kept for each connection across its opens (in memory: a restart
+  signs in again), renewed ten minutes before it expires, and at most 12
+  sign-ins a day are made. After the service refuses the account (its
+  password, a lapsed, locked or disabled account) it isn't asked again
+  for 6 hours, and after it says it's offline, for an hour, whatever
+  reopens the connection: each sign-in counts against the account.
+- **Health**: the account's status is asked for at most hourly. A
+  lapsed account is offline (`schedulesdirect.lapsed`, with its date) and
+  still opens, so the guide kept is served while it lasts; one ending
+  within 14 days is degraded (`schedulesdirect.expiring`); a busy service
+  degrades it, and one offline, or an account refused, makes it offline.
+  "Test" says the lineups, the stations and the date the account is
+  active until.
+- **Lineups** are kept on the Schedules Direct account itself. Each
+  lineup's map and stations are kept in the connection's cache folder,
+  and fetched again only when the status says the lineup changed. A
+  station's numbers are its virtual channel ("7.1") on an antenna, its
+  channel on cable, across every lineup chosen; `live_api::match_channel`
+  matches a tuner's channel to one by number, then by its name read as a
+  call sign ("WLS-HD" is WLS), only where exactly one station has it.
+- **Programs** are kept a file a station in the cache folder, by UTC day
+  from yesterday, with the hash the service gave each day. A fetch asks
+  for the days' hashes, then for the days whose hash changed, then for
+  the programs in them whose own hash changed; a day missing a program
+  the service hasn't ready is fetched again next time. A series id is
+  the episode's with its last four digits as zeros ("EP012599310061" is
+  of "SH012599310000"), as the service's examples show.
+- **Limits**: the connection's budget allows 1,000 requests a day, two
+  at once; a day's fetch of four lineups takes a few dozen.
+- **Routes**, for administrators, under
+  `/connections/{id}/schedules-direct`: the account (its end, its
+  lineups, the most it may have), `countries`, `headends?country&postal_code`,
+  `lineups/{lineup}` (`PUT` adds, `DELETE` removes) and `stations`. What
+  the service refuses answers 422, and the service busy or out of reach
+  503, each with `details.reason`.
+
 ## Tuning
 
 A viewer asks for a channel; the server picks a feed:

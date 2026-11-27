@@ -46,6 +46,8 @@ mod profile_limits;
 mod queue;
 mod quick_connect;
 mod remote;
+#[cfg(feature = "schedulesdirect")]
+mod schedules_direct;
 mod search;
 mod server_numbers;
 mod settings;
@@ -657,6 +659,23 @@ fn limits_and_settings() -> OpenApiRouter<AppState> {
         .routes(routes!(network::forget_pairing))
 }
 
+/// A Schedules Direct connection's own screens: its account, finding and
+/// choosing lineups, and their stations.
+#[cfg(feature = "schedulesdirect")]
+fn schedules_direct() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(schedules_direct::account))
+        .routes(routes!(schedules_direct::countries))
+        .routes(routes!(schedules_direct::headends))
+        .routes(routes!(schedules_direct::add_lineup, schedules_direct::remove_lineup))
+        .routes(routes!(schedules_direct::stations))
+}
+
+#[cfg(not(feature = "schedulesdirect"))]
+fn schedules_direct() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+}
+
 /// Activity's numbers and History, and how long History is kept.
 fn activity_numbers_and_history() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -697,6 +716,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .merge(libraries_and_works())
         .merge(shows())
         .merge(limits_and_settings())
+        .merge(schedules_direct())
         .merge(activity())
         .route_layer(axum::middleware::from_fn(layers::time_limit))
         // Starting a stream waits on the transcoder's job (a remux reads

@@ -1,0 +1,9 @@
+{
+  "North America": [
+    { "fullName": "United States", "shortName": "USA", "postalCodeExample": "60030", "postalCode": "/\\d{5}/" },
+    { "fullName": "Canada", "shortName": "CAN", "postalCodeExample": "N7L4V1", "postalCode": "/[A-Z0-9]{6}/" }
+  ],
+  "Latin America": [
+    { "fullName": "Belize", "shortName": "BLZ", "postalCodeExample": "BZ", "postalCode": "/BZ/", "onePostalCode": true }
+  ]
+}

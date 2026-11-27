@@ -3079,6 +3079,554 @@
         "x-access": "session"
       }
     },
+    "/api/v1/connections/{id}/schedules-direct": {
+      "get": {
+        "tags": [
+          "connections"
+        ],
+        "summary": "The account, and the lineups on it.",
+        "operationId": "get_schedules_direct_account",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The Schedules Direct connection's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SdAccount"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such Schedules Direct connection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The service refused the account; `details.reason` says why, as a key the client words",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The connection isn't open, or the service can't be reached; `details.reason` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/connections/{id}/schedules-direct/countries": {
+      "get": {
+        "tags": [
+          "connections"
+        ],
+        "summary": "The countries Schedules Direct has lineups for, by name.",
+        "operationId": "list_schedules_direct_countries",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The Schedules Direct connection's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The countries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SdCountryList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such Schedules Direct connection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The service refused the account; `details.reason` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The connection isn't open, or the service can't be reached; `details.reason` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/connections/{id}/schedules-direct/headends": {
+      "get": {
+        "tags": [
+          "connections"
+        ],
+        "summary": "The headends for a country's postal code, with their lineups.",
+        "operationId": "list_schedules_direct_headends",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The Schedules Direct connection's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "country",
+            "in": "query",
+            "description": "The country, as `countries` gives it: \"USA\".",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "postal_code",
+            "in": "query",
+            "description": "The postal code; for a country with one, the one it gives as its\nexample.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The headends; none for a postal code the service has nothing for",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SdHeadendList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No country or postal code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such Schedules Direct connection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The country or postal code was refused, or the account; `details.reason` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The connection isn't open, or the service can't be reached; `details.reason` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/connections/{id}/schedules-direct/lineups/{lineup}": {
+      "put": {
+        "tags": [
+          "connections"
+        ],
+        "summary": "Adds a lineup to the account. Schedules Direct allows a few changes a\nday, and so many lineups an account; the guide's stations change with\nit.",
+        "operationId": "add_schedules_direct_lineup",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The Schedules Direct connection's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "lineup",
+            "in": "path",
+            "description": "The lineup: \"USA-OTA-60030\"",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SdLineupChange"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such Schedules Direct connection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The service refused it: `details.reason` says why (`schedulesdirect.lineups_full`, `.lineup_changes_used`, `.lineup_already_added`, `.no_such_lineup`…)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The connection isn't open, or the service can't be reached; `details.reason` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "delete": {
+        "tags": [
+          "connections"
+        ],
+        "summary": "Takes a lineup off the account.",
+        "operationId": "remove_schedules_direct_lineup",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The Schedules Direct connection's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "lineup",
+            "in": "path",
+            "description": "The lineup: \"USA-OTA-60030\"",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Taken off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SdLineupChange"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such Schedules Direct connection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The service refused it: `details.reason` says why (`schedulesdirect.lineup_changes_used`, `.no_such_lineup`…)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The connection isn't open, or the service can't be reached; `details.reason` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/connections/{id}/schedules-direct/stations": {
+      "get": {
+        "tags": [
+          "connections"
+        ],
+        "summary": "The stations of the account's lineups, for matching to the tuners'\nchannels.",
+        "operationId": "list_schedules_direct_stations",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The Schedules Direct connection's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The stations",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SdStationList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such Schedules Direct connection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The service refused the account; `details.reason` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The connection isn't open, or the service can't be reached; `details.reason` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/events": {
       "get": {
         "tags": [
@@ -18587,6 +19135,258 @@
           "width": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "SdAccount": {
+        "type": "object",
+        "description": "The Schedules Direct account.",
+        "required": [
+          "lapsed",
+          "lineups"
+        ],
+        "properties": {
+          "expires": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the account ends, in UTC: \"2027-03-01\"."
+          },
+          "lapsed": {
+            "type": "boolean",
+            "description": "It has ended: the guide runs out after the days it has."
+          },
+          "lineups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SdLineup"
+            }
+          },
+          "max_lineups": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The lineups the account may have (4, unless its support raised it).",
+            "minimum": 0
+          }
+        }
+      },
+      "SdCountry": {
+        "type": "object",
+        "description": "A country Schedules Direct has lineups for.",
+        "required": [
+          "code",
+          "name",
+          "region",
+          "one_postal_code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "ISO 3166-1 alpha-3, as the service takes it: \"USA\"."
+          },
+          "name": {
+            "type": "string"
+          },
+          "one_postal_code": {
+            "type": "boolean",
+            "description": "The whole country has one lineup list: no postal code is asked for."
+          },
+          "postal_code_example": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A postal code as the country writes them, to show."
+          },
+          "region": {
+            "type": "string",
+            "description": "The service's region: \"North America\"."
+          }
+        }
+      },
+      "SdCountryList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SdCountry"
+            }
+          }
+        }
+      },
+      "SdHeadend": {
+        "type": "object",
+        "description": "An antenna area, a cable system or a satellite service, with its\nlineups.",
+        "required": [
+          "id",
+          "lineups"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "lineups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SdHeadendLineup"
+            }
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "transport": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "\"Antenna\", \"Cable\", \"Satellite\"…"
+          }
+        }
+      },
+      "SdHeadendLineup": {
+        "type": "object",
+        "description": "A lineup a headend has.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "\"USA-OTA-60030\"."
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "SdHeadendList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SdHeadend"
+            }
+          }
+        }
+      },
+      "SdLineup": {
+        "type": "object",
+        "description": "A lineup on the account.",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "\"USA-IL57303-X\"."
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "transport": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "\"Antenna\", \"Cable\", \"Satellite\"…"
+          }
+        }
+      },
+      "SdLineupChange": {
+        "type": "object",
+        "description": "A lineup added to or taken off the account.",
+        "properties": {
+          "changes_remaining": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The changes the account has left today, where the service says."
+          }
+        }
+      },
+      "SdStation": {
+        "type": "object",
+        "description": "A station of the account's lineups: a channel of the guide.",
+        "required": [
+          "id",
+          "name",
+          "numbers"
+        ],
+        "properties": {
+          "affiliate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The network it carries: \"ABC\"."
+          },
+          "call_sign": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "\"WLSDT\"."
+          },
+          "id": {
+            "type": "string",
+            "description": "The service's station id: the guide channel's."
+          },
+          "logo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "numbers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Its numbers in the lineups: \"7.1\", \"507\"."
+          }
+        }
+      },
+      "SdStationList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SdStation"
+            }
           }
         }
       },

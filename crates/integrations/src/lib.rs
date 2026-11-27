@@ -163,6 +163,13 @@ pub trait Connection: Send + Sync {
         None
     }
 
+    /// What its integration offers beyond its roles, for the API's own
+    /// screens (Schedules Direct's lineups): read only through that
+    /// integration's crate, never downcast elsewhere.
+    fn controls(&self) -> Option<RoleHandle> {
+        None
+    }
+
     /// Called when its settings change or it's removed.
     fn close(&self) -> BoxFuture<'_, ()> {
         Box::pin(std::future::ready(()))

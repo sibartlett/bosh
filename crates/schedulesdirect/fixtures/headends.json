@@ -1,0 +1,18 @@
+[
+  {
+    "headend": "IL57303",
+    "transport": "Cable",
+    "location": "Grayslake",
+    "lineups": [
+      { "name": "Comcast Grayslake - Digital", "lineup": "USA-IL57303-X", "uri": "/20141201/lineups/USA-IL57303-X" }
+    ]
+  },
+  {
+    "headend": "60030",
+    "transport": "Antenna",
+    "location": "60030",
+    "lineups": [
+      { "name": "Local Over the Air Broadcast", "lineup": "USA-OTA-60030", "uri": "/20141201/lineups/USA-OTA-60030" }
+    ]
+  }
+]

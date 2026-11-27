@@ -1,0 +1,11 @@
+{
+  "metadata": { "lineup": "USA-IL57303-X", "modified": "2026-11-21T08:00:00Z", "transport": "Cable" },
+  "map": [
+    { "stationID": "10000", "channel": "009" },
+    { "stationID": "19651", "channel": "507" }
+  ],
+  "stations": [
+    { "stationID": "10000", "name": "WGN America", "callsign": "WGNAMER", "affiliate": "Independent", "broadcastLanguage": ["en"] },
+    { "stationID": "19651", "name": "WLS-DT", "callsign": "WLSDT", "affiliate": "ABC", "broadcastLanguage": ["en"] }
+  ]
+}
