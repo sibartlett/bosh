@@ -170,7 +170,7 @@
   background: var(--color-night);
   color: var(--color-on-night);
 }
-/* A show begun: how many aired episodes here are left, top left. */
+/* A show begun: how many aired episodes here are left ("8 left"), top left. */
 .count-badge {
   position: absolute;
   z-index: 1;
@@ -186,6 +186,7 @@
   color: var(--color-on-spring);
   font: 600 var(--text-xs) / 1 var(--font-sans);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   box-shadow: var(--shadow-on-art);
 }
 .cover:has(.count-badge) .placeholder .icon {
@@ -309,12 +310,7 @@
   content: "";
   z-index: -1;
   background:
-    linear-gradient(
-      90deg,
-      color-mix(in srgb, var(--color-night) 92%, transparent),
-      color-mix(in srgb, var(--color-night) 69%, transparent) 32%,
-      transparent 75%
-    ),
+    linear-gradient(90deg, color-mix(in srgb, var(--color-night) 92%, transparent), color-mix(in srgb, var(--color-night) 69%, transparent) 32%, transparent 75%),
     linear-gradient(0deg, color-mix(in srgb, var(--color-night) 33%, transparent), transparent 65%);
 }
 .hero-copy {
@@ -876,7 +872,6 @@ progress::-moz-progress-bar {
   color: var(--color-primary);
 }
 
-
 @media (max-width: 680px) {
   .hero {
     min-height: 405px;
@@ -885,12 +880,7 @@ progress::-moz-progress-bar {
     padding: 24px;
   }
   .hero::after {
-    background: linear-gradient(
-      0deg,
-      color-mix(in srgb, var(--color-night) 98%, transparent),
-      color-mix(in srgb, var(--color-night) 74%, transparent) 49%,
-      transparent 98%
-    );
+    background: linear-gradient(0deg, color-mix(in srgb, var(--color-night) 98%, transparent), color-mix(in srgb, var(--color-night) 74%, transparent) 49%, transparent 98%);
   }
   .hero .summary {
     display: -webkit-box;

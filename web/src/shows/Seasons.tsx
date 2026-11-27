@@ -278,13 +278,20 @@ function EpisodeRow(props: { show: ShowDetail; season: number; episode: EpisodeI
   });
   const art = (
     <>
-      {episode.still && <Picture src={episode.still.address} width={episode.still.width} height={episode.still.height} />}
+      {episode.still ? (
+        <Picture src={episode.still.address} width={episode.still.width} height={episode.still.height} />
+      ) : (
+        // No still yet (to come, or a show waiting for its details): its number on the well.
+        <span className="still-number" aria-hidden="true">
+          {episode.number ?? ""}
+        </span>
+      )}
       {place !== null && <progress max={1} value={place} aria-hidden="true" />}
     </>
   );
   const media =
     kind === "upcoming" ? (
-      <span className="episode-still">{art}</span>
+      <span className={episode.still ? "episode-still" : "episode-still no-still"}>{art}</span>
     ) : missing ? (
       <span className="episode-still is-blank" aria-hidden="true">
         <span>{episode.number ?? ""}</span>
@@ -292,7 +299,7 @@ function EpisodeRow(props: { show: ShowDetail; season: number; episode: EpisodeI
     ) : (
       <button
         type="button"
-        className="episode-still"
+        className={episode.still ? "episode-still" : "episode-still no-still"}
         aria-label={resume ? t("row.resume", { code, title, left: left ?? "" }) : t("row.play", { code, title })}
         aria-disabled={!episode.available || undefined}
         onClick={() => start(resume ? undefined : 0)}

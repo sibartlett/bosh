@@ -430,7 +430,7 @@ html.tv .search-key{display:none}
 .icon{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .shelf-controls button{display:grid;place-items:center}
 .count-badge .icon{width:13px;height:13px;stroke-width:2.4}
-.count-badge{position:absolute;z-index:1;top:8px;left:8px;min-width:24px;height:24px;padding:0 8px;border-radius:var(--radius-md);display:grid;place-items:center;background:var(--color-spring-soft);color:var(--color-on-spring);font:600 var(--text-xs)/1 var(--font-sans);box-shadow:var(--shadow-on-art);font-variant-numeric:tabular-nums}
+.count-badge{position:absolute;z-index:1;top:8px;left:8px;min-width:24px;height:24px;padding:0 8px;border-radius:var(--radius-md);display:grid;place-items:center;background:var(--color-spring-soft);color:var(--color-on-spring);font:600 var(--text-xs)/1 var(--font-sans);box-shadow:var(--shadow-on-art);font-variant-numeric:tabular-nums;white-space:nowrap}
 .count-badge.done{background:var(--color-primary);color:var(--color-on-night);padding:0}
 .resume-row{grid-auto-columns:clamp(240px,24vw,320px)}
 .resume-row .resume-card{width:100%}
@@ -500,6 +500,10 @@ button.episode-still:hover img{transform:scale(1.03)}
 .episode-file{overflow-wrap:anywhere;color:var(--color-muted);font-size:var(--text-sm)}
 /* An episode the library has no file for: a frame where its still would be, its number in it. */
 .episode-still.is-blank{display:grid;place-items:center;background:transparent;border:1px dashed var(--color-line-control);color:var(--color-faint);font:400 var(--text-heading)/1 var(--font-display)}
+/* An episode with no still yet (to come, or a show waiting for its details): the missing frame's number on the pale well, without the dashes. */
+.episode-still.no-still{display:grid;place-items:center;background:var(--color-well);color:var(--color-faint)}
+.still-number{font:400 var(--text-heading)/1 var(--font-display)}
+.no-still progress{background:color-mix(in srgb,var(--color-ink) 12%,transparent)}
 .is-missing .episode-text h3,.is-missing .episode-summary{color:var(--color-ink-soft)}
 .is-watched .episode-text h3{color:var(--color-ink-soft)}
 .is-upcoming .episode-still img{opacity:.55;filter:grayscale(.4)}
@@ -1403,8 +1407,8 @@ const epCode=(show,season,ep)=>episodeCode(season,ep[0],pairedWith(show,season,e
 function showEntry(show){
  const sum=showSummary(show), seasons=seasonCount(show);
  const left=sum.aired.length-sum.watched;
- const badge=sum.started&&left?`<span class="count-badge">${left}</span>`:sum.aired.length&&sum.watched===sum.aired.length?`<span class="count-badge done" aria-hidden="true">${icon('check')}</span>`:'';
- const status=sum.started&&left?`, ${left} unwatched episodes`:sum.aired.length&&sum.watched===sum.aired.length?', watched':'';
+ const badge=sum.started&&left?`<span class="count-badge" title="${left} episode${left===1?'':'s'} left" aria-hidden="true">${left} left</span>`:sum.aired.length&&sum.watched===sum.aired.length?`<span class="count-badge done" aria-hidden="true">${icon('check')}</span>`:'';
+ const status=sum.started&&left?`, ${left} episode${left===1?'':'s'} left`:sum.aired.length&&sum.watched===sum.aired.length?', watched':'';
  const title=escapeText(show.title);
  return `<a class="entry" href="#show/${show.id}" aria-label="${title}, ${show.year}, ${seasons}${status}">
    <span class="cover"><img alt="" src="${show.poster}" loading="lazy">${badge}</span>
@@ -1579,10 +1583,11 @@ function episodeRow(show,season,ep){
  // An episode with no file can't play, whatever its mark says.
  const missing=Boolean(ep[6]?.missing&&state.kind!=='upcoming');
  const status=[missing?'Not in the library':'',{watched:'Watched',playing:state.left,upcoming:airsLabel(aired),missing:'',unwatched:''}[state.kind]].filter(Boolean).join(' · ');
- const art=`${still?`<img src="${still}" alt="" loading="lazy">`:''}${state.kind==='playing'?`<progress max="100" value="${state.percent}" aria-hidden="true"></progress>`:''}`;
- const media=state.kind==='upcoming'?`<span class="episode-still">${art}</span>`:
+ const art=`${still?`<img src="${still}" alt="" loading="lazy">`:`<span class="still-number" aria-hidden="true">${number}</span>`}${state.kind==='playing'?`<progress max="100" value="${state.percent}" aria-hidden="true"></progress>`:''}`;
+ const bare=still?'':' no-still';
+ const media=state.kind==='upcoming'?`<span class="episode-still${bare}">${art}</span>`:
    missing?`<span class="episode-still is-blank" aria-hidden="true"><span>${number}</span></span>`:
-   `<button class="episode-still" data-play="${key}/${state.kind==='playing'?'resume':'start'}" aria-label="${state.kind==='playing'?'Resume':'Play'} ${code}, ${escapeText(plain)}${state.kind==='playing'?', '+state.left:''}">${art}<i class="play-mark" aria-hidden="true"></i></button>`;
+   `<button class="episode-still${bare}" data-play="${key}/${state.kind==='playing'?'resume':'start'}" aria-label="${state.kind==='playing'?'Resume':'Play'} ${code}, ${escapeText(plain)}${state.kind==='playing'?', '+state.left:''}">${art}<i class="play-mark" aria-hidden="true"></i></button>`;
  const runtime=minutes+(pair?.[2]||0);
  const meta=[state.kind==='upcoming'||missing?'':`<span class="media-meta">${runtime} min</span>`,aired?dateLabel(aired):'',pair?'Two episodes, one file':'',status].filter(Boolean).join(' · ');
  const seen=state.kind==='upcoming'?'':`<button type="button" class="ep-seen" data-ep-seen="${key}" aria-pressed="${state.kind==='watched'}" aria-label="Watched: ${code}, ${escapeText(plain)}">${icon('check')}</button>`;

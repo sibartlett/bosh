@@ -11,8 +11,9 @@
       "onTheWay": "waiting for its details"
     },
     "watched": "Watched",
-    "left_one": "{{count, number}} unwatched episode",
-    "left_other": "{{count, number}} unwatched episodes",
+    "left_one": "{{count, number}} episode left",
+    "left_other": "{{count, number}} episodes left",
+    "leftShort": "{{count, number}} left",
     "seasons_one": "{{count, number}} season",
     "seasons_other": "{{count, number}} seasons",
     "unavailable": "Unavailable",

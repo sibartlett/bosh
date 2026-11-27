@@ -95,8 +95,8 @@ export function PosterCard({ work, arriving = false }: { work: WorkSummary; arri
           </span>
         )}
         {begun && (
-          <span className="count-badge" aria-hidden="true">
-            {left}
+          <span className="count-badge" title={t("poster.left", { count: left })} aria-hidden="true">
+            {t("poster.leftShort", { count: left })}
           </span>
         )}
         {(watched || !work.available) && (

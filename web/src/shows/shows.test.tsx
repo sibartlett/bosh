@@ -188,6 +188,8 @@ test("two episodes in one file are one row, and an episode to come says when it 
   expect(within(row).getByRole("button", { name: "Play S2 E1–2, Last Stop / From Upshott with Love" })).toBeTruthy();
   const coming = screen.getByRole("button", { name: /3 Cleaning Up/ }).closest("li")!;
   expect(within(coming).getByText("Jan 1, 2099 · Arrives January 1")).toBeTruthy();
+  // No still yet: its number on the well.
+  expect(coming.querySelector(".episode-still.no-still .still-number")?.textContent).toBe("3");
   // Nothing to play or mark.
   expect(
     within(coming)
@@ -414,7 +416,10 @@ test("a show library's cards count the episodes left, and Filters go in the addr
   const user = userEvent.setup();
   start("/libraries/l2");
 
-  expect(await screen.findByRole("link", { name: "Slow Horses, 2022, 5 seasons, 4 unwatched episodes" })).toBeTruthy();
+  const begun = await screen.findByRole("link", { name: "Slow Horses, 2022, 5 seasons, 4 episodes left" });
+  // The badge says what its number is: short on the card, in full as its tooltip.
+  const badge = begun.querySelector(".count-badge")!;
+  expect([badge.textContent, badge.getAttribute("title")]).toEqual(["4 left", "4 episodes left"]);
   expect(screen.getByRole("link", { name: "Silo, 2023, 2 seasons, Watched" })).toBeTruthy();
   expect(screen.getByText("2 shows")).toBeTruthy();
 

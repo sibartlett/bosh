@@ -364,6 +364,20 @@ button.episode-still[aria-disabled="true"] img {
   color: var(--color-faint);
   font: 400 var(--text-heading) / 1 var(--font-display);
 }
+/* An episode with no still (to come, or a show waiting for its details): the
+   missing frame's number on the pale well, without the dashes. */
+.episode-still.no-still {
+  display: grid;
+  place-items: center;
+  background: var(--color-well);
+  color: var(--color-faint);
+}
+.still-number {
+  font: 400 var(--text-heading) / 1 var(--font-display);
+}
+.no-still progress {
+  background: color-mix(in srgb, var(--color-ink) 12%, transparent);
+}
 .is-missing .episode-text h3,
 .is-missing .episode-summary {
   color: var(--color-ink-soft);

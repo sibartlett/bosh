@@ -407,7 +407,9 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   (`index.html#title/raw-sinners`). A work the first scan has just found
   carries Bosh's ticket mark instead, drawn as a line and tilted as in the
   logo, as if it had just been let in (`?state=filling`).
-- Badges in the top corners: watched, episodes left, a new episode; and the
+- Badges in the top corners: watched, episodes left ("8 left" on the
+  card, "8 episodes left" as its tooltip and in the card's name; only once
+  a show is begun), a new episode; and the
   state badges **Unavailable** (picture grayed; such works come last in a
   grid) and **Not matched**, which only administrators see: to others a
   work waiting for a match is one whose details are on the way
@@ -657,7 +659,10 @@ What 1b2's shows add to a show's page, its cards and Continue Watching
   "S0 E1". Played from Specials, the next special follows it. Extras
   aren't specials: trailers and featurettes keep their own row.
 - **To come**: an episode still to air is listed in its place with when it
-  arrives, and can't be played or queued. A season all still to come is a
+  arrives, and can't be played or queued.
+- **No still**: a row without a picture (one to come, or a show waiting for
+  its details) has its number in `faint` on the `well`, the missing frame
+  without its dashes, in both modes; never a solid `forest` block. A season all still to come is a
   tab of its own. With nothing next, the line after the actions says
   what's coming and when (`#show/show-stick/season-2`).
 - **Not in the library**: an aired episode with no file here is listed in
