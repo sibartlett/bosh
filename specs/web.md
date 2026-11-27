@@ -391,6 +391,12 @@ What it shows and in what order comes with the work from the server:
   title and time left beneath. Once the profile is caught up, the button
   plays from the start and the line beneath says when the next episode
   arrives.
+- **Play next** and **Add to queue**, first in the page's More, while
+  something plays where Play goes (this browser, or the device chosen in
+  the cast menu), each saying where ("After S5 E4 here", "3 in the queue
+  on Kitchen TV"); a show's add its next episode. Done is said under the
+  actions with Undo ("Added to the queue on Kitchen TV."). With nothing
+  playing there, they aren't offered: Play is the same thing then.
 - **Details**: title, year, rating, runtime, genres, summary, cast and
   crew, the profile's rating (one star and its number among the actions,
   opening the five stars with halves: [catalog.md](catalog.md#peoples-data)), My List, mark
@@ -421,7 +427,9 @@ What it shows and in what order comes with the work from the server:
   season of the next episode and kept in the address; episodes as rows
   with a still, number, title, runtime, air date and two lines of
   summary, marked watched or with their progress. Episodes still to air
-  are listed with when they arrive and can't be played. The show's order
+  are listed with when they arrive and can't be played. While something
+  plays where Play goes, each aired episode's row has a More (⋯) with
+  Play next and Add to queue. The show's order
   (aired, DVD, absolute) where it has more than one.
 - **Where to watch**: the services it streams on in the person's country,
   with JustWatch named, where the administrator hasn't turned it off
@@ -503,7 +511,24 @@ reports what it sees and does what the server answers.
   or "Start over" only when it opens without that choice (a bookmarked
   address, the system's media controls).
 - **Skip intro** and **Next episode** at the markers; Up Next at the
-  credits, counting down 10 seconds, with the choice to stay.
+  credits, counting down 10 seconds, with the choice to stay: what's next
+  in the queue, and where it comes from ("In your queue", "Next in Slow
+  Horses"). With autoplay off, the same card without the count, waiting;
+  after three titles in a row played on their own, "Still watching?"
+  ([playback.md](playback.md#the-queue)).
+- **The queue** (designed with phase 1b2; [playback.md](playback.md#the-queue)):
+  a Queue button in the control bar, with Up next's count on it, opens a
+  panel beside the picture: what plays now; **Up next**, the titles added
+  by hand, each with its still, title and who added it from another
+  device, Play now, a drag handle with Move up and Move down beside it,
+  and Remove (with Undo); **Clear** and **Shuffle** at Up next's head;
+  then **Next in Slow Horses** (or the playlist's or collection's name),
+  the source's next three, which play in order and can't be moved; and at
+  its foot the profile's **Autoplay** switch. Empty, it says nothing's
+  next and how to add something (Add to queue, in a title's More). Q
+  opens and closes it. Changes from another device show at once, and a
+  title removed elsewhere is said once ("Removed on Kitchen TV"). A
+  Jellyfin app's own queue is shown without Move, Remove or Clear.
 - **Ad breaks** (under consideration): "Skip ad break" at each marked break of a recording, or
   skipped without asking where the profile chose that; administrators can
   move, add or remove a break from here
@@ -553,7 +578,8 @@ reports what it sees and does what the server answers.
   go back to the player's sizes when it closes.
 - **Keyboard**: space or K pause, J and L ±10 s, arrows seek 5 s and
   change volume 5 %, Page Up and Page Down seek a minute on the bar,
-  F full screen, M mute, C subtitles, N next, Shift+N previous, < and >
+  F full screen, M mute, C subtitles, Q the queue, N next, Shift+N
+  previous, < and >
   speed, numbers jump to a tenth of the way; listed with `?`.
 - **Media keys and the system's media controls** (the Media Session API):
   title, artwork, play, pause, seek, next.
@@ -680,7 +706,9 @@ the device name and playback protocol.
   ([casting.md](casting.md#airplay-pairing)).
 - **Controlling**: each cast, or anything playing on another of the
   account's players, is listed under Now playing in the cast menu with
-  its own controls (pause and stop there), and shown as a bar with its
+  its own controls (pause and stop there) and what's next ("Next: The
+  Holdovers · 2 more"), which opens that device's queue in the menu, as
+  the player's panel has it, with Back, and shown as a bar with its
   controls (play, pause, seek,
   tracks, volume where it has it, stop), through the remote socket
   ([api.md](api.md#remote-control)).
@@ -709,7 +737,9 @@ the device name and playback protocol.
 
 Under the profile's picture → Account:
 
-- **Profile**: name, picture; **Appearance**: the theme and font set, each
+- **Profile**: name, picture; **Playing**: Autoplay, on by default
+  (the next title in the queue after a 10-second count;
+  [playback.md](playback.md#the-queue)); **Appearance**: the theme and font set, each
   shown in itself, and the text size (Standard, or Larger: the interface
   text 15% larger, on a TV 15% above the TV's own sizes), saved as chosen
   and redrawing Bosh at once, beside this browser's light or dark; language, subtitle and audio preferences,
@@ -859,6 +889,10 @@ as an unknown one does.
   - **How it plays**, on demand, as the player's panel has it: why, what
     goes in and comes out, the transcoder that converts it (hardware or
     the processor), and the last quality step.
+  - what's next, when its queue holds anything ("Next: The Holdovers · 2
+    more"), with **Clear the queue** beside Stop…, which empties what was
+    added by hand ([playback.md](playback.md#the-queue)). Administrators don't add to
+    or reorder someone's queue.
 
   Above the cards, the totals for the sessions shown: playing (and how
   many paused), what's sent (and how much away from home), and the
