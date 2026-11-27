@@ -1,0 +1,189 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT p.id AS \"id: Uuid\", p.account_id AS \"account: Uuid\", p.name, p.role, p.main AS \"main: bool\",\n                      p.pin_hash IS NOT NULL AS \"has_pin!: bool\", pp.updated AS picture,\n                      p.language, p.audio_language, p.subtitles, p.subtitle_language, p.created,\n                      p.theme, p.fonts, p.text_size\n               FROM profiles p LEFT JOIN profile_pictures pp ON pp.profile_id = p.id\n               WHERE ?1 IS NULL OR p.account_id = ?1\n               ORDER BY p.main DESC, p.created, p.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "account: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "account_id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "role",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "role"
+          }
+        }
+      },
+      {
+        "name": "main: bool",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "main"
+          }
+        }
+      },
+      {
+        "name": "has_pin!: bool",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "picture",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "profile_pictures",
+            "name": "updated"
+          }
+        }
+      },
+      {
+        "name": "language",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "language"
+          }
+        }
+      },
+      {
+        "name": "audio_language",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "audio_language"
+          }
+        }
+      },
+      {
+        "name": "subtitles",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "subtitles"
+          }
+        }
+      },
+      {
+        "name": "subtitle_language",
+        "ordinal": 10,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "subtitle_language"
+          }
+        }
+      },
+      {
+        "name": "created",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "created"
+          }
+        }
+      },
+      {
+        "name": "theme",
+        "ordinal": 12,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "theme"
+          }
+        }
+      },
+      {
+        "name": "fonts",
+        "ordinal": 13,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "fonts"
+          }
+        }
+      },
+      {
+        "name": "text_size",
+        "ordinal": 14,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "text_size"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "fe3d7bce8f7b1e2c03567e0887c02758a8c7e2f4ce743bd1320672faca108257"
+}

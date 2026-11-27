@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT p.id AS \"id: Uuid\", p.name, p.role, pp.updated AS \"picture?: i64\"\n               FROM profiles p LEFT JOIN profile_pictures pp ON pp.profile_id = p.id\n               WHERE p.account_id = ?1 AND p.main = 1",
+  "query": "SELECT p.id AS \"id: Uuid\", p.name, p.role, pp.updated AS \"picture?: i64\", p.theme, p.fonts, p.text_size\n               FROM profiles p LEFT JOIN profile_pictures pp ON pp.profile_id = p.id\n               WHERE p.account_id = ?1 AND p.main = 1",
   "describe": {
     "columns": [
       {
@@ -46,6 +46,39 @@
             "name": "updated"
           }
         }
+      },
+      {
+        "name": "theme",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "theme"
+          }
+        }
+      },
+      {
+        "name": "fonts",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "fonts"
+          }
+        }
+      },
+      {
+        "name": "text_size",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "text_size"
+          }
+        }
       }
     ],
     "parameters": {
@@ -55,8 +88,11 @@
       false,
       false,
       false,
-      true
+      true,
+      false,
+      false,
+      false
     ]
   },
-  "hash": "3e183aac71e9cdc3c157298aad2d89aad379adbef17510aee01c424473b3ecd6"
+  "hash": "1824afba5abf25c5019c4502928ffe49ea9c2e434146f9f07ecac7ffe5d44bd0"
 }

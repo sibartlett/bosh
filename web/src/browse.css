@@ -129,8 +129,8 @@
   color: var(--color-primary-soft);
 }
 .placeholder-title {
-  font: normal 15cqw / 1 var(--font-display);
-  letter-spacing: -0.035em;
+  font: var(--font-display-weight) 15cqw / 1 var(--font-display);
+  letter-spacing: calc(-0.035em * var(--font-display-tracking));
   overflow-wrap: anywhere;
 }
 .placeholder-year {
@@ -195,7 +195,7 @@
 .heading h2 {
   font-size: var(--text-subheading);
   line-height: var(--text-subheading--line-height);
-  letter-spacing: -0.01em;
+  letter-spacing: calc(-0.01em * var(--font-display-tracking));
 }
 .heading > a {
   font-size: var(--text-sm);
@@ -298,8 +298,8 @@
   padding: clamp(24px, 3.8vw, 64px);
 }
 .hero-title {
-  font: normal var(--text-display) / var(--text-display--line-height) var(--font-display);
-  letter-spacing: -0.048em;
+  font: var(--font-display-weight) var(--text-display) / var(--text-display--line-height) var(--font-display);
+  letter-spacing: calc(-0.048em * var(--font-display-tracking));
   margin: 12px 0 8px;
   text-wrap: balance;
 }
@@ -549,7 +549,7 @@ progress::-moz-progress-bar {
   padding-top: 24px;
 }
 .sheet-info h1 {
-  letter-spacing: -0.04em;
+  letter-spacing: calc(-0.04em * var(--font-display-tracking));
   overflow-wrap: anywhere;
 }
 .sheet-facts {
@@ -683,7 +683,10 @@ progress::-moz-progress-bar {
 .story {
   max-width: 60ch;
   margin-top: var(--space-stack);
-  font: normal var(--text-subheading) / 1.45 var(--font-display);
+  /* Body text, in the set's text face (the mockup's .sheet-story p): a
+     paragraph in a title face reads badly in Marquee's narrow capitals. */
+  font-size: var(--text-lg);
+  line-height: 1.63;
   text-wrap: pretty;
 }
 
@@ -759,7 +762,7 @@ progress::-moz-progress-bar {
 .search-recent h2 {
   font-size: var(--text-subheading);
   line-height: var(--text-subheading--line-height);
-  letter-spacing: -0.01em;
+  letter-spacing: calc(-0.01em * var(--font-display-tracking));
   margin-bottom: var(--space-stack);
 }
 .search > h1 {

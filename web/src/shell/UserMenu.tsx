@@ -8,14 +8,16 @@ import type { en } from "../locales/en";
 import { Face } from "../signin/Face";
 import { PinPad, pinRefusal, refusedWords, restingFor, typeFocus, usePinSwitch } from "../signin/pin";
 import { picksQuery, useSwitchProfile, type Pick } from "../signin/session";
-import { applyTheme, storedTheme, themes, type Theme } from "./theme";
+import { dropLook, known } from "./look";
+import { applyTheme, themes, useTheme } from "./theme";
 
 type Role = keyof (typeof en)["common"]["roles"];
 
 /**
  * The user menu (DESIGN.md#menus-and-dialogs), always last in the top bar:
  * who you are, opening Account, with the account's other profiles under
- * it to switch to; Settings (on phones) and Appearance; then Sign out.
+ * it to switch to; Settings (on phones), Light or dark (this browser's)
+ * and the profile's Theme and fonts; then Sign out.
  */
 export function UserMenu({ me }: { me: Me }) {
   const client = useQueryClient();
@@ -23,7 +25,7 @@ export function UserMenu({ me }: { me: Me }) {
   const { pathname } = useLocation();
   const { t, i18n } = useTranslation(["shell", "common", "profiles"]);
   const [open, setOpen] = useState(false);
-  const [theme, setTheme] = useState<Theme>(storedTheme);
+  const theme = useTheme();
   const trigger = useRef<HTMLButtonElement>(null);
   const themeLabel = useId();
   // "Switched to Alex.", said once the menu has closed.
@@ -34,6 +36,7 @@ export function UserMenu({ me }: { me: Me }) {
     mutationFn: () => call(api.POST("/api/v1/auth/sign-out")),
     onSuccess: () => {
       client.clear();
+      dropLook();
       navigate("/sign-in", { replace: true });
     },
   });
@@ -50,6 +53,7 @@ export function UserMenu({ me }: { me: Me }) {
     return () => clearTimeout(quiet);
   }, [said]);
   const name = me.profile.name;
+  const look = known(me.profile.appearance);
   return (
     <div className="relative">
       <button
@@ -87,7 +91,7 @@ export function UserMenu({ me }: { me: Me }) {
         </Link>
         <div className="flex min-h-11 items-center justify-between gap-3 px-3" role="radiogroup" aria-labelledby={themeLabel}>
           <span id={themeLabel} className="text-base">
-            {t("appearance")}
+            {t("lightOrDark")}
           </span>
           <span className="flex rounded-md bg-well p-0.5">
             {themes.map(([value, icon]) => (
@@ -100,7 +104,6 @@ export function UserMenu({ me }: { me: Me }) {
                 title={t(`common:themes.${value}`)}
                 className="grid size-9 cursor-pointer place-items-center rounded-sm text-ink-soft aria-checked:border aria-checked:border-line-control aria-checked:bg-raised aria-checked:text-primary-strong aria-checked:shadow-xs"
                 onClick={() => {
-                  setTheme(value);
                   applyTheme(value);
                 }}
               >
@@ -109,6 +112,14 @@ export function UserMenu({ me }: { me: Me }) {
             ))}
           </span>
         </div>
+        {/* The profile's theme and fonts, as chosen; the text size is there too, left out to keep this one short line. */}
+        <Link className={cx(menuItemClass, "group")} to="/account/profile/appearance" onClick={() => setOpen(false)}>
+          <span className="shrink-0 whitespace-nowrap">{t("themeAndFonts")}</span>
+          <span className="ml-auto min-w-0 text-end text-xs text-muted">
+            {t("themeAndFontsNow", { theme: t(`common:palettes.${look.theme}`), fonts: t(`common:fontSets.${look.fonts}`) })}
+          </span>
+          <Icon name="right" className="size-5 shrink-0 text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-ink" />
+        </Link>
         <hr className="my-1 border-line" />
         <button type="button" className={menuItemClass} onClick={() => signOut.mutate()} disabled={signOut.isPending}>
           {signOut.isPending ? t("signingOut") : t("signOut")}

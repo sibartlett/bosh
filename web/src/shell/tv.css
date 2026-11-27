@@ -2,14 +2,24 @@
    sofa, with larger text and a focus that can be found from across the
    room. mockups/web/tv.css; DESIGN.md#breakpoints, "TV browsers". */
 
-/* Text a step up from the desk sizes, the page's titles unchanged. */
+/* Text a step up from the desk sizes, the page's titles unchanged; times
+   the profile's text size (tokens.css, "Text size"), so Larger steps up again. */
 html.tv {
-  --text-2xs: 13px;
-  --text-xs: 15px;
-  --text-sm: 16px;
-  --text-base: 17px;
-  --text-md: 18px;
-  --text-lg: 20px;
+  --text-2xs: calc(13px * var(--size-scale));
+  --text-xs: calc(15px * var(--size-scale));
+  --text-sm: calc(16px * var(--size-scale));
+  --text-base: calc(17px * var(--size-scale));
+  --text-md: calc(18px * var(--size-scale));
+  --text-lg: calc(20px * var(--size-scale));
+}
+/* Arabic and Hebrew set larger (tokens.css), from the TV's sizes. */
+.tv :is(:lang(ar), :lang(fa), :lang(ur), :lang(ps), :lang(ckb), :lang(ug), :lang(sd), :lang(he), :lang(yi)) {
+  --text-2xs: calc(13px * var(--script-scale) * var(--size-scale));
+  --text-xs: calc(15px * var(--script-scale) * var(--size-scale));
+  --text-sm: calc(16px * var(--script-scale) * var(--size-scale));
+  --text-base: calc(17px * var(--script-scale) * var(--size-scale));
+  --text-md: calc(18px * var(--script-scale) * var(--size-scale));
+  --text-lg: calc(20px * var(--script-scale) * var(--size-scale));
 }
 /* A 1920-wide TV browser lays out as 1280: the same page, half as large again. */
 @media (min-width: 1600px) {

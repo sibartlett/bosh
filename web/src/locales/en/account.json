@@ -7,7 +7,7 @@
   "areas": {
     "profile": {
       "name": "Profile",
-      "line": "Name, picture, languages and PIN."
+      "line": "Name, picture, theme and fonts, languages and PIN."
     },
     "notifications": {
       "name": "Notifications",
@@ -27,7 +27,7 @@
     },
     "apps": {
       "name": "Apps and devices",
-      "line": "Apps, Jellyfin apps and app passwords."
+      "line": "Jellyfin apps and app passwords."
     },
     "quick-connect": {
       "name": "Quick Connect",
@@ -39,8 +39,8 @@
     }
   },
   "laterPhase": ", a later phase",
-  "ownedBy": "{{name}}'s profile looks after the account's sign-in, sessions and apps.",
-  "ownedByMain": "The account's main profile looks after its sign-in, sessions and apps.",
+  "ownedBy": "{{name}}'s profile looks after the account's sign-in and sessions, and every profile's apps.",
+  "ownedByMain": "The account's main profile looks after its sign-in and sessions, and every profile's apps.",
   "nothingHere": "Nothing here",
   "nothingHereLine": "This address doesn't lead to anything in your Account.",
   "goToProfile": "Go to your Profile",
@@ -192,11 +192,11 @@
     "signingOut": "Signing out…",
     "signedOutSaid": "Signed out {{name}}.",
     "everywhere": "Sign out everywhere else…",
-    "everywhereHint": "Other browsers and Jellyfin apps. This browser stays signed in.",
+    "everywhereHint": "Other browsers, Jellyfin apps and app passwords. This browser stays signed in.",
     "everywhereTitle": "Sign out everywhere else?",
-    "everywhereBody_one": "{{count, number}} other browser, and every Jellyfin app, stop at once. This browser stays signed in.",
-    "everywhereBody_other": "{{count, number}} other browsers, and every Jellyfin app, stop at once. This browser stays signed in.",
-    "everywhereApps": "Every Jellyfin app signed in to your account stops at once. This browser stays signed in.",
+    "everywhereBody_one": "{{count, number}} other browser, every Jellyfin app and every app password stop at once. This browser stays signed in.",
+    "everywhereBody_other": "{{count, number}} other browsers, every Jellyfin app and every app password stop at once. This browser stays signed in.",
+    "everywhereApps": "Every Jellyfin app and app password of your account stops at once. This browser stays signed in.",
     "everywhereConfirm": "Sign out everywhere else",
     "everywhereSaid": "Signed out everywhere else.",
     "onlyThis": "No other browser is signed in.",
@@ -219,14 +219,65 @@
       "tv": "a TV"
     }
   },
+  "apps": {
+    "line": "Everything signed in to your account that isn't a browser.",
+    "lineOwn": "Everything signed in as you that isn't a browser.",
+    "jellyfin": "Jellyfin apps",
+    "jellyfinLine": "Signed in with Quick Connect, a password or an app password. Each profile is its own Jellyfin user.",
+    "passwords": "App passwords",
+    "passwordsLine": "For apps that ask only for a name and password. Each works in Jellyfin apps only, for one profile.",
+    "none": "None.",
+    "anApp": "A Jellyfin app",
+    "as": "As {{name}}",
+    "from": "from {{address}}",
+    "fromHome": "from the home network ({{address}})",
+    "byPassword": "Signed in with the account's password",
+    "byQuickConnect": "Approved by {{name}} with Quick Connect",
+    "byQuickConnectGone": "Approved with Quick Connect",
+    "byAppPassword": "Signed in with the app password {{name}}",
+    "firstLast": "first {{first}} · last used {{last}}",
+    "signedIn_one": "{{count, number}} app signed in",
+    "signedIn_other": "{{count, number}} apps signed in",
+    "noneSignedIn": "Nothing signed in now",
+    "madeLast": "Made {{first}} · last used {{last}}",
+    "madeNotUsed": "Made {{first}} · not used yet",
+    "end": "End",
+    "endNamed": "End {{name}}, last used {{last}}",
+    "endPasswordNamed": "End the app password {{name}}",
+    "endTitle": "End {{name}}?",
+    "endConfirm": "End {{name}}",
+    "ending": "Ending…",
+    "endAppBody": "{{name}} is signed out at once. Signing it in again makes a new one.",
+    "endPasswordBody_one": "{{name}} stops working at once, and the app it signed in is signed out. Signing it in again needs a new app password.",
+    "endPasswordBody_other": "{{name}} stops working at once, and the {{count, number}} apps it signed in are signed out. Signing them in again needs a new app password.",
+    "endPasswordBodyUnused": "{{name}} stops working at once. Signing an app in again needs a new app password.",
+    "endedSaid": "{{name}} is signed out.",
+    "new": "New app password…",
+    "newTitle": "New app password",
+    "newLine": "For an app that asks only for a name and password, like Home Assistant's Jellyfin sign-in. It works only there, as {{name}}, and stands in for your password and two-step code.",
+    "newName": "What's it for?",
+    "newNameHint": "So you know which to end later.",
+    "newNamePlaceholder": "Home Assistant",
+    "nameNeeded": "Name it for the app it's for.",
+    "make": "Make the password",
+    "making": "Making…",
+    "madeSaid": "App password made. It is shown only now.",
+    "shownTitle": "App password for {{name}}",
+    "shownLabel": "The app password",
+    "copy": "Copy",
+    "copied": "Copied.",
+    "copyByHand": "Select the password and copy it.",
+    "shownWhere": "In {{app}}, sign in to Bosh as a Jellyfin server with the name <name>{{name}}</name> and this as the password. It signs in as {{profile}}, and only in Jellyfin apps.",
+    "shownOnce": "You won't see it again.",
+    "shownLost": "If it's lost, end it below and make another.",
+    "done": "Done"
+  },
   "laterPages": {
     "notifications": "Choosing which alerts come to this browser, email, ntfy or Discord, quiet hours and the daily summary come in a later phase.",
-    "apps": "Apps you approved, Jellyfin apps signed in with Quick Connect or a password, and app passwords for apps that ask only for a name and password are listed here, to end any you don't recognize. They come in phase 1c.",
     "data": "Downloading every profile's history, ratings and lists as a file comes in a later phase. Ask an administrator before then."
   },
   "laterLines": {
     "notifications": "What Bosh tells you, and where.",
-    "apps": "Everything signed in to your account that isn't a browser.",
     "data": "Your history, ratings and lists, to keep."
   },
   "quickConnect": {
@@ -275,5 +326,40 @@
     "doneLine": "It shows in Apps and devices, where it can be ended.",
     "doneLineMain": "It shows in the account's Apps and devices, where its main profile can end it.",
     "another": "Enter another code"
+  },
+  "look": {
+    "title": "Appearance",
+    "line": "Your theme, fonts and text size, wherever you watch: other browsers, phones and the TV. Light or dark is up to each screen.",
+    "theme": "Theme",
+    "palettes": {
+      "bosh": "Deep greens",
+      "tide": "Sea blues",
+      "plum": "Dusky purples",
+      "cocoa": "Warm browns",
+      "slate": "Quiet grays"
+    },
+    "themeSaid": "{{name}} theme. Saved for {{profile}}.",
+    "size": "Text size",
+    "sizes": {
+      "standard": "Standard",
+      "larger": "Larger"
+    },
+    "sizeHint": "Larger steps up the text everywhere, with any font set. Titles stay as they are.",
+    "sizeSaid": "{{size}} text. Saved for {{profile}}.",
+    "fonts": "Fonts",
+    "fontLines": {
+      "bosh": "Bookish titles, rounded text",
+      "plain": "One rounded face throughout",
+      "clear": "Easiest to read: letters that look alike drawn apart",
+      "marquee": "Tall titles, like a cinema sign"
+    },
+    "fontsSaid": "{{name}} fonts. Saved for {{profile}}.",
+    "sampleTitle": "The film you watch next",
+    "lightOrDark": "Light or dark, on this browser",
+    "lightOrDarkHint": "Kept by this browser only, like the switch in the user menu.",
+    "resume": "Resume",
+    "play": "Play",
+    "myList": "My List",
+    "previewCaption": "As your film pages look"
   }
 }

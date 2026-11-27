@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use uuid::Uuid;
 
-use crate::jellyfin::{JellyfinSignedIn, MadeBy};
+use crate::jellyfin::{JellyfinSignedIn, MadeBy, clean, clean_device_id};
 use crate::{Accounts, AccountsError, AppDevice, Clash, Forbid, Me, Refused, SessionViewer, TOKEN_LEN, hash_token, ms};
 
 /// How long a code lasts from when the app asked.
@@ -122,11 +122,6 @@ fn starts_key(address: Option<IpAddr>) -> Option<IpAddr> {
     }
 }
 
-/// A name from an app, as tokens keep them.
-fn clean(text: &str) -> String {
-    text.chars().filter(|c| !c.is_control()).take(128).collect::<String>().trim().to_owned()
-}
-
 impl Accounts {
     /// Whether Quick Connect is on (Settings → Other apps). On by default.
     pub async fn quick_connect_on(&self) -> Result<bool, AccountsError> {
@@ -165,7 +160,7 @@ impl Accounts {
         if !self.quick_connect_on().await? {
             return Err(AccountsError::Forbidden(Forbid::QuickConnectOff));
         }
-        let device_id = clean(&app.device_id);
+        let device_id = clean_device_id(&app.device_id);
         if device_id.is_empty() {
             return Err(AccountsError::Invalid { field: "device_id", why: Refused::Name });
         }
@@ -428,7 +423,7 @@ impl Accounts {
             return Err(AccountsError::Forbidden(Forbid::QuickConnectOff));
         }
         let Some(hash) = secret_hash(secret) else { return Err(AccountsError::NotFound) };
-        let device_id = clean(device_id);
+        let device_id = clean_device_id(device_id);
         let now = self.now();
         let mut tx = self.inner.db.write().await?;
         let row = sqlx::query!(

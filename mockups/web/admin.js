@@ -78,7 +78,7 @@
     meta: {},
     art: {},
     // Settings → Server: what setup's Your server step asks, and can skip.
-    server: { language: 'English', country: 'United States', refetch: [], saved: {} },
+    server: { language: 'English', country: 'United States', history: '1 year', refetch: [], saved: {} },
     // Settings → Connections: TMDB's key is built into this copy, the owner's own, or missing.
     tmdb: { key: 'built-in', last: '', checked: '2026-11-24T06:00', saved: false },
     pb: { conversion: true, conversions: 4, streams: 8, pictureSubs: 'burn', extract: true, scratch: '/volume1/docker/bosh/transcode', scratchSaved: '/volume1/docker/bosh/transcode', restart: '', checked: '2026-11-24T06:00', checking: false, saved: {} },
@@ -177,7 +177,7 @@
       }).sort((a, b) => b[1] - a[1]);
     return found;
   }
-  window.boshAdmin = { candidateList, otherWays, svg, P, areaHead, when, say, later, cap, num, askFirst: (...a) => askFirst(...a), openDialog: (...a) => openDialog(...a), closeDialog: () => dialog.close(), dialogEl: () => dialog, closeX: () => closeX, sw };
+  window.boshAdmin = { candidateList, otherWays, svg, P, areaHead, when, say, later, cap, num, confirmPanel: (...a) => confirmPanel(...a), historyKept: () => S.server.history, askFirst: (...a) => askFirst(...a), openDialog: (...a) => openDialog(...a), closeDialog: () => dialog.close(), dialogEl: () => dialog, closeX: () => closeX, sw };
 
   /* ---------- Settings ---------- */
 
@@ -267,7 +267,7 @@
     if (!mock.confirmed) {
       view.innerHTML = confirmPanel();
       // The provider signs the person in again (max_age=0) and sends them back; the mockup skips the trip.
-      view.querySelector('#confirm-sso')?.addEventListener('click', e => { e.target.setAttribute('aria-disabled', 'true'); e.target.textContent = 'Going to single sign-on…'; setTimeout(() => { mock.confirmed = true; route(); }, 900); });
+      // #confirm-sso is handled by the document's click listener, for every page that asks.
       if (!firstPaint) view.querySelector('#confirm-password')?.focus();
       return;
     }
@@ -558,7 +558,7 @@
       ${pb.restart ? `<div class="notice trouble restart" role="status">${svg('restart')}<div><p>${pb.restart === 'busy' ? 'Restarting Bosh…' : pb.restart === 'done' ? 'Bosh restarted, and the new scratch folder is in use.' : '<strong>Restart Bosh to use the new scratch folder.</strong> Until then, conversions use the old one.'}</p>${pb.restart === 'needed' ? '<button type="button" class="btn secondary" data-restart>Restart now…</button>' : ''}</div></div>` : ''}
       <section class="pb-section" aria-labelledby="tc-h">
         <div class="pb-head"><h2 id="tc-h">Transcoder</h2><span class="pill ok">Running</span></div>
-        <p class="area-sub">Converts what a device can't play as it is. It runs FFmpeg, fenced in to read media and write only its scratch folder.</p>
+        <p class="area-sub">Converts what a device can't play as it is. It runs FFmpeg, fenced in to read media and write only its scratch folder. What it's converting now is in <a href="#activity">Activity</a>.</p>
         <dl class="facts">
           <div><dt>Address</dt><dd><span class="mono">http://127.0.0.1:2675</span>, started and managed by Bosh</dd></div>
           <div><dt>Hardware found</dt><dd>Intel Quick Sync (UHD Graphics 600): encodes H.264 and HEVC, decodes 10-bit HEVC, tone maps HDR</dd></div>
@@ -617,6 +617,11 @@
         <p class="area-sub">The language Bosh uses for titles and summaries, and the country for age ratings and streaming services. Bosh's own screens stay in English.</p>
         <div class="row sv-place">${choose('sv-language', 'Language for titles and summaries', languages, sv.language)}${choose('sv-country', 'Country', countries, sv.country)}</div>
         ${sv.refetch.length ? `<div class="notice trouble" role="status">${svg('busy')}<p>${sv.refetch.join(' ')} This runs in the background, and each work keeps what it has until then.</p></div>` : ''}
+      </section>
+      <section class="pb-section" aria-labelledby="sv-history-h">
+        <div class="pb-head"><h2 id="sv-history-h">History</h2>${serverSaved('history')}</div>
+        <p class="area-sub">How long Activity keeps who played what. Watched marks and resume points stay whatever you choose. Backups hold History as it was when they were made.</p>
+        <div class="row">${choose('sv-history', 'Keep plays for', ['3 months', '1 year', '2 years', 'Forever'], sv.history)}</div>
       </section>
       <div class="later-note">${svg('clock')}<p>Identity, updates, storage and restarting come here in a later phase.</p></div>`;
   }
@@ -1080,6 +1085,20 @@
       t.removeAttribute('aria-invalid'); t.setAttribute('aria-describedby', 'sv-name-hint');
       serverSample.name = v; S.server.saved.name = true; document.getElementById('saved-name').hidden = false; say('Saved.'); return;
     }
+    if (t.id === 'sv-history') {
+      const order = ['3 months', '1 year', '2 years', 'Forever'], sv = S.server, before = sv.history;
+      const save = () => { sv.history = t.value; sv.saved.history = true; route(); view.querySelector('#sv-history').focus(); say(`Saved. Plays are kept for ${t.value === 'Forever' ? 'good' : t.value}.`); };
+      if (order.indexOf(t.value) < order.indexOf(before)) {
+        const n = t.value === '3 months' ? (before === '1 year' ? '4,212' : '9,870') : '5,658';
+        openDialog(`<form method="dialog" id="hist-form"><h2>Keep plays for ${t.value}?</h2><p>${n} plays from before then are removed from History within the hour. Watched marks and resume points stay. Backups made before now still have them.</p>
+          <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn danger">Remove ${n} plays</button></div></form>`, false);
+        // Cancel, Escape or the close button leave the setting as it was.
+        dialog.addEventListener('close', () => { if (sv.history === before) { const sel = view.querySelector('#sv-history'); if (sel) { sel.value = before; sel.focus(); } } }, { once: true });
+        dialog.querySelector('#hist-form').onsubmit = e => { e.preventDefault(); sv.history = t.value; dialog.close(); save(); };
+        return;
+      }
+      save(); return;
+    }
     if (t.id === 'sv-language' || t.id === 'sv-country') {
       const sv = S.server, lang = t.id === 'sv-language';
       sv[lang ? 'language' : 'country'] = t.value; sv.saved.place = true;
@@ -1193,6 +1212,8 @@
     }
   });
   document.addEventListener('click', e => {
+    const sso = e.target.closest('#confirm-sso');
+    if (sso && sso.getAttribute('aria-disabled') !== 'true') { sso.setAttribute('aria-disabled', 'true'); sso.textContent = 'Going to single sign-on…'; setTimeout(() => { mock.confirmed = true; route(); }, 900); return; }
     const r = e.target.closest('[data-retry-lookup]');
     if (r) { const form = (r.dataset.retryLookup === 'fix' ? dialog : document).querySelector(`[data-lookup="${r.dataset.retryLookup}"]`); form.requestSubmit(); }
   });
@@ -1298,7 +1319,7 @@
   function syncMock() {
     group.querySelector('#mock-confirmed').checked = mock.confirmed;
   }
-  group.querySelector('#mock-confirmed').onchange = e => { mock.confirmed = e.target.checked; if (location.hash.startsWith('#settings')) route(); };
+  group.querySelector('#mock-confirmed').onchange = e => { mock.confirmed = e.target.checked; if (/^#(settings|activity)/.test(location.hash)) route(); };
   group.querySelector('#mock-two-step').onchange = e => { S.twoStep = e.target.checked; if (location.hash.startsWith('#settings') && !mock.confirmed) route(); };
   group.querySelector('#mock-sso').onchange = e => { S.sso = e.target.checked; if (location.hash.startsWith('#settings') && !mock.confirmed) route(); };
   group.querySelector('#mock-confirm-outcome').onchange = e => { S.confirmOutcome = e.target.value; S.confirmTries = 0; };

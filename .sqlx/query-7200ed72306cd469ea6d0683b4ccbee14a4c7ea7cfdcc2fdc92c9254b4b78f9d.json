@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM jellyfin_tokens WHERE app_password_id = ?1 AND device_id = ?2 COLLATE NOCASE",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "7200ed72306cd469ea6d0683b4ccbee14a4c7ea7cfdcc2fdc92c9254b4b78f9d"
+}

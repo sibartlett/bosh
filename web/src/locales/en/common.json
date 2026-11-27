@@ -47,6 +47,19 @@
     "light": "Light",
     "dark": "Dark"
   },
+  "palettes": {
+    "bosh": "Bosh",
+    "tide": "Tide",
+    "plum": "Plum",
+    "cocoa": "Cocoa",
+    "slate": "Slate"
+  },
+  "fontSets": {
+    "bosh": "Bosh",
+    "plain": "Plain",
+    "clear": "Clear",
+    "marquee": "Marquee"
+  },
   "roles": {
     "owner": "Owner",
     "administrator": "Administrator",

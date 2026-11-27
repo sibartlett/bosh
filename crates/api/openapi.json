@@ -52,6 +52,224 @@
         "x-access": "session"
       }
     },
+    "/api/v1/account/app-passwords": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Makes an app password for this profile, for an app that asks only for\na name and password (accounts.md#apps-and-tools). The password is in\nthis answer alone. At most 25 for a profile.",
+        "operationId": "make_app_password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewAppPassword"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Made; the password is shown only now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MadeAppPasswordView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This session was signed out while the request came",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`too_many_app_passwords`: the profile has 25",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The name can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/account/app-passwords/{id}": {
+      "delete": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Ends an app password, and signs out the Jellyfin apps it signed in:\nany of the account's from its main profile, a profile's own from\nanother.",
+        "operationId": "end_app_password",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The app password",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Ended, with its apps"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_yours`: another profile's, and this isn't the main profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such app password of the account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/account/apps": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "What's signed in to the account that isn't a browser: all of the\naccount's for its main profile, a profile's own for another.",
+        "operationId": "list_account_apps",
+        "responses": {
+          "200": {
+            "description": "What's signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppsView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/account/jellyfin-apps/{id}": {
+      "delete": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Signs a Jellyfin app out: any of the account's from its main profile,\na profile's own from another.",
+        "operationId": "end_jellyfin_app",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The Jellyfin app's sign-in",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Signed out"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_yours`: another profile's, and this isn't the main profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such Jellyfin app of the account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/account/password": {
       "post": {
         "tags": [
@@ -5529,7 +5747,7 @@
         "tags": [
           "account"
         ],
-        "summary": "Changes a profile's name and languages: by itself, its account's main\nprofile or an administrator.",
+        "summary": "Changes a profile's name and languages: by itself, its account's main\nprofile or an administrator; and its appearance, by itself alone. A\nchange of appearance goes out as `profile_changed`, to the profile's\nother open clients.",
         "operationId": "change_profile",
         "parameters": [
           {
@@ -9137,6 +9355,161 @@
           }
         }
       },
+      "AppPasswordName": {
+        "type": "object",
+        "description": "Which app password.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "AppPasswordView": {
+        "type": "object",
+        "description": "An app password: never the password, which is shown once as it's made.",
+        "required": [
+          "id",
+          "name",
+          "profile",
+          "created",
+          "apps"
+        ],
+        "properties": {
+          "apps": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many Jellyfin apps it has signed in now."
+          },
+          "created": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "last_used": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its last sign-in or its apps' last use; none before it's used."
+          },
+          "name": {
+            "type": "string",
+            "description": "What it's for (\"Home Assistant\")."
+          },
+          "profile": {
+            "$ref": "#/components/schemas/AppProfile",
+            "description": "The profile it signs in as."
+          }
+        }
+      },
+      "AppProfile": {
+        "type": "object",
+        "description": "A profile something is signed in as.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "AppearanceChangeRequest": {
+        "type": "object",
+        "description": "A change to a profile's appearance: each a name from its list, or left\nout to keep it. A name not in the list is refused, naming the field.",
+        "properties": {
+          "fonts": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FontSetName"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "size": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TextSizeName"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "theme": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ThemeName"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "AppearanceView": {
+        "type": "object",
+        "description": "How Bosh looks for a profile, wherever it watches: its theme, font set\nand text size, set only by itself. Light or dark is each screen's.",
+        "required": [
+          "theme",
+          "fonts",
+          "size"
+        ],
+        "properties": {
+          "fonts": {
+            "$ref": "#/components/schemas/FontSetName"
+          },
+          "size": {
+            "$ref": "#/components/schemas/TextSizeName"
+          },
+          "theme": {
+            "$ref": "#/components/schemas/ThemeName"
+          }
+        }
+      },
+      "AppsView": {
+        "type": "object",
+        "description": "What's signed in to the account that isn't a browser, as the profile\nasking sees it. App grants and tool tokens join as they come.",
+        "required": [
+          "jellyfin",
+          "app_passwords"
+        ],
+        "properties": {
+          "app_passwords": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppPasswordView"
+            },
+            "description": "App passwords, most recently made first."
+          },
+          "jellyfin": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JellyfinAppView"
+            },
+            "description": "Jellyfin apps, most recently used first."
+          }
+        }
+      },
       "ArtworkChoice": {
         "type": "object",
         "description": "A choice of picture.",
@@ -10757,7 +11130,8 @@
           "scan_started",
           "scan_finished",
           "work_changed",
-          "backups_changed"
+          "backups_changed",
+          "profile_changed"
         ]
       },
       "FieldInfo": {
@@ -10920,6 +11294,16 @@
             "description": "The folder listed; none for the top."
           }
         }
+      },
+      "FontSetName": {
+        "type": "string",
+        "description": "A profile's font set. A client that doesn't know a name draws Bosh's.",
+        "enum": [
+          "bosh",
+          "plain",
+          "clear",
+          "marquee"
+        ]
       },
       "Forgotten": {
         "type": "object",
@@ -11320,6 +11704,63 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "JellyfinAppView": {
+        "type": "object",
+        "description": "A Jellyfin app signed in to the account.",
+        "required": [
+          "id",
+          "app",
+          "device",
+          "version",
+          "profile",
+          "signed_in_by",
+          "address",
+          "home_network",
+          "created",
+          "last_used"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "Where it signed in from; empty when unknown."
+          },
+          "app": {
+            "type": "string",
+            "description": "As the app names itself (\"Infuse\"); empty when it didn't say."
+          },
+          "created": {
+            "type": "string",
+            "description": "When it signed in."
+          },
+          "device": {
+            "type": "string",
+            "description": "As the app names its device (\"Living room Apple TV\")."
+          },
+          "home_network": {
+            "type": "boolean",
+            "description": "It signed in from a local network's address."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Its sign-in, which ending it names."
+          },
+          "last_used": {
+            "type": "string"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/AppProfile",
+            "description": "The profile it's signed in as: its Jellyfin user."
+          },
+          "signed_in_by": {
+            "$ref": "#/components/schemas/SignedInByView"
+          },
+          "version": {
+            "type": "string",
+            "description": "The app's version, as it says."
           }
         }
       },
@@ -11813,6 +12254,23 @@
           "device"
         ]
       },
+      "MadeAppPasswordView": {
+        "type": "object",
+        "description": "An app password just made, with the password: the only time it's\ngiven.",
+        "required": [
+          "app_password",
+          "password"
+        ],
+        "properties": {
+          "app_password": {
+            "$ref": "#/components/schemas/AppPasswordView"
+          },
+          "password": {
+            "type": "string",
+            "description": "24 characters in groups of 4 (\"h7qk-m2xp-…\"). Typed with the\naccount's sign-in name in a Jellyfin app, dashes or not."
+          }
+        }
+      },
       "MadeInvitation": {
         "type": "object",
         "description": "An invitation just made, with its code: shown this once.",
@@ -12006,6 +12464,20 @@
               "null"
             ],
             "description": "The main profile's name; the sign-in name if left out."
+          }
+        },
+        "additionalProperties": false
+      },
+      "NewAppPassword": {
+        "type": "object",
+        "description": "A new app password.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "What it's for (\"Home Assistant\"): 1 to 64 characters."
           }
         },
         "additionalProperties": false
@@ -12971,6 +13443,17 @@
       "ProfileChangeRequest": {
         "type": "object",
         "properties": {
+          "appearance": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AppearanceChangeRequest",
+                "description": "Its theme, font set and text size: only what changes. The profile's\nown alone, from its own session; refused from any other's."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "audio_language": {
             "type": [
               "string",
@@ -13018,9 +13501,14 @@
           "id",
           "name",
           "role",
-          "main"
+          "main",
+          "appearance"
         ],
         "properties": {
+          "appearance": {
+            "$ref": "#/components/schemas/AppearanceView",
+            "description": "Its theme, font set and text size, for the client to draw in before\nanything else (accounts.md#appearance)."
+          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -13140,12 +13628,16 @@
           "main",
           "has_pin",
           "subtitles",
+          "appearance",
           "created"
         ],
         "properties": {
           "account": {
             "type": "string",
             "format": "uuid"
+          },
+          "appearance": {
+            "$ref": "#/components/schemas/AppearanceView"
           },
           "audio_language": {
             "type": [
@@ -14834,6 +15326,70 @@
         },
         "additionalProperties": false
       },
+      "SignedInByView": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The account's name and password.",
+            "required": [
+              "by"
+            ],
+            "properties": {
+              "by": {
+                "type": "string",
+                "enum": [
+                  "password"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Quick Connect, approved in the web client as a profile (\"Quick\nConnect, as Alex\"); none when that profile was deleted since.",
+            "required": [
+              "by"
+            ],
+            "properties": {
+              "approved_by": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/AppProfile"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "by": {
+                "type": "string",
+                "enum": [
+                  "quick_connect"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "An app password, typed as the password.",
+            "required": [
+              "app_password",
+              "by"
+            ],
+            "properties": {
+              "app_password": {
+                "$ref": "#/components/schemas/AppPasswordName"
+              },
+              "by": {
+                "type": "string",
+                "enum": [
+                  "app_password"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "How a Jellyfin app signed in."
+      },
       "SubtitleDelivery": {
         "type": "string",
         "description": "How subtitles reach the player.",
@@ -15152,6 +15708,25 @@
             "description": "The work playing; left out when nothing does."
           }
         }
+      },
+      "TextSizeName": {
+        "type": "string",
+        "description": "A profile's text size: `larger` is the interface's text 15% larger.\nA client that doesn't know a name draws `standard`.",
+        "enum": [
+          "standard",
+          "larger"
+        ]
+      },
+      "ThemeName": {
+        "type": "string",
+        "description": "A profile's theme (accounts.md#appearance). A client that doesn't know\na name (from a newer server) draws Bosh's.",
+        "enum": [
+          "bosh",
+          "tide",
+          "plum",
+          "cocoa",
+          "slate"
+        ]
       },
       "TitleFound": {
         "type": "object",

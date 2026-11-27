@@ -1252,3 +1252,120 @@ async fn the_owners_and_administrators_sessions_are_the_owners_alone() {
     assert_eq!(call(&s, Method::GET, "/api/v1/me", Some(&blake), None).await.0, StatusCode::UNAUTHORIZED);
     drop(jo);
 }
+
+#[tokio::test]
+async fn a_profiles_appearance_is_its_own_to_choose() {
+    let s = server().await;
+    let (sam, sam_profile) = owner(&s).await;
+    let (jo, jo_me) = join(&s, &sam, "jo", "member").await;
+    let (_, kid) = call(&s, Method::POST, "/api/v1/account/profiles", Some(&jo), Some(json!({ "name": "Kid" }))).await;
+    let (sam_uri, jo_uri, kid_uri) = (
+        format!("/api/v1/profiles/{sam_profile}"),
+        format!("/api/v1/profiles/{}", id(&jo_me["profile"])),
+        format!("/api/v1/profiles/{}", id(&kid)),
+    );
+
+    // Every profile starts at Bosh's own, a Kids profile too, and /me says so.
+    let bosh = json!({ "theme": "bosh", "fonts": "bosh", "size": "standard" });
+    assert_eq!(jo_me["profile"]["appearance"], bosh);
+    assert_eq!(kid["appearance"], bosh);
+    let (_, me) = call(&s, Method::GET, "/api/v1/me", Some(&jo), None).await;
+    assert_eq!(me["profile"]["appearance"], bosh);
+
+    // The profile itself changes it, naming only what changes, and the
+    // answer has the whole of it; /me and a new sign-in say the same.
+    let (status, changed) =
+        call(&s, Method::PATCH, &jo_uri, Some(&jo), Some(json!({ "appearance": { "theme": "plum" } }))).await;
+    assert_eq!(status, StatusCode::OK, "{changed}");
+    assert_eq!(changed["appearance"], json!({ "theme": "plum", "fonts": "bosh", "size": "standard" }));
+    let both = json!({ "appearance": { "fonts": "clear", "size": "larger" } });
+    let (_, changed) = call(&s, Method::PATCH, &jo_uri, Some(&jo), Some(both)).await;
+    let jos = json!({ "theme": "plum", "fonts": "clear", "size": "larger" });
+    assert_eq!(changed["appearance"], jos);
+    let (_, me) = call(&s, Method::GET, "/api/v1/me", Some(&jo), None).await;
+    assert_eq!(me["profile"]["appearance"], jos);
+    let again =
+        send(&s, Method::POST, "/api/v1/auth/sign-in", None, Some(json!({ "name": "jo", "password": PASSWORD })));
+    assert_eq!(json(again.await).await["profile"]["appearance"], jos);
+
+    // Only names from the server's lists, each refused by its own field.
+    for (field, wrong) in [
+        ("theme", json!("orange")),
+        ("theme", json!("Tide")),
+        ("fonts", json!("comic")),
+        ("size", json!("huge")),
+        ("size", json!(2)),
+    ] {
+        let (status, body) =
+            call(&s, Method::PATCH, &jo_uri, Some(&jo), Some(json!({ "appearance": { field: wrong } }))).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{field}: {wrong} → {body}");
+        if wrong.is_string() {
+            assert!(body["details"]["fields"][format!("appearance.{field}")].is_string(), "{body}");
+        }
+    }
+    let (status, _) =
+        call(&s, Method::PATCH, &jo_uri, Some(&jo), Some(json!({ "appearance": { "colour": "tide" } }))).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "nor other fields");
+    let (_, me) = call(&s, Method::GET, "/api/v1/me", Some(&jo), None).await;
+    assert_eq!(me["profile"]["appearance"], jos, "a refused change changes nothing");
+
+    // The account's main profile sets Kid's name, never its look; nothing
+    // of the request is taken.
+    let (status, body) = call(
+        &s,
+        Method::PATCH,
+        &kid_uri,
+        Some(&jo),
+        Some(json!({ "name": "Mila", "appearance": { "theme": "tide" } })),
+    )
+    .await;
+    assert_eq!((status, body["details"]["reason"].as_str()), (StatusCode::FORBIDDEN, Some("appearance_not_yours")));
+    let (_, kid_now) = call(&s, Method::GET, &kid_uri, Some(&jo), None).await;
+    assert_eq!((kid_now["name"].as_str(), &kid_now["appearance"]), (Some("Kid"), &bosh));
+
+    // Nor does the owner, confirmed, for anyone else: their own only.
+    let tide = json!({ "appearance": { "theme": "tide" } });
+    let (status, body) = call(&s, Method::PATCH, &jo_uri, Some(&sam), Some(tide.clone())).await;
+    assert_eq!((status, body["details"]["reason"].as_str()), (StatusCode::FORBIDDEN, Some("appearance_not_yours")));
+    let (status, mine) = call(&s, Method::PATCH, &sam_uri, Some(&sam), Some(tide)).await;
+    assert_eq!((status, mine["appearance"]["theme"].as_str()), (StatusCode::OK, Some("tide")));
+
+    // Kid, from its own session, chooses its own; switching back answers
+    // with Jo's, so the client draws Jo's at once.
+    let (status, me) =
+        call(&s, Method::POST, "/api/v1/auth/switch", Some(&jo), Some(json!({ "profile": id(&kid) }))).await;
+    assert_eq!((status, &me["profile"]["appearance"]), (StatusCode::OK, &bosh));
+    let (status, kid_now) =
+        call(&s, Method::PATCH, &kid_uri, Some(&jo), Some(json!({ "appearance": { "theme": "cocoa" } }))).await;
+    assert_eq!((status, kid_now["appearance"]["theme"].as_str()), (StatusCode::OK, Some("cocoa")));
+    let back = json!({ "profile": id(&jo_me["profile"]) });
+    let (status, me) = call(&s, Method::POST, "/api/v1/auth/switch", Some(&jo), Some(back)).await;
+    assert_eq!((status, &me["profile"]["appearance"]), (StatusCode::OK, &jos));
+}
+
+#[tokio::test]
+async fn a_change_of_appearance_reaches_the_profiles_other_clients_alone() {
+    let s = server().await;
+    let (sam, sam_profile) = owner(&s).await;
+    let (jo, _) = join(&s, &sam, "jo", "member").await;
+    let mut sams = send(&s, Method::GET, "/api/v1/events", Some(&sam), None).await.into_body();
+    let mut jos = send(&s, Method::GET, "/api/v1/events", Some(&jo), None).await.into_body();
+    let uri = format!("/api/v1/profiles/{sam_profile}");
+    let change = json!({ "appearance": { "theme": "slate", "size": "larger" } });
+    assert_eq!(call(&s, Method::PATCH, &uri, Some(&sam), Some(change)).await.0, StatusCode::OK);
+    let sent = chunk(&mut sams).await;
+    assert!(sent.contains("event: profile_changed\n"), "{sent}");
+    assert!(sent.contains(&format!("\"profile\":\"{sam_profile}\"")), "{sent}");
+    assert!(sent.contains(r#""appearance":{"fonts":"bosh","size":"larger","theme":"slate"}"#), "{sent}");
+    let elsewhere = tokio::time::timeout(Duration::from_millis(200), jos.frame()).await;
+    assert!(elsewhere.is_err(), "Jo isn't told of Sam's");
+    // A change of anything else says nothing of appearance.
+    assert_eq!(call(&s, Method::PATCH, &uri, Some(&sam), Some(json!({ "name": "Samuel" }))).await.0, StatusCode::OK);
+    let quiet = tokio::time::timeout(Duration::from_millis(200), sams.frame()).await;
+    assert!(quiet.is_err(), "nothing for a name");
+}
+
+async fn chunk(body: &mut Body) -> String {
+    let frame = tokio::time::timeout(Duration::from_secs(5), body.frame()).await.unwrap().unwrap().unwrap();
+    String::from_utf8(frame.into_data().unwrap_or_default().to_vec()).unwrap()
+}

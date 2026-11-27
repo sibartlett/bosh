@@ -25,7 +25,7 @@ export function UsersTabs() {
     { to: "/settings/users/sign-in", label: t("tabs.signIn") },
   ];
   return (
-    <nav aria-label={t("tabs.label")} className="flex flex-wrap gap-1 border-b border-line">
+    <nav aria-label={t("tabs.label")} className="tabs flex flex-wrap gap-1 border-b border-line">
       {tabs.map((tab) => (
         <NavLink
           key={tab.to}

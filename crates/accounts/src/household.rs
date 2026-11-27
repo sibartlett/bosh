@@ -47,7 +47,92 @@ pub struct Profile {
     pub subtitles: Subtitles,
     /// Subtitles' language; none for the profile's own.
     pub subtitle_language: Option<String>,
+    /// Its theme, font set and text size: its own, set only by itself.
+    pub appearance: Appearance,
     pub created: i64,
+}
+
+/// A fixed list of names, the first the default: what a profile's
+/// appearance is chosen from. The lists are the server's, fixed for a
+/// version (accounts.md#appearance); a name kept by a newer version reads
+/// as the default.
+macro_rules! names {
+    ($(#[$doc:meta])* $kind:ident { $first:ident = $first_name:literal $(, $more:ident = $name:literal)* $(,)? }) => {
+        $(#[$doc])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+        pub enum $kind {
+            #[default]
+            $first,
+            $($more,)*
+        }
+
+        impl $kind {
+            /// Every one, the default first.
+            pub const ALL: &'static [Self] = &[Self::$first, $(Self::$more,)*];
+
+            pub fn name(self) -> &'static str {
+                match self {
+                    Self::$first => $first_name,
+                    $(Self::$more => $name,)*
+                }
+            }
+
+            pub fn from_name(name: &str) -> Option<Self> {
+                Self::ALL.iter().copied().find(|v| v.name() == name)
+            }
+        }
+    };
+}
+
+names! {
+    /// A profile's theme: Bosh's greens, or one of four others.
+    Theme { Bosh = "bosh", Tide = "tide", Plum = "plum", Cocoa = "cocoa", Slate = "slate" }
+}
+
+names! {
+    /// A profile's font set.
+    FontSet { Bosh = "bosh", Plain = "plain", Clear = "clear", Marquee = "marquee" }
+}
+
+names! {
+    /// A profile's text size: Larger is the interface's text 15% larger.
+    TextSize { Standard = "standard", Larger = "larger" }
+}
+
+/// How Bosh looks for a profile (accounts.md#appearance): its own, set
+/// only by itself, and kept on the server so it follows the profile to
+/// every screen. Light or dark is each screen's, never kept here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Appearance {
+    pub theme: Theme,
+    pub fonts: FontSet,
+    pub size: TextSize,
+}
+
+impl Appearance {
+    /// As kept: a name this version doesn't know reads as the default.
+    pub(crate) fn kept(theme: &str, fonts: &str, size: &str) -> Self {
+        Self {
+            theme: Theme::from_name(theme).unwrap_or_default(),
+            fonts: FontSet::from_name(fonts).unwrap_or_default(),
+            size: TextSize::from_name(size).unwrap_or_default(),
+        }
+    }
+}
+
+/// A change to a profile's appearance, by name: only what changes. A name
+/// not in its list is refused, naming the field.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AppearanceChange {
+    pub theme: Option<String>,
+    pub fonts: Option<String>,
+    pub size: Option<String>,
+}
+
+impl AppearanceChange {
+    pub fn is_empty(&self) -> bool {
+        self.theme.is_none() && self.fonts.is_none() && self.size.is_none()
+    }
 }
 
 /// When subtitles show.
@@ -144,6 +229,8 @@ pub struct ProfileChange {
     pub audio_language: Option<Option<String>>,
     pub subtitles: Option<Subtitles>,
     pub subtitle_language: Option<Option<String>>,
+    /// The profile's own alone: refused from any other profile's session.
+    pub appearance: AppearanceChange,
 }
 
 /// A picture to keep for a profile.
@@ -183,6 +270,18 @@ fn check_language(field: &'static str, tag: Option<String>) -> Result<Option<Str
     Ok(Some(tag.to_owned()))
 }
 
+/// A name from one of the appearance's lists, as kept; refused as `field`
+/// when it isn't one.
+fn checked_name<T>(
+    field: &'static str,
+    name: Option<&str>,
+    from_name: fn(&str) -> Option<T>,
+    to_name: fn(T) -> &'static str,
+) -> Result<Option<&'static str>, AccountsError> {
+    name.map(|n| from_name(n).map(to_name).ok_or(AccountsError::Invalid { field, why: Refused::Appearance }))
+        .transpose()
+}
+
 type Tx = sqlx::Transaction<'static, sqlx::Sqlite>;
 
 impl Accounts {
@@ -192,7 +291,8 @@ impl Accounts {
         let rows = sqlx::query!(
             r#"SELECT p.id AS "id: Uuid", p.account_id AS "account: Uuid", p.name, p.role, p.main AS "main: bool",
                       p.pin_hash IS NOT NULL AS "has_pin!: bool", pp.updated AS picture,
-                      p.language, p.audio_language, p.subtitles, p.subtitle_language, p.created
+                      p.language, p.audio_language, p.subtitles, p.subtitle_language, p.created,
+                      p.theme, p.fonts, p.text_size
                FROM profiles p LEFT JOIN profile_pictures pp ON pp.profile_id = p.id
                WHERE ?1 IS NULL OR p.account_id = ?1
                ORDER BY p.main DESC, p.created, p.id"#,
@@ -214,6 +314,7 @@ impl Accounts {
                 audio_language: row.audio_language,
                 subtitles: Subtitles::from_name(&row.subtitles).unwrap_or_default(),
                 subtitle_language: row.subtitle_language,
+                appearance: Appearance::kept(&row.theme, &row.fonts, &row.text_size),
                 created: row.created,
             })
             .collect())
@@ -639,6 +740,17 @@ impl Accounts {
         change: ProfileChange,
     ) -> Result<Profile, AccountsError> {
         self.reached_to_change(viewer, id).await?;
+        // How Bosh looks is the profile's own: not its main profile's, nor
+        // an administrator's, to set or lock (accounts.md#appearance).
+        if !change.appearance.is_empty() && viewer.profile != id {
+            return Err(AccountsError::Forbidden(Forbid::AppearanceNotYours));
+        }
+        let theme =
+            checked_name("appearance.theme", change.appearance.theme.as_deref(), Theme::from_name, Theme::name)?;
+        let fonts =
+            checked_name("appearance.fonts", change.appearance.fonts.as_deref(), FontSet::from_name, FontSet::name)?;
+        let size =
+            checked_name("appearance.size", change.appearance.size.as_deref(), TextSize::from_name, TextSize::name)?;
         let name = change.name.as_deref().map(|n| check_name("name", n)).transpose()?;
         let language = change.language.map(|l| check_language("language", l)).transpose()?;
         let audio = change.audio_language.map(|l| check_language("audio_language", l)).transpose()?;
@@ -661,6 +773,15 @@ impl Accounts {
         }
         if let Some(subtitles) = subtitles {
             sqlx::query!("UPDATE profiles SET subtitles = ?2 WHERE id = ?1", id, subtitles).execute(&mut *tx).await?;
+        }
+        if let Some(theme) = theme {
+            sqlx::query!("UPDATE profiles SET theme = ?2 WHERE id = ?1", id, theme).execute(&mut *tx).await?;
+        }
+        if let Some(fonts) = fonts {
+            sqlx::query!("UPDATE profiles SET fonts = ?2 WHERE id = ?1", id, fonts).execute(&mut *tx).await?;
+        }
+        if let Some(size) = size {
+            sqlx::query!("UPDATE profiles SET text_size = ?2 WHERE id = ?1", id, size).execute(&mut *tx).await?;
         }
         tx.commit().await?;
         self.profile_row(id).await?.ok_or(AccountsError::NotFound)
@@ -856,8 +977,8 @@ impl Accounts {
     }
 
     /// Signs an account out everywhere (accounts.md#apps-and-tools): its
-    /// sessions and Jellyfin tokens, but `viewer`'s own session when it's
-    /// the account's.
+    /// sessions, Jellyfin tokens and app passwords, but `viewer`'s own
+    /// session when it's the account's.
     pub async fn sign_out_everywhere(&self, viewer: &SessionViewer, account: Uuid) -> Result<(), AccountsError> {
         self.may_sign_out(viewer, account).await?;
         let keep = (viewer.account == account).then_some(viewer.session);
@@ -883,7 +1004,7 @@ impl Accounts {
 
     /// Changes the account's own password, with the current one, from its
     /// main profile (accounts.md#passwords). With `sign_out_elsewhere`, its
-    /// other sessions and its Jellyfin tokens end; this session stays
+    /// other sessions, its Jellyfin tokens and its app passwords end; this session stays
     /// either way, and administration confirmed elsewhere ends.
     pub async fn change_password(
         &self,
@@ -957,13 +1078,15 @@ pub(crate) enum Reach {
     Administrator,
 }
 
-/// Ends `account`'s sessions (but `keep`) and its Jellyfin tokens. Tool
-/// tokens, when they come, are never ended here.
+/// Ends `account`'s sessions (but `keep`), its Jellyfin tokens and its
+/// app passwords (accounts.md#apps-and-tools). Tool tokens, when they
+/// come, are never ended here.
 async fn end_everything(tx: &mut Tx, account: Uuid, keep: Option<Uuid>) -> Result<(), AccountsError> {
     sqlx::query!("DELETE FROM sessions WHERE account_id = ?1 AND (?2 IS NULL OR id != ?2)", account, keep)
         .execute(&mut **tx)
         .await?;
     sqlx::query!("DELETE FROM jellyfin_tokens WHERE account_id = ?1", account).execute(&mut **tx).await?;
+    sqlx::query!("DELETE FROM app_passwords WHERE account_id = ?1", account).execute(&mut **tx).await?;
     // An app approved but not signed in yet would sign in after it.
     sqlx::query!("DELETE FROM quick_connect_requests WHERE account_id = ?1", account).execute(&mut **tx).await?;
     Ok(())

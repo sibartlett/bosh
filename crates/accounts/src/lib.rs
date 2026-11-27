@@ -8,8 +8,11 @@
 //! disabling and deleting, [`household`]); invitations
 //! ([`invitations`]); PINs and switching profile ([`pins`]). Profiles'
 //! limits are the catalog's, reached through [`ProfileLimitsSink`].
-//! Two-step sign-in, single sign-on and apps' tokens come in phase 1d.
+//! Jellyfin tokens and app passwords ([`app_passwords`]), and their list
+//! in Apps and devices. Two-step sign-in and single sign-on come in phase
+//! 1d.
 
+pub mod app_passwords;
 pub mod household;
 pub mod invitations;
 mod jellyfin;
@@ -142,6 +145,9 @@ pub struct Me {
     pub password_change_needed: bool,
     /// When the profile's picture was set; none without one.
     pub picture: Option<i64>,
+    /// The profile's theme, font set and text size, for the client to draw
+    /// before anything else.
+    pub appearance: household::Appearance,
 }
 
 /// A sign-in that worked: the session's token, and who it's for.
@@ -248,6 +254,8 @@ pub enum Refused {
     Language,
     #[error("subtitles are off, foreign or always")]
     Subtitles,
+    #[error("not one of the names the server knows")]
+    Appearance,
     #[error("a picture is a PNG, JPEG or WebP of at most 1 MiB")]
     Picture,
     #[error("a role is administrator or member")]
@@ -301,6 +309,8 @@ pub enum Forbid {
     PasswordChangeNeeded,
     /// Quick Connect is turned off (Settings → Other apps).
     QuickConnectOff,
+    /// Only the profile itself sets its theme, font set and text size.
+    AppearanceNotYours,
 }
 
 /// Why an action can't happen now.
@@ -318,6 +328,9 @@ pub enum Clash {
     NotAnAdministrator,
     /// The account is disabled.
     Disabled,
+    /// A profile has at most [`app_passwords::APP_PASSWORDS_AT_MOST`] app
+    /// passwords.
+    TooManyAppPasswords,
 }
 
 /// How an invitation went.
@@ -341,12 +354,27 @@ struct Checked {
     password_change_needed: bool,
 }
 
-/// The main profile of a [`Checked`] account.
+/// The profile a [`Checked`] sign-in is for: the account's main profile,
+/// or an app password's.
 struct CheckedProfile {
     id: Uuid,
     name: String,
     role: Role,
+    main: bool,
     picture: Option<i64>,
+    appearance: household::Appearance,
+    /// The app password it signed in with, if it did.
+    app_password: Option<Uuid>,
+}
+
+/// What a sign-in takes as its password.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Takes {
+    /// The account's password: the web client, and asking for it again.
+    Password,
+    /// The account's password, or one of its app passwords: the
+    /// Jellyfin-compatible API's name-and-password sign-in alone.
+    PasswordOrAppPassword,
 }
 
 struct Setup {
@@ -646,6 +674,7 @@ impl Accounts {
             main: true,
             password_change_needed: false,
             picture: None,
+            appearance: household::Appearance::default(),
         };
         Ok(SignedIn { token, me })
     }
@@ -671,6 +700,7 @@ impl Accounts {
             main: true,
             password_change_needed: account.password_change_needed,
             picture: profile.picture,
+            appearance: profile.appearance,
         };
         Ok(SignedIn { token, me })
     }
@@ -683,6 +713,20 @@ impl Accounts {
         name: &str,
         password: &str,
         device: &Device,
+    ) -> Result<(Checked, CheckedProfile), AccountsError> {
+        self.right_sign_in(name, password, device, Takes::Password).await
+    }
+
+    /// Checks a name and password from `device` as [`Self::right_password`]
+    /// does, taking an app password of the account in place of its password
+    /// where `takes` says so (accounts.md#apps-and-tools): then the profile
+    /// is the app password's. Either counts against the same limits.
+    async fn right_sign_in(
+        &self,
+        name: &str,
+        password: &str,
+        device: &Device,
+        takes: Takes,
     ) -> Result<(Checked, CheckedProfile), AccountsError> {
         let key = name.trim().to_lowercase();
         let by_address = (key.clone(), device.address);
@@ -712,6 +756,28 @@ impl Accounts {
         )
         .fetch_optional(self.inner.db.read())
         .await?;
+        // An app password is checked first, by its hash: it's 120 random
+        // bits, so it needs no slow hash, and one that isn't the account's
+        // goes on to be checked as its password, as long as any other.
+        let app_password = match takes {
+            // Looked up whether or not the name is an account's, so it takes
+            // as long either way.
+            Takes::PasswordOrAppPassword => self.app_password_of(password).await?,
+            Takes::Password => None,
+        };
+        if let Some(row) = row.as_ref().filter(|r| !r.disabled)
+            && let Some((account, profile)) = app_password
+            && account == row.id
+        {
+            // This attempt is taken back, but the name's failures from this
+            // address stay: an app password, which any of the account's
+            // profiles can make, mustn't clear the limit on guessing the
+            // account's password.
+            drop(counted);
+            let checked =
+                Checked { id: row.id, name: row.name.clone(), password_change_needed: row.password_change_needed };
+            return Ok((checked, profile));
+        }
         let hash = row.as_ref().and_then(|r| r.password_hash.as_deref());
         // A check that can't run now (busy) counts against no limit.
         let matches = self.inner.passwords.verify(password, hash).await?;
@@ -727,7 +793,7 @@ impl Accounts {
         self.attempts().from_an_address.forget(&by_address);
 
         let profile = sqlx::query!(
-            r#"SELECT p.id AS "id: Uuid", p.name, p.role, pp.updated AS "picture?: i64"
+            r#"SELECT p.id AS "id: Uuid", p.name, p.role, pp.updated AS "picture?: i64", p.theme, p.fonts, p.text_size
                FROM profiles p LEFT JOIN profile_pictures pp ON pp.profile_id = p.id
                WHERE p.account_id = ?1 AND p.main = 1"#,
             account.id
@@ -741,7 +807,10 @@ impl Accounts {
                 id: profile.id,
                 name: profile.name,
                 role: Role::from_number(profile.role),
+                main: true,
                 picture: profile.picture,
+                appearance: household::Appearance::kept(&profile.theme, &profile.fonts, &profile.text_size),
+                app_password: None,
             },
         ))
     }
@@ -958,7 +1027,8 @@ impl Accounts {
     pub async fn me(&self, account: Uuid, profile: Uuid) -> Result<Option<Me>, AccountsError> {
         let row = sqlx::query!(
             r#"SELECT a.name AS account_name, p.name AS profile_name, p.role, p.main AS "main: bool",
-                      a.password_change_needed AS "password_change_needed: bool", pp.updated AS "picture?: i64"
+                      a.password_change_needed AS "password_change_needed: bool", pp.updated AS "picture?: i64",
+                      p.theme, p.fonts, p.text_size
                FROM profiles p JOIN accounts a ON a.id = p.account_id
                     LEFT JOIN profile_pictures pp ON pp.profile_id = p.id
                WHERE p.id = ?1 AND a.id = ?2"#,
@@ -976,6 +1046,7 @@ impl Accounts {
             main: row.main,
             password_change_needed: row.password_change_needed,
             picture: row.picture,
+            appearance: household::Appearance::kept(&row.theme, &row.fonts, &row.text_size),
         }))
     }
 

@@ -8,6 +8,7 @@
 import { configure } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
 import { i18n, LATER, loadWords } from "./i18n";
+import { forgetTheme } from "./shell/theme";
 
 /** How long a wait for the page to show something may take, in ms. */
 export const WAIT_MS = 5000;
@@ -40,3 +41,6 @@ afterEach(() => {
   const asked = missing.splice(0);
   if (asked.length) throw new Error(`Not in the English catalog: ${[...new Set(asked)].join(", ")}`);
 });
+
+// This page's light-or-dark choice (shell/theme.ts) starts from what's kept in each test.
+afterEach(() => forgetTheme());

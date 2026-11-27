@@ -388,11 +388,13 @@
     "mainProfile": "The main profile goes only with its account.",
     "adminUnderMember": "A profile can't be an administrator while its account's main profile is a member.",
     "pinNotYours": "Only the profile itself or its account's main profile sets its PIN.",
+    "appearanceNotYours": "Only the profile itself chooses its theme, fonts and text size.",
     "tooManyProfiles": "An account can have at most {{most}} profiles.",
     "notAnAdministrator": "Ownership goes to another account's main profile that's an administrator.",
     "disabled": "That account is disabled. Enable it first.",
     "language": "A language is a tag such as “en” or “pt-BR”.",
     "subtitles": "Subtitles are off, foreign or always.",
+    "appearance": "That isn't one of the choices.",
     "picture": "A picture is a PNG, JPEG or WebP of at most 1 MB.",
     "role": "A role is administrator or member."
   },
@@ -467,6 +469,9 @@
       "aboveAge": "It's rated {{rating}}, for {{age}} and over, above {{name}}'s {{limit}}.",
       "mainFirst": "{{main}}'s own limits come first. {{why}}"
     }
+  },
+  "apps": {
+    "tooManyAppPasswords": "A profile can have at most {{most}} app passwords. End one you no longer use first."
   },
   "quickConnect": {
     "notACode": "Send the code the app shows.",

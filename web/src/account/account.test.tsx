@@ -112,17 +112,17 @@ test("the main profile has every area; later ones say so", async () => {
   for (const name of ["Profile", "Notifications", "Profiles", "Sign-in", "Sessions", "Apps and devices", "Quick Connect", "Your data"])
     expect(within(nav).getByRole("link", { name: new RegExp(`^${name}(, a later phase)?$`) })).toBeTruthy();
   expect(within(nav).getByRole("link", { name: "Quick Connect" })).toBeTruthy();
-  await userEvent.click(within(nav).getByRole("link", { name: "Apps and devices, a later phase" }));
-  expect(await screen.findByRole("heading", { level: 1, name: "Apps and devices" })).toBeTruthy();
-  expect(screen.getByText(/They come in phase 1c/)).toBeTruthy();
+  expect(within(nav).getByRole("link", { name: "Apps and devices" })).toBeTruthy();
+  await userEvent.click(within(nav).getByRole("link", { name: "Your data, a later phase" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Your data" })).toBeTruthy();
 });
 
 test("a profile that isn't the main one sees only its own pages, and who looks after the rest", async () => {
   const sent = signedIn({}, kidsMe);
   start("/account/profile");
   const nav = await screen.findByRole("navigation", { name: "Account" });
-  expect(within(nav).getAllByRole("link").map((l) => l.textContent)).toEqual(["Profile", "Notifications, a later phase", "Quick Connect"]);
-  expect(await within(nav).findByText("Simon's profile looks after the account's sign-in, sessions and apps.")).toBeTruthy();
+  expect(within(nav).getAllByRole("link").map((l) => l.textContent)).toEqual(["Profile", "Notifications, a later phase", "Quick Connect", "Apps and devices"]);
+  expect(await within(nav).findByText("Simon's profile looks after the account's sign-in and sessions, and every profile's apps.")).toBeTruthy();
   // Its PIN says the main profile is never asked.
   expect(await screen.findByText(/Simon, the account's main profile, is never asked, and can change or remove it\./)).toBeTruthy();
   expect(sent.some((s) => s.route === "GET /api/v1/account" || s.route === "GET /api/v1/account/sessions")).toBe(false);
@@ -425,7 +425,7 @@ test("signing out everywhere else asks first, then leaves only this browser", as
   start("/account/sessions");
   await userEvent.click(await screen.findByRole("button", { name: "Sign out everywhere else…" }));
   const dialog = await screen.findByRole("dialog", { name: "Sign out everywhere else?" });
-  expect(within(dialog).getByText(/1 other browser, and every Jellyfin app, stop at once/)).toBeTruthy();
+  expect(within(dialog).getByText(/1 other browser, every Jellyfin app and every app password stop at once/)).toBeTruthy();
   await userEvent.click(within(dialog).getByRole("button", { name: "Sign out everywhere else" }));
   await waitFor(() => expect(sentTo(sent, "POST /api/v1/account/sign-out-everywhere")).toHaveLength(1));
   expect(await screen.findByText("Signed out everywhere else.")).toBeTruthy();
@@ -581,4 +581,116 @@ test("a lock lifts on its own when it ends, and a code that ends while checked g
   expect(screen.queryByRole("button", { name: /Approve as/ })).toBeNull();
   expect(screen.getByText(/That code ended before it was approved/)).toBeTruthy();
   vi.useRealTimers();
+});
+
+// Apps and devices ----------------------------------------------------------
+
+const jellyfinApps = [
+  {
+    id: "j1",
+    app: "Infuse",
+    device: "Living Room Apple TV",
+    version: "8.1",
+    profile: { id: SIMON, name: "Simon" },
+    signed_in_by: { by: "quick_connect", approved_by: { id: SIMON, name: "Simon" } },
+    address: "192.168.1.51",
+    home_network: true,
+    created: "2026-10-14T20:00:00Z",
+    last_used: "2026-11-23T21:10:00Z",
+  },
+  {
+    id: "j2",
+    app: "Home Assistant",
+    device: "homeassistant",
+    version: "2026.11.3",
+    profile: { id: SIMON, name: "Simon" },
+    signed_in_by: { by: "app_password", app_password: { id: "w1", name: "Home Assistant" } },
+    address: "192.168.1.9",
+    home_network: true,
+    created: "2026-11-02T11:30:00Z",
+    last_used: "2026-11-24T06:00:00Z",
+  },
+];
+const appPasswords = [
+  { id: "w1", name: "Home Assistant", profile: { id: SIMON, name: "Simon" }, created: "2026-11-02T11:30:00Z", last_used: "2026-11-24T06:00:00Z", apps: 1 },
+];
+
+test("apps and devices lists Jellyfin apps and app passwords, and ends one after asking", async () => {
+  let apps = { jellyfin: jellyfinApps, app_passwords: appPasswords };
+  const sent = signedIn({
+    "GET /api/v1/account/apps": () => ({ status: 200, body: apps }),
+    "DELETE /api/v1/account/app-passwords/w1": () => {
+      apps = { jellyfin: jellyfinApps.filter((a) => a.id !== "j2"), app_passwords: [] };
+      return { status: 204 };
+    },
+  });
+  start("/account/apps");
+  expect(await screen.findByRole("heading", { level: 1, name: "Apps and devices" })).toBeTruthy();
+  const jellyfin = await screen.findByRole("region", { name: "Jellyfin apps" });
+  expect(within(jellyfin).getByText("Infuse")).toBeTruthy();
+  expect(within(jellyfin).getByText(/Approved by Simon with Quick Connect/)).toBeTruthy();
+  expect(within(jellyfin).getByText(/the app password Home Assistant/)).toBeTruthy();
+  const passwords = screen.getByRole("region", { name: "App passwords" });
+  expect(within(passwords).getByText(/1 app signed in/)).toBeTruthy();
+
+  await userEvent.click(within(passwords).getByRole("button", { name: "End the app password Home Assistant" }));
+  const dialog = await screen.findByRole("dialog", { name: "End Home Assistant?" });
+  expect(within(dialog).getByText(/the app it signed in is signed out/)).toBeTruthy();
+  await userEvent.click(within(dialog).getByRole("button", { name: "End Home Assistant" }));
+  await waitFor(() => expect(sentTo(sent, "DELETE /api/v1/account/app-passwords/w1")).toHaveLength(1));
+  await waitFor(() => expect(screen.queryByText(/the app password Home Assistant/)).toBeNull());
+  expect(within(screen.getByRole("region", { name: "App passwords" })).getByText("None.")).toBeTruthy();
+});
+
+test("a new app password is named, shown once with where to type it, and forgotten on leaving", async () => {
+  const made = { id: "w2", name: "Home Assistant", profile: { id: SIMON, name: "Simon" }, created: now.toISOString(), last_used: null, apps: 0 };
+  let listed: (typeof made)[] = [];
+  const sent = signedIn({
+    "GET /api/v1/account/apps": () => ({ status: 200, body: { jellyfin: [], app_passwords: listed } }),
+    "POST /api/v1/account/app-passwords": () => {
+      listed = [made];
+      return { status: 201, body: { app_password: made, password: "h7qk-m2xp-9wtd-r4nb-c8fz-j3vs" } };
+    },
+  });
+  start("/account/apps");
+  await userEvent.click(await screen.findByRole("button", { name: "New app password…" }));
+  const dialog = await screen.findByRole("dialog", { name: "New app password" });
+  await userEvent.click(within(dialog).getByRole("button", { name: "Make the password" }));
+  expect(await within(dialog).findByText("Name it for the app it's for.")).toBeTruthy();
+  expect(sentTo(sent, "POST /api/v1/account/app-passwords")).toHaveLength(0);
+  await userEvent.type(within(dialog).getByLabelText("What's it for?"), "Home Assistant");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Make the password" }));
+  await waitFor(() => expect(sentTo(sent, "POST /api/v1/account/app-passwords")[0]?.body).toEqual({ name: "Home Assistant" }));
+
+  const shown = await screen.findByRole("region", { name: "App password for Home Assistant" });
+  const field = within(shown).getByLabelText<HTMLInputElement>("The app password");
+  expect(field.value).toBe("h7qk-m2xp-9wtd-r4nb-c8fz-j3vs");
+  expect(document.activeElement).toBe(field);
+  expect(shown.textContent).toContain("sign in to Bosh as a Jellyfin server with the name simon and this as the password");
+  expect(within(shown).getByText("You won't see it again.")).toBeTruthy();
+  const writeText = vi.fn(() => Promise.resolve());
+  vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+  await userEvent.click(within(shown).getByRole("button", { name: "Copy" }));
+  expect(writeText).toHaveBeenCalledWith("h7qk-m2xp-9wtd-r4nb-c8fz-j3vs");
+  expect(await within(shown).findByText("Copied.")).toBeTruthy();
+  expect(within(screen.getByRole("region", { name: "App passwords" })).getByText("Home Assistant")).toBeTruthy();
+
+  // Leaving the page forgets it.
+  await userEvent.click(screen.getAllByRole("link", { name: "Sessions" })[0]!);
+  await screen.findByRole("heading", { level: 1, name: "Sessions" });
+  await userEvent.click(screen.getAllByRole("link", { name: "Apps and devices" })[0]!);
+  await screen.findByRole("heading", { level: 1, name: "Apps and devices" });
+  expect(screen.queryByText("h7qk-m2xp-9wtd-r4nb-c8fz-j3vs")).toBeNull();
+  expect(screen.queryByDisplayValue("h7qk-m2xp-9wtd-r4nb-c8fz-j3vs")).toBeNull();
+});
+
+test("a profile that isn't the main one has its own apps and devices", async () => {
+  const own = { ...appPasswords[0], id: "w3", name: "Kodi", profile: { id: KIDS, name: "Kids" }, apps: 0, last_used: null };
+  signedIn({ "GET /api/v1/account/apps": () => ({ status: 200, body: { jellyfin: [], app_passwords: [own] } }) }, kidsMe);
+  start("/account/apps");
+  expect(await screen.findByText("Everything signed in as you that isn't a browser.")).toBeTruthy();
+  const passwords = await screen.findByRole("region", { name: "App passwords" });
+  expect(within(passwords).getByText("Kodi")).toBeTruthy();
+  expect(within(passwords).getByText(/not used yet/)).toBeTruthy();
+  expect(within(screen.getByRole("region", { name: "Jellyfin apps" })).getByText("None.")).toBeTruthy();
 });
