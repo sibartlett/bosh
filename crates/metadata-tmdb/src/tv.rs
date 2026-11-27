@@ -1,0 +1,470 @@
+//! TMDB's shows: a search, a show with its credits, age ratings, pictures
+//! and other ids (`append_to_response`), and its seasons one by one, each
+//! with its episodes, their guest stars and stills.
+
+use metadata_api::{
+    CAST_AT_MOST, Credit, EPISODES_AT_MOST, Episode, GUESTS_AT_MOST, LONG_TEXT_AT_MOST, MovieCandidate,
+    PICTURES_AT_MOST, Picture, SEASONS_AT_MOST, Season, SeasonSummary, Show, TEXT_AT_MOST, bounded,
+};
+use serde::Deserialize;
+
+use crate::{
+    CastMember, Credits, CrewMember, IMAGES, Images, Named, crew_role, is_imdb, is_picture_path, photo_url, year_of,
+};
+
+/// A page of shows found.
+#[derive(Deserialize)]
+pub(crate) struct ShowPage {
+    #[serde(default)]
+    pub results: Vec<ShowResult>,
+}
+
+/// What `/find` gives of shows.
+#[derive(Deserialize)]
+pub(crate) struct FoundShows {
+    #[serde(default)]
+    pub tv_results: Vec<ShowResult>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct ShowResult {
+    pub id: u64,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    original_name: Option<String>,
+    #[serde(default)]
+    first_air_date: Option<String>,
+    #[serde(default)]
+    popularity: Option<f64>,
+    #[serde(default)]
+    vote_count: Option<u32>,
+    #[serde(default)]
+    poster_path: Option<String>,
+}
+
+impl ShowResult {
+    pub(crate) fn into_candidate(self) -> Option<MovieCandidate> {
+        let title = bounded(self.name.as_deref()?, TEXT_AT_MOST)?;
+        Some(MovieCandidate {
+            id: self.id.to_string(),
+            original_title: self.original_name.as_deref().and_then(|t| bounded(t, TEXT_AT_MOST)),
+            year: self.first_air_date.as_deref().and_then(year_of),
+            popularity: self.popularity.filter(|p| p.is_finite()).unwrap_or(0.0),
+            votes: self.vote_count.unwrap_or(0),
+            poster: self
+                .poster_path
+                .as_deref()
+                .filter(|p| is_picture_path(p))
+                .map(|path| format!("{IMAGES}w185{path}")),
+            title,
+        })
+    }
+}
+
+#[derive(Deserialize)]
+pub(crate) struct TmdbShow {
+    id: u64,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    original_name: Option<String>,
+    #[serde(default)]
+    overview: Option<String>,
+    #[serde(default)]
+    tagline: Option<String>,
+    #[serde(default)]
+    first_air_date: Option<String>,
+    #[serde(default)]
+    last_air_date: Option<String>,
+    #[serde(default)]
+    status: Option<String>,
+    #[serde(default)]
+    episode_run_time: Vec<u32>,
+    #[serde(default)]
+    genres: Vec<Named>,
+    #[serde(default)]
+    networks: Vec<Named>,
+    #[serde(default)]
+    origin_country: Vec<String>,
+    #[serde(default)]
+    vote_average: Option<f64>,
+    #[serde(default)]
+    vote_count: Option<u32>,
+    #[serde(default)]
+    poster_path: Option<String>,
+    #[serde(default)]
+    backdrop_path: Option<String>,
+    #[serde(default)]
+    created_by: Vec<Creator>,
+    #[serde(default)]
+    seasons: Vec<SeasonEntry>,
+    #[serde(default)]
+    credits: Option<Credits>,
+    #[serde(default)]
+    content_ratings: Option<ContentRatings>,
+    #[serde(default)]
+    images: Option<Images>,
+    #[serde(default)]
+    external_ids: Option<ExternalIds>,
+}
+
+#[derive(Deserialize)]
+struct Creator {
+    id: u64,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    profile_path: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct SeasonEntry {
+    #[serde(default)]
+    season_number: Option<u32>,
+    #[serde(default)]
+    episode_count: Option<u32>,
+}
+
+#[derive(Deserialize, Default)]
+struct ContentRatings {
+    #[serde(default)]
+    results: Vec<ContentRating>,
+}
+
+#[derive(Deserialize)]
+struct ContentRating {
+    #[serde(default)]
+    iso_3166_1: Option<String>,
+    #[serde(default)]
+    rating: Option<String>,
+}
+
+#[derive(Deserialize, Default)]
+struct ExternalIds {
+    #[serde(default)]
+    imdb_id: Option<String>,
+    #[serde(default)]
+    tvdb_id: Option<u64>,
+}
+
+/// A country code as TMDB gives it: two capitals.
+fn is_country(code: &str) -> bool {
+    code.len() == 2 && code.bytes().all(|b| b.is_ascii_uppercase())
+}
+
+/// Each name once, bounded, at most a list's worth.
+fn names(list: Vec<Named>) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for name in list.into_iter().filter_map(|n| n.name.as_deref().and_then(|n| bounded(n, TEXT_AT_MOST))) {
+        if names.len() < metadata_api::LIST_AT_MOST && !names.iter().any(|known| known.eq_ignore_ascii_case(&name)) {
+            names.push(name);
+        }
+    }
+    names
+}
+
+/// A `YYYY-MM-DD` date, else none.
+fn date(d: Option<String>) -> Option<String> {
+    d.filter(|d| d.len() == 10 && year_of(d).is_some())
+}
+
+/// The status a show's is called in the catalog (catalog.md#kinds).
+fn status(status: &str) -> Option<&'static str> {
+    match status {
+        "Returning Series" | "In Production" | "Planned" | "Pilot" => Some("continuing"),
+        "Ended" => Some("ended"),
+        "Canceled" | "Cancelled" => Some("canceled"),
+        _ => None,
+    }
+}
+
+impl TmdbShow {
+    pub(crate) fn into_show(self) -> Show {
+        let mut ids = vec![("tmdb", self.id.to_string())];
+        let external = self.external_ids.unwrap_or_default();
+        if let Some(tvdb) = external.tvdb_id.filter(|id| *id > 0) {
+            ids.push(("tvdb", tvdb.to_string()));
+        }
+        if let Some(imdb) = external.imdb_id.filter(|id| is_imdb(id)) {
+            ids.push(("imdb", imdb));
+        }
+        let mut pictures = Vec::new();
+        let images = self.images.unwrap_or_default();
+        for (kind, chosen, others, size) in [
+            ("poster", &self.poster_path, &images.posters, "w780"),
+            ("backdrop", &self.backdrop_path, &images.backdrops, "w1280"),
+        ] {
+            let language_of = |path: &str| {
+                others
+                    .iter()
+                    .find(|i| i.file_path.as_deref() == Some(path))
+                    .and_then(|i| i.iso_639_1.clone())
+                    .filter(|l| (2..=3).contains(&l.len()) && l.bytes().all(|b| b.is_ascii_lowercase()))
+            };
+            let paths = chosen.iter().chain(others.iter().filter_map(|i| i.file_path.as_ref()));
+            let mut seen: Vec<&str> = Vec::new();
+            for path in paths.filter(|p| is_picture_path(p)) {
+                if seen.contains(&path.as_str()) || seen.len() >= PICTURES_AT_MOST {
+                    continue;
+                }
+                seen.push(path);
+                pictures.push(Picture { kind, url: format!("{IMAGES}{size}{path}"), language: language_of(path) });
+            }
+        }
+        let mut credits = self.credits.map(Credits::into_credits).unwrap_or_default();
+        // Its creators, after its cast, before the rest of its crew.
+        let at = credits.iter().position(|c| c.role != "cast").unwrap_or(credits.len());
+        let mut creators: Vec<Credit> = Vec::new();
+        for creator in self.created_by {
+            let Some(name) = creator.name.as_deref().and_then(|n| bounded(n, TEXT_AT_MOST)) else { continue };
+            let person = creator.id.to_string();
+            if creators.iter().any(|c| c.person == person) || creators.len() >= 10 {
+                continue;
+            }
+            creators.push(Credit {
+                order: u32::try_from(creators.len()).unwrap_or(u32::MAX),
+                person,
+                name,
+                role: "creator",
+                character: None,
+                photo: photo_url(creator.profile_path.as_deref()),
+            });
+        }
+        credits.splice(at..at, creators);
+        let mut content_ratings: Vec<(String, String)> = Vec::new();
+        for rating in self.content_ratings.unwrap_or_default().results {
+            let (Some(code), Some(value)) = (rating.iso_3166_1, rating.rating.as_deref().and_then(|r| bounded(r, 16)))
+            else {
+                continue;
+            };
+            if is_country(&code) && !content_ratings.iter().any(|(c, _)| *c == code) && content_ratings.len() < 100 {
+                content_ratings.push((code, value));
+            }
+        }
+        let mut seasons: Vec<SeasonSummary> = Vec::new();
+        for season in self.seasons {
+            let Some(number) = season.season_number.filter(|n| *n < 10_000) else { continue };
+            if !seasons.iter().any(|s| s.number == number) && seasons.len() < SEASONS_AT_MOST {
+                seasons.push(SeasonSummary { number, episodes: season.episode_count.unwrap_or(0) });
+            }
+        }
+        seasons.sort_by_key(|s| s.number);
+        let first = date(self.first_air_date);
+        let title = self.name.as_deref().and_then(|t| bounded(t, TEXT_AT_MOST));
+        let original_title = self.original_name.as_deref().and_then(|t| bounded(t, TEXT_AT_MOST));
+        let mut countries: Vec<String> = Vec::new();
+        for code in self.origin_country {
+            if is_country(&code) && !countries.contains(&code) && countries.len() < metadata_api::LIST_AT_MOST {
+                countries.push(code);
+            }
+        }
+        Show {
+            ids,
+            title: title.or_else(|| original_title.clone()).unwrap_or_else(|| self.id.to_string()),
+            original_title,
+            summary: self.overview.as_deref().and_then(|t| bounded(t, LONG_TEXT_AT_MOST)),
+            tagline: self.tagline.as_deref().and_then(|t| bounded(t, TEXT_AT_MOST)),
+            year: first.as_deref().and_then(year_of),
+            date: first,
+            last_aired: date(self.last_air_date),
+            status: self.status.as_deref().and_then(status),
+            runtime: self.episode_run_time.into_iter().find(|m| *m > 0 && *m < 100 * 60),
+            genres: names(self.genres),
+            studios: names(self.networks),
+            countries,
+            rating: self.vote_average.filter(|r| r.is_finite() && (0.0..=10.0).contains(r)),
+            votes: self.vote_count,
+            pictures,
+            content_ratings,
+            credits,
+            seasons,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+pub(crate) struct TmdbSeason {
+    #[serde(default)]
+    season_number: Option<u32>,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    overview: Option<String>,
+    #[serde(default)]
+    air_date: Option<String>,
+    #[serde(default)]
+    poster_path: Option<String>,
+    #[serde(default)]
+    episodes: Vec<TmdbEpisode>,
+}
+
+#[derive(Deserialize)]
+struct TmdbEpisode {
+    #[serde(default)]
+    id: Option<u64>,
+    #[serde(default)]
+    episode_number: Option<u32>,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    overview: Option<String>,
+    #[serde(default)]
+    air_date: Option<String>,
+    #[serde(default)]
+    runtime: Option<u32>,
+    #[serde(default)]
+    vote_average: Option<f64>,
+    #[serde(default)]
+    vote_count: Option<u32>,
+    #[serde(default)]
+    still_path: Option<String>,
+    #[serde(default)]
+    guest_stars: Vec<CastMember>,
+    #[serde(default)]
+    crew: Vec<CrewMember>,
+}
+
+impl TmdbSeason {
+    pub(crate) fn into_season(self, number: u32) -> Season {
+        let mut episodes: Vec<Episode> = Vec::new();
+        for episode in self.episodes {
+            let Some(n) = episode.episode_number.filter(|n| *n < 100_000) else { continue };
+            if episodes.iter().any(|e| e.number == n) || episodes.len() >= EPISODES_AT_MOST {
+                continue;
+            }
+            episodes.push(episode.into_episode(n));
+        }
+        episodes.sort_by_key(|e| e.number);
+        let poster = self.poster_path.filter(|p| is_picture_path(p));
+        Season {
+            number: self.season_number.unwrap_or(number),
+            title: self.name.as_deref().and_then(|t| bounded(t, TEXT_AT_MOST)),
+            summary: self.overview.as_deref().and_then(|t| bounded(t, LONG_TEXT_AT_MOST)),
+            date: date(self.air_date),
+            pictures: poster
+                .into_iter()
+                .map(|path| Picture { kind: "poster", url: format!("{IMAGES}w780{path}"), language: None })
+                .collect(),
+            episodes,
+        }
+    }
+}
+
+impl TmdbEpisode {
+    fn into_episode(self, number: u32) -> Episode {
+        let mut credits: Vec<Credit> = Vec::new();
+        let mut guests = self.guest_stars;
+        guests.sort_by_key(|g| g.order.unwrap_or(u32::MAX));
+        for guest in guests {
+            if credits.len() >= GUESTS_AT_MOST.min(CAST_AT_MOST) {
+                break;
+            }
+            let Some(name) = guest.name.as_deref().and_then(|n| bounded(n, TEXT_AT_MOST)) else { continue };
+            let person = guest.id.to_string();
+            if credits.iter().any(|c| c.person == person) {
+                continue;
+            }
+            credits.push(Credit {
+                order: u32::try_from(credits.len()).unwrap_or(u32::MAX),
+                person,
+                name,
+                role: "guest",
+                character: guest.character.as_deref().and_then(|c| bounded(c, TEXT_AT_MOST)),
+                photo: photo_url(guest.profile_path.as_deref()),
+            });
+        }
+        // An episode's director and writers.
+        for member in self.crew {
+            let Some(role) = member.job.as_deref().and_then(crew_role).filter(|r| matches!(*r, "director" | "writer"))
+            else {
+                continue;
+            };
+            let Some(name) = member.name.as_deref().and_then(|n| bounded(n, TEXT_AT_MOST)) else { continue };
+            let person = member.id.to_string();
+            if credits.iter().any(|c| c.person == person && c.role == role) || credits.len() >= GUESTS_AT_MOST + 10 {
+                continue;
+            }
+            let order = credits.iter().filter(|c| c.role == role).count();
+            credits.push(Credit {
+                order: u32::try_from(order).unwrap_or(u32::MAX),
+                person,
+                name,
+                role,
+                character: None,
+                photo: photo_url(member.profile_path.as_deref()),
+            });
+        }
+        Episode {
+            ids: self.id.map(|id| vec![("tmdb", id.to_string())]).unwrap_or_default(),
+            number,
+            title: self.name.as_deref().and_then(|t| bounded(t, TEXT_AT_MOST)),
+            summary: self.overview.as_deref().and_then(|t| bounded(t, LONG_TEXT_AT_MOST)),
+            date: date(self.air_date),
+            runtime: self.runtime.filter(|&m| m > 0 && m < 100 * 60),
+            rating: self.vote_average.filter(|r| r.is_finite() && (0.0..=10.0).contains(r)),
+            votes: self.vote_count,
+            still: self.still_path.filter(|p| is_picture_path(p)).map(|p| format!("{IMAGES}w780{p}")),
+            credits,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_show_reads_its_ids_status_creators_ratings_and_seasons() {
+        let show: TmdbShow = serde_json::from_value(serde_json::json!({
+            "id": 1396, "name": "Breaking Bad", "first_air_date": "2008-01-20", "last_air_date": "2013-09-29",
+            "status": "Ended", "episode_run_time": [0, 47], "networks": [{"name": "AMC"}], "origin_country": ["US", "x"],
+            "created_by": [{"id": 66633, "name": "Vince Gilligan"}],
+            "credits": {"cast": [{"id": 17419, "name": "Bryan Cranston", "character": "Walter White", "order": 0}],
+                        "crew": [{"id": 9, "name": "M", "job": "Original Music Composer"}]},
+            "content_ratings": {"results": [{"iso_3166_1": "US", "rating": "TV-MA"}, {"iso_3166_1": "usa", "rating": "X"}]},
+            "external_ids": {"imdb_id": "tt0903747", "tvdb_id": 81189},
+            "seasons": [{"season_number": 1, "episode_count": 7}, {"season_number": 0, "episode_count": 9}]
+        }))
+        .unwrap();
+        let show = show.into_show();
+        assert_eq!(
+            show.ids,
+            [("tmdb", "1396".to_owned()), ("tvdb", "81189".to_owned()), ("imdb", "tt0903747".to_owned())]
+        );
+        assert_eq!((show.year, show.status, show.runtime), (Some(2008), Some("ended"), Some(47)));
+        assert_eq!(show.last_aired.as_deref(), Some("2013-09-29"));
+        assert_eq!(show.studios, ["AMC"]);
+        assert_eq!(show.countries, ["US"]);
+        assert_eq!(show.content_ratings, [("US".to_owned(), "TV-MA".to_owned())]);
+        let roles: Vec<&str> = show.credits.iter().map(|c| c.role).collect();
+        assert_eq!(roles, ["cast", "creator", "composer"]);
+        assert_eq!(show.seasons, [SeasonSummary { number: 0, episodes: 9 }, SeasonSummary { number: 1, episodes: 7 }]);
+    }
+
+    #[test]
+    fn a_season_reads_its_episodes_stills_and_guests() {
+        let season: TmdbSeason = serde_json::from_value(serde_json::json!({
+            "season_number": 1, "name": "Season 1", "air_date": "2008-01-20", "poster_path": "/s1.jpg",
+            "episodes": [
+                {"id": 62085, "episode_number": 2, "name": "Cat's in the Bag...", "air_date": "2008-01-27",
+                 "runtime": 48, "still_path": "/e2.jpg",
+                 "guest_stars": [{"id": 5, "name": "G", "character": "Krazy-8", "order": 0}],
+                 "crew": [{"id": 6, "name": "D", "job": "Director"}, {"id": 7, "name": "Grip", "job": "Grip"}]},
+                {"id": 62084, "episode_number": 1, "name": "Pilot", "still_path": "../x.jpg"},
+                {"id": 1, "episode_number": 1, "name": "Twice"}
+            ]
+        }))
+        .unwrap();
+        let season = season.into_season(1);
+        assert_eq!(season.pictures.len(), 1);
+        let numbers: Vec<u32> = season.episodes.iter().map(|e| e.number).collect();
+        assert_eq!(numbers, [1, 2]);
+        assert_eq!(season.episodes[0].still, None, "a path that could lead elsewhere");
+        let second = &season.episodes[1];
+        assert_eq!(second.still.as_deref(), Some("https://image.tmdb.org/t/p/w780/e2.jpg"));
+        let roles: Vec<(&str, Option<&str>)> =
+            second.credits.iter().map(|c| (c.role, c.character.as_deref())).collect();
+        assert_eq!(roles, [("guest", Some("Krazy-8")), ("director", None)]);
+    }
+}

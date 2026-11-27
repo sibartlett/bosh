@@ -1,9 +1,11 @@
 //! A local server standing in for TMDB's API, for tests: outside services
 //! are never called in CI ([practices.md](../../../specs/practices.md#testing)).
-//! It knows the movies and people it's given, answers `configuration`,
-//! `movie/{id}` (with its credits, age ratings and pictures), `person/{id}`,
-//! `find/{imdb}` and `search/movie` as TMDB does, in shape, and refuses any
-//! other key than its own.
+//! It knows the movies, shows and people it's given, answers
+//! `configuration`, `movie/{id}` (with its credits, age ratings and
+//! pictures), `tv/{id}` (the same, and its other ids), `tv/{id}/season/{n}`,
+//! `person/{id}`, `find/{id}` (IMDb's and TheTVDB's), `search/movie` and
+//! `search/tv` as TMDB does, in shape, and refuses any other key than its
+//! own.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "a test server")]
 
@@ -44,6 +46,92 @@ pub struct FakeMovie {
     pub titles: &'static [(&'static str, &'static str)],
 }
 
+/// A show the fake knows.
+#[derive(Debug, Clone)]
+pub struct FakeShow {
+    pub id: u64,
+    pub tvdb: Option<u64>,
+    pub imdb: Option<&'static str>,
+    pub name: &'static str,
+    /// Its first episode's air date, `YYYY-MM-DD`.
+    pub date: &'static str,
+    /// TMDB's word: `Returning Series`, `Ended`, `Canceled`.
+    pub status: &'static str,
+    pub overview: &'static str,
+    pub genres: &'static [&'static str],
+    pub popularity: f64,
+    pub votes: u32,
+    /// Its regular cast, in order: (person id, name, character).
+    pub cast: &'static [(u64, &'static str, &'static str)],
+    /// Who created it: (person id, name).
+    pub creators: &'static [(u64, &'static str)],
+    /// Its age rating in the United States.
+    pub rating: &'static str,
+    pub seasons: Vec<FakeSeason>,
+}
+
+/// A season of a [`FakeShow`].
+#[derive(Debug, Clone)]
+pub struct FakeSeason {
+    pub number: u32,
+    pub episodes: Vec<FakeEpisode>,
+}
+
+/// An episode of a [`FakeSeason`].
+#[derive(Debug, Clone)]
+pub struct FakeEpisode {
+    pub number: u32,
+    pub name: &'static str,
+    /// `YYYY-MM-DD`, or empty for one not yet aired.
+    pub date: &'static str,
+    pub overview: &'static str,
+    /// Its guest stars: (person id, name, character).
+    pub guests: &'static [(u64, &'static str, &'static str)],
+}
+
+impl FakeShow {
+    pub fn new(id: u64, name: &'static str, date: &'static str) -> Self {
+        Self {
+            id,
+            tvdb: None,
+            imdb: None,
+            name,
+            date,
+            status: "Ended",
+            overview: "",
+            genres: &[],
+            popularity: 1.0,
+            votes: 0,
+            cast: &[],
+            creators: &[],
+            rating: "",
+            seasons: Vec::new(),
+        }
+    }
+
+    /// With a season `number` of `count` episodes, named "Chapter n", not
+    /// yet aired.
+    pub fn with_season(mut self, number: u32, count: u32) -> Self {
+        let episodes = (1..=count)
+            .map(|n| FakeEpisode {
+                number: n,
+                name: Box::leak(format!("Chapter {n}").into_boxed_str()),
+                date: "",
+                overview: "",
+                guests: &[],
+            })
+            .collect();
+        self.seasons.push(FakeSeason { number, episodes });
+        self
+    }
+}
+
+impl FakeEpisode {
+    pub fn new(number: u32, name: &'static str, date: &'static str) -> Self {
+        Self { number, name, date, overview: "", guests: &[] }
+    }
+}
+
 /// A person the fake knows.
 #[derive(Debug, Clone)]
 pub struct FakePerson {
@@ -80,6 +168,7 @@ impl FakeMovie {
 struct State {
     key: String,
     movies: Vec<FakeMovie>,
+    shows: Mutex<Vec<FakeShow>>,
     people: Mutex<Vec<FakePerson>>,
     requests: AtomicUsize,
     down: AtomicBool,
@@ -103,6 +192,7 @@ impl FakeTmdb {
         let state = Arc::new(State {
             key: key.to_owned(),
             movies,
+            shows: Mutex::new(Vec::new()),
             people: Mutex::new(Vec::new()),
             requests: AtomicUsize::new(0),
             down: AtomicBool::new(false),
@@ -167,6 +257,13 @@ impl FakeTmdb {
         self.state.garbled.lock().unwrap().push(id.to_owned());
     }
 
+    /// From now on, it knows `show` too, in place of one with its id.
+    pub fn add_show(&self, show: FakeShow) {
+        let mut shows = self.state.shows.lock().unwrap();
+        shows.retain(|s| s.id != show.id);
+        shows.push(show);
+    }
+
     /// From now on, it knows `person` too.
     pub fn add_person(&self, person: FakePerson) {
         self.state.people.lock().unwrap().push(person);
@@ -225,7 +322,48 @@ fn answer(state: &State, head: &str) -> (u16, Value) {
         }
         ["3", "find", id] if query("external_source").as_deref() == Some("imdb_id") => {
             let found: Vec<Value> = state.movies.iter().filter(|m| m.imdb == Some(*id)).map(result).collect();
-            (200, json!({"movie_results": found, "tv_results": []}))
+            let shows: Vec<Value> =
+                state.shows.lock().unwrap().iter().filter(|s| s.imdb == Some(*id)).map(show_result).collect();
+            (200, json!({"movie_results": found, "tv_results": shows}))
+        }
+        ["3", "find", id] if query("external_source").as_deref() == Some("tvdb_id") => {
+            let shows: Vec<Value> = state
+                .shows
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|s| s.tvdb.is_some_and(|t| t.to_string() == *id))
+                .map(show_result)
+                .collect();
+            (200, json!({"movie_results": [], "tv_results": shows}))
+        }
+        ["3", "tv", id] => match state.shows.lock().unwrap().iter().find(|s| s.id.to_string() == *id) {
+            Some(show) => (200, show_details(show)),
+            None => not_found(),
+        },
+        ["3", "tv", id, "season", number] => {
+            let shows = state.shows.lock().unwrap();
+            let season = shows
+                .iter()
+                .find(|s| s.id.to_string() == *id)
+                .and_then(|show| show.seasons.iter().find(|s| s.number.to_string() == *number).map(|s| (show, s)));
+            match season {
+                Some((show, season)) => (200, season_details(show, season)),
+                None => not_found(),
+            }
+        }
+        ["3", "search", "tv"] => {
+            let wanted = words(&query("query").unwrap_or_default());
+            let year = query("first_air_date_year");
+            let shows = state.shows.lock().unwrap();
+            let mut found: Vec<&FakeShow> = shows
+                .iter()
+                .filter(|s| !wanted.is_empty() && wanted.iter().all(|w| words(s.name).contains(w)))
+                .filter(|s| year.as_deref().is_none_or(|y| s.date.starts_with(y)))
+                .collect();
+            found.sort_by(|a, b| b.popularity.total_cmp(&a.popularity));
+            let results: Vec<Value> = found.into_iter().map(show_result).collect();
+            (200, json!({"page": 1, "total_results": results.len(), "total_pages": 1, "results": results}))
         }
         ["3", "search", "movie"] => {
             let wanted = words(&query("query").unwrap_or_default());
@@ -308,5 +446,85 @@ fn details(movie: &FakeMovie, language: Option<&str>) -> Value {
                 .collect::<Vec<Value>>(),
             "backdrops": [{"file_path": format!("/backdrop{}.jpg", movie.id), "iso_639_1": null}],
         },
+    })
+}
+
+fn show_result(show: &FakeShow) -> Value {
+    json!({
+        "id": show.id,
+        "name": show.name,
+        "original_name": show.name,
+        "first_air_date": show.date,
+        "popularity": show.popularity,
+        "vote_count": show.votes,
+        "overview": show.overview,
+        "poster_path": format!("/tvposter{}.jpg", show.id),
+    })
+}
+
+fn show_details(show: &FakeShow) -> Value {
+    let genres: Vec<Value> =
+        show.genres.iter().enumerate().map(|(n, name)| json!({"id": n + 1, "name": name})).collect();
+    json!({
+        "id": show.id,
+        "name": show.name,
+        "original_name": show.name,
+        "overview": show.overview,
+        "tagline": "",
+        "first_air_date": show.date,
+        "last_air_date": show.date,
+        "status": show.status,
+        "episode_run_time": [45],
+        "genres": genres,
+        "networks": [{"id": 1, "name": "A Network"}],
+        "origin_country": ["US"],
+        "vote_average": 8.5,
+        "vote_count": 900,
+        "poster_path": format!("/tvposter{}.jpg", show.id),
+        "backdrop_path": format!("/tvbackdrop{}.jpg", show.id),
+        "created_by": show.creators.iter().map(|(id, name)| json!({"id": id, "name": name})).collect::<Vec<Value>>(),
+        "seasons": show.seasons.iter().map(|s| json!({
+            "season_number": s.number, "episode_count": s.episodes.len(), "name": format!("Season {}", s.number),
+        })).collect::<Vec<Value>>(),
+        "credits": {
+            "cast": show.cast.iter().enumerate().map(|(n, (id, name, character))| json!({
+                "id": id, "name": name, "character": character, "order": n, "profile_path": format!("/person{id}.jpg"),
+            })).collect::<Vec<Value>>(),
+            "crew": [],
+        },
+        "content_ratings": {"results": if show.rating.is_empty() { Vec::new() } else {
+            vec![json!({"iso_3166_1": "US", "rating": show.rating})]
+        }},
+        "external_ids": {"imdb_id": show.imdb, "tvdb_id": show.tvdb},
+        "images": {
+            "posters": [{"file_path": format!("/tvposter{}.jpg", show.id), "iso_639_1": "en"}],
+            "backdrops": [{"file_path": format!("/tvbackdrop{}.jpg", show.id), "iso_639_1": null}],
+        },
+    })
+}
+
+fn season_details(show: &FakeShow, season: &FakeSeason) -> Value {
+    json!({
+        "season_number": season.number,
+        "name": if season.number == 0 { "Specials".to_owned() } else { format!("Season {}", season.number) },
+        "overview": "",
+        "air_date": season.episodes.first().map(|e| e.date).filter(|d| !d.is_empty()),
+        "poster_path": format!("/season{}-{}.jpg", show.id, season.number),
+        "episodes": season.episodes.iter().map(|e| json!({
+            "id": show.id * 10_000 + u64::from(season.number) * 100 + u64::from(e.number),
+            "episode_number": e.number,
+            "season_number": season.number,
+            "name": e.name,
+            "overview": e.overview,
+            "air_date": if e.date.is_empty() { Value::Null } else { e.date.into() },
+            "runtime": 44,
+            "vote_average": 8.0,
+            "vote_count": 50,
+            "still_path": format!("/still{}-{}-{}.jpg", show.id, season.number, e.number),
+            "guest_stars": e.guests.iter().enumerate().map(|(n, (id, name, character))| json!({
+                "id": id, "name": name, "character": character, "order": n,
+            })).collect::<Vec<Value>>(),
+            "crew": [],
+        })).collect::<Vec<Value>>(),
     })
 }

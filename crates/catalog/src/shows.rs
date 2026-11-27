@@ -11,8 +11,11 @@ use context::Context;
 use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
 
-use crate::CatalogError;
-use crate::scanned::{Guess, Library, sort_title};
+use serde_json::Value;
+
+use crate::matched::{Metadata, apply};
+use crate::scanned::{Guess, Library, availability, sort_title};
+use crate::{Catalog, CatalogError, next_seq, now_ms};
 
 /// What a file's name says of its episode, beside its show's title, year
 /// and ids in its [`Guess`] (scanning.md#names).
@@ -614,6 +617,223 @@ pub(crate) async fn tree_availability(
     .execute(&mut **tx)
     .await?;
     Ok(())
+}
+
+/// A season a provider lists, with its episodes, to write.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SeasonFound {
+    pub number: i64,
+    pub metadata: Metadata,
+    pub episodes: Vec<EpisodeFound>,
+}
+
+/// An episode a provider lists, to write.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct EpisodeFound {
+    /// Its number in its season.
+    pub number: i64,
+    /// Its number counted from the show's first episode, specials aside.
+    pub absolute: Option<i64>,
+    pub metadata: Metadata,
+}
+
+/// What a provider says of a show beyond its [`Metadata`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ShowFacts {
+    /// `continuing`, `ended` or `canceled`.
+    pub status: Option<String>,
+    /// Its last episode's air date.
+    pub last_aired: Option<String>,
+}
+
+/// A matched show whose episodes the provider is to be asked for again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShowToFill {
+    pub id: Uuid,
+    pub ids: Vec<(String, String)>,
+    pub revision: i64,
+}
+
+impl Catalog {
+    /// Writes a matched show's seasons and episodes as `provider` lists
+    /// them (catalog.md#kinds, #show-orders): each season and episode
+    /// found by its number or made, so the show lists those not here
+    /// yet; an episode a file numbered absolutely, or by its date, moves to
+    /// its season and number (merging into the one there); seasons the
+    /// provider doesn't list that have no episodes left go. The show takes
+    /// its status, and the aired order where it has none. Nothing is
+    /// written when the show isn't a provider's (it changed or went
+    /// meanwhile).
+    pub async fn write_seasons(
+        &self,
+        show: Uuid,
+        provider: &str,
+        facts: &ShowFacts,
+        seasons: &[SeasonFound],
+    ) -> Result<bool, CatalogError> {
+        let now = now_ms(&self.context);
+        let mut tx = self.db.write().await?;
+        let Some(row) = sqlx::query!(
+            r#"SELECT language FROM works WHERE id = ?1 AND kind = 'show' AND origin = 'provider'"#,
+            show
+        )
+        .fetch_optional(&mut *tx)
+        .await?
+        else {
+            return Ok(false);
+        };
+        let language = row.language;
+        let seq = next_seq(&mut tx).await?;
+        sqlx::query!(
+            "UPDATE works SET status = ?2, episode_order = coalesce(episode_order, 'aired'), seq = ?3 WHERE id = ?1",
+            show,
+            facts.status,
+            seq
+        )
+        .execute(&mut *tx)
+        .await?;
+        let mut touched: Vec<Uuid> = Vec::new();
+        for season in seasons {
+            let work = season_for(&mut tx, &self.context, show, season.number, &language, seq, now).await?;
+            apply(&mut tx, &self.context, work, "season", provider, &season.metadata, false, seq, now).await?;
+            for episode in &season.episodes {
+                let work = self.episode_at(&mut tx, show, work, episode, &language, seq, now).await?;
+                apply(&mut tx, &self.context, work, "episode", provider, &episode.metadata, false, seq, now).await?;
+                set_number(&mut tx, work, "aired", Some(season.number), episode.number).await?;
+                if let Some(absolute) = episode.absolute {
+                    set_number(&mut tx, work, "absolute", None, absolute).await?;
+                }
+                touched.push(work);
+            }
+        }
+        // Seasons made for files (an absolute number's, a date's) the
+        // provider doesn't list, now empty, go.
+        let listed = Value::from(seasons.iter().map(|s| s.number).collect::<Vec<_>>()).to_string();
+        let empty = sqlx::query_scalar!(
+            r#"SELECT id AS "id!: Uuid" FROM works s WHERE s.parent_id = ?1 AND s.kind = 'season'
+                 AND s."index" NOT IN (SELECT value FROM json_each(?2))
+                 AND NOT EXISTS (SELECT 1 FROM works e WHERE e.parent_id = s.id)"#,
+            show,
+            listed
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        for season in empty {
+            sqlx::query!("DELETE FROM works WHERE id = ?1", season).execute(&mut *tx).await?;
+        }
+        for work in touched {
+            availability(&mut tx, work, now).await?;
+        }
+        availability(&mut tx, show, now).await?;
+        crate::local::local_artwork(&mut tx, &self.context, show).await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    /// The episode of `show` the provider lists as `episode` of `season`:
+    /// the one there, found or made; one numbered
+    /// absolutely or dated by a file moves there, or merges into it.
+    #[allow(clippy::too_many_arguments, reason = "one transaction's state, passed down")]
+    async fn episode_at(
+        &self,
+        tx: &mut Transaction<'static, Sqlite>,
+        show: Uuid,
+        season: Uuid,
+        episode: &EpisodeFound,
+        language: &str,
+        seq: i64,
+        now: i64,
+    ) -> Result<Uuid, CatalogError> {
+        let there = sqlx::query_scalar!(
+            r#"SELECT id AS "id!: Uuid" FROM works WHERE parent_id = ?1 AND kind = 'episode' AND "index" = ?2
+               ORDER BY id LIMIT 1"#,
+            season,
+            episode.number
+        )
+        .fetch_optional(&mut **tx)
+        .await?;
+        // A file's episode not yet in its place: by its absolute number,
+        // else its air date.
+        let date = episode.metadata.date.as_deref();
+        let placed = sqlx::query_scalar!(
+            r#"SELECT e.id AS "id!: Uuid" FROM works e
+               WHERE e.root_id = ?1 AND e.kind = 'episode' AND e."index" IS NULL
+                 AND ((?2 IS NOT NULL AND EXISTS (SELECT 1 FROM episode_numbers n WHERE n.work_id = e.id
+                                                  AND n."order" = 'absolute' AND n.number = ?2))
+                      OR (?3 IS NOT NULL AND e.date = ?3))
+               ORDER BY e.id"#,
+            show,
+            episode.absolute,
+            date
+        )
+        .fetch_all(&mut **tx)
+        .await?;
+        let mut work = there;
+        for local in placed {
+            match work {
+                Some(into) => crate::matched::merge(tx, local, into, seq, now).await?,
+                None => {
+                    reparent(tx, local, season, show, seq).await?;
+                    sqlx::query!(r#"UPDATE works SET "index" = ?2 WHERE id = ?1"#, local, episode.number)
+                        .execute(&mut **tx)
+                        .await?;
+                    work = Some(local);
+                }
+            }
+        }
+        match work {
+            Some(work) => Ok(work),
+            None => {
+                let title = episode.metadata.title.clone();
+                let child = NewChild { kind: "episode", index: Some(episode.number), title: &title, date, year: None };
+                insert_child(tx, &self.context, show, season, language, &child, seq, now).await
+            }
+        }
+    }
+
+    /// `show` was asked for and the provider had nothing to say: not asked
+    /// again until a file brings another episode, or it's refreshed.
+    pub async fn show_filled(&self, show: Uuid) -> Result<(), CatalogError> {
+        let now = now_ms(&self.context);
+        let mut tx = self.db.write().await?;
+        sqlx::query!("UPDATE works SET refreshed = ?2 WHERE id = ?1", show, now).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Matched shows in `library` with an episode a file brought, not yet
+    /// identified, since the provider was last asked: their episodes are
+    /// asked for again. In the order of their ids, after `after`.
+    pub async fn shows_to_fill(
+        &self,
+        library: Uuid,
+        after: Option<Uuid>,
+        limit: u32,
+    ) -> Result<Vec<ShowToFill>, CatalogError> {
+        let limit = i64::from(limit);
+        let mut read = self.db.read().begin().await?;
+        let rows = sqlx::query!(
+            r#"SELECT s.id AS "id!: Uuid", s.revision FROM works s
+               WHERE s.kind = 'show' AND s.origin = 'provider' AND s.refresh_locked = 0
+                 AND EXISTS (SELECT 1 FROM library_works lw JOIN works e ON e.id = lw.work_id
+                             WHERE lw.library_id = ?1 AND lw.root_id = s.id AND e.kind = 'episode'
+                               AND e.origin = 'unidentified' AND lw.copies > 0
+                               AND COALESCE(lw.added, 0) >= COALESCE(s.refreshed, 0))
+                 AND (?2 IS NULL OR s.id > ?2)
+               ORDER BY s.id LIMIT ?3"#,
+            library,
+            after,
+            limit
+        )
+        .fetch_all(&mut *read)
+        .await?;
+        let mut shows = Vec::with_capacity(rows.len());
+        for row in rows {
+            let ids = crate::matched::ids_of(&mut read, row.id).await?;
+            shows.push(ShowToFill { id: row.id, ids, revision: row.revision });
+        }
+        Ok(shows)
+    }
 }
 
 #[cfg(test)]

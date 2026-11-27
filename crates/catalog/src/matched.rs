@@ -970,7 +970,7 @@ async fn write_provider_artwork(
 /// provider's. With `replace` (another match), the provider's fields take
 /// the new values even where it has none.
 #[allow(clippy::too_many_arguments, reason = "one transaction's parts")]
-async fn apply(
+pub(crate) async fn apply(
     tx: &mut Transaction<'static, Sqlite>,
     context: &Context,
     work: Uuid,
