@@ -541,7 +541,9 @@ its own Jellyfin user ([jellyfin.md](jellyfin.md#profiles-and-users)).
 
 Administration (server settings, libraries, accounts and invitations,
 connections, Live TV's setup, backups, everyone's activity: every route
-with `admin` or `admin_session` access, [api.md](api.md#scopes)) needs
+with `admin` or `admin_session` access, [api.md](api.md#scopes), and an
+administrator reaching another profile's playback queue,
+[playback.md](playback.md#the-queue)) needs
 the account's identity confirmed recently, not only its profile:
 
 - **Confirming**: the account's password, and a code where two-step sign-in

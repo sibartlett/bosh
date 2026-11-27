@@ -139,6 +139,23 @@ impl Auth for SessionAuth {
         })
     }
 
+    fn confirmation_held<'a>(
+        &'a self,
+        headers: &'a HeaderMap,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send + 'a>> {
+        Box::pin(async move {
+            let Some(token) = session_token(headers) else { return false };
+            match find(&self.0, token).await {
+                Ok(Some(viewer)) => self.0.administration_held(&viewer).is_ok(),
+                Ok(None) => false,
+                Err(err) => {
+                    tracing::error!("can't read a session's confirmation: {err}");
+                    false
+                }
+            }
+        })
+    }
+
     fn check<'a>(
         &'a self,
         headers: &'a HeaderMap,

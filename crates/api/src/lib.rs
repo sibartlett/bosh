@@ -127,6 +127,15 @@ pub trait Auth: Send + Sync + 'static {
         Box::pin(std::future::ready(true))
     }
 
+    /// As [`Auth::confirmed`], without counting as administration's use:
+    /// for what a client reads again every few seconds (Activity), which
+    /// isn't someone using it. By default it asks [`Auth::confirmed`], so
+    /// a stand-in that says no there says no here; one whose `confirmed`
+    /// counts as use overrides this too.
+    fn confirmation_held<'a>(&'a self, headers: &'a HeaderMap) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
+        self.confirmed(headers)
+    }
+
     /// Who the request's sign-in is for now, for a connection that checks
     /// it still holds (the remote socket): counting as its use when `used`
     /// (the client asked for something), else not, so an idle connection

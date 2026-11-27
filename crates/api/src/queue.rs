@@ -1,6 +1,6 @@
 //! The playback queue's routes ([playback.md](../../../specs/playback.md#the-queue)):
 //! a session's queue, shown and changed by its own profile, and cleared or
-//! thinned by an administrator. The queue is `playback`'s; these routes
+//! thinned by an administrator who sees the session in Activity. The queue is `playback`'s; these routes
 //! decide who's asking and translate.
 
 use axum::Json;
@@ -176,14 +176,17 @@ async fn changer(state: &AppState, headers: &HeaderMap, session: Uuid) -> Result
         return Err(Box::new(ApiError::new(ErrorCode::Unavailable, "play.notYet").into_response()));
     };
     let not_found = || Box::new(ApiError::new(ErrorCode::NotFound, "queue.notFound").into_response());
-    let owner = playback.queue_owner(session).ok_or_else(not_found)?;
-    if owner == viewer.profile {
+    let owner = playback.queue_owner(session);
+    if owner == Some(viewer.profile) {
         let device = crate::history::browser_name(state, headers).await;
         return Ok((viewer, Changer::Own { device }));
     }
     if viewer.admin {
-        return Ok((viewer, Changer::Admin { profile: viewer.profile }));
+        return admin(state, headers, viewer, owner)
+            .await
+            .map(|viewer| (viewer, Changer::Admin { profile: viewer.profile }));
     }
+    let owner = owner.ok_or_else(not_found)?;
     // Another profile of the account is told so; another account's session
     // isn't there.
     match state.accounts.me(viewer.account, owner).await {
@@ -193,6 +196,51 @@ async fn changer(state: &AppState, headers: &HeaderMap, session: Uuid) -> Result
             tracing::error!("a queue's profile can't be read: {err}");
             Err(Box::new(ApiError::new(ErrorCode::Internal, "errors.internal").into_response()))
         }
+    }
+}
+
+/// An administrator asking about a session not their profile's, by
+/// Activity Stop's rules ([web.md](../../../specs/web.md#activity)):
+/// administration confirmed recently, asked before the session's owner is
+/// used, so a session they don't see and one there isn't answer alike;
+/// then only a session Activity shows them. A session whose account has an
+/// administrator is seen by its own account and the owner alone, so no
+/// other administrator reaches the owner's; any other answers as not
+/// there. Asking doesn't count as using administration: Activity reads a
+/// queue again every few seconds; a change made does ([`used`]).
+async fn admin(
+    state: &AppState,
+    headers: &HeaderMap,
+    viewer: Viewer,
+    owner: Option<Uuid>,
+) -> Result<Viewer, Box<Response>> {
+    let not_found = || Box::new(ApiError::new(ErrorCode::NotFound, "queue.notFound").into_response());
+    if !state.auth.confirmation_held(headers).await {
+        return Err(Box::new(
+            ApiError::new(ErrorCode::ConfirmationRequired, "auth.confirmationRequired").into_response(),
+        ));
+    }
+    let owner = owner.ok_or_else(not_found)?;
+    let audience = match state.accounts.activity_audience(owner).await {
+        Ok(audience) => audience,
+        Err(accounts::AccountsError::NotFound) => return Err(not_found()),
+        Err(err) => {
+            tracing::error!("a queue's profile can't be read: {err}");
+            return Err(Box::new(ApiError::new(ErrorCode::Internal, "errors.internal").into_response()));
+        }
+    };
+    let seen = match audience.guarded {
+        None => true,
+        Some(guard) => audience.account == viewer.account || guard == viewer.profile,
+    };
+    if seen { Ok(viewer) } else { Err(not_found()) }
+}
+
+/// Counts an administrator's removal or clearing, once made, as using
+/// administration, which keeps it confirmed; a refused one doesn't.
+async fn used(state: &AppState, headers: &HeaderMap, changer: &Changer, result: &Result<QueueView, QueueError>) {
+    if matches!(changer, Changer::Admin { .. }) && result.is_ok() {
+        state.auth.confirmed(headers).await;
     }
 }
 
@@ -235,7 +283,8 @@ pub(crate) fn queue_error(err: QueueError) -> Response {
 }
 
 /// The session's queue: what plays now, Up next, and the source's next
-/// three. For the session's own profile, and administrators (Activity).
+/// three. For the session's own profile, and administrators who see the
+/// session in Activity, with administration confirmed.
 #[utoipa::path(
     get,
     path = "/playback/{session}/queue",
@@ -245,8 +294,8 @@ pub(crate) fn queue_error(err: QueueError) -> Response {
     responses(
         (status = 200, description = "The queue", body = QueueAnswer),
         (status = 401, description = "Not signed in", body = ApiError),
-        (status = 403, description = "`other_profile`: another profile's session", body = ApiError),
-        (status = 404, description = "No such session playing, or not the account's", body = ApiError),
+        (status = 403, description = "`other_profile`: another profile's session; `confirmation_required`: an administrator's administration needs confirming", body = ApiError),
+        (status = 404, description = "No such session playing, or one the caller doesn't see", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]
@@ -296,8 +345,8 @@ pub(crate) enum AtName {
         (status = 200, description = "The queue, changed", body = QueueAnswer),
         (status = 400, description = "The body isn't an add, or names more than 100 titles", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
-        (status = 403, description = "`other_profile`, or an administrator, who only removes and clears", body = ApiError),
-        (status = 404, description = "No such session, or a title the session's profile doesn't see", body = ApiError),
+        (status = 403, description = "`other_profile`, or an administrator, who only removes and clears; `confirmation_required`: an administrator's administration needs confirming", body = ApiError),
+        (status = 404, description = "No such session, one the caller doesn't see, or a title the session's profile doesn't see", body = ApiError),
         (status = 409, description = "`queue_kind`: music and video don't mix; `queue_full`: at its limit", body = ApiError),
         (status = 422, description = "`not_supported`: a title that's never queued, or a Jellyfin app's own queue", body = ApiError),
         (status = 429, description = "Too many changes", body = ApiError),
@@ -340,8 +389,8 @@ pub(crate) async fn add(
     responses(
         (status = 200, description = "The queue, shuffled", body = QueueAnswer),
         (status = 401, description = "Not signed in", body = ApiError),
-        (status = 403, description = "`other_profile`, or an administrator", body = ApiError),
-        (status = 404, description = "No such session", body = ApiError),
+        (status = 403, description = "`other_profile`, or an administrator; `confirmation_required`: an administrator's administration needs confirming", body = ApiError),
+        (status = 404, description = "No such session, or one the caller doesn't see", body = ApiError),
         (status = 422, description = "A Jellyfin app's own queue", body = ApiError),
         (status = 429, description = "Too many changes", body = ApiError),
     ),
@@ -387,8 +436,8 @@ pub(crate) struct MoveBody {
         (status = 200, description = "The queue, changed", body = QueueAnswer),
         (status = 400, description = "The body isn't a move", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
-        (status = 403, description = "`other_profile`, or an administrator", body = ApiError),
-        (status = 404, description = "No such session", body = ApiError),
+        (status = 403, description = "`other_profile`, or an administrator; `confirmation_required`: an administrator's administration needs confirming", body = ApiError),
+        (status = 404, description = "No such session, or one the caller doesn't see", body = ApiError),
         (status = 409, description = "`conflict`: an entry is gone; `details.queue` is the queue now", body = ApiError),
         (status = 422, description = "A Jellyfin app's own queue", body = ApiError),
         (status = 429, description = "Too many changes", body = ApiError),
@@ -414,7 +463,7 @@ pub(crate) async fn move_entry(
 }
 
 /// Takes an entry out of Up next: by the session's own profile, or an
-/// administrator. One already gone answers the queue as it is.
+/// administrator who sees the session in Activity. One already gone answers the queue as it is.
 #[utoipa::path(
     delete,
     path = "/playback/{session}/queue/{entry}",
@@ -427,8 +476,8 @@ pub(crate) async fn move_entry(
     responses(
         (status = 200, description = "The queue", body = QueueAnswer),
         (status = 401, description = "Not signed in", body = ApiError),
-        (status = 403, description = "`other_profile`", body = ApiError),
-        (status = 404, description = "No such session", body = ApiError),
+        (status = 403, description = "`other_profile`; `confirmation_required`: an administrator's administration needs confirming", body = ApiError),
+        (status = 404, description = "No such session, or one the caller doesn't see", body = ApiError),
         (status = 422, description = "A Jellyfin app's own queue", body = ApiError),
         (status = 429, description = "Too many changes", body = ApiError),
     ),
@@ -445,11 +494,13 @@ pub(crate) async fn remove(
         Err(response) => return *response,
     };
     let Some(playback) = state.playback.get() else { return ApiError::not_found().into_response() };
-    answer(playback.queue_remove(session, &changer, entry).await)
+    let result = playback.queue_remove(session, &changer, entry).await;
+    used(&state, &headers, &changer, &result).await;
+    answer(result)
 }
 
 /// Empties Up next (the source stays): by the session's own profile, or an
-/// administrator (Activity's Clear the queue).
+/// administrator who sees the session in Activity (its Clear the queue).
 #[utoipa::path(
     delete,
     path = "/playback/{session}/queue",
@@ -459,8 +510,8 @@ pub(crate) async fn remove(
     responses(
         (status = 200, description = "The queue, cleared", body = QueueAnswer),
         (status = 401, description = "Not signed in", body = ApiError),
-        (status = 403, description = "`other_profile`", body = ApiError),
-        (status = 404, description = "No such session", body = ApiError),
+        (status = 403, description = "`other_profile`; `confirmation_required`: an administrator's administration needs confirming", body = ApiError),
+        (status = 404, description = "No such session, or one the caller doesn't see", body = ApiError),
         (status = 422, description = "A Jellyfin app's own queue", body = ApiError),
         (status = 429, description = "Too many changes", body = ApiError),
     ),
@@ -477,7 +528,9 @@ pub(crate) async fn clear(
         Err(response) => return *response,
     };
     let Some(playback) = state.playback.get() else { return ApiError::not_found().into_response() };
-    answer(playback.queue_clear(session, &changer).await)
+    let result = playback.queue_clear(session, &changer).await;
+    used(&state, &headers, &changer, &result).await;
+    answer(result)
 }
 
 /// Profiles' autoplay, as playback reads it while naming what plays next.

@@ -6,6 +6,7 @@
 
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -21,12 +22,25 @@ use tower::ServiceExt;
 use transcoder_api::{MediaInfo, MediaStream, StreamKind};
 use uuid::Uuid;
 
-/// Whoever the test says is signed in.
-struct Signed(Arc<Mutex<Viewer>>);
+/// Whoever the test says is signed in, whether administration is
+/// confirmed, and how many times its use extended it.
+struct Signed(Arc<Mutex<Viewer>>, Arc<AtomicBool>, Arc<AtomicUsize>);
 
 impl Auth for Signed {
     fn viewer<'a>(&'a self, _: &'a HeaderMap) -> Pin<Box<dyn Future<Output = Option<Viewer>> + Send + 'a>> {
         Box::pin(std::future::ready(Some(*self.0.lock().unwrap())))
+    }
+
+    fn confirmed<'a>(&'a self, _: &'a HeaderMap) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
+        let confirmed = self.1.load(Ordering::SeqCst);
+        if confirmed {
+            self.2.fetch_add(1, Ordering::SeqCst);
+        }
+        Box::pin(std::future::ready(confirmed))
+    }
+
+    fn confirmation_held<'a>(&'a self, _: &'a HeaderMap) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
+        Box::pin(std::future::ready(self.1.load(Ordering::SeqCst)))
     }
 }
 
@@ -36,6 +50,10 @@ const KIM: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u1
 /// Another account's.
 const LEE: Viewer = Viewer { account: Uuid::from_u128(7), profile: Uuid::from_u128(8), admin: false };
 const OWNER: Viewer = Viewer { account: Uuid::from_u128(5), profile: Uuid::from_u128(6), admin: true };
+/// An administrator who isn't the owner.
+const ADA: Viewer = Viewer { account: Uuid::from_u128(9), profile: Uuid::from_u128(10), admin: true };
+/// A member of Ada's account.
+const MAY: Viewer = Viewer { account: Uuid::from_u128(9), profile: Uuid::from_u128(11), admin: false };
 const DEVICE: &str = "00000000-0000-0000-0000-00000000000a";
 
 const FILMS: [&str; 5] = ["Alien (1979)", "Brazil (1985)", "Fargo (1996)", "Heat (1995)", "Ronin (1998)"];
@@ -46,6 +64,9 @@ struct Server {
     api: Api,
     db: db::Db,
     signed: Arc<Mutex<Viewer>>,
+    confirmed: Arc<AtomicBool>,
+    /// How many times administration's use extended it.
+    extended: Arc<AtomicUsize>,
     clock: Arc<ManualClock>,
     /// The films, as [`FILMS`] orders them.
     films: Vec<Uuid>,
@@ -53,7 +74,7 @@ struct Server {
 }
 
 /// A server with five films, scanned and probed, and the accounts and
-/// profiles of [`SAM`], [`KIM`], [`LEE`] and [`OWNER`].
+/// profiles of [`SAM`], [`KIM`], [`LEE`], [`OWNER`], [`ADA`] and [`MAY`].
 async fn server() -> Server {
     let dir = tempfile::tempdir().unwrap();
     let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
@@ -120,11 +141,12 @@ async fn server() -> Server {
         .await
         .unwrap();
     assert_eq!(films.len(), FILMS.len());
-    for (account, name) in [(SAM.account, "sam"), (LEE.account, "lee"), (OWNER.account, "owner")] {
+    for (account, name) in [(SAM.account, "sam"), (LEE.account, "lee"), (OWNER.account, "owner"), (ADA.account, "ada")]
+    {
         run(&db, sqlx::query("INSERT INTO accounts (id, name, created) VALUES (?1, ?2, 0)").bind(account).bind(name))
             .await;
     }
-    for (viewer, role, main) in [(SAM, 3, 1), (KIM, 3, 0), (LEE, 3, 1), (OWNER, 1, 1)] {
+    for (viewer, role, main) in [(SAM, 3, 1), (KIM, 3, 0), (LEE, 3, 1), (OWNER, 1, 1), (ADA, 2, 1), (MAY, 3, 0)] {
         run(
             &db,
             sqlx::query(
@@ -139,6 +161,8 @@ async fn server() -> Server {
     }
     let jobs = jobs::Jobs::builder(context.clone(), db.clone()).build();
     let signed = Arc::new(Mutex::new(SAM));
+    let confirmed = Arc::new(AtomicBool::new(true));
+    let extended = Arc::new(AtomicUsize::new(0));
     let api = Api::new(
         context.clone(),
         db.clone(),
@@ -146,7 +170,7 @@ async fn server() -> Server {
         catalog.clone(),
         connections.clone(),
         jobs,
-        Arc::new(Signed(signed.clone())),
+        Arc::new(Signed(signed.clone(), confirmed.clone(), extended.clone())),
     )
     .with_playback(playback::Playback::new(
         context,
@@ -155,7 +179,7 @@ async fn server() -> Server {
         connections,
         playback::Transcoders::new(),
     ));
-    Server { _dir: dir, _media: media, api, db, signed, clock, films, library: library.library.id }
+    Server { _dir: dir, _media: media, api, db, signed, confirmed, extended, clock, films, library: library.library.id }
 }
 
 fn browser() -> Value {
@@ -195,6 +219,12 @@ impl Server {
         let got = self.send(Method::GET, &format!("/api/v1/playback/{session}/queue"), None).await;
         assert_eq!(got.status(), StatusCode::OK);
         json(got).await
+    }
+
+    /// `session`'s queue, as `viewer` reads it (who stays signed in).
+    async fn queue_as(&self, session: &str, viewer: Viewer) -> Value {
+        self.as_viewer(viewer);
+        self.queue(session).await
     }
 
     async fn add(&self, session: &str, works: &[Uuid], at: &str) -> Response {
@@ -342,6 +372,84 @@ async fn only_the_sessions_profile_changes_its_queue_and_administrators_only_tak
     s.as_viewer(SAM);
     let none = s.send(Method::GET, &format!("/api/v1/playback/{}/queue", Uuid::from_u128(99)), None).await;
     assert_eq!(none.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn an_administrator_reaches_another_queue_as_activitys_stop_does() {
+    let s = server().await;
+    let [alien, brazil, fargo, heat, ..] = s.films[..] else { unreachable!() };
+    let member = s.play(alien, json!({})).await["session"].as_str().unwrap().to_owned();
+    s.add(&member, &[brazil, fargo], "last").await;
+    s.as_viewer(OWNER);
+    let owners = s.play(heat, json!({})).await["session"].as_str().unwrap().to_owned();
+    s.add(&owners, &[brazil], "last").await;
+
+    // Without administration confirmed, an administrator neither reads nor
+    // clears a member's queue.
+    s.as_viewer(ADA);
+    s.confirmed.store(false, Ordering::SeqCst);
+    let first = entry(&s.queue_as(&member, SAM).await, 0);
+    s.as_viewer(ADA);
+    let missing = Uuid::from_u128(99);
+    for (method, path) in [
+        (Method::GET, format!("{member}/queue")),
+        (Method::DELETE, format!("{member}/queue")),
+        (Method::DELETE, format!("{member}/queue/{first}")),
+        // The owner's, and one there isn't, answer alike until confirmed.
+        (Method::GET, format!("{owners}/queue")),
+        (Method::GET, format!("{missing}/queue")),
+    ] {
+        let refused = s.send(method, &format!("/api/v1/playback/{path}"), None).await;
+        assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+        assert_eq!(json(refused).await["code"], "confirmation_required");
+    }
+    assert_eq!(next(&s.queue_as(&member, SAM).await), [brazil, fargo]);
+
+    // Confirmed, they read it, which doesn't extend administration, and
+    // clear it, which does.
+    s.as_viewer(ADA);
+    s.confirmed.store(true, Ordering::SeqCst);
+    assert_eq!(next(&s.queue(&member).await), [brazil, fargo]);
+    assert_eq!(s.extended.load(Ordering::SeqCst), 0);
+    let cleared = s.send(Method::DELETE, &format!("/api/v1/playback/{member}/queue"), None).await;
+    assert_eq!(cleared.status(), StatusCode::OK);
+    assert_eq!(s.extended.load(Ordering::SeqCst), 1);
+
+    // The owner's queue isn't there for them, read, cleared or thinned.
+    let hidden = s.send(Method::GET, &format!("/api/v1/playback/{owners}/queue"), None).await;
+    assert_eq!(hidden.status(), StatusCode::NOT_FOUND);
+    let hidden = s.send(Method::DELETE, &format!("/api/v1/playback/{owners}/queue"), None).await;
+    assert_eq!(hidden.status(), StatusCode::NOT_FOUND);
+    let first = entry(&s.queue_as(&owners, OWNER).await, 0);
+    s.as_viewer(ADA);
+    let hidden = s.send(Method::DELETE, &format!("/api/v1/playback/{owners}/queue/{first}"), None).await;
+    assert_eq!(hidden.status(), StatusCode::NOT_FOUND);
+    // A change refused as not there isn't administration's use.
+    assert_eq!(s.extended.load(Ordering::SeqCst), 1);
+
+    // A member finds another account's queue isn't there.
+    s.as_viewer(LEE);
+    let hidden = s.send(Method::GET, &format!("/api/v1/playback/{owners}/queue"), None).await;
+    assert_eq!(hidden.status(), StatusCode::NOT_FOUND);
+
+    // The owner's own queue is theirs, confirmed or not, as is a member's.
+    s.as_viewer(OWNER);
+    s.confirmed.store(false, Ordering::SeqCst);
+    assert_eq!(next(&s.queue(&owners).await), [brazil]);
+    let cleared = s.send(Method::DELETE, &format!("/api/v1/playback/{owners}/queue"), None).await;
+    assert_eq!(cleared.status(), StatusCode::OK);
+    s.as_viewer(SAM);
+    assert_eq!(s.add(&member, &[heat], "last").await.status(), StatusCode::OK);
+
+    // An account holding an administrator is reached by its own account's
+    // administrators and the owner.
+    s.as_viewer(MAY);
+    let mays = s.play(fargo, json!({})).await["session"].as_str().unwrap().to_owned();
+    assert_eq!(s.add(&mays, &[alien], "last").await.status(), StatusCode::OK);
+    s.confirmed.store(true, Ordering::SeqCst);
+    for viewer in [ADA, OWNER] {
+        assert_eq!(next(&s.queue_as(&mays, viewer).await), [alien]);
+    }
 }
 
 #[tokio::test]
