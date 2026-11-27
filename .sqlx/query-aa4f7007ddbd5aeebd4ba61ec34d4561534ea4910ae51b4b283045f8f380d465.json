@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT days_ahead, buffer_minutes, buffer_megabytes, jellyfin_channels, recordings_folder\n             FROM live_settings WHERE id = 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "days_ahead",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_settings",
+            "name": "days_ahead"
+          }
+        }
+      },
+      {
+        "name": "buffer_minutes",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_settings",
+            "name": "buffer_minutes"
+          }
+        }
+      },
+      {
+        "name": "buffer_megabytes",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_settings",
+            "name": "buffer_megabytes"
+          }
+        }
+      },
+      {
+        "name": "jellyfin_channels",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_settings",
+            "name": "jellyfin_channels"
+          }
+        }
+      },
+      {
+        "name": "recordings_folder",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_settings",
+            "name": "recordings_folder"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "aa4f7007ddbd5aeebd4ba61ec34d4561534ea4910ae51b4b283045f8f380d465"
+}
