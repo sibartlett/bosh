@@ -166,27 +166,9 @@ impl From<QueueView> for QueueAnswer {
     }
 }
 
-/// What a request does with a queue, for an administrator's confirmation.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Asks {
-    /// Reads it: Activity asks again every few seconds, which isn't using
-    /// administration, so confirmation is checked and not extended.
-    Read,
-    /// Adds, shuffles or moves, which only its own profile does: an
-    /// administrator is refused once confirmed, and nothing is extended.
-    Own,
-    /// Removes or clears: using administration, which keeps it confirmed.
-    Change,
-}
-
 /// Who asks about `session`'s queue: its own profile (from the device
 /// `headers` name), an administrator, or no one who may.
-async fn changer(
-    state: &AppState,
-    headers: &HeaderMap,
-    session: Uuid,
-    asks: Asks,
-) -> Result<(Viewer, Changer), Box<Response>> {
+async fn changer(state: &AppState, headers: &HeaderMap, session: Uuid) -> Result<(Viewer, Changer), Box<Response>> {
     let Some(viewer) = state.auth.viewer(headers).await else {
         return Err(Box::new(ApiError::unauthorized().into_response()));
     };
@@ -200,7 +182,7 @@ async fn changer(
         return Ok((viewer, Changer::Own { device }));
     }
     if viewer.admin {
-        return admin(state, headers, viewer, owner, asks)
+        return admin(state, headers, viewer, owner)
             .await
             .map(|viewer| (viewer, Changer::Admin { profile: viewer.profile }));
     }
@@ -219,25 +201,24 @@ async fn changer(
 
 /// An administrator asking about a session not their profile's, by
 /// Activity Stop's rules ([web.md](../../../specs/web.md#activity)):
-/// administration confirmed recently, asked before the session's owner
-/// is used, so a session they don't see and one there isn't answer alike;
-/// then
-/// only a session Activity shows them. A session whose account has an
+/// administration confirmed recently, asked before the session's owner is
+/// used, so a session they don't see and one there isn't answer alike;
+/// then only a session Activity shows them. A session whose account has an
 /// administrator is seen by its own account and the owner alone, so no
 /// other administrator reaches the owner's; any other answers as not
-/// there.
+/// there. Asking doesn't count as using administration: Activity reads a
+/// queue again every few seconds; a change made does ([`used`]).
 async fn admin(
     state: &AppState,
     headers: &HeaderMap,
     viewer: Viewer,
     owner: Option<Uuid>,
-    asks: Asks,
 ) -> Result<Viewer, Box<Response>> {
     let not_found = || Box::new(ApiError::new(ErrorCode::NotFound, "queue.notFound").into_response());
-    let unconfirmed =
-        || Box::new(ApiError::new(ErrorCode::ConfirmationRequired, "auth.confirmationRequired").into_response());
     if !state.auth.confirmation_held(headers).await {
-        return Err(unconfirmed());
+        return Err(Box::new(
+            ApiError::new(ErrorCode::ConfirmationRequired, "auth.confirmationRequired").into_response(),
+        ));
     }
     let owner = owner.ok_or_else(not_found)?;
     let audience = match state.accounts.activity_audience(owner).await {
@@ -252,14 +233,15 @@ async fn admin(
         None => true,
         Some(guard) => audience.account == viewer.account || guard == viewer.profile,
     };
-    if !seen {
-        return Err(not_found());
+    if seen { Ok(viewer) } else { Err(not_found()) }
+}
+
+/// Counts an administrator's removal or clearing, once made, as using
+/// administration, which keeps it confirmed; a refused one doesn't.
+async fn used(state: &AppState, headers: &HeaderMap, changer: &Changer, result: &Result<QueueView, QueueError>) {
+    if matches!(changer, Changer::Admin { .. }) && result.is_ok() {
+        state.auth.confirmed(headers).await;
     }
-    // Only a change that may be made counts as using administration.
-    if asks == Asks::Change && !state.auth.confirmed(headers).await {
-        return Err(unconfirmed());
-    }
-    Ok(viewer)
 }
 
 fn answer(result: Result<QueueView, QueueError>) -> Response {
@@ -323,7 +305,7 @@ pub(crate) async fn get(
     session: Result<Path<Uuid>, PathRejection>,
 ) -> Response {
     let Ok(Path(session)) = session else { return ApiError::not_found().into_response() };
-    if let Err(response) = changer(&state, &headers, session, Asks::Read).await {
+    if let Err(response) = changer(&state, &headers, session).await {
         return *response;
     }
     let Some(playback) = state.playback.get() else { return ApiError::not_found().into_response() };
@@ -378,7 +360,7 @@ pub(crate) async fn add(
     body: Result<Json<AddBody>, JsonRejection>,
 ) -> Response {
     let Ok(Path(session)) = session else { return ApiError::not_found().into_response() };
-    let (_, changer) = match changer(&state, &headers, session, Asks::Own).await {
+    let (_, changer) = match changer(&state, &headers, session).await {
         Ok(found) => found,
         Err(response) => return *response,
     };
@@ -420,7 +402,7 @@ pub(crate) async fn shuffle(
     session: Result<Path<Uuid>, PathRejection>,
 ) -> Response {
     let Ok(Path(session)) = session else { return ApiError::not_found().into_response() };
-    let (_, changer) = match changer(&state, &headers, session, Asks::Own).await {
+    let (_, changer) = match changer(&state, &headers, session).await {
         Ok(found) => found,
         Err(response) => return *response,
     };
@@ -469,7 +451,7 @@ pub(crate) async fn move_entry(
     body: Result<Json<MoveBody>, JsonRejection>,
 ) -> Response {
     let Ok(Path((session, entry))) = path else { return ApiError::not_found().into_response() };
-    let (_, changer) = match changer(&state, &headers, session, Asks::Own).await {
+    let (_, changer) = match changer(&state, &headers, session).await {
         Ok(found) => found,
         Err(response) => return *response,
     };
@@ -507,12 +489,14 @@ pub(crate) async fn remove(
     path: Result<Path<(Uuid, Uuid)>, PathRejection>,
 ) -> Response {
     let Ok(Path((session, entry))) = path else { return ApiError::not_found().into_response() };
-    let (_, changer) = match changer(&state, &headers, session, Asks::Change).await {
+    let (_, changer) = match changer(&state, &headers, session).await {
         Ok(found) => found,
         Err(response) => return *response,
     };
     let Some(playback) = state.playback.get() else { return ApiError::not_found().into_response() };
-    answer(playback.queue_remove(session, &changer, entry).await)
+    let result = playback.queue_remove(session, &changer, entry).await;
+    used(&state, &headers, &changer, &result).await;
+    answer(result)
 }
 
 /// Empties Up next (the source stays): by the session's own profile, or an
@@ -539,12 +523,14 @@ pub(crate) async fn clear(
     session: Result<Path<Uuid>, PathRejection>,
 ) -> Response {
     let Ok(Path(session)) = session else { return ApiError::not_found().into_response() };
-    let (_, changer) = match changer(&state, &headers, session, Asks::Change).await {
+    let (_, changer) = match changer(&state, &headers, session).await {
         Ok(found) => found,
         Err(response) => return *response,
     };
     let Some(playback) = state.playback.get() else { return ApiError::not_found().into_response() };
-    answer(playback.queue_clear(session, &changer).await)
+    let result = playback.queue_clear(session, &changer).await;
+    used(&state, &headers, &changer, &result).await;
+    answer(result)
 }
 
 /// Profiles' autoplay, as playback reads it while naming what plays next.
