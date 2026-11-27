@@ -1,6 +1,6 @@
 //! The playback queue's routes ([playback.md](../../../specs/playback.md#the-queue)):
 //! a session's queue, shown and changed by its own profile, and cleared or
-//! thinned by an administrator. The queue is `playback`'s; these routes
+//! thinned by an administrator who sees the session in Activity. The queue is `playback`'s; these routes
 //! decide who's asking and translate.
 
 use axum::Json;
@@ -182,7 +182,9 @@ async fn changer(state: &AppState, headers: &HeaderMap, session: Uuid) -> Result
         return Ok((viewer, Changer::Own { device }));
     }
     if viewer.admin {
-        return Ok((viewer, Changer::Admin { profile: viewer.profile }));
+        return admin(state, headers, viewer, owner)
+            .await
+            .map(|viewer| (viewer, Changer::Admin { profile: viewer.profile }));
     }
     // Another profile of the account is told so; another account's session
     // isn't there.
@@ -194,6 +196,34 @@ async fn changer(state: &AppState, headers: &HeaderMap, session: Uuid) -> Result
             Err(Box::new(ApiError::new(ErrorCode::Internal, "errors.internal").into_response()))
         }
     }
+}
+
+/// An administrator asking about another profile's session, by Activity
+/// Stop's rules ([web.md](../../../specs/web.md#activity)): administration
+/// confirmed recently (and this use keeps it so), and only a session
+/// Activity shows them. A session whose account has an administrator is
+/// seen by its own account and the owner alone, so the owner's queue is
+/// only ever the owner's; any other answers as not there.
+async fn admin(state: &AppState, headers: &HeaderMap, viewer: Viewer, owner: Uuid) -> Result<Viewer, Box<Response>> {
+    let not_found = || Box::new(ApiError::new(ErrorCode::NotFound, "queue.notFound").into_response());
+    if !state.auth.confirmed(headers).await {
+        return Err(Box::new(
+            ApiError::new(ErrorCode::ConfirmationRequired, "auth.confirmationRequired").into_response(),
+        ));
+    }
+    let audience = match state.accounts.activity_audience(owner).await {
+        Ok(audience) => audience,
+        Err(accounts::AccountsError::NotFound) => return Err(not_found()),
+        Err(err) => {
+            tracing::error!("a queue's profile can't be read: {err}");
+            return Err(Box::new(ApiError::new(ErrorCode::Internal, "errors.internal").into_response()));
+        }
+    };
+    let seen = match audience.guarded {
+        None => true,
+        Some(guard) => audience.account == viewer.account || guard == viewer.profile,
+    };
+    if seen { Ok(viewer) } else { Err(not_found()) }
 }
 
 fn answer(result: Result<QueueView, QueueError>) -> Response {
@@ -235,7 +265,8 @@ pub(crate) fn queue_error(err: QueueError) -> Response {
 }
 
 /// The session's queue: what plays now, Up next, and the source's next
-/// three. For the session's own profile, and administrators (Activity).
+/// three. For the session's own profile, and administrators who see the
+/// session in Activity, with administration confirmed.
 #[utoipa::path(
     get,
     path = "/playback/{session}/queue",
@@ -245,8 +276,8 @@ pub(crate) fn queue_error(err: QueueError) -> Response {
     responses(
         (status = 200, description = "The queue", body = QueueAnswer),
         (status = 401, description = "Not signed in", body = ApiError),
-        (status = 403, description = "`other_profile`: another profile's session", body = ApiError),
-        (status = 404, description = "No such session playing, or not the account's", body = ApiError),
+        (status = 403, description = "`other_profile`: another profile's session; `confirmation_required`: an administrator's administration needs confirming", body = ApiError),
+        (status = 404, description = "No such session playing, or one the caller doesn't see", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]
@@ -414,7 +445,7 @@ pub(crate) async fn move_entry(
 }
 
 /// Takes an entry out of Up next: by the session's own profile, or an
-/// administrator. One already gone answers the queue as it is.
+/// administrator who sees the session in Activity. One already gone answers the queue as it is.
 #[utoipa::path(
     delete,
     path = "/playback/{session}/queue/{entry}",
@@ -427,8 +458,8 @@ pub(crate) async fn move_entry(
     responses(
         (status = 200, description = "The queue", body = QueueAnswer),
         (status = 401, description = "Not signed in", body = ApiError),
-        (status = 403, description = "`other_profile`", body = ApiError),
-        (status = 404, description = "No such session", body = ApiError),
+        (status = 403, description = "`other_profile`; `confirmation_required`: an administrator's administration needs confirming", body = ApiError),
+        (status = 404, description = "No such session, or one the caller doesn't see", body = ApiError),
         (status = 422, description = "A Jellyfin app's own queue", body = ApiError),
         (status = 429, description = "Too many changes", body = ApiError),
     ),
@@ -449,7 +480,7 @@ pub(crate) async fn remove(
 }
 
 /// Empties Up next (the source stays): by the session's own profile, or an
-/// administrator (Activity's Clear the queue).
+/// administrator who sees the session in Activity (its Clear the queue).
 #[utoipa::path(
     delete,
     path = "/playback/{session}/queue",
@@ -459,8 +490,8 @@ pub(crate) async fn remove(
     responses(
         (status = 200, description = "The queue, cleared", body = QueueAnswer),
         (status = 401, description = "Not signed in", body = ApiError),
-        (status = 403, description = "`other_profile`", body = ApiError),
-        (status = 404, description = "No such session", body = ApiError),
+        (status = 403, description = "`other_profile`; `confirmation_required`: an administrator's administration needs confirming", body = ApiError),
+        (status = 404, description = "No such session, or one the caller doesn't see", body = ApiError),
         (status = 422, description = "A Jellyfin app's own queue", body = ApiError),
         (status = 429, description = "Too many changes", body = ApiError),
     ),

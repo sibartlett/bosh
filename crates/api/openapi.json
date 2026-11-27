@@ -6274,7 +6274,7 @@
         "tags": [
           "playback"
         ],
-        "summary": "The session's queue: what plays now, Up next, and the source's next\nthree. For the session's own profile, and administrators (Activity).",
+        "summary": "The session's queue: what plays now, Up next, and the source's next\nthree. For the session's own profile, and administrators who see the\nsession in Activity, with administration confirmed.",
         "operationId": "get_queue",
         "parameters": [
           {
@@ -6310,7 +6310,7 @@
             }
           },
           "403": {
-            "description": "`other_profile`: another profile's session",
+            "description": "`other_profile`: another profile's session; `confirmation_required`: an administrator's administration needs confirming",
             "content": {
               "application/json": {
                 "schema": {
@@ -6320,7 +6320,7 @@
             }
           },
           "404": {
-            "description": "No such session playing, or not the account's",
+            "description": "No such session playing, or one the caller doesn't see",
             "content": {
               "application/json": {
                 "schema": {
@@ -6448,7 +6448,7 @@
         "tags": [
           "playback"
         ],
-        "summary": "Empties Up next (the source stays): by the session's own profile, or an\nadministrator (Activity's Clear the queue).",
+        "summary": "Empties Up next (the source stays): by the session's own profile, or an\nadministrator who sees the session in Activity (its Clear the queue).",
         "operationId": "clear_queue",
         "parameters": [
           {
@@ -6484,7 +6484,7 @@
             }
           },
           "403": {
-            "description": "`other_profile`",
+            "description": "`other_profile`; `confirmation_required`: an administrator's administration needs confirming",
             "content": {
               "application/json": {
                 "schema": {
@@ -6494,7 +6494,7 @@
             }
           },
           "404": {
-            "description": "No such session",
+            "description": "No such session, or one the caller doesn't see",
             "content": {
               "application/json": {
                 "schema": {
@@ -6616,7 +6616,7 @@
         "tags": [
           "playback"
         ],
-        "summary": "Takes an entry out of Up next: by the session's own profile, or an\nadministrator. One already gone answers the queue as it is.",
+        "summary": "Takes an entry out of Up next: by the session's own profile, or an\nadministrator who sees the session in Activity. One already gone answers the queue as it is.",
         "operationId": "remove_from_queue",
         "parameters": [
           {
@@ -6662,7 +6662,7 @@
             }
           },
           "403": {
-            "description": "`other_profile`",
+            "description": "`other_profile`; `confirmation_required`: an administrator's administration needs confirming",
             "content": {
               "application/json": {
                 "schema": {
@@ -6672,7 +6672,7 @@
             }
           },
           "404": {
-            "description": "No such session",
+            "description": "No such session, or one the caller doesn't see",
             "content": {
               "application/json": {
                 "schema": {

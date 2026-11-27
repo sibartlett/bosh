@@ -920,7 +920,13 @@ all see and change the same one.
   commands are until profiles decide it. An administrator sees the queue
   in Activity's session and may remove entries or clear it, as they may
   stop a session, but never adds or moves: they step in, they don't
-  choose what someone watches ([web.md](web.md#activity)).
+  choose what someone watches ([web.md](web.md#activity)). They reach it
+  by Stop's rules: only a session Activity shows them (so the owner's,
+  and another administrator's account's, only for the owner), and with
+  administration confirmed recently
+  ([accounts.md](accounts.md#confirming-for-administration)), which this
+  use keeps confirmed; otherwise `confirmation_required` (403), and a
+  session they don't see answers as not there (404).
 - **Limits**: every title added is checked against the session's
   profile, not the sender's: a profile can't queue what it can't see,
   and a remote of another account never reaches it. A title the profile
