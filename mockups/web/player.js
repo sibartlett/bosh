@@ -619,7 +619,7 @@ function drawQueue(focus) {
   const it = P.item, left = `${Math.max(1, Math.round((it.duration - P.time) / 60))} min left`;
   const note = P.qNote ? `<p class="q-note" role="status">${escapeText(P.qNote.note)}${P.qNote.undo ? ` <button type="button" class="q-link" data-q="undo">Undo</button>` : ''}</p>` : '';
   q.innerHTML = `<div class="p-view-head"><h3 id="p-queue-title">Queue</h3><button class="p-button" data-p="queue-close" aria-label="Close the queue">${pIcon('close')}</button></div>
-    ${note}<div class="p-queue-body">${BQ.body('here', { spec: it.key, left }, 'pq')}</div>${BQ.autoplaySwitch('pq')}`;
+    ${note}<div class="p-queue-body">${BQ.body('here', { spec: it.key, left, alone: it.kind === 'extra' }, 'pq')}</div>${BQ.autoplaySwitch('pq')}`;
   if (focus) (q.querySelector(focus) || q.querySelector('[data-p="queue-close"]')).focus();
 }
 function openQueue(from) {
@@ -752,8 +752,11 @@ function stop() {
   root.hidden = true; root.innerHTML = ''; root.className = 'player';
   setInert(false);
   document.body.classList.remove('has-mini');
-  // A page showing Play next and Add to queue loses them with nothing playing.
-  if (!location.hash.startsWith('#play/') && document.querySelector('.workspace [data-queue-add], .workspace [data-ep-queue]')) rerenderWork('', '[data-none]');
+}
+// Closing the small player: a page showing Play next and Add to queue loses
+// them, with nothing playing now.
+function dropQueueActions() {
+  if (document.querySelector('.workspace [data-queue-add], .workspace [data-ep-queue]')) rerenderWork('', '[data-none]');
 }
 function leave(to) {
   const target = to || P.returnTo || P.item?.back || '#home';
@@ -914,7 +917,7 @@ root.addEventListener('click', e => {
       setTimeout(() => document.querySelector('#view .play-where')?.click(), 120);
     },
     'to-settings': () => { const to = b.dataset.to; stop(); location.hash = to; },
-    close: () => { const full = P.open; const back = it.back; stop(); if (full) location.hash = P.returnTo && !P.returnTo.startsWith('#play/') ? P.returnTo : back; },
+    close: () => { const full = P.open; const back = it.back; stop(); if (!full) { dropQueueActions(); return; } location.hash = P.returnTo && !P.returnTo.startsWith('#play/') ? P.returnTo : back; },
     expand: () => { location.hash = '#play/' + P.item.key; },
   })[b.dataset.p]?.();
 });
@@ -950,7 +953,7 @@ document.addEventListener('keydown', e => {
   }
   poke();
   // Any key but Q counts against Still watching?
-  if (k !== 'q' && k !== 'Q') BQ.autoRun = 0;
+  if (!['q', 'Q', 'Shift', 'CapsLock'].includes(k)) BQ.autoRun = 0;
   if (k === '?') { openHelp(); e.preventDefault(); return; }
   const inField = e.target.matches?.('input, select, textarea');
   const onSlider = e.target.matches?.('.p-bar');

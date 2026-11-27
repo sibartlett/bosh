@@ -61,7 +61,7 @@
 .cq-head h2{flex:1;min-width:0;margin:0!important;padding:0!important;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #device-picker .cq-back{margin-inline-start:-6px;display:grid;place-items:center;width:36px;height:36px;flex:none;padding:0;border-radius:var(--radius-full)}
 .cq-back svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.cast-queue .cq-body{max-height:min(62vh,560px);overflow:auto;overscroll-behavior:contain;margin:0 -6px;padding:0 6px}
+.cast-queue .cq-body{max-height:min(62vh,560px);overflow:auto;overscroll-behavior:contain;margin:-6px -6px 0;padding:6px}
 #device-picker .cast-queue :is(.q-main,.q-btn,.q-link){width:auto;text-align:start;font-family:var(--font-sans)}
 #device-picker .cast-queue .q-main{display:flex;flex:1;padding:6px}
 #device-picker .cast-queue .q-btn{display:grid;width:36px;padding:0}

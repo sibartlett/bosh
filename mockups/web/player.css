@@ -180,7 +180,7 @@ body.player-full{overflow:hidden}
 .p-queue[hidden]{display:none}
 .p-queue .p-view-head{padding:0 0 12px 4px}
 .p-queue .p-view-head h3{font:var(--font-display-weight) var(--text-subheading)/var(--text-subheading--line-height) var(--font-display)}
-.p-queue-body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;margin:0 -8px;padding:0 8px}
+.p-queue-body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;margin:-6px -8px 0;padding:6px 8px}
 .p-queue :is(.q-section h4,.q-head h4){color:var(--color-on-night)}
 .p-queue :is(.q-text small,.q-hint,.q-grip,.q-empty p+p){color:var(--color-on-night-soft)}
 .p-queue .q-count{background:var(--color-spring-soft);color:var(--color-on-spring)}

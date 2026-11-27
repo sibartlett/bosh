@@ -755,8 +755,8 @@ one set of rows (`queue.js`, `queue.css`; **Mockup states → Queue**).
      after a 10-second count. For your profile, on every device.").
 - **Removing, clearing and shuffling** say so at the panel's top in a
   faint note, "Removed The Sheep Detectives." with **Undo** (underlined,
-  `spring`); focus moves to the next row, or to Up next's heading. Moves
-  are said to screen readers only; focus stays on the button pressed, now
+  `spring`); focus moves to the next row, or to Up next's heading (after
+  Shuffle, it stays on Shuffle). Moves are said to screen readers only; focus stays on the button pressed, now
   in its new row. A drag let go outside the list, or ended with Escape,
   puts the row back.
 - **Empty**: Up next with nothing in it shows the empty pattern small,
