@@ -140,19 +140,22 @@ jobs:
         run: |
           mkdir -p release
           tar -xzf archive/bosh-*-linux-x86_64-static.tar.gz -C release
-          ./scripts/build-spk.sh release/bosh-*-linux-x86_64-static
+          BOSH_SPK_BUILD="$GITHUB_RUN_NUMBER" ./scripts/build-spk.sh release/bosh-*-linux-x86_64-static
       - name: Check the package
         run: |
           fail() { echo "::error::$*"; exit 1; }
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
-          spk="dist/bosh-$version-synology-x86_64.spk"
+          spk_version="$version-$GITHUB_RUN_NUMBER"
+          spk="dist/bosh-$spk_version-synology-x86_64.spk"
           test -f "$spk" || fail "no $spk"
-          tar -tf "$spk"
+          # Read once: grep -q stopping early under pipefail would fail a pipe.
+          listing=$(tar -tvf "$spk")
+          echo "$listing"
           for f in INFO PACKAGE_ICON.PNG PACKAGE_ICON_256.PNG package.tgz scripts/start-stop-status scripts/preinst scripts/postinst scripts/preuninst scripts/postuninst scripts/preupgrade scripts/postupgrade conf/privilege conf/resource WIZARD_UIFILES/uninstall_uifile; do
-            tar -tf "$spk" | grep -qx "$f" || fail "$spk lacks $f"
+            grep -Eq " $f\$" <<<"$listing" || fail "$spk lacks $f"
           done
           for f in scripts/start-stop-status scripts/preinst scripts/postinst scripts/preuninst scripts/postuninst scripts/preupgrade scripts/postupgrade; do
-            tar -tvf "$spk" "$f" | grep -q '^-rwxr-xr-x' || fail "$f isn't executable"
+            grep -Eq "^-rwxr-xr-x .* $f\$" <<<"$listing" || fail "$f isn't executable"
           done
           mkdir package
           tar -xOf "$spk" package.tgz | tar -xzf - -C package
@@ -168,15 +171,17 @@ jobs:
           for size in 16 24 32 48 64 72 256; do
             file "package/app/images/bosh-$size.png" | grep -q "PNG image data, $size x $size" || fail "no $size px icon"
           done
-          file <(tar -xOf "$spk" PACKAGE_ICON.PNG) | grep -q 'PNG image data, 72 x 72' || fail "PACKAGE_ICON.PNG isn't 72 px"
-          file <(tar -xOf "$spk" PACKAGE_ICON_256.PNG) | grep -q 'PNG image data, 256 x 256' || fail "PACKAGE_ICON_256.PNG isn't 256 px"
+          mkdir icons
+          tar -xf "$spk" -C icons PACKAGE_ICON.PNG PACKAGE_ICON_256.PNG
+          file icons/PACKAGE_ICON.PNG | grep -q 'PNG image data, 72 x 72' || fail "PACKAGE_ICON.PNG isn't 72 px"
+          file icons/PACKAGE_ICON_256.PNG | grep -q 'PNG image data, 256 x 256' || fail "PACKAGE_ICON_256.PNG isn't 256 px"
           for f in conf/privilege conf/resource WIZARD_UIFILES/uninstall_uifile; do
             tar -xOf "$spk" "$f" | python3 -m json.tool > /dev/null || fail "$f isn't JSON"
           done
           python3 -m json.tool package/app/config > /dev/null || fail "app/config isn't JSON"
           info=$(tar -xOf "$spk" INFO)
           echo "$info"
-          grep -qx "version=\"$version\"" <<<"$info" || fail "INFO's version isn't $version"
+          grep -qx "version=\"$spk_version\"" <<<"$info" || fail "INFO's version isn't $spk_version"
           grep -qx 'package="bosh"' <<<"$info" || fail "INFO's package isn't bosh"
           grep -qx "checksum=\"$(tar -xOf "$spk" package.tgz | md5sum | cut -d' ' -f1)\"" <<<"$info" || fail "INFO's checksum isn't package.tgz's"
           if grep -q '@' <<<"$info"; then fail "INFO has a placeholder left"; fi

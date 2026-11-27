@@ -5,6 +5,9 @@
 # Synology package from a static Linux release folder (deploy/synology):
 #   ./scripts/build-spk.sh dist/bosh-<version>-linux-x86_64-static [<out dir>]
 # Output: <out dir>/bosh-<version>-synology-x86_64.spk (default: dist).
+# BOSH_SPK_BUILD=<number> adds a build number to the package's version
+# (<version>-<number>), so packages of one version from different commits
+# upgrade one another in Package Center; CI gives its run number.
 # What the package does is in deploy/synology/README.md.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -19,6 +22,12 @@ case "$name" in
 esac
 version=${name#bosh-}
 version=${version%-linux-x86_64-static}
+if [ -n "${BOSH_SPK_BUILD:-}" ]; then
+    case "$BOSH_SPK_BUILD" in
+        *[!0-9]*) echo "BOSH_SPK_BUILD isn't a number: $BOSH_SPK_BUILD" >&2; exit 2 ;;
+    esac
+    version="$version-$BOSH_SPK_BUILD"
+fi
 # DSM's versions are numbers separated by ".", "-" or "_".
 case "$version" in
     "" | *[!0-9._-]*) echo "DSM takes only numbers in a version: $version" >&2; exit 2 ;;
@@ -32,7 +41,8 @@ out=$(cd "$out" && pwd)
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-export COPYFILE_DISABLE=1   # no ._ files from macOS
+# Plain ustar archives: no ._ files or extended attributes from macOS.
+export COPYFILE_DISABLE=1
 
 # package.tgz: what DSM extracts to /var/packages/bosh/target. The example
 # config file isn't in the release archive, so it comes from this checkout.
@@ -42,7 +52,7 @@ chmod 755 "$work/package/bin/"*
 cp "$release/LICENSE.txt" "$release/LICENSING.md" "$release/README.md" "$work/package/"
 cp "$root/crates/bosh/bosh.example.toml" "$work/package/"
 cp -R "$syn/app" "$work/package/app"
-tar -C "$work/package" -czf "$work/package.tgz" .
+tar --format=ustar -C "$work/package" -czf "$work/package.tgz" .
 
 # The package: INFO, icons, scripts, conf, wizards and package.tgz.
 cp -R "$syn/scripts" "$syn/conf" "$syn/WIZARD_UIFILES" "$work/"
@@ -64,5 +74,5 @@ fi
 
 spk="$out/bosh-$version-synology-x86_64.spk"
 rm -f "$spk"
-(cd "$work" && tar -cf "$spk" INFO PACKAGE_ICON.PNG PACKAGE_ICON_256.PNG package.tgz scripts conf WIZARD_UIFILES)
+(cd "$work" && tar --format=ustar -cf "$spk" INFO PACKAGE_ICON.PNG PACKAGE_ICON_256.PNG package.tgz scripts conf WIZARD_UIFILES)
 echo "wrote $spk"

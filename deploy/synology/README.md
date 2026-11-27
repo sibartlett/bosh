@@ -71,9 +71,8 @@ never touched.
 | The transcoder's | `/var/packages/bosh/var/logs/transcoder.log`, kept alike |
 | The last start's | `/var/packages/bosh/var/logs/start.log`: what Bosh said as it started, even before its own log opened |
 
-Package Center's **Log** tab for Bosh shows `bosh.log`. Settings → Logs
-in the web client shows it too. Reading the files over SSH needs `sudo`:
-the data folder is the `bosh` user's alone.
+Package Center's **Log** tab for Bosh shows `bosh.log`. Reading the
+files over SSH needs `sudo`: the data folder is the `bosh` user's alone.
 
 ## Hardware transcoding
 
@@ -92,20 +91,23 @@ If Bosh transcodes only on the CPU:
 
 ## Firewall and remote access
 
-The package tells DSM its ports. With DSM's firewall on, allow them under
+The package tells DSM its port. With DSM's firewall on, allow **Bosh**
+(TCP 2674: the web client, the API, Jellyfin's apps and streams) under
 **Control Panel → Security → Firewall → Edit Rules → Select from a list
-of built-in applications**:
+of built-in applications**. The Jellyfin- or Plex-compatible API on a
+port of its own (8096, 32400) needs a rule of its own: **Ports: Custom**,
+TCP.
 
-| Rule | Ports | For |
-|---|---|---|
-| **Bosh** | TCP 2674, UDP 2674 | The web client, the API, Jellyfin's apps and streams; iroh |
-| **Bosh (Jellyfin discovery)** | UDP 7359 | Jellyfin's apps finding Bosh on the network |
-| **Bosh (mDNS)** | UDP 5353 | Finding Cast and AirPlay devices |
+Finding Cast and AirPlay devices needs more. Bosh asks for them from a
+port of its own each time, and they answer it there, so no fixed port
+lets their answers in. Allow your local network instead: a rule for
+**All** ports, with **Source IP** set to your network's subnet
+(`192.168.1.0/255.255.255.0`, say).
 
-The Jellyfin- or Plex-compatible API on a port of its own (8096, 32400)
-needs a rule of its own: **Ports: Custom**, TCP. From outside your
-network, put Bosh behind a reverse proxy with HTTPS: DSM's own (**Control
-Panel → Login Portal → Advanced → Reverse Proxy**) or another.
+The package doesn't ask DSM to forward any port on your router. From
+outside your network, put Bosh behind a reverse proxy with HTTPS: DSM's
+own (**Control Panel → Login Portal → Advanced → Reverse Proxy**) or
+another.
 
 ## Where things are
 
@@ -116,12 +118,6 @@ Panel → Login Portal → Advanced → Reverse Proxy**) or another.
 | Config file | `/var/packages/bosh/var/bosh.toml`, if you make one; `/var/packages/bosh/target/bosh.example.toml` lists its options |
 | FFmpeg | SynoCommunity's, in `/var/packages/ffmpeg8/target/bin` or `ffmpeg7` (the newest installed); `ffmpeg` and `ffprobe` in `bosh.toml` pick another |
 
-Over SSH, with Bosh stopped in Package Center, this sets a lost password:
-
-```sh
-sudo -u bosh /var/packages/bosh/target/bin/bosh --data-dir /var/packages/bosh/var reset-password <name>
-```
-
 ## How the package works
 
 - Bosh runs as DSM's package user `bosh` (`conf/privilege`), never as
@@ -130,14 +126,16 @@ sudo -u bosh /var/packages/bosh/target/bin/bosh --data-dir /var/packages/bosh/va
   wizard says so (`WIZARD_UIFILES/uninstall_uifile`,
   `scripts/postuninst`).
 - `conf/resource` asks DSM for the GPU's device files (`video-driver`)
-  and tells it the ports (`app/bosh.sc`). `app/config` is the desktop
-  icon.
+  and tells it the port (`app/bosh.sc`). `app/config` is the desktop
+  icon. The UDP ports in [specs/ops.md](../../specs/ops.md#ports) join
+  `app/bosh.sc` as the parts that use them are built.
 - `scripts/start-stop-status` starts `bosh run` with `BOSH_DATA_DIR` set
   to the data folder, and SynoCommunity's FFmpeg in `BOSH_FFMPEG` and
   `BOSH_FFPROBE` unless `bosh.toml` names them. Bosh starts its
-  transcoder beside it. The script waits until `bosh health` says Bosh
-  takes requests (`/health/ready`), and shows the setup link in Package
-  Center the first time. `scripts/preinst` refuses to install without an
+  transcoder beside it. The script waits until Bosh has started and
+  `bosh health` says it takes requests (`/health/ready`), and shows the
+  setup link in Package Center the first time. A stop gives Bosh 45
+  seconds before it's killed. `scripts/preinst` refuses to install without an
   FFmpeg package.
 - The programs are the static Linux build (`x86_64-unknown-linux-musl`),
   so DSM's C library doesn't matter. The same programs are in
@@ -147,7 +145,9 @@ sudo -u bosh /var/packages/bosh/target/bin/bosh --data-dir /var/packages/bosh/va
   commit 7335b91cc), Copyright (c) 2026 the Pley authors; AGPL-3.0-only.
   The icons are Bosh's own app icon.
 
-To build the package yourself, make the static Linux archive
+Packages from CI carry the workflow's run number in their version
+(`0.0.0-123`), so a newer build upgrades an older one of the same
+version. To build the package yourself, make the static Linux archive
 (`scripts/build.sh --target x86_64-unknown-linux-musl`; on a Mac,
 `BOSH_ZIGBUILD=1` with
 [cargo-zigbuild](https://github.com/rust-cross/cargo-zigbuild)), unpack

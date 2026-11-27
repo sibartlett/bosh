@@ -45,10 +45,10 @@ ffmpeg_dir() {
     return 1
 }
 
-# Whether bosh.toml names a program (`ffmpeg = …`), which an environment
-# variable would override.
+# Whether bosh.toml names a program (`ffmpeg = …`, or the key quoted),
+# which an environment variable would override.
 in_config() {
-    grep -q "^[[:space:]]*$1[[:space:]]*=" "$config_file" 2>/dev/null
+    grep -Eq "^[[:space:]]*[\"']?$1[\"']?[[:space:]]*=" "$config_file" 2>/dev/null
 }
 
 running() {
@@ -81,39 +81,43 @@ start() {
         wait
     ) < /dev/null 2> /dev/null | { dd bs=1 count=65536; cat > /dev/null; } > "$start_log" 2> /dev/null &
 
-    # Wait for Bosh to take requests (/health/ready, through `bosh health`):
-    # a start that migrates the database takes longer than one that
-    # doesn't.
+    # Wait for Bosh to take requests: this start has said "Bosh started",
+    # which it does once it listens, and `bosh health` has its
+    # /health/ready. A start that migrates the database takes longer than
+    # one that doesn't. The pid file is written just after Bosh starts.
+    ready=false
     i=0
     while [ $i -lt 30 ]; do
         sleep 1
         i=$((i + 1))
-        if [ $i -gt 2 ] && ! running; then
+        if [ -f "$pid_file" ] && ! running; then
             rm -f "$pid_file"
             why=$(grep -v '^[[:space:]]*$' "$start_log" 2>/dev/null | tail -n 1)
             say "Bosh stopped right after starting${why:+: $why}. More is in $start_log and $log_file."
             return 1
         fi
-        if "$bosh" health > /dev/null 2>&1; then
+        if grep -q 'Bosh started' "$start_log" 2>/dev/null && "$bosh" health > /dev/null 2>&1; then
+            ready=true
             break
         fi
     done
+    if [ "$ready" != true ]; then
+        say "Bosh is still starting. Its log says how it's going: $log_file"
+        return 0
+    fi
 
     # The setup link, the first time: the log line says
-    # "open http://…/setup?code=…", just after Bosh starts taking requests.
+    # "open http://…/setup?code=…", just after "Bosh started".
     link=""
     j=0
-    while [ $j -lt 5 ]; do
+    while [ $j -lt 3 ]; do
         link=$(sed -n 's/.*open \(http[^ ]*setup?code=[^ ]*\).*/\1/p' "$start_log" 2>/dev/null | head -n 1)
         [ -n "$link" ] && break
-        grep -q 'Bosh started' "$start_log" 2>/dev/null && [ $j -gt 0 ] && break
         sleep 1
         j=$((j + 1))
     done
     if [ -n "$link" ]; then
         say "Bosh isn't set up yet. Open $(reachable "$link") to create the first account; the link is also in $log_file."
-    elif [ $i -ge 30 ]; then
-        say "Bosh is still starting. Its log says how it's going: $log_file"
     fi
     return 0
 }
@@ -149,10 +153,11 @@ stop() {
     fi
     pid=$(cat "$pid_file")
     # Bosh stops its transcoder (which stops FFmpeg) and exits within 30
-    # seconds (specs/ops.md#starting-and-stopping); a little more is given.
+    # seconds (specs/ops.md#starting-and-stopping); it's given the systemd
+    # unit's 45 (TimeoutStopSec), as its stages' own limits add up to more.
     kill "$pid"
     i=0
-    while kill -0 "$pid" 2>/dev/null && [ $i -lt 35 ]; do
+    while kill -0 "$pid" 2>/dev/null && [ $i -lt 45 ]; do
         sleep 1
         i=$((i + 1))
     done
