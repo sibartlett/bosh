@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT CASE WHEN kind = 'episode' THEN root_id ELSE id END AS \"work!: Uuid\" FROM works WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "work!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "26624210fe9c739cddc88cb9d6397b72fe789c9c69ffa5cc32d3c7768b9bcafc"
+}

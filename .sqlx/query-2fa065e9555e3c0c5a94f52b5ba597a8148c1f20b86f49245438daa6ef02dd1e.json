@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM progress WHERE profile_id = ?1 AND work_id = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "2fa065e9555e3c0c5a94f52b5ba597a8148c1f20b86f49245438daa6ef02dd1e"
+}

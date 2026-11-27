@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT 1 AS one FROM works WHERE id = ?1 AND (root_id = id OR kind IN ('season', 'episode'))",
+  "describe": {
+    "columns": [
+      {
+        "name": "one",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "39403a7f8a11d4a82328cc5fc951b1ca733ccf6a6b049db0c12c131f2e798e43"
+}

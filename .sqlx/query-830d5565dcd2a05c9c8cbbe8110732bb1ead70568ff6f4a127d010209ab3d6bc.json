@@ -1,0 +1,118 @@
+{
+  "db_name": "SQLite",
+  "query": "WITH seen AS (\n                   SELECT w.id, w.parent_id, w.date,\n                          (w.date IS NULL OR w.date <= date(?4, 'unixepoch')) AS aired,\n                          EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.copies > 0\n                            AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2)))) AS copied,\n                          EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.reachable > 0\n                            AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2)))) AS reachable,\n                          EXISTS (SELECT 1 FROM work_states st WHERE st.work_id = w.id AND st.profile_id = ?3\n                            AND st.watched = 1) AS watched\n                   FROM works w WHERE w.root_id = ?1 AND w.kind = 'episode'\n                     AND (?5 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?5) r WHERE NOT (\n    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'\n                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))\n    AND ((json_extract(r.value, '$.only') = 0\n          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')\n               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))\n         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'\n                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))\n               SELECT s.id AS \"id!: Uuid\", s.\"index\" AS \"number!: i64\", s.title, s.summary,\n                      coalesce(s.date, (SELECT MIN(e.date) FROM seen e WHERE e.parent_id = s.id)) AS \"date?: String\",\n                      (SELECT COUNT(*) FROM seen e WHERE e.parent_id = s.id) AS \"episodes!: i64\",\n                      (SELECT COUNT(*) FROM seen e WHERE e.parent_id = s.id AND e.aired) AS \"aired!: i64\",\n                      (SELECT COUNT(*) FROM seen e WHERE e.parent_id = s.id AND e.copied) AS \"copied!: i64\",\n                      (SELECT COUNT(*) FROM seen e WHERE e.parent_id = s.id AND e.reachable) AS \"reachable!: i64\",\n                      (SELECT COUNT(*) FROM seen e WHERE e.parent_id = s.id AND e.aired AND NOT e.copied)\n                        AS \"missing!: i64\",\n                      (SELECT COUNT(*) FROM seen e WHERE e.parent_id = s.id AND e.watched) AS \"watched!: i64\",\n                      (SELECT COUNT(*) FROM seen e WHERE e.parent_id = s.id AND e.aired AND e.copied AND NOT e.watched)\n                        AS \"left!: i64\"\n               FROM works s WHERE s.parent_id = ?1 AND s.kind = 'season' AND s.\"index\" IS NOT NULL\n                 AND EXISTS (SELECT 1 FROM works w WHERE w.id = s.id\n                   AND (?5 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?5) r WHERE NOT (\n    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'\n                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))\n    AND ((json_extract(r.value, '$.only') = 0\n          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')\n               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))\n         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'\n                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))\n               ORDER BY s.\"index\" = 0, s.\"index\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "number!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "index"
+          }
+        }
+      },
+      {
+        "name": "title",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "summary",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "summary"
+          }
+        }
+      },
+      {
+        "name": "date?: String",
+        "ordinal": 4,
+        "type_info": "Null",
+        "origin": "Expression"
+      },
+      {
+        "name": "episodes!: i64",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "aired!: i64",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "copied!: i64",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "reachable!: i64",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "missing!: i64",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "watched!: i64",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "left!: i64",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": [
+      true,
+      true,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "830d5565dcd2a05c9c8cbbe8110732bb1ead70568ff6f4a127d010209ab3d6bc"
+}
