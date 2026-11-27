@@ -70,6 +70,8 @@ export function timeOfDay(ms: number): string {
 
 /** "8:00 – 9:00 PM", as the guide writes a program's time. */
 export function timeSpan(start: number, stop: number): string {
+  // Across midnight, a range would add both dates: the times alone, as the guide has them.
+  if (new Date(start).toDateString() !== new Date(stop).toDateString()) return `${timeOfDay(start)} – ${timeOfDay(stop)}`;
   try {
     return new Intl.DateTimeFormat(locale(), { hour: "numeric", minute: "2-digit" }).formatRange(start, stop);
   } catch {
