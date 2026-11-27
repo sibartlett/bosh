@@ -184,7 +184,7 @@ body.player-full{overflow:hidden}
 .p-queue :is(.q-section h4,.q-head h4){color:var(--color-on-night)}
 .p-queue :is(.q-text small,.q-hint,.q-grip,.q-empty p+p){color:var(--color-on-night-soft)}
 .p-queue .q-count{background:var(--color-spring-soft);color:var(--color-on-spring)}
-.p-queue :is(.q-main,.q-btn:not([aria-disabled="true"]),.q-link):hover{background:color-mix(in srgb,var(--color-on-night) 10%,transparent)}
+@media(hover:hover){.p-queue :is(.q-main,.q-btn:not([aria-disabled="true"]),.q-link):hover{background:color-mix(in srgb,var(--color-on-night) 10%,transparent)}}
 .p-queue .q-row.is-now{background:color-mix(in srgb,var(--color-on-night) 7%,transparent)}
 .p-queue .q-row.is-now strong{color:var(--color-spring)}
 .p-queue .q-chip{background:color-mix(in srgb,var(--color-on-night) 12%,transparent);color:var(--color-on-night-soft)}
@@ -196,7 +196,7 @@ body.player-full{overflow:hidden}
 .p-queue .q-switch input:checked+.q-track{background:var(--color-spring-soft);border-color:var(--color-spring-soft)}
 .p-queue .q-switch input:checked+.q-track:after{background:var(--color-on-spring)}
 .p-queue .q-switch input:focus-visible+.q-track{outline:3px solid var(--color-spring);outline-offset:2px}
-.p-queue :focus-visible{outline-offset:-1px}
+.p-queue :focus-visible{outline-offset:2px}
 /* The Queue button carries Up next's count. */
 .p-qbtn{position:relative}
 .p-qcount{position:absolute;top:4px;right:2px;display:grid;place-items:center;min-width:18px;height:18px;padding:0 5px;border-radius:var(--radius-full);background:var(--color-spring-soft);color:var(--color-on-spring);font:700 var(--text-2xs)/1 var(--font-sans);font-variant-numeric:tabular-nums;box-shadow:0 0 0 2px var(--color-night)}
@@ -270,7 +270,7 @@ body.player-full{overflow:hidden}
 .player.mini .p-frame{position:relative;inset:auto;aspect-ratio:16/9;cursor:pointer}
 .player.mini .p-frame>img{object-fit:cover}
 .player.mini .p-pip-note{font-size:var(--text-sm)}
-.player.mini :is(.p-scrim,.p-top,.p-center,.p-bottom,.p-cornered,.p-panel,.p-details,.p-help,.p-overlay,.p-cue){display:none}
+.player.mini :is(.p-scrim,.p-top,.p-center,.p-bottom,.p-cornered,.p-panel,.p-details,.p-help,.p-queue,.p-kept,.p-overlay,.p-cue){display:none}
 .player.mini .p-spinner svg{width:44px;height:44px;padding:8px}
 .player.mini .p-mini-bar{position:relative;display:flex;align-items:center;gap:2px;padding:8px 6px 8px 12px}
 .p-mini-open{flex:1;min-width:0;padding:4px 0;border:0;background:transparent;color:inherit;text-align:left;cursor:pointer}

@@ -51,9 +51,10 @@ const BQ = window.boshQueue = {
   },
   clear(t) { const was = this.list(t).splice(0); this.changed(t); return was; },
   shuffle(t) {
-    const l = this.list(t);
+    const l = this.list(t), was = l.slice();
     for (let i = l.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; }
     this.changed(t);
+    return was;
   },
   // Takes the first entry to play it: it leaves Up next.
   take(t) { const e = this.list(t).shift(); if (e) this.changed(t); return e; },
@@ -67,11 +68,15 @@ const BQ = window.boshQueue = {
   where(t) { return t === 'here' ? 'here' : `on ${devices[t][0]}`; },
   // A target's source, from the title it started with.
   started(t, spec, keep) {
-    // An entry played from the queue keeps the source; an episode of the
-    // source's show moves the show on past it.
+    // Extras play on their own: they leave the queue and its source as they are.
+    if (/\/extra-/.test(spec)) return;
+    // An entry played from the queue keeps the source; one of the source's
+    // own titles moves it on past that title.
     if (keep) {
       const [id, season, ep] = spec.split('/'), src = this.source[t];
       if (src?.kind === 'show' && src.id === id && /^\d+$/.test(season || '')) Object.assign(src, { season: Number(season), ep: Number(ep) });
+      if (src?.kind === 'playlist' && playlists.find(p => p.id === src.id)?.items.includes(id)) src.at = id;
+      this.changed(t);
       return;
     }
     const [id, season, ep] = spec.split('/');
@@ -125,6 +130,8 @@ const BQ = window.boshQueue = {
     const show = shows.find(s => s.id === id);
     if (!show) return { kind: 'film', title: id, line: '', route: `#play/${spec}` };
     const s = show.seasons.find(x => x.number === Number(season)), ep = s?.episodes.find(e => e[0] === Number(number)) || s?.episodes[0];
+    // A show's extra (<show>/extra-<n>): never queued, only ever what plays now.
+    if (!ep) return { kind: 'extra', title: show.title, line: 'Extra', frame: show.backdrop?.src, route: `#play/${spec}` };
     return { kind: 'episode', title: show.title, line: `${episodeCode(season, ep[0])} · ${ep[1]}`, frame: ep[5] || show.backdrop?.src, fallback: show.backdrop?.src, route: `#play/${id}/${season}/${ep[0]}/start`, minutes: ep[2] };
   },
 };
@@ -155,13 +162,13 @@ BQ.body = (t, now, pre) => {
   const l = BQ.list(t), src = BQ.sourceNext(t), name = BQ.sourceName(t);
   const nowInfo = now ? BQ.info(now.spec) : null;
   const nowRow = nowInfo ? `<section class="q-section" aria-labelledby="${pre}-now"><h4 id="${pre}-now">Now playing</h4>
-    <div class="q-row is-now">${art(nowInfo)}<span class="q-text"><strong>${esc(nowInfo.title)}</strong><small>${esc(nowInfo.kind === 'episode' ? nowInfo.line : now.left || nowInfo.line)}${nowInfo.kind === 'episode' && now.left ? ` · ${esc(now.left)}` : ''}</small></span></div></section>` : '';
+    <div class="q-row is-now" tabindex="-1">${art(nowInfo)}<span class="q-text"><strong>${esc(nowInfo.title)}</strong><small>${esc(nowInfo.kind === 'episode' ? nowInfo.line : now.left || nowInfo.line)}${nowInfo.kind === 'episode' && now.left ? ` · ${esc(now.left)}` : ''}</small></span></div></section>` : '';
   const empty = !l.length && !src.length;
   const upNext = l.length
     ? `<ol class="q-list" aria-labelledby="${pre}-next">${l.map((e, i) => row(t, e, i, l.length)).join('')}</ol>`
     : `<div class="q-empty"><span class="q-chip">${qIcon('queue')}</span><div><p class="q-empty-title">${empty ? 'Nothing’s next' : 'Nothing added yet'}</p>
        <p>${empty ? `When ${esc(nowInfo ? nowInfo.title : 'this')} ends, playing stops. ` : ''}To add a film or episode, choose Add to queue in its page’s More.</p></div></div>`;
-  const head = `<div class="q-head"><h4 id="${pre}-next">Up next${l.length ? ` <span class="q-count">${l.length}</span>` : ''}</h4>
+  const head = `<div class="q-head"><h4 id="${pre}-next" tabindex="-1">Up next${l.length ? ` <span class="q-count">${l.length}</span>` : ''}</h4>
     ${l.length > 1 ? `<button type="button" class="q-link" data-q="shuffle">${qIcon('shuffle')}Shuffle</button>` : ''}${l.length ? `<button type="button" class="q-link" data-q="clear">Clear</button>` : ''}</div>`;
   const source = src.length ? `<section class="q-section" aria-labelledby="${pre}-src"><h4 id="${pre}-src">Next in ${esc(name)}</h4>
     <ol class="q-list is-source">${src.map(sourceRow).join('')}</ol><p class="q-hint">${l.length ? 'These play in order once Up next is done.' : 'These play in order.'}</p></section>` : '';
@@ -178,6 +185,8 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-q]');
   if (!b) return;
   const host = b.closest('[data-q-target]'); if (!host) return;
+  // Any touch counts against Still watching? (player.js).
+  if (e.isTrusted) BQ.autoRun = 0;
   const t = host.dataset.qTarget === 'here' ? 'here' : Number(host.dataset.qTarget);
   const rowEl = b.closest('[data-entry]'), id = rowEl?.dataset.entry;
   const act = b.dataset.q;
@@ -193,7 +202,7 @@ document.addEventListener('click', e => {
     return;
   }
   if (act === 'clear') { const was = BQ.clear(t); undo = () => { BQ.list(t).push(...was); BQ.changed(t); }; host.dispatchEvent(new CustomEvent('queue-said', { detail: { focus: '.q-head h4', note: 'Up next is clear.', undo: true } })); return; }
-  if (act === 'shuffle') { BQ.shuffle(t); host.dispatchEvent(new CustomEvent('queue-said', { detail: { focus: '[data-q="shuffle"]', say: 'Shuffled.' } })); return; }
+  if (act === 'shuffle') { const was = BQ.shuffle(t); undo = () => { BQ.list(t).splice(0, Infinity, ...was); BQ.changed(t); }; host.dispatchEvent(new CustomEvent('queue-said', { detail: { focus: '[data-q="shuffle"]', note: 'Up next is shuffled.', undo: true } })); return; }
   if (act === 'undo' && undo) { const u = undo; undo = null; u(); host.dispatchEvent(new CustomEvent('queue-said', { detail: { focus: '.q-head h4', say: 'Undone.' } })); return; }
   if (act === 'play') host.dispatchEvent(new CustomEvent('queue-play', { detail: { id } }));
 });
@@ -206,14 +215,17 @@ document.addEventListener('change', e => {
   BQ.changed('here', 'autoplay');
 });
 // Dragging by the row, for a pointer; the buttons stay for keys and the remote.
-let dragging = null;
-document.addEventListener('dragstart', e => { const r = e.target.closest?.('.q-row[data-entry]'); if (!r) return; dragging = r; r.classList.add('is-dragging'); e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', r.dataset.entry); } catch {} });
+let dragging = null, dragHome = null;
+document.addEventListener('dragstart', e => { const r = e.target.closest?.('.q-row[data-entry]'); if (!r) return; dragging = r; dragHome = r.nextSibling; r.classList.add('is-dragging'); e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', r.dataset.entry); } catch {} });
 document.addEventListener('dragover', e => {
   if (!dragging) return; const over = e.target.closest?.('.q-row[data-entry]'); if (!over || over === dragging || over.parentElement !== dragging.parentElement) return;
   e.preventDefault(); const r = over.getBoundingClientRect(); over.parentElement.insertBefore(dragging, e.clientY < r.top + r.height / 2 ? over : over.nextSibling);
 });
-document.addEventListener('dragend', () => {
+document.addEventListener('drop', e => { if (dragging && e.target.closest?.('.q-list')) e.preventDefault(); });
+document.addEventListener('dragend', e => {
   if (!dragging) return; const r = dragging; dragging = null; r.classList.remove('is-dragging');
+  // Escape, or a drop outside the list: the row goes back where it was.
+  if (e.dataTransfer?.dropEffect === 'none') { r.parentElement?.insertBefore(r, dragHome); return; }
   const host = r.closest('[data-q-target]'); if (!host) return;
   const t = host.dataset.qTarget === 'here' ? 'here' : Number(host.dataset.qTarget);
   BQ.place(t, r.dataset.entry, r.nextElementSibling?.dataset.entry);
@@ -240,6 +252,8 @@ let epTrigger = null;
 document.addEventListener('click', e => {
   if (e.target.closest('[data-ep-done]')) { document.getElementById('ep-queue-menu')?.hidePopover(); return; }
   const trig = e.target.closest('[data-ep-queue]');
+  // Playing stopped since the page was drawn: draw it again, without them.
+  if ((trig || e.target.closest('[data-queue-add]')) && BQ.target() === null) { e.target.closest('[popover]')?.hidePopover(); rerenderWork('Nothing’s playing now, so there’s no queue to add to.'); return; }
   if (trig) {
     const m = epMenu(); epTrigger = trig;
     m.setAttribute('aria-label', trig.getAttribute('aria-label'));
@@ -276,7 +290,7 @@ window.queueCastLine = i => {
 function drawCastQueue(focus, note) {
   const i = castQueueOpen, c = casts.get(i);
   let v = picker.querySelector('.cast-queue');
-  if (!v) { v = document.createElement('div'); v.className = 'cast-queue'; picker.append(v); v.addEventListener('queue-said', ev => drawCastQueue(ev.detail.focus, ev.detail)); v.addEventListener('queue-play', ev => { const e = BQ.list(i).find(x => x.id === ev.detail.id); if (!e) return; BQ.remove(i, e.id); c.title = titleOf(e.spec); c.spec = e.spec; c.paused = false; updateDevices(); drawCastQueue('.q-row.is-now', { say: `Playing ${c.title[1]} on ${devices[i][0]}.` }); }); }
+  if (!v) { v = document.createElement('div'); v.className = 'cast-queue'; picker.append(v); v.addEventListener('queue-said', ev => drawCastQueue(ev.detail.focus, ev.detail)); v.addEventListener('queue-play', ev => { const e = BQ.list(i).find(x => x.id === ev.detail.id); if (!e) return; BQ.remove(i, e.id); c.title = titleOf(e.spec); c.spec = e.spec; c.paused = false; BQ.started(i, e.spec, true); updateDevices(); drawCastQueue('.q-row.is-now', { say: `Playing ${c.title[1]} on ${devices[i][0]}.` }); }); }
   if (!c) { closeCastQueue(); return; }
   v.dataset.qTarget = i;
   v.innerHTML = `<div class="cq-head"><button type="button" class="cq-back" data-cast-queue-back aria-label="Back to Casting">${qIcon('back', '')}</button><h2 id="cq-title">Queue on ${esc(devices[i][0])}</h2><button type="button" class="dp-done" popovertarget="device-picker" popovertargetaction="hide">Done</button></div>

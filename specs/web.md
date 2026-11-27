@@ -393,9 +393,9 @@ What it shows and in what order comes with the work from the server:
   arrives.
 - **Play next** and **Add to queue**, first in the page's More, while
   something plays where Play goes (this browser, or the device chosen in
-  the cast menu), each saying where ("After S5 E4 here", "3 in the queue
-  on Kitchen TV"); a show's add its next episode. Done is said under the
-  actions with Undo ("Added to the queue on Kitchen TV."). With nothing
+  the cast menu), each saying where ("After Slow Horses here", "After 3 more on
+  Kitchen TV"); a show's add its next episode. Done is said under the
+  actions with Undo ("S5 E5 is in the queue on Kitchen TV."). With nothing
   playing there, they aren't offered: Play is the same thing then.
 - **Details**: title, year, rating, runtime, genres, summary, cast and
   crew, the profile's rating (one star and its number among the actions,
@@ -737,13 +737,12 @@ the device name and playback protocol.
 
 Under the profile's picture → Account:
 
-- **Profile**: name, picture; **Playing**: Autoplay, on by default
-  (the next title in the queue after a 10-second count;
-  [playback.md](playback.md#the-queue)); **Appearance**: the theme and font set, each
+- **Profile**: name, picture; **Appearance**: the theme and font set, each
   shown in itself, and the text size (Standard, or Larger: the interface
   text 15% larger, on a TV 15% above the TV's own sizes), saved as chosen
-  and redrawing Bosh at once, beside this browser's light or dark; language, subtitle and audio preferences,
-  PIN; the order of its libraries, by dragging or by each one's up and
+  and redrawing Bosh at once, beside this browser's light or dark; language, subtitle and audio preferences;
+  **Playing**: Autoplay, on by default (the next title in the queue after
+  a 10-second count; [playback.md](playback.md#the-queue)); PIN; the order of its libraries, by dragging or by each one's up and
   down buttons, and which to hide from
   Home and navigation ([catalog.md](catalog.md#peoples-data)).
 - **Profiles** of the account (main profile): add, edit, remove, their

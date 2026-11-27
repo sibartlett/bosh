@@ -753,11 +753,12 @@ one set of rows (`queue.js`, `queue.css`; **Mockup states → Queue**).
   4. At the foot, under a rule, **Autoplay**: the profile's switch, on
      `spring-soft` when on, with what it does beneath ("The next one plays
      after a 10-second count. For your profile, on every device.").
-- **Removing and clearing** say so at the panel's top in a faint note,
-  "Removed The Sheep Detectives." with **Undo** (underlined, `spring`);
-  focus moves to the next row, or to Up next's heading. Moves and
-  Shuffle are said to screen readers only; focus stays on the button
-  pressed, now in its new row.
+- **Removing, clearing and shuffling** say so at the panel's top in a
+  faint note, "Removed The Sheep Detectives." with **Undo** (underlined,
+  `spring`); focus moves to the next row, or to Up next's heading. Moves
+  are said to screen readers only; focus stays on the button pressed, now
+  in its new row. A drag let go outside the list, or ended with Escape,
+  puts the row back.
 - **Empty**: Up next with nothing in it shows the empty pattern small,
   inside the section: the queue icon in a faint chip, "Nothing added
   yet", and how to add ("To add a film or episode, choose Add to queue in
@@ -789,7 +790,8 @@ one set of rows (`queue.js`, `queue.css`; **Mockup states → Queue**).
 - **In the cast menu**, each cast under Now playing has a line beneath
   its title, "Next: Sense and Sensibility · 1 more" (or "Nothing next")
   with the queue icon and a chevron, opening that device's queue in the
-  menu itself: Back, "Queue on Kitchen TV" and Done at the top, then the
+  menu itself: Back and "Queue on Kitchen TV" at the top (Done too, on
+  phones), then the
   same sections on paper (`well` for Now playing and hovers, `tint` for
   the count, `tint-soft` for the note and the empty chip), 400px wide on
   a desk, the sheet on phones. Escape or Back returns to Casting with

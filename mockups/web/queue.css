@@ -12,7 +12,8 @@
 .q-link svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .q-list{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;margin:0;padding:0;list-style:none}
 .q-row{position:relative;display:flex;align-items:center;gap:4px;min-height:60px;border-radius:var(--radius-sm)}
-.q-row.is-now,.q-row.is-source{gap:12px;padding:6px}
+/* Now playing and the source line up with Up next's stills, past its grip. */
+.q-row.is-now,.q-row.is-source{gap:12px;padding:6px 6px 6px 30px}
 .q-grip{display:grid;place-items:center;flex:none;width:20px;align-self:stretch;cursor:grab}
 .q-icon{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .q-grip .q-icon{width:18px;height:18px;stroke-width:2.6}
@@ -60,20 +61,20 @@
 .cq-head h2{flex:1;min-width:0;margin:0!important;padding:0!important;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #device-picker .cq-back{margin-inline-start:-6px;display:grid;place-items:center;width:36px;height:36px;flex:none;padding:0;border-radius:var(--radius-full)}
 .cq-back svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.cast-queue .cq-body{max-height:min(62vh,560px);overflow:auto;overscroll-behavior:contain;margin:0 -4px;padding:0 4px}
-#device-picker .cast-queue :is(.q-main,.q-btn,.q-link,.cq-back){width:auto;text-align:start;font-family:var(--font-sans)}
+.cast-queue .cq-body{max-height:min(62vh,560px);overflow:auto;overscroll-behavior:contain;margin:0 -6px;padding:0 6px}
+#device-picker .cast-queue :is(.q-main,.q-btn,.q-link){width:auto;text-align:start;font-family:var(--font-sans)}
 #device-picker .cast-queue .q-main{display:flex;flex:1;padding:6px}
 #device-picker .cast-queue .q-btn{display:grid;width:36px;padding:0}
 #device-picker .cast-queue .q-link{display:inline-flex;padding:6px 10px}
 .cast-queue .q-section h4,.cast-queue .q-text small,.cast-queue .q-hint,.cast-queue .q-grip,.cast-queue .q-empty p+p{color:var(--color-muted)}
 .cast-queue .q-section h4{color:var(--color-ink-soft)}
 .cast-queue .q-count{background:var(--color-tint);color:var(--color-primary-strong)}
-.cast-queue .q-main:hover,.cast-queue .q-btn:not([aria-disabled="true"]):hover,.cast-queue .q-link:hover{background:var(--color-well)}
+@media(hover:hover){.cast-queue .q-main:hover,.cast-queue .q-btn:not([aria-disabled="true"]):hover,.cast-queue .q-link:hover{background:var(--color-well)}}
 .cast-queue .q-row.is-now{background:var(--color-well)}
 .cast-queue .q-chip{background:var(--color-tint-soft);color:var(--color-primary-strong)}
 .cast-queue .q-note{background:var(--color-tint-soft);color:var(--color-primary-strong)}
 .cast-queue .q-link[data-q="undo"]{color:var(--color-primary-strong);text-decoration:underline;text-underline-offset:3px}
-.cast-queue :focus-visible{outline:3px solid var(--color-focus);outline-offset:-1px}
+.cast-queue :focus-visible{outline:3px solid var(--color-focus);outline-offset:2px}
 /* Under each cast in Now playing: what's next there, opening its queue. */
 #remote .cast-now{flex-wrap:wrap}
 #remote .cast-now .cast-next{display:flex;align-items:center;gap:8px;width:calc(100% - 6px);height:auto;margin:2px 0 0 -10px;padding:8px 10px;background:transparent;border-radius:var(--radius-sm);color:var(--color-ink-soft);font:400 var(--text-sm)/1.3 var(--font-sans);text-align:start}
@@ -90,7 +91,14 @@
 .ep-more:focus-visible{outline:3px solid var(--color-focus);outline-offset:2px}
 .ep-more .icon{width:20px;height:20px;stroke-width:2.6}
 .ep-queue-menu .menu-top h2{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--text-sm)!important;color:var(--color-muted)}
-@media(pointer:coarse){.ep-more{width:44px;height:44px;margin:-8px -10px 0 4px}.q-btn{width:44px;height:44px}}
+@media(pointer:coarse){
+ .ep-more{width:44px;height:44px;margin:-8px -10px 0 4px}
+ .q-btn,#device-picker .cast-queue .q-btn,#device-picker .cq-back{width:44px;height:44px}
+ .q-link,.q-note .q-link,.q-switch{min-height:44px}
+ /* Rows wrap rather than cut who added a title; a long title takes two lines. */
+ .q-by{white-space:normal!important}
+ .q-text strong{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;white-space:normal}
+}
 
 @media(max-width:680px){
  #device-picker.showing-queue{width:100%}
@@ -104,4 +112,5 @@
 :is(.tv,.pad) .q-row[data-entry]:focus-within{background:color-mix(in srgb,currentColor 8%,transparent)}
 /* No dragging on a TV: Move up and Move down do it, so the grip goes. */
 .tv .q-grip{display:none}
+.tv :is(.q-row.is-now,.q-row.is-source){padding-inline-start:6px}
 @media(prefers-reduced-motion:reduce){.q-row[data-entry] .q-actions,.q-track,.q-track:after{transition:none}}

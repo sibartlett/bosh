@@ -414,7 +414,9 @@ function sync() {
   qb.hidden = !count; qb.textContent = count; $('[data-p="queue"]').setAttribute('aria-label', count ? `Queue, ${count} up next` : 'Queue');
   const inCredits = live && nx && P.time >= it.credits;
   $('.p-upnext').hidden = !(inCredits && !P.stayed);
-  $('.p-cornered [data-p="next-now"].p-pill').hidden = !(inCredits && P.stayed);
+  const pill = $('.p-cornered [data-p="next-now"].p-pill');
+  pill.hidden = !(inCredits && P.stayed);
+  if (nx) pill.lastChild.textContent = nx.kind === 'episode' && !nx.entry ? 'Next episode' : 'Next';
   if (inCredits && !P.stayed) {
     const left = Math.max(0, Math.ceil(P.upNext ?? 10));
     const art = $('.p-upnext img'); if (nx.frame) { art.hidden = false; if (art.getAttribute('src') !== nx.frame) { art.onerror = () => { art.onerror = null; if (nx.fallback) art.src = nx.fallback; }; art.src = nx.frame; } } else art.hidden = true;
@@ -594,11 +596,13 @@ function stepDown(to, reason) {
   if (!P.steppedTo.has(to)) { P.steppedTo.add(to); notice(`Quality lowered to ${qLabel(to)}`); }
   buffer(400);
 }
-function playNext(route) { if (route) location.hash = route; }
+// The same route again (an entry for what's playing) opens it again: there's no hashchange.
+function playNext(route) { if (!route) return; if (location.hash === route) open(route.slice(1).split('/')); else location.hash = route; }
 // ---- The queue (queue.js keeps it; specs/playback.md → The queue) ----------
 const BQ = window.boshQueue;
 BQ.autoRun = 0;
-const nextUp = () => BQ.upcoming('here');
+// Extras play on their own: nothing follows them.
+const nextUp = () => P.item?.kind === 'extra' ? null : BQ.upcoming('here');
 const nextLabel = n => n.kind === 'episode' ? (n.entry && n.title !== P.item?.title ? `${n.title} · ${n.line}` : n.line) : n.title;
 // After three in a row played on their own with nothing touched, the next waits.
 const stillAsk = () => BQ.autoRun >= 3;
@@ -651,7 +655,7 @@ setInterval(() => {
     if (P.upNext <= 0) return goNext(true);
   }
   if (P.time >= it.duration) {
-    if (counting) return goNext(true);
+    if (counting && !P.stayed) return goNext(true);
     P.state = 'ended'; P.playing = false; overlay(); sync();
     setTimeout(() => root.querySelector('.p-overlay .p-action')?.focus(), 60);
     return;
@@ -672,15 +676,17 @@ function setInert(on) {
   document.body.classList.toggle('player-full', on);
 }
 function open(parts) {
+  // Taken from the queue: it plays from the start even if it's what plays now.
+  const fromQ = BQ.fromQueue; BQ.fromQueue = false;
   const item = itemFor(parts);
   if (!item) return; // kids.js answers it: Nothing here
-  const same = P.item && P.item.key === item.key && P.state !== 'idle';
+  const same = P.item && P.item.key === item.key && P.state !== 'idle' && !fromQ;
   P.open = true; P.mini = false;
   setInert(true);
   root.hidden = false;
   if (same && !item.sample) { closePanels(); sync(); overlay(); focusPlayer(); return; }
-  if (P.item && P.item.key !== item.key) { P.upNext = null; P.stayed = false; P.qNote = null; }
-  BQ.started('here', item.key, BQ.fromQueue); BQ.fromQueue = false;
+  if (P.item && (P.item.key !== item.key || fromQ)) { P.upNext = null; P.stayed = false; P.qNote = null; }
+  BQ.started('here', item.key, fromQ);
   P.item = item; P.hold = false; P.idle = false; P.panel = null; P.lastStep = null; P.steppedTo = new Set(); P.autoAt = 'original'; P.remembered = false; P.pip = false;
   build();
   mediaSession();
@@ -730,7 +736,7 @@ function sampleState(s) {
 }
 function minimize() {
   if (!P.open) return;
-  closePanels(); closeHelp(); closeDetails();
+  closePanels(); closeHelp(); closeDetails(); closeQueue(false);
   const keep = ['playing', 'buffering', 'starting', 'converting'].includes(P.state);
   setInert(false);
   if (document.fullscreenElement) document.exitFullscreen?.();
@@ -746,6 +752,8 @@ function stop() {
   root.hidden = true; root.innerHTML = ''; root.className = 'player';
   setInert(false);
   document.body.classList.remove('has-mini');
+  // A page showing Play next and Add to queue loses them with nothing playing.
+  if (!location.hash.startsWith('#play/') && document.querySelector('.workspace [data-queue-add], .workspace [data-ep-queue]')) rerenderWork('', '[data-none]');
 }
 function leave(to) {
   const target = to || P.returnTo || P.item?.back || '#home';
@@ -822,7 +830,7 @@ function poke() {
   clearTimeout(P.hideTimer);
   P.hideTimer = setTimeout(() => {
     const hovering = root.querySelector('.p-bottom:hover, .p-top:hover');
-    if (P.open && P.playing && P.state === 'playing' && !P.panel && $('.p-details')?.hidden && $('.p-help')?.hidden && !hovering && !root.querySelector('.p-bar.dragging')) { P.idle = true; sync(); }
+    if (P.open && P.playing && P.state === 'playing' && !P.panel && $('.p-details')?.hidden && $('.p-help')?.hidden && $('.p-queue')?.hidden && !hovering && !root.querySelector('.p-bar.dragging')) { P.idle = true; sync(); }
     else if (P.open && P.playing) poke();
   }, 3000);
 }
@@ -941,6 +949,8 @@ document.addEventListener('keydown', e => {
     return;
   }
   poke();
+  // Any key but Q counts against Still watching?
+  if (k !== 'q' && k !== 'Q') BQ.autoRun = 0;
   if (k === '?') { openHelp(); e.preventDefault(); return; }
   const inField = e.target.matches?.('input, select, textarea');
   const onSlider = e.target.matches?.('.p-bar');
@@ -952,7 +962,7 @@ document.addEventListener('keydown', e => {
     if (k === 'End') { seek(it.duration - 1, true); e.preventDefault(); return; }
   }
   if (inField && !['k', 'j', 'l', 'f', 'm', 'c', 'n', 'N', 'q', 'Q', '<', '>'].includes(k)) return;
-  if (inField && e.target.type === 'range' && !['k', 'j', 'l', 'f', 'm', 'c', 'n', 'N'].includes(k)) return;
+  if (inField && e.target.type === 'range' && !['k', 'j', 'l', 'f', 'm', 'c', 'n', 'N', 'q', 'Q'].includes(k)) return;
   const blocked = !['playing', 'buffering'].includes(P.state);
   const act = {
     ' ': () => { if (onButton) return false; toggle(); },
@@ -974,7 +984,6 @@ document.addEventListener('keydown', e => {
   const f = act[k];
   if (!f) return;
   if (blocked && !['f', 'F', 'q', 'Q'].includes(k)) return;
-  if (k !== 'q' && k !== 'Q') BQ.autoRun = 0;
   if (f() !== false) e.preventDefault();
 });
 document.addEventListener('fullscreenchange', sync);
