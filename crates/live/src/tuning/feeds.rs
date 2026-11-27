@@ -129,7 +129,7 @@ impl Live {
     pub(crate) async fn mark_played(&self, provider: Uuid, feed: &FeedId) -> Result<(), LiveError> {
         let mut tx = self.0.db.write().await?;
         let done = sqlx::query!(
-            "UPDATE live_feeds SET unplayable_since = NULL
+            "UPDATE live_feeds SET unplayable_since = NULL, unplayable_tried = NULL
              WHERE provider = ?1 AND feed_id = ?2 AND unplayable_since IS NOT NULL",
             provider,
             feed.0
@@ -163,17 +163,34 @@ impl Live {
         Ok(())
     }
 
-    /// Feeds that didn't play, to try again, oldest first: at most `limit`.
+    /// Feeds that didn't play, to try again, those tried longest ago
+    /// first: at most `limit`.
     pub(crate) async fn unplayable_feeds(&self, limit: i64) -> Result<Vec<(Uuid, FeedId)>, LiveError> {
         let rows = sqlx::query!(
             r#"SELECT provider AS "provider: Uuid", feed_id FROM live_feeds
                WHERE unplayable_since IS NOT NULL AND missing_since IS NULL
-               ORDER BY unplayable_since LIMIT ?1"#,
+               ORDER BY COALESCE(unplayable_tried, unplayable_since) LIMIT ?1"#,
             limit
         )
         .fetch_all(self.0.db.read())
         .await?;
         Ok(rows.into_iter().map(|r| (r.provider, FeedId(r.feed_id))).collect())
+    }
+
+    /// Feed `feed` of `provider` was tried again in the background.
+    pub(crate) async fn mark_retried(&self, provider: Uuid, feed: &FeedId) -> Result<(), LiveError> {
+        let now = self.now();
+        let mut tx = self.0.db.write().await?;
+        sqlx::query!(
+            "UPDATE live_feeds SET unplayable_tried = ?3 WHERE provider = ?1 AND feed_id = ?2",
+            provider,
+            feed.0,
+            now
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     /// A provider's name, as its connection has it.

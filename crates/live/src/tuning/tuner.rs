@@ -65,14 +65,18 @@ impl Tuner {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    // The stop is read before the state is locked, never while it is: one
+    // lock is held at a time.
     pub fn is_live(&self) -> bool {
-        !*self.stop.borrow() && !self.state().ended
+        let stopped = *self.stop.borrow();
+        !stopped && !self.state().ended
     }
 
     /// The provider whose connection it holds, while it's live.
     pub fn provider(&self) -> Option<Uuid> {
+        let stopped = *self.stop.borrow();
         let state = self.state();
-        (!state.ended && !*self.stop.borrow()).then(|| self.feeds[state.feed].provider)
+        (!state.ended && !stopped).then(|| self.feeds[state.feed].provider)
     }
 
     /// Stops the pull; the sweep, or whoever stopped it, takes it away.
@@ -109,6 +113,9 @@ enum Outcome {
     NotFound,
     /// It broke, ended or stalled: tried again, a few times.
     Broke(String),
+    /// The pause buffer can't be written: no feed would play, and none is
+    /// to blame.
+    Failed,
 }
 
 /// Pulls the tuner's feed while it lives, connecting again when it breaks
@@ -136,6 +143,11 @@ pub(crate) async fn pull(inner: Arc<Inner>, tuner: Arc<Tuner>, mut writer: Write
         }
         let why = match outcome {
             Outcome::Stopped => break,
+            Outcome::Failed => {
+                // Its viewers are told the channel can't be watched now.
+                tuner.state().offline = true;
+                break;
+            }
             Outcome::Refused(err) => {
                 tracing::info!(channel = %tuner.channel.id, "a live feed was refused: {err}");
                 Some(err.to_string())
@@ -244,10 +256,12 @@ async fn attempt(
             _ = stop.changed() => return Outcome::Stopped,
         };
         match chunk {
+            // A follower saying it's still there, between segments.
+            Some(Ok(bytes)) if bytes.is_empty() => tuner.state().last_byte = inner.now(),
             Some(Ok(bytes)) => {
                 if let Err(err) = writer.write(&bytes).await {
-                    tracing::warn!(channel = %tuner.channel.id, "the pause buffer can't be written: {err}");
-                    return Outcome::Broke("the pause buffer can't be written".into());
+                    tracing::error!(channel = %tuner.channel.id, "the pause buffer can't be written: {err}");
+                    return Outcome::Failed;
                 }
                 let first = !*played;
                 {

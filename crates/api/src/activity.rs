@@ -334,11 +334,10 @@ fn live_view(s: LiveSession, profiles: &HashMap<Uuid, Profile>) -> ActivitySessi
         .get(&s.profile)
         .map_or_else(|| ActivityProfile { id: s.profile, name: String::new(), picture: None }, profile_view);
     let client = s.client;
-    let now_ms = s.started_ms.max(s.now.as_ref().map_or(0, |p| p.start));
+    // Where it plays in the program on now.
     let (position_ms, duration_ms) = match &s.now {
         Some(program) => {
-            let at = (now_ms - program.start).max(0);
-            (at, Some(program.stop - program.start))
+            ((s.at_ms - program.start).clamp(0, program.stop - program.start), Some(program.stop - program.start))
         }
         None => (0, None),
     };

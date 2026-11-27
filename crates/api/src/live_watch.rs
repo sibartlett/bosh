@@ -550,12 +550,18 @@ async fn serve(state: &AppState, method: &Method, key: &str, file: &str, behind_
         return ApiError::not_found().into_response();
     }
     if file == "stream.ts" {
+        // A HEAD reads nothing: it's no reader.
+        if method == Method::HEAD {
+            return match tuning.check(key) {
+                Ok(()) => ([(header::CONTENT_TYPE, "video/mp2t")], Body::empty()).into_response(),
+                Err(err) => gone(err),
+            };
+        }
         let stream = match tuning.stream(key, behind_ms) {
             Ok(stream) => stream,
             Err(err) => return gone(err),
         };
-        let body = if method == Method::HEAD { Body::empty() } else { Body::from_stream(stream.into_stream()) };
-        return ([(header::CONTENT_TYPE, "video/mp2t")], body).into_response();
+        return ([(header::CONTENT_TYPE, "video/mp2t")], Body::from_stream(stream.into_stream())).into_response();
     }
     if !is_file_name(file) {
         return ApiError::not_found().into_response();
@@ -566,6 +572,9 @@ async fn serve(state: &AppState, method: &Method, key: &str, file: &str, behind_
     };
     match transcoder.live_file(&id, file).await {
         Ok(answer) => {
+            // Read: the session is seen. A failed read isn't, so a player
+            // polling a channel that's gone doesn't keep it.
+            tuning.seen(key);
             let content_type = answer
                 .headers()
                 .get(header::CONTENT_TYPE)

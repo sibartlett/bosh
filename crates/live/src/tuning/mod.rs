@@ -79,6 +79,9 @@ impl Default for Timings {
     }
 }
 
+/// How long a feed that didn't play is given to send, tried again.
+const RETRY_WAIT: Duration = Duration::from_secs(5);
+
 /// Ended sessions remembered, so their player learns why.
 const ENDED_KEPT: usize = 512;
 const ENDED_FOR: Duration = Duration::from_secs(600);
@@ -280,6 +283,8 @@ pub struct LiveSession {
     pub delivery: Delivery,
     pub small: bool,
     pub behind_ms: u64,
+    /// The moment it plays, in ms since 1970: now, less how far behind.
+    pub at_ms: i64,
     /// What the provider sends, kbit/s.
     pub kbps: Option<u32>,
 }
@@ -312,6 +317,9 @@ struct State {
     limits: HashMap<Uuid, (u32, Duration)>,
     /// Recordings holding each tuner (wave 3's hook).
     recordings: HashMap<Uuid, usize>,
+    /// Viewers and recordings joining each tuner, not yet holding it: it
+    /// isn't idle meanwhile.
+    joining: HashMap<Uuid, usize>,
 }
 
 /// The tuners holding a provider's connections, and who holds each.
@@ -333,6 +341,8 @@ pub(crate) struct Inner {
     changes: broadcast::Sender<LiveChange>,
     endings: broadcast::Sender<Ending>,
     woken: Notify,
+    /// Feeds that didn't play are being tried again.
+    retrying: std::sync::atomic::AtomicBool,
 }
 
 impl Tuning {
@@ -352,7 +362,9 @@ impl Tuning {
                 ended: VecDeque::new(),
                 limits: HashMap::new(),
                 recordings: HashMap::new(),
+                joining: HashMap::new(),
             }),
+            retrying: std::sync::atomic::AtomicBool::new(false),
             starting: tokio::sync::Mutex::new(()),
             changes: broadcast::channel(256).0,
             endings: broadcast::channel(256).0,
@@ -370,7 +382,7 @@ impl Tuning {
         let channel = inner.live.channel_row(watch.channel).await?.ok_or(TuneError::NotFound)?;
         // One thing at a time on a device: the channel it watched ends.
         inner.end_where(|s| s.viewer.profile == watch.viewer.profile && s.device == watch.device, &EndReason::Replaced);
-        let tuner = inner.tuner_for(&watch, &channel).await?;
+        let (tuner, _joining) = inner.tuner_for(&watch, &channel).await?;
         // A tuner just started: its first bytes, to know what it sends.
         if !tuner.buffer.has_data() {
             let mut stop = tuner.stop.subscribe();
@@ -391,11 +403,16 @@ impl Tuning {
             return Err(TuneError::Offline);
         }
         let transcoder = inner.transcoder();
+        // What the channel carries is known from its PMT; not known yet,
+        // HLS where there's a transcoder, which plays anything.
         let plays_raw = watch.plays.ts
-            && tuner.buffer.codecs().is_none_or(|c| {
-                c.video.is_none_or(|v| watch.plays.video.iter().any(|w| w == v))
-                    && c.audio.is_none_or(|a| watch.plays.audio.iter().any(|w| w == a))
-            });
+            && match tuner.buffer.codecs() {
+                Some(c) => {
+                    c.video.is_none_or(|v| watch.plays.video.iter().any(|w| w == v))
+                        && c.audio.is_none_or(|a| watch.plays.audio.iter().any(|w| w == a))
+                }
+                None => transcoder.is_none(),
+            };
         let delivery = if plays_raw {
             Delivery::Ts
         } else if transcoder.is_some() {
@@ -451,7 +468,10 @@ impl Tuning {
         };
         session.readers += 1;
         session.last_seen = now;
-        session.state = PlayState::Playing;
+        if session.state != PlayState::Playing {
+            session.state = PlayState::Playing;
+            let _ = inner.changes.send(LiveChange::Changed { session: session.id, profile: session.viewer.profile });
+        }
         let from = match behind_ms {
             Some(ms) if ms > 0 => From::Behind(ms),
             _ => From::Live,
@@ -465,21 +485,37 @@ impl Tuning {
     }
 
     /// The transcoder and live channel of the session with `key`, for its
-    /// HLS. Asking keeps the session.
+    /// HLS: made now for a raw stream's session falling back to it. The
+    /// session is seen once what's asked was read ([`Tuning::seen`]).
     pub async fn hls(&self, key: &str) -> Result<(Transcoder, String), Gone> {
-        let tuner = {
-            let mut state = self.0.state();
-            let now = self.0.now();
-            let Some(session) = state.sessions.values_mut().find(|s| s.key == key) else {
-                return Err(gone_by_key(&state, key));
-            };
-            session.last_seen = now;
-            session.tuner.clone()
-        };
+        let tuner = self.tuner_of(key)?;
+        let transcoder = self.0.transcoder().ok_or(Gone::NotFound)?;
+        if let Err(err) = self.0.ensure_hls(&tuner, &transcoder, None).await {
+            tracing::warn!(channel = %tuner.channel.id, "the transcoder can't make the channel's HLS: {err}");
+            return Err(Gone::NotFound);
+        }
         let id = tuner.hls.lock().await.clone();
-        match (self.0.transcoder(), id) {
-            (Some(transcoder), Some(id)) => Ok((transcoder, id)),
-            _ => Err(Gone::NotFound),
+        id.map(|id| (transcoder, id)).ok_or(Gone::NotFound)
+    }
+
+    /// Whether the session with `key` is live, without seeing it.
+    pub fn check(&self, key: &str) -> Result<(), Gone> {
+        self.tuner_of(key).map(drop)
+    }
+
+    fn tuner_of(&self, key: &str) -> Result<Arc<Tuner>, Gone> {
+        let state = self.0.state();
+        match state.sessions.values().find(|s| s.key == key) {
+            Some(session) => Ok(session.tuner.clone()),
+            None => Err(gone_by_key(&state, key)),
+        }
+    }
+
+    /// The session with `key` was read from: it's seen.
+    pub fn seen(&self, key: &str) {
+        let now = self.0.now();
+        if let Some(session) = self.0.state().sessions.values_mut().find(|s| s.key == key) {
+            session.last_seen = now;
         }
     }
 
@@ -562,6 +598,7 @@ impl Tuning {
     /// The live sessions now, newest first, for Activity.
     pub async fn activity(&self) -> Vec<LiveSession> {
         let now = self.0.now();
+        let now_ms = self.0.now_ms();
         let mut sessions: Vec<LiveSession> = {
             let state = self.0.state();
             state
@@ -579,6 +616,7 @@ impl Tuning {
                     delivery: s.delivery,
                     small: s.small,
                     behind_ms: self.0.behind(s),
+                    at_ms: now_ms.saturating_sub(i64::try_from(self.0.behind(s)).unwrap_or(0)),
                     kbps: u32::try_from(s.tuner.kbps(now)).ok().filter(|k| *k > 0),
                 })
                 .collect()
@@ -622,7 +660,7 @@ impl Tuning {
     pub async fn record(&self, channel: Uuid) -> Result<Recording, TuneError> {
         let inner = &self.0;
         let row = inner.live.channel_row(channel).await?.ok_or(TuneError::NotFound)?;
-        let tuner = inner.tuner_with(&row, Holder::LocalRecording, None, None).await?;
+        let (tuner, _joining) = inner.tuner_with(&row, Holder::LocalRecording, None, None).await?;
         *inner.state().recordings.entry(tuner.id).or_default() += 1;
         let reader = tuner.buffer.reader(From::Live);
         Ok(Recording { inner: inner.clone(), tuner, reader: Some(reader) })
@@ -669,6 +707,15 @@ impl Tuning {
     /// connection free: one that sends is online again.
     pub async fn retry_offline(&self) {
         let inner = &self.0;
+        if inner.retrying.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        self.retry_feeds().await;
+        inner.retrying.store(false, Ordering::SeqCst);
+    }
+
+    async fn retry_feeds(&self) {
+        let inner = &self.0;
         let feeds = match inner.live.unplayable_feeds(8).await {
             Ok(feeds) => feeds,
             Err(err) => {
@@ -677,6 +724,13 @@ impl Tuning {
             }
         };
         for (provider_id, feed) in feeds {
+            // Tried now, whatever comes of it: the next round tries others.
+            if let Err(err) = inner.live.mark_retried(provider_id, &feed).await {
+                tracing::warn!("a feed's retry can't be noted: {err}");
+            }
+            // As a tuner starting does, so no viewer's tuner meets the
+            // connection this holds; a few seconds at most.
+            let _starting = inner.starting.lock().await;
             let busy = inner.state().tuners.values().any(|t| t.provider() == Some(provider_id));
             if busy {
                 continue;
@@ -688,7 +742,8 @@ impl Tuning {
                 let _lease = tuned.lease;
                 futures_util::StreamExt::next(&mut stream).await?.ok().filter(|b| !b.is_empty())
             };
-            if tokio::time::timeout(inner.timings.tune_wait, plays).await.ok().flatten().is_some() {
+            let wait = inner.timings.tune_wait.min(RETRY_WAIT);
+            if tokio::time::timeout(wait, plays).await.ok().flatten().is_some() {
                 tracing::info!(provider = %provider_id, "a feed that didn't play plays again");
                 if let Err(err) = inner.live.mark_played(provider_id, &feed).await {
                     tracing::warn!("a feed can't be marked online: {err}");
@@ -700,6 +755,8 @@ impl Tuning {
     /// Sweeps until `stopping`, trying offline feeds now and then, then
     /// stops every tuner.
     pub async fn run(self, mut stopping: watch::Receiver<bool>) {
+        // Buffers a stop that didn't finish left behind: no tuner runs yet.
+        let _ = tokio::fs::remove_dir_all(&self.0.cache).await;
         let mut sweep = tokio::time::interval(self.0.timings.sweep_every);
         sweep.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut retry = tokio::time::interval(self.0.timings.retry_every);
@@ -708,7 +765,10 @@ impl Tuning {
         loop {
             tokio::select! {
                 _ = sweep.tick() => self.sweep(),
-                _ = retry.tick() => self.retry_offline().await,
+                _ = retry.tick() => {
+                    let tuning = self.clone();
+                    tokio::spawn(async move { tuning.retry_offline().await });
+                }
                 () = self.0.woken.notified() => self.sweep(),
                 () = async { drop(stopping.wait_for(|stop| *stop).await) } => break,
             }
@@ -762,8 +822,12 @@ impl Drop for ReadGuard {
         if let Some(session) = state.sessions.get_mut(&self.session) {
             session.readers = session.readers.saturating_sub(1);
             session.last_seen = now;
-            if session.readers == 0 && session.delivery == Delivery::Ts {
+            if session.readers == 0 && session.delivery == Delivery::Ts && session.state != PlayState::Paused {
                 session.state = PlayState::Paused;
+                let _ = self
+                    .inner
+                    .changes
+                    .send(LiveChange::Changed { session: session.id, profile: session.viewer.profile });
             }
         }
     }
@@ -803,6 +867,29 @@ impl Drop for Recording {
             }
         }
         self.tuner.state().last_activity = now;
+    }
+}
+
+/// A viewer or recording joining a tuner: until dropped, the tuner isn't
+/// idle.
+struct Joining {
+    inner: Arc<Inner>,
+    tuner: Uuid,
+}
+
+impl Drop for Joining {
+    fn drop(&mut self) {
+        let now = self.inner.now();
+        let mut state = self.inner.state();
+        if let Some(count) = state.joining.get_mut(&self.tuner) {
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                state.joining.remove(&self.tuner);
+            }
+        }
+        if let Some(tuner) = state.tuners.get(&self.tuner) {
+            tuner.state().last_activity = now;
+        }
     }
 }
 
@@ -892,7 +979,9 @@ impl Inner {
     /// No viewer or recording holds the tuner.
     fn unwatched(&self, tuner: &Tuner) -> bool {
         let state = self.state();
-        !state.sessions.values().any(|s| s.tuner.id == tuner.id) && !state.recordings.contains_key(&tuner.id)
+        !state.sessions.values().any(|s| s.tuner.id == tuner.id)
+            && !state.recordings.contains_key(&tuner.id)
+            && !state.joining.contains_key(&tuner.id)
     }
 
     fn linger_if_unwatched(&self, tuner: &Tuner) {
@@ -959,7 +1048,7 @@ impl Inner {
             .filter(|t| Some(t.id) != except && t.provider() == Some(provider))
             .map(|t| {
                 let recording = state.recordings.contains_key(&t.id);
-                let watched = state.sessions.values().any(|s| s.tuner.id == t.id);
+                let watched = state.sessions.values().any(|s| s.tuner.id == t.id) || state.joining.contains_key(&t.id);
                 let holder = if recording { Holder::LocalRecording } else { Holder::LocalViewers };
                 (t.clone(), InUse { holder, idle: !recording && !watched })
             })
@@ -996,18 +1085,39 @@ impl Inner {
     }
 
     /// The running tuner of a viewer's channel, or a new one.
-    async fn tuner_for(self: &Arc<Self>, watch: &Watch, channel: &ChannelRow) -> Result<Arc<Tuner>, TuneError> {
+    async fn tuner_for(
+        self: &Arc<Self>,
+        watch: &Watch,
+        channel: &ChannelRow,
+    ) -> Result<(Arc<Tuner>, Joining), TuneError> {
         self.tuner_with(channel, Holder::LocalViewers, Some(&watch.viewer), Some(watch)).await
     }
 
+    /// The channel's running tuner, or a new one, held by the one asking
+    /// until its session or claim does.
     async fn tuner_with(
         self: &Arc<Self>,
         channel: &ChannelRow,
         claimant: Holder,
         viewer: Option<&Viewer>,
         watch: Option<&Watch>,
-    ) -> Result<Arc<Tuner>, TuneError> {
+    ) -> Result<(Arc<Tuner>, Joining), TuneError> {
         let _starting = self.starting.lock().await;
+        let tuner = self.choose_tuner(channel, claimant, viewer, watch).await?;
+        let now = self.now();
+        tuner.state().last_activity = now;
+        *self.state().joining.entry(tuner.id).or_default() += 1;
+        let joining = Joining { inner: self.clone(), tuner: tuner.id };
+        Ok((tuner, joining))
+    }
+
+    async fn choose_tuner(
+        self: &Arc<Self>,
+        channel: &ChannelRow,
+        claimant: Holder,
+        viewer: Option<&Viewer>,
+        watch: Option<&Watch>,
+    ) -> Result<Arc<Tuner>, TuneError> {
         let running = self.state().tuners.values().find(|t| t.channel.id == channel.id && t.is_live()).cloned();
         if let Some(tuner) = running {
             return Ok(tuner);
@@ -1186,10 +1296,16 @@ impl Inner {
         let reader = tuner.buffer.reader(From::Live);
         let input = futures_util::stream::unfold(reader, |mut r| async move { r.next().await.map(|item| (item, r)) });
         let (feeding, id) = (transcoder.clone(), created.id.clone());
-        let channel = tuner.channel.id;
+        let fed = tuner.clone();
         tokio::spawn(async move {
             if let Err(err) = feeding.feed_live(&id, input).await {
-                tracing::info!(%channel, "a live channel's input to the transcoder ended: {err}");
+                tracing::info!(channel = %fed.channel.id, "a live channel's input to the transcoder ended: {err}");
+            }
+            // Gone (the transcoder restarted, or dropped it): the next HLS
+            // request makes another.
+            let mut hls = fed.hls.lock().await;
+            if hls.as_deref() == Some(id.as_str()) {
+                *hls = None;
             }
         });
         *hls = Some(created.id);

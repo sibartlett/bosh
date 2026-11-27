@@ -10,3 +10,5 @@ ALTER TABLE live_settings ADD COLUMN buffer_megabytes INTEGER NOT NULL DEFAULT 4
 -- offline until it plays, tried again in the background. Apart from
 -- `offline_since`, which a lapsed account sets and a refresh clears.
 ALTER TABLE live_feeds ADD COLUMN unplayable_since INTEGER;
+-- When a feed that didn't play was last tried again in the background.
+ALTER TABLE live_feeds ADD COLUMN unplayable_tried INTEGER;

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_feeds SET unplayable_tried = ?3 WHERE provider = ?1 AND feed_id = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "439cd9efabd50941bc09144e309fa50acb2bf6f11dc96bc9bd536ce125270c78"
+}

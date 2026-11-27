@@ -80,6 +80,10 @@ pub fn follow(http: OutsideClient, url: Url, text: String) -> ByteStream {
     futures_util::stream::unfold(rx, |mut rx| async move { rx.recv().await.map(|item| (item, rx)) }).boxed()
 }
 
+/// Refreshes of a playlist that came back empty, in a row, before the
+/// follower gives up.
+const EMPTY_AT_MOST: u32 = 5;
+
 /// The reader went: the follower stops.
 const GONE: &str = "the reader went";
 
@@ -108,11 +112,27 @@ async fn pull(
     }
     let mut next: Option<u64> = None;
     let mut held = false;
+    let mut empty = 0;
+    let mut wait = Duration::from_secs(1);
     loop {
         if tx.is_closed() {
             return Ok(());
         }
-        let playlist = media_playlist(&text)?;
+        let playlist = match media_playlist(&text) {
+            Ok(playlist) => {
+                empty = 0;
+                playlist
+            }
+            // A live playlist may be empty a moment (an encoder starting
+            // again): read again, a few times.
+            Err(why) if why == NO_SEGMENTS && next.is_some() && empty < EMPTY_AT_MOST => {
+                empty += 1;
+                tokio::time::sleep(wait).await;
+                text = fetch.text(&url, PLAYLIST_WAIT).await?;
+                continue;
+            }
+            Err(why) => return Err(why),
+        };
         // Join a few segments behind the live edge, as players do.
         let first = next.unwrap_or_else(|| playlist.last_sequence().saturating_sub(2));
         for segment in playlist.segments.iter().filter(|s| s.sequence >= first) {
@@ -150,10 +170,13 @@ async fn pull(
         if playlist.ended {
             return Ok(());
         }
-        let wait = Duration::from_secs_f64((playlist.target_duration / 2.0).clamp(1.0, 5.0));
+        wait = Duration::from_secs_f64((playlist.target_duration / 2.0).clamp(1.0, 5.0));
         tokio::time::sleep(wait).await;
         let (got, ()) = tokio::join!(fetch.text(&url, PLAYLIST_WAIT), refresh(&mut sound, fetch));
         text = got?;
+        // Nothing to send yet: an empty chunk says the provider answers, so
+        // the gap between long segments isn't taken for a stall.
+        tx.send(Ok(Bytes::new())).await.map_err(|_| GONE.to_owned())?;
     }
 }
 

@@ -790,10 +790,7 @@ fn live_tv_watching() -> OpenApiRouter<AppState> {
 }
 
 fn live_tv_sessions() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new()
-        .routes(routes!(live_watch::watch))
-        .routes(routes!(live_watch::get_session, live_watch::stop))
-        .routes(routes!(live_watch::report))
+    OpenApiRouter::new().routes(routes!(live_watch::get_session, live_watch::stop)).routes(routes!(live_watch::report))
 }
 
 fn routes() -> OpenApiRouter<AppState> {
@@ -815,6 +812,9 @@ fn routes() -> OpenApiRouter<AppState> {
         // Starting a stream waits on the transcoder's job (a remux reads
         // the file's keyframes): a longer limit, around the shorter one.
         .routes(routes!(play::play))
+        // Watching a channel waits for a tuner's first bytes, and the
+        // transcoder's live channel.
+        .routes(routes!(live_watch::watch))
         .route_layer(axum::middleware::from_fn(layers::play_time_limit))
         // A cast answers once the device plays, up to 3 minutes.
         .routes(routes!(casting::cast))

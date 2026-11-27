@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT provider AS \"provider: Uuid\", feed_id FROM live_feeds\n               WHERE unplayable_since IS NOT NULL AND missing_since IS NULL\n               ORDER BY unplayable_since LIMIT ?1",
+  "query": "SELECT provider AS \"provider: Uuid\", feed_id FROM live_feeds\n               WHERE unplayable_since IS NOT NULL AND missing_since IS NULL\n               ORDER BY COALESCE(unplayable_tried, unplayable_since) LIMIT ?1",
   "describe": {
     "columns": [
       {
@@ -34,5 +34,5 @@
       false
     ]
   },
-  "hash": "b9abc1b0fb2f9095cb22d6cc14e9ed8bf37944845e6b8ae9021371e2b05daef8"
+  "hash": "88da2dfe740df1d4400659967b1aae149d1d29f7c7ed01bd0414872d2666c0f8"
 }
