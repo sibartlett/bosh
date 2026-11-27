@@ -50,6 +50,7 @@ mod search;
 mod server_numbers;
 mod settings;
 mod setup;
+mod show_marks;
 mod shows;
 mod tasks;
 mod time;
@@ -621,9 +622,13 @@ fn libraries_and_works() -> OpenApiRouter<AppState> {
         .routes(routes!(search::search))
 }
 
-/// A show's page: the show and its seasons' episodes.
+/// A show's page: the show and its seasons' episodes, and marking a season or the show.
 fn shows() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new().routes(routes!(shows::get)).routes(routes!(shows::season))
+    OpenApiRouter::new()
+        .routes(routes!(shows::get))
+        .routes(routes!(shows::season))
+        .routes(routes!(show_marks::mark_show))
+        .routes(routes!(show_marks::mark_season))
 }
 
 /// Limits, connections, backups, casting and the network.

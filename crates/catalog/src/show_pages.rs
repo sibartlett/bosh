@@ -54,6 +54,9 @@ pub struct SeasonListed {
     pub missing: i64,
     /// Those the profile has watched.
     pub watched: i64,
+    /// Those aired with a copy here that it hasn't: what Mark as watched
+    /// would mark, so none left is all marked.
+    pub left: i64,
 }
 
 /// An episode of a season, as its page lists it.
@@ -127,7 +130,8 @@ impl Catalog {
     }
 
     /// `show`'s seasons in order, specials last, with their episodes
-    /// counted for `profile` and the libraries `access` sees.
+    /// counted for `profile` and what `access` sees: a season or an
+    /// episode it may not see is left out (catalog.md#next-up).
     pub async fn show_seasons(
         &self,
         access: &Access,
@@ -135,31 +139,53 @@ impl Catalog {
         show: Uuid,
     ) -> Result<Vec<SeasonListed>, CatalogError> {
         let today = now_ms(&self.context) / 1000;
-        let libraries = access.libraries_json();
+        let (libraries, rules) = (access.libraries_json(), access.rules_json());
         Ok(sqlx::query!(
-            r#"SELECT s.id AS "id!: Uuid", s."index" AS "number!: i64", s.title, s.summary,
-                      coalesce(s.date, (SELECT MIN(e.date) FROM works e WHERE e.parent_id = s.id)) AS "date?: String",
-                      (SELECT COUNT(*) FROM works e WHERE e.parent_id = s.id) AS "episodes!: i64",
-                      (SELECT COUNT(*) FROM works e WHERE e.parent_id = s.id
-                         AND (e.date IS NULL OR e.date <= date(?4, 'unixepoch'))) AS "aired!: i64",
-                      (SELECT COUNT(*) FROM works e WHERE e.parent_id = s.id AND EXISTS (
-                         SELECT 1 FROM library_works lw WHERE lw.work_id = e.id AND lw.copies > 0
-                           AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2))))) AS "copied!: i64",
-                      (SELECT COUNT(*) FROM works e WHERE e.parent_id = s.id AND EXISTS (
-                         SELECT 1 FROM library_works lw WHERE lw.work_id = e.id AND lw.reachable > 0
-                           AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2))))) AS "reachable!: i64",
-                      (SELECT COUNT(*) FROM works e WHERE e.parent_id = s.id
-                         AND (e.date IS NULL OR e.date <= date(?4, 'unixepoch')) AND NOT EXISTS (
-                         SELECT 1 FROM library_works lw WHERE lw.work_id = e.id AND lw.copies > 0
-                           AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2))))) AS "missing!: i64",
-                      (SELECT COUNT(*) FROM works e JOIN work_states st ON st.work_id = e.id
-                         WHERE e.parent_id = s.id AND st.profile_id = ?3 AND st.watched = 1) AS "watched!: i64"
+            r#"WITH seen AS (
+                   SELECT w.id, w.parent_id, w.date,
+                          (w.date IS NULL OR w.date <= date(?4, 'unixepoch')) AS aired,
+                          EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.copies > 0
+                            AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2)))) AS copied,
+                          EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.reachable > 0
+                            AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2)))) AS reachable,
+                          EXISTS (SELECT 1 FROM work_states st WHERE st.work_id = w.id AND st.profile_id = ?3
+                            AND st.watched = 1) AS watched
+                   FROM works w WHERE w.root_id = ?1 AND w.kind = 'episode'
+                     AND (?5 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?5) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))
+               SELECT s.id AS "id!: Uuid", s."index" AS "number!: i64", s.title, s.summary,
+                      coalesce(s.date, (SELECT MIN(e.date) FROM seen e WHERE e.parent_id = s.id)) AS "date?: String",
+                      (SELECT COUNT(*) FROM seen e WHERE e.parent_id = s.id) AS "episodes!: i64",
+                      (SELECT COUNT(*) FROM seen e WHERE e.parent_id = s.id AND e.aired) AS "aired!: i64",
+                      (SELECT COUNT(*) FROM seen e WHERE e.parent_id = s.id AND e.copied) AS "copied!: i64",
+                      (SELECT COUNT(*) FROM seen e WHERE e.parent_id = s.id AND e.reachable) AS "reachable!: i64",
+                      (SELECT COUNT(*) FROM seen e WHERE e.parent_id = s.id AND e.aired AND NOT e.copied)
+                        AS "missing!: i64",
+                      (SELECT COUNT(*) FROM seen e WHERE e.parent_id = s.id AND e.watched) AS "watched!: i64",
+                      (SELECT COUNT(*) FROM seen e WHERE e.parent_id = s.id AND e.aired AND e.copied AND NOT e.watched)
+                        AS "left!: i64"
                FROM works s WHERE s.parent_id = ?1 AND s.kind = 'season' AND s."index" IS NOT NULL
+                 AND EXISTS (SELECT 1 FROM works w WHERE w.id = s.id
+                   AND (?5 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?5) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))
                ORDER BY s."index" = 0, s."index""#,
             show,
             libraries,
             profile,
-            today
+            today,
+            rules
         )
         .fetch_all(self.db.read())
         .await?
@@ -176,24 +202,36 @@ impl Catalog {
             reachable: r.reachable,
             missing: r.missing,
             watched: r.watched,
+            left: r.left,
         })
         .collect())
     }
 
     /// Season `number` of `show` and its episodes in order (those not yet
     /// placed after, by date), their copies counted in the libraries
-    /// `access` sees; `None` when the show has no such season.
+    /// `access` sees; `None` when the show has no such season, or `access`
+    /// may not see it. Episodes it may not see are left out.
     pub async fn season_episodes(
         &self,
         access: &Access,
         show: Uuid,
         number: i64,
     ) -> Result<Option<(Uuid, Vec<EpisodeListed>)>, CatalogError> {
+        let rules = access.rules_json();
         let Some(season) = sqlx::query_scalar!(
-            r#"SELECT id AS "id!: Uuid" FROM works WHERE parent_id = ?1 AND kind = 'season' AND "index" = ?2
-               ORDER BY id LIMIT 1"#,
+            r#"SELECT w.id AS "id!: Uuid" FROM works w WHERE w.parent_id = ?1 AND w.kind = 'season' AND w."index" = ?2
+                 AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
+               ORDER BY w.id LIMIT 1"#,
             show,
-            number
+            number,
+            rules
         )
         .fetch_optional(self.db.read())
         .await?
@@ -217,10 +255,20 @@ impl Catalog {
                          AND NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = e.id AND c.part_of IS NULL)
                          ORDER BY m.added LIMIT 1) AS "follows?: Uuid"
                FROM works e WHERE e.parent_id = ?1 AND e.kind = 'episode'
+                 AND EXISTS (SELECT 1 FROM works w WHERE w.id = e.id
+                   AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))
                ORDER BY e."index" IS NULL, e."index", e.date, e.title, e.id"#,
             season,
             libraries,
-            today
+            today,
+            rules
         )
         .fetch_all(self.db.read())
         .await?

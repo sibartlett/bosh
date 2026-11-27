@@ -9399,6 +9399,164 @@
         "x-access": "session"
       }
     },
+    "/api/v1/shows/{id}/seasons/{number}/watched": {
+      "put": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Marks a season's episodes watched or unwatched for the signed-in\nprofile (\"Mark season 5 as watched\"; season 0, \"Mark specials as\nwatched\"): those aired with a copy here that it sees. Or puts their\nmarks back, for Undo.",
+        "operationId": "mark_season_watched",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The show's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "number",
+            "in": "path",
+            "description": "The season's number: 0 for specials",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EpisodesChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Marked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EpisodesMarked"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a mark, or its `restore` can't be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such show or season",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/shows/{id}/watched": {
+      "put": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Marks a show's own episodes (specials apart) watched or unwatched for\nthe signed-in profile: those aired with a copy here that it sees. Or\nputs their marks back, for Undo. Marking isn't a play: history is\nuntouched.",
+        "operationId": "mark_show_watched",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The show's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EpisodesChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Marked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EpisodesMarked"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a mark, or its `restore` can't be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such show",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/streams/{key}/{file}": {
       "get": {
         "tags": [
@@ -10111,7 +10269,7 @@
         "tags": [
           "household"
         ],
-        "summary": "Sets a work's labels, as an administrator.",
+        "summary": "Sets a work's labels, as an administrator. A season's or an episode's\nown labels only hide it: a hiding label on one episode hides just that\nepisode, and a showing label counts on its show alone.",
         "operationId": "set_work_labels",
         "parameters": [
           {
@@ -10177,7 +10335,7 @@
             }
           },
           "404": {
-            "description": "There's no such work, or it's a season, an episode or an extra, which go by their top-level work's labels",
+            "description": "There's no such work, or it's an extra, which goes by its top-level work's labels",
             "content": {
               "application/json": {
                 "schema": {
@@ -13305,14 +13463,23 @@
               "integer",
               "null"
             ],
-            "format": "int64"
+            "format": "int64",
+            "description": "An episode's season (0 for specials) and number."
           },
           "show": {
             "type": [
               "string",
               "null"
             ],
-            "description": "An episode's show."
+            "description": "An episode's show, by title."
+          },
+          "show_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "An episode's show, by id: its page."
           },
           "title": {
             "type": "string"
@@ -13330,6 +13497,73 @@
           "episode",
           "track"
         ]
+      },
+      "EpisodeCard": {
+        "type": "object",
+        "description": "An episode, as a card names it (web.md#a-works-page, Continue Watching).",
+        "required": [
+          "show",
+          "show_title",
+          "next"
+        ],
+        "properties": {
+          "duration_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How long it runs: its copy's duration, else the provider's\nruntime."
+          },
+          "last_number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The last episode its file holds, for two episodes in one file\n(\"S1 E1–2\")."
+          },
+          "next": {
+            "type": "boolean",
+            "description": "The show's next episode, not begun: the card says \"Next episode\"\nrather than the time left."
+          },
+          "number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Its number in its season."
+          },
+          "season": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Its season's number: 0 for specials (\"Special 3\", never \"S0 E3\")."
+          },
+          "show": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Its show: the card opens it."
+          },
+          "show_title": {
+            "type": "string",
+            "description": "Its show's title, which the card names first."
+          },
+          "still": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PictureInfo",
+                "description": "Its still, once fetched or found beside its file."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
       },
       "EpisodeInfo": {
         "type": "object",
@@ -13412,7 +13646,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "How long it runs, as the provider says."
+            "description": "How long it runs, as the provider says: with `also`, theirs added."
           },
           "state": {
             "$ref": "#/components/schemas/EpisodeState",
@@ -13441,6 +13675,23 @@
           "watched": {
             "type": "boolean",
             "description": "Whether the profile has watched it."
+          }
+        }
+      },
+      "EpisodeMark": {
+        "type": "object",
+        "description": "An episode's mark, after a change.",
+        "required": [
+          "id",
+          "watched"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "watched": {
+            "type": "boolean"
           }
         }
       },
@@ -13483,6 +13734,47 @@
           "missing",
           "to_air"
         ]
+      },
+      "EpisodesChange": {
+        "type": "object",
+        "description": "What to make a season's or a show's episodes' marks.",
+        "required": [
+          "watched"
+        ],
+        "properties": {
+          "restore": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Undo: an earlier answer's `undo`, sent back to put each episode's\nmark back as it was before that change. An episode whose mark has\nchanged since is left as it is now."
+          },
+          "watched": {
+            "type": "boolean",
+            "description": "Watched, or not seen. Ignored with `restore`."
+          }
+        }
+      },
+      "EpisodesMarked": {
+        "type": "object",
+        "description": "What a season's or a show's mark did.",
+        "required": [
+          "episodes",
+          "undo"
+        ],
+        "properties": {
+          "episodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EpisodeMark"
+            },
+            "description": "The episodes it covered, in order, each with its mark now."
+          },
+          "undo": {
+            "type": "string",
+            "description": "To send back as `restore` for Undo. Opaque."
+          }
+        }
       },
       "Error": {
         "type": "object",
@@ -13974,7 +14266,7 @@
             "items": {
               "$ref": "#/components/schemas/WorkInfo"
             },
-            "description": "Its first works; Continue Watching's with their backdrops, where\nthey have one, as the hero shows the first."
+            "description": "Its first works; Continue Watching's with their backdrops (an\nepisode's, its show's), where they have one, as the hero shows the\nfirst."
           },
           "kind": {
             "$ref": "#/components/schemas/RowKind",
@@ -14429,6 +14721,14 @@
               "null"
             ],
             "format": "int64"
+          },
+          "runtime_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How long it runs, as the provider says."
           },
           "title": {
             "type": "string"
@@ -15428,6 +15728,16 @@
             "description": "Three titles played on their own in a row: ask \"Still watching?\"\nand wait for a press."
           }
         }
+      },
+      "NextReason": {
+        "type": "string",
+        "description": "Why a show's Play plays the episode it does.",
+        "enum": [
+          "resume",
+          "next",
+          "start",
+          "caught_up"
+        ]
       },
       "OfferedQuality": {
         "type": "object",
@@ -18261,7 +18571,8 @@
           "copied",
           "available",
           "missing",
-          "watched"
+          "watched",
+          "left"
         ],
         "properties": {
           "aired": {
@@ -18294,6 +18605,11 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "left": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Those aired with a copy here it hasn't watched: what Mark as\nwatched marks. None left (with some here) is the season watched, and\noffers Mark as unwatched."
           },
           "missing": {
             "type": "integer",
@@ -18833,6 +19149,8 @@
           "episode_order",
           "episode_orders",
           "available",
+          "episodes",
+          "watched_episodes",
           "seasons"
         ],
         "properties": {
@@ -18874,6 +19192,11 @@
               "type": "string"
             },
             "description": "The orders its provider gives, `aired` first: what an\nadministrator may choose among, where there's more than one."
+          },
+          "episodes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its own episodes aired with a copy here, specials apart: what its\ncounts (\"12 of 24\") are of."
           },
           "first_aired": {
             "type": [
@@ -18918,6 +19241,17 @@
               {
                 "$ref": "#/components/schemas/WorkLibrary",
                 "description": "The first library it's in, in the libraries' order: where its page\ngoes back to."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ShowNextInfo",
+                "description": "What its Play plays: the episode part way through, its next one,\nor its first. None when it has no episode to play."
               },
               {
                 "type": "null"
@@ -18981,6 +19315,11 @@
           "title": {
             "type": "string"
           },
+          "watched_episodes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Those of them the profile has watched."
+          },
           "year": {
             "type": [
               "integer",
@@ -19005,6 +19344,60 @@
           "as_well",
           "instead"
         ]
+      },
+      "ShowNextInfo": {
+        "type": "object",
+        "description": "The episode a show's Play plays (web.md#a-works-page).",
+        "required": [
+          "id",
+          "season",
+          "title",
+          "why"
+        ],
+        "properties": {
+          "duration_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How long it runs: its copy's duration, else the provider's runtime."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The episode: what the play request names, with `from` the show."
+          },
+          "number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "resume": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ResumeInfo",
+                "description": "Where it resumes, for `resume`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "season": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its season's number: 0 for specials."
+          },
+          "title": {
+            "type": "string"
+          },
+          "why": {
+            "$ref": "#/components/schemas/NextReason"
+          }
+        }
       },
       "SignInRequest": {
         "type": "object",
@@ -20381,6 +20774,17 @@
             "format": "int64",
             "description": "How many copies it has in the libraries the profile sees; for a\nshow, how many of its episodes have one."
           },
+          "episode": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EpisodeCard",
+                "description": "An episode's place in its show, for a card that names it (\"S5 E4 ·\nMissiles\"). Its `poster` and `backdrop` are its show's."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -20395,6 +20799,14 @@
           "kind": {
             "type": "string",
             "description": "`movie`, `show`, `artist`, `book`, `podcast` or `video_group`."
+          },
+          "left": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "A show's own episodes aired and here that the profile hasn't\nwatched (specials apart): its badge."
           },
           "origin": {
             "type": "string",
@@ -20448,7 +20860,7 @@
           },
           "watched": {
             "type": "boolean",
-            "description": "Whether the profile has watched it."
+            "description": "Whether the profile has watched it: for a show, every one of its\nown episodes aired and here (specials apart)."
           },
           "year": {
             "type": [

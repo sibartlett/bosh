@@ -1,0 +1,702 @@
+//! Next up and Continue Watching for shows ([catalog.md](../../../specs/catalog.md#next-up)):
+//! a show's episodes as a profile may play them, and the rules that say
+//! which plays next. The rules are pure functions of the episodes, tested
+//! on their own; the queue's show source ([playback.md](../../../specs/playback.md#the-queue))
+//! and the show's page read the same ones, so they agree.
+//!
+//! - **The order**: the show's seasons in order, specials (season 0) after
+//!   and apart. Next up is never a special after the show's own episodes,
+//!   and a special played doesn't move the show's place; after a special,
+//!   the next special follows it.
+//! - **What's passed over**: an episode not yet aired, with no copy in a
+//!   library the profile sees, or hidden by its limits (left out here
+//!   altogether), so a gap never stops a show. A double episode's second
+//!   is one step with its first.
+//! - **Where it goes on**: after the episode watched most recently, when the
+//!   one after it is unwatched; through a rewatch, the one after it, seen or
+//!   not; otherwise the first unwatched after the furthest watched.
+
+use std::collections::HashMap;
+
+use uuid::Uuid;
+
+use crate::played::{Resume, as_json};
+use crate::{Access, Catalog, CatalogError, now_ms};
+
+/// Shows looked at for Continue Watching, at most, for each card it holds.
+const SHOWS_PER_CARD: u32 = 3;
+
+/// An episode of a show, as Next up reads it for a profile.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ShowEpisode {
+    pub id: Uuid,
+    /// Its season's number: 0 for specials.
+    pub season: i64,
+    pub number: Option<i64>,
+    pub title: String,
+    /// When it aired, `YYYY-MM-DD`.
+    pub date: Option<String>,
+    /// From the provider.
+    pub runtime: Option<i64>,
+    /// Aired by today, or without a date (a file's).
+    pub aired: bool,
+    /// It has a copy in a library the profile sees.
+    pub here: bool,
+    /// The episode whose file holds it (a double episode's first), when
+    /// every copy of it is such a file's: it plays, and is a step, with
+    /// that one.
+    pub follows: Option<Uuid>,
+    pub watched: bool,
+    pub times_watched: i64,
+    /// Milliseconds since 1970.
+    pub last_watched: Option<i64>,
+    /// Its latest place to resume that's offered (not held by a mark).
+    pub resume: Option<Resume>,
+}
+
+impl ShowEpisode {
+    /// Season 0's.
+    pub fn special(&self) -> bool {
+        self.season == 0
+    }
+
+    /// A step Next up may land on: aired, here, and not a double
+    /// episode's second.
+    pub fn playable(&self) -> bool {
+        self.aired && self.here && self.follows.is_none()
+    }
+
+    /// Seen more than once: a rewatch.
+    fn rewatched(&self) -> bool {
+        self.times_watched > 1
+    }
+}
+
+/// The first playable episode after `from` among those of the same kind
+/// (specials, or the show's own), that `wanted` takes.
+fn after(episodes: &[ShowEpisode], from: usize, wanted: impl Fn(&ShowEpisode) -> bool) -> Option<usize> {
+    let special = episodes.get(from)?.special();
+    episodes
+        .iter()
+        .enumerate()
+        .skip(from + 1)
+        .find(|(_, e)| e.special() == special && e.playable() && wanted(e))
+        .map(|(at, _)| at)
+}
+
+/// The show's own episode watched most recently, if any: the latest
+/// `last_watched`, the later in order on a tie.
+fn last_watched(episodes: &[ShowEpisode]) -> Option<usize> {
+    episodes
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| !e.special() && e.watched)
+        .filter_map(|(at, e)| e.last_watched.map(|when| (when, at)))
+        .max()
+        .map(|(_, at)| at)
+}
+
+/// Whether the show's own episode at `at`, watched most recently, is
+/// part of going through the show again: seen more than once, and
+/// either the show's first or the one before it in order also seen
+/// again and watched just before it. A single episode seen again (a
+/// favorite) isn't.
+fn going_through_again(episodes: &[ShowEpisode], at: usize) -> bool {
+    let this = &episodes[at];
+    if !this.rewatched() {
+        return false;
+    }
+    let before = episodes[..at].iter().rposition(|e| !e.special() && e.playable());
+    let Some(before) = before else { return true };
+    let previous = &episodes[before];
+    // The one before it was watched again, and nothing else of the show's
+    // since.
+    previous.rewatched()
+        && previous.last_watched.is_some_and(|when| {
+            episodes.iter().enumerate().all(|(n, e)| {
+                n == at || n == before || e.special() || e.last_watched.is_none_or(|other| other <= when)
+            })
+        })
+}
+
+/// What plays after the episode at `from` (catalog.md#next-up), going on
+/// in order through a rewatch (`again`): after a special, the next
+/// special; otherwise the show's next episode, unwatched, else the first
+/// unwatched after the furthest the profile has gotten to. `None` when it's
+/// caught up.
+pub fn next_from(episodes: &[ShowEpisode], from: usize, again: bool) -> Option<usize> {
+    let this = episodes.get(from)?;
+    if this.special() {
+        return after(episodes, from, |_| true);
+    }
+    let next = after(episodes, from, |_| true);
+    if again {
+        return next;
+    }
+    if let Some(next) = next.filter(|n| !episodes[*n].watched) {
+        return Some(next);
+    }
+    let furthest =
+        episodes.iter().enumerate().filter(|(_, e)| !e.special() && e.watched).map(|(at, _)| at).max().unwrap_or(0);
+    after(episodes, from.max(furthest), |e| !e.watched)
+}
+
+/// The show's next episode for the profile (catalog.md#next-up): after the
+/// episode of its own it watched most recently. `None` when it hasn't
+/// watched one, or it's caught up.
+pub fn next_up(episodes: &[ShowEpisode]) -> Option<usize> {
+    let last = last_watched(episodes)?;
+    next_from(episodes, last, going_through_again(episodes, last))
+}
+
+/// The show's first episode to play: its own first playable, else its
+/// first special.
+pub fn first_episode(episodes: &[ShowEpisode]) -> Option<usize> {
+    let first = |special: bool| episodes.iter().position(|e| e.special() == special && e.playable());
+    first(false).or_else(|| first(true))
+}
+
+/// What a show offers to watch on: the episode part way through, when
+/// that's the newest, else its next one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShowPlace {
+    /// Part way through: resume it.
+    Resume(usize),
+    /// Its next episode, not begun.
+    Next(usize),
+}
+
+impl ShowPlace {
+    /// The episode it names.
+    pub fn at(self) -> usize {
+        match self {
+            Self::Resume(at) | Self::Next(at) => at,
+        }
+    }
+}
+
+/// The show's place for Continue Watching, and when it was made: the
+/// episode it last stopped part way, when it stopped there after it last
+/// finished one, else its next episode. A seen episode stopped part way
+/// isn't offered to resume (it plays from its start), and can still be
+/// next up. `None` when there's neither.
+pub fn show_place(episodes: &[ShowEpisode]) -> Option<(ShowPlace, i64)> {
+    let resumed = episodes
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| e.here && !e.watched)
+        .filter_map(|(at, e)| e.resume.map(|r| (r.updated, at)))
+        .max();
+    let last = last_watched(episodes).and_then(|at| episodes[at].last_watched);
+    match (resumed, last) {
+        (Some((when, at)), last) if last.is_none_or(|last| when >= last) => Some((ShowPlace::Resume(at), when)),
+        (_, Some(last)) => next_up(episodes).map(|at| (ShowPlace::Next(at), last)),
+        _ => None,
+    }
+}
+
+/// Up to `count` episodes that follow on from the episode at `from`, by
+/// [`next_from`] and then in order (seen ones passed over unless going
+/// through again), those `skip` takes passed over: the queue's show
+/// source. From nowhere, the show's place, else its first episode.
+pub fn following(
+    episodes: &[ShowEpisode],
+    from: Option<(usize, bool)>,
+    count: usize,
+    skip: impl Fn(Uuid) -> bool,
+) -> Vec<usize> {
+    let (first, again) = match from {
+        Some((at, again)) => (next_from(episodes, at, again), again),
+        None => (show_place(episodes).map(|(place, _)| place.at()).or_else(|| first_episode(episodes)), false),
+    };
+    let mut found = Vec::new();
+    let mut at = first;
+    while let Some(here) = at {
+        if found.len() >= count {
+            break;
+        }
+        if !skip(episodes[here].id) {
+            found.push(here);
+        }
+        at = if episodes[here].special() {
+            after(episodes, here, |_| true)
+        } else {
+            after(episodes, here, |e| again || !e.watched)
+        };
+    }
+    found
+}
+
+/// A card of Continue Watching (catalog.md#home-and-rows).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Continuing {
+    /// The movie, episode or other work to play.
+    pub work: Uuid,
+    /// An episode's show.
+    pub show: Option<Uuid>,
+    /// A show's next episode, not begun ("Next episode"), rather than one
+    /// part way through.
+    pub next: bool,
+    /// When it was last played, in milliseconds since 1970.
+    pub at: i64,
+}
+
+impl Catalog {
+    /// `show`'s episodes that `access` sees, in order (its seasons, then
+    /// specials), with `profile`'s state on each: what Next up reads.
+    pub async fn show_episodes(
+        &self,
+        access: &Access,
+        profile: Uuid,
+        show: Uuid,
+    ) -> Result<Vec<ShowEpisode>, CatalogError> {
+        let today = now_ms(&self.context) / 1000;
+        let (libraries, rules) = (access.libraries_json(), access.rules_json());
+        let mut read = self.db.read().begin().await?;
+        let mut episodes: Vec<ShowEpisode> = sqlx::query!(
+            r#"SELECT w.id AS "id!: Uuid", s."index" AS "season!: i64", w."index" AS "number?: i64", w.title,
+                      w.date, w.runtime AS "runtime?: i64",
+                      (w.date IS NULL OR w.date <= date(?4, 'unixepoch')) AS "aired!: bool",
+                      EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.copies > 0
+                        AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2)))) AS "here!: bool",
+                      (SELECT m.work_id FROM copies f JOIN copies m ON m.id = f.part_of WHERE f.work_id = w.id
+                         AND NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id AND c.part_of IS NULL)
+                         ORDER BY m.added LIMIT 1) AS "follows?: Uuid",
+                      COALESCE(st.watched, 0) AS "watched!: bool", COALESCE(st.times_watched, 0) AS "times!: i64",
+                      st.last_watched
+               FROM works w JOIN works s ON s.id = w.parent_id
+               LEFT JOIN work_states st ON st.work_id = w.id AND st.profile_id = ?3
+               WHERE w.root_id = ?1 AND w.kind = 'episode' AND s."index" IS NOT NULL
+                 AND (?5 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?5) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
+               ORDER BY s."index" = 0, s."index", w."index" IS NULL, w."index", w.date, w.title, w.id"#,
+            show,
+            libraries,
+            profile,
+            today,
+            rules
+        )
+        .fetch_all(&mut *read)
+        .await?
+        .into_iter()
+        .map(|r| ShowEpisode {
+            id: r.id,
+            season: r.season,
+            number: r.number,
+            title: r.title,
+            date: r.date,
+            runtime: r.runtime,
+            aired: r.aired,
+            here: r.here,
+            follows: r.follows,
+            watched: r.watched,
+            times_watched: r.times,
+            last_watched: r.last_watched,
+            resume: None,
+        })
+        .collect();
+        // A place held by a mark isn't offered, as `people_data` reads it.
+        let resumes = sqlx::query!(
+            r#"SELECT p.work_id AS "work!: Uuid", p.position, p.duration, p.updated FROM progress p
+               JOIN works w ON w.id = p.work_id
+               WHERE p.profile_id = ?1 AND w.root_id = ?2 AND w.kind = 'episode'
+               ORDER BY p.updated"#,
+            profile,
+            show
+        )
+        .fetch_all(&mut *read)
+        .await?;
+        let at: HashMap<Uuid, usize> = episodes.iter().enumerate().map(|(n, e)| (e.id, n)).collect();
+        for row in resumes {
+            let Some(episode) = at.get(&row.work).and_then(|n| episodes.get_mut(*n)) else { continue };
+            let held = episode.watched && episode.last_watched.is_none_or(|when| row.updated <= when);
+            if !held {
+                episode.resume = Some(Resume { position: row.position, duration: row.duration, updated: row.updated });
+            }
+        }
+        Ok(episodes)
+    }
+
+    /// The episodes of `show` (or of its season `season`) that marking it
+    /// covers, as `access` sees them: those aired with a copy here; the
+    /// whole show's leave specials out (catalog.md#next-up).
+    pub async fn episodes_to_mark(
+        &self,
+        access: &Access,
+        profile: Uuid,
+        show: Uuid,
+        season: Option<i64>,
+    ) -> Result<Vec<Uuid>, CatalogError> {
+        Ok(self
+            .show_episodes(access, profile, show)
+            .await?
+            .into_iter()
+            .filter(|e| e.aired && e.here && season.map_or(!e.special(), |n| e.season == n))
+            .map(|e| e.id)
+            .collect())
+    }
+
+    /// Continue Watching for `profile`, as `access` sees it, the latest
+    /// first (catalog.md#home-and-rows): movies and other works part way
+    /// through, and each show's place, an episode part way or its next
+    /// one. Works and shows taken off it stay off until played again.
+    pub async fn continue_watching(
+        &self,
+        access: &Access,
+        profile: Uuid,
+        limit: u32,
+    ) -> Result<Vec<Continuing>, CatalogError> {
+        let (libraries, rules) = (access.libraries_json(), access.rules_json());
+        let limit_i = i64::from(limit);
+        let mut cards: Vec<Continuing> = sqlx::query!(
+            r#"SELECT p.work_id AS "work!: Uuid", MAX(p.updated) AS "at!: i64" FROM progress p
+               JOIN works w ON w.id = p.work_id
+               LEFT JOIN work_states s ON s.profile_id = p.profile_id AND s.work_id = p.work_id
+               WHERE p.profile_id = ?1 AND w.kind <> 'episode' AND COALESCE(s.hidden, 0) = 0
+                 AND NOT (COALESCE(s.watched, 0) = 1 AND p.updated <= COALESCE(s.last_watched, p.updated))
+                 AND (?3 IS NULL OR EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
+                                            AND v.library_id IN (SELECT unhex(value) FROM json_each(?3))))
+                 AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
+               GROUP BY p.work_id ORDER BY MAX(p.updated) DESC, p.work_id LIMIT ?2"#,
+            profile,
+            limit_i,
+            libraries,
+            rules
+        )
+        .fetch_all(self.db.read())
+        .await?
+        .into_iter()
+        .map(|r| Continuing { work: r.work, show: None, next: false, at: r.at })
+        .collect();
+        // The shows whose episodes it played or marked most recently, that
+        // it sees and hasn't taken off.
+        let shown = i64::from(limit.saturating_mul(SHOWS_PER_CARD));
+        let shows = sqlx::query!(
+            r#"SELECT w.id AS "show!: Uuid", MAX(x.at) AS "at!: i64" FROM (
+                   SELECT work_id, last_watched AS at FROM work_states
+                   WHERE profile_id = ?1 AND last_watched IS NOT NULL
+                   UNION ALL SELECT work_id, updated FROM progress WHERE profile_id = ?1) x
+               JOIN works e ON e.id = x.work_id AND e.kind = 'episode'
+               JOIN works w ON w.id = e.root_id
+               WHERE COALESCE((SELECT h.hidden FROM work_states h WHERE h.profile_id = ?1 AND h.work_id = w.id), 0) = 0
+                 AND (?3 IS NULL OR EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
+                                            AND v.library_id IN (SELECT unhex(value) FROM json_each(?3))))
+                 AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
+               GROUP BY w.id ORDER BY MAX(x.at) DESC, w.id LIMIT ?2"#,
+            profile,
+            shown,
+            libraries,
+            rules
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        let mut found = 0;
+        for show in shows {
+            if found >= limit {
+                break;
+            }
+            let episodes = self.show_episodes(access, profile, show.show).await?;
+            if let Some((place, at)) = show_place(&episodes) {
+                cards.push(Continuing {
+                    work: episodes[place.at()].id,
+                    show: Some(show.show),
+                    next: matches!(place, ShowPlace::Next(_)),
+                    at,
+                });
+                found += 1;
+            }
+        }
+        cards.sort_by(|a, b| b.at.cmp(&a.at).then(a.work.cmp(&b.work)));
+        cards.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+        Ok(cards)
+    }
+
+    /// The next episode of each of `shows` for `profile`, as `access` sees
+    /// them: what its Play plays (the episode part way, else its next, else
+    /// its first), and whether the profile is caught up (its Play starts
+    /// again from the first). A show with nothing to play is left out.
+    pub async fn shows_next(
+        &self,
+        access: &Access,
+        profile: Uuid,
+        shows: &[Uuid],
+    ) -> Result<HashMap<Uuid, ShowNext>, CatalogError> {
+        let mut next = HashMap::new();
+        for show in shows {
+            let episodes = self.show_episodes(access, profile, *show).await?;
+            if let Some(found) = show_next(&episodes) {
+                next.insert(*show, found);
+            }
+        }
+        Ok(next)
+    }
+
+    /// How many of each of `shows`' own episodes (specials apart) have
+    /// aired with a copy here, as `access` sees them, and how many of those
+    /// `profile` has watched (catalog.md#next-up, its counts). A show with
+    /// none is left out.
+    pub async fn show_counts(
+        &self,
+        access: &Access,
+        profile: Uuid,
+        shows: &[Uuid],
+    ) -> Result<HashMap<Uuid, (i64, i64)>, CatalogError> {
+        let today = now_ms(&self.context) / 1000;
+        let wanted = as_json(shows);
+        let (libraries, rules) = (access.libraries_json(), access.rules_json());
+        Ok(sqlx::query!(
+            r#"SELECT w.root_id AS "show!: Uuid", COUNT(*) AS "episodes!: i64",
+                      SUM(COALESCE(st.watched, 0)) AS "watched!: i64"
+               FROM works w JOIN works s ON s.id = w.parent_id
+               LEFT JOIN work_states st ON st.work_id = w.id AND st.profile_id = ?2
+               WHERE w.root_id IN (SELECT unhex(value) FROM json_each(?1)) AND w.kind = 'episode' AND s."index" > 0
+                 AND (w.date IS NULL OR w.date <= date(?3, 'unixepoch'))
+                 AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.copies > 0
+                   AND (?4 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?4))))
+                 AND (?5 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?5) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
+               GROUP BY w.root_id"#,
+            wanted,
+            profile,
+            today,
+            libraries,
+            rules
+        )
+        .fetch_all(self.db.read())
+        .await?
+        .into_iter()
+        .map(|r| (r.show, (r.episodes, r.watched)))
+        .collect())
+    }
+
+    /// The show `season` is of, and its number; `None` when it isn't a
+    /// season.
+    pub async fn show_of_season(&self, season: Uuid) -> Result<Option<(Uuid, i64)>, CatalogError> {
+        Ok(sqlx::query!(
+            r#"SELECT root_id AS "show!: Uuid", "index" AS "number!: i64" FROM works
+               WHERE id = ?1 AND kind = 'season' AND "index" IS NOT NULL"#,
+            season
+        )
+        .fetch_optional(self.db.read())
+        .await?
+        .map(|r| (r.show, r.number)))
+    }
+
+    /// The works of `episodes` that play together with each: a double
+    /// episode's other half, by its file.
+    pub async fn played_with(&self, episodes: &[Uuid]) -> Result<HashMap<Uuid, Vec<Uuid>>, CatalogError> {
+        let wanted = as_json(episodes);
+        let rows = sqlx::query!(
+            r#"SELECT DISTINCT a.work_id AS "work!: Uuid", b.work_id AS "with!: Uuid"
+               FROM copies a JOIN copies b ON b.id <> a.id
+                 AND (b.part_of = a.id OR a.part_of = b.id OR (a.part_of IS NOT NULL AND b.part_of = a.part_of))
+               WHERE a.work_id IN (SELECT unhex(value) FROM json_each(?1)) AND b.work_id <> a.work_id"#,
+            wanted
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        let mut with: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
+        for row in rows {
+            with.entry(row.work).or_default().push(row.with);
+        }
+        Ok(with)
+    }
+}
+
+/// What a show's Play plays.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShowNext {
+    pub episode: ShowEpisode,
+    pub why: NextWhy,
+}
+
+/// Why a show's Play plays the episode it does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NextWhy {
+    /// Part way through: Resume.
+    Resume,
+    /// Its next episode.
+    Next,
+    /// Not begun: its first.
+    Start,
+    /// Caught up: from the first again.
+    CaughtUp,
+}
+
+/// What `episodes`' show's Play plays: its place, else its first episode
+/// (caught up, when it has watched one).
+pub fn show_next(episodes: &[ShowEpisode]) -> Option<ShowNext> {
+    let (at, why) = match show_place(episodes) {
+        Some((ShowPlace::Resume(at), _)) => (at, NextWhy::Resume),
+        Some((ShowPlace::Next(at), _)) => (at, NextWhy::Next),
+        None => {
+            let started = episodes.iter().any(|e| !e.special() && e.watched);
+            (first_episode(episodes)?, if started { NextWhy::CaughtUp } else { NextWhy::Start })
+        }
+    };
+    Some(ShowNext { episode: episodes[at].clone(), why })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An episode: season, number, and here and aired.
+    fn ep(season: i64, number: i64) -> ShowEpisode {
+        ShowEpisode {
+            id: Uuid::from_u128(u128::try_from(season * 100 + number).unwrap()),
+            season,
+            number: Some(number),
+            aired: true,
+            here: true,
+            ..ShowEpisode::default()
+        }
+    }
+
+    fn seen(mut e: ShowEpisode, when: i64) -> ShowEpisode {
+        e.watched = true;
+        e.times_watched = 1;
+        e.last_watched = Some(when);
+        e
+    }
+
+    fn again(mut e: ShowEpisode, when: i64) -> ShowEpisode {
+        e = seen(e, when);
+        e.times_watched = 2;
+        e
+    }
+
+    fn code(episodes: &[ShowEpisode], at: Option<usize>) -> Option<(i64, i64)> {
+        at.map(|at| (episodes[at].season, episodes[at].number.unwrap()))
+    }
+
+    #[test]
+    fn next_up_is_the_one_after_the_last_watched() {
+        let episodes = vec![seen(ep(1, 1), 10), seen(ep(1, 2), 20), ep(1, 3), ep(2, 1)];
+        assert_eq!(code(&episodes, next_up(&episodes)), Some((1, 3)));
+        // Across seasons.
+        let episodes = vec![seen(ep(1, 1), 10), seen(ep(1, 2), 20), ep(2, 1)];
+        assert_eq!(code(&episodes, next_up(&episodes)), Some((2, 1)));
+        // Nothing watched: no next up; caught up: none.
+        assert_eq!(next_up(&[ep(1, 1)]), None);
+        assert_eq!(next_up(&[seen(ep(1, 1), 1), seen(ep(1, 2), 2)]), None);
+    }
+
+    #[test]
+    fn missing_and_to_air_episodes_are_passed_over() {
+        let missing = ShowEpisode { here: false, ..ep(1, 2) };
+        let to_air = ShowEpisode { aired: false, ..ep(1, 4) };
+        let episodes = vec![seen(ep(1, 1), 10), missing, ep(1, 3), to_air];
+        assert_eq!(code(&episodes, next_up(&episodes)), Some((1, 3)));
+        let episodes = vec![seen(ep(1, 1), 10), seen(ep(1, 3), 20), ShowEpisode { aired: false, ..ep(1, 4) }];
+        assert_eq!(next_up(&episodes), None, "only a to-air episode left: caught up");
+    }
+
+    #[test]
+    fn a_double_episode_is_one_step() {
+        let first = ep(1, 1);
+        let second = ShowEpisode { follows: Some(first.id), ..ep(1, 2) };
+        let episodes = vec![seen(first.clone(), 10), seen(second.clone(), 10), ep(1, 3)];
+        assert_eq!(code(&episodes, next_up(&episodes)), Some((1, 3)));
+        // The pair's first is next, never its second.
+        let episodes = vec![seen(ep(1, 0), 5), first, second, ep(1, 3)];
+        assert_eq!(code(&episodes, next_up(&episodes)), Some((1, 1)));
+    }
+
+    #[test]
+    fn specials_stay_out_of_next_up() {
+        // Specials come after the show's own seasons.
+        let episodes = vec![seen(ep(1, 1), 10), ep(1, 2), seen(ep(0, 1), 50), ep(0, 2)];
+        assert_eq!(code(&episodes, next_up(&episodes)), Some((1, 2)), "a special played doesn't move the place");
+        let episodes = vec![seen(ep(1, 1), 10), seen(ep(1, 2), 20), ep(0, 1)];
+        assert_eq!(next_up(&episodes), None, "never a special after the show's own");
+        // After a special, the next special.
+        let episodes = vec![ep(1, 1), seen(ep(0, 1), 50), seen(ep(0, 2), 5), ep(0, 3)];
+        assert_eq!(code(&episodes, next_from(&episodes, 1, false)), Some((0, 2)), "seen or not");
+        assert_eq!(code(&episodes, next_from(&episodes, 3, false)), None);
+    }
+
+    #[test]
+    fn a_rewatch_goes_on_in_order() {
+        // Going through again: the one after, seen or not.
+        let episodes = vec![again(ep(1, 1), 100), again(ep(1, 2), 110), seen(ep(1, 3), 30), ep(1, 4)];
+        assert_eq!(code(&episodes, next_up(&episodes)), Some((1, 3)));
+        // Starting again from the first goes on too.
+        let episodes = vec![again(ep(1, 1), 100), seen(ep(1, 2), 20), ep(1, 3)];
+        assert_eq!(code(&episodes, next_up(&episodes)), Some((1, 2)));
+    }
+
+    #[test]
+    fn otherwise_the_first_unwatched_after_the_furthest() {
+        // A favorite seen again: back to where it had gotten to.
+        let episodes = vec![seen(ep(1, 1), 10), again(ep(1, 2), 100), seen(ep(1, 3), 30), seen(ep(1, 4), 40), ep(1, 5)];
+        assert_eq!(code(&episodes, next_up(&episodes)), Some((1, 5)));
+        // A gap filled: on from the furthest.
+        let episodes = vec![seen(ep(1, 1), 10), seen(ep(1, 2), 100), seen(ep(1, 3), 30), ep(1, 4)];
+        assert_eq!(code(&episodes, next_up(&episodes)), Some((1, 4)));
+    }
+
+    #[test]
+    fn continue_watching_offers_the_newest_place() {
+        let mut part = ep(1, 3);
+        part.resume = Some(Resume { position: 600_000, duration: Some(2_400_000), updated: 50 });
+        let episodes = vec![seen(ep(1, 1), 10), seen(ep(1, 2), 20), part.clone(), ep(1, 4)];
+        assert_eq!(show_place(&episodes), Some((ShowPlace::Resume(2), 50)));
+        // Finished another since: its next episode.
+        let episodes = vec![seen(ep(1, 1), 10), seen(ep(1, 2), 90), part.clone(), ep(1, 4)];
+        assert_eq!(show_place(&episodes), Some((ShowPlace::Next(2), 90)));
+        // A seen episode stopped part way isn't resumed.
+        let rewatching = ShowEpisode { resume: part.resume, ..seen(ep(1, 2), 20) };
+        let episodes = vec![seen(ep(1, 1), 10), rewatching, ep(1, 3)];
+        assert_eq!(show_place(&episodes), Some((ShowPlace::Next(2), 20)));
+        // Never started: none.
+        assert_eq!(show_place(&[ep(1, 1)]), None);
+    }
+
+    #[test]
+    fn play_starts_or_starts_again() {
+        let episodes = vec![ep(0, 1), ep(1, 1), ep(1, 2)];
+        let first = show_next(&episodes).unwrap();
+        assert_eq!((first.episode.season, first.why), (1, NextWhy::Start));
+        let episodes = vec![seen(ep(1, 1), 1), seen(ep(1, 2), 2)];
+        assert_eq!(show_next(&episodes).unwrap().why, NextWhy::CaughtUp);
+        assert_eq!(show_next(&[ShowEpisode { here: false, ..ep(1, 1) }]), None);
+    }
+
+    #[test]
+    fn the_queue_follows_on_three_at_a_time() {
+        let episodes = vec![seen(ep(1, 1), 10), ep(1, 2), seen(ep(1, 3), 5), ep(1, 4), ep(1, 5), ep(0, 1), ep(0, 2)];
+        let next = following(&episodes, Some((0, false)), 3, |_| false);
+        assert_eq!(next, vec![1, 3, 4], "seen ones passed over");
+        let skipped = following(&episodes, Some((0, false)), 3, |id| id == episodes[3].id);
+        assert_eq!(skipped, vec![1, 4], "one in Up next passed over");
+        assert_eq!(following(&episodes, Some((5, false)), 3, |_| false), vec![6], "specials after a special");
+        assert_eq!(following(&episodes, None, 1, |_| false), vec![1], "from the show: its next up");
+    }
+}

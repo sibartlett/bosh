@@ -96,6 +96,7 @@ pub struct Entry {
     pub title: String,
     /// An episode's show, season and number.
     pub show: Option<String>,
+    pub show_id: Option<Uuid>,
     pub season: Option<i64>,
     pub episode: Option<i64>,
     pub duration_ms: Option<i64>,
@@ -114,6 +115,7 @@ impl Entry {
             },
             title: title.title.clone(),
             show: title.show.clone(),
+            show_id: title.show_id,
             season: title.season,
             episode: title.episode,
             duration_ms: title.duration,
@@ -462,6 +464,7 @@ impl Queues {
                 kind: takeover.entry_kind,
                 title: takeover.title.clone(),
                 show: None,
+                show_id: None,
                 season: None,
                 episode: None,
                 duration_ms: takeover.duration_ms,
@@ -493,6 +496,14 @@ impl Queues {
         }
         if let (Some(source), Some(at)) = (queue.source.as_mut(), source_at) {
             source.last = Some((takeover.work, at));
+        }
+        // An episode of the source's show played from Up next moves the
+        // show on past it (playback.md#the-queue).
+        if let Some(source) = queue.source.as_mut().filter(|s| s.kind == SourceKind::Show)
+            && from_next.is_some()
+            && playing.show_id == Some(source.id)
+        {
+            source.last = Some((takeover.work, None));
         }
         if let Some(source) = queue.source.as_mut().filter(|_| unmatched)
             && let Some(at) = source.shown.iter().position(|e| e.work == takeover.work)
@@ -764,17 +775,7 @@ impl Playback {
         queued: &[Uuid],
     ) -> Result<Vec<(usize, QueueTitle)>, QueueError> {
         let items = match kind {
-            // Shows (phase 1b2) plug in here: a show's source is its next
-            // episode by Next up's rules (catalog.md#next-up) from the last
-            // of its episodes played (`last`; from a special, the next
-            // special), aired and with a copy here, worked out when it's
-            // reached; those already in Up next are skipped, as below. An
-            // episode of the show added by hand and played moves it on:
-            // `Queues::take_over` moves `last` only for the source's own
-            // entries today, so a show's needs its episodes from Up next
-            // too. Until the catalog has episodes, a show's source has
-            // nothing next.
-            SourceKind::Show => return Ok(Vec::new()),
+            SourceKind::Show => return self.show_next(profile, access, id, last.map(|(work, _)| work), queued).await,
             SourceKind::Playlist => self.inner_catalog().list_items(access, profile, ListKind::Playlist, id).await?,
             SourceKind::Collection => {
                 self.inner_catalog().list_items(access, profile, ListKind::Collection, id).await?
@@ -808,6 +809,67 @@ impl Playback {
         Ok(next)
     }
 
+    /// A show source's next episodes (catalog.md#next-up) after `last`, the
+    /// last of its episodes played, as `access` sees them: from a special,
+    /// the next special; from one being seen again, on in order; else its
+    /// next unwatched. Worked out when it's reached, so an episode added by
+    /// hand and played has moved it on; those in `queued` are passed over.
+    /// From none of its episodes, the show's place, else its first.
+    async fn show_next(
+        &self,
+        profile: Uuid,
+        access: &Access,
+        show: Uuid,
+        last: Option<Uuid>,
+        queued: &[Uuid],
+    ) -> Result<Vec<(usize, QueueTitle)>, QueueError> {
+        let catalog = self.inner_catalog();
+        let episodes = catalog.show_episodes(access, profile, show).await?;
+        let from = last.and_then(|work| episodes.iter().position(|e| e.id == work)).map(|at| {
+            let e = &episodes[at];
+            // Seen before (more than once, or a place since it was).
+            (at, e.times_watched > 1 || (e.watched && e.resume.is_some()))
+        });
+        let found = catalog::following(&episodes, from, SOURCE_SHOWN, |id| queued.contains(&id));
+        let ids: Vec<Uuid> = found.iter().map(|at| episodes[*at].id).collect();
+        let titles = catalog.queue_titles(access, &ids).await?;
+        let today = today(self.inner_context());
+        Ok(found
+            .into_iter()
+            .filter_map(|at| {
+                let title = titles.iter().find(|t| t.id == episodes[at].id).filter(|t| queueable(t, &today))?;
+                Some((at, title.clone()))
+            })
+            .collect())
+    }
+
+    /// The episodes a show or a season adds to a queue, as `access` sees
+    /// them: a show, what its Play plays; a season, its aired episodes
+    /// with a copy here, in order (a double episode once). `None` for a
+    /// work that's neither.
+    async fn episodes_added(
+        &self,
+        profile: Uuid,
+        access: &Access,
+        title: &QueueTitle,
+    ) -> Result<Option<Vec<Uuid>>, QueueError> {
+        let catalog = self.inner_catalog();
+        match title.kind.as_str() {
+            "show" => {
+                let episodes = catalog.show_episodes(access, profile, title.id).await?;
+                Ok(Some(catalog::show_next(&episodes).map(|next| next.episode.id).into_iter().collect()))
+            }
+            "season" => {
+                let Some(show) = catalog.show_of_season(title.id).await? else { return Ok(Some(Vec::new())) };
+                let episodes = catalog.show_episodes(access, profile, show.0).await?;
+                Ok(Some(
+                    episodes.into_iter().filter(|e| e.season == show.1 && e.playable()).map(|e| e.id).collect(),
+                ))
+            }
+            _ => Ok(None),
+        }
+    }
+
     /// The titles `works` add, as `access` (and each of `group`'s) sees
     /// them, in order: a film or an episode itself; a playlist or a
     /// collection, its items (what isn't queued in it left out). A title it
@@ -829,8 +891,14 @@ impl Playback {
                 break;
             }
             if let Some(title) = found.iter().find(|t| t.id == *work) {
-                // Shows and seasons (phase 1b2) plug in here: a show adds
-                // its next episode, a season its aired episodes.
+                // A show adds its next episode, a season its aired
+                // episodes here.
+                if let Some(episodes) = self.episodes_added(profile, access, title).await? {
+                    let room = ADD_AT_MOST - titles.len();
+                    let items = catalog.queue_titles(access, &episodes).await?;
+                    titles.extend(items.into_iter().filter(|t| queueable(t, &today)).take(room));
+                    continue;
+                }
                 if !queueable(title, &today) {
                     return Err(QueueError::NotQueueable);
                 }
@@ -1173,6 +1241,7 @@ impl Playback {
                         kind: EntryKind::Film,
                         title: String::new(),
                         show: None,
+                        show_id: None,
                         season: None,
                         episode: None,
                         duration_ms: None,
@@ -1338,6 +1407,7 @@ mod tests {
             kind: EntryKind::Film,
             title: format!("Film {work}"),
             show: None,
+            show_id: None,
             season: None,
             episode: None,
             duration_ms: None,
@@ -1518,6 +1588,7 @@ mod tests {
             title: "x".into(),
             extra_type: None,
             show: None,
+            show_id: None,
             season: None,
             episode: None,
             duration: None,

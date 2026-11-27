@@ -19,6 +19,7 @@ mod libraries;
 mod listing;
 mod local;
 mod matched;
+mod next_up;
 mod people;
 mod played;
 mod probed;
@@ -51,6 +52,10 @@ pub use local::{ArtworkSidecar, LocalFields, NameOf, Named, NfoSidecar, Subtitle
 pub use matched::{
     CloseCall, CopyLengths, MatchCandidate, MatchReason, MatchedWork, Metadata, NewArtwork, Unmatched, WorkFacts,
     Written,
+};
+pub use next_up::{
+    Continuing, NextWhy, ShowEpisode, ShowNext, ShowPlace, first_episode, following, next_from, next_up, show_next,
+    show_place,
 };
 pub use people::{
     Credit, NewCredit, PersonDetail, PersonFacts, PersonFound, PersonToFetch, PersonWork, PhotoToFetch, WithoutCredits,

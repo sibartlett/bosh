@@ -168,7 +168,10 @@ impl Search {
             let min_age = row.min_age.and_then(|a| u8::try_from(a).ok());
             (
                 row.id,
-                Indexed { access: WorkAccess { kind: row.kind, min_age, labels: Vec::new() }, ..Indexed::default() },
+                Indexed {
+                    access: WorkAccess { kind: row.kind, min_age, labels: Vec::new(), own_labels: Vec::new() },
+                    ..Indexed::default()
+                },
             )
         })
         .collect();
@@ -182,6 +185,20 @@ impl Search {
         for row in labels {
             if let Some(work) = works.get_mut(&row.id) {
                 work.access.labels.push(row.value);
+            }
+        }
+        // A season's or an episode's own, and an episode's season's: they
+        // only hide it (catalog.md#access).
+        let own = sqlx::query!(
+            r#"SELECT w.id AS "id!: Uuid", t.value FROM works w
+               JOIN work_tags t ON t.work_id IN (w.id, w.parent_id) AND t.work_id <> w.root_id AND t.kind = 'label'
+               WHERE w.id IN (SELECT id FROM search_names WHERE kind = 'work')"#
+        )
+        .fetch_all(&mut *read)
+        .await?;
+        for row in own {
+            if let Some(work) = works.get_mut(&row.id) {
+                work.access.own_labels.push(row.value);
             }
         }
         let libraries = sqlx::query!(
@@ -502,7 +519,7 @@ impl Catalog {
                        AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
                                    AND (?7 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?7))))
                        AND (?8 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?8) r WHERE NOT (
-    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
     AND ((json_extract(r.value, '$.only') = 0
           AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
@@ -550,7 +567,7 @@ impl Catalog {
                        AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
                                    AND (?6 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?6))))
                        AND (?7 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?7) r WHERE NOT (
-    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
     AND ((json_extract(r.value, '$.only') = 0
           AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
@@ -597,7 +614,7 @@ impl Catalog {
                        AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
                                    AND (?5 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?5))))
                        AND (?6 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?6) r WHERE NOT (
-    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
     AND ((json_extract(r.value, '$.only') = 0
           AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
@@ -642,7 +659,7 @@ impl Catalog {
                  AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
                                    AND (?4 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?4))))
                        AND (?5 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?5) r WHERE NOT (
-    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
     AND ((json_extract(r.value, '$.only') = 0
           AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
@@ -1197,7 +1214,8 @@ mod tests {
             .iter()
             .enumerate()
             .map(|(n, (_, age))| {
-                let access = WorkAccess { kind: "movie".into(), min_age: *age, labels: Vec::new() };
+                let access =
+                    WorkAccess { kind: "movie".into(), min_age: *age, labels: Vec::new(), own_labels: Vec::new() };
                 (Uuid::from_u128(n as u128 + 1), Indexed { access, libraries: vec![LIBRARY] })
             })
             .collect();

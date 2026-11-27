@@ -69,9 +69,13 @@ pub(crate) struct EntryAnswer {
     work: Uuid,
     kind: EntryKindName,
     title: String,
-    /// An episode's show.
+    /// An episode's show, by title.
     #[serde(skip_serializing_if = "Option::is_none")]
     show: Option<String>,
+    /// An episode's show, by id: its page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    show_id: Option<Uuid>,
+    /// An episode's season (0 for specials) and number.
     #[serde(skip_serializing_if = "Option::is_none")]
     season: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -129,6 +133,7 @@ pub(crate) fn entry_answer(entry: &playback::Entry) -> EntryAnswer {
         },
         title: entry.title.clone(),
         show: entry.show.clone(),
+        show_id: entry.show_id,
         season: entry.season,
         episode: entry.episode,
         duration_ms: entry.duration_ms,

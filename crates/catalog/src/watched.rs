@@ -128,107 +128,56 @@ impl Catalog {
     /// isn't a play: history is untouched.
     pub async fn mark_watched(&self, profile: Uuid, work: Uuid, mark: Mark) -> Result<Option<Marked>, CatalogError> {
         let now = now_ms(&self.context);
-        if let Mark::Restore { mark: m, .. } = mark
-            && (!(0..=TIMES_AT_MOST).contains(&m.times_watched)
-                || m.last_watched.is_some_and(|t| !(0..=now.saturating_add(AHEAD_AT_MOST_MS)).contains(&t))
-                // Every mark the server makes dates a watched work, and
-                // only a watched one: a watched work with no date would
-                // hold every later place.
-                || m.watched != m.last_watched.is_some())
-        {
-            return Err(crate::invalid("restore", "catalog.invalid.undoUnreadable"));
+        check_restore(mark, now)?;
+        let mut tx = self.db.write().await?;
+        let Some((marked, seq)) = mark_in(&mut tx, profile, work, mark, now).await? else {
+            return Ok(None);
+        };
+        tx.commit().await?;
+        if let Some(seq) = seq {
+            // Its place may be held or back: what it resumes changes too.
+            self.changed(PeopleChange { profile, work, seq, fields: vec![DataField::Watched, DataField::Progress] });
+        }
+        Ok(Some(marked))
+    }
+
+    /// Marks each of `marks`' works for `profile` at once, in one change
+    /// (a season or a show marked, or its Undo): each as
+    /// [`Catalog::mark_watched`] would. An Undo of one whose mark has
+    /// changed since is left as it is, so Undo never takes back what
+    /// happened after; a work that's gone is left out. What each did.
+    pub async fn mark_many(&self, profile: Uuid, marks: &[(Uuid, Mark)]) -> Result<Vec<(Uuid, Marked)>, CatalogError> {
+        let now = now_ms(&self.context);
+        for (_, mark) in marks {
+            check_restore(*mark, now)?;
         }
         let mut tx = self.db.write().await?;
-        if !work_exists(&mut tx, work).await? {
-            return Ok(None);
+        let mut done = Vec::with_capacity(marks.len());
+        let mut changes = Vec::new();
+        for (work, mark) in marks {
+            match mark_in(&mut tx, profile, *work, *mark, now).await {
+                Ok(Some((marked, seq))) => {
+                    done.push((*work, marked));
+                    changes.extend(seq.map(|seq| (*work, seq)));
+                }
+                Ok(None) => {}
+                // Changed since: what happened after stays.
+                Err(CatalogError::Invalid { why: "catalog.invalid.undoChanged", .. }) => {}
+                Err(err) => return Err(err),
+            }
         }
-        let (was, changes) = sqlx::query!(
-            r#"SELECT watched AS "watched!: bool", times_watched, last_watched, mark_changes FROM work_states
-               WHERE profile_id = ?1 AND work_id = ?2"#,
-            profile,
-            work
-        )
-        .fetch_optional(&mut *tx)
-        .await?
-        .map(|r| {
-            (
-                WatchedMark { watched: r.watched, times_watched: r.times_watched, last_watched: r.last_watched },
-                r.mark_changes,
-            )
-        })
-        .unwrap_or_default();
-        if let Mark::Restore { after, changes: then, .. } = mark
-            && (after != was || then != changes)
-        {
-            return Err(crate::invalid("restore", "catalog.invalid.undoChanged"));
-        }
-        // A watched work with no date holds every place, as plays read it.
-        let since = was.last_watched.unwrap_or(i64::MAX);
-        let rewatching = mark == Mark::Watched
-            && was.watched
-            && sqlx::query_scalar!(
-                r#"SELECT EXISTS (SELECT 1 FROM progress WHERE profile_id = ?1 AND work_id = ?2 AND updated > ?3)
-                   AS "x!: bool""#,
-                profile,
-                work,
-                since
-            )
-            .fetch_one(&mut *tx)
-            .await?;
-        let next = mark.applied_to(was, now, rewatching);
-        if next == was {
-            return Ok(Some(Marked { was, now: next, changes }));
-        }
-        let seq = next_seq(&mut tx, profile).await?;
-        sqlx::query!(
-            "INSERT INTO work_states (profile_id, work_id, watched, times_watched, last_watched, seq)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-             ON CONFLICT (profile_id, work_id) DO UPDATE SET
-                 watched = excluded.watched, times_watched = excluded.times_watched,
-                 last_watched = excluded.last_watched, seq = excluded.seq",
-            profile,
-            work,
-            next.watched,
-            next.times_watched,
-            next.last_watched,
-            seq
-        )
-        .execute(&mut *tx)
-        .await?;
-        // Undo's date ahead of the clock, put back as now: the places it
-        // held, dated between, are dated now, so they stay held.
-        if let Mark::Restore { mark: WatchedMark { last_watched: Some(at), .. }, .. } = mark
-            && at > now
-        {
-            sqlx::query!(
-                "UPDATE progress SET updated = ?3, seq = ?5
-                 WHERE profile_id = ?1 AND work_id = ?2 AND updated > ?3 AND updated <= ?4",
-                profile,
-                work,
-                now,
-                at,
-                seq
-            )
-            .execute(&mut *tx)
-            .await?;
-        }
-        // Counted as it's written (the migration's trigger).
-        let changes = sqlx::query_scalar!(
-            "SELECT mark_changes FROM work_states WHERE profile_id = ?1 AND work_id = ?2",
-            profile,
-            work
-        )
-        .fetch_one(&mut *tx)
-        .await?;
         tx.commit().await?;
-        // Its place may be held or back: what it resumes changes too.
-        self.changed(PeopleChange { profile, work, seq, fields: vec![DataField::Watched, DataField::Progress] });
-        Ok(Some(Marked { was, now: next, changes }))
+        for (work, seq) in changes {
+            self.changed(PeopleChange { profile, work, seq, fields: vec![DataField::Watched, DataField::Progress] });
+        }
+        Ok(done)
     }
 
     /// Takes `work` off `profile`'s Continue Watching until it's played
-    /// again, or puts it back; its progress and watched mark stay. Whether
-    /// it was off before, or `None` if there's no such work.
+    /// again, or puts it back; its progress and watched mark stay. An
+    /// episode's card is its show's, so an episode takes its show off (and
+    /// puts it back). Whether it was off before, or `None` if there's no
+    /// such work.
     pub async fn hide_from_continue(
         &self,
         profile: Uuid,
@@ -236,9 +185,15 @@ impl Catalog {
         hidden: bool,
     ) -> Result<Option<bool>, CatalogError> {
         let mut tx = self.db.write().await?;
-        if !work_exists(&mut tx, work).await? {
+        let Some(work) = sqlx::query_scalar!(
+            r#"SELECT CASE WHEN kind = 'episode' THEN root_id ELSE id END AS "work!: Uuid" FROM works WHERE id = ?1"#,
+            work
+        )
+        .fetch_optional(&mut *tx)
+        .await?
+        else {
             return Ok(None);
-        }
+        };
         let was = sqlx::query_scalar!(
             r#"SELECT hidden AS "hidden!: bool" FROM work_states WHERE profile_id = ?1 AND work_id = ?2"#,
             profile,
@@ -265,6 +220,108 @@ impl Catalog {
         self.changed(PeopleChange { profile, work, seq, fields: vec![DataField::Hidden] });
         Ok(Some(was))
     }
+}
+
+/// Refuses an Undo whose mark the server never made.
+fn check_restore(mark: Mark, now: i64) -> Result<(), CatalogError> {
+    if let Mark::Restore { mark: m, .. } = mark
+        && (!(0..=TIMES_AT_MOST).contains(&m.times_watched)
+            || m.last_watched.is_some_and(|t| !(0..=now.saturating_add(AHEAD_AT_MOST_MS)).contains(&t))
+            // Every mark the server makes dates a watched work, and
+            // only a watched one: a watched work with no date would
+            // hold every later place.
+            || m.watched != m.last_watched.is_some())
+    {
+        return Err(crate::invalid("restore", "catalog.invalid.undoUnreadable"));
+    }
+    Ok(())
+}
+
+/// Marks `work` in `tx`: what it did, and the profile's number for the
+/// change when there was one; `None` if there's no such work.
+async fn mark_in(
+    tx: &mut sqlx::SqliteConnection,
+    profile: Uuid,
+    work: Uuid,
+    mark: Mark,
+    now: i64,
+) -> Result<Option<(Marked, Option<i64>)>, CatalogError> {
+    if !work_exists(&mut *tx, work).await? {
+        return Ok(None);
+    }
+    let (was, changes) = sqlx::query!(
+        r#"SELECT watched AS "watched!: bool", times_watched, last_watched, mark_changes FROM work_states
+           WHERE profile_id = ?1 AND work_id = ?2"#,
+        profile,
+        work
+    )
+    .fetch_optional(&mut *tx)
+    .await?
+    .map(|r| {
+        (WatchedMark { watched: r.watched, times_watched: r.times_watched, last_watched: r.last_watched }, r.mark_changes)
+    })
+    .unwrap_or_default();
+    if let Mark::Restore { after, changes: then, .. } = mark
+        && (after != was || then != changes)
+    {
+        return Err(crate::invalid("restore", "catalog.invalid.undoChanged"));
+    }
+    // A watched work with no date holds every place, as plays read it.
+    let since = was.last_watched.unwrap_or(i64::MAX);
+    let rewatching = mark == Mark::Watched
+        && was.watched
+        && sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM progress WHERE profile_id = ?1 AND work_id = ?2 AND updated > ?3)
+               AS "x!: bool""#,
+            profile,
+            work,
+            since
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+    let next = mark.applied_to(was, now, rewatching);
+    if next == was {
+        return Ok(Some((Marked { was, now: next, changes }, None)));
+    }
+    let seq = next_seq(&mut *tx, profile).await?;
+    sqlx::query!(
+        "INSERT INTO work_states (profile_id, work_id, watched, times_watched, last_watched, seq)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT (profile_id, work_id) DO UPDATE SET
+             watched = excluded.watched, times_watched = excluded.times_watched,
+             last_watched = excluded.last_watched, seq = excluded.seq",
+        profile,
+        work,
+        next.watched,
+        next.times_watched,
+        next.last_watched,
+        seq
+    )
+    .execute(&mut *tx)
+    .await?;
+    // Undo's date ahead of the clock, put back as now: the places it
+    // held, dated between, are dated now, so they stay held.
+    if let Mark::Restore { mark: WatchedMark { last_watched: Some(at), .. }, .. } = mark
+        && at > now
+    {
+        sqlx::query!(
+            "UPDATE progress SET updated = ?3, seq = ?5
+             WHERE profile_id = ?1 AND work_id = ?2 AND updated > ?3 AND updated <= ?4",
+            profile,
+            work,
+            now,
+            at,
+            seq
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
+    // Counted as it's written (the migration's trigger).
+    let changes =
+        sqlx::query_scalar!("SELECT mark_changes FROM work_states WHERE profile_id = ?1 AND work_id = ?2", profile, work)
+            .fetch_one(&mut *tx)
+            .await?;
+    Ok(Some((Marked { was, now: next, changes }, Some(seq))))
 }
 
 async fn work_exists(tx: &mut sqlx::SqliteConnection, work: Uuid) -> Result<bool, CatalogError> {

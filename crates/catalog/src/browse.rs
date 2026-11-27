@@ -24,7 +24,7 @@ impl Catalog {
     ) -> Result<Vec<WorkSummary>, CatalogError> {
         let limit = i64::from(limit);
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
-        Ok(sqlx::query!(
+        let mut works = sqlx::query!(
             r#"SELECT w.id AS "id!: Uuid", w.kind, w.title, w.sort_title, w.year,
                       (SELECT IFNULL(SUM(v.copies), 0) FROM library_works v WHERE v.work_id = w.id
                          AND (?3 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?3)))) AS "copies!: i64",
@@ -34,7 +34,7 @@ impl Catalog {
                WHERE lw.library_id = ?1 AND lw.parent_id IS NULL AND lw.added IS NOT NULL
                  AND (?3 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?3)))
                  AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
-    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
     AND ((json_extract(r.value, '$.only') = 0
           AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
@@ -59,7 +59,9 @@ impl Catalog {
             copies: r.copies,
             reachable: r.reachable,
         })
-        .collect())
+        .collect::<Vec<_>>();
+        self.shows_as_seen(access, works.iter_mut()).await?;
+        Ok(works)
     }
 
     /// Each of `works` that's there and that `access` sees, with its
@@ -71,14 +73,14 @@ impl Catalog {
     ) -> Result<HashMap<Uuid, WorkSummary>, CatalogError> {
         let wanted = crate::played::as_json(works);
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
-        Ok(sqlx::query!(
+        let mut found: HashMap<Uuid, WorkSummary> = sqlx::query!(
             r#"SELECT w.id AS "id!: Uuid", w.kind, w.title, w.sort_title, w.year,
                       IFNULL(SUM(lw.copies), 0) AS "copies!: i64", IFNULL(SUM(lw.reachable), 0) AS "reachable!: i64"
                FROM works w LEFT JOIN library_works lw ON lw.work_id = w.id
                  AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2)))
                WHERE w.id IN (SELECT unhex(value) FROM json_each(?1))
                  AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
-    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
     AND ((json_extract(r.value, '$.only') = 0
           AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
@@ -106,7 +108,58 @@ impl Catalog {
             };
             (r.id, summary)
         })
-        .collect())
+        .collect();
+        self.shows_as_seen(access, found.values_mut()).await?;
+        Ok(found)
+    }
+
+    /// Counts the shows among `works` again by the episodes `access`'s
+    /// rules let through: a label on a season or an episode hides it, so a
+    /// show's episodes here, and whether one plays, are of those it sees.
+    /// Nothing to do without rules.
+    pub(crate) async fn shows_as_seen(
+        &self,
+        access: &Access,
+        works: impl Iterator<Item = &mut WorkSummary>,
+    ) -> Result<(), CatalogError> {
+        let Some(rules) = access.rules_json() else { return Ok(()) };
+        let mut shows: Vec<&mut WorkSummary> = works.filter(|w| w.kind == "show").collect();
+        if shows.is_empty() {
+            return Ok(());
+        }
+        let ids: Vec<Uuid> = shows.iter().map(|w| w.id).collect();
+        let (wanted, libraries) = (crate::played::as_json(&ids), access.libraries_json());
+        let rules = Some(rules);
+        let counts: HashMap<Uuid, (i64, i64)> = sqlx::query!(
+            r#"SELECT v.root_id AS "show!: Uuid", SUM(v.copies > 0) AS "copies!: i64",
+                      SUM(v.reachable > 0) AS "reachable!: i64"
+               FROM library_works v JOIN works w ON w.id = v.work_id
+               WHERE v.root_id IN (SELECT unhex(value) FROM json_each(?1)) AND v.kind = 'episode'
+                 AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2)))
+                 AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
+               GROUP BY v.root_id"#,
+            wanted,
+            libraries,
+            rules
+        )
+        .fetch_all(self.db.read())
+        .await?
+        .into_iter()
+        .map(|r| (r.show, (r.copies, r.reachable)))
+        .collect();
+        for show in &mut shows {
+            let (copies, reachable) = counts.get(&show.id).copied().unwrap_or((0, 0));
+            show.copies = copies;
+            show.reachable = reachable;
+        }
+        Ok(())
     }
 
     /// The libraries `work` is in that `access` sees, in the shared order.

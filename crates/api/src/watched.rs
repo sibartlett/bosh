@@ -195,7 +195,7 @@ pub(crate) async fn hide(
 /// changed after it, as Undo carries them: `w1.3.1795000000123.w0.0.-.4`:
 /// each watched or not, times watched, and when last (`-` for never), to
 /// the millisecond, as a place held is told from a rewatch by it.
-fn undo(was: WatchedMark, after: WatchedMark, changes: i64) -> String {
+pub(crate) fn undo(was: WatchedMark, after: WatchedMark, changes: i64) -> String {
     let one = |m: WatchedMark| {
         let last = m.last_watched.map_or_else(|| "-".to_owned(), |t| t.to_string());
         format!("w{}.{}.{last}", u8::from(m.watched), m.times_watched)
@@ -204,7 +204,7 @@ fn undo(was: WatchedMark, after: WatchedMark, changes: i64) -> String {
 }
 
 /// `None` for the count of a token written before it was carried.
-fn from_undo(token: &str) -> Option<(WatchedMark, WatchedMark, Option<i64>)> {
+pub(crate) fn from_undo(token: &str) -> Option<(WatchedMark, WatchedMark, Option<i64>)> {
     let mut parts = token.split('.');
     let mut one = || -> Option<WatchedMark> {
         let watched = match parts.next()? {
@@ -231,7 +231,7 @@ fn from_undo(token: &str) -> Option<(WatchedMark, WatchedMark, Option<i64>)> {
     Some((was, after, changes))
 }
 
-fn failed(err: &CatalogError) -> Response {
+pub(crate) fn failed(err: &CatalogError) -> Response {
     if let CatalogError::Invalid { why, .. } = err {
         return ApiError::new(ErrorCode::BadRequest, *why).into_response();
     }

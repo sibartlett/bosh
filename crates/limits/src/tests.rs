@@ -9,7 +9,12 @@ use super::*;
 const NOW: Month = Month { year: 2026, month: 11 };
 
 fn work(min_age: Option<u8>, labels: &[&str]) -> WorkAccess {
-    WorkAccess { kind: "movie".into(), min_age, labels: labels.iter().map(|l| (*l).to_owned()).collect() }
+    WorkAccess {
+        kind: "movie".into(),
+        min_age,
+        labels: labels.iter().map(|l| (*l).to_owned()).collect(),
+        own_labels: Vec::new(),
+    }
 }
 
 fn strings(labels: &[&str]) -> Vec<String> {

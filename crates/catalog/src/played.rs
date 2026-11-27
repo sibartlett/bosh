@@ -146,7 +146,7 @@ impl Catalog {
                  AND (?2 IS NULL OR EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
                                             AND v.library_id IN (SELECT unhex(value) FROM json_each(?2))))
                  AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
-    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
     AND ((json_extract(r.value, '$.only') = 0
           AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
@@ -303,6 +303,50 @@ impl Catalog {
         )
         .execute(&mut *tx)
         .await?;
+        // An episode played puts its show back on Continue Watching.
+        let show_was_hidden = sqlx::query_scalar!(
+            r#"UPDATE work_states SET hidden = 0, seq = ?3
+               WHERE profile_id = ?1 AND hidden = 1
+                 AND work_id = (SELECT root_id FROM works WHERE id = ?2 AND kind = 'episode')
+               RETURNING work_id AS "work!: Uuid""#,
+            played.profile,
+            played.work,
+            seq
+        )
+        .fetch_optional(&mut *tx)
+        .await?;
+        // A double episode's file finished finishes both episodes: they
+        // play as one (catalog.md#next-up).
+        let mut with = Vec::new();
+        if kept == Kept::Watched {
+            with = sqlx::query_scalar!(
+                r#"SELECT DISTINCT b.work_id AS "work!: Uuid" FROM copies a JOIN copies b ON b.id <> a.id
+                     AND (b.part_of = a.id OR a.part_of = b.id OR (a.part_of IS NOT NULL AND b.part_of = a.part_of))
+                   WHERE a.id = ?1 AND b.work_id <> ?2"#,
+                played.copy,
+                played.work
+            )
+            .fetch_all(&mut *tx)
+            .await?;
+            for other in &with {
+                sqlx::query!(
+                    "INSERT INTO work_states (profile_id, work_id, watched, times_watched, last_watched, seq)
+                     VALUES (?1, ?2, 1, 1, ?3, ?4)
+                     ON CONFLICT (profile_id, work_id) DO UPDATE SET
+                         watched = 1, times_watched = times_watched + 1, last_watched = excluded.last_watched,
+                         seq = excluded.seq",
+                    played.profile,
+                    other,
+                    now,
+                    seq
+                )
+                .execute(&mut *tx)
+                .await?;
+                sqlx::query!("DELETE FROM progress WHERE profile_id = ?1 AND work_id = ?2", played.profile, other)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+        }
         if kept == Kept::Resume {
             // The copy may have gone since it started: kept without it.
             sqlx::query!(
@@ -351,6 +395,13 @@ impl Catalog {
         }
         if !fields.is_empty() {
             self.changed(PeopleChange { profile: played.profile, work: played.work, seq, fields });
+        }
+        if let Some(show) = show_was_hidden {
+            self.changed(PeopleChange { profile: played.profile, work: show, seq, fields: vec![DataField::Hidden] });
+        }
+        for other in with {
+            let fields = vec![DataField::Watched, DataField::Progress];
+            self.changed(PeopleChange { profile: played.profile, work: other, seq, fields });
         }
         Ok(kept)
     }
@@ -443,9 +494,11 @@ impl Catalog {
     }
 
     /// The works `profile` may resume that `access` sees, the latest
-    /// first: Continue Watching's, before its rules for shows. A work taken
-    /// off it stays off until it's played again, and a place held by
-    /// marking it watched isn't offered (catalog.md#next-up).
+    /// first, episodes among them (the Jellyfin-compatible API's Resume;
+    /// Home's Continue Watching is [`Catalog::continue_watching`]). A work
+    /// taken off it stays off until it's played again (an episode, its
+    /// show), and a place held by marking it watched isn't offered
+    /// (catalog.md#next-up).
     pub async fn resumable(&self, access: &Access, profile: Uuid, limit: u32) -> Result<Vec<Uuid>, CatalogError> {
         let limit = i64::from(limit);
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
@@ -454,10 +507,12 @@ impl Catalog {
                LEFT JOIN work_states s ON s.profile_id = p.profile_id AND s.work_id = p.work_id
                WHERE p.profile_id = ?1 AND COALESCE(s.hidden, 0) = 0
                  AND NOT (COALESCE(s.watched, 0) = 1 AND p.updated <= COALESCE(s.last_watched, p.updated))
+                 AND (w.kind <> 'episode' OR COALESCE((SELECT h.hidden FROM work_states h
+                                                       WHERE h.profile_id = p.profile_id AND h.work_id = w.root_id), 0) = 0)
                  AND (?3 IS NULL OR EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
                                             AND v.library_id IN (SELECT unhex(value) FROM json_each(?3))))
                  AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
-    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
     AND ((json_extract(r.value, '$.only') = 0
           AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
@@ -487,6 +542,20 @@ impl Catalog {
         .fetch_all(self.db.read())
         .await?;
         Ok(rows.into_iter().map(|row| (row.work, row.duration)).collect())
+    }
+
+    /// The runtime each of `works` is expected to have, from metadata, in
+    /// milliseconds.
+    pub async fn runtimes(&self, works: &[Uuid]) -> Result<HashMap<Uuid, i64>, CatalogError> {
+        let wanted = as_json(works);
+        let rows = sqlx::query!(
+            r#"SELECT id AS "work!: Uuid", runtime AS "runtime!: i64" FROM works
+               WHERE id IN (SELECT unhex(value) FROM json_each(?1)) AND runtime > 0"#,
+            wanted
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(rows.into_iter().map(|row| (row.work, row.runtime)).collect())
     }
 
     /// The year of each of `works` that has one.

@@ -23,6 +23,8 @@ pub struct QueueTitle {
     pub extra_type: Option<String>,
     /// An episode's show, by title.
     pub show: Option<String>,
+    /// An episode's show.
+    pub show_id: Option<Uuid>,
     /// An episode's season and number.
     pub season: Option<i64>,
     pub episode: Option<i64>,
@@ -70,7 +72,7 @@ impl Catalog {
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
         let rows = sqlx::query!(
             r#"SELECT w.id AS "id!: Uuid", w.kind, w.title, w.extra_type, w.date, w."index" AS "number?: i64",
-                      w.runtime AS "runtime?: i64", s.title AS "show?", p."index" AS "season?: i64",
+                      w.runtime AS "runtime?: i64", s.title AS "show?", s.id AS "show_id?: Uuid", p."index" AS "season?: i64",
                       (SELECT c.duration FROM copies c WHERE c.work_id = w.id
                        ORDER BY c.added DESC, c.id DESC LIMIT 1) AS "copy_duration?: i64",
                       EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id) AS "has_copy!: bool"
@@ -81,7 +83,7 @@ impl Catalog {
                  AND (?2 IS NULL OR EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
                                             AND v.library_id IN (SELECT unhex(value) FROM json_each(?2))))
                  AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
-    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
     AND ((json_extract(r.value, '$.only') = 0
           AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
@@ -103,8 +105,10 @@ impl Catalog {
                 extra_type: row.extra_type,
                 episode: row.number.filter(|_| row.show.is_some() || row.season.is_some()),
                 show: row.show,
+                show_id: row.show_id,
                 season: row.season,
-                duration: row.copy_duration.filter(|d| *d > 0).or(row.runtime.map(|m| m.saturating_mul(60_000))),
+                // The runtime is kept in milliseconds, as matching writes it.
+                duration: row.copy_duration.filter(|d| *d > 0).or(row.runtime.filter(|r| *r > 0)),
                 date: row.date,
                 has_copy: row.has_copy,
             })
@@ -146,7 +150,7 @@ impl Catalog {
                          AND (?2 IS NULL OR EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
                                                     AND v.library_id IN (SELECT unhex(value) FROM json_each(?2))))
                          AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
-    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
     AND ((json_extract(r.value, '$.only') = 0
           AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
@@ -180,7 +184,7 @@ impl Catalog {
                          AND (?2 IS NULL OR EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
                                                     AND v.library_id IN (SELECT unhex(value) FROM json_each(?2))))
                          AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
-    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
     AND ((json_extract(r.value, '$.only') = 0
           AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')

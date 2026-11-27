@@ -54,14 +54,25 @@ pub struct WorkAccess {
     /// The age its rating is for (its show's, for an episode); `None` when
     /// it's unrated.
     pub min_age: Option<u8>,
-    /// Its labels (its show's, for an episode).
+    /// Its top-level work's labels (its show's, for a season or an
+    /// episode), which hide it or show it.
     pub labels: Vec<String>,
+    /// The labels on a season or an episode itself, and an episode's
+    /// season's: they only hide it (catalog.md#access), so a hidden label
+    /// on one episode hides just it, and a shown label counts on the show
+    /// alone.
+    pub own_labels: Vec<String>,
 }
 
 impl WorkAccess {
     /// Labels compare as SQLite's NOCASE does: ASCII letters without case.
     fn labelled(&self, labels: &[String]) -> bool {
         self.labels.iter().any(|l| labels.iter().any(|x| x.eq_ignore_ascii_case(l)))
+    }
+
+    /// Whether one of `labels` is on it, its season or its show.
+    fn hidden_by(&self, labels: &[String]) -> bool {
+        self.labelled(labels) || self.own_labels.iter().any(|l| labels.iter().any(|x| x.eq_ignore_ascii_case(l)))
     }
 }
 
@@ -87,7 +98,7 @@ impl Rule {
     /// with `only`, a shown label is needed and enough; otherwise the age
     /// limit allows it, or a shown label does.
     pub fn allows(&self, work: &WorkAccess) -> bool {
-        if work.labelled(&self.hidden) {
+        if work.hidden_by(&self.hidden) {
             return false;
         }
         let shown = work.labelled(&self.shown);
@@ -204,11 +215,13 @@ impl Access {
     }
 }
 
-/// The rules' check, for a works row `w`, with `?R` the rules: every
+/// The rules' check, for a works row `w`, with `?R` the rules: a hidden
+/// label on the work, its parent or its root hides it, while a shown label
+/// counts on its root alone (a season's or an episode's show). Every
 /// query that checks them has this text, its parameter's number in place
 /// of `R` (a test compares them).
 pub const RULES_SQL: &str = "(?R IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?R) r WHERE NOT (
-    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
     AND ((json_extract(r.value, '$.only') = 0
           AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
@@ -221,7 +234,12 @@ mod tests {
     use super::*;
 
     fn work(kind: &str, min_age: Option<u8>, labels: &[&str]) -> WorkAccess {
-        WorkAccess { kind: kind.into(), min_age, labels: labels.iter().map(|l| (*l).to_owned()).collect() }
+        WorkAccess {
+            kind: kind.into(),
+            min_age,
+            labels: labels.iter().map(|l| (*l).to_owned()).collect(),
+            own_labels: Vec::new(),
+        }
     }
 
     fn rule(age: Option<u8>, unrated: bool, hidden: &[&str], shown: &[&str], only: bool) -> Rule {
@@ -269,6 +287,8 @@ mod tests {
             include_str!(concat!("profile_libraries", ".rs")),
             include_str!(concat!("queued", ".rs")),
             include_str!("scanned.rs"),
+            include_str!(concat!("show_pages", ".rs")),
+            include_str!(concat!("next_up", ".rs")),
             // Not as one literal, which reads as a key of the catalogs.
             include_str!(concat!("search", ".rs")),
         ];
@@ -292,6 +312,23 @@ mod tests {
         // "Only" with no labels is no "only".
         assert!(Access::new(None, vec![rule(None, false, &[], &[], true)]).is_everything());
         assert!(!Access::new(Some(vec![]), vec![]).is_everything());
+    }
+
+    #[test]
+    fn an_episodes_own_labels_only_hide_it() {
+        let episode = |own: &[&str]| WorkAccess {
+            own_labels: own.iter().map(|l| (*l).to_owned()).collect(),
+            ..work("episode", Some(16), &[])
+        };
+        let hiding = rule(None, false, &["Too sad"], &[], false);
+        assert!(!hiding.allows(&episode(&["too sad"])), "a hidden label on the episode or its season hides it");
+        assert!(hiding.allows(&episode(&[])));
+        // A shown label on the episode alone doesn't lift the show's age.
+        let family = rule(Some(12), false, &[], &["Family"], false);
+        assert!(!family.allows(&episode(&["Family"])));
+        assert!(family.allows(&WorkAccess { labels: vec!["Family".into()], ..episode(&[]) }));
+        let only = rule(None, false, &[], &["Family"], true);
+        assert!(!only.allows(&episode(&["Family"])), "only a show's label counts for only");
     }
 
     #[test]
