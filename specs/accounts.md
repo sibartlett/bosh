@@ -204,6 +204,9 @@ there:
   and a channel no longer allowed drops out of them. A group the main
   profile can't see can't be chosen for its other profiles. Hidden
   channels and groups ([live.md](live.md#the-lineup)) are nobody's.
+  With thousands of groups ([live.md](live.md#a-large-lineup)), the
+  chosen ones are chips above a picker: find, and regions with a
+  checkbox for all of a region's groups.
 - **Record**, on by default for main profiles and off for others. Off,
   the profile watches but has no Record, Record series or Recordings tab;
   its recordings, should it have any from before, keep recording until an

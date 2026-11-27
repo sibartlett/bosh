@@ -394,6 +394,25 @@ Jellyfin's Live TV API, over the server's one Live TV area
 - Channel groups have no place in Jellyfin's Live TV; they still limit what
   each profile sees, channels come in the group order
   ([live.md](live.md#group-order)), and favorites carry over.
+- **A large lineup** ([live.md](live.md#a-large-lineup)) stays usable in
+  Jellyfin's apps. Many of them load the whole channel list into their
+  guide, and none of them has groups to choose from. So:
+  - `/LiveTv/Channels` lists only the channels shown to the profile. A
+    large provider's groups that weren't chosen are hidden, and never
+    sent.
+  - It honors `StartIndex`, `Limit` and `TotalRecordCount`, and pages at
+    most 500 at a time. It also honors `IsFavorite`, and
+    `EnableFavoriteSorting` (favorites first).
+  - `IsSports`, `IsNews`, `IsKids` and `IsMovie` are read from the
+    channel's group: its kind from the provider's name ("UK| Sport" is
+    sport), else the guide's categories. So an app's Sports or News view
+    is a short list.
+  - **Channels in Jellyfin apps** (Settings → Live TV) is per server:
+    every channel the profile may watch, or only its Favorites and pinned
+    groups. It starts on every channel. When a profile may watch more than
+    1,000, the setting says so and suggests the second.
+  - `/LiveTv/Programs` is asked for by channel ids and a time window, as
+    the apps already do. It answers for at most 500 channels at a time.
 - Recording conflicts are worked out by the server; `Timers` show a
   recording that will be missed with its status.
 

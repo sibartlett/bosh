@@ -181,6 +181,54 @@ Jellyfin-compatible API's channels, and what a source server shares.
 - **A source server sharing Live TV** sends its groups in its order; on
   the home server they're one provider's groups like any other.
 
+### A large lineup
+
+Some IPTV providers sell the world: one account with 25,000 channels in
+2,000 groups from 80 regions (mostly countries). Most of it is nothing anyone in the home
+watches, so a large lineup comes in by choice, and every list of channels
+is paged.
+
+- **Large** means a provider whose first refresh has more than 2,000
+  channels or more than 100 groups.
+- **Regions** come from the group names' prefixes, cleaned as above:
+  two or three capital letters before `|` or `:` (`UK| Sport`,
+  `|US| News`, `DE: Sport`). Groups without one go under No region.
+- **Choosing what to bring in.** Nothing from a large provider is shown
+  until an administrator chooses its regions and groups (Settings → Live
+  TV, as the provider is added). The choice starts with the server's
+  country ([accounts.md](accounts.md#age-limits)), without its adult,
+  shopping and radio groups. It never starts with everything.
+- **What isn't chosen is hidden, and kept.** The groups that aren't chosen
+  are hidden groups like any other ([The lineup](#the-lineup)). They're
+  refreshed and matched, and an administrator can show them later. A small
+  provider's groups are all shown, as before.
+- **New groups** that a large provider adds in a later refresh come in
+  hidden. Settings says how many are new, to look over.
+- **Where a profile starts.** The guide and the channel list open on the
+  profile's channels:
+  - its Favorites;
+  - its Recently watched;
+  - the groups it pinned, up to 8;
+  - until it pins any, the groups its administrators picked to start on
+    ("Start here", up to 8).
+
+  Pins are the profile's own, kept with Favorites. Every channel, by
+  number, is one choice away, not the default.
+- **Paged everywhere.** Clients never get a whole lineup:
+  - The guide is asked for a window of rows (at most 100 channels) and a
+    window of time.
+  - The channel list is asked for by cursor (100 at a time).
+  - Each answer says how many there are in all, so the client can draw a
+    scroll of the full height and fill it as it's reached.
+  - Groups come as one list, with their country and channel counts. 5,000
+    groups is a small answer.
+  - Search finds channels by name or number on the server. A number gives
+    that channel's place in a view, for jumping to it.
+- **Hidden means not sent.** Hidden channels and groups reach only the
+  administrators' lineup editor, never a profile's guide, the
+  Jellyfin-compatible API ([jellyfin.md](jellyfin.md#live-tv)) or a paired
+  home server.
+
 ## The guide
 
 - Each channel takes its programs from one guide: the administrator's
@@ -262,6 +310,11 @@ and a tab closed without a word frees the connection soon. A player that
 leaves on purpose (changing channel, closing the player) says so, and a
 tuner it was the last reader of stops at once, so changing channel on a
 provider with one connection free doesn't wait.
+
+A small player ([web.md](web.md#live-tv)) is a viewer like any other: it
+holds its connection while it plays, it's listed in "No connection free"
+with who and where (and that it's a small player), and it can be taken
+over. Closing it is leaving on purpose.
 
 ### Who comes first
 
@@ -417,7 +470,8 @@ A source server can share Live TV with a pairing, as a media type
 
 ## Limits
 
-- Lineups up to 50,000 feeds a provider, 5,000 groups; listings paged.
+- Lineups up to 50,000 feeds a provider, 5,000 groups; listings paged
+  ([A large lineup](#a-large-lineup)).
 - A provider's playlist at most 64 MiB, a guide at most 512 MiB unpacked.
 - Names, groups and program text trimmed to set lengths; logos and program
   pictures fetched, checked and served only as JPEG, PNG, WebP or GIF.

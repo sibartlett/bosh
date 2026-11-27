@@ -510,3 +510,115 @@ dialog [tabindex="-1"]:focus{outline:0}
  .lv-rule-foot .lv-btn.danger{order:3;flex-basis:100%;justify-content:flex-start;padding-inline:0}
  .lv-pg-here{top:10px;transform:none}
 }
+
+/* Live TV's small player: player.css's .player.mini, with the channel's state in words.
+   It's on the page, so it takes the page's tokens; Live is a dot in primary, behind live is a time and Back to live. */
+.player.lv-player.mini :is(.lv-pguide,.lv-recpanel,.p-help){display:none}
+.player.lv-player.mini .p-frame{background:var(--color-night)}
+.player.lv-player.mini .lv-plate{font-size:var(--text-sm)}
+.lv-mini-bar .p-mini-open small{display:flex;align-items:center;gap:4px;min-width:0}
+.lv-mini-state{display:inline-flex;align-items:center;flex:none}
+.player.mini .lv-mini-state .lv-islive{min-height:0;padding:0;background:none;gap:5px;font:600 var(--text-xs)/1.2 var(--font-sans);color:var(--color-ink-soft)}
+.player.mini .lv-mini-state .lv-islive i{width:7px;height:7px;background:var(--color-primary);box-shadow:none}
+.player.mini .lv-mini-state .lv-behind{font:600 var(--text-xs)/1.2 var(--font-sans);color:var(--color-ink-soft)}
+.player.mini .lv-mini-tolive{background:var(--color-tint);color:var(--color-primary-strong)}
+.player.mini .lv-mini-tolive:hover{background:var(--color-tint);filter:brightness(.96)}
+.player.mini .lv-mini-tolive .lv-icon{width:18px;height:18px;fill:currentColor;stroke:none}
+.player.mini .lv-mini-tolive:not([hidden]){display:inline-flex;align-items:center;gap:4px;width:auto;padding:0 12px 0 8px;border-radius:var(--radius-full);font:600 var(--text-xs)/1 var(--font-sans)}
+.player.mini.lv-player .p-button .lv-icon{width:20px;height:20px}
+.player.mini .lv-mini-bar .lv-filled{fill:currentColor;stroke:none}
+.lv-mini-bar{display:none}
+.player.mini .lv-mini-bar{display:flex}
+.player.mini .lv-mini-tolive[hidden]{display:none}
+
+/* Many groups: the region tag, Groups (the picker), where to start, a number typed, and the grid's pages. */
+.lv-region{display:inline-grid;place-items:center;min-width:26px;height:18px;padding:0 5px;margin-right:6px;border-radius:var(--radius-xs);background:var(--color-well);color:var(--color-ink-soft);font:600 10px/1 var(--font-sans);letter-spacing:.04em;vertical-align:1px}
+.lv-pill[aria-pressed=true] .lv-region{background:color-mix(in srgb,var(--color-primary) 14%,transparent);color:var(--color-primary-strong)}
+.lv-sect-head .lv-region{margin-right:8px}
+.lv-pill-groups{border-color:transparent;background:var(--color-well);color:var(--color-ink);font-weight:600}
+.lv-pill-groups small{margin-left:2px;font-weight:500;color:var(--color-muted);font-variant-numeric:tabular-nums}
+.lv-pill-groups .lv-icon{color:var(--color-ink-soft)}
+.lv-groups-many{position:relative}
+/* The picker */
+dialog.lv-picker-dlg{width:min(100% - 24px,520px);height:min(92dvh,760px);display:flex;flex-direction:column;overflow:hidden}
+dialog.lv-picker-dlg:not([open]){display:none}
+.lv-picker-dlg .lv-rule-head{padding:16px 16px 4px 24px}
+.lv-pick-find{padding:8px 24px 12px;border-bottom:1px solid var(--color-line)}
+.lv-pick-find .lv-find{width:100%;margin:0}
+.lv-pick-body{flex:1;overflow:auto;padding:8px 12px 24px;overscroll-behavior:contain}
+.lv-pick-list,.lv-pick-regions{list-style:none;margin:0;padding:0}
+.lv-pick-row{display:flex;align-items:center;gap:4px;border-radius:var(--radius-md)}
+.lv-pick-row:hover{background:var(--color-well)}
+.lv-pick-go{flex:1;min-width:0;display:flex;align-items:baseline;justify-content:space-between;gap:12px;min-height:44px;padding:8px 12px;border:0;border-radius:var(--radius-md);background:transparent;color:var(--color-ink);font:500 var(--text-base)/1.3 var(--font-sans);text-align:left;cursor:pointer}
+.lv-pick-go small{flex:none;font-size:var(--text-xs);color:var(--color-muted);font-variant-numeric:tabular-nums}
+.lv-pick-go[aria-current=true]{background:var(--color-tint);color:var(--color-primary-strong)}
+.lv-pick-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lv-pick-name .lv-icon{width:14px;height:14px;margin-right:6px;color:var(--color-accent);vertical-align:-1px}
+.lv-pin{flex:none;display:grid;place-items:center;width:40px;height:40px;padding:0;border:0;border-radius:var(--radius-full);background:transparent;color:var(--color-muted);cursor:pointer}
+.lv-pin:hover{background:var(--color-paper);color:var(--color-ink)}
+.lv-pin[aria-pressed=true]{color:var(--color-primary-strong)}
+.lv-pin[aria-disabled=true]{opacity:.35;cursor:default}
+.lv-pin .lv-icon{width:18px;height:18px}
+.lv-pick-h{display:flex;align-items:baseline;gap:8px;margin:20px 12px 6px;font:600 var(--text-xs)/1.2 var(--font-sans);letter-spacing:.06em;text-transform:uppercase;color:var(--color-muted)}
+.lv-pick-h small{font-weight:500;letter-spacing:0;text-transform:none}
+.lv-pick-hint,.lv-pick-none,.lv-pick-more,.lv-pick-count{margin:4px 12px 8px!important;font-size:var(--text-sm);color:var(--color-ink-soft)}
+.lv-pick-count{color:var(--color-muted)}
+.lv-pick-region summary{display:flex;align-items:center;gap:8px;min-height:48px;padding:6px 12px;border-radius:var(--radius-md);cursor:pointer;list-style:none}
+.lv-pick-region summary::-webkit-details-marker{display:none}
+.lv-pick-region summary:hover{background:var(--color-well)}
+.lv-pick-region summary .lv-region{margin:0}
+.lv-pick-rname{flex:1;min-width:0;font-weight:500}
+.lv-pick-region summary small{font-size:var(--text-xs);color:var(--color-muted);font-variant-numeric:tabular-nums}
+.lv-pick-chev{width:16px;height:16px;color:var(--color-muted);transition:transform .2s}
+.lv-pick-region[open] .lv-pick-chev{transform:rotate(180deg)}
+.lv-pick-region>.lv-pick-list{padding:0 0 8px 20px}
+/* Where to start */
+.lv-start{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:24px;align-items:start;margin:0 0 20px;padding:20px 24px;border-radius:var(--radius-lg);background:var(--color-tint-soft)}
+.lv-start h2{font:var(--font-display-weight) var(--text-subheading)/1.2 var(--font-display);letter-spacing:calc(-.01em * var(--font-display-tracking));text-wrap:balance}
+.lv-start p{margin:8px 0 0;max-width:52ch;color:var(--color-ink-soft);text-wrap:pretty}
+.lv-start-ways{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.lv-start-pop h3{margin:0 0 8px;font:600 var(--text-xs)/1.2 var(--font-sans);color:var(--color-muted)}
+.lv-start-pop ul{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.lv-start-pop a{display:flex;align-items:center;gap:12px;padding:6px 8px;border-radius:var(--radius-md);color:var(--color-ink);text-decoration:none}
+.lv-start-pop a:hover{background:var(--color-paper)}
+.lv-start-pop .lv-logo{width:44px;height:32px;flex:none}
+.lv-start-pop span{min-width:0;display:grid}
+.lv-start-pop b{font-weight:500;font-size:var(--text-sm);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lv-start-pop small{font-size:var(--text-xs);color:var(--color-ink-soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* A number typed on the guide */
+.lv-jump{position:absolute;top:52px;right:16px;z-index:6;margin:0;padding:10px 16px;border-radius:var(--radius-md);background:var(--color-night);color:var(--color-on-night);font:500 var(--text-base)/1.2 var(--font-sans);box-shadow:var(--shadow-lg);font-variant-numeric:tabular-nums}
+.lv-jump b{font-weight:700;letter-spacing:.04em}
+/* The channel grid's pages */
+.lv-chgroup h2 small{margin-left:8px;font:500 var(--text-sm) var(--font-sans);color:var(--color-muted)}
+.lv-seeall{margin-top:16px}
+.lv-more{display:flex;align-items:center;gap:16px;margin-top:20px}
+.lv-more p{margin:0;font-size:var(--text-sm);color:var(--color-muted)}
+@media(max-width:680px){
+ .lv-start{grid-template-columns:minmax(0,1fr);padding:16px;margin-inline:calc(-1 * var(--space-gutter) + 8px)}
+ .lv-start{gap:12px}
+ .lv-start-pop{min-width:0}
+ .lv-start-ways{margin-top:12px}
+ .lv-start-pop ul{grid-auto-flow:column;grid-auto-columns:minmax(160px,72%);overflow-x:auto;scrollbar-width:none;scroll-snap-type:x mandatory;margin-inline:-8px;padding-inline:0 8px}
+ .lv-start-pop li{scroll-snap-align:start}
+ .lv-start-pop a{background:var(--color-paper)}
+ dialog.lv-picker-dlg{width:100%;height:92dvh;margin:auto 0 0}
+ .lv-pick-find{padding:8px 16px 12px}
+ .lv-pick-body{padding:8px 4px 24px}
+}
+html.tv .lv-pick-go{min-height:56px;font-size:var(--text-lg)}
+html.tv dialog.lv-picker-dlg{width:min(100% - 48px,760px)}
+html.tv .lv-jump{font-size:var(--text-xl);padding:16px 24px}
+@media(prefers-reduced-motion:reduce){.lv-pick-chev{transition:none}}
+.lv-pick-name{flex:none;max-width:70%}.lv-pick-go small{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* "No guide" keeps its words at the left of what's in view, however far the guide has scrolled. */
+.lv-noguide-text{position:sticky;left:calc(var(--chw) + 12px);display:grid;width:max-content;max-width:min(100%,420px)}
+.lv-noguide{display:block;padding-top:0;padding-bottom:0}
+.lv-noguide>.lv-noguide-text{top:50%;margin-top:0}
+.lv-noguide:has(.lv-noguide-text){display:flex;align-items:center}
+.lv-pin[aria-pressed=true] .lv-icon{fill:currentColor}
+/* The small player sits over the guide's foot: a focused cell scrolls clear of it */
+body.has-mini .lv-guide :is(.lv-cell,.lv-chan-link){scroll-margin-bottom:300px}
+@media(max-width:700px){body.has-mini .lv-guide :is(.lv-cell,.lv-chan-link){scroll-margin-bottom:200px}}
+.lv-groups-many{scroll-padding-inline:8px}
+/* On a phone the bar is narrow: Back to live is the icon alone, so "1:24 behind" stays whole */
+@media(max-width:700px){.player.mini .lv-mini-tolive:not([hidden]){padding:0;width:40px;justify-content:center}.player.mini .lv-mini-tolive span{display:none}}

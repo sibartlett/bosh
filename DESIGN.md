@@ -388,9 +388,8 @@ and balance; numbers that change in place (times, counts) are tabular.
 The player is a layer over the whole window, not a page in `main`: it
 covers the shell on every width and is full screen on phones. Leaving it
 while it plays shrinks it to the small player in a corner, above the bottom
-bar on phones. Live TV's player is the exception: leaving it stops the
-channel, since a small player would hold a provider's connection out of
-sight (a known gap, [Live TV](#live-tv)).
+bar on phones. Live TV's does too, with its own state in words ([Live
+TV](#live-tv)).
 
 ## Components
 
@@ -1077,6 +1076,14 @@ focus stays on it). The lists are
   Recordings page"). Groups past the main profile's are grayed out with
   "Not one of Priya's groups". What Kids sees says it in words: "Live TV:
   Kids only, without recording".
+- **Live TV with thousands of groups** (the mock's large lineup): Only
+  these becomes a picker. The chosen groups sit above it as chips, each
+  with its region tag and a remove ×, and a count ("12 groups, 135
+  channels"). Under the chips are Find a group and the regions as rows,
+  each with a tri-state checkbox (all, some, none of its groups), its
+  counts and a disclosure that opens its groups (up to 200 shown; find
+  narrows them). The summary names three groups and counts the rest:
+  "Live TV: only US Sport, UK News, Kids and 9 more groups".
 - **On a phone** (one column, What Kids sees above the editor), a line of
   links under the panel jumps to Libraries · Age · Labels · Playing · Live
   TV.
@@ -1551,7 +1558,27 @@ Family".
 - **A card's first focus is its way on** (Choose another channel, Next
   channel), never Take over: one press of a remote's OK mustn't stop
   someone else's picture.
-- **Leaving stops the channel.** There's no small player for Live TV.
+- **Leaving shrinks it to the small player**, the films' one
+  (`.player.mini`) with Live TV's bar:
+  - the program and, under it, the channel and its state: **Live** (a 7px
+    `primary` dot and the word) or "1:24 behind" (`ink-soft`, tabular),
+    with **Live** beside it, a small `tint` pill with the skip icon
+    (named "Back to live");
+  - play or pause, Open the player, and **Stop** (a close: "Stop
+    watching Seven", titled "frees the connection");
+  - the program's progress along its top edge (its foot on a phone, as
+    the films' small player has it).
+
+  Over the guide it sits in the corner and the page scrolls clear of it:
+  a cell the arrows reach scrolls up out from under it. It keeps the buffer and the place behind live, and opening it again
+  goes on from there. The full player's top bar is the films' too: Leave
+  (it keeps playing) at the left; Keyboard shortcuts and Stop at the
+  right. A card has nothing playing, so leaving one stops the channel.
+  A film starting stops the channel, and a channel starting stops a
+  film's small player.
+- **A small player holds a connection**, so "No connection free" names it
+  like any other: "Robin · Kitchen laptop, in a small player · Football",
+  with Take over.
 - **Keys**, added to the player's (and listed with `?`): Page Up and Page
   Down change channel (not seek), E back to live, G the guide, R record.
 
@@ -1571,11 +1598,64 @@ Family".
 - **A limited profile** (Kids): only its groups; no Favorites or Recently
   watched pills when it has one group; no Recordings tab, no Record.
 
+**Many groups** (a provider that sells the world, [live.md](specs/live.md#a-large-lineup)).
+The mock's Live TV group turns on **Globe IPTV**: 25,312 channels in 2,048
+groups from 80 regions, with the 136 groups its import kept (1,634
+channels) or every group.
+
+- **Groups, not pills.** More than 12 groups is more than a row holds, so
+  the row starts with **Groups** (a `well` pill, the count in `muted`).
+  Then come **Your channels**, Favorites, Recently watched, the pinned
+  groups, and the group chosen in Groups while it's chosen.
+- **A region is a tag**, not part of the name: "UK| Sport" is drawn as
+  "Sport" after a small `well` tag "UK" (10px, 600, tracked, `radius-xs`).
+  The region's full name is its title. The tag is used in pills, section
+  heads and the picker, but not inside a region's own list, where it goes
+  without saying. A channel's name loses its region prefix the same way
+  ("US: Iravel" is "Iravel"); the provider's own name stays the feed's,
+  in the lineup.
+- **The picker** (`dialog.lv-picker-dlg`, a sheet on phones):
+  - **Groups**, and a search, "Find a group or a region".
+  - Your channels, Favorites and Every channel ("1,653, by number").
+  - **Pinned** ("0 of 8"), or a line on what pinning does.
+  - **No region**.
+  - **By region**: each region closed, its tag, name and "28 groups ·
+    388 channels", drawn when opened.
+
+  A row is the group and its channel count, with a pin at its right (a
+  40px round button, `primary-strong` when pinned). The ninth pin is off.
+  Searching shows the first 100, and says so; there, each row names its
+  region under the count ("Portugal · 12 channels"), so thirty "Sport:
+  Football" rows tell apart.
+- **Your channels** is where the guide opens: Favorites, Recently watched,
+  then the pinned groups, or the Start here groups an administrator chose
+  until the profile pins its own.
+- **A first look** for a profile with nothing starred, watched or pinned:
+  - a `tint-soft` panel above the guide, "1,653 channels. Here's a
+    start.";
+  - a line on starring, pinning and typing a number (Find a channel is
+    already above it);
+  - **Browse 144 groups**;
+  - at the right, "Watched most in your home this week", four channels
+    with what's on; on a phone, a row that scrolls sideways, so the guide
+    starts on the first screen.
+- **A long list draws what's in view.** Past 120 rows the guide renders
+  the rows on screen and six rows' worth either side, between spacers that
+  keep the scroll its whole height. The arrows run on through rows not
+  drawn yet, and focus and the one tab stop survive the redraw.
+- **A number typed** on the guide shows a `night` badge in the panel's
+  corner, "Channel **104**". It goes there when typing stops (1.3 s), or
+  at Enter, else says "No channel 9999".
+- **The channel grid pages**: in Your channels a dozen a group with "See
+  all 312 in Sport"; a group or what Find found, 60 at a time ("Showing
+  60 of 412", Show 60 more).
+
 **TV mode** (`html.tv`): rows 92px and a 300px channel column, a 56px
 logo; the cell with focus lifts with a `tint` fill and the 4px ring;
 the arrows move through the guide as on a keyboard (tv.js takes over at
 its edges, to the toolbar and the sidebar); the player's guide band
-reaches 70% with 72px rows.
+reaches 70% with 72px rows. Groups is the same picker, with 56px rows,
+and a remote's number keys jump as a keyboard's do.
 
 **Sharing Live TV with paired servers** comes with phase 2: a later-note
 at the foot of Settings → Live TV's Providers says where (which groups a
@@ -1631,6 +1711,40 @@ as the section links, each with a count of what needs a look.
   from in the mono face, Rename, a Shown switch, ↑ ↓); choosing two or
   more merges them. Under it, **Providers' order**: a switch a provider,
   Sort its groups A to Z, in the places its groups take.
+
+**A large lineup** (the mock's Large lineup: Globe IPTV, 25,312 channels in
+2,048 groups across 80 regions; [live.md](specs/live.md#a-large-lineup)):
+
+- **Adding it** (`/providers/new/xtream/large`): Test finds it's large and
+  says so, and Add becomes **Next: choose what to bring in**, step 2 of a
+  numbered step line. Nothing is shown before that choice.
+- **Choose what to bring in** (`/providers/new/xtream/choose`, and
+  `/providers/globe/choose` later): Find a region or group; **Only this
+  server's country (United States)** and Clear; then a row a region (its
+  code, name, counts, a tri-state checkbox) that opens to its groups,
+  each a checkbox with the provider's name in the mono face and its
+  channel count. The sticky foot keeps the sum honest: "Bringing in 1,634
+  channels in 136 groups. 23,678 stay hidden: turn them on any time in
+  Groups." The default is the server's country without its adult,
+  shopping and radio groups, never everything.
+- **The provider's card** adds Shown ("1,634 channels, in 136 of 2,048
+  groups", **Choose groups**) and New groups ("Arrive hidden").
+- **Channels at 25,000**: pages of 50 with a pager (first, last and the
+  pages around this one); filters for region, group, state and provider
+  that hold across pages; counts on the states for the whole filter, not
+  the page. Choosing a page's channels offers **Choose all N
+  matching**, and the sticky bar's Hide and Show act on all of them. The
+  rows stay ticked and live: unticking one leaves it out ("1,280 chosen,
+  everything matching but 2").
+  Merge takes 2 to 10 and says why when more are chosen.
+- **Groups at 2,048**: the groups by region, each region with **Show
+  all** and **Hide all** and its counts; a group row has **Start here**
+  (up to 8: where a profile with no pins starts, as the guide's quick
+  pills) and the Shown switch. Groups from other providers keep the plain
+  list under them.
+- **Channels in Jellyfin apps**, on Providers: every shown channel (the
+  default), or only each profile's Favorites and pinned groups;
+  above 1,000 shown channels a hint suggests the second.
 
 ## Patterns
 
@@ -1869,8 +1983,9 @@ What the mockup uses, and the rules for the client:
 - **Live TV's keys**: the guide is one stop in the tab order (a roving
   focus): the arrows move by program across and by channel down, Home and
   End to a row's ends, Enter opens the program, a channel's cell watches
-  it. In the live player, Page Up and Page Down change channel, E goes
-  back to live, G opens the guide, R record; leaving stops the channel.
+  it; numbers typed go to that channel. In the live player, Page Up and
+  Page Down change channel, E goes back to live, G opens the guide, R
+  record; Esc leaves it for the small player, which takes no player keys.
 
 ## Icons and the brand
 

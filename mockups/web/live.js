@@ -39,7 +39,7 @@
     volume: 'M4 9.5h3.5L12 5.5v13l-4.5-4H4z M15.5 9a4 4 0 0 1 0 6 M18 6.5a7.5 7.5 0 0 1 0 11',
     full: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
     subtitles: 'M3.5 5.5h17v13h-17z M7 11h4M13.5 11h3.5M7 14.5h7M16.5 14.5h.5',
-    minimize: 'M6 9l6 6 6-6', keyboard: 'M3 6.5h18v11H3z M7 10h.5M10.5 10h.5M14 10h.5M17 10h.5M7 13.5h.5M17 13.5h.5M9.5 13.5h5',
+    minimize: 'M6 9l6 6 6-6', expand: 'M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7', keyboard: 'M3 6.5h18v11H3z M7 10h.5M10.5 10h.5M14 10h.5M17 10h.5M7 13.5h.5M17 13.5h.5M9.5 13.5h5',
     swap: 'M4 8h13l-3-3 M20 16H7l3 3',
     link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1 M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
     pencil: 'M4 20h4L19 9l-4-4L4 16z M13.5 6.5l4 4',
@@ -50,6 +50,7 @@
     home: 'M4 11l8-7 8 7v9H4z M10 20v-5h4v5',
     tv: 'M3 7h18v13H3z M8 2l4 5 4-5', film: 'M3 5h18v14H3z M7 5v14 M17 5v14 M3 9h4 M3 15h4 M17 9h4 M17 15h4',
     priority: 'M12 4v16 M6 10l6-6 6 6',
+    pin: 'M9 3.5h6l-.8 6.2 3.3 3.3H6.5l3.3-3.3z M12 13v7.5',
   };
   const icon = (n, cls = '') => `<svg class="lv-icon ${cls}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${I[n]}"/></svg>`;
   const filled = n => `<svg class="lv-icon lv-filled" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${I[n]}"/></svg>`;
@@ -110,7 +111,93 @@
     ['planet', '601', 'Planet Docs', 'Documentaries', 'PD', 1, ['iptv:HD'], 'iptv'],
     ['loud', '701', 'Loud', 'Music', 'Lo', 2, ['m3u:HD'], null],
   ].map(([id, num, name, group, mono, tone, feeds, guide, state]) => ({ id, num, name, group, mono, tone, feeds: feeds.map(f => { const [prov, q] = f.split(':'); return { prov, q }; }), guide, offline: state === 'offline' }));
-  const chById = id => CH.find(c => c.id === id);
+  /* ---------- A large lineup ---------- */
+
+  // Globe IPTV: one Xtream account with 25,312 channels in 2,048 groups from 80
+  // regions, as the providers that sell the whole world send them. Its groups
+  // carry a region prefix ("UK| Sport"); 14 have none ("24/7 Movies"). Made up
+  // here, seeded, so it's the same every load. Off until the mockup's control
+  // turns it on: S.big is 'off', 'chosen' (what the import kept) or 'all'.
+  const BIG = (() => {
+    const REGIONS = [
+      ['US', 'United States', 3], ['UK', 'United Kingdom', 3], ['CA', 'Canada', 2], ['IE', 'Ireland', 1], ['AU', 'Australia', 2], ['NZ', 'New Zealand', 1],
+      ['FR', 'France', 3], ['DE', 'Germany', 3], ['ES', 'Spain', 3], ['IT', 'Italy', 3], ['PT', 'Portugal', 2], ['NL', 'Netherlands', 2], ['BE', 'Belgium', 2],
+      ['CH', 'Switzerland', 1], ['AT', 'Austria', 1], ['SE', 'Sweden', 2], ['NO', 'Norway', 1], ['DK', 'Denmark', 1], ['FI', 'Finland', 1], ['IS', 'Iceland', 1],
+      ['PL', 'Poland', 2], ['CZ', 'Czechia', 1], ['SK', 'Slovakia', 1], ['HU', 'Hungary', 1], ['RO', 'Romania', 2], ['BG', 'Bulgaria', 1], ['GR', 'Greece', 2],
+      ['CY', 'Cyprus', 1], ['TR', 'Turkey', 3], ['RS', 'Serbia', 1], ['HR', 'Croatia', 1], ['SI', 'Slovenia', 1], ['BA', 'Bosnia and Herzegovina', 1], ['AL', 'Albania', 1],
+      ['MK', 'North Macedonia', 1], ['UA', 'Ukraine', 1], ['LT', 'Lithuania', 1], ['LV', 'Latvia', 1], ['EE', 'Estonia', 1], ['IL', 'Israel', 1], ['IN', 'India', 3],
+      ['PK', 'Pakistan', 2], ['BD', 'Bangladesh', 1], ['LK', 'Sri Lanka', 1], ['NP', 'Nepal', 1], ['CN', 'China', 2], ['HK', 'Hong Kong', 1], ['TW', 'Taiwan', 1],
+      ['JP', 'Japan', 2], ['KR', 'South Korea', 2], ['PH', 'Philippines', 2], ['VN', 'Vietnam', 1], ['TH', 'Thailand', 1], ['MY', 'Malaysia', 1], ['ID', 'Indonesia', 1],
+      ['SG', 'Singapore', 1], ['AE', 'United Arab Emirates', 2], ['SA', 'Saudi Arabia', 2], ['QA', 'Qatar', 1], ['KW', 'Kuwait', 1], ['EG', 'Egypt', 2], ['MA', 'Morocco', 1],
+      ['DZ', 'Algeria', 1], ['TN', 'Tunisia', 1], ['NG', 'Nigeria', 1], ['GH', 'Ghana', 1], ['KE', 'Kenya', 1], ['ZA', 'South Africa', 2], ['ET', 'Ethiopia', 1],
+      ['MX', 'Mexico', 3], ['BR', 'Brazil', 3], ['AR', 'Argentina', 2], ['CO', 'Colombia', 2], ['CL', 'Chile', 1], ['PE', 'Peru', 1], ['VE', 'Venezuela', 1],
+      ['EC', 'Ecuador', 1], ['DO', 'Dominican Republic', 1], ['PR', 'Puerto Rico', 1], ['JM', 'Jamaica', 1],
+    ].map(([code, name, size]) => ({ code, name, size }));
+    // A group's kind gives its programs their pool (and the import its defaults).
+    const KINDS = [['Entertainment', 'Entertainment'], ['News', 'News'], ['Sport', 'Sport'], ['Movies', 'Movies'], ['Kids', 'Kids'], ['Documentaries', 'Documentaries'], ['Music', 'Music'],
+      ['Lifestyle', 'Entertainment'], ['Religious', 'Entertainment'], ['Regional', 'Local'], ['4K', 'Movies'], ['Sport PPV', 'Sport'], ['Series 24/7', 'Entertainment'], ['Movies 24/7', 'Movies'], ['Shopping', 'Entertainment'], ['Radio', 'Music'], ['Adult', 'Entertainment']];
+    const SPORTS = ['Football', 'Basketball', 'Baseball', 'Hockey', 'Cricket', 'Rugby', 'Tennis', 'Golf', 'Motorsport', 'Boxing & MMA', 'Racing', 'Cycling'];
+    const AREAS = ['North', 'South', 'East', 'West', 'Capital', 'Coast', 'Islands', 'Valley', 'Northeast', 'Southeast', 'Midwest', 'Southwest', 'Mountain', 'Lakes', 'Plains', 'Delta', 'Highlands', 'Borders', 'Bay', 'Central'];
+    const SYL = ['Nor', 'Vel', 'Ar', 'Bel', 'Cas', 'Dor', 'Ema', 'Fen', 'Gal', 'Hal', 'Ira', 'Jun', 'Kal', 'Lum', 'Mer', 'Nova', 'Ost', 'Pra', 'Quin', 'Ros', 'Sol', 'Tor', 'Uma', 'Vista', 'Wen', 'Xen', 'Yor', 'Zen'];
+    let seed = 20261127;
+    const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    const groups = [];
+    for (const r of REGIONS) {
+      const base = KINDS.slice(0, r.size === 3 ? 17 : r.size === 2 ? 12 : 7);
+      for (const [k, pool] of base) groups.push({ name: `${r.code}| ${k}`, region: r.code, kind: k, pool });
+      // The big regions split sport by kind and local channels by area.
+      if (r.size >= 2) for (const s of SPORTS.slice(0, r.size === 3 ? 12 : 6)) groups.push({ name: `${r.code}| Sport: ${s}`, region: r.code, kind: 'Sport', pool: 'Sport' });
+      if (r.size === 3) for (const a of AREAS) groups.push({ name: `${r.code}| Local: ${a}`, region: r.code, kind: 'Regional', pool: 'Local' });
+    }
+    // The 14 with no region.
+    for (const n of ['24/7 Movies', '24/7 Series', '24/7 Kids', 'Events', 'PPV Events', 'Music Videos', 'Radio World', 'Religious World', 'Sport Replays', '4K World', 'Test Channels', 'Holiday', 'Adult World', 'New This Week'])
+      groups.push({ name: n, region: '', kind: n.includes('Movies') ? 'Movies' : n.includes('Kids') ? 'Kids' : n.includes('Sport') || n.includes('Events') ? 'Sport' : n.includes('Adult') ? 'Adult' : 'Entertainment', pool: n.includes('Movies') ? 'Movies' : n.includes('Kids') ? 'Kids' : n.includes('Sport') || n.includes('Events') ? 'Sport' : n.includes('Music') || n.includes('Radio') ? 'Music' : 'Entertainment' });
+    // Pad to 2,048 with more local areas in the largest regions.
+    const large = REGIONS.filter(x => x.size === 3);
+    for (let i = 0; groups.length < 2048; i++) { const r = large[i % large.length], a = Math.floor(i / large.length); groups.push({ name: `${r.code}| Local: ${AREAS[a % AREAS.length]} ${2 + Math.floor(a / AREAS.length)}`, region: r.code, kind: 'Regional', pool: 'Local' }); }
+    groups.length = 2048;
+    // Channels per group: a few to a few dozen, scaled to 25,312.
+    const raw = groups.map(g => (g.kind === 'Regional' ? 4 : g.kind === 'Sport PPV' ? 30 : 6) + Math.floor(rnd() * 22));
+    const sum = raw.reduce((a, b) => a + b, 0);
+    let left = 25312;
+    groups.forEach((g, i) => { g.count = i === groups.length - 1 ? left : Math.max(1, Math.round(raw[i] * 25312 / sum)); left -= g.count; });
+    if (groups[groups.length - 1].count < 1) { const fix = 1 - groups[groups.length - 1].count; groups[0].count -= fix; groups[groups.length - 1].count = 1; }
+    groups.forEach(g => { g.region ||= ''; });
+    const byName = new Map(groups.map(g => [g.name, g]));
+    const regionOf = code => REGIONS.find(r => r.code === code);
+    for (const r of REGIONS) { const gs = groups.filter(g => g.region === r.code); r.groups = gs.length; r.channels = gs.reduce((a, g) => a + g.count, 0); }
+    // What the import kept: everything from the United States (the server's country) but its adult, shopping and radio
+    // groups, and the main groups from the United Kingdom. The rest is hidden, and kept.
+    const KEEP_UK = ['Entertainment', 'News', 'Sport', 'Movies', 'Kids', 'Documentaries'];
+    const chosenByDefault = g => (g.region === 'US' && !['Adult', 'Shopping', 'Radio'].includes(g.kind)) || (g.region === 'UK' && !g.name.includes(':') && KEEP_UK.includes(g.kind));
+    const shown = new Set(groups.filter(chosenByDefault).map(g => g.name));
+    // The channels, made when first asked for: numbered from 1001 in the provider's order.
+    let channels = null, chMap = null;
+    function all() {
+      if (channels) return channels;
+      channels = []; chMap = new Map();
+      let n = 1001, s2 = 7;
+      for (const g of groups) for (let i = 0; i < g.count; i++) {
+        s2 = (s2 * 31 + 17) % 9973;
+        const base = SYL[s2 % SYL.length] + SYL[(s2 >> 3) % SYL.length].toLowerCase();
+        const tail = g.kind === 'Sport PPV' ? ` PPV ${i + 1}` : g.kind === 'Regional' ? ` ${g.name.split(': ')[1] || ''}` : i % 3 ? ` ${(i % 9) + 1}` : '';
+        const name = `${base}${tail}`.replace(/\s+/g, ' ').trim();
+        const c = { id: 'g' + n, num: String(n), name, group: g.name, mono: base.slice(0, 1) + (tail.trim().match(/\d+/)?.[0] || base.slice(1, 2)), tone: (n % 4) + 1, feeds: [{ prov: 'globe', q: i % 5 ? 'HD' : 'FHD' }], guide: i % 11 === 10 ? null : 'iptv', offline: false, pool: g.pool, big: true };
+        channels.push(c); chMap.set(c.id, c); n++;
+      }
+      return channels;
+    }
+    const byId = id => (all(), chMap.get(id));
+    // The groups a member sees, and the channels in them.
+    const visibleGroupNames = () => groups.filter(g => mode() === 'all' || shown.has(g.name)).map(g => g.name);
+    const mode = () => S.big;
+    const visible = () => { if (mode() === 'off') return []; const ok = new Set(visibleGroupNames()); return all().filter(c => ok.has(c.group)); };
+    // The groups an administrator chose as where a profile starts, until it pins its own.
+    const picks = ['US| Entertainment', 'US| News', 'US| Sport', 'US| Movies', 'US| Kids'];
+    const provider = { id: 'globe', name: 'Globe IPTV', kind: 'xtream', limit: 4, limitKnown: true, reserve: 1, feeds: 25312, groups: 2048, regions: 80, big: true };
+    return { REGIONS, groups, byName, regionOf, shown, chosenByDefault, all, byId, visible, visibleGroupNames, picks, provider, mode };
+  })();
+  const chById = id => CH.find(c => c.id === id) || (id?.[0] === 'g' && S.big !== 'off' ? BIG.byId(id) : undefined);
   const chLabel = c => `${c.num} ${c.name}`;
 
   /* ---------- Programs ---------- */
@@ -172,7 +259,7 @@
       // The daytime is the group's pool, seeded by the channel and the day, so it stays put.
       let t = FROM, seed = [...c.id].reduce((n, ch) => n + ch.charCodeAt(0), d * 7);
       const firstEvening = evening.length ? evening[0].at : TO;
-      const pool = POOLS[c.group];
+      const pool = POOLS[c.pool || c.group];
       while (t < firstEvening) {
         const len = [30, 60, 60, 90, 120][seed % 5], title = pool[seed % pool.length];
         list.push({ at: t, len: Math.min(len, firstEvening - t), title, line: '' });
@@ -238,7 +325,7 @@
     const out = [];
     for (let d = 0; d < 7; d++) for (const c of CH) for (const p of programs(c, d)) {
       if (!p.rule || (d === 0 && p.at + p.len < NOW)) continue;
-      const r = ruleById(p.rule); if (!r || S.skipped[p.id]) continue;
+      const r = ruleById(p.rule); if (!r || S.skipped[p.id] || movedOff(p)) continue;
       out.push({ p, r, c, d, now: d === 0 && p.at <= NOW && NOW < p.at + p.len });
     }
     // What Record was chosen on, as a rule of one (or the series, from this airing): the profile's own.
@@ -273,17 +360,42 @@
     noProviders: false, guideOut: false,
     recording: {}, // program id → 'program' | 'series', from the player and the detail
     focusProgram: null,
+    // A large lineup (the mockup's control): 'off', 'chosen' or 'all'; the groups this profile pinned.
+    big: 'off', pinned: [],
+    chShown: 60, // the channel grid's page: 60 more at a time
   };
+  const CH_PAGE = 60;
+  // ?big=chosen or ?big=all turns the large lineup on from the address, for screenshots.
+  { const b = new URLSearchParams(location.search).get('big'); if (b === 'chosen' || b === 'all') { S.big = b; S.group = 'start'; } }
   // What a profile may watch: Kids sees only the Kids group, and doesn't record (household.js's limits).
   const limits = () => {
     const H = window.boshHousehold, prof = H?.profiles?.[mock.profile.id];
     // The profile's own limits within its main profile's (household.js effective).
     const l = prof && prof.role !== 'admin' && prof.role !== 'owner' ? (H.effective?.(mock.profile.id) || prof.limits) : null;
-    if (l) return { live: l.live !== false, groups: l.liveGroups === 'all' || !l.liveGroups ? null : l.liveGroups, record: l.record !== false };
+    if (l) {
+      // Groups that are gone (the large lineup turned off, a group hidden) drop out; none left is no Live TV.
+      const exists = g => GROUPS.includes(g) || (isBig() && BIG.byName.has(g) && (S.big === 'all' || BIG.shown.has(g)));
+      const groups = l.liveGroups === 'all' || !l.liveGroups ? null : l.liveGroups.filter(exists);
+      const none = !!groups && !groups.length;
+      return { live: l.live !== false && !none, groups, record: l.record !== false && !none };
+    }
     return mock.profile.id === 'kids' ? { live: true, groups: ['Kids'], record: false } : mock.profile.id === 'theo' ? { live: false, groups: null, record: false } : { live: true, groups: null, record: true };
   };
-  const visibleChannels = () => { const g = limits().groups; return CH.filter(c => !g || g.includes(c.group)); };
-  const visibleGroups = () => { const g = limits().groups; return GROUPS.filter(x => (!g || g.includes(x)) && CH.some(c => c.group === x)); };
+  // With a large lineup on, its shown groups and their channels follow the server's own.
+  const isBig = () => S.big !== 'off';
+  const visibleChannels = () => { const g = limits().groups; const all = isBig() ? CH.concat(BIG.visible()) : CH; return g ? all.filter(c => g.includes(c.group)) : all; };
+  const visibleGroups = () => { const g = limits().groups; return GROUPS.filter(x => CH.some(c => c.group === x)).concat(isBig() ? BIG.visibleGroupNames() : []).filter(x => !g || g.includes(x)); };
+  // Past a dozen groups the row of pills gives way to Groups, a picker: 2,000 groups don't fit in a row.
+  const manyGroups = () => visibleGroups().length > 12;
+  // A provider's region prefix ("UK| Sport") is shown as a tag beside the group's own name.
+  const regionCode = g => (/^([A-Z]{2})\| /.exec(g) || [])[1] || '';
+  const groupLabel = g => g.replace(/^[A-Z]{2}\| /, '');
+  const regionName = code => BIG.regionOf(code)?.name || '';
+  const groupPlain = g => regionCode(g) ? `${regionCode(g)} ${groupLabel(g)}` : g;
+  const groupTag = g => `${regionCode(g) ? `<span class="lv-region" title="${esc(regionName(regionCode(g)))}">${regionCode(g)}</span>` : ''}${esc(groupLabel(g))}`;
+  // Where a profile starts: the groups it pinned, else the ones its administrators picked.
+  const PIN_MAX = 8;
+  const startGroups = () => { const vg = new Set(visibleGroups()); return (S.pinned.length ? S.pinned : BIG.picks).filter(g => vg.has(g)); };
 
   // The sidebar's entry, after My List, for profiles that watch Live TV.
   window.boshLiveNav = () => {
@@ -297,7 +409,9 @@
   const logo = (c, cls = '') => `<span class="lv-logo tone-${c.tone}${c.offline ? ' is-off' : ''} ${cls}" aria-hidden="true">${esc(c.mono)}</span>`;
   const recMark = (label = 'Recording') => `<span class="lv-rec"><i aria-hidden="true"></i>${label}</span>`;
   // A program records when its rule still exists and the profile may see it (a member sees only their own), or when Record was chosen on it.
-  const ruleOf = p => (p.rule && ruleById(p.rule)) || null;
+  // With another airing chosen, Thursday's Ted Lasso isn't recorded and the late one is.
+  const movedOff = p => S.fixed === 'airing' && p.conflict && p.rule === 'r-lasso';
+  const ruleOf = p => movedOff(p) ? null : S.fixed === 'airing' && p.id === 'pilot-3-late' ? ruleById('r-lasso') : (p.rule && ruleById(p.rule)) || null;
   const isRecorded = p => !!(S.recording[p.id] || (ruleOf(p) && seesRule(ruleOf(p))));
   const recNow = p => isRecorded(p) && p.day === 0 && p.at <= NOW && NOW < p.at + p.len;
   const tags = p => [p.fresh ? '<span class="lv-tag">New</span>' : '', p.live ? '<span class="lv-tag">Live</span>' : ''].join('');
@@ -310,6 +424,15 @@
   // The groups as a row of pills: Favorites and Recently watched first, then the server's groups.
   function groupPills(where) {
     const lim = limits();
+    if (manyGroups()) {
+      // Groups first, so it's in reach on a phone; then where this profile starts, and the group chosen in Groups while it's chosen.
+      const quick = [['start', 'Your channels'], ['favorites', 'Favorites'], ['recent', 'Recently watched'], ...startGroups().map(g => [g, g])];
+      if (!quick.some(([v]) => v === S.group)) quick.splice(1, 0, [S.group, S.group === 'all' ? 'Every channel' : S.group]);
+      const pill = ([v, t]) => `<button type="button" class="lv-pill" data-lv-group="${esc(v)}" aria-pressed="${S.group === v}">${v === 'favorites' ? filled('star') : ''}${v === t && v !== 'all' ? groupTag(v) : esc(t)}</button>`;
+      return `<div class="lv-groups lv-groups-many" role="group" aria-label="Show">
+        <button type="button" class="lv-pill lv-pill-groups" data-lv-picker aria-haspopup="dialog">${icon('guide')}Groups<small>${visibleGroups().length.toLocaleString('en-US')}</small></button>
+        ${quick.map(pill).join('')}</div>`;
+    }
     const opts = [['all', 'All channels']].concat(lim.groups ? [] : [['favorites', 'Favorites'], ['recent', 'Recently watched']]).concat(visibleGroups().map(g => [g, g]));
     if (lim.groups && lim.groups.length === 1) return '';
     return `<div class="lv-groups" role="group" aria-label="Show">${opts.map(([v, t]) => `<button type="button" class="lv-pill" data-lv-group="${esc(v)}" aria-pressed="${S.group === v}">${v === 'favorites' ? filled('star') : ''}${esc(t)}</button>`).join('')}</div>`;
@@ -321,7 +444,16 @@
     const match = c => !find || c.name.toLowerCase().includes(find) || c.num.startsWith(find);
     const byNum = (a, b) => parseFloat(a.num) - parseFloat(b.num) || a.name.localeCompare(b.name);
     const fav = vis.filter(c => S.favorites.has(c.id)).sort(byNum), recent = S.recent.map(chById).filter(c => c && vis.includes(c));
-    if (find) return [['Found', vis.filter(match).sort(byNum)]];
+    // A number typed is that channel first, then the ones it begins.
+    if (find) return [['Found', vis.filter(match).sort((a, b) => (b.num === find) - (a.num === find) || byNum(a, b))]];
+    if (S.group === 'start') {
+      const out = [];
+      if (fav.length) out.push(['Favorites', fav]);
+      if (recent.length) out.push(['Recently watched', recent]);
+      for (const g of startGroups()) out.push([g, vis.filter(c => c.group === g).sort(byNum)]);
+      return out;
+    }
+    if (S.group === 'all' && manyGroups()) return [['Every channel, by number', vis.slice().sort(byNum)]];
     if (S.group === 'favorites') return [['Favorites', fav]];
     if (S.group === 'recent') return [['Recently watched', recent]];
     if (S.group !== 'all') return [[S.group, vis.filter(c => c.group === S.group).sort(byNum)]];
@@ -329,6 +461,77 @@
     if (!limits().groups) { if (fav.length) out.push(['Favorites', fav]); if (recent.length) out.push(['Recently watched', recent]); }
     for (const g of visibleGroups()) out.push([g, vis.filter(c => c.group === g).sort(byNum)]);
     return out;
+  }
+
+  /* ---------- Groups: the picker ---------- */
+
+  // Every group this profile sees, searchable, by region; the regions fill in when opened.
+  // Choosing one shows it; pinning keeps it beside Favorites above the guide.
+  function pickerDialog() {
+    S.pickQ ??= '';
+    dlg.classList.add('lv-picker-dlg');
+    dlg.innerHTML = `<div class="lv-rule-head"><h2 id="lv-dlg-title">Groups</h2><button type="button" class="lv-dlg-x on-paper" data-lv-close aria-label="Close">${icon('close')}</button></div>
+      <div class="lv-pick-find"><label class="lv-find">${icon('search')}<input type="search" placeholder="Find a group or a region" aria-label="Find a group or a region" value="${esc(S.pickQ)}" data-lv-pickq autofocus></label></div>
+      <div class="lv-pick-body" data-lv-pick-body>${pickerBody()}</div>`;
+  }
+  const channelCounts = () => { const m = new Map(); for (const c of visibleChannels()) m.set(c.group, (m.get(c.group) || 0) + 1); return m; };
+  // In a region's list the region goes without saying; in search results it's named, so thirty "Sport: Football" rows tell apart.
+  function pickRow(g, count, where) {
+    const on = S.pinned.includes(g), n = count.get(g) || 0, rc = regionCode(g);
+    const chs = `${n.toLocaleString('en-US')} ${n === 1 ? 'channel' : 'channels'}`;
+    return `<li class="lv-pick-row"><button type="button" class="lv-pick-go" data-lv-group="${esc(g)}" aria-current="${S.group === g}"><span class="lv-pick-name">${where === 'region' ? esc(groupLabel(g)) : groupTag(g)}</span><small>${where === 'find' && rc ? `${esc(regionName(rc))} · ${chs}` : chs}</small></button>
+      <button type="button" class="lv-pin" data-lv-pin="${esc(g)}" aria-pressed="${on}" aria-label="${on ? 'Unpin' : 'Pin'} ${esc(groupPlain(g))}" title="${on ? 'Unpin' : 'Pin beside Favorites'}"${!on && S.pinned.length >= PIN_MAX ? ' aria-disabled="true"' : ''}>${icon('pin')}</button></li>`;
+  }
+  function pickerBody() {
+    const q = S.pickQ.trim().toLowerCase();
+    const groups = visibleGroups(), vis = visibleChannels(), count = channelCounts();
+    const row = g => pickRow(g, count);
+    if (q) {
+      const hits = groups.filter(g => g.toLowerCase().includes(q) || regionName(regionCode(g)).toLowerCase().includes(q));
+      if (!hits.length) return `<p class="lv-pick-none">No group called “${esc(S.pickQ)}”. Try a region, or a kind of channel: Sport, News.</p>`;
+      return `<p class="lv-pick-count" role="status">${hits.length.toLocaleString('en-US')} ${hits.length === 1 ? 'group' : 'groups'}</p><ul class="lv-pick-list">${hits.slice(0, 100).map(g => pickRow(g, count, 'find')).join('')}</ul>${hits.length > 100 ? `<p class="lv-pick-more">The first 100. Type more of the name to narrow it.</p>` : ''}`;
+    }
+    const mine = [['start', 'Your channels', 'Favorites, recent and pinned'], ['favorites', 'Favorites', `${S.favorites.size} ${S.favorites.size === 1 ? 'channel' : 'channels'}`], ['all', 'Every channel', `${vis.length.toLocaleString('en-US')}, by number`]];
+    const top = `<ul class="lv-pick-list">${mine.map(([v, t, sub]) => `<li class="lv-pick-row"><button type="button" class="lv-pick-go" data-lv-group="${v}" aria-current="${S.group === v}"><span class="lv-pick-name">${v === 'favorites' ? filled('star') : ''}${t}</span><small>${sub}</small></button></li>`).join('')}</ul>`;
+    const pins = S.pinned.filter(g => groups.includes(g));
+    const pinned = `<h3 class="lv-pick-h">Pinned <small>${pins.length} of ${PIN_MAX}</small></h3>${pins.length ? `<ul class="lv-pick-list">${pins.map(row).join('')}</ul>` : `<p class="lv-pick-hint">Pin the groups you come back to. They sit beside Favorites, above the guide${BIG.picks.length ? `, in place of the ${BIG.picks.length} your administrator picked` : ''}.</p>`}`;
+    // The server's own groups and the ones with no region, then each region: this server's country first.
+    const own = groups.filter(g => !regionCode(g));
+    const codes = [...new Set(groups.map(regionCode).filter(Boolean))].sort((a, b) => (b === 'US') - (a === 'US') || regionName(a).localeCompare(regionName(b)));
+    const region = code => { const gs = groups.filter(g => regionCode(g) === code); const ch = gs.reduce((a, g) => a + (count.get(g) || 0), 0);
+      return `<li><details class="lv-pick-region" data-lv-region="${code}"><summary><span class="lv-region">${code}</span><span class="lv-pick-rname">${esc(regionName(code))}</span><small>${gs.length} ${gs.length === 1 ? 'group' : 'groups'} · ${ch.toLocaleString('en-US')} channels</small>${icon('down', 'lv-pick-chev')}</summary><ul class="lv-pick-list" data-lv-region-list="${code}"></ul></details></li>`; };
+    return `${top}${pinned}
+      ${own.length ? `<h3 class="lv-pick-h">No region <small>${own.length}</small></h3><ul class="lv-pick-list">${own.map(row).join('')}</ul>` : ''}
+      <h3 class="lv-pick-h">By region <small>${codes.length}</small></h3><ul class="lv-pick-regions">${codes.map(region).join('')}</ul>`;
+  }
+  // A region's groups are drawn when it opens.
+  function fillRegion(d) {
+    const list = d.querySelector('[data-lv-region-list]'); if (list.children.length) return;
+    const code = d.dataset.lvRegion, count = channelCounts();
+    list.innerHTML = visibleGroups().filter(g => regionCode(g) === code).map(g => pickRow(g, count, 'region')).join('');
+  }
+  // Pinning redraws the picker in place (its open countries, its scroll, the same button) and the page under it.
+  function repick(focusPin, inRegion) {
+    const body = dlg.querySelector('[data-lv-pick-body]'); if (!body) return;
+    const open = [...body.querySelectorAll('details[open]')].map(d => d.dataset.lvRegion), y = dlg.scrollTop;
+    body.innerHTML = pickerBody();
+    for (const code of open) { const d = body.querySelector(`details[data-lv-region="${code}"]`); if (d) { d.open = true; fillRegion(d); } }
+    dlg.scrollTop = y;
+    const scope = inRegion ? body.querySelector(`details[data-lv-region="${inRegion}"]`) : body;
+    (scope?.querySelector(`[data-lv-pin="${CSS.escape(focusPin)}"]`) || dlg.querySelector('[data-lv-pickq]'))?.focus({ preventScroll: true });
+    if (view.querySelector('[data-lv-guide]')) refreshUnder(); else if (location.hash.startsWith('#live/channels')) view.innerHTML = channelsPage();
+  }
+
+  // A first look at a large lineup, for a profile with no favorites, nothing watched and nothing pinned.
+  function startPanel() {
+    const vis = visibleChannels();
+    const popular = ['field1', 'seven', BIG.visible().find(c => c.group === 'US| Sport')?.id, BIG.visible().find(c => c.group === 'UK| News')?.id].map(chById).filter(c => c && vis.includes(c));
+    return `<section class="lv-start" aria-labelledby="lv-start-h">
+      <div class="lv-start-text"><h2 id="lv-start-h">${vis.length.toLocaleString('en-US')} channels. Here’s a start.</h2>
+        <p>Below are the groups your administrator picked. Star a channel and it’s first here next time. Pin a group you come back to. Know its number? Type it.</p>
+        <div class="lv-start-ways"><button type="button" class="lv-btn secondary" data-lv-picker>${icon('guide')}Browse ${visibleGroups().length.toLocaleString('en-US')} groups</button></div></div>
+      ${popular.length ? `<div class="lv-start-pop"><h3>Watched most in your home this week</h3><ul>${popular.map(c => { const p = onNow(c); return `<li><a href="#live/watch/${c.id}">${logo(c)}<span><b>${esc(chLabel(c))}</b><small>${p ? esc(p.title) : 'No guide'}</small></span></a></li>`; }).join('')}</ul></div>` : ''}
+    </section>`;
   }
 
   /* ---------- The guide ---------- */
@@ -345,11 +548,16 @@
     for (let t = FROM; t < TO; t += 30) ticks.push(`<span class="lv-tick" style="left:${(t - FROM) * ppm}px">${S.day === 0 && NOW - t >= 0 && NOW - t < 20 ? '' : clock(t).replace(':00', '')}</span>`);
     const nowX = (NOW - FROM) * ppm;
     const lapsed = S.guideOut && visibleChannels().some(c => c.guide === 'sd');
+    // Past VIRTUAL_OVER rows only what's in view is drawn (fillWindow), from this flat list of headings and channels.
+    const flat = []; let total = 0;
+    for (const [name, list] of secs) { flat.push({ head: name, n: list.length }); if (!list.length) flat.push({ none: name }); for (const c of list) flat.push({ c, ri: total++ }); }
+    V = total > VIRTUAL_OVER ? { flat, d, ppm, width, i0: -1, i1: -1 } : null;
     let rowIndex = 0;
-    const rows = secs.map(([name, list]) => `<div class="lv-sect" role="rowgroup" aria-label="${esc(name)}">
-        <div class="lv-sect-head" role="row"><h2 role="rowheader">${name === 'Favorites' ? filled('star') : ''}${esc(name)}<small>${list.length}</small></h2></div>
-        ${list.length ? list.map(c => guideRow(c, d, ppm, width, rowIndex++)).join('') : `<p class="lv-sect-none">${name === 'Favorites' ? 'Star a channel to keep it here.' : 'None yet.'}</p>`}</div>`).join('');
-    const empty = !secs.some(([, l]) => l.length);
+    const rows = V ? '<div class="lv-vwin" data-lv-vwin></div>' : secs.map(([name, list]) => `<div class="lv-sect" role="rowgroup" aria-label="${esc(name)}">
+        ${sectHead(name, list.length)}
+        ${list.length ? list.map(c => guideRow(c, d, ppm, width, rowIndex++)).join('') : sectNone(name)}</div>`).join('');
+    const empty = !!S.find.trim() && !secs.some(([, l]) => l.length);
+    const first = isBig() && manyGroups() && S.group === 'start' && !S.find && !S.favorites.size && !S.recent.length && !S.pinned.length;
     return `${head('guide')}
       ${lapsed ? (mock.admin ? `<div class="notice-row"><div class="lv-notice caution">${icon('alert')}<div><p><strong>The guide for your antenna channels ends tonight at 10:00 PM.</strong> Schedules Direct says the account has lapsed. Renew it with them, then fetch again.</p><a class="lv-btn secondary small" href="#settings/live-tv/guides">Guides</a></div></div></div>` : '') : ''}
       <div class="lv-bar">
@@ -362,15 +570,40 @@
         <label class="lv-find">${icon('search')}<input type="search" placeholder="Find a channel" aria-label="Find a channel by name or number" value="${esc(S.find)}" data-lv-find></label>
       </div>
       ${groupPills('guide')}
+      ${first ? startPanel() : ''}
       ${empty ? `<div class="empty-state lv-empty">${icon('search')}<h2>No channel called “${esc(S.find)}”</h2><p>Try its number, or part of its name.</p><button type="button" data-lv-clear>Show every channel</button></div>` :
       `<div class="lv-guide" style="--ppm:${ppm}px;--w:${width}px" data-lv-guide>
         <div class="lv-guide-scroll" tabindex="-1">
           <div class="lv-times" aria-hidden="true"><span class="lv-corner">${dayLabel(d)}</span><div class="lv-ticks" style="width:${width}px">${ticks.join('')}${d === 0 ? `<span class="lv-now-flag" style="left:${nowX}px">${clock(NOW)}</span>` : ''}</div></div>
-          <div class="lv-rows" role="grid" aria-label="Guide, ${dayLong(d)}" aria-rowcount="${rowIndex}">${rows}
+          <div class="lv-rows" role="grid" aria-label="Guide, ${dayLong(d)}" aria-rowcount="${total}">${rows}
             ${d === 0 ? `<span class="lv-now-line" style="left:calc(var(--chw) + ${nowX}px)" aria-hidden="true"></span>` : ''}</div>
         </div>
       </div>
-      <p class="lv-guide-foot">${visibleChannels().length} channels · the guide reaches ${dayName.format(dayDates[6])} · times are this server’s${limits().groups ? ` · ${esc(mock.profile.name)} sees ${limits().groups.join(' and ')}` : ''}</p>`}`;
+      <p class="lv-guide-foot">${visibleChannels().length.toLocaleString('en-US')} channels · the guide reaches ${dayName.format(dayDates[6])} · times are this server’s${limits().groups ? ` · ${esc(mock.profile.name)} sees ${limits().groups.join(' and ')}` : ''}</p>`}`;
+  }
+  const sectHead = (name, n) => `<div class="lv-sect-head" role="row"><h2 role="rowheader">${name === 'Favorites' ? filled('star') : ''}${groupTag(name)}<small>${n.toLocaleString('en-US')}</small></h2></div>`;
+  const sectNone = name => `<p class="lv-sect-none">${name === 'Favorites' ? 'Star a channel to keep it here.' : 'None yet.'}</p>`;
+  const VIRTUAL_OVER = 120;
+  let V = null;
+  // The rows in view, and six rows' worth either side; spacers above and below keep the scroll its full height.
+  function vOffsets() { const o = [0]; for (const x of V.flat) o.push(o[o.length - 1] + (x.head ? V.hh : x.none ? 44 : V.rh)); V.off = o; }
+  function fillWindow(force) {
+    const g = view.querySelector('[data-lv-guide]'), win = g?.querySelector('[data-lv-vwin]'); if (!V || !win) return false;
+    const sc = g.querySelector('.lv-guide-scroll'), off = V.off, n = V.flat.length;
+    const top = Math.max(0, sc.scrollTop - V.timesH), over = 6 * V.rh, y0 = top - over, y1 = top + sc.clientHeight + over;
+    let lo = 0, hi = n; while (lo < hi) { const m = (lo + hi) >> 1; if (off[m + 1] <= y0) lo = m + 1; else hi = m; }
+    let i1 = lo; while (i1 < n && off[i1] < y1) i1++;
+    if (!force && V.i0 === lo && V.i1 === i1) return false;
+    // Focus and the guide's one tab stop survive the redraw.
+    const keyOf = el => el?.dataset?.lvProgram ? `[data-lv-program="${el.dataset.lvProgram}"]` : el?.dataset?.lvWatch ? `.lv-chan-link[data-lv-watch="${el.dataset.lvWatch}"]` : null;
+    const act = document.activeElement, focusKey = win.contains(act) ? keyOf(act) : null;
+    V.stop = keyOf(win.querySelector('.lv-cell[tabindex="0"], .lv-chan-link[tabindex="0"]')) || V.stop;
+    V.i0 = lo; V.i1 = i1;
+    win.innerHTML = `<div aria-hidden="true" style="height:${off[lo]}px"></div>${V.flat.slice(lo, i1).map(x => x.head ? sectHead(x.head, x.n) : x.none ? sectNone(x.none) : guideRow(x.c, V.d, V.ppm, V.width, x.ri)).join('')}<div aria-hidden="true" style="height:${off[n] - off[i1]}px"></div>`;
+    const back = V.stop && win.querySelector(V.stop);
+    (back || win.querySelector('.lv-cell.is-now') || win.querySelector('.lv-cell') || win.querySelector('.lv-chan-link'))?.setAttribute('tabindex', '0');
+    if (focusKey) win.querySelector(focusKey)?.focus({ preventScroll: true });
+    return true;
   }
   function guideRow(c, d, ppm, width, i) {
     const list = programs(c, d);
@@ -388,7 +621,7 @@
     };
     const lastEnd = list.length ? Math.max(...list.map(p => p.at + p.len)) : FROM;
     const runOut = c.guide === null
-      ? `<span class="lv-noguide" style="left:0;width:${width - 2}px">No guide for this channel<small>${mock.admin ? 'Choose its guide channel in Settings → Live TV → Channels.' : 'Its programs aren’t listed.'}</small></span>`
+      ? `<span class="lv-noguide" style="left:0;width:${width - 2}px"><span class="lv-noguide-text">No guide for this channel<small>${mock.admin ? 'Choose its guide channel in Settings → Live TV → Channels.' : 'Its programs aren’t listed.'}</small></span></span>`
       : lastEnd < TO ? `<span class="lv-noguide is-end" style="left:${(lastEnd - FROM) * ppm}px;width:${(TO - lastEnd) * ppm - 2}px">The guide ends here<small>${mock.admin ? 'Schedules Direct has lapsed' : 'Nothing is listed yet'}</small></span>` : '';
     return `<div class="lv-row${c.offline ? ' is-offline' : ''}" role="row" aria-rowindex="${i + 1}">
       <div class="lv-chan" role="rowheader">
@@ -401,6 +634,7 @@
   // One stop in the tab order for the whole guide; the arrows move within it.
   // Where today's guide opens and where Now goes back to: the half hour at least 30 minutes before now.
   const nowLeft = () => (Math.floor((NOW - 30) / 30) * 30 - FROM) * PPM();
+  let keepTitles = () => {};
   function mountGuide(focusId, keepX) {
     const g = view.querySelector('[data-lv-guide]'); if (!g) return;
     const sc = g.querySelector('.lv-guide-scroll');
@@ -410,19 +644,38 @@
     sc.scrollLeft = keepX ?? target;
     // A section's heading spans what's in view, not the whole day.
     const fit = () => g.style.setProperty('--scw', sc.clientWidth + 'px'); fit(); new ResizeObserver(fit).observe(sc);
+    // A long list draws its window: measured once, so phones' and TVs' row heights count.
+    if (V) {
+      V.timesH = g.querySelector('.lv-times').offsetHeight; V.rh = parseFloat(getComputedStyle(g).getPropertyValue('--rowh')) || 64; V.hh = 36;
+      vOffsets(); fillWindow(true);
+      const row = g.querySelector('.lv-vwin .lv-row'), hd = g.querySelector('.lv-vwin .lv-sect-head');
+      if ((row && row.offsetHeight !== V.rh) || (hd && hd.offsetHeight !== V.hh)) { V.rh = row?.offsetHeight || V.rh; V.hh = hd?.offsetHeight || V.hh; vOffsets(); fillWindow(true); }
+      // A program asked for by its address: its channel's row is brought into the window first.
+      const at = focusId ? V.flat.findIndex(x => x.c?.id === focusId.split('-')[0]) : -1;
+      if (at > 0) { sc.scrollTop = Math.max(0, V.off[at] - 2 * V.rh); fillWindow(true); }
+    }
     // A program that began before the left edge keeps its title in view, as a TV guide's does.
-    const tiles = [...g.querySelectorAll('.lv-cell')].map(c => [c, parseFloat(c.style.left), parseFloat(c.style.width)]);
-    const keep = () => { const x0 = sc.scrollLeft; for (const [c, x, w] of tiles) { const clip = Math.max(0, Math.min(x0 - x, w - 72)); c.style.setProperty('--clip', clip + 'px'); c.classList.toggle('is-clipped', clip > 0 && w - clip < 160); } };
-    let raf = 0; sc.addEventListener('scroll', () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(keep); }, { passive: true });
-    keep();
+    let tiles = [];
+    const keep = re => { if (re) tiles = [...g.querySelectorAll('.lv-cell')].map(c => [c, parseFloat(c.style.left), parseFloat(c.style.width)]); const x0 = sc.scrollLeft; for (const [c, x, w] of tiles) { const clip = Math.max(0, Math.min(x0 - x, w - 72)); c.style.setProperty('--clip', clip + 'px'); c.classList.toggle('is-clipped', clip > 0 && w - clip < 160); } };
+    keepTitles = keep;
+    let raf = 0; sc.addEventListener('scroll', () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => keep(fillWindow())); }, { passive: true });
+    keep(true);
     const cells = [...g.querySelectorAll('.lv-cell, .lv-chan-link')];
     const first = (focusId && g.querySelector(`[data-lv-program="${focusId}"]`)) || g.querySelector('.lv-cell.is-now') || g.querySelector('.lv-cell:not(.is-past)') || cells[0];
+    g.querySelectorAll('.lv-cell[tabindex="0"], .lv-chan-link[tabindex="0"]').forEach(x => { x.tabIndex = -1; });
     if (first) first.tabIndex = 0;
     if (focusId && first) { first.focus({ preventScroll: true }); first.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
   }
   function moveInGuide(from, key) {
     const g = from.closest('[data-lv-guide]');
-    const row = from.closest('.lv-row'), rows = [...g.querySelectorAll('.lv-row')];
+    let row = from.closest('.lv-row'), rows = [...g.querySelectorAll('.lv-row')];
+    // A long list draws the next rows itself when focus reaches the window's edge, then carries on from the same cell.
+    const step = key === 'ArrowDown' ? 1 : key === 'ArrowUp' ? -1 : 0;
+    if (V && step && !rows[rows.indexOf(row) + step]) {
+      const sel = from.dataset.lvProgram ? `[data-lv-program="${from.dataset.lvProgram}"]` : `.lv-chan-link[data-lv-watch="${from.dataset.lvWatch}"]`;
+      const sc = g.querySelector('.lv-guide-scroll'); sc.scrollTop += step * 4 * V.rh; keepTitles(fillWindow(true));
+      from = g.querySelector(sel) || from; row = from.closest('.lv-row'); rows = [...g.querySelectorAll('.lv-row')];
+    }
     const r = from.getBoundingClientRect(), mid = r.left + Math.min(r.width, 160) / 2;
     let to = null;
     if (key === 'ArrowLeft' || key === 'ArrowRight') {
@@ -441,8 +694,32 @@
     if (!to) return false;
     g.querySelectorAll('[tabindex="0"]').forEach(x => { if (x.matches('.lv-cell, .lv-chan-link')) x.tabIndex = -1; });
     to.tabIndex = 0; to.focus({ preventScroll: true });
-    to.scrollIntoView({ block: 'nearest', inline: to.matches('.lv-chan-link') ? 'nearest' : 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    to.scrollIntoView({ block: 'nearest', inline: to.matches('.lv-chan-link') ? 'nearest' : 'center', behavior: V || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     return true;
+  }
+
+  // A channel's number typed on the guide (a remote's number keys, or a keyboard's) goes to it: in this view
+  // if it's here, else in every channel by number.
+  const J = { buf: '', t: 0 };
+  function jumpShow(text) {
+    const g = view.querySelector('[data-lv-guide]'); if (!g) return;
+    let b = g.querySelector('.lv-jump'); if (!b) { b = document.createElement('p'); b.className = 'lv-jump'; b.setAttribute('role', 'status'); g.append(b); }
+    b.innerHTML = text; b.hidden = !text;
+  }
+  function jumpGo() {
+    clearTimeout(J.t); const num = J.buf; J.buf = '';
+    const vis = visibleChannels(), byNum = (a, b) => parseFloat(a.num) - parseFloat(b.num);
+    const c = vis.find(x => x.num === num) || vis.filter(x => x.num.startsWith(num)).sort(byNum)[0];
+    if (!c) { jumpShow(`No channel ${esc(num)}`); J.t = setTimeout(() => jumpShow(''), 1600); return; }
+    jumpShow('');
+    if (!sections().some(([, l]) => l.includes(c))) { S.group = 'all'; S.find = ''; view.innerHTML = guidePage(); mountGuide(); }
+    const g = view.querySelector('[data-lv-guide]'), sc = g.querySelector('.lv-guide-scroll');
+    if (V) { const i = V.flat.findIndex(x => x.c === c); sc.scrollTop = Math.max(0, V.off[i] - 2 * V.rh); keepTitles(fillWindow(true)); }
+    const link = g.querySelector(`.lv-chan-link[data-lv-watch="${CSS.escape(c.id)}"]`), to = link?.closest('.lv-row')?.querySelector('.lv-cell.is-now') || link;
+    if (!to) return;
+    g.querySelectorAll('.lv-cell[tabindex="0"], .lv-chan-link[tabindex="0"]').forEach(x => { x.tabIndex = -1; });
+    to.tabIndex = 0; to.focus({ preventScroll: true }); to.scrollIntoView({ block: 'center', inline: 'nearest' });
+    if (V) V.stop = null;
   }
 
   /* ---------- The channel grid ---------- */
@@ -468,7 +745,16 @@
     };
     return `${head('channels')}<div class="lv-bar"><p class="lv-bar-note">On now, ${clock(NOW)}</p><label class="lv-find">${icon('search')}<input type="search" placeholder="Find a channel" aria-label="Find a channel by name or number" value="${esc(S.find)}" data-lv-find></label></div>
       ${groupPills('channels')}
-      ${secs.map(([name, list]) => list.length ? `<section class="lv-chgroup" aria-labelledby="lvg-${esc(name).replace(/\W/g, '')}"><h2 id="lvg-${esc(name).replace(/\W/g, '')}">${esc(name)}</h2><ul class="lv-cards">${list.map(card).join('')}</ul></section>` : '').join('')}`;
+      ${isBig() && manyGroups() && S.group === 'start' && !S.find && !S.favorites.size && !S.recent.length && !S.pinned.length ? startPanel() : ''}
+      ${secs.map(([name, list]) => {
+        if (!list.length) return '';
+        // Where you start, a dozen from each group and a way to the rest; one group, or what's found, 60 at a time.
+        const capped = S.group === 'start', shown = list.slice(0, capped ? 12 : S.chShown), rest = list.length - shown.length, id = 'lvg-' + name.replace(/\W/g, '');
+        const v = name === 'Favorites' ? 'favorites' : name === 'Recently watched' ? 'recent' : name;
+        return `<section class="lv-chgroup" aria-labelledby="${id}"><h2 id="${id}">${groupTag(name)}${list.length > 12 ? `<small>${list.length.toLocaleString('en-US')}</small>` : ''}</h2><ul class="lv-cards">${shown.map(card).join('')}</ul>
+          ${rest > 0 ? (capped ? `<button type="button" class="lv-btn secondary lv-seeall" data-lv-group="${esc(v)}">See all ${list.length.toLocaleString('en-US')} in ${esc(groupLabel(name))}</button>`
+            : `<div class="lv-more"><p>Showing ${shown.length.toLocaleString('en-US')} of ${list.length.toLocaleString('en-US')}</p><button type="button" class="lv-btn secondary" data-lv-more>Show ${Math.min(CH_PAGE, rest)} more</button></div>`) : ''}</section>`;
+      }).join('')}`;
   }
 
   /* ---------- A program's detail ---------- */
@@ -479,12 +765,14 @@
   document.body.append(dlg);
   let dlgReturn = null;
   dlg.addEventListener('close', () => {
+    dlg.classList.remove('lv-picker-dlg');
     // A dialog opened from its address leaves it when it closes.
     if (/^#live\/(program|rule)\//.test(location.hash)) { const back = dlg.dataset.back || '#live'; history.replaceState(null, '', back); shownHashFix(); }
     dlgReturn?.focus?.();
   });
   const shownHashFix = () => { try { shownHash = location.hash; } catch {} };
   dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+  dlg.addEventListener('toggle', e => { const d = e.target.closest?.('details[data-lv-region]'); if (d?.open) fillRegion(d); }, true);
 
   function programDialog(p) {
     const c = chById(p.ch), wk = workOf(p), d = p.day;
@@ -643,12 +931,15 @@
 
   /* ---------- The live player ---------- */
 
-  const LP = { ch: null, behind: 0, paused: false, buffer: 300, state: '', panel: '', timer: 0, rec: null, muted: false, failedOver: false };
+  const LP = { ch: null, behind: 0, paused: false, buffer: 300, state: '', panel: '', timer: 0, rec: null, muted: false, failedOver: false, mini: false };
   const lp = document.createElement('section');
   lp.className = 'player lv-player';
   lp.hidden = true;
   lp.setAttribute('aria-label', 'Live TV player');
   document.body.append(lp);
+  // Said once the player has gone (stopping the small player).
+  const pageSay = document.createElement('p'); pageSay.className = 'adm-sr'; pageSay.setAttribute('aria-live', 'polite'); document.body.append(pageSay);
+  const announce = t => { pageSay.textContent = ''; setTimeout(() => { pageSay.textContent = t; }, 100); };
   const fmtS = s => { s = Math.round(s); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
   const spokenS = s => { s = Math.round(s); const m = Math.floor(s / 60), x = s % 60; return [m && `${m} minute${m > 1 ? 's' : ''}`, x && `${x} second${x > 1 ? 's' : ''}`].filter(Boolean).join(' ') || '0 seconds'; };
   function frameFor(c, p) {
@@ -659,7 +950,11 @@
   function openPlayer(parts) {
     const c = chById(parts[2]); if (!c) return;
     const sample = (parts.find(x => x?.startsWith('state-')) || '').slice(6);
+    // One thing plays at a time: a film's or an episode's small player stops for a channel.
+    document.querySelector('section.player.mini:not(.lv-player) [data-p="close"]')?.click();
     const sameCh = LP.ch === c.id && !lp.hidden;
+    // Opening the small player again keeps its place behind live and the buffer.
+    LP.mini = false; document.body.classList.remove('has-mini');
     LP.ch = c.id; LP.state = ''; LP.panel = '';
     if (!sameCh) { LP.behind = 0; LP.paused = false; LP.failedOver = false; LP.buffer = c.id === 'seven' ? 300 : 70; }
     if (!S.recent.includes(c.id)) S.recent = [c.id, ...S.recent].slice(0, 6);
@@ -668,6 +963,8 @@
     if (sample === 'paused') { LP.behind = 30; LP.paused = true; }
     if (['guide', 'record'].includes(sample)) LP.panel = sample;
     if (['no-connection', 'taken-over', 'offline', 'switching', 'taken-back'].includes(sample)) LP.state = sample;
+    if (sample === 'no-connection-small') LP.state = 'no-connection';
+    LP.smallHolds = sample === 'no-connection-small';
     if (sample === 'failover') LP.failedOver = true;
     if (sample === 'recording') S.recording[onNow(c)?.id] = 'program';
     // Cinema Classics is only on Northwind IPTV, whose two connections are in use.
@@ -682,9 +979,22 @@
     // After the router's own focus on main, which runs once this render returns.
     setTimeout(() => (LP.state ? lp.querySelector('.p-card-actions .p-action') || lp.querySelector('.p-card-actions a') : lp.querySelector('[data-lv-p="toggle"]'))?.focus());
   }
+  // Stopping: the picture ends and the connection is free at once (live.md: a viewer leaving on purpose).
   function closePlayer(to = '#live') {
-    clearInterval(LP.timer); lp.hidden = true; lp.innerHTML = ''; document.body.classList.remove('player-full');
-    if (location.hash.startsWith('#live/watch/')) location.hash = to;
+    if (lp.hidden) return;
+    // Only the classes this player set: a film's player may be opening as this one stops.
+    document.body.classList.remove(LP.mini ? 'has-mini' : 'player-full');
+    clearInterval(LP.timer); lp.hidden = true; lp.innerHTML = ''; lp.className = 'player lv-player'; LP.mini = false;
+    if (to && location.hash.startsWith('#live/watch/')) location.hash = to;
+  }
+  // Leaving while it plays shrinks it to the small player, as a film's does: the buffer and the place behind live stay.
+  // A card (no connection, offline, taken over) has nothing playing to keep, so leaving it stops.
+  function minimizePlayer() {
+    if (lp.hidden || LP.mini) return;
+    if (LP.state) return closePlayer(null);
+    LP.mini = true; LP.panel = '';
+    document.body.classList.remove('player-full'); document.body.classList.add('has-mini');
+    drawPlayer();
   }
   function tick() {
     if (lp.hidden) return clearInterval(LP.timer);
@@ -697,14 +1007,16 @@
     const c = chById(LP.ch), p = onNow(c), n = p && nextOf(c, p), wk = workOf(p);
     const up = neighbor(c, -1), down = neighbor(c, 1);
     const rec = p && isRecorded(p);
-    lp.className = 'player lv-player' + (LP.paused ? ' is-paused' : '') + (LP.state ? ' is-blocked' : '');
+    lp.className = 'player lv-player' + (LP.mini ? ' mini' : '') + (LP.paused ? ' is-paused' : '') + (LP.state ? ' is-blocked' : '');
+    const pct = p ? Math.round((NOW - p.at) / p.len * 100) : 0;
     lp.innerHTML = `
       <div class="p-frame">${frameFor(c, p)}</div>
       <div class="p-scrim" aria-hidden="true"></div>
       <div class="p-top">
-        <button class="p-button" data-lv-p="close" aria-label="Back to the guide (stops watching)" title="Back to the guide">${icon('left')}</button>
+        <button class="p-button" data-lv-p="leave" aria-label="${LP.state ? 'Back to the guide' : 'Leave the player (it keeps playing)'}" title="${LP.state ? 'Back to the guide' : 'Leave the player'}">${icon(LP.state ? 'left' : 'minimize')}</button>
         <div class="p-titles lv-ptitles">${logo(c)}<div><h2>${esc(p?.title || c.name)}${rec ? ` <span class="lv-prec">${recMark(recNow(p) ? 'Recording' : 'Will record')}</span>` : ''}</h2><p>${esc(chLabel(c))}${p ? ` · ${progLine(p) ? esc(progLine(p)) + ' · ' : ''}${span(p.at, p.at + p.len)}` : ''}</p></div></div>
         <button class="p-button" data-lv-p="help" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">${icon('keyboard')}</button>
+        ${LP.state ? '' : `<button class="p-button" data-lv-p="stop" aria-label="Stop watching ${esc(c.name)}" title="Stop watching: frees the connection">${icon('close')}</button>`}
       </div>
       <div class="p-center"><button class="p-button p-big" data-lv-p="toggle" aria-label="${LP.paused ? 'Play' : 'Pause'}">${filled(LP.paused ? 'play' : 'pause')}</button></div>
       <div class="p-cornered lv-cornered"><div class="p-notice lv-failover" role="status" hidden></div></div>
@@ -735,9 +1047,17 @@
       </div>
       ${recordPanel(c, p)}
       ${playerGuide(c)}
-      <div class="p-overlay"${LP.state ? '' : ' hidden'}>${LP.state ? blockCard(c, p) : ''}</div>
+      <div class="p-overlay"${LP.state && LP.panel !== 'guide' ? '' : ' hidden'}>${LP.state && LP.panel !== 'guide' ? blockCard(c, p) : ''}</div>
       <div class="p-help" role="dialog" aria-modal="true" aria-labelledby="lv-help-title" hidden><div class="p-help-card"><div class="p-view-head"><h3 id="lv-help-title">Keyboard shortcuts</h3><button class="p-button" data-lv-p="help-close" aria-label="Close keyboard shortcuts">${icon('close')}</button></div>
-        <dl class="p-keys">${[['<kbd>Space</kbd> or <kbd>K</kbd>', 'Pause, or play from where you paused'], ['<kbd>J</kbd> and <kbd>L</kbd>, or <kbd>←</kbd> and <kbd>→</kbd>', 'Back or forward 10 seconds, within the pause buffer'], ['<kbd>E</kbd>', 'Back to live'], ['<kbd>Page Up</kbd> and <kbd>Page Down</kbd>', 'Channel up or down'], ['<kbd>G</kbd>', 'The guide over the picture'], ['<kbd>R</kbd>', 'Record'], ['<kbd>F</kbd>', 'Full screen'], ['<kbd>M</kbd>', 'Mute'], ['<kbd>Esc</kbd>', 'Close a panel, or back to the guide']].map(([k, d]) => `<div><dt>${k}</dt><dd>${d}</dd></div>`).join('')}</dl></div></div>
+        <dl class="p-keys">${[['<kbd>Space</kbd> or <kbd>K</kbd>', 'Pause, or play from where you paused'], ['<kbd>J</kbd> and <kbd>L</kbd>, or <kbd>←</kbd> and <kbd>→</kbd>', 'Back or forward 10 seconds, within the pause buffer'], ['<kbd>E</kbd>', 'Back to live'], ['<kbd>Page Up</kbd> and <kbd>Page Down</kbd>', 'Channel up or down'], ['<kbd>G</kbd>', 'The guide over the picture'], ['<kbd>R</kbd>', 'Record'], ['<kbd>F</kbd>', 'Full screen'], ['<kbd>M</kbd>', 'Mute'], ['<kbd>Esc</kbd>', 'Close a panel, or leave the player: it keeps playing small']].map(([k, d]) => `<div><dt>${k}</dt><dd>${d}</dd></div>`).join('')}</dl></div></div>
+      <div class="p-mini-bar lv-mini-bar">
+        <button class="p-mini-open" data-lv-p="expand"><span class="p-sr">Open the player: </span><strong>${esc(p?.title || c.name)}</strong><small>${esc(chLabel(c))} · <span class="lv-mini-state"></span></small></button>
+        <button class="p-button lv-mini-tolive" data-lv-p="live" aria-label="Back to live" title="Back to live" hidden>${icon('toLive')}<span>Live</span></button>
+        <button class="p-button" data-lv-p="toggle" aria-label="${LP.paused ? 'Play' : 'Pause'}">${filled(LP.paused ? 'play' : 'pause')}</button>
+        <button class="p-button p-mini-expand" data-lv-p="expand" aria-label="Open the player" title="Open the player">${icon('expand')}</button>
+        <button class="p-button" data-lv-p="stop" aria-label="Stop watching ${esc(c.name)}" title="Stop watching: frees the connection">${icon('close')}</button>
+        ${p ? `<span class="p-mini-progress" aria-hidden="true"><span style="width:${pct}%"></span></span>` : ''}
+      </div>
       <p class="p-sr" aria-live="polite" data-lv-live></p>`;
     drawSeek(); drawNotice();
     if (LP.panel === 'guide') lp.querySelector('.lv-pg-row.is-here')?.scrollIntoView({ block: 'center' });
@@ -762,6 +1082,9 @@
       ? `<span class="lv-behind">${fmtS(LP.behind)} behind</span><button type="button" class="lv-tolive" data-lv-p="live" title="Back to live (E)">${icon('toLive')}Back to live</button>`
       : `<span class="lv-islive"><i aria-hidden="true"></i>Live</span>`;
     lp.classList.toggle('is-behind', behind);
+    // The small player says the same: Live, or how far behind, with Back to live beside it.
+    const ms = lp.querySelector('.lv-mini-state');
+    if (ms) { ms.innerHTML = behind ? `<span class="lv-behind">${fmtS(LP.behind)} behind</span>` : `<span class="lv-islive"><i aria-hidden="true"></i>Live</span>`; lp.querySelector('.lv-mini-tolive').hidden = !behind; }
     lp.querySelector('[data-lv-p="fwd10"]')?.setAttribute('aria-disabled', String(!behind));
   }
   function drawNotice() {
@@ -809,7 +1132,8 @@
     // No connection free: who's using them, and Take over where the rules allow.
     const admin = mock.admin, me = mock.profile.id;
     const used = [
-      { ch: 'field1', who: 'alex', device: 'Living Room TV', what: 'watching', admin: false },
+      // A small player holds its connection like any other, so it's named and can be taken over.
+      LP.smallHolds ? { ch: 'field1', who: 'robin', device: 'Kitchen laptop', what: 'watching', admin: false, small: true } : { ch: 'field1', who: 'alex', device: 'Living Room TV', what: 'watching', admin: false },
       { ch: 'drama', who: 'simon', what: 'recording', title: 'Silo' },
     ];
     const rowsHtml = used.map(u => {
@@ -817,33 +1141,36 @@
       const name = u.what === 'recording' ? 'Recording' : admin || u.who === me ? nameOf(u.who) : 'Someone in your home';
       const can = u.what !== 'recording' && (u.who === me || (admin && !u.admin));
       const why = u.what === 'recording' ? 'A recording is never taken over' : can ? '' : 'Only they, or an administrator, can end it';
-      return `<li class="lv-conn">${logo(x)}<span class="lv-conn-text"><strong>${esc(chLabel(x))}</strong><small>${u.what === 'recording' ? `Recording ${esc(u.title)} until ${clock(pr.at + pr.len + 5)}` : `${esc(name)}${admin ? ` · ${esc(u.device)}` : ''} · ${esc(pr.title)}`}</small>${why ? `<small class="lv-conn-why">${esc(why)}</small>` : ''}</span>
+      return `<li class="lv-conn">${logo(x)}<span class="lv-conn-text"><strong>${esc(chLabel(x))}</strong><small>${u.what === 'recording' ? `Recording ${esc(u.title)} until ${clock(pr.at + pr.len + 5)}` : `${esc(name)}${admin ? ` · ${esc(u.device)}` : ''}${u.small ? ', in a small player' : ''} · ${esc(pr.title)}`}</small>${why ? `<small class="lv-conn-why">${esc(why)}</small>` : ''}</span>
         ${can ? `<button class="p-quiet lv-take" data-lv-p="take" data-ch="${u.ch}">Take over</button>` : ''}</li>`;
     }).join('');
     return `<div class="p-card lv-noconn" role="alert">${icon('alert', 'lv-card-icon')}<h3>No connection free for ${esc(c.name)}</h3>
       <p>${esc(c.name)} comes only from Northwind IPTV, which plays 2 channels at once. Both are in use:</p>
       <ul class="lv-conns">${rowsHtml}</ul>
-      ${admin ? '<p class="lv-noconn-note">Taking over stops Alex’s picture, and tells them why.</p>' : ''}
+      ${admin ? `<p class="lv-noconn-note">Taking over stops ${LP.smallHolds ? 'Robin’s small player' : 'Alex’s picture'}, and tells them why.</p>` : ''}
       <div class="p-card-actions"><button class="p-action" data-lv-p="pick">${icon('guide')}Choose another channel</button><button class="p-quiet" data-lv-p="retry">Try again</button></div></div>`;
   }
   function act(a, t) {
     const c = chById(LP.ch), p = onNow(c);
     const go = ch => { location.hash = `#live/watch/${ch.id}`; };
     switch (a) {
-      case 'close': return closePlayer(lastLive);
-      case 'toggle': LP.paused = !LP.paused; say(LP.paused ? 'Paused. The pause buffer keeps up to 5 minutes.' : LP.behind >= 2 ? `Playing, ${spokenS(LP.behind)} behind live.` : 'Playing live.'); return drawPlayer();
+      case 'close': case 'leave': location.hash = lastLive; return;
+      case 'stop': { const name = c.name; const wasMini = LP.mini; closePlayer(wasMini ? null : lastLive); if (wasMini) view.focus({ preventScroll: true }); announce(`Stopped ${name}. Its connection is free.`); return; }
+      case 'expand': location.hash = `#live/watch/${LP.ch}`; return;
+      case 'toggle': LP.paused = !LP.paused; say(LP.paused ? 'Paused. The pause buffer keeps up to 5 minutes.' : LP.behind >= 2 ? `Playing, ${spokenS(LP.behind)} behind live.` : 'Playing live.'); drawPlayer(); if (LP.mini) lp.querySelector('.lv-mini-bar [data-lv-p="toggle"]')?.focus(); return;
       case 'back10': LP.behind = Math.min(LP.buffer, LP.behind + 10); drawSeek(); return say(`${spokenS(LP.behind)} behind live.`);
       case 'fwd10': if (LP.behind < 2) return; LP.behind = Math.max(0, LP.behind - 10); drawSeek(); return say(LP.behind < 2 ? 'Live.' : `${spokenS(LP.behind)} behind live.`);
-      case 'live': LP.behind = 0; LP.paused = false; drawPlayer(); lp.querySelector('[data-lv-p="toggle"].p-play')?.focus(); return say('Back to live.');
+      case 'live': LP.behind = 0; LP.paused = false; drawPlayer(); lp.querySelector(LP.mini ? '.lv-mini-bar [data-lv-p="toggle"]' : '[data-lv-p="toggle"].p-play')?.focus(); return say('Back to live.');
       case 'ch-up': return go(neighbor(c, -1));
       case 'ch-down': return go(neighbor(c, 1));
       case 'guide': case 'record': LP.panel = LP.panel === a ? '' : a; drawPlayer(); (lp.querySelector(a === 'guide' ? '.lv-pg-row.is-here' : '#lv-record .p-row') || lp.querySelector(`[data-lv-p="${a}"]`))?.focus(); return;
-      case 'pick': LP.state = ''; LP.panel = 'guide'; drawPlayer(); lp.querySelector('.lv-pg-row')?.focus(); return;
+      // The channel stays blocked: the guide opens over its card, and closing the guide brings the card back.
+      case 'pick': LP.panel = 'guide'; drawPlayer(); lp.querySelector('.lv-pg-row')?.focus(); return;
       case 'panel-close': { const was = LP.panel; LP.panel = ''; drawPlayer(); lp.querySelector(`[data-lv-p="${was}"]`)?.focus(); return; }
       case 'rec-one': S.recording[p.id] = 'program'; LP.panel = ''; drawPlayer(); lp.querySelector('[data-lv-p="record"]')?.focus(); return say(`Recording ${p.title} to ${clock(p.at + p.len)}.`);
       case 'rec-series': S.recording[p.id] = 'series'; LP.panel = ''; drawPlayer(); lp.querySelector('[data-lv-p="record"]')?.focus(); return say(`Recording ${p.title}, now and every episode the guide shows.`);
       case 'unrecord': delete S.recording[p.id]; LP.panel = ''; drawPlayer(); return say('Not recording.');
-      case 'take': LP.state = ''; drawPlayer(); say(`Took over the connection from Field Sports 1. Playing ${c.name}.`); lp.querySelector('[data-lv-p="toggle"]')?.focus(); return;
+      case 'take': LP.state = ''; LP.smallHolds = false; drawPlayer(); say(`Took over the connection from Field Sports 1. Playing ${c.name}.`); lp.querySelector('[data-lv-p="toggle"]')?.focus(); return;
       case 'retry': return drawPlayer();
       case 'help': lp.querySelector('.p-help').hidden = false; lp.querySelector('[data-lv-p="help-close"]').focus(); return;
       case 'help-close': lp.querySelector('.p-help').hidden = true; lp.querySelector('[data-lv-p="help"]').focus(); return;
@@ -852,11 +1179,11 @@
       case 'tracks': return say('Audio and subtitles: English, stereo. Subtitles off.');
     }
   }
-  lp.addEventListener('click', e => { const t = e.target.closest('[data-lv-p]'); if (t && t.getAttribute('aria-disabled') !== 'true') { e.preventDefault(); act(t.dataset.lvP, t); } });
+  lp.addEventListener('click', e => { if (LP.mini && e.target.closest('.p-frame')) { act('expand'); return; } const t = e.target.closest('[data-lv-p]'); if (t && t.getAttribute('aria-disabled') !== 'true') { e.preventDefault(); act(t.dataset.lvP, t); } });
   document.addEventListener('keydown', e => {
-    if (lp.hidden || dlg.open || e.target.closest?.('input,select,textarea') || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (lp.hidden || LP.mini || dlg.open || e.target.closest?.('input,select,textarea') || e.metaKey || e.ctrlKey || e.altKey) return;
     const k = e.key;
-    if (k === 'Escape') { if (!lp.querySelector('.p-help').hidden) return act('help-close'); if (LP.panel) return act('panel-close'); return act('close'); }
+    if (k === 'Escape') { if (!lp.querySelector('.p-help').hidden) return act('help-close'); if (LP.panel) return act('panel-close'); return act('leave'); }
     const map = { ' ': 'toggle', k: 'toggle', K: 'toggle', j: 'back10', J: 'back10', l: 'fwd10', L: 'fwd10', e: 'live', E: 'live', g: 'guide', G: 'guide', r: 'record', R: 'record', m: 'mute', M: 'mute', ArrowLeft: 'back10', ArrowRight: 'fwd10', f: 'full', F: 'full', PageUp: 'ch-up', PageDown: 'ch-down', '?': 'help', ChannelUp: 'ch-up', ChannelDown: 'ch-down' };
     if (k === ' ' && e.target.closest?.('button,a')) return;
     // The arrows seek in the buffer only from the bar or with nothing focused; on a button they move focus (tv.js).
@@ -871,9 +1198,13 @@
     const [, sub = '', a = ''] = parts;
     view.classList.add('lv-page');
     // A rule opened from the player's Record opens over it; anything else leaves the player.
-    if (sub !== 'watch' && !(sub === 'rule' && !lp.hidden) && !lp.hidden) closePlayer(null);
+    if (sub !== 'watch' && !(sub === 'rule' && !lp.hidden && !LP.mini)) minimizePlayer();
     if (!limits().live) { view.innerHTML = notAllowed(); return; }
     if (S.noProviders) { view.innerHTML = notSetUp(); return; }
+    // A channel outside the profile's groups isn't there for it, even by its address.
+    const seen = id => { const c = chById(id); return !!c && visibleChannels().includes(c); };
+    if ((sub === 'watch' && !seen(a)) || (sub === 'program' && progById(a) && !seen(progById(a).ch))) { location.replace('#live'); return; }
+    if (sub === 'rule' && !limits().record) { location.replace('#live'); return; }
     if (sub === 'watch') {
       // The player covers the guide it came from.
       if (!view.querySelector('.lv-head')) { view.innerHTML = guidePage(); mountGuide(); }
@@ -917,7 +1248,13 @@
     if (prog) { e.preventDefault(); const p = progById(prog.dataset.lvProgram); if (!p) return; dlgReturn = prog; history.pushState(null, '', `#live/program/${p.id}`); shownHashFix(); programDialog(p); openDialog(); return; }
     const star = t.closest('[data-lv-star]');
     if (star) { const id = star.dataset.lvStar; S.favorites.has(id) ? S.favorites.delete(id) : S.favorites.add(id); const was = star.dataset.lvStar; redraw(); view.querySelector(`[data-lv-star="${was}"]`)?.focus(); return; }
-    const grp = t.closest('[data-lv-group]'); if (grp) { S.group = grp.dataset.lvGroup; return redraw(); }
+    if (t.closest('[data-lv-picker]')) { pickerDialog(); openDialog(); return; }
+    const pin = t.closest('[data-lv-pin]');
+    if (pin) { if (pin.getAttribute('aria-disabled') === 'true') return; const g = pin.dataset.lvPin; S.pinned = S.pinned.includes(g) ? S.pinned.filter(x => x !== g) : [...S.pinned, g]; return repick(g, pin.closest('details')?.dataset.lvRegion); }
+    const grp = t.closest('[data-lv-group]');
+    if (grp && dlg.contains(grp)) { S.group = grp.dataset.lvGroup; S.chShown = CH_PAGE; dlgReturn = null; dlg.close(); route(); const chip = view.querySelector(`.lv-groups [data-lv-group="${CSS.escape(S.group)}"]`); chip?.focus({ preventScroll: true }); chip?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); return; }
+    if (grp) { S.group = grp.dataset.lvGroup; S.chShown = CH_PAGE; return redraw(); }
+    if (t.closest('[data-lv-more]')) { S.chShown += CH_PAGE; const n = S.chShown - CH_PAGE; view.innerHTML = channelsPage(); view.querySelectorAll('.lv-card-main')[n]?.focus(); return; }
     const day = t.closest('[data-lv-day]'); if (day && day.getAttribute('aria-disabled') !== 'true') { location.hash = Number(day.dataset.lvDay) ? `#live/day-${day.dataset.lvDay}` : '#live'; return; }
     if (t.closest('[data-lv-now]')) { if (S.day) { location.hash = '#live'; return; } const sc = view.querySelector('.lv-guide-scroll'); sc?.scrollTo({ left: Math.max(0, nowLeft()), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); view.querySelector('.lv-cell.is-now')?.focus({ preventScroll: true }); return; }
     if (t.closest('[data-lv-clear]')) { S.find = ''; return redraw(); }
@@ -942,6 +1279,8 @@
     if (back) dlgReturn = view.querySelector(`[data-lv-program="${CSS.escape(back)}"]`) || dlgReturn;
   }
   document.addEventListener('input', e => {
+    const pq = e.target.closest('[data-lv-pickq]');
+    if (pq) { S.pickQ = pq.value; dlg.querySelector('[data-lv-pick-body]').innerHTML = pickerBody(); return; }
     const f = e.target.closest('[data-lv-find]'); if (!f) return;
     S.find = f.value; const pos = f.selectionStart;
     const sc = view.querySelector('.lv-guide-scroll')?.scrollLeft;
@@ -953,6 +1292,10 @@
     const cell = e.target.closest?.('.lv-cell, .lv-chan-link');
     // The guide moves its own focus, a remote's arrows too; at its edges tv.js takes over (to the toolbar and the rail).
     if (cell && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key) && moveInGuide(cell, e.key)) e.preventDefault();
+    // Numbers: "Channel 104", and it goes there when you stop typing, or at Enter.
+    if (cell && /^[0-9.]$/.test(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); clearTimeout(J.t); J.buf = (J.buf + e.key).slice(0, 6); jumpShow(`Channel <b>${esc(J.buf)}</b>`); J.t = setTimeout(jumpGo, 1300); return; }
+    if (cell && J.buf && e.key === 'Enter') { e.preventDefault(); jumpGo(); return; }
+    if (cell && J.buf && e.key === 'Escape') { clearTimeout(J.t); J.buf = ''; jumpShow(''); }
   });
 
   extraPages.live = {
@@ -960,7 +1303,8 @@
     active: 'live',
     render,
   };
-  renderHooks.push(parts => { if (parts[0] !== 'live') view.classList.remove('lv-page'); if (parts[0] !== 'live' && !lp.hidden) closePlayer(null); });
+  // Anywhere else the channel keeps playing small; a film or an episode starting stops it (one thing plays at a time).
+  renderHooks.push(parts => { if (parts[0] !== 'live') view.classList.remove('lv-page'); if (parts[0] === 'play') closePlayer(null); else if (parts[0] !== 'live') minimizePlayer(); });
   paintDestinations();
 
   /* ---------- On a work's page: a recording is a copy like any other ---------- */
@@ -986,7 +1330,7 @@
   }
   // Thursday's Ted Lasso (S4 E3) isn't in the library, so Priya's series rule wants it.
   { const e = (typeof shows !== 'undefined' ? shows : []).find(s => s.id === 'show-ted-lasso')?.seasons.find(s => s.number === 4)?.episodes.find(x => x[0] === 3); if (e) e[6] = { ...(e[6] || {}), missing: true }; }
-  window.boshLive = { PROVIDERS, GROUPS, CH, chById, programs, onNow, logo, icon, filled, clock, NOW, S, RULES, limits, clearPrograms, recMark, nameOf };
+  window.boshLive = { BIG, groupTag, groupLabel, groupPlain, PROVIDERS, GROUPS, CH, chById, programs, onNow, logo, icon, filled, clock, NOW, S, RULES, limits, clearPrograms, recMark, nameOf };
 
   /* ---------- The mockup's controls ---------- */
 
@@ -1009,9 +1353,18 @@
     <a href="#live/watch/seven/state-switching">A feed failing over</a>
     <a href="#live/watch/seven/state-failover">Switched to another feed</a>
     <a href="#live/watch/classics">No connection free</a>
+    <a href="#live/watch/classics/state-no-connection-small">No connection free: one is a small player’s</a>
     <a href="#live/watch/field1/state-taken-over">Taken over</a>
     <a href="#live/watch/racing">A channel offline</a>
+    <a href="#live/watch/seven" data-lv-mock-mini="0">The small player, live</a>
+    <a href="#live/watch/seven/state-behind" data-lv-mock-mini="84">The small player, behind live</a>
     <hr>
+    <fieldset class="mock-radios"><legend>A large lineup (Globe IPTV: 25,312 channels in 2,048 groups)</legend>
+      <label><input type="radio" name="mock-live-big" value="off"> Off</label>
+      <label><input type="radio" name="mock-live-big" value="chosen"> On, with the groups its import kept</label>
+      <label><input type="radio" name="mock-live-big" value="all"> On, with every group shown</label></fieldset>
+    <button type="button" data-lv-mock-fresh>A first look: no favorites, nothing watched or pinned</button>
+    <button type="button" data-lv-mock-pins>With 3 pinned groups</button>
     <label><input type="checkbox" id="mock-live-none"> No providers yet</label>
     <label><input type="checkbox" id="mock-live-out"> Schedules Direct lapsed (the guide runs out)</label>
     <p class="mock-note">Kids sees only the Kids group and doesn’t record; Theo doesn’t watch Live TV.</p>
@@ -1020,6 +1373,11 @@
     <button type="button" data-live-as="simon">See it as Simon</button>`);
   // Program links by their channel and day: the first on now.
   group.querySelectorAll('a[href^="#live/program/"]').forEach(a => { const c = chById(a.getAttribute('href').split('/')[2].split('-')[0]); const p = onNow(c); if (p) a.href = `#live/program/${p.id}`; });
+  // The small player: open the channel, then leave it for the guide.
+  group.querySelectorAll('[data-lv-mock-mini]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); location.hash = a.getAttribute('href'); setTimeout(() => { location.hash = '#live'; }, 60); }));
+  group.querySelector('[data-lv-mock-fresh]').onclick = () => { if (S.big === 'off') S.big = 'chosen'; S.favorites.clear(); S.recent = []; S.pinned = []; S.group = 'start'; group.querySelector(`[name=mock-live-big][value=${S.big}]`).checked = true; location.hash === '#live' ? route() : (location.hash = '#live'); };
+  group.querySelector('[data-lv-mock-pins]').onclick = () => { if (S.big === 'off') S.big = 'chosen'; S.pinned = ['US| Sport: Football', 'UK| News', 'US| Local: Northeast']; S.group = 'start'; group.querySelector(`[name=mock-live-big][value=${S.big}]`).checked = true; location.hash === '#live' ? route() : (location.hash = '#live'); };
+  group.querySelectorAll('[name=mock-live-big]').forEach(r => { r.checked = r.value === S.big; r.onchange = () => { S.big = r.value; S.group = S.big === 'off' ? 'all' : 'start'; clearPrograms(); paintDestinations(); route(); }; });
   group.querySelector('#mock-live-none').onchange = e => { S.noProviders = e.target.checked; paintDestinations(); route(); };
   group.querySelector('#mock-live-out').onchange = e => { S.guideOut = e.target.checked; clearPrograms(); route(); };
   group.addEventListener('click', e => { const as = e.target.closest('[data-live-as]'); if (!as) return; try { sessionStorage.setItem('bosh-profile', as.dataset.liveAs); } catch {} location.hash = '#live'; location.reload(); });

@@ -633,11 +633,43 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
     by program and channel, Home and End to a row's ends, Enter opens a
     program; a TV's remote moves the same way.
   - Choosing a program opens its detail; choosing a channel watches it.
+- **Many groups** ([live.md](live.md#a-large-lineup)). A row of group
+  pills holds a dozen groups. A lineup with more has **Groups** instead,
+  first in the row, beside the profile's own channels.
+  - **Groups** is a picker. It has a search across groups and regions,
+    then:
+    - Your channels, Favorites and Every channel, by number;
+    - the profile's pinned groups;
+    - groups with no region;
+    - each region, closed, with its groups and channel counts drawn when
+      it opens.
+
+    Choosing a group shows it, as a pill while it's chosen. A pin keeps a
+    group in the row, up to 8.
+  - **Your channels** is where the guide and Channels open. It's the
+    profile's Favorites, Recently watched and pinned groups, or its
+    administrators' Start here groups until it pins one.
+  - **A first look**: a profile with no favorites, nothing watched and
+    nothing pinned sees what to do first, above the Start here groups:
+    - how many channels there are;
+    - Browse groups, and that a channel's number can be typed;
+    - the channels watched most in the home this week.
+  - **Long lists draw what's in view.** A guide view of more than 120
+    channels draws the rows on screen and a few either side, in a scroll
+    of the whole list's height. It asks the server for each window
+    ([live.md](live.md#a-large-lineup)). The keyboard moves on through
+    rows not yet drawn, and keeps its one tab stop.
+  - **A number typed** on the guide (or a remote's number keys) shows
+    "Channel 104" and goes to that channel when typing stops, or at Enter.
+    The channel is shown in the view on screen if it's there, else in
+    Every channel. Find a channel takes numbers too, the exact one first.
 - **A program's detail**: its picture, time and channel; what it is from
   the guide; Watch (while on), Record and Record series (where the profile
   records), a link to its work when matched, and its other airings.
 - **Channels** as a grid with what's on now, for zapping, in the same
-  sections as the guide, each channel once.
+  sections as the guide, each channel once. In Your channels, each group
+  shows a dozen and "See all 312 in Sport". A group, or what Find found,
+  shows 60 at a time, with "Showing 60 of 412" and Show 60 more.
 - **Watching** a channel: the live player with the pause buffer (pause,
   rewind within it, back to live; [live.md](live.md#pausing-and-rewinding)),
   channel up and down, and the guide over the picture.
@@ -655,8 +687,19 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
   - Keys, beside the player's own: Page Up and Page Down change channel,
     E goes back to live, G opens the guide, R record; the arrows seek
     within the buffer.
-  - Leaving the player stops the channel: Live TV has no small player
-    (for now).
+  - **Leaving** the player while it plays shrinks it to the small player,
+    as a film's does: in a corner, above the bottom bar on phones. It
+    keeps the pause buffer and the place behind live. It shows the
+    program, the channel and its state: Live (a dot), or "1:24 behind"
+    with Back to live beside it. It has play and pause, Open the player,
+    and Stop.
+    - **Stop** (the small player's close, or the full player's) ends the
+      channel at once and frees its connection
+      ([live.md](live.md#connections)).
+    - A film or an episode starting stops the channel: one thing plays
+      at a time. Opening a channel stops a film's small player.
+    - A player showing a card (no connection free, offline, taken over)
+      has nothing playing, so leaving it stops it.
 - **A channel played as it comes**: where the decision is the feed as the
   provider sends it, one MPEG-TS stream, the browser plays it through
   mpegts.js, with these rules from Pley's live player:
@@ -698,7 +741,8 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
   and what, as far as the person may see), with **Take over** where the
   rules allow ([live.md](live.md#connections)); a viewer taken over or
   taken back sees why. Focus starts on Choose another channel, never on
-  Take over.
+  Take over. A small player's connection is listed like any other, with
+  "in a small player" after its device, and can be taken over.
 - **Recording**: from a program, record this or the series, with padding
   and how many to keep; the recordings list; rules, their conflicts by
   priority, and what's coming; recorded programs play from their work's
@@ -728,6 +772,18 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
   (the lineup: filters, merge, split, keep apart, a channel's own edit,
   feeds without a guide) and Groups (rename, merge, hide, reorder, A to Z
   per provider), with the pause buffer and the recordings folder.
+  - A large provider ([live.md](live.md#a-large-lineup)) adds a step
+    after Test: choose the regions and groups to bring in, starting from
+    the server's country, never everything. Later, its card has Choose
+    groups, and new groups arrive hidden.
+  - Channels come a page at a time (50), with filters by region, group,
+    state and provider, counts for the whole filter, Choose all matching
+    for Hide and Show, and Merge of 2 to 10.
+  - Groups come by region, with Show all and Hide all a region, and
+    Start here (up to 8) for profiles with no pins.
+  - Channels in Jellyfin apps: every shown channel, or only each
+    profile's Favorites and pinned groups
+    ([jellyfin.md](jellyfin.md)).
 - **Without a provider**: administrators see Live TV's empty page with Add
   a provider; others don't see Live TV until one is set up, and an
   address to it says Live TV isn't set up yet.
