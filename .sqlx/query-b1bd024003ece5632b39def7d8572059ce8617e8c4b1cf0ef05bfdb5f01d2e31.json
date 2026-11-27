@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT work_id AS \"w!: Uuid\" FROM work_states\n               WHERE profile_id = ?1 AND watched = 1 AND work_id IN (SELECT unhex(value) FROM json_each(?2))",
+  "describe": {
+    "columns": [
+      {
+        "name": "w!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "work_states",
+            "name": "work_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b1bd024003ece5632b39def7d8572059ce8617e8c4b1cf0ef05bfdb5f01d2e31"
+}

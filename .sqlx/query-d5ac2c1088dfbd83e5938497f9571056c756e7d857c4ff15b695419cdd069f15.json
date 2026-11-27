@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT rule_id AS \"r: Uuid\" FROM live_recordings WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "r: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "rule_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "d5ac2c1088dfbd83e5938497f9571056c756e7d857c4ff15b695419cdd069f15"
+}

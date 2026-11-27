@@ -195,6 +195,12 @@ impl Live {
             .await?;
         tx.commit().await?;
         self.rebuild().await?;
+        // Its programs matched to works, those not yet matched tried again:
+        // the catalog may have them now.
+        if let Err(err) = self.match_programs(Some(id)).await {
+            tracing::warn!(guide = %id, "a guide's programs can't be matched to works: {err}");
+        }
+        self.0.guides_read.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Ok(kept)
     }
 
@@ -226,7 +232,14 @@ impl Live {
                      season = excluded.season, episode = excluded.episode, year = excluded.year,
                      series_id = excluded.series_id, episode_id = excluded.episode_id,
                      original_air_date = excluded.original_air_date, new = excluded.new, live = excluded.live,
-                     rating = excluded.rating, seen = excluded.seen
+                     rating = excluded.rating, seen = excluded.seen,
+                     -- Another program at that time is matched again.
+                     work_id = CASE WHEN live_programs.title = excluded.title AND live_programs.subtitle IS excluded.subtitle
+                         AND live_programs.season IS excluded.season AND live_programs.episode IS excluded.episode
+                         AND live_programs.year IS excluded.year THEN live_programs.work_id END,
+                     matched = CASE WHEN live_programs.title = excluded.title AND live_programs.subtitle IS excluded.subtitle
+                         AND live_programs.season IS excluded.season AND live_programs.episode IS excluded.episode
+                         AND live_programs.year IS excluded.year THEN live_programs.matched ELSE 0 END
                  WHERE live_programs.seen != excluded.seen",
                 id,
                 p.channel.0,

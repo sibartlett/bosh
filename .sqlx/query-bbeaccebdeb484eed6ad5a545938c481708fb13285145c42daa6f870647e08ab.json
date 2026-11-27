@@ -1,11 +1,44 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT p.start, p.stop, p.title, p.subtitle, p.description, p.categories, p.season, p.episode,\n                      p.year, p.new, p.live, p.rating\n               FROM live_channels c JOIN live_programs p ON p.guide = c.guide AND p.channel = c.guide_channel\n               WHERE c.id = ?1 AND p.stop > ?2 AND p.start < ?3\n               ORDER BY p.start LIMIT 500",
+  "query": "SELECT c.id AS \"channel: Uuid\", c.name AS channel_name, c.group_id AS \"group_id: Uuid\",\n                      p.start, p.stop, p.title, p.subtitle, p.description, p.categories, p.season, p.episode,\n                      p.year, p.series_id, p.episode_id, p.original_air_date, p.new, p.work_id AS \"work: Uuid\"\n               FROM live_programs p JOIN live_channels c ON c.guide = p.guide AND c.guide_channel = p.channel\n               WHERE (p.title = ?1 COLLATE NOCASE OR (?2 IS NOT NULL AND p.series_id = ?2))\n                 AND p.stop > ?3 AND c.shown = 1\n               ORDER BY p.start, c.rank\n               LIMIT 5000",
   "describe": {
     "columns": [
       {
-        "name": "start",
+        "name": "channel: Uuid",
         "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "channel_name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "group_id: Uuid",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "group_id"
+          }
+        }
+      },
+      {
+        "name": "start",
+        "ordinal": 3,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -16,7 +49,7 @@
       },
       {
         "name": "stop",
-        "ordinal": 1,
+        "ordinal": 4,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -27,7 +60,7 @@
       },
       {
         "name": "title",
-        "ordinal": 2,
+        "ordinal": 5,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -38,7 +71,7 @@
       },
       {
         "name": "subtitle",
-        "ordinal": 3,
+        "ordinal": 6,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -49,7 +82,7 @@
       },
       {
         "name": "description",
-        "ordinal": 4,
+        "ordinal": 7,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -60,7 +93,7 @@
       },
       {
         "name": "categories",
-        "ordinal": 5,
+        "ordinal": 8,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -71,7 +104,7 @@
       },
       {
         "name": "season",
-        "ordinal": 6,
+        "ordinal": 9,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -82,7 +115,7 @@
       },
       {
         "name": "episode",
-        "ordinal": 7,
+        "ordinal": 10,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -93,7 +126,7 @@
       },
       {
         "name": "year",
-        "ordinal": 8,
+        "ordinal": 11,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -103,8 +136,41 @@
         }
       },
       {
+        "name": "series_id",
+        "ordinal": 12,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_programs",
+            "name": "series_id"
+          }
+        }
+      },
+      {
+        "name": "episode_id",
+        "ordinal": 13,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_programs",
+            "name": "episode_id"
+          }
+        }
+      },
+      {
+        "name": "original_air_date",
+        "ordinal": 14,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_programs",
+            "name": "original_air_date"
+          }
+        }
+      },
+      {
         "name": "new",
-        "ordinal": 9,
+        "ordinal": 15,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -114,24 +180,13 @@
         }
       },
       {
-        "name": "live",
-        "ordinal": 10,
-        "type_info": "Integer",
+        "name": "work: Uuid",
+        "ordinal": 16,
+        "type_info": "Blob",
         "origin": {
           "Table": {
             "table": "live_programs",
-            "name": "live"
-          }
-        }
-      },
-      {
-        "name": "rating",
-        "ordinal": 11,
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "live_programs",
-            "name": "rating"
+            "name": "work_id"
           }
         }
       }
@@ -142,6 +197,9 @@
     "nullable": [
       false,
       false,
+      true,
+      false,
+      false,
       false,
       true,
       true,
@@ -149,10 +207,12 @@
       true,
       true,
       true,
-      false,
+      true,
+      true,
+      true,
       false,
       true
     ]
   },
-  "hash": "4b1c2dcac83daf35f80fc844d1413210c11e9bcd17f3e974950e3c8736389e6d"
+  "hash": "bbeaccebdeb484eed6ad5a545938c481708fb13285145c42daa6f870647e08ab"
 }

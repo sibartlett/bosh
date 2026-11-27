@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT copies AS \"copies!: i64\" FROM library_works WHERE library_id = ?1 AND work_id = ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "copies!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "library_works",
+            "name": "copies"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "35f59f7e86dd4f7cd709fe4ac43fd167a2cde99d65931ebb5c020dada1ec3cc0"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE works SET summary = ?2, seq = ?3,\n                     field_sources = json_set(field_sources, '$.summary', 'generated')\n                 WHERE id = ?1 AND summary IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "06caecb613b6bd441dc6eaf80b03f0ba82c105fec2664ba0ce48728a92baa89a"
+}

@@ -7,8 +7,11 @@ its favorites and pins ([As built](#as-built)). Built (wave 2, server
 only): tuning, who gets a connection and taking one over, and the pause
 buffer ([As built: tuning](#as-built-tuning)). Built: Settings → Live TV
 in the web client, and Live TV in Jellyfin's apps, recordings apart
-([jellyfin.md](jellyfin.md#live-tv)). The player, recordings and Live TV
-through sources are to come.
+([jellyfin.md](jellyfin.md#live-tv)). Built (wave 3, server only):
+programs matched to works, recording rules, the schedule and its
+conflicts, and recordings imported into libraries ([As built:
+recordings](#as-built-recordings)). The player and Live TV through
+sources are to come.
 Meets LIVE-1 to LIVE-6 in the [overview](overview.md#live-tv-live). Starts
 from Pley's Live TV (its `livetv` module and the Live TV part of its API
 doc), and changes how providers combine.
@@ -294,9 +297,9 @@ Wave 1 settled these:
   goes when the connection does.
 - **Limits.** A profile's Live TV groups are `live_groups` in its limits
   (null for every group), within its main profile's as libraries are.
-- **Programs matched to works** aren't yet: programs keep what matching
-  will read (series and episode ids and numbers, a title and year), and
-  matching joins the metadata providers' work in a later wave.
+- **Programs matched to works** after each guide refresh
+  ([As built: recordings](#as-built-recordings)): a program's `work` is
+  the catalog's episode or movie it is, when the catalog has one.
 
 ## The guide
 
@@ -617,6 +620,86 @@ Wave 2 settled these:
   as missed with the reason. Conflicts are worked out as soon as the guide
   shows them, and listed ahead of time in the schedule, so people can change
   a priority or a rule before it happens.
+
+### As built: recordings
+
+In `crates/live/src/recordings` and `crates/live/src/matching.rs`, with
+the routes in `crates/api/src/live_recordings.rs`.
+
+- **Matching.** After each guide refresh, its programs not yet matched are
+  looked up in the catalog (`Catalog::find_work`): by the guide's ids, then
+  by title (or original title or alias) and year within one, an
+  identified work first, and for an episode by its numbers, its air date or
+  its title under the show found. A program is matched once, and again
+  only when its title, subtitle, numbers or year change. Nothing is made
+  for a program that matches nothing until a rule records it: then its
+  want makes the work from the guide's metadata (an episode under its show,
+  made too if missing), which the metadata matcher may identify later.
+- **Rules** (`/live/rules`): made from an airing (channel and start) into
+  one of the profile's libraries (a shows library for episodes, a movies
+  library for movies); kinds `program`, `series`, `new`, `movie`; padding
+  0 to 3 hours each side; keep `all`, `latest` (1 to 1,000) or `watched`;
+  priority `lowest` to `highest`, `normal` by default; a series on one
+  channel or on any. A series is the guide's series id where it has one,
+  else the title. At most 1,000 rules a profile.
+- **Wants**, the minimal form of [automation.md](automation.md#wants):
+  each scheduled recording wants its work, with the rule as its reason. A
+  copy arriving meets every want of the work (from a recording or a scan);
+  a recording missed or failed marks its want missed; a canceled one drops
+  it. A wanted work joins its library only once its copy arrives, so
+  listings never show works with nothing to play. Radarr, Sonarr and
+  requests are left out.
+- **The schedule** (`/live/schedule`, at most 15 days at a time) is worked
+  out when a rule changes, after each guide refresh, and every 5 minutes.
+  Each rule's airings in the guide ahead are its candidates (the airing it
+  was made from first); a program already recorded, canceled, or (for a
+  series or movie) already in the library is skipped. Two rules recording
+  the same work into the same library share one recording: the second
+  `shares` the first and gets its copy. A program the library gets
+  meanwhile comes off the schedule. Recordings are placed in order: those under way first,
+  then by priority, start, and the rule's age. A recording fits when every
+  provider can still give each channel recording at once a connection
+  (recordings on one channel share it); one that doesn't fit moves to its
+  next airing that does (`moved_from`), else is a `conflict` with the
+  recordings it lost to. A member sees another's recording in a conflict
+  only as "another recording", with no title or channel.
+- **States**: `scheduled`, `conflict`, `recording`, `recorded`, `missed`,
+  `failed`, `canceled` and `deleted`, with a `reason` for the conflict,
+  miss or failure: `conflict` (another recording took its connection),
+  `no_feed` (the channel has no feed with a connection), `not_started`,
+  `no_connection`, `offline`, `channel_gone`, `folder` (the recordings folder can't be
+  written), `no_data`, `import`, `stopped` (deleted while it recorded). Ended recordings older than 30
+  days, and their met or missed wants, are forgotten.
+- **Recording** claims a connection with `Tuning::record`, which comes
+  first and is never taken over, and fails over between the channel's
+  feeds. When every feed fails it retries each minute until the end,
+  marking the recording `incomplete`; a server stopping pauses it and
+  takes it up at the next start. The file is written to
+  `<folder>/.partial/<id>.ts`.
+- **The recordings folder** is `recordings_folder` in Live TV's settings
+  (`/live/settings`): an absolute path, made if missing; empty for the
+  default, `recordings/` in the data folder.
+- **Import.** A finished file moves to
+  `<folder>/<library>/<Show>/Season NN/<Show> - SxxEyy - <subtitle>.ts`
+  (or `<Movie (Year)>/<Movie (Year)>.ts`), `<folder>/<library>` becomes a
+  location of the library, and the file is added as a `recorded` copy of
+  the work that scans keep (`work_by_owner`). It is then probed and the
+  library's metadata matched, as a scan's new files are. A file that
+  can't be imported stays in `.partial`, the recording `failed` with
+  `reason: import`, until it's deleted.
+- **Keep** runs after each import and every 5 minutes: `latest` deletes
+  the rule's oldest recordings past *n*; `watched` deletes those the rule's
+  profile has watched. Deleting a recording (`DELETE /live/recordings/{id}`)
+  removes its copy and its file in the recordings folder; one scheduled
+  comes off the schedule and isn't scheduled again.
+- **Access.** Every route needs Live TV's `watch` and `record` in the
+  profile's limits (`live_tv.record`), except an administrator's; a rule
+  needs a library and channel the profile sees. A profile that loses
+  `record` keeps its rules, but they schedule nothing.
+- **Events**: `recording_changed` (a recording's id and state) and
+  `schedule_changed`, to the recording's profile and administrators.
+- **Not yet**: a main profile managing its other profiles' rules; recordings
+  in Activity; the wanted list and calendar of automation.md; ad breaks.
 
 ## Live TV through sources
 

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE wants SET state = ?2, note = ?3, \"until\" = COALESCE(?4, \"until\"), ended = ?5, seq = ?6\n               WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "f70f289c94e429200f33cfd8401cd2325bd0b7fcfe228827be7a82d959e032d8"
+}

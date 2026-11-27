@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT profile_id AS \"profile: Uuid\", keep, keep_count FROM live_rules WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "profile: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_rules",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "name": "keep",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_rules",
+            "name": "keep"
+          }
+        }
+      },
+      {
+        "name": "keep_count",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_rules",
+            "name": "keep_count"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "8b68fc229a580bfc40fbbcd3ebf99922da0d54050bc6904221f3469e89daf341"
+}

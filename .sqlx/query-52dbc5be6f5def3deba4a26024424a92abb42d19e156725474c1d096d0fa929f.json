@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_rules SET\n                 library_id = COALESCE(?2, library_id),\n                 only_channel = CASE WHEN ?3 THEN ?4 ELSE only_channel END,\n                 padding_before = COALESCE(?5, padding_before),\n                 padding_after = COALESCE(?6, padding_after),\n                 keep = ?7, keep_count = ?8,\n                 priority = COALESCE(?9, priority)\n             WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 9
+    },
+    "nullable": []
+  },
+  "hash": "52dbc5be6f5def3deba4a26024424a92abb42d19e156725474c1d096d0fa929f"
+}

@@ -1,0 +1,666 @@
+//! Recordings against M3U playlists, streams and an XMLTV guide served
+//! locally, the clock moved on by hand: programs matched to works, series
+//! rules skipping what the library has, conflicts moved to another airing
+//! or missed, a feed failing over mid-recording, the import as a copy,
+//! keeping, and what each profile sees.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::collections::HashMap;
+use std::fmt::Write as _;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::Router;
+use axum::body::Body;
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use catalog::{Catalog, EpisodeGuess, FileFacts, Guess, NewLibrary, NewLocation, NewPart};
+use context::{Clock, Context, ManualClock, SystemRandom};
+use integrations::{Connections, Registry, Role, SecretKey};
+use live::recordings::{
+    Asker, Keep, NewRule, Priority, RecordTimings, RecordingChange, RecordingState, RecordingView, Recordings,
+    RuleChange, RuleKind,
+};
+use live::tuning::{Timings, Tuning};
+use live::{Filter, Live, ProviderChange, Seeing};
+use live_api::ts::fake;
+use uuid::Uuid;
+
+/// The clock's start: 2027-01-15 08:00 UTC.
+const T0: i64 = 1_800_000_000_000;
+const MINUTE: i64 = 60_000;
+
+#[derive(Default)]
+struct Served {
+    lists: Mutex<HashMap<String, String>>,
+    guide: Mutex<String>,
+    failing: Mutex<Vec<String>>,
+    asked: Mutex<HashMap<String, usize>>,
+}
+
+type Shared = Arc<Served>;
+
+async fn list(State(s): State<Shared>, Path(name): Path<String>) -> String {
+    s.lists.lock().unwrap().get(name.trim_end_matches(".m3u")).cloned().unwrap_or_default()
+}
+
+async fn guide(State(s): State<Shared>) -> Response {
+    ([("content-type", "application/xml")], s.guide.lock().unwrap().clone()).into_response()
+}
+
+async fn stream(State(s): State<Shared>, Path(name): Path<String>) -> Response {
+    let key = name.trim_end_matches(".ts").to_owned();
+    *s.asked.lock().unwrap().entry(key.clone()).or_default() += 1;
+    if s.failing.lock().unwrap().contains(&key) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let body = futures_util::stream::unfold(0u8, move |n| {
+        let s = s.clone();
+        let key = key.clone();
+        async move {
+            if s.failing.lock().unwrap().contains(&key) {
+                return None;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            Some((Ok::<_, std::io::Error>(bytes::Bytes::from(fake::gop(n, 3))), n.wrapping_add(1)))
+        }
+    });
+    ([("content-type", "video/mp2t")], Body::from_stream(body)).into_response()
+}
+
+struct Setup {
+    dir: tempfile::TempDir,
+    clock: Arc<ManualClock>,
+    db: db::Db,
+    live: Live,
+    catalog: Catalog,
+    recordings: Recordings,
+    served: Shared,
+    base: String,
+    shows: Uuid,
+    movies: Uuid,
+    shows_location: Uuid,
+}
+
+/// A program in the guide: channel id, minutes from T0, minutes long,
+/// title, then XMLTV's other elements.
+struct P<'a>(&'a str, i64, i64, &'a str, &'a str);
+
+fn xmltv_time(ms: i64) -> String {
+    jiff::Timestamp::from_millisecond(ms).unwrap().strftime("%Y%m%d%H%M%S +0000").to_string()
+}
+
+async fn setup() -> Setup {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let served = Shared::default();
+    *served.guide.lock().unwrap() = "<?xml version=\"1.0\"?><tv></tv>".into();
+    let app = Router::new()
+        .route("/{name}", get(list))
+        .route("/g/guide.xml", get(guide))
+        .route("/s/{name}", get(stream))
+        .with_state(served.clone());
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let mut registry = Registry::new();
+    registry.register(Arc::new(live_m3u::M3u)).unwrap();
+    registry.register(Arc::new(live_xmltv::Xmltv)).unwrap();
+    registry.register(Arc::new(sources_local::Local)).unwrap();
+    let clock = Arc::new(ManualClock::at_unix_secs(u64::try_from(T0 / 1000).unwrap()));
+    let context = Context::new(clock.clone(), Arc::new(SystemRandom));
+    let connections =
+        Connections::new(context.clone(), db.clone(), registry, SecretKey::derive(&[3; 32]), dir.path().join("cache"));
+    let live = Live::new(context.clone(), db.clone(), connections.clone());
+    let timings = Timings {
+        tune_wait: Duration::from_secs(3),
+        first_bytes: Duration::from_secs(3),
+        backoff: Duration::from_millis(5),
+        attempts: 2,
+        sweep_every: Duration::from_secs(3600),
+        retry_every: Duration::from_secs(3600),
+        ..Timings::default()
+    };
+    let tuning = Tuning::new(live.clone(), dir.path().join("cache/live"), None, timings);
+    let catalog = Catalog::new(context.clone(), db.clone());
+    let recordings = Recordings::new(
+        tuning,
+        catalog.clone(),
+        None,
+        None,
+        dir.path().join("recordings"),
+        RecordTimings { poll: Duration::from_millis(10), ..RecordTimings::default() },
+    );
+    let local = sources_local::this_computer(&connections).await.unwrap();
+    let library = |name: &str, kind: &str| {
+        let root = dir.path().join(name);
+        std::fs::create_dir_all(&root).unwrap();
+        NewLibrary {
+            name: name.into(),
+            kind: kind.into(),
+            language: "en".into(),
+            country: "GB".into(),
+            locations: vec![NewLocation { connection: local, root: root.to_string_lossy().into_owned() }],
+        }
+    };
+    let shows = catalog.add_library(library("Shows", "shows")).await.unwrap();
+    let movies = catalog.add_library(library("Movies", "movies")).await.unwrap();
+    let mut tx = db.write().await.unwrap();
+    for (n, role) in [(1u128, 1), (2, 3), (3, 3)] {
+        sqlx::query("INSERT INTO accounts (id, name, created) VALUES (?1, ?2, 0)")
+            .bind(Uuid::from_u128(n))
+            .bind(format!("a{n}"))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO profiles (id, account_id, name, role, main, created) VALUES (?1, ?2, ?3, ?4, 1, 0)")
+            .bind(Uuid::from_u128(100 + n))
+            .bind(Uuid::from_u128(n))
+            .bind(format!("p{n}"))
+            .bind(role)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    Setup {
+        shows_location: shows.locations[0].id,
+        shows: shows.library.id,
+        movies: movies.library.id,
+        dir,
+        clock,
+        db,
+        live,
+        catalog,
+        recordings,
+        served,
+        base,
+    }
+}
+
+/// The owner (an administrator) and two members.
+fn owner() -> Asker {
+    Asker { profile: Uuid::from_u128(101), admin: true }
+}
+fn sam() -> Asker {
+    Asker { profile: Uuid::from_u128(102), admin: false }
+}
+fn kim() -> Asker {
+    Asker { profile: Uuid::from_u128(103), admin: false }
+}
+
+impl Setup {
+    /// A provider serving `entries` (name, guide id), its feeds' addresses
+    /// named after its name and theirs, with the guide.
+    async fn provider(&self, name: &str, entries: &[(&str, &str)], limit: i64) -> Uuid {
+        let mut text = format!("#EXTM3U url-tvg=\"{}/g/guide.xml\"\n", self.base);
+        for (feed, id) in entries {
+            let key: String = format!("{name}{feed}").chars().filter(char::is_ascii_alphanumeric).collect();
+            let _ = writeln!(text, "#EXTINF:-1 tvg-id=\"{id}\" group-title=\"All\",{feed}\n{}/s/{key}.ts", self.base);
+        }
+        self.served.lists.lock().unwrap().insert(name.into(), text);
+        let connections = self.live.connections();
+        let m3u = connections.registry().get("m3u").unwrap().clone();
+        let settings = serde_json::json!({ "address": format!("{}/{name}.m3u", self.base) });
+        let info = connections.store().create(m3u.as_ref(), name, &[Role::LiveProvider], settings).await.unwrap();
+        connections.open(info.id).await.unwrap();
+        self.live.adopt().await.unwrap();
+        self.live.refresh(info.id).await.unwrap();
+        let change = ProviderChange { connection_limit: Some(limit), reserve: Some(0), ..Default::default() };
+        self.live.change_provider(info.id, change).await.unwrap();
+        info.id
+    }
+
+    /// Serves `programs` as the guide and reads every guide again.
+    async fn guide(&self, programs: &[P<'_>]) {
+        let mut xml = String::from("<?xml version=\"1.0\"?><tv>");
+        let mut channels: Vec<&str> = programs.iter().map(|p| p.0).collect();
+        channels.sort_unstable();
+        channels.dedup();
+        for c in channels {
+            let _ = write!(xml, "<channel id=\"{c}\"><display-name>{c}</display-name></channel>");
+        }
+        for p in programs {
+            let _ = write!(
+                xml,
+                "<programme start=\"{}\" stop=\"{}\" channel=\"{}\"><title>{}</title>{}</programme>",
+                xmltv_time(T0 + p.1 * MINUTE),
+                xmltv_time(T0 + (p.1 + p.2) * MINUTE),
+                p.0,
+                p.3,
+                p.4
+            );
+        }
+        xml.push_str("</tv>");
+        *self.served.guide.lock().unwrap() = xml;
+        for guide in self.live.all_guides().await.unwrap() {
+            // The first refresh after it opened reads the copy it opened
+            // with; the next fetches it.
+            self.live.refresh_guide(guide).await.unwrap();
+            self.live.refresh_guide(guide).await.unwrap();
+        }
+    }
+
+    async fn channel(&self, name: &str) -> Uuid {
+        let seeing = Seeing { profile: Uuid::from_u128(1), groups: None };
+        let page = self.live.channels_for(&seeing, &Filter::default(), None, 200).await.unwrap();
+        page.items.into_iter().find(|c| c.name == name).unwrap_or_else(|| panic!("no channel {name}")).id
+    }
+
+    fn rule(kind: RuleKind, channel: Uuid, at: i64, library: Uuid) -> NewRule {
+        NewRule {
+            kind,
+            channel,
+            start: T0 + at * MINUTE,
+            library,
+            only_this_channel: false,
+            padding_before: None,
+            padding_after: None,
+            keep: None,
+            keep_latest: None,
+            priority: None,
+        }
+    }
+
+    async fn schedule(&self, asker: &Asker) -> Vec<RecordingView> {
+        self.recordings.schedule_of(asker, T0 - 600 * MINUTE, T0 + 7 * 1440 * MINUTE).await.unwrap()
+    }
+
+    /// An episode in the shows library, as a scan would add it.
+    async fn have_episode(&self, show: &str, season: i64, episode: i64) -> Uuid {
+        let path = format!("{show}/Season {season:02}/{show} - S{season:02}E{episode:02}.mkv");
+        let guess = Guess {
+            kind: "episode",
+            title: show.into(),
+            year: None,
+            ids: Vec::new(),
+            edition: None,
+            episode: Some(EpisodeGuess {
+                season: Some(season),
+                numbers: vec![episode],
+                absolute: false,
+                date: None,
+                title: None,
+                show_folder: show.into(),
+            }),
+        };
+        let facts = FileFacts { path, size: 1, modified: None, version: None, fingerprint: None };
+        self.catalog.add_copy(self.shows_location, vec![NewPart { file: facts, position: 1 }], &guess).await.unwrap()
+    }
+
+    /// Moves the clock to `minutes` from T0 and looks recordings over.
+    async fn at(&self, minutes: i64) {
+        let now = i64::try_from(self.clock.now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis()).unwrap();
+        let to = T0 + minutes * MINUTE;
+        if to > now {
+            self.clock.advance(Duration::from_millis(u64::try_from(to - now).unwrap()));
+        }
+        self.recordings.tick().await.unwrap();
+    }
+
+    async fn state_of(&self, id: Uuid) -> RecordingState {
+        let state: String = sqlx::query_scalar("SELECT state FROM live_recordings WHERE id = ?1")
+            .bind(id)
+            .fetch_one(self.db.read())
+            .await
+            .unwrap();
+        match state.as_str() {
+            "scheduled" => RecordingState::Scheduled,
+            "conflict" => RecordingState::Conflict,
+            "recording" => RecordingState::Recording,
+            "recorded" => RecordingState::Recorded,
+            "missed" => RecordingState::Missed,
+            "failed" => RecordingState::Failed,
+            "canceled" => RecordingState::Canceled,
+            _ => RecordingState::Deleted,
+        }
+    }
+
+    async fn until_state(&self, id: Uuid, state: RecordingState) {
+        for _ in 0..300 {
+            if self.state_of(id).await == state {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("never {state:?}, still {:?}", self.state_of(id).await);
+    }
+
+    fn asked(&self, key: &str) -> usize {
+        self.served.asked.lock().unwrap().get(key).copied().unwrap_or(0)
+    }
+
+    /// Records the scheduled recording `id` through: its start, a while
+    /// of bytes, its end.
+    async fn record_through(&self, id: Uuid) {
+        let (start, stop): (i64, i64) = sqlx::query_as("SELECT start, stop FROM live_recordings WHERE id = ?1")
+            .bind(id)
+            .fetch_one(self.db.read())
+            .await
+            .unwrap();
+        self.at((start - T0) / MINUTE).await;
+        self.until_state(id, RecordingState::Recording).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        self.at((stop - T0) / MINUTE).await;
+        self.until_state(id, RecordingState::Recorded).await;
+    }
+}
+
+/// Waits until `changes` tells of recording `id` reaching `state`.
+async fn until_told(changes: &mut tokio::sync::broadcast::Receiver<RecordingChange>, id: Uuid, state: RecordingState) {
+    let told = async {
+        loop {
+            match changes.recv().await {
+                Ok(RecordingChange::Changed { recording, state: now, .. }) if recording == id && now == state => return,
+                Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => panic!("the changes ended"),
+            }
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(30), told)
+        .await
+        .unwrap_or_else(|_| panic!("never told {id} is {state:?}"));
+}
+
+const EPISODE: &str = "<episode-num system=\"xmltv_ns\">0.1.</episode-num>";
+
+#[tokio::test]
+async fn programs_are_matched_to_works_and_unmatched_ones_get_one_when_wanted() {
+    let s = setup().await;
+    s.provider("a", &[("One", "one.uk")], 2).await;
+    let episode = s.have_episode("Doctor Who", 1, 2).await;
+    s.guide(&[
+        P("one.uk", 0, 60, "Doctor Who", EPISODE),
+        P("one.uk", 60, 60, "Unknown Show", "<sub-title>Pilot</sub-title>"),
+    ])
+    .await;
+    let one = s.channel("One").await;
+    let seeing = Seeing { profile: Uuid::from_u128(101), groups: None };
+    let page = s.live.guide_for(&seeing, &Filter::default(), None, 10, T0, T0 + 180 * MINUTE).await.unwrap();
+    let programs = &page.rows[0].programs;
+    assert_eq!(programs[0].work, Some(episode), "S01E02 is the library's episode");
+    assert_eq!(programs[1].work, None, "nothing in the catalog is the other");
+
+    // Wanted, the unmatched program becomes a work of its own, with the
+    // guide's title.
+    let rule = s.recordings.add_rule(&owner(), Setup::rule(RuleKind::Program, one, 60, s.shows)).await.unwrap();
+    let planned = s.schedule(&owner()).await;
+    assert_eq!(planned.len(), 1);
+    let work = planned[0].work.expect("a work made for it");
+    let title: String =
+        sqlx::query_scalar("SELECT title FROM works WHERE id = ?1").bind(work).fetch_one(s.db.read()).await.unwrap();
+    assert_eq!(title, "Pilot");
+    let want: (String, String) = sqlx::query_as("SELECT state, reason FROM wants WHERE rule_id = ?1")
+        .bind(rule.id)
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    assert_eq!(want, ("wanted".into(), "recording".into()));
+}
+
+#[tokio::test]
+async fn a_series_rule_records_each_episode_once_and_skips_those_in_the_library() {
+    let s = setup().await;
+    s.provider("a", &[("One", "one.uk")], 2).await;
+    s.have_episode("Doctor Who", 1, 1).await;
+    let ep = |n: u32| format!("<episode-num system=\"xmltv_ns\">0.{}.</episode-num>", n - 1);
+    let (e1, e2, e3) = (ep(1), ep(2), ep(3));
+    s.guide(&[
+        P("one.uk", 60, 60, "Doctor Who", &e1),
+        P("one.uk", 120, 60, "Doctor Who", &e2),
+        P("one.uk", 600, 60, "Doctor Who", &e2),
+        P("one.uk", 700, 60, "Doctor Who", &format!("{e3}<new/>")),
+        P("one.uk", 800, 60, "Something Else", ""),
+    ])
+    .await;
+    let one = s.channel("One").await;
+    s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Series, one, 120, s.shows)).await.unwrap();
+    let planned = s.schedule(&sam()).await;
+    let got: Vec<(Option<i64>, i64)> = planned.iter().map(|r| (r.episode, (r.program_start - T0) / MINUTE)).collect();
+    assert_eq!(got, vec![(Some(2), 120), (Some(3), 700)], "not S01E01, which the library has; S01E02 once");
+
+    // New episodes only: just the one the guide marks new.
+    s.recordings.add_rule(&kim(), Setup::rule(RuleKind::New, one, 700, s.shows)).await.unwrap();
+    let kims = s.schedule(&kim()).await;
+    assert_eq!(kims.iter().map(|r| r.episode).collect::<Vec<_>>(), vec![Some(3)]);
+    // Two rules want S01E03: one records it for both.
+    assert!(
+        kims[0].shares.is_none() || planned.iter().all(|p| Some(p.id) != kims[0].shares),
+        "Sam's isn't named to Kim"
+    );
+}
+
+#[tokio::test]
+async fn conflicts_go_by_priority_move_to_another_airing_or_are_missed() {
+    let s = setup().await;
+    s.provider("a", &[("News", "news.uk"), ("Films", "films.uk"), ("Kids", "kids.uk")], 1).await;
+    s.guide(&[
+        P("news.uk", 60, 60, "Big Match", ""),
+        P("films.uk", 90, 60, "Drama", "<sub-title>Part One</sub-title>"),
+        P("films.uk", 400, 60, "Drama", "<sub-title>Part One</sub-title>"),
+        P("kids.uk", 60, 30, "Cartoon", "<sub-title>Only Once</sub-title>"),
+    ])
+    .await;
+    let (news, films, kids) = (s.channel("News").await, s.channel("Films").await, s.channel("Kids").await);
+    let mut high = Setup::rule(RuleKind::Program, news, 60, s.shows);
+    high.priority = Some(Priority::High);
+    let big = s.recordings.add_rule(&owner(), high).await.unwrap();
+    s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Program, films, 90, s.shows)).await.unwrap();
+    s.recordings.add_rule(&kim(), Setup::rule(RuleKind::Program, kids, 60, s.shows)).await.unwrap();
+
+    let all = s.schedule(&owner()).await;
+    let by_title = |t: &str| all.iter().find(|r| r.title == t).unwrap().clone();
+    assert_eq!(by_title("Big Match").state, RecordingState::Scheduled);
+    let drama = by_title("Drama");
+    assert_eq!((drama.state, (drama.program_start - T0) / MINUTE), (RecordingState::Scheduled, 400), "moved");
+    assert_eq!(drama.moved_from, Some(T0 + 90 * MINUTE));
+    let cartoon = by_title("Cartoon");
+    assert_eq!(cartoon.state, RecordingState::Conflict);
+    assert_eq!(cartoon.reason.as_deref(), Some("conflict"));
+    assert_eq!(cartoon.conflicts[0].recording, Some(by_title("Big Match").id), "an administrator sees which");
+
+    // Kim sees "another recording", not the owner's.
+    let kims = s.schedule(&kim()).await;
+    assert_eq!(kims.len(), 1);
+    assert_eq!(kims[0].conflicts.len(), 1);
+    assert_eq!((kims[0].conflicts[0].recording, kims[0].conflicts[0].title.as_deref()), (None, None));
+    assert!(!kims[0].conflicts[0].yours);
+
+    // Lowering the owner's priority hands Kim the connection: on a tie,
+    // the one that starts first keeps it, and both start at once, so the
+    // earlier rule wins; at lowest it's Kim's.
+    let change = RuleChange { priority: Some(Priority::Lowest), ..RuleChange::default() };
+    s.recordings.change_rule(&owner(), big.id, change).await.unwrap();
+    let all = s.schedule(&owner()).await;
+    let state_of = |t: &str| all.iter().find(|r| r.title == t).unwrap().state;
+    assert_eq!(state_of("Cartoon"), RecordingState::Scheduled);
+    assert_eq!(state_of("Big Match"), RecordingState::Conflict);
+
+    // Its airing passes without it: missed, with the reason, and its want.
+    let big_id = all.iter().find(|r| r.title == "Big Match").unwrap().id;
+    s.at(130).await;
+    assert_eq!(s.state_of(big_id).await, RecordingState::Missed);
+    let listed = s.recordings.recordings(&owner()).await.unwrap();
+    let missed = listed.iter().find(|r| r.id == big_id).unwrap();
+    assert_eq!(missed.reason.as_deref(), Some("conflict"));
+    let want: String = sqlx::query_scalar("SELECT state FROM wants WHERE rule_id = ?1")
+        .bind(big.id)
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    assert_eq!(want, "missed");
+    s.recordings.pause_all().await;
+}
+
+#[tokio::test]
+async fn a_recording_fails_over_mid_way_and_is_imported_as_a_copy() {
+    let s = setup().await;
+    s.provider("a", &[("News", "news.uk")], 1).await;
+    s.provider("b", &[("News", "news.uk")], 1).await;
+    s.guide(&[P("news.uk", 10, 30, "Evening News", "<category>News</category>")]).await;
+    let news = s.channel("News").await;
+    s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Program, news, 10, s.shows)).await.unwrap();
+    let id = s.schedule(&sam()).await[0].id;
+
+    s.at(10).await;
+    s.until_state(id, RecordingState::Recording).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(s.asked("aNews") > 0, "the first provider's feed first");
+    // Its feed fails: the tuner moves to the other provider's.
+    s.served.failing.lock().unwrap().push("aNews".into());
+    for _ in 0..200 {
+        if s.asked("bNews") > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(s.asked("bNews") > 0, "failed over");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    s.at(40).await;
+    s.until_state(id, RecordingState::Recorded).await;
+
+    let done = s.recordings.recording(&sam(), id).await.unwrap();
+    assert!(!done.incomplete, "the tuner wrote on without a gap");
+    assert!(done.size.unwrap() > 0);
+    let copy = done.copy.unwrap();
+    let (origin, work): (String, Uuid) = sqlx::query_as("SELECT origin, work_id FROM copies WHERE id = ?1")
+        .bind(copy)
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    assert_eq!(origin, "recorded");
+    assert_eq!(Some(work), done.work);
+    let path: String = sqlx::query_scalar(
+        "SELECT l.root || '/' || f.path FROM copy_parts p JOIN files f ON f.id = p.file_id
+         JOIN locations l ON l.id = f.location_id WHERE p.copy_id = ?1",
+    )
+    .bind(copy)
+    .fetch_one(s.db.read())
+    .await
+    .unwrap();
+    assert!(path.starts_with(&s.dir.path().join("recordings").to_string_lossy().into_owned()), "{path}");
+    assert!(path.ends_with(".ts"), "{path}");
+    assert!(std::fs::metadata(&path).unwrap().len() > 0);
+    let want: String = sqlx::query_scalar("SELECT state FROM wants WHERE work_id = ?1")
+        .bind(work)
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    assert_eq!(want, "met");
+    assert!(s.catalog.has_copy_in(work, s.shows).await.unwrap());
+
+    // Deleting it takes its file and copy, and it isn't recorded again.
+    s.recordings.remove_recording(&sam(), id).await.unwrap();
+    assert!(std::fs::metadata(&path).is_err());
+    assert!(!s.catalog.has_copy_in(work, s.shows).await.unwrap());
+    assert!(s.recordings.recording(&sam(), id).await.is_err());
+}
+
+#[tokio::test]
+async fn a_recording_whose_every_feed_fails_tries_again_and_is_marked_incomplete() {
+    let s = setup().await;
+    s.provider("a", &[("News", "news.uk")], 1).await;
+    s.guide(&[P("news.uk", 10, 30, "Evening News", "<category>News</category>")]).await;
+    let news = s.channel("News").await;
+    s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Program, news, 10, s.shows)).await.unwrap();
+    let id = s.schedule(&sam()).await[0].id;
+    s.at(10).await;
+    s.until_state(id, RecordingState::Recording).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    s.served.failing.lock().unwrap().push("aNews".into());
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    // A minute on, it tries again, and the feed plays once more.
+    s.served.failing.lock().unwrap().clear();
+    let before = s.asked("aNews");
+    s.at(12).await;
+    for _ in 0..200 {
+        if s.asked("aNews") > before {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(s.asked("aNews") > before, "tried again");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    s.at(40).await;
+    s.until_state(id, RecordingState::Recorded).await;
+    assert!(s.recordings.recording(&sam(), id).await.unwrap().incomplete);
+}
+
+#[tokio::test]
+async fn a_rule_keeps_its_latest_or_what_its_profile_has_not_watched() {
+    let s = setup().await;
+    s.provider("a", &[("One", "one.uk")], 1).await;
+    let ep = |n: u32| format!("<episode-num system=\"xmltv_ns\">0.{}.</episode-num>", n - 1);
+    let (e1, e2, e3) = (ep(1), ep(2), ep(3));
+    s.guide(&[P("one.uk", 10, 10, "Quiz", &e1), P("one.uk", 30, 10, "Quiz", &e2), P("one.uk", 50, 10, "Quiz", &e3)])
+        .await;
+    let one = s.channel("One").await;
+    let mut rule = Setup::rule(RuleKind::Series, one, 10, s.shows);
+    rule.keep = Some(Keep::Latest);
+    rule.keep_latest = Some(2);
+    let rule = s.recordings.add_rule(&sam(), rule).await.unwrap();
+    let planned: Vec<Uuid> = s.schedule(&sam()).await.iter().map(|r| r.id).collect();
+    assert_eq!(planned.len(), 3);
+    // Keeping runs once a recording's import is written, so its deletes
+    // are waited for as they're told.
+    let mut changes = s.recordings.changes();
+    for &id in &planned {
+        s.record_through(id).await;
+    }
+    // The first went once the third came.
+    until_told(&mut changes, planned[0], RecordingState::Deleted).await;
+    assert_eq!(s.state_of(planned[0]).await, RecordingState::Deleted);
+    assert_eq!(s.state_of(planned[1]).await, RecordingState::Recorded);
+    let kept = s.recordings.recordings(&sam()).await.unwrap();
+    assert_eq!(kept.iter().filter(|r| r.state == RecordingState::Recorded).count(), 2);
+
+    // Until watched: Sam watches the second, and it goes.
+    let change = RuleChange { keep: Some(Keep::Watched), ..RuleChange::default() };
+    s.recordings.change_rule(&sam(), rule.id, change).await.unwrap();
+    let work = s.recordings.recording(&sam(), planned[1]).await.unwrap().work.unwrap();
+    s.catalog.mark_watched(sam().profile, work, catalog::Mark::Watched).await.unwrap();
+    s.at(70).await;
+    s.at(80).await;
+    s.clock.advance(Duration::from_secs(600));
+    s.recordings.tick().await.unwrap();
+    assert_eq!(s.state_of(planned[1]).await, RecordingState::Deleted);
+    assert_eq!(s.state_of(planned[2]).await, RecordingState::Recorded);
+}
+
+#[tokio::test]
+async fn members_see_and_change_only_their_own_rules_and_recordings() {
+    let s = setup().await;
+    s.provider("a", &[("One", "one.uk")], 2).await;
+    s.guide(&[P("one.uk", 60, 60, "Film Night", "<category>Movie</category><date>1995</date>")]).await;
+    let one = s.channel("One").await;
+    // A movie goes into a movies library, not a shows one.
+    let wrong = s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Movie, one, 60, s.shows)).await;
+    assert!(matches!(wrong, Err(live::LiveError::Invalid { field: "library", .. })));
+    let series = s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Series, one, 60, s.movies)).await;
+    assert!(matches!(series, Err(live::LiveError::Invalid { field: "kind", .. })));
+    let sams = s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Movie, one, 60, s.movies)).await.unwrap();
+
+    assert_eq!(s.recordings.rules(&sam()).await.unwrap().len(), 1);
+    assert!(s.recordings.rules(&kim()).await.unwrap().is_empty(), "Kim sees none of Sam's");
+    assert_eq!(s.recordings.rules(&owner()).await.unwrap().len(), 1, "an administrator sees everyone's");
+    assert!(s.schedule(&kim()).await.is_empty());
+    assert_eq!(s.schedule(&owner()).await.len(), 1);
+    let id = s.schedule(&sam()).await[0].id;
+    assert!(matches!(s.recordings.recording(&kim(), id).await, Err(live::LiveError::NotFound(_))));
+    assert!(matches!(s.recordings.remove_recording(&kim(), id).await, Err(live::LiveError::NotFound(_))));
+    assert!(matches!(s.recordings.remove_rule(&kim(), sams.id).await, Err(live::LiveError::NotFound(_))));
+    let change = RuleChange { priority: Some(Priority::High), ..RuleChange::default() };
+    assert!(s.recordings.change_rule(&kim(), sams.id, change.clone()).await.is_err());
+    assert_eq!(s.recordings.change_rule(&owner(), sams.id, change).await.unwrap().priority, Priority::High);
+
+    // Taking it off the schedule keeps it off; removing the rule takes the
+    // rest.
+    s.recordings.remove_recording(&sam(), id).await.unwrap();
+    assert!(s.schedule(&sam()).await.is_empty());
+    s.recordings.remove_rule(&sam(), sams.id).await.unwrap();
+    assert!(s.recordings.rules(&owner()).await.unwrap().is_empty());
+}

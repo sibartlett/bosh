@@ -9,17 +9,21 @@ publish.workspace = true
 
 [dependencies]
 bytes.workspace = true
+catalog.workspace = true
 context.workspace = true
 db.workspace = true
 futures-util.workspace = true
 integrations.workspace = true
 jiff.workspace = true
 jobs.workspace = true
+limits.workspace = true
 live-api.workspace = true
 metadata.workspace = true
 playback.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sources-api.workspace = true
+sources-local.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util", "rt", "sync", "time"] }
@@ -32,7 +36,13 @@ uuid = { workspace = true, features = ["serde"] }
 [dev-dependencies]
 axum.workspace = true
 db.workspace = true
+jiff.workspace = true
 live-m3u.workspace = true
+live-xmltv.workspace = true
+sources-local.workspace = true
+sqlx.workspace = true
+futures-util.workspace = true
+bytes.workspace = true
 context = { workspace = true, features = ["test-util"] }
 integrations = { workspace = true, features = ["test-util"] }
 live-api = { workspace = true, features = ["conformance"] }

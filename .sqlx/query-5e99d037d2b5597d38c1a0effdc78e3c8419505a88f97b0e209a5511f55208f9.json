@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM live_recordings WHERE state IN ('missed', 'failed') AND stop < ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "5e99d037d2b5597d38c1a0effdc78e3c8419505a88f97b0e209a5511f55208f9"
+}

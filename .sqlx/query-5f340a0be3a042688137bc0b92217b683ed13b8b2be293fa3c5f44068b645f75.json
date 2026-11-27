@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT file_id AS \"f!: Uuid\" FROM copy_parts WHERE copy_id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "f!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "copy_parts",
+            "name": "file_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5f340a0be3a042688137bc0b92217b683ed13b8b2be293fa3c5f44068b645f75"
+}

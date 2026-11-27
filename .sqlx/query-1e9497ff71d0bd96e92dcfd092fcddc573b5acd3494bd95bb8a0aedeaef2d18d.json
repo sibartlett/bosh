@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id: Uuid\" FROM live_recordings\n               WHERE state IN ('scheduled', 'conflict', 'recording') AND stop > ?1 AND start < ?2\n                 AND (?3 OR profile_id = ?4)\n               ORDER BY start, id LIMIT ?5",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1e9497ff71d0bd96e92dcfd092fcddc573b5acd3494bd95bb8a0aedeaef2d18d"
+}

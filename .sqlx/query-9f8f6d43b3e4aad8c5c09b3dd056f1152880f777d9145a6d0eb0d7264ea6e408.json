@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.id AS \"id!: Uuid\" FROM works w\n           WHERE w.kind = ?1\n             AND (w.title = ?2 COLLATE NOCASE OR w.original_title = ?2 COLLATE NOCASE\n                  OR EXISTS (SELECT 1 FROM work_aliases a WHERE a.work_id = w.id AND a.title = ?2 COLLATE NOCASE))\n             AND (?3 IS NULL OR w.year IS NULL OR abs(w.year - ?3) <= 1)\n           ORDER BY w.origin = 'unidentified', abs(COALESCE(w.year - ?3, 0)), w.id\n           LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "9f8f6d43b3e4aad8c5c09b3dd056f1152880f777d9145a6d0eb0d7264ea6e408"
+}

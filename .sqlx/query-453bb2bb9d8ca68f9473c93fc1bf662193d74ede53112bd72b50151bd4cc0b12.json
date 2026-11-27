@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT channel_id AS \"c: Uuid\" FROM live_rules WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "c: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_rules",
+            "name": "channel_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "453bb2bb9d8ca68f9473c93fc1bf662193d74ede53112bd72b50151bd4cc0b12"
+}

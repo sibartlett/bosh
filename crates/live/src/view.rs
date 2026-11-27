@@ -130,6 +130,9 @@ pub struct ProgramView {
     pub new: bool,
     pub live: bool,
     pub rating: Option<String>,
+    /// The catalog's work it's of (an episode or a movie), where matching
+    /// found one: its artwork and summary are the work's.
+    pub work: Option<Uuid>,
 }
 
 /// A row of the guide: a channel and its programs in the window.
@@ -321,7 +324,7 @@ impl Live {
     async fn programs_of(&self, channel: Uuid, from: i64, to: i64) -> Result<Vec<ProgramView>, LiveError> {
         let rows = sqlx::query!(
             r#"SELECT p.start, p.stop, p.title, p.subtitle, p.description, p.categories, p.season, p.episode,
-                      p.year, p.new, p.live, p.rating
+                      p.year, p.new, p.live, p.rating, p.work_id AS "work: Uuid"
                FROM live_channels c JOIN live_programs p ON p.guide = c.guide AND p.channel = c.guide_channel
                WHERE c.id = ?1 AND p.stop > ?2 AND p.start < ?3
                ORDER BY p.start LIMIT 500"#,
@@ -346,6 +349,7 @@ impl Live {
                 new: p.new != 0,
                 live: p.live != 0,
                 rating: p.rating,
+                work: p.work,
             })
             .collect())
     }

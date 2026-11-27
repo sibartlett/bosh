@@ -1,0 +1,218 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT c.id AS \"channel: Uuid\", c.name AS channel_name, c.group_id AS \"group_id: Uuid\",\n                      p.start, p.stop, p.title, p.subtitle, p.description, p.categories, p.season, p.episode,\n                      p.year, p.series_id, p.episode_id, p.original_air_date, p.new, p.work_id AS \"work: Uuid\"\n               FROM live_channels c JOIN live_programs p ON p.guide = c.guide AND p.channel = c.guide_channel\n               WHERE c.id = ?1 AND p.start = ?2 AND c.shown = 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "channel: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "channel_name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "group_id: Uuid",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "group_id"
+          }
+        }
+      },
+      {
+        "name": "start",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_programs",
+            "name": "start"
+          }
+        }
+      },
+      {
+        "name": "stop",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_programs",
+            "name": "stop"
+          }
+        }
+      },
+      {
+        "name": "title",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_programs",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "subtitle",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_programs",
+            "name": "subtitle"
+          }
+        }
+      },
+      {
+        "name": "description",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_programs",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "name": "categories",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_programs",
+            "name": "categories"
+          }
+        }
+      },
+      {
+        "name": "season",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_programs",
+            "name": "season"
+          }
+        }
+      },
+      {
+        "name": "episode",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_programs",
+            "name": "episode"
+          }
+        }
+      },
+      {
+        "name": "year",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_programs",
+            "name": "year"
+          }
+        }
+      },
+      {
+        "name": "series_id",
+        "ordinal": 12,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_programs",
+            "name": "series_id"
+          }
+        }
+      },
+      {
+        "name": "episode_id",
+        "ordinal": 13,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_programs",
+            "name": "episode_id"
+          }
+        }
+      },
+      {
+        "name": "original_air_date",
+        "ordinal": 14,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_programs",
+            "name": "original_air_date"
+          }
+        }
+      },
+      {
+        "name": "new",
+        "ordinal": 15,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_programs",
+            "name": "new"
+          }
+        }
+      },
+      {
+        "name": "work: Uuid",
+        "ordinal": 16,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_programs",
+            "name": "work_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "307195d0120edc924c79fb97d1bb19d42fb07cea2cba0bbba06275477ceab035"
+}

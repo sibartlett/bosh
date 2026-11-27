@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_recordings SET state = 'recording', started = COALESCE(started, ?2),\n                     path = COALESCE(path, ?3), incomplete = incomplete OR ?4\n                 WHERE id = ?1 AND (state = 'recording' OR (state = 'scheduled' AND shares IS NULL))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "ce4ceb646d62dd734cfc68cde58b9d7a1c7ee549f4c43bf3ccecb619e73cafe7"
+}

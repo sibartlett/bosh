@@ -1,0 +1,771 @@
+//! Recording: a claim on a connection through tuning (it comes before
+//! every viewer and is never taken over), the channel's stream written to
+//! the recordings folder until the airing ends, its tuner failing over
+//! between feeds as it does for viewers, and the channel tried again every
+//! [`super::RecordTimings::retry`] when every feed failed. The finished
+//! file is moved into the rule's library's folder under the recordings
+//! folder, added as a copy of the program's work, and its rule's keeping
+//! applied.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::time::Duration;
+
+use catalog::FileFacts;
+use sources_api::SourcePath;
+use tokio::io::AsyncWriteExt;
+use uuid::Uuid;
+
+use super::{CANCELED, GOING, Inner, Keep, RecordingState, Recordings, partial_path};
+use crate::LiveError;
+use crate::tuning::TuneError;
+
+/// How late a recording may start before what it missed counts.
+const LATE_AFTER: i64 = 60_000;
+
+/// The longest name of one folder or file written.
+const NAME_AT_MOST: usize = 120;
+
+/// A recording to make, as its task reads it.
+struct Job {
+    id: Uuid,
+    profile: Uuid,
+    channel: Uuid,
+    stop: i64,
+    incomplete: bool,
+}
+
+impl Recordings {
+    /// Starts the recordings whose time came, and takes up those a stop
+    /// left under way.
+    pub(super) async fn start_due(&self) -> Result<(), LiveError> {
+        let inner = &self.0;
+        let now = inner.live.now();
+        let due = sqlx::query!(
+            r#"SELECT id AS "id: Uuid", profile_id AS "profile: Uuid", channel_id AS "channel: Uuid", start, stop, incomplete,
+                      want_id AS "want: Uuid", state, path
+               FROM live_recordings
+               WHERE (state = 'scheduled' AND shares IS NULL AND start <= ?1 AND stop > ?1) OR state = 'recording'"#,
+            now
+        )
+        .fetch_all(inner.live.0.db.read())
+        .await?;
+        let folder = inner.folder().await?;
+        for d in due {
+            if inner.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).contains_key(&d.id) {
+                continue;
+            }
+            // Taken up after a stop, into the file it began (whatever the
+            // folder is now): what it missed meanwhile is missing.
+            let resumed = d.state == "recording";
+            // Started late (a conflict cleared, the server was off): what
+            // aired before is missing too.
+            let late = resumed || now - d.start > LATE_AFTER;
+            let path = match (&d.path, resumed) {
+                (Some(path), true) => PathBuf::from(path),
+                _ => partial_path(&folder, d.id),
+            };
+            let path_s = path.to_string_lossy().into_owned();
+            // Held before it's marked under way, so a delete meanwhile
+            // stops it rather than missing it.
+            let stop = Arc::new(AtomicU8::new(GOING));
+            inner.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(d.id, stop.clone());
+            let let_go = || {
+                inner.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&d.id);
+            };
+            // Only one still waiting, or under way: the schedule or a
+            // delete may have changed it since it was read.
+            let mut tx = match inner.live.0.db.write().await {
+                Ok(tx) => tx,
+                Err(err) => {
+                    let_go();
+                    return Err(err.into());
+                }
+            };
+            let started = sqlx::query!(
+                "UPDATE live_recordings SET state = 'recording', started = COALESCE(started, ?2),
+                     path = COALESCE(path, ?3), incomplete = incomplete OR ?4
+                 WHERE id = ?1 AND (state = 'recording' OR (state = 'scheduled' AND shares IS NULL))",
+                d.id,
+                now,
+                path_s,
+                late
+            )
+            .execute(&mut *tx)
+            .await;
+            let started = match started {
+                Ok(done) => tx.commit().await.map(|()| done.rows_affected()),
+                Err(err) => Err(err),
+            };
+            match started {
+                Ok(0) => {
+                    let_go();
+                    continue;
+                }
+                Ok(_) => {}
+                Err(err) => {
+                    let_go();
+                    return Err(err.into());
+                }
+            }
+            if let Some(want) = d.want
+                && let Err(err) = inner.catalog.change_want(want, "recording", None, None).await
+            {
+                tracing::warn!("a recording's want can't be changed: {err}");
+            }
+            if !resumed {
+                inner.changed(d.id, d.profile, RecordingState::Recording);
+            }
+            let job = Job {
+                id: d.id,
+                profile: d.profile,
+                channel: d.channel,
+                stop: d.stop,
+                incomplete: late || d.incomplete != 0,
+            };
+            let recordings = self.clone();
+            tokio::spawn(async move {
+                let id = job.id;
+                recordings.record(job, path, stop).await;
+                recordings.0.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&id);
+            });
+        }
+        Ok(())
+    }
+
+    /// Records `job` into `path` until its airing ends or it's stopped.
+    async fn record(&self, job: Job, path: PathBuf, stop: Arc<AtomicU8>) {
+        let inner = &self.0;
+        let mut file = match open_append(&path).await {
+            Ok(file) => file,
+            Err(err) => {
+                tracing::error!(recording = %job.id, "a recording's file can't be written: {err}");
+                self.end(&job, &path, false, Some("folder")).await;
+                return;
+            }
+        };
+        let mut incomplete = job.incomplete;
+        let mut reason: Option<&'static str> = None;
+        let mut claim: Option<crate::tuning::Recording> = None;
+        let mut tried: Option<Duration> = None;
+        let mut first = true;
+        loop {
+            match stop.load(Ordering::SeqCst) {
+                GOING => {}
+                CANCELED => {
+                    drop(claim);
+                    drop(file);
+                    let _ = tokio::fs::remove_file(&path).await;
+                    self.canceled(&job).await;
+                    return;
+                }
+                _ => {
+                    // The server stops: the file stays, to be taken up.
+                    let _ = file.flush().await;
+                    return;
+                }
+            }
+            if inner.live.now() >= job.stop {
+                break;
+            }
+            if claim.is_none() {
+                let elapsed = inner.live.0.context.clock().elapsed();
+                if tried.is_none_or(|t| elapsed.saturating_sub(t) >= inner.timings.retry) {
+                    tried = Some(elapsed);
+                    match inner.tuning.record(job.channel).await {
+                        Ok(c) => {
+                            claim = Some(c);
+                            reason = None;
+                        }
+                        Err(TuneError::NotFound) => {
+                            reason = Some("channel_gone");
+                            break;
+                        }
+                        Err(err) => {
+                            tracing::warn!(recording = %job.id, "a recording can't have its channel: {err}");
+                            reason = Some(match err {
+                                TuneError::NoConnectionFree(_) => "no_connection",
+                                _ => "offline",
+                            });
+                            incomplete = true;
+                        }
+                    }
+                    if first && claim.is_none() {
+                        incomplete = true;
+                    }
+                    first = false;
+                }
+            }
+            match claim.as_mut() {
+                Some(c) => {
+                    tokio::select! {
+                        next = c.next() => match next {
+                            Some(Ok(bytes)) => {
+                                if let Err(err) = file.write_all(&bytes).await {
+                                    tracing::error!(recording = %job.id, "a recording can't be written: {err}");
+                                    reason = Some("folder");
+                                    break;
+                                }
+                            }
+                            // Every feed failed: tried again after a while.
+                            Some(Err(_)) | None => {
+                                claim = None;
+                                incomplete = true;
+                                reason = Some("offline");
+                                tried = Some(inner.live.0.context.clock().elapsed());
+                            }
+                        },
+                        () = tokio::time::sleep(inner.timings.poll) => {}
+                    }
+                }
+                None => tokio::time::sleep(inner.timings.poll).await,
+            }
+        }
+        drop(claim);
+        let _ = file.flush().await;
+        drop(file);
+        // Deleted as it ended: nothing's imported.
+        if stop.load(Ordering::SeqCst) == CANCELED {
+            let _ = tokio::fs::remove_file(&path).await;
+            self.canceled(&job).await;
+            return;
+        }
+        self.end(&job, &path, incomplete, reason).await;
+    }
+
+    async fn canceled(&self, job: &Job) {
+        let inner = &self.0;
+        if let Err(err) = inner.set_state(job.id, RecordingState::Canceled, Some("stopped")).await {
+            tracing::error!("a canceled recording can't be written: {err}");
+        }
+        if let Ok(Some(want)) = inner.want_of(job.id).await {
+            let _ = inner.catalog.drop_want(want).await;
+        }
+        inner.changed(job.id, job.profile, RecordingState::Canceled);
+        // Those that shared it record without it.
+        self.reschedule_soon();
+    }
+
+    /// The airing ended: what was written is imported, or the recording
+    /// failed.
+    async fn end(&self, job: &Job, path: &Path, incomplete: bool, reason: Option<&'static str>) {
+        let inner = &self.0;
+        // Those sharing it, still waiting for it, follow it.
+        let shared = inner.shared_with(job.id).await.unwrap_or_default();
+        let size = tokio::fs::metadata(path).await.map(|m| m.len()).unwrap_or(0);
+        let result = if size == 0 {
+            let _ = tokio::fs::remove_file(path).await;
+            Err(reason.unwrap_or("no_data"))
+        } else {
+            match self.import(job.id, path, incomplete).await {
+                Ok(()) => Ok(()),
+                Err(err) => {
+                    // What it wrote stays where it was written, for its
+                    // owner to keep or delete.
+                    tracing::error!(recording = %job.id, "a recording can't be imported, so it stays in {}: {err}", path.display());
+                    Err("import")
+                }
+            }
+        };
+        let state = match result {
+            Ok(()) => RecordingState::Recorded,
+            Err(why) => {
+                let kept = (why == "import").then(|| path.to_string_lossy().into_owned());
+                if let Err(err) = self.failed(job.id, why, kept.as_deref()).await {
+                    tracing::error!("a failed recording can't be written: {err}");
+                }
+                RecordingState::Failed
+            }
+        };
+        inner.changed(job.id, job.profile, state);
+        for (other, profile) in shared {
+            inner.changed(other, profile, state);
+        }
+        if state == RecordingState::Recorded
+            && let Ok(Some(rule)) = inner.rule_of(job.id).await
+            && let Err(err) = inner.keep(rule).await
+        {
+            tracing::warn!("a rule's recordings can't be kept as it says: {err}");
+        }
+    }
+
+    async fn failed(&self, id: Uuid, why: &str, kept: Option<&str>) -> Result<(), LiveError> {
+        let inner = &self.0;
+        let mut tx = inner.live.0.db.write().await?;
+        let now = inner.live.now();
+        sqlx::query!(
+            "UPDATE live_recordings SET state = 'failed', reason = ?2, ended = ?3,
+                 path = CASE WHEN id = ?1 THEN ?4 END
+             WHERE id = ?1 OR (shares = ?1 AND state = 'scheduled')",
+            id,
+            why,
+            now,
+            kept
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        let wants: Vec<Option<Uuid>> = sqlx::query_scalar!(
+            r#"SELECT want_id AS "w: Uuid" FROM live_recordings WHERE id = ?1 OR (shares = ?1 AND state = 'failed')"#,
+            id
+        )
+        .fetch_all(inner.live.0.db.read())
+        .await?;
+        for want in wants.into_iter().flatten() {
+            let _ = inner.catalog.change_want(want, "missed", Some(why), None).await;
+        }
+        Ok(())
+    }
+
+    /// Moves the finished file into its library's folder and adds it as a
+    /// copy of its work.
+    async fn import(&self, id: Uuid, partial: &Path, incomplete: bool) -> Result<(), LiveError> {
+        let inner = &self.0;
+        let r = sqlx::query!(
+            r#"SELECT library_id AS "library: Uuid", work_id AS "work: Uuid", title, subtitle, season, episode, year,
+                      program_start, rule_id AS "rule: Uuid", profile_id AS "profile: Uuid", description
+               FROM live_recordings WHERE id = ?1"#,
+            id
+        )
+        .fetch_one(inner.live.0.db.read())
+        .await?;
+        let detail = inner.catalog.library(r.library).await?.ok_or(LiveError::NotFound("library"))?;
+        let movie = detail.library.kind == "movies";
+        // Its work, unless it went meanwhile (a show's refresh, a merge).
+        let known = match r.work {
+            Some(work) if inner.catalog.work_exists(work).await? => Some(work),
+            _ => None,
+        };
+        let work = match known {
+            Some(work) => work,
+            None => {
+                // The want wasn't made when it was scheduled: its work now.
+                let zone = inner.live.0.context.zone();
+                let guess = guess_of(
+                    &r.title,
+                    r.subtitle.as_deref(),
+                    r.season,
+                    r.episode,
+                    r.year,
+                    r.program_start,
+                    movie,
+                    &zone,
+                );
+                let new = catalog::NewWant {
+                    work: None,
+                    guess: &guess,
+                    summary: r.description.as_deref(),
+                    library: r.library,
+                    reason: "recording",
+                    rule: r.rule,
+                    by: Some(r.profile),
+                    until: None,
+                };
+                inner.catalog.want(&new).await?.0
+            }
+        };
+        let folder = inner.folder().await?;
+        let root_dir = folder.join(r.library.to_string());
+        let zone = inner.live.0.context.zone();
+        let relative =
+            file_name(&r.title, r.subtitle.as_deref(), r.season, r.episode, r.year, r.program_start, movie, &zone);
+        // Named and moved one at a time, so two never take one name.
+        let naming = inner.importing.lock().await;
+        let (relative, target) = free_path(&root_dir, &relative).await?;
+        if let Some(parent) = target.parent() {
+            tokio::fs::create_dir_all(parent).await?;
+        }
+        // Moved where it can be; copied from another disk (the folder
+        // changed while it recorded).
+        if tokio::fs::rename(partial, &target).await.is_err() {
+            tokio::fs::copy(partial, &target).await?;
+            tokio::fs::remove_file(partial).await?;
+        }
+        drop(naming);
+        // Once moved, a failure takes the file back out of the library's
+        // folder: nothing would keep it.
+        let added: Result<Uuid, LiveError> = async {
+            let connection = sources_local::this_computer(inner.live.connections())
+                .await
+                .map_err(|err| LiveError::Provider(format!("live.local: {err}")))?;
+            let backend = inner
+                .live
+                .connections()
+                .get(connection)
+                .and_then(|c| sources_api::source_of(c.as_ref()))
+                .ok_or_else(|| LiveError::Provider("live.local".into()))?;
+            let root = backend
+                .root(&root_dir.to_string_lossy())
+                .map_err(|err| LiveError::Provider(format!("live.local: {err}")))?;
+            let location =
+                inner.catalog.location_at(r.library, connection, &root).await?.ok_or(LiveError::NotFound("library"))?;
+            let source = backend.at(&root).map_err(|err| LiveError::Provider(format!("live.local: {err}")))?;
+            let source_path =
+                SourcePath::new(relative.clone()).map_err(|err| LiveError::Provider(format!("live.local: {err}")))?;
+            let entry = source
+                .stat(&source_path)
+                .await
+                .map_err(|err| LiveError::Provider(format!("live.local: {err}")))?
+                .ok_or(LiveError::NotFound("file"))?;
+            let fingerprint = fingerprint(&target, entry.size).await.ok();
+            let facts = FileFacts {
+                path: entry.path.as_str().to_owned(),
+                size: i64::try_from(entry.size).unwrap_or(i64::MAX),
+                modified: entry.modified,
+                version: entry.version,
+                fingerprint,
+            };
+            let copy = inner.catalog.add_recorded_copy(location, &facts, work).await?;
+            let target_s = target.to_string_lossy().into_owned();
+            let now = inner.live.now();
+            let mut tx = inner.live.0.db.write().await?;
+            sqlx::query!(
+                "UPDATE live_recordings SET state = 'recorded', reason = NULL, ended = ?2, path = ?3, size = ?4, copy_id = ?5,
+                     work_id = ?6, incomplete = incomplete OR ?7
+                 WHERE id = ?1",
+                id,
+                now,
+                target_s,
+                facts.size,
+                copy,
+                work,
+                incomplete
+            )
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query!(
+                "UPDATE live_recordings SET state = 'recorded', reason = NULL, ended = ?2, size = ?3, copy_id = ?4,
+                     path = ?5, work_id = ?6
+                 WHERE shares = ?1 AND state = 'scheduled'",
+                id,
+                now,
+                facts.size,
+                copy,
+                target_s,
+                work
+            )
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await?;
+            Ok(location)
+        }
+        .await;
+        let location = match added {
+            Ok(location) => location,
+            Err(err) => {
+                // Back where it was written, so it isn't lost.
+                if tokio::fs::rename(&target, partial).await.is_err() {
+                    tracing::warn!("a recording that can't be imported stays at {}", target.display());
+                }
+                return Err(err);
+            }
+        };
+        // It's probed to play, and its work matched where it's new.
+        if let Some(jobs) = &inner.jobs {
+            let location = location.to_string();
+            if let Err(err) = jobs.queue(playback::PROBE, &location, jobs::Class::New, false).await {
+                tracing::warn!("a recording's probe can't be queued: {err}");
+            }
+            if let Err(err) = metadata::queue(jobs, r.library, jobs::Class::New).await {
+                tracing::warn!("a recording's match can't be queued: {err}");
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Inner {
+    /// The recordings sharing `id`, and their profiles.
+    async fn shared_with(&self, id: Uuid) -> Result<Vec<(Uuid, Uuid)>, LiveError> {
+        let rows = sqlx::query!(
+            r#"SELECT id AS "id: Uuid", profile_id AS "profile: Uuid" FROM live_recordings
+               WHERE shares = ?1 AND state = 'scheduled'"#,
+            id
+        )
+        .fetch_all(self.live.0.db.read())
+        .await?;
+        Ok(rows.into_iter().map(|r| (r.id, r.profile)).collect())
+    }
+
+    async fn rule_of(&self, id: Uuid) -> Result<Option<Uuid>, LiveError> {
+        Ok(sqlx::query_scalar!(r#"SELECT rule_id AS "r: Uuid" FROM live_recordings WHERE id = ?1"#, id)
+            .fetch_optional(self.live.0.db.read())
+            .await?
+            .flatten())
+    }
+
+    /// Applies rule `rule`'s keeping: beyond the latest n, or what its
+    /// profile watched, is deleted.
+    pub(super) async fn keep(&self, rule: Uuid) -> Result<(), LiveError> {
+        let Some(r) = sqlx::query!(
+            r#"SELECT profile_id AS "profile: Uuid", keep, keep_count FROM live_rules WHERE id = ?1"#,
+            rule
+        )
+        .fetch_optional(self.live.0.db.read())
+        .await?
+        else {
+            return Ok(());
+        };
+        let recorded = sqlx::query!(
+            r#"SELECT id AS "id: Uuid", work_id AS "work: Uuid" FROM live_recordings
+               WHERE rule_id = ?1 AND state = 'recorded' ORDER BY program_start DESC, id DESC"#,
+            rule
+        )
+        .fetch_all(self.live.0.db.read())
+        .await?;
+        let gone: Vec<Uuid> = match Keep::parse(&r.keep) {
+            Keep::All => Vec::new(),
+            Keep::Latest => {
+                let n = usize::try_from(r.keep_count.unwrap_or(i64::MAX)).unwrap_or(usize::MAX);
+                recorded.iter().skip(n).map(|x| x.id).collect()
+            }
+            Keep::Watched => {
+                let works: Vec<Uuid> = recorded.iter().filter_map(|x| x.work).collect();
+                let watched = self.catalog.watched_of(r.profile, &works).await?;
+                recorded.iter().filter(|x| x.work.is_some_and(|w| watched.contains(&w))).map(|x| x.id).collect()
+            }
+        };
+        for id in gone {
+            self.delete_recorded(id).await?;
+        }
+        Ok(())
+    }
+
+    /// Applies every rule's keeping that depends on watching.
+    pub(super) async fn keep_watched(&self) -> Result<(), LiveError> {
+        let rules: Vec<Uuid> = sqlx::query_scalar!(r#"SELECT id AS "id: Uuid" FROM live_rules WHERE keep = 'watched'"#)
+            .fetch_all(self.live.0.db.read())
+            .await?;
+        for rule in rules {
+            self.keep(rule).await?;
+        }
+        Ok(())
+    }
+
+    /// Deletes a recording that ended: its copy and file go, unless
+    /// another recording shares them; it stays as deleted, so its rule
+    /// doesn't record the program again.
+    pub(super) async fn delete_recorded(&self, id: Uuid) -> Result<(), LiveError> {
+        let Some(r) = sqlx::query!(
+            r#"SELECT copy_id AS "copy: Uuid", path, profile_id AS "profile: Uuid", want_id AS "want: Uuid", state
+               FROM live_recordings WHERE id = ?1"#,
+            id
+        )
+        .fetch_optional(self.live.0.db.read())
+        .await?
+        else {
+            return Ok(());
+        };
+        if let Some(copy) = r.copy {
+            let others = sqlx::query_scalar!(
+                r#"SELECT COUNT(*) AS "n!: i64" FROM live_recordings WHERE copy_id = ?1 AND id != ?2 AND state = 'recorded'"#,
+                copy,
+                id
+            )
+            .fetch_one(self.live.0.db.read())
+            .await?;
+            if others == 0 {
+                self.catalog.remove_recorded_copy(copy).await?;
+                if let Some(path) = &r.path {
+                    // Only the file the import wrote, wherever the folder
+                    // was then.
+                    let path = PathBuf::from(path);
+                    if path.is_absolute() && path.extension().is_some_and(|e| e == "ts") {
+                        match tokio::fs::remove_file(&path).await {
+                            Ok(()) => {}
+                            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+                            Err(err) => tracing::warn!("a deleted recording's file can't be removed: {err}"),
+                        }
+                    }
+                }
+            }
+        }
+        // A failed import's file, kept for this.
+        if r.copy.is_none()
+            && r.state == "failed"
+            && let Some(path) = r.path.as_deref().map(PathBuf::from)
+            && path.is_absolute()
+            && path.extension().is_some_and(|e| e == "ts")
+        {
+            let _ = tokio::fs::remove_file(&path).await;
+        }
+        if r.state != "recorded"
+            && let Some(want) = r.want
+        {
+            let _ = self.catalog.drop_want(want).await;
+        }
+        let mut tx = self.live.0.db.write().await?;
+        sqlx::query!("UPDATE live_recordings SET state = 'deleted', copy_id = NULL, path = NULL WHERE id = ?1", id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        self.changed(id, r.profile, RecordingState::Deleted);
+        Ok(())
+    }
+}
+
+async fn open_append(path: &Path) -> std::io::Result<tokio::fs::File> {
+    if let Some(parent) = path.parent() {
+        tokio::fs::create_dir_all(parent).await?;
+    }
+    tokio::fs::OpenOptions::new().create(true).append(true).open(path).await
+}
+
+/// A name made safe for one folder or file: no separators, nothing a
+/// file system refuses, never `.` or `..`, not too long.
+fn safe(name: &str) -> String {
+    let cleaned: String =
+        name.chars()
+            .map(|c| {
+                if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
+                    ' '
+                } else {
+                    c
+                }
+            })
+            .collect();
+    let mut cleaned = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    cleaned = cleaned.trim_matches(|c: char| c == '.' || c.is_whitespace()).to_owned();
+    let mut out: String = cleaned.chars().take(NAME_AT_MOST).collect();
+    out = out.trim_end_matches(|c: char| c == '.' || c.is_whitespace()).to_owned();
+    if out.is_empty() { "Recording".to_owned() } else { out }
+}
+
+/// Where a recording goes in its library's folder, as the scanner would
+/// name it: `Show/Season 01/Show - S01E02 - Title.ts`, `Movie (1995)/Movie
+/// (1995).ts`, or a show's airing by its day and time.
+#[allow(clippy::too_many_arguments, reason = "what's kept of one program")]
+fn file_name(
+    title: &str,
+    subtitle: Option<&str>,
+    season: Option<i64>,
+    episode: Option<i64>,
+    year: Option<i64>,
+    start: i64,
+    movie: bool,
+    zone: &context::Zone,
+) -> String {
+    let show = safe(title);
+    if movie {
+        let name = match year {
+            Some(year) => safe(&format!("{title} ({year})")),
+            None => show,
+        };
+        return format!("{name}/{name}.ts");
+    }
+    let sub = subtitle.map(safe).filter(|s| s != "Recording");
+    match (season, episode) {
+        (Some(s), Some(e)) => {
+            let mut name = format!("{show} - S{s:02}E{e:02}");
+            if let Some(sub) = sub {
+                name = safe(&format!("{name} - {sub}"));
+            }
+            format!("{show}/Season {s:02}/{name}.ts")
+        }
+        _ => {
+            let when = jiff::Timestamp::from_millisecond(start)
+                .map(|t| t.to_zoned_datetime(zone.tz().clone()).strftime("%Y-%m-%d %H%M").to_string())
+                .unwrap_or_default();
+            let mut name = format!("{show} - {when}");
+            if let Some(sub) = sub {
+                name = safe(&format!("{name} - {sub}"));
+            }
+            format!("{show}/{name}.ts")
+        }
+    }
+}
+
+/// `relative` under `root`, or with " (2)" and on where a file is there.
+async fn free_path(root: &Path, relative: &str) -> std::io::Result<(String, PathBuf)> {
+    let (stem, ext) = relative.rsplit_once('.').unwrap_or((relative, "ts"));
+    for n in 1..1000 {
+        let candidate = if n == 1 { relative.to_owned() } else { format!("{stem} ({n}).{ext}") };
+        let path = candidate.split('/').fold(root.to_path_buf(), |p, part| p.join(part));
+        if !tokio::fs::try_exists(&path).await? {
+            return Ok((candidate, path));
+        }
+    }
+    Err(std::io::Error::other("too many recordings of one name"))
+}
+
+/// The OpenSubtitles hash, as the scanner's fingerprint reads it
+/// (`scan`'s `fingerprint.rs`): the size plus every 64-bit little-endian
+/// word of the first and last 64 KiB, wrapping, as 8 bytes big-endian.
+async fn fingerprint(path: &Path, size: u64) -> std::io::Result<Vec<u8>> {
+    use tokio::io::{AsyncReadExt, AsyncSeekExt};
+    const CHUNK: u64 = 64 * 1024;
+    let mut file = tokio::fs::File::open(path).await?;
+    let mut head = vec![0u8; usize::try_from(CHUNK.min(size)).unwrap_or(0)];
+    file.read_exact(&mut head).await?;
+    let tail_start = size.saturating_sub(CHUNK);
+    file.seek(std::io::SeekFrom::Start(tail_start)).await?;
+    let mut tail = vec![0u8; usize::try_from(size - tail_start).unwrap_or(0)];
+    file.read_exact(&mut tail).await?;
+    let mut hash = size;
+    for chunk in [&head, &tail] {
+        for word in chunk.chunks(8) {
+            let mut bytes = [0_u8; 8];
+            bytes[..word.len()].copy_from_slice(word);
+            hash = hash.wrapping_add(u64::from_le_bytes(bytes));
+        }
+    }
+    Ok(hash.to_be_bytes().to_vec())
+}
+
+/// What the catalog finds or makes a recording's work by, from what it
+/// kept of its program.
+#[allow(clippy::too_many_arguments, reason = "what's kept of one program")]
+fn guess_of(
+    title: &str,
+    subtitle: Option<&str>,
+    season: Option<i64>,
+    episode: Option<i64>,
+    year: Option<i64>,
+    start: i64,
+    movie: bool,
+    zone: &context::Zone,
+) -> catalog::Guess {
+    let row = super::programs::AiringRow {
+        channel: Uuid::nil(),
+        channel_name: String::new(),
+        group: None,
+        start,
+        stop: start,
+        title: title.to_owned(),
+        subtitle: subtitle.map(str::to_owned),
+        description: None,
+        categories: if movie { vec!["Movie".to_owned()] } else { Vec::new() },
+        season,
+        episode,
+        year,
+        series_id: None,
+        episode_id: None,
+        original_air_date: None,
+        new: false,
+        work: None,
+    };
+    row.guess(zone)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_are_safe_and_as_the_scanner_reads_them() {
+        let utc = context::Zone::utc();
+        let file_name = |t, s, se, ep, y, at, m| file_name(t, s, se, ep, y, at, m, &utc);
+        assert_eq!(
+            file_name("Doctor Who", Some("Rose"), Some(1), Some(1), None, 0, false),
+            "Doctor Who/Season 01/Doctor Who - S01E01 - Rose.ts"
+        );
+        assert_eq!(file_name("Heat", None, None, None, Some(1995), 0, true), "Heat (1995)/Heat (1995).ts");
+        assert_eq!(file_name("../..", None, None, None, None, 0, true), "Recording/Recording.ts");
+        assert_eq!(
+            file_name("News: at 6/7", None, None, None, None, 0, false),
+            "News at 6 7/News at 6 7 - 1970-01-01 0000.ts"
+        );
+        assert_eq!(safe("a\0b"), "a b");
+    }
+}

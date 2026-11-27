@@ -8477,6 +8477,674 @@
         "x-access": "admin_session"
       }
     },
+    "/api/v1/live/recordings": {
+      "get": {
+        "tags": [
+          "live"
+        ],
+        "summary": "The recordings the profile sees that have ended (recorded, missed and\nfailed), the latest first.",
+        "operationId": "list_recordings",
+        "responses": {
+          "200": {
+            "description": "The recordings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordingList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The profile doesn't record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/live/recordings/{id}": {
+      "get": {
+        "tags": [
+          "live"
+        ],
+        "summary": "A recording the profile sees.",
+        "operationId": "get_recording",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The recording's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The recording",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordingView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The profile doesn't record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such recording the profile sees",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "delete": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Deletes a recording the profile sees: one scheduled comes off the\nschedule, one under way stops and what it wrote goes, one recorded\nloses its file and its copy. Its rule doesn't record the program again.",
+        "operationId": "remove_recording",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The recording's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The profile doesn't record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such recording the profile sees",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/live/rules": {
+      "get": {
+        "tags": [
+          "live"
+        ],
+        "summary": "The recording rules the profile sees: its own, or everyone's for an\nadministrator.",
+        "operationId": "list_recording_rules",
+        "responses": {
+          "200": {
+            "description": "The rules",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The profile doesn't record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "post": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Makes a recording rule from an airing in the guide, for the profile,\ninto one of the libraries it sees; the schedule is worked out again.",
+        "operationId": "add_recording_rule",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewRule"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Made",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rule"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a rule",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The profile doesn't record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such airing on a channel the profile sees",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field can't be used: a library it doesn't see, or of the wrong kind",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/live/rules/{id}": {
+      "get": {
+        "tags": [
+          "live"
+        ],
+        "summary": "A rule the profile sees.",
+        "operationId": "get_recording_rule",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The rule's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The rule",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rule"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The profile doesn't record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such rule the profile sees",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "delete": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Removes a rule the profile sees: what it scheduled goes; what it\nrecorded, and what records now, stays.",
+        "operationId": "remove_recording_rule",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The rule's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The profile doesn't record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such rule the profile sees",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "patch": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Changes a rule the profile sees: its library, channel, padding,\nkeeping or priority. The schedule is worked out again.",
+        "operationId": "change_recording_rule",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The rule's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuleChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rule"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The profile doesn't record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such rule the profile sees",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/live/schedule": {
+      "get": {
+        "tags": [
+          "live"
+        ],
+        "summary": "The schedule the profile sees: what will record, what records now,\nand what's in conflict with what, worked out as soon as the guide\nshows it.",
+        "operationId": "recording_schedule",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "description": "From, in ms since 1970; now when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "To, in ms since 1970, at most 15 days after `from`; 15 days on\nwhen left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The schedule, by start",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordingList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The window can't be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The profile doesn't record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The window is backwards or too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/live/sessions/{id}": {
       "get": {
         "tags": [
@@ -17186,6 +17854,41 @@
         },
         "additionalProperties": false
       },
+      "ConflictView": {
+        "type": "object",
+        "description": "A recording that took a connection another needed.",
+        "required": [
+          "yours"
+        ],
+        "properties": {
+          "channel_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its channel, on the same terms."
+          },
+          "recording": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The recording; null when it's another profile's and the one asking\nisn't an administrator: \"another recording\"."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its title, on the same terms."
+          },
+          "yours": {
+            "type": "boolean",
+            "description": "It's the asking profile's own."
+          }
+        }
+      },
       "ConnectionChangeRequest": {
         "type": "object",
         "properties": {
@@ -18314,7 +19017,9 @@
           "profile_changed",
           "activity_session",
           "playback_stopped",
-          "live_session_ended"
+          "live_session_ended",
+          "recording_changed",
+          "schedule_changed"
         ]
       },
       "FieldInfo": {
@@ -19572,6 +20277,15 @@
           }
         }
       },
+      "Keep": {
+        "type": "string",
+        "description": "How a rule's recordings are kept.",
+        "enum": [
+          "all",
+          "latest",
+          "watched"
+        ]
+      },
       "KeepApart": {
         "type": "object",
         "required": [
@@ -20798,6 +21512,87 @@
         },
         "additionalProperties": false
       },
+      "NewRule": {
+        "type": "object",
+        "description": "A rule to make, from one airing in the guide.",
+        "required": [
+          "kind",
+          "channel",
+          "start",
+          "library"
+        ],
+        "properties": {
+          "channel": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The airing: its channel and its start, in ms since 1970."
+          },
+          "keep": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Keep"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "keep_latest": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "For `latest`: 1 to 1,000.",
+            "minimum": 0
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RuleKind"
+          },
+          "library": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The library its recordings go into: a shows library for episodes,\na movies library for movies."
+          },
+          "only_this_channel": {
+            "type": "boolean",
+            "description": "A series only on this channel (false: any channel)."
+          },
+          "padding_after": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Seconds after, 0 to 10,800.",
+            "minimum": 0
+          },
+          "padding_before": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Seconds before, 0 to 10,800.",
+            "minimum": 0
+          },
+          "priority": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Priority"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "start": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
       "NextAnswer": {
         "type": "object",
         "description": "What plays next, near the end.",
@@ -21856,6 +22651,17 @@
           }
         }
       },
+      "Priority": {
+        "type": "string",
+        "description": "A rule's priority: the higher gets a connection in a conflict.",
+        "enum": [
+          "lowest",
+          "low",
+          "normal",
+          "high",
+          "highest"
+        ]
+      },
       "ProblemInfo": {
         "type": "object",
         "description": "A file the probe couldn't read.",
@@ -22377,6 +23183,14 @@
           },
           "title": {
             "type": "string"
+          },
+          "work": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The catalog's work it's of (an episode or a movie), where matching\nfound one: its artwork and summary are the work's."
           },
           "year": {
             "type": [
@@ -22987,6 +23801,196 @@
             ],
             "format": "int32",
             "minimum": 0
+          }
+        }
+      },
+      "RecordingList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecordingView"
+            }
+          }
+        }
+      },
+      "RecordingState": {
+        "type": "string",
+        "description": "Where a recording is.",
+        "enum": [
+          "scheduled",
+          "conflict",
+          "recording",
+          "recorded",
+          "missed",
+          "failed",
+          "canceled",
+          "deleted"
+        ]
+      },
+      "RecordingView": {
+        "type": "object",
+        "description": "A recording: scheduled, under way, or what it became.",
+        "required": [
+          "id",
+          "profile",
+          "library",
+          "channel",
+          "channel_name",
+          "program_start",
+          "program_stop",
+          "start",
+          "stop",
+          "title",
+          "state",
+          "conflicts",
+          "incomplete"
+        ],
+        "properties": {
+          "channel": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "channel_name": {
+            "type": "string"
+          },
+          "conflicts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConflictView"
+            },
+            "description": "What took its connections, for a conflict or a miss by one."
+          },
+          "copy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The copy it became."
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "episode": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "incomplete": {
+            "type": "boolean",
+            "description": "Its feed failed for a while: part of the program is missing."
+          },
+          "library": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "moved_from": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The airing it was moved from by a conflict, in ms since 1970."
+          },
+          "profile": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "program_start": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The program's own times, and those recorded with padding, in ms\nsince 1970."
+          },
+          "program_stop": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it's in conflict, missed, failed or canceled: `conflict`,\n`no_feed`, `not_started`, `no_connection`, `offline`,\n`channel_gone`, `folder`, `no_data`, `import`, `stopped`."
+          },
+          "rule": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Its rule; null once the rule is gone."
+          },
+          "season": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "shares": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Another recording records its work, for both."
+          },
+          "size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Bytes written."
+          },
+          "start": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "state": {
+            "$ref": "#/components/schemas/RecordingState"
+          },
+          "stop": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "subtitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "work": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The program's work, once known."
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
           }
         }
       },
@@ -23705,6 +24709,182 @@
           "continue_watching",
           "recently_added"
         ]
+      },
+      "Rule": {
+        "type": "object",
+        "description": "A recording rule.",
+        "required": [
+          "id",
+          "profile",
+          "library",
+          "kind",
+          "title",
+          "padding_before",
+          "padding_after",
+          "keep",
+          "priority",
+          "created"
+        ],
+        "properties": {
+          "channel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "A series only on this channel; null for any channel."
+          },
+          "created": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it was made, in ms since 1970."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "keep": {
+            "$ref": "#/components/schemas/Keep"
+          },
+          "keep_latest": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "How many `latest` keeps.",
+            "minimum": 0
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RuleKind"
+          },
+          "library": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The library its recordings go into."
+          },
+          "next": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When its next recording starts, padding included; null when none\nis scheduled."
+          },
+          "padding_after": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Seconds recorded after it ends.",
+            "minimum": 0
+          },
+          "padding_before": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Seconds recorded before the program starts.",
+            "minimum": 0
+          },
+          "priority": {
+            "$ref": "#/components/schemas/Priority"
+          },
+          "profile": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The profile it's of."
+          },
+          "title": {
+            "type": "string",
+            "description": "The program's or series' title, as the guide has it."
+          }
+        }
+      },
+      "RuleChange": {
+        "type": "object",
+        "description": "A change to a rule: what isn't sent stays.",
+        "properties": {
+          "keep": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Keep"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "keep_latest": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "library": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "only_this_channel": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "A series only on the channel it was made from (false: any)."
+          },
+          "padding_after": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "padding_before": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "priority": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Priority"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "RuleKind": {
+        "type": "string",
+        "description": "What a rule records.",
+        "enum": [
+          "program",
+          "series",
+          "new",
+          "movie"
+        ]
+      },
+      "RuleList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Rule"
+            }
+          }
+        }
       },
       "RunningView": {
         "type": "object",
@@ -24637,7 +25817,8 @@
           "days_ahead",
           "buffer_minutes",
           "buffer_megabytes",
-          "jellyfin_channels"
+          "jellyfin_channels",
+          "recordings_folder"
         ],
         "properties": {
           "buffer_megabytes": {
@@ -24661,6 +25842,10 @@
           "jellyfin_channels": {
             "$ref": "#/components/schemas/AppChannels",
             "description": "Which channels Jellyfin's apps list (jellyfin.md#live-tv)."
+          },
+          "recordings_folder": {
+            "type": "string",
+            "description": "The folder recordings are written to (live.md#recordings): the one\nset, else `recordings` in the data folder."
           }
         }
       },
@@ -24705,6 +25890,13 @@
                 "type": "null"
               }
             ]
+          },
+          "recordings_folder": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The folder recordings are written to: a full path, made if it\nisn't there; empty for the default."
           }
         },
         "additionalProperties": false

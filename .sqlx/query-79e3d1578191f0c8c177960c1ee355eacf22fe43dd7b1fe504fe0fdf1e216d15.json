@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO live_programs (guide, channel, start, stop, title, subtitle, description, categories,\n                     image, season, episode, year, series_id, episode_id, original_air_date, new, live, rating, seen)\n                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)\n                 ON CONFLICT (guide, channel, start) DO UPDATE SET\n                     stop = excluded.stop, title = excluded.title, subtitle = excluded.subtitle,\n                     description = excluded.description, categories = excluded.categories, image = excluded.image,\n                     season = excluded.season, episode = excluded.episode, year = excluded.year,\n                     series_id = excluded.series_id, episode_id = excluded.episode_id,\n                     original_air_date = excluded.original_air_date, new = excluded.new, live = excluded.live,\n                     rating = excluded.rating, seen = excluded.seen,\n                     -- Another program at that time is matched again.\n                     work_id = CASE WHEN live_programs.title = excluded.title AND live_programs.subtitle IS excluded.subtitle\n                         AND live_programs.season IS excluded.season AND live_programs.episode IS excluded.episode\n                         AND live_programs.year IS excluded.year THEN live_programs.work_id END,\n                     matched = CASE WHEN live_programs.title = excluded.title AND live_programs.subtitle IS excluded.subtitle\n                         AND live_programs.season IS excluded.season AND live_programs.episode IS excluded.episode\n                         AND live_programs.year IS excluded.year THEN live_programs.matched ELSE 0 END\n                 WHERE live_programs.seen != excluded.seen",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 19
+    },
+    "nullable": []
+  },
+  "hash": "79e3d1578191f0c8c177960c1ee355eacf22fe43dd7b1fe504fe0fdf1e216d15"
+}

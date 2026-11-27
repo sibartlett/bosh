@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_programs SET work_id = NULL, matched = 0\n             WHERE work_id IS NOT NULL AND (?1 IS NULL OR guide = ?1)\n               AND NOT EXISTS (SELECT 1 FROM works w WHERE w.id = live_programs.work_id)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "89dd74c6e6dc74b77d9144998d3b2e91b12c4aabb7e3473e826999f6fe4b1a00"
+}

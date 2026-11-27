@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO wants (id, work_id, reason, rule_id, library_id, by_profile, state, since, \"until\", seq)\n               VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'wanted', ?7, ?8, ?9)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 9
+    },
+    "nullable": []
+  },
+  "hash": "709e3269b54a1449887568364176c87fa82899720f01591866eec1ad67813703"
+}

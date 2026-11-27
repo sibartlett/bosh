@@ -487,11 +487,14 @@ pub struct LiveAccess {
     pub watch: bool,
     /// The groups it sees; `None` for every group.
     pub groups: Option<Vec<Uuid>>,
+    /// Whether it records: makes rules and sees its recordings
+    /// (accounts.md#live-tv). Never without `watch`.
+    pub record: bool,
 }
 
 impl Default for LiveAccess {
     fn default() -> Self {
-        Self { watch: true, groups: None }
+        Self { watch: true, groups: None, record: true }
     }
 }
 
@@ -521,9 +524,11 @@ impl Effective {
     /// `own` within `ceiling`, in `now`.
     pub fn of(own: &Limits, ceiling: Option<&Limits>, now: Month) -> Self {
         let libraries = within_ids(own.libraries.as_ref(), ceiling.and_then(|c| c.libraries.as_ref()));
+        let watch = own.live_tv.watch && ceiling.is_none_or(|c| c.live_tv.watch);
         let live = LiveAccess {
-            watch: own.live_tv.watch && ceiling.is_none_or(|c| c.live_tv.watch),
+            watch,
             groups: within_ids(own.live_groups.as_ref(), ceiling.and_then(|c| c.live_groups.as_ref())),
+            record: watch && own.live_tv.record && ceiling.is_none_or(|c| c.live_tv.record),
         };
         let mut rules = vec![own.rule(now)];
         rules.extend(ceiling.map(|c| c.rule(now)));

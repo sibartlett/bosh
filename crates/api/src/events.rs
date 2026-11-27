@@ -137,6 +137,15 @@ pub enum EventType {
     /// `channel`; `recording`, with `channel`; `offline`; `not_allowed`).
     /// The player stops and says why.
     LiveSessionEnded,
+    /// A recording started, ended or was deleted (to its profile and the
+    /// administrators): its `recording` id and `state` (`recording`,
+    /// `recorded`, `missed`, `failed`, `canceled`, `deleted`). Recordings
+    /// and Activity ask for it again.
+    RecordingChanged,
+    /// The profile's schedule of recordings changed (to it and the
+    /// administrators): a rule, the guide or a conflict moved something.
+    /// The schedule is asked for again.
+    ScheduleChanged,
 }
 
 impl EventType {
@@ -155,6 +164,8 @@ impl EventType {
             Self::ActivitySession => "activity_session",
             Self::PlaybackStopped => "playback_stopped",
             Self::LiveSessionEnded => "live_session_ended",
+            Self::RecordingChanged => "recording_changed",
+            Self::ScheduleChanged => "schedule_changed",
         }
     }
 }
@@ -176,6 +187,9 @@ pub enum Audience {
         account: Uuid,
         guarded: Option<Uuid>,
     },
+    /// A profile's recordings: the profile, and every administrator
+    /// (live.md#recordings).
+    Recording(Uuid),
 }
 
 impl Audience {
@@ -187,6 +201,7 @@ impl Audience {
             Self::Administrators => viewer.admin,
             Self::Profile(id) => viewer.profile == id,
             Self::Library(id) => viewer.admin || access.is_none_or(|a| a.sees_library(id)),
+            Self::Recording(id) => viewer.admin || viewer.profile == id,
             Self::Activity { account, guarded } => {
                 viewer.admin && (viewer.account == account || guarded.is_none_or(|owner| viewer.profile == owner))
             }

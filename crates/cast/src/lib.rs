@@ -171,7 +171,7 @@ impl CatalogSees {
             limits::Effective {
                 access: catalog::Access::new(Some(Vec::new()), Vec::new()),
                 playing: limits::Playing { streams: 0, conversion: false, downloads: false },
-                live: limits::LiveAccess { watch: false, groups: Some(Vec::new()) },
+                live: limits::LiveAccess { watch: false, groups: Some(Vec::new()), record: false },
             }
         })
     }

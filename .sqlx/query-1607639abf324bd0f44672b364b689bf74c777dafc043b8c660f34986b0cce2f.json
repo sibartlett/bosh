@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT rule_id AS \"rule: Uuid\", library_id AS \"library: Uuid\", program_key, work_id AS \"work: Uuid\",\n                      state\n               FROM live_recordings\n               WHERE state IN ('recorded', 'deleted', 'canceled') OR (state = 'recording' AND stop <= ?1)\n                  OR (state = 'failed' AND program_stop > ?1)",
+  "describe": {
+    "columns": [
+      {
+        "name": "rule: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "rule_id"
+          }
+        }
+      },
+      {
+        "name": "library: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "library_id"
+          }
+        }
+      },
+      {
+        "name": "program_key",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "program_key"
+          }
+        }
+      },
+      {
+        "name": "work: Uuid",
+        "ordinal": 3,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "state",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "state"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "1607639abf324bd0f44672b364b689bf74c777dafc043b8c660f34986b0cce2f"
+}

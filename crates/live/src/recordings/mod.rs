@@ -1,0 +1,1046 @@
+//! Recordings (live.md#recordings): rules that record a program, a series,
+//! its new episodes or a movie; the schedule they make from the guide,
+//! with conflicts worked out ahead; recording through tuning's claim,
+//! which comes before every viewer; and the finished file imported as a
+//! copy of the program's work, into the rule's library, kept as the rule
+//! says.
+//!
+//! Each rule is a profile's. A member sees and changes only its own
+//! profile's rules and recordings, and another's appears to it only as
+//! "another recording" in a conflict; administrators see everyone's.
+//!
+//! Rules want works in automation's sense ([automation.md](../../../../specs/automation.md#wants)):
+//! each recording scheduled makes a want of its program's work, which
+//! follows its airing: `wanted`, `recording`, then `met` or `missed`.
+
+mod plan;
+pub(crate) mod programs;
+mod recorder;
+mod schedule;
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use catalog::Catalog;
+use serde::{Deserialize, Serialize};
+use tokio::sync::{Notify, broadcast, watch};
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+pub use plan::{Airing, Capacity, Placed, Wanted, place};
+
+use crate::tuning::Tuning;
+use crate::{Live, LiveError, invalid};
+
+/// The most padding before or after, in seconds: three hours.
+pub const PADDING_AT_MOST: u32 = 3 * 3600;
+/// The most recordings a "latest n" rule keeps.
+pub const KEEP_AT_MOST: u32 = 1000;
+/// The most rules a profile has.
+pub const RULES_AT_MOST: usize = 1000;
+/// The most recordings an answer lists.
+pub const LISTED_AT_MOST: i64 = 500;
+/// How long missed, failed and canceled recordings are listed.
+pub const KEPT_FOR: i64 = 30 * 86_400_000;
+
+/// What a rule records.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RuleKind {
+    /// One program, at the airing it was made from, or another if that
+    /// one can't be had.
+    Program,
+    /// Every episode of a series.
+    Series,
+    /// A series' episodes the guide marks new.
+    New,
+    /// A movie, the first time it airs that can be had.
+    Movie,
+}
+
+impl RuleKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Program => "program",
+            Self::Series => "series",
+            Self::New => "new",
+            Self::Movie => "movie",
+        }
+    }
+
+    fn parse(s: &str) -> Self {
+        match s {
+            "series" => Self::Series,
+            "new" => Self::New,
+            "movie" => Self::Movie,
+            _ => Self::Program,
+        }
+    }
+
+    fn is_series(self) -> bool {
+        matches!(self, Self::Series | Self::New)
+    }
+}
+
+/// How a rule's recordings are kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Keep {
+    All,
+    /// The latest `keep_latest`, by when they aired.
+    Latest,
+    /// Each until the rule's profile has watched it.
+    Watched,
+}
+
+impl Keep {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Latest => "latest",
+            Self::Watched => "watched",
+        }
+    }
+
+    fn parse(s: &str) -> Self {
+        match s {
+            "latest" => Self::Latest,
+            "watched" => Self::Watched,
+            _ => Self::All,
+        }
+    }
+}
+
+/// A rule's priority: the higher gets a connection in a conflict.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Priority {
+    Lowest,
+    Low,
+    #[default]
+    Normal,
+    High,
+    Highest,
+}
+
+impl Priority {
+    fn value(self) -> i64 {
+        match self {
+            Self::Lowest => -2,
+            Self::Low => -1,
+            Self::Normal => 0,
+            Self::High => 1,
+            Self::Highest => 2,
+        }
+    }
+
+    fn of(value: i64) -> Self {
+        match value {
+            ..=-2 => Self::Lowest,
+            -1 => Self::Low,
+            0 => Self::Normal,
+            1 => Self::High,
+            _ => Self::Highest,
+        }
+    }
+}
+
+/// A recording rule.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct Rule {
+    pub id: Uuid,
+    /// The profile it's of.
+    pub profile: Uuid,
+    /// The library its recordings go into.
+    pub library: Uuid,
+    pub kind: RuleKind,
+    /// The program's or series' title, as the guide has it.
+    pub title: String,
+    /// A series only on this channel; null for any channel.
+    pub channel: Option<Uuid>,
+    /// Seconds recorded before the program starts.
+    pub padding_before: u32,
+    /// Seconds recorded after it ends.
+    pub padding_after: u32,
+    pub keep: Keep,
+    /// How many `latest` keeps.
+    pub keep_latest: Option<u32>,
+    pub priority: Priority,
+    /// When it was made, in ms since 1970.
+    pub created: i64,
+    /// When its next recording starts, padding included; null when none
+    /// is scheduled.
+    pub next: Option<i64>,
+}
+
+/// A rule to make, from one airing in the guide.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewRule {
+    pub kind: RuleKind,
+    /// The airing: its channel and its start, in ms since 1970.
+    pub channel: Uuid,
+    pub start: i64,
+    /// The library its recordings go into: a shows library for episodes,
+    /// a movies library for movies.
+    pub library: Uuid,
+    /// A series only on this channel (false: any channel).
+    #[serde(default)]
+    pub only_this_channel: bool,
+    /// Seconds before, 0 to 10,800.
+    pub padding_before: Option<u32>,
+    /// Seconds after, 0 to 10,800.
+    pub padding_after: Option<u32>,
+    pub keep: Option<Keep>,
+    /// For `latest`: 1 to 1,000.
+    pub keep_latest: Option<u32>,
+    pub priority: Option<Priority>,
+}
+
+/// A change to a rule: what isn't sent stays.
+#[derive(Debug, Clone, Default, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RuleChange {
+    pub library: Option<Uuid>,
+    /// A series only on the channel it was made from (false: any).
+    pub only_this_channel: Option<bool>,
+    pub padding_before: Option<u32>,
+    pub padding_after: Option<u32>,
+    pub keep: Option<Keep>,
+    pub keep_latest: Option<u32>,
+    pub priority: Option<Priority>,
+}
+
+/// Where a recording is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RecordingState {
+    /// It will record.
+    Scheduled,
+    /// It won't get a connection: `conflicts` took them.
+    Conflict,
+    Recording,
+    /// Recorded and imported as a copy of its work.
+    Recorded,
+    /// Its airing passed without it: `reason` says why.
+    Missed,
+    /// It recorded nothing, or couldn't be imported.
+    Failed,
+    /// Taken off the schedule by hand.
+    Canceled,
+    /// Deleted, by hand or by its rule's keeping: its rule doesn't record
+    /// the program again.
+    Deleted,
+}
+
+impl RecordingState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Scheduled => "scheduled",
+            Self::Conflict => "conflict",
+            Self::Recording => "recording",
+            Self::Recorded => "recorded",
+            Self::Missed => "missed",
+            Self::Failed => "failed",
+            Self::Canceled => "canceled",
+            Self::Deleted => "deleted",
+        }
+    }
+
+    fn parse(s: &str) -> Self {
+        match s {
+            "conflict" => Self::Conflict,
+            "recording" => Self::Recording,
+            "recorded" => Self::Recorded,
+            "missed" => Self::Missed,
+            "failed" => Self::Failed,
+            "canceled" => Self::Canceled,
+            "deleted" => Self::Deleted,
+            _ => Self::Scheduled,
+        }
+    }
+}
+
+/// A recording that took a connection another needed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct ConflictView {
+    /// The recording; null when it's another profile's and the one asking
+    /// isn't an administrator: "another recording".
+    pub recording: Option<Uuid>,
+    /// Its title, on the same terms.
+    pub title: Option<String>,
+    /// Its channel, on the same terms.
+    pub channel_name: Option<String>,
+    /// It's the asking profile's own.
+    pub yours: bool,
+}
+
+/// A recording: scheduled, under way, or what it became.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct RecordingView {
+    pub id: Uuid,
+    /// Its rule; null once the rule is gone.
+    pub rule: Option<Uuid>,
+    pub profile: Uuid,
+    pub library: Uuid,
+    /// The program's work, once known.
+    pub work: Option<Uuid>,
+    pub channel: Uuid,
+    pub channel_name: String,
+    /// The program's own times, and those recorded with padding, in ms
+    /// since 1970.
+    pub program_start: i64,
+    pub program_stop: i64,
+    pub start: i64,
+    pub stop: i64,
+    pub title: String,
+    pub subtitle: Option<String>,
+    pub description: Option<String>,
+    pub season: Option<i64>,
+    pub episode: Option<i64>,
+    pub year: Option<i64>,
+    pub state: RecordingState,
+    /// Why it's in conflict, missed, failed or canceled: `conflict`,
+    /// `no_feed`, `not_started`, `no_connection`, `offline`,
+    /// `channel_gone`, `folder`, `no_data`, `import`, `stopped`.
+    pub reason: Option<String>,
+    /// What took its connections, for a conflict or a miss by one.
+    pub conflicts: Vec<ConflictView>,
+    /// Another recording records its work, for both.
+    pub shares: Option<Uuid>,
+    /// The airing it was moved from by a conflict, in ms since 1970.
+    pub moved_from: Option<i64>,
+    /// Its feed failed for a while: part of the program is missing.
+    pub incomplete: bool,
+    /// Bytes written.
+    pub size: Option<i64>,
+    /// The copy it became.
+    pub copy: Option<Uuid>,
+}
+
+/// Who asks: members see their own profile's, administrators everyone's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Asker {
+    pub profile: Uuid,
+    pub admin: bool,
+}
+
+impl Asker {
+    fn sees(&self, profile: Uuid) -> bool {
+        self.admin || self.profile == profile
+    }
+}
+
+/// A recording changed, or a schedule: for the event stream.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RecordingChange {
+    /// A recording started, ended, or was deleted.
+    Changed { recording: Uuid, profile: Uuid, state: RecordingState },
+    /// These profiles' schedules changed.
+    Schedule { profiles: Vec<Uuid> },
+}
+
+/// How often recordings look at the clock, and try again.
+#[derive(Debug, Clone, Copy)]
+pub struct RecordTimings {
+    /// How often due recordings are started.
+    pub tick: Duration,
+    /// How often a recording under way looks at the clock.
+    pub poll: Duration,
+    /// How long after its feeds fail a recording tries its channel again.
+    pub retry: Duration,
+    /// How often the schedule is worked out again, between guide refreshes
+    /// and rule changes.
+    pub reschedule: Duration,
+}
+
+impl Default for RecordTimings {
+    fn default() -> Self {
+        Self {
+            tick: Duration::from_secs(1),
+            poll: Duration::from_millis(250),
+            retry: Duration::from_secs(60),
+            reschedule: Duration::from_secs(300),
+        }
+    }
+}
+
+/// Recordings. Cheap to clone.
+#[derive(Clone)]
+pub struct Recordings(Arc<Inner>);
+
+pub(crate) struct Inner {
+    live: Live,
+    tuning: Tuning,
+    catalog: Catalog,
+    seer: Option<limits::Seer>,
+    jobs: Option<jobs::Jobs>,
+    /// The recordings folder when Settings names none.
+    default_folder: PathBuf,
+    timings: RecordTimings,
+    changes: broadcast::Sender<RecordingChange>,
+    /// Recordings under way, by id: how each is to stop.
+    running: Mutex<HashMap<Uuid, Arc<AtomicU8>>>,
+    /// One working out of the schedule at a time.
+    scheduling: tokio::sync::Mutex<()>,
+    /// One import names and moves its file at a time.
+    importing: tokio::sync::Mutex<()>,
+    /// The schedule wants working out again.
+    dirty: AtomicBool,
+    woken: Notify,
+    /// When the schedule was last worked out, by the clock's elapsed time.
+    scheduled_at: Mutex<Option<Duration>>,
+    /// The guide refreshes it was worked out after.
+    guides_read: std::sync::atomic::AtomicU64,
+}
+
+/// How a recording under way is to stop.
+const GOING: u8 = 0;
+/// Canceled: what it wrote goes.
+const CANCELED: u8 = 1;
+/// The server stops: it's taken up again at the next start.
+const PAUSED: u8 = 2;
+
+impl Recordings {
+    /// Recordings through `tuning`, imported into `catalog`; the default
+    /// folder `default_folder` (`recordings` in the data folder). `seer`
+    /// says which groups each rule's profile sees, `jobs` probes and
+    /// matches what's imported.
+    pub fn new(
+        tuning: Tuning,
+        catalog: Catalog,
+        seer: Option<limits::Seer>,
+        jobs: Option<jobs::Jobs>,
+        default_folder: PathBuf,
+        timings: RecordTimings,
+    ) -> Self {
+        let live = tuning.live().clone();
+        let _ = live.0.catalog.set(catalog.clone());
+        let _ = live.0.recordings_default.set(default_folder.clone());
+        Self(Arc::new(Inner {
+            live,
+            tuning,
+            catalog,
+            seer,
+            jobs,
+            default_folder,
+            timings,
+            changes: broadcast::channel(256).0,
+            running: Mutex::new(HashMap::new()),
+            scheduling: tokio::sync::Mutex::new(()),
+            importing: tokio::sync::Mutex::new(()),
+            dirty: AtomicBool::new(true),
+            woken: Notify::new(),
+            scheduled_at: Mutex::new(None),
+            guides_read: std::sync::atomic::AtomicU64::new(0),
+        }))
+    }
+
+    pub fn live(&self) -> &Live {
+        &self.0.live
+    }
+
+    /// Changes to recordings and schedules, for the event stream.
+    pub fn changes(&self) -> broadcast::Receiver<RecordingChange> {
+        self.0.changes.subscribe()
+    }
+
+    /// The folder recordings are written to now.
+    pub async fn folder(&self) -> Result<PathBuf, LiveError> {
+        self.0.folder().await
+    }
+
+    /// Asks for the schedule to be worked out again soon: the guide or a
+    /// rule changed.
+    pub fn reschedule_soon(&self) {
+        self.0.dirty.store(true, Ordering::SeqCst);
+        self.0.woken.notify_one();
+    }
+
+    /// Rules `asker` sees: its own, or everyone's for an administrator.
+    pub async fn rules(&self, asker: &Asker) -> Result<Vec<Rule>, LiveError> {
+        let rows = sqlx::query!(
+            r#"SELECT r.id AS "id: Uuid", r.profile_id AS "profile: Uuid", r.library_id AS "library: Uuid", r.kind,
+                      r.title, r.only_channel AS "only_channel: Uuid", r.padding_before, r.padding_after, r.keep,
+                      r.keep_count, r.priority, r.created,
+                      (SELECT MIN(x.start) FROM live_recordings x WHERE x.rule_id = r.id
+                           AND x.state IN ('scheduled', 'recording')) AS "next: i64"
+               FROM live_rules r WHERE (?1 OR r.profile_id = ?2) ORDER BY r.created"#,
+            asker.admin,
+            asker.profile
+        )
+        .fetch_all(self.0.live.0.db.read())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| Rule {
+                id: r.id,
+                profile: r.profile,
+                library: r.library,
+                kind: RuleKind::parse(&r.kind),
+                title: r.title,
+                channel: r.only_channel,
+                padding_before: seconds(r.padding_before),
+                padding_after: seconds(r.padding_after),
+                keep: Keep::parse(&r.keep),
+                keep_latest: r.keep_count.and_then(|n| u32::try_from(n).ok()),
+                priority: Priority::of(r.priority),
+                created: r.created,
+                next: r.next,
+            })
+            .collect())
+    }
+
+    pub async fn rule(&self, asker: &Asker, id: Uuid) -> Result<Rule, LiveError> {
+        self.rules(asker).await?.into_iter().find(|r| r.id == id).ok_or(LiveError::NotFound("rule"))
+    }
+
+    /// Makes a rule from an airing in the guide, for `asker`'s profile,
+    /// recording into `new.library` (which the caller has checked the
+    /// profile sees), then works the schedule out again.
+    pub async fn add_rule(&self, asker: &Asker, new: NewRule) -> Result<Rule, LiveError> {
+        let inner = &self.0;
+        check_padding(new.padding_before, new.padding_after)?;
+        let keep = new.keep.unwrap_or(Keep::All);
+        let keep_latest = check_keep(keep, new.keep_latest)?;
+        let airing = inner.airing(new.channel, new.start).await?.ok_or(LiveError::NotFound("program"))?;
+        let movie = airing.is_movie();
+        match new.kind {
+            RuleKind::Movie if !movie => return Err(invalid("kind", "liveTv.invalid.notAMovie")),
+            RuleKind::Series | RuleKind::New if movie => return Err(invalid("kind", "liveTv.invalid.notASeries")),
+            _ => {}
+        }
+        inner.check_library(new.library, movie).await?;
+        let count =
+            sqlx::query_scalar!(r#"SELECT COUNT(*) AS "n!: i64" FROM live_rules WHERE profile_id = ?1"#, asker.profile)
+                .fetch_one(inner.live.0.db.read())
+                .await?;
+        if usize::try_from(count).unwrap_or(usize::MAX) >= RULES_AT_MOST {
+            return Err(invalid("kind", "liveTv.invalid.tooManyRules"));
+        }
+        let id = inner.live.0.context.new_id();
+        let now = inner.live.now();
+        let kind = new.kind.as_str();
+        let series_id = if new.kind.is_series() { airing.series_id.clone().filter(|s| !s.is_empty()) } else { None };
+        let title_key = programs::title_key(&airing.title);
+        let program_key = (!new.kind.is_series()).then(|| airing.program_key());
+        let only = (new.kind.is_series() && new.only_this_channel).then_some(new.channel);
+        let before = i64::from(new.padding_before.unwrap_or(0)) * 1000;
+        let after = i64::from(new.padding_after.unwrap_or(0)) * 1000;
+        let keep_s = keep.as_str();
+        let keep_count = keep_latest.map(i64::from);
+        let priority = new.priority.unwrap_or_default().value();
+        let mut tx = inner.live.0.db.write().await?;
+        sqlx::query!(
+            "INSERT INTO live_rules (id, profile_id, library_id, kind, title, series_id, title_key, program_key,
+                 channel_id, start, only_channel, padding_before, padding_after, keep, keep_count, priority, created)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+            id,
+            asker.profile,
+            new.library,
+            kind,
+            airing.title,
+            series_id,
+            title_key,
+            program_key,
+            new.channel,
+            new.start,
+            only,
+            before,
+            after,
+            keep_s,
+            keep_count,
+            priority,
+            now
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        self.schedule().await?;
+        self.rule(asker, id).await
+    }
+
+    /// Changes a rule `asker` sees, then works the schedule out again.
+    pub async fn change_rule(&self, asker: &Asker, id: Uuid, change: RuleChange) -> Result<Rule, LiveError> {
+        let inner = &self.0;
+        let rule = self.rule(asker, id).await?;
+        check_padding(change.padding_before, change.padding_after)?;
+        let keep = change.keep.unwrap_or(rule.keep);
+        let keep_latest = check_keep(keep, change.keep_latest.or(rule.keep_latest))?;
+        if let Some(library) = change.library {
+            inner.check_library(library, rule.kind == RuleKind::Movie || movie_rule(inner, id).await?).await?;
+        }
+        // A series only on the channel it was made from, or on any.
+        let only: Option<Option<Uuid>> = match change.only_this_channel {
+            Some(true) if rule.kind.is_series() => Some(
+                sqlx::query_scalar!(r#"SELECT channel_id AS "c: Uuid" FROM live_rules WHERE id = ?1"#, id)
+                    .fetch_one(inner.live.0.db.read())
+                    .await?,
+            ),
+            Some(_) => Some(None),
+            None => None,
+        };
+        let before = change.padding_before.map(|s| i64::from(s) * 1000);
+        let after = change.padding_after.map(|s| i64::from(s) * 1000);
+        let keep_s = keep.as_str();
+        let keep_count = keep_latest.map(i64::from);
+        let priority = change.priority.map(Priority::value);
+        let only_set = only.is_some();
+        let only_id = only.flatten();
+        let mut tx = inner.live.0.db.write().await?;
+        sqlx::query!(
+            "UPDATE live_rules SET
+                 library_id = COALESCE(?2, library_id),
+                 only_channel = CASE WHEN ?3 THEN ?4 ELSE only_channel END,
+                 padding_before = COALESCE(?5, padding_before),
+                 padding_after = COALESCE(?6, padding_after),
+                 keep = ?7, keep_count = ?8,
+                 priority = COALESCE(?9, priority)
+             WHERE id = ?1",
+            id,
+            change.library,
+            only_set,
+            only_id,
+            before,
+            after,
+            keep_s,
+            keep_count,
+            priority
+        )
+        .execute(&mut *tx)
+        .await?;
+        // What's scheduled goes into the library it now names.
+        if let Some(library) = change.library {
+            sqlx::query!(
+                "UPDATE live_recordings SET library_id = ?2 WHERE rule_id = ?1 AND state IN ('scheduled', 'conflict')",
+                id,
+                library
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        self.schedule().await?;
+        if keep != rule.keep || keep_latest != rule.keep_latest {
+            inner.keep(id).await?;
+        }
+        self.rule(asker, id).await
+    }
+
+    /// Removes a rule `asker` sees: what it scheduled goes with it; what
+    /// it recorded, and what records now, stays.
+    pub async fn remove_rule(&self, asker: &Asker, id: Uuid) -> Result<(), LiveError> {
+        let inner = &self.0;
+        self.rule(asker, id).await?;
+        // Not while the schedule is worked out, which may be making its
+        // recordings' wants.
+        let planning = inner.scheduling.lock().await;
+        let wants: Vec<Option<Uuid>> = sqlx::query_scalar!(
+            r#"SELECT want_id AS "w: Uuid" FROM live_recordings WHERE rule_id = ?1 AND state IN ('scheduled', 'conflict')"#,
+            id
+        )
+        .fetch_all(inner.live.0.db.read())
+        .await?;
+        let mut tx = inner.live.0.db.write().await?;
+        sqlx::query!("DELETE FROM live_recordings WHERE rule_id = ?1 AND state IN ('scheduled', 'conflict')", id)
+            .execute(&mut *tx)
+            .await?;
+        // What it deleted was kept so it wasn't recorded again; with the
+        // rule gone, that goes too.
+        sqlx::query!("DELETE FROM live_recordings WHERE rule_id = ?1 AND state IN ('deleted', 'canceled')", id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query!("DELETE FROM live_rules WHERE id = ?1", id).execute(&mut *tx).await?;
+        tx.commit().await?;
+        drop(planning);
+        for want in wants.into_iter().flatten() {
+            if let Err(err) = inner.catalog.drop_want(want).await {
+                tracing::warn!("a removed rule's want can't be dropped: {err}");
+            }
+        }
+        self.schedule().await
+    }
+
+    /// The schedule `asker` sees, from `from` to `to` (ms since 1970):
+    /// what will record, what records now, and what's in conflict.
+    pub async fn schedule_of(&self, asker: &Asker, from: i64, to: i64) -> Result<Vec<RecordingView>, LiveError> {
+        if to <= from {
+            return Err(invalid("to", "liveTv.invalid.window"));
+        }
+        let ids = sqlx::query_scalar!(
+            r#"SELECT id AS "id: Uuid" FROM live_recordings
+               WHERE state IN ('scheduled', 'conflict', 'recording') AND stop > ?1 AND start < ?2
+                 AND (?3 OR profile_id = ?4)
+               ORDER BY start, id LIMIT ?5"#,
+            from,
+            to,
+            asker.admin,
+            asker.profile,
+            LISTED_AT_MOST
+        )
+        .fetch_all(self.0.live.0.db.read())
+        .await?;
+        self.0.views(asker, &ids).await
+    }
+
+    /// The recordings `asker` sees that have ended: recorded, missed and
+    /// failed, the latest first.
+    pub async fn recordings(&self, asker: &Asker) -> Result<Vec<RecordingView>, LiveError> {
+        let ids = sqlx::query_scalar!(
+            r#"SELECT id AS "id: Uuid" FROM live_recordings
+               WHERE state IN ('recorded', 'missed', 'failed') AND (?1 OR profile_id = ?2)
+               ORDER BY start DESC, id LIMIT ?3"#,
+            asker.admin,
+            asker.profile,
+            LISTED_AT_MOST
+        )
+        .fetch_all(self.0.live.0.db.read())
+        .await?;
+        self.0.views(asker, &ids).await
+    }
+
+    pub async fn recording(&self, asker: &Asker, id: Uuid) -> Result<RecordingView, LiveError> {
+        let views = self.0.views(asker, &[id]).await?;
+        views.into_iter().next().filter(|v| v.state != RecordingState::Deleted).ok_or(LiveError::NotFound("recording"))
+    }
+
+    /// Deletes a recording `asker` sees: one scheduled is taken off the
+    /// schedule, one under way is stopped and what it wrote goes, one
+    /// recorded loses its file and its copy. Its rule doesn't record the
+    /// program again.
+    pub async fn remove_recording(&self, asker: &Asker, id: Uuid) -> Result<(), LiveError> {
+        let view = self.recording(asker, id).await?;
+        let inner = &self.0;
+        match view.state {
+            RecordingState::Scheduled | RecordingState::Conflict => {
+                // Unless it started meanwhile: then it's stopped as one
+                // under way.
+                if !inner.cancel_waiting(id).await? {
+                    return Box::pin(self.remove_recording(asker, id)).await;
+                }
+                if let Some(want) = inner.want_of(id).await? {
+                    let _ = inner.catalog.drop_want(want).await;
+                }
+                inner.changed(id, view.profile, RecordingState::Canceled);
+                self.schedule().await?;
+            }
+            RecordingState::Recording => {
+                let stop = inner.running.lock().unwrap_or_else(PoisonError::into_inner).get(&id).cloned();
+                match stop {
+                    Some(stop) => stop.store(CANCELED, Ordering::SeqCst),
+                    // Paused by a stop, not yet taken up: what it wrote goes.
+                    None => {
+                        inner.set_state(id, RecordingState::Canceled, Some("stopped")).await?;
+                        if let Some(path) = inner.path_of(id).await? {
+                            let _ = tokio::fs::remove_file(path).await;
+                        }
+                        if let Some(want) = inner.want_of(id).await? {
+                            let _ = inner.catalog.drop_want(want).await;
+                        }
+                        inner.changed(id, view.profile, RecordingState::Canceled);
+                        self.reschedule_soon();
+                    }
+                }
+            }
+            _ => inner.delete_recorded(id).await?,
+        }
+        Ok(())
+    }
+
+    /// Works the schedule out again now, to the end even if what asked
+    /// for it stops waiting (a request's time limit).
+    pub async fn schedule(&self) -> Result<(), LiveError> {
+        let this = self.clone();
+        tokio::spawn(async move {
+            this.0.dirty.store(false, Ordering::SeqCst);
+            let result = this.0.plan().await;
+            *this.0.scheduled_at.lock().unwrap_or_else(PoisonError::into_inner) =
+                Some(this.0.live.0.context.clock().elapsed());
+            result
+        })
+        .await
+        .unwrap_or_else(|err| Err(LiveError::Provider(format!("the schedule stopped: {err}"))))
+    }
+
+    /// One round: the schedule worked out again when it's due, recordings
+    /// whose time came started, airings that passed without theirs marked
+    /// missed, and old ones forgotten. [`Recordings::run`] does it every
+    /// [`RecordTimings::tick`]; tests call it with their clock moved on.
+    pub async fn tick(&self) -> Result<(), LiveError> {
+        let inner = &self.0;
+        let elapsed = inner.live.0.context.clock().elapsed();
+        let due = inner
+            .scheduled_at
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_none_or(|at| elapsed.saturating_sub(at) >= inner.timings.reschedule);
+        // A guide read again shows what's new, and what moved.
+        let read = inner.live.0.guides_read.load(Ordering::SeqCst);
+        let guides = inner.guides_read.swap(read, Ordering::SeqCst) != read;
+        if due || guides || inner.dirty.load(Ordering::SeqCst) {
+            self.schedule().await?;
+        }
+        if due {
+            inner.keep_watched().await?;
+        }
+        inner.pass_missed().await?;
+        if due {
+            inner.forget_old().await?;
+        }
+        self.start_due().await?;
+        Ok(())
+    }
+
+    /// Recordings under way now.
+    pub fn under_way(&self) -> usize {
+        self.0.running.lock().unwrap_or_else(PoisonError::into_inner).len()
+    }
+
+    /// Ticks until `stopping`; then stops what records, to be taken up
+    /// again at the next start.
+    pub async fn run(self, mut stopping: watch::Receiver<bool>) {
+        let mut tick = tokio::time::interval(self.0.timings.tick);
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tokio::select! {
+                _ = tick.tick() => {}
+                () = self.0.woken.notified() => {}
+                () = async { drop(stopping.wait_for(|stop| *stop).await) } => break,
+            }
+            if let Err(err) = self.tick().await {
+                tracing::warn!("recordings can't be looked over: {err}");
+            }
+        }
+        self.pause_all().await;
+    }
+
+    /// Stops every recording under way, leaving each to be taken up again.
+    pub async fn pause_all(&self) {
+        let stops: Vec<Arc<AtomicU8>> =
+            self.0.running.lock().unwrap_or_else(PoisonError::into_inner).values().cloned().collect();
+        for stop in &stops {
+            stop.store(PAUSED, Ordering::SeqCst);
+        }
+        // Each lets go within a poll.
+        for _ in 0..200 {
+            if self.under_way() == 0 {
+                break;
+            }
+            tokio::time::sleep(self.0.timings.poll).await;
+        }
+    }
+}
+
+fn seconds(ms: i64) -> u32 {
+    u32::try_from(ms / 1000).unwrap_or(0)
+}
+
+fn check_padding(before: Option<u32>, after: Option<u32>) -> Result<(), LiveError> {
+    if before.is_some_and(|s| s > PADDING_AT_MOST) {
+        return Err(invalid("padding_before", "liveTv.invalid.padding"));
+    }
+    if after.is_some_and(|s| s > PADDING_AT_MOST) {
+        return Err(invalid("padding_after", "liveTv.invalid.padding"));
+    }
+    Ok(())
+}
+
+fn check_keep(keep: Keep, latest: Option<u32>) -> Result<Option<u32>, LiveError> {
+    match keep {
+        Keep::Latest => match latest {
+            Some(n) if (1..=KEEP_AT_MOST).contains(&n) => Ok(Some(n)),
+            _ => Err(invalid("keep_latest", "liveTv.invalid.keepLatest")),
+        },
+        _ => Ok(None),
+    }
+}
+
+/// Whether rule `id` was made from a movie's airing: it records into a
+/// movies library, as it was checked to when made.
+async fn movie_rule(inner: &Inner, id: Uuid) -> Result<bool, LiveError> {
+    let Some(r) =
+        sqlx::query!(r#"SELECT library_id AS "library: Uuid", program_key FROM live_rules WHERE id = ?1"#, id)
+            .fetch_optional(inner.live.0.db.read())
+            .await?
+    else {
+        return Ok(false);
+    };
+    Ok(match inner.catalog.library(r.library).await? {
+        Some(detail) => detail.library.kind == "movies",
+        None => r.program_key.is_some_and(|k| k.starts_with("m:") || k.starts_with("id:MV")),
+    })
+}
+
+impl Inner {
+    async fn folder(&self) -> Result<PathBuf, LiveError> {
+        let set = self.live.settings().await?.recordings_folder;
+        Ok(if set.is_empty() { self.default_folder.clone() } else { PathBuf::from(set) })
+    }
+
+    /// The library a rule records into must be a shows library for
+    /// episodes, a movies library for movies.
+    async fn check_library(&self, library: Uuid, movie: bool) -> Result<(), LiveError> {
+        let detail = self.catalog.library(library).await?.ok_or(invalid("library", "liveTv.invalid.library"))?;
+        let wanted = if movie { "movies" } else { "shows" };
+        if detail.library.kind != wanted {
+            return Err(invalid("library", "liveTv.invalid.libraryKind"));
+        }
+        Ok(())
+    }
+
+    fn changed(&self, recording: Uuid, profile: Uuid, state: RecordingState) {
+        let _ = self.changes.send(RecordingChange::Changed { recording, profile, state });
+    }
+
+    async fn path_of(&self, id: Uuid) -> Result<Option<String>, LiveError> {
+        Ok(sqlx::query_scalar!("SELECT path FROM live_recordings WHERE id = ?1", id)
+            .fetch_optional(self.live.0.db.read())
+            .await?
+            .flatten())
+    }
+
+    async fn want_of(&self, id: Uuid) -> Result<Option<Uuid>, LiveError> {
+        Ok(sqlx::query_scalar!(r#"SELECT want_id AS "w: Uuid" FROM live_recordings WHERE id = ?1"#, id)
+            .fetch_optional(self.live.0.db.read())
+            .await?
+            .flatten())
+    }
+
+    /// Cancels a recording still waiting to start; whether it was.
+    async fn cancel_waiting(&self, id: Uuid) -> Result<bool, LiveError> {
+        let now = self.live.now();
+        let mut tx = self.live.0.db.write().await?;
+        let done = sqlx::query!(
+            "UPDATE live_recordings SET state = 'canceled', reason = 'stopped', ended = ?2
+             WHERE id = ?1 AND state IN ('scheduled', 'conflict')",
+            id,
+            now
+        )
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        tx.commit().await?;
+        Ok(done > 0)
+    }
+
+    async fn set_state(&self, id: Uuid, state: RecordingState, reason: Option<&str>) -> Result<(), LiveError> {
+        let s = state.as_str();
+        let now = self.live.now();
+        let ended = matches!(
+            state,
+            RecordingState::Recorded
+                | RecordingState::Missed
+                | RecordingState::Failed
+                | RecordingState::Canceled
+                | RecordingState::Deleted
+        )
+        .then_some(now);
+        let mut tx = self.live.0.db.write().await?;
+        sqlx::query!(
+            "UPDATE live_recordings SET state = ?2, reason = COALESCE(?3, reason), ended = COALESCE(?4, ended)
+             WHERE id = ?1",
+            id,
+            s,
+            reason,
+            ended
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// The views of recordings `ids`, those `asker` sees, in order.
+    async fn views(&self, asker: &Asker, ids: &[Uuid]) -> Result<Vec<RecordingView>, LiveError> {
+        let mut out = Vec::with_capacity(ids.len());
+        let mut titles: HashMap<Uuid, (Uuid, String, String)> = HashMap::new();
+        for &id in ids {
+            let Some(r) = sqlx::query!(
+                r#"SELECT id AS "id: Uuid", rule_id AS "rule: Uuid", profile_id AS "profile: Uuid",
+                          library_id AS "library: Uuid", work_id AS "work: Uuid", channel_id AS "channel: Uuid",
+                          channel_name, program_start, program_stop, start, stop, title, subtitle, description,
+                          season, episode, year, state, reason, conflicts, shares AS "shares: Uuid", moved_from,
+                          incomplete, size, copy_id AS "copy: Uuid"
+                   FROM live_recordings WHERE id = ?1"#,
+                id
+            )
+            .fetch_optional(self.live.0.db.read())
+            .await?
+            else {
+                continue;
+            };
+            if !asker.sees(r.profile) {
+                continue;
+            }
+            let others: Vec<Uuid> = serde_json::from_str(&r.conflicts).unwrap_or_default();
+            let mut conflicts = Vec::with_capacity(others.len());
+            for other in others {
+                if !titles.contains_key(&other)
+                    && let Some(o) = sqlx::query!(
+                        r#"SELECT profile_id AS "profile: Uuid", title, channel_name FROM live_recordings WHERE id = ?1"#,
+                        other
+                    )
+                    .fetch_optional(self.live.0.db.read())
+                    .await?
+                {
+                    titles.insert(other, (o.profile, o.title, o.channel_name));
+                }
+                let Some((profile, title, channel)) = titles.get(&other) else { continue };
+                let seen = asker.sees(*profile);
+                conflicts.push(ConflictView {
+                    recording: seen.then_some(other),
+                    title: seen.then(|| title.clone()),
+                    channel_name: seen.then(|| channel.clone()),
+                    yours: *profile == asker.profile,
+                });
+            }
+            // Another profile's recording isn't named to a member.
+            let shares = match r.shares {
+                Some(other) if !asker.admin => {
+                    sqlx::query_scalar!(r#"SELECT profile_id AS "p: Uuid" FROM live_recordings WHERE id = ?1"#, other)
+                        .fetch_optional(self.live.0.db.read())
+                        .await?
+                        .filter(|p| *p == asker.profile)
+                        .map(|_| other)
+                }
+                shares => shares,
+            };
+            out.push(RecordingView {
+                id: r.id,
+                rule: r.rule,
+                profile: r.profile,
+                library: r.library,
+                work: r.work,
+                channel: r.channel,
+                channel_name: r.channel_name,
+                program_start: r.program_start,
+                program_stop: r.program_stop,
+                start: r.start,
+                stop: r.stop,
+                title: r.title,
+                subtitle: r.subtitle,
+                description: r.description,
+                season: r.season,
+                episode: r.episode,
+                year: r.year,
+                state: RecordingState::parse(&r.state),
+                reason: r.reason,
+                conflicts,
+                shares,
+                moved_from: r.moved_from,
+                incomplete: r.incomplete != 0,
+                size: r.size,
+                copy: r.copy,
+            });
+        }
+        Ok(out)
+    }
+}
+
+/// The path of `id`'s file while it records.
+pub(crate) fn partial_path(folder: &Path, id: Uuid) -> PathBuf {
+    folder.join(".partial").join(format!("{id}.ts"))
+}

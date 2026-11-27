@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE wants SET state = 'met', ended = ?2, seq = (SELECT value FROM catalog_seq WHERE id = 1)\n             WHERE work_id = ?1 AND library_id = ?3 AND state IN ('wanted', 'recording')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "2e09c74a6598e62d8e333f745f76ed3efefaf5b686066dddd55d2ade0a7974eb"
+}
