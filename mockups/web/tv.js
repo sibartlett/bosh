@@ -55,7 +55,10 @@
   function nearest(from, key) {
     const sets = reachable(from, key, candidates(from).filter(el => !el.closest('.rail-head')));
     for (const set of Array.isArray(sets[0]) ? sets : [sets]) {
-      const found = closest(from, key, set);
+      let found = closest(from, key, set);
+      // Into a row of tabs, focus lands on the chosen one (a show's season), not the nearest.
+      const tabs = found?.closest('[role=tablist]');
+      if (tabs && !from.closest('[role=tablist]')) found = tabs.querySelector('[aria-selected=true]') || found;
       if (found && key === 'ArrowLeft' && part(from) !== 'rail' && part(found) === 'rail') {
         const here = document.querySelector('.rail [aria-current]');
         return here && shown(here) ? here : found;

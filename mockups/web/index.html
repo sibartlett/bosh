@@ -259,7 +259,7 @@ html.tv .search-key{display:none}
 .play-group{display:inline-grid;align-self:flex-start}
 .play-group>:is(.play-place,.next-note,.progress){width:0;min-width:100%;margin:10px 0 0;padding-inline:4px 0;gap:10px;white-space:nowrap}
 .play-group :is(.play-place,.next-note,.progress) progress{flex:1 1 0;min-width:40px;width:auto}
-.play-group .next-note{flex-wrap:wrap;row-gap:6px;font-size:var(--text-sm)}.play-group .next-note progress{flex-basis:100%}
+.play-group .next-note{flex-wrap:wrap;row-gap:6px;font-size:var(--text-sm)}.play-group .next-note:not(:has(progress)){white-space:normal}.play-group .next-note progress{flex-basis:100%}
 .sheet-actions{align-items:flex-start}
 :is(.play-place,.next-note) progress{flex:none;background:var(--color-well)}
 :is(.play-place,.next-note) progress::-webkit-progress-value{background:var(--color-primary-soft)}:is(.play-place,.next-note) progress::-moz-progress-bar{background:var(--color-primary-soft)}
@@ -446,6 +446,7 @@ html.tv .search-key{display:none}
 .link-button{padding:0;border:0;background:none;color:var(--color-ink);font:inherit;font-weight:500;text-decoration:underline;text-underline-offset:.2em;cursor:pointer}
 .home .hero+.movie-shelf{margin-top:var(--space-section)}
 .resume-card img{background:var(--color-forest)}
+.resume-episode{font-size:var(--text-sm);color:var(--color-ink-soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .extras-row{grid-auto-columns:clamp(200px,20vw,260px)}
 .next-note{flex-basis:100%;margin:4px 0 4px;color:var(--color-muted);font-size:var(--text-base)}
 .episodes{border-top:1px solid var(--color-line);padding-top:24px;margin-bottom:var(--space-section)}
@@ -483,12 +484,27 @@ button.episode-still:hover img{transform:scale(1.03)}
 @media(hover:none){.ep-seen{opacity:1}}
 .episode-text{min-width:0;padding-top:2px}
 .episode-text h3{font:500 var(--text-lg)/1.35 var(--font-sans);overflow-wrap:anywhere}
-.episode-number{color:var(--color-muted);font-variant-numeric:tabular-nums;margin-right:8px}
+/* The title opens the row: the whole summary, and a file's path for administrators. */
+.ep-open{padding:0;border:0;background:none;color:inherit;font:inherit;text-align:start;cursor:pointer;border-radius:2px}
+.ep-open:hover{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.2em}
+.ep-open:focus-visible{outline:3px solid var(--color-focus);outline-offset:2px}
+.ep-open .icon{width:16px;height:16px;margin-inline-start:6px;vertical-align:-2px;color:var(--color-muted);transition:transform .15s}
+.ep-open[aria-expanded=true] .icon{transform:rotate(180deg)}
+.episode-number{color:var(--color-muted);font-variant-numeric:tabular-nums;margin-right:.25em}
+.ep-and{color:var(--color-muted)}
 .episode-meta{margin-top:4px;color:var(--color-muted);font-size:var(--text-sm)}
-.episode-summary{margin-top:8px;max-width:72ch;font-size:var(--text-base);line-height:1.55;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.episode-summary{margin-top:8px;max-width:72ch;font-size:var(--text-base);line-height:1.55}
+.episode-summary p{margin:0}
+.episode:not(.is-open) .episode-summary p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.episode.is-open .episode-summary p+p{margin-top:8px}
+.episode-file{overflow-wrap:anywhere;color:var(--color-muted);font-size:var(--text-sm)}
+/* An episode the library has no file for: a frame where its still would be, its number in it. */
+.episode-still.is-blank{display:grid;place-items:center;background:transparent;border:1px dashed var(--color-line-control);color:var(--color-faint);font:400 var(--text-heading)/1 var(--font-display)}
+.is-missing .episode-text h3,.is-missing .episode-summary{color:var(--color-ink-soft)}
 .is-watched .episode-text h3{color:var(--color-ink-soft)}
 .is-upcoming .episode-still img{opacity:.55;filter:grayscale(.4)}
 .is-upcoming .episode-meta{color:var(--color-accent);font-weight:500}
+@media(pointer:coarse){.season-tabs button,.season-bar .sheet-secondary{min-height:44px}}
 .extras{margin-top:0}
 @media(max-width:680px){
 .next-note{font-size:var(--text-sm)}
@@ -502,7 +518,7 @@ button.episode-still:hover img{transform:scale(1.03)}
 .resume-row{grid-auto-columns:78%}
 .extras-row{grid-auto-columns:64%}
 }
-@media(prefers-reduced-motion:reduce){.episode-still img,.play-mark{transition:none}button.episode-still:hover img{transform:none}}
+@media(prefers-reduced-motion:reduce){.episode-still img,.play-mark,.ep-open .icon{transition:none}button.episode-still:hover img{transform:none}}
 .theme-choice{margin:8px 0 4px;padding:8px 10px 4px;border:0;border-top:1px solid var(--color-line);min-width:0}
 .theme-choice legend{float:left;width:100%;margin:0 0 6px;padding:0;font:500 var(--text-xs) var(--font-sans);color:var(--color-muted)}
 .theme-track{clear:both;display:flex;gap:2px;padding:4px;background:var(--color-well);border-radius:var(--radius-md)}
@@ -1312,7 +1328,7 @@ function filmDetails(film){
  ${castSection(meta.cast)}`;
 }
 
-const iconPaths={check:'M5 12.5l4.5 4.5L19 7.5',plus:'M12 5v14M5 12h14',left:'M14.5 6l-6 6 6 6',right:'M9.5 6l6 6-6 6',close:'M6.5 6.5l11 11M17.5 6.5l-11 11',more:'M5 12h.01M12 12h.01M19 12h.01'};
+const iconPaths={down:'M7 10l5 5 5-5',restart:'M4 12a8 8 0 1 0 2.4-5.7M4 4v5h5',check:'M5 12.5l4.5 4.5L19 7.5',plus:'M12 5v14M5 12h14',left:'M14.5 6l-6 6 6 6',right:'M9.5 6l6 6-6 6',close:'M6.5 6.5l11 11M17.5 6.5l-11 11',more:'M5 12h.01M12 12h.01M19 12h.01'};
 const icon=name=>`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${iconPaths[name]}"/></svg>`;
 const shelfControls=name=>`<span class="shelf-controls"><button data-step="-1" aria-label="Scroll ${name} left">${icon('left')}</button><button data-step="1" aria-label="Scroll ${name} right">${icon('right')}</button></span>`;
 const listLabel=on=>on?icon('check')+'In My List':icon('plus')+'My List';
@@ -1337,7 +1353,12 @@ const following=new Set(['show-slow-horses','show-stick']), unfollowed=new Set()
 // Shows followed only because they joined My List: leaving it ends that follow.
 const followedForList=new Set();
 shows.forEach(s=>{if(s.backdrop?.src)providerBackdrops[s.id]=s.backdrop});
-const episodeCode=(season,number)=>`S${season} E${number}`;
+// A special is named as one ("Special 1"); two episodes in one file as a run ("S1 E1–2").
+const episodeCode=(season,number,to)=>season===0?`Special ${number}`:`S${season} E${number}${to?'–'+to:''}`;
+const seasonName=n=>n===0?'Specials':`Season ${n}`;
+// Specials come last, after the show's own seasons, and aren't counted among them.
+const seasonOrder=show=>[...show.seasons].sort((a,b)=>(a.number||1e3)-(b.number||1e3));
+const seasonCount=show=>{const n=show.seasons.filter(s=>s.number!==0).length;return n+(n===1?' season':' seasons')};
 const dateLabel=(day,opts={dateStyle:'medium'})=>new Intl.DateTimeFormat('en',{...opts,timeZone:'UTC'}).format(new Date(day));
 function airsLabel(day){
  const days=Math.round((new Date(day)-new Date(today))/864e5);
@@ -1348,23 +1369,34 @@ const episodeMarks={};
 function episodeState(show,season,ep){
  const p=showProgress[show.id]||{};
  if(ep[3]>today)return {kind:'upcoming'};
+ // The second of two episodes in one file goes with the first.
+ if(ep[6]?.withPrev){const first=show.seasons.find(s=>s.number===season)?.episodes.find(e=>e[0]===ep[0]-1);if(first)return episodeState(show,season,first)}
  const marked=episodeMarks[`${show.id}/${season}/${ep[0]}`];
  if(marked===true)return {kind:'watched'};
- if(marked===false)return {kind:'unwatched'};
+ if(marked===false)return {kind:ep[6]?.missing?'missing':'unwatched'};
+ if(ep[6]?.missing)return {kind:'missing'};
+ if(season===0)return {kind:'unwatched'};
  if(p.playing&&p.playing[0]===season&&p.playing[1]===ep[0])return {kind:'playing',percent:p.playing[2],left:Math.max(1,Math.round(ep[2]*(100-p.playing[2])/100))+' min left'};
  if(p.through&&(season<p.through[0]||season===p.through[0]&&ep[0]<=p.through[1]))return {kind:'watched'};
  return {kind:'unwatched'};
 }
-const showEpisodes=show=>show.seasons.flatMap(s=>s.episodes.map(ep=>({season:s.number,ep,state:episodeState(show,s.number,ep)})));
+// The show's own run, in order: specials are outside it.
+const showEpisodes=show=>show.seasons.filter(s=>s.number!==0).flatMap(s=>s.episodes.map(ep=>({season:s.number,ep,state:episodeState(show,s.number,ep)})));
+// Counts are of the episodes here (catalog.md: 12 of 24 episodes): one the
+// library has no file for isn't counted, isn't next up and isn't marked in bulk.
 function showSummary(show){
- const all=showEpisodes(show), aired=all.filter(e=>e.state.kind!=='upcoming');
+ const all=showEpisodes(show), aired=all.filter(e=>e.state.kind!=='upcoming'&&!e.ep[6]?.missing);
  const watched=aired.filter(e=>e.state.kind==='watched').length;
- const next=all.find(e=>e.state.kind==='playing')||all.find(e=>e.state.kind==='unwatched');
- return {aired,watched,next,started:watched>0||next?.state.kind==='playing',upcoming:all.find(e=>e.state.kind==='upcoming'),
+ const playable=all.filter(e=>!e.ep[6]?.withPrev);
+ const next=playable.find(e=>e.state.kind==='playing')||playable.find(e=>e.state.kind==='unwatched');
+ return {aired,watched,next,missing:all.filter(e=>e.ep[6]?.missing&&e.ep[3]<=today).length,started:watched>0||next?.state.kind==='playing',upcoming:all.find(e=>e.state.kind==='upcoming'),
    lastAired:aired.at(-1)?.ep[3]||'',endYear:(aired.at(-1)?.ep[3]||String(show.year)).slice(0,4)};
 }
+// The episode after this one when both are in one file, for its number and title.
+const pairedWith=(show,season,ep)=>{const list=show.seasons.find(s=>s.number===season)?.episodes||[];const next=list.find(e=>e[0]===ep[0]+1);return next?.[6]?.withPrev?next:null};
+const epCode=(show,season,ep)=>episodeCode(season,ep[0],pairedWith(show,season,ep)?.[0]);
 function showEntry(show){
- const sum=showSummary(show), seasons=show.seasons.length+(show.seasons.length===1?' season':' seasons');
+ const sum=showSummary(show), seasons=seasonCount(show);
  const left=sum.aired.length-sum.watched;
  const badge=sum.started&&left?`<span class="count-badge">${left}</span>`:sum.aired.length&&sum.watched===sum.aired.length?`<span class="count-badge done" aria-hidden="true">${icon('check')}</span>`:'';
  const status=sum.started&&left?`, ${left} unwatched episodes`:sum.aired.length&&sum.watched===sum.aired.length?', watched':'';
@@ -1373,10 +1405,14 @@ function showEntry(show){
    <span class="cover"><img alt="" src="${show.poster}" loading="lazy">${badge}</span>
    <strong>${title}</strong><small><span class="media-meta">${show.year}</span> · ${seasons}</small></a>`;
 }
+// Continue Watching's card for a show: the show's name, then the episode's
+// code and title, then how far in (the bar and the time left) or that it's
+// the next episode. "Next episode", as the player says it: "Up next" is the queue's.
 function episodeResumeCard(show){
  const {next}=showSummary(show), {season,ep,state}=next;
- const detail=state.kind==='playing'?state.left:'Up next';
- return `<button class="resume-card" data-play="${show.id}/${season}/${ep[0]}/${state.kind==='playing'?'resume':'start'}" aria-label="${state.kind==='playing'?'Resume':'Play'} ${escapeText(show.title)}, ${episodeCode(season,ep[0])}, ${escapeText(ep[1])}, ${detail}"><img src="${ep[5]||show.backdrop.src}" alt="">${state.percent?`<progress max="100" value="${state.percent}" aria-hidden="true"></progress>`:''}<strong>${escapeText(show.title)}</strong><small>${episodeCode(season,ep[0])} · ${detail}</small></button>`;
+ const code=epCode(show,season,ep), pair=pairedWith(show,season,ep), name=ep[1]+(pair?' / '+pair[1]:'');
+ const detail=state.kind==='playing'?state.left:'Next episode';
+ return `<button class="resume-card" data-play="${show.id}/${season}/${ep[0]}/${state.kind==='playing'?'resume':'start'}" aria-label="${state.kind==='playing'?'Resume':'Play'} ${escapeText(show.title)}, ${code}, ${escapeText(name)}, ${detail}"><img src="${ep[5]||show.backdrop.src}" alt="">${state.percent?`<progress max="100" value="${state.percent}" aria-hidden="true"></progress>`:''}<strong>${escapeText(show.title)}</strong><span class="resume-episode">${code} · ${escapeText(name)}</span><small>${detail}</small></button>`;
 }
 function shelf(title,cards,link){
  const name=escapeText(title);
@@ -1391,10 +1427,30 @@ function recommendedShows(){
 }
 const showSorts={title:['Title',(a,b)=>a.title.localeCompare(b.title)],aired:['Recently aired',(a,b)=>showSummary(b).lastAired.localeCompare(showSummary(a).lastAired)],year:['First aired',(a,b)=>(b.year||0)-(a.year||0)]};
 let showSort='title';
+// The show library: Sort, and Filters as the films' are (specs/web.md →
+// Libraries). A show's watch status is its episodes': not started, started
+// (episodes left) or watched; Availability counts what this profile sees.
+const showWatch=show=>{const x=showSummary(show);return x.aired.length&&x.watched===x.aired.length?'Watched':x.started?'Started':'Not started'};
+const showFacets=[['status','Watch status',showWatch],['genre','Genre',s=>s.genres[0]||''],['available','Availability',s=>typeof serverSample!=='undefined'&&serverSample.unavailable.includes(s.id)?'Unavailable':'Available']];
+const showFilter={};
 function browseShows(){
  const options=Object.entries(showSorts).map(([key,[label]])=>`<option value="${key}"${key===showSort?' selected':''}>${label}</option>`).join('');
- view.insertAdjacentHTML('beforeend',`<div class="tools movie-filters"><label>Sort <select class="show-sort">${options}</select></label><small>${shows.length} shows</small></div><div class="grid">${[...shows].sort(showSorts[showSort][1]).map(showEntry).join('')}</div>`);
- view.querySelector('.show-sort').onchange=e=>{showSort=e.target.value;view.querySelector('.grid').innerHTML=[...shows].sort(showSorts[showSort][1]).map(showEntry).join('')};
+ const controls=showFacets.map(([key,label,value])=>`<label>${label}<select data-show-facet="${key}"><option value="">Any</option>${[...new Set(shows.map(value))].filter(Boolean).sort().map(v=>`<option${showFilter[key]===v?' selected':''}>${escapeText(v)}</option>`).join('')}</select></label>`).join('');
+ view.insertAdjacentHTML('beforeend',`<div class="tools movie-filters"><label>Sort <select class="show-sort">${options}</select></label><button id="toggle-filters" aria-controls="facet-panel" aria-expanded="false">Filters</button><small id="count" aria-live="polite"></small></div><div id="facet-panel" hidden>${controls}</div><div id="choices"></div><div class="grid"></div>`);
+ const refresh=()=>{
+   const active=showFacets.filter(([key])=>showFilter[key]);
+   const matching=shows.filter(s=>active.every(([key,,value])=>value(s)===showFilter[key])).sort(showSorts[showSort][1]);
+   view.querySelector('#count').textContent=matching.length+(matching.length===1?' show':' shows');
+   view.querySelector('#choices').innerHTML=active.map(([key,label])=>`<button data-remove="${key}" aria-label="Remove ${label} filter">${escapeText(showFilter[key])} ×</button>`).join('')+(active.length>1?'<button data-clear>Clear filters</button>':'');
+   view.querySelector('.grid').innerHTML=matching.map(showEntry).join('')||emptyState('filters','No shows match this combination','Remove a filter above, or clear them all to see every show.','<button data-reset-filters>Clear all filters</button>');
+ };
+ view.querySelector('.show-sort').onchange=e=>{showSort=e.target.value;refresh()};
+ view.querySelector('#facet-panel').onchange=e=>{const key=e.target.dataset.showFacet;if(key){showFilter[key]=e.target.value;refresh()}};
+ view.querySelector('#toggle-filters').onclick=e=>{const panel=view.querySelector('#facet-panel');panel.hidden=!panel.hidden;e.currentTarget.setAttribute('aria-expanded',String(!panel.hidden))};
+ const clear=button=>{if(!button)return;for(const [key] of showFacets)if(!button.hasAttribute('data-remove')||button.dataset.remove===key){delete showFilter[key];const sel=view.querySelector(`[data-show-facet="${key}"]`);if(sel)sel.value=''}refresh();view.querySelector('#toggle-filters').focus()};
+ view.querySelector('#choices').onclick=e=>clear(e.target.closest('button'));
+ view.querySelector('.grid').onclick=e=>clear(e.target.closest('[data-reset-filters]'));
+ refresh();
 }
 const crewRoles=new Set(['Director','Creator','Producer','Executive Producer','Writer','Music']);
 function creditItem([person,role,image],index){
@@ -1505,56 +1561,71 @@ extraPages.person={
    fits();document.fonts?.ready.then(fits);
  }
 };
+// The episode opened in its row (an episode has no page of its own): its
+// address is the show's, with the season and the episode.
+let openEpisode='';
 function episodeRow(show,season,ep){
+ if(ep[6]?.withPrev&&show.seasons.find(s=>s.number===season)?.episodes.some(e=>e[0]===ep[0]-1))return '';
  const state=episodeState(show,season,ep), [number,name,minutes,aired,summary,still]=ep;
- const code=episodeCode(season,number), title=escapeText(name);
- const status={watched:'Watched',playing:state.left,upcoming:airsLabel(aired),unwatched:''}[state.kind];
+ const pair=pairedWith(show,season,ep);
+ const code=episodeCode(season,number,pair?.[0]), title=escapeText(name)+(pair?` <span class="ep-and">/</span> ${escapeText(pair[1])}`:'');
+ const plain=name+(pair?' / '+pair[1]:'');
+ const key=`${show.id}/${season}/${number}`, open=openEpisode===key;
+ const status={watched:'Watched',playing:state.left,upcoming:airsLabel(aired),missing:'Not in the library',unwatched:''}[state.kind];
  const art=`${still?`<img src="${still}" alt="" loading="lazy">`:''}${state.kind==='playing'?`<progress max="100" value="${state.percent}" aria-hidden="true"></progress>`:''}`;
  const media=state.kind==='upcoming'?`<span class="episode-still">${art}</span>`:
-   `<button class="episode-still" data-play="${show.id}/${season}/${number}/${state.kind==='playing'?'resume':'start'}" aria-label="${state.kind==='playing'?'Resume':'Play'} ${code}, ${title}${state.kind==='playing'?', '+state.left:''}">${art}<i class="play-mark" aria-hidden="true"></i></button>`;
- const meta=[state.kind==='upcoming'?'':`<span class="media-meta">${minutes} min</span>`,aired?dateLabel(aired):'',status].filter(Boolean).join(' · ');
- const seen=state.kind==='upcoming'?'':`<button type="button" class="ep-seen" data-ep-seen="${show.id}/${season}/${number}" aria-pressed="${state.kind==='watched'}" aria-label="Watched: ${code}, ${title}">${icon('check')}</button>`;
- return `<li class="episode is-${state.kind}"><div class="ep-media">${media}${seen}</div><div class="episode-text"><div class="episode-heading">${state.kind==='upcoming'?'':window.queueRowMenu?.(`${show.id}/${season}/${number}`,`${code}, ${name}`)||''}<h3><span class="episode-number">${number}</span>${title}</h3><p class="episode-meta">${meta}</p></div>${summary?`<p class="episode-summary">${escapeText(summary)}</p>`:''}</div></li>`;
+   state.kind==='missing'?`<span class="episode-still is-blank" aria-hidden="true"><span>${number}</span></span>`:
+   `<button class="episode-still" data-play="${key}/${state.kind==='playing'?'resume':'start'}" aria-label="${state.kind==='playing'?'Resume':'Play'} ${code}, ${escapeText(plain)}${state.kind==='playing'?', '+state.left:''}">${art}<i class="play-mark" aria-hidden="true"></i></button>`;
+ const runtime=minutes+(pair?.[2]||0);
+ const meta=[state.kind==='upcoming'||state.kind==='missing'?'':`<span class="media-meta">${runtime} min</span>`,aired?dateLabel(aired):'',pair?'Two episodes, one file':'',status].filter(Boolean).join(' · ');
+ const seen=state.kind==='upcoming'?'':`<button type="button" class="ep-seen" data-ep-seen="${key}" aria-pressed="${state.kind==='watched'}" aria-label="Watched: ${code}, ${escapeText(plain)}">${icon('check')}</button>`;
+ const more=pair&&pair[4]?`<p>${escapeText(pair[4])}</p>`:'';
+ const file=mock.admin&&state.kind!=='upcoming'&&state.kind!=='missing'?`<p class="episode-file"><span class="media-meta">${escapeText(`/volume1/media/TV/${show.title}/Season ${String(season).padStart(2,'0')}/${show.title} - S${String(season).padStart(2,'0')}E${String(number).padStart(2,'0')}${pair?'-E'+String(pair[0]).padStart(2,'0'):''}.mkv`)}</span></p>`:'';
+ return `<li class="episode is-${state.kind}${open?' is-open':''}" id="ep-${season}-${number}"><div class="ep-media">${media}${seen}</div><div class="episode-text"><div class="episode-heading">${state.kind==='upcoming'||state.kind==='missing'?'':window.queueRowMenu?.(key,`${code}, ${plain}`)||''}<h3><button type="button" class="ep-open" data-ep-open="${key}" aria-expanded="${open}" aria-controls="ep-more-${season}-${number}"><span class="episode-number">${pair?number+'–'+pair[0]:number}</span> ${title}${icon('down')}</button></h3><p class="episode-meta">${meta}</p></div><div class="episode-summary" id="ep-more-${season}-${number}">${summary?`<p>${escapeText(summary)}</p>`:''}${open?more+file:''}</div></div></li>`;
 }
 function seasonPanel(show,number){
  const season=show.seasons.find(s=>s.number===number);
+ const here=e=>!e[6]?.missing;
  const aired=season.episodes.filter(e=>e[3]<=today), years=[...new Set(season.episodes.map(e=>(e[3]||'').slice(0,4)).filter(Boolean))];
- const summary=[`${season.episodes.length} episodes`,years.length?years[0]+(years.length>1?'–'+years.at(-1):''):'',aired.length<season.episodes.length?`${season.episodes.length-aired.length} still to air`:''].filter(Boolean).join(' · ');
- const marks=season.episodes.filter(e=>e[3]<=today).map(e=>episodeState(show,number,e).kind);
+ const missing=aired.filter(e=>!here(e)).length, noun=number===0?['special','specials']:['episode','episodes'];
+ const summary=[`${season.episodes.length} ${noun[season.episodes.length===1?0:1]}`,years.length?years[0]+(years.length>1?'–'+years.at(-1):''):'',aired.length<season.episodes.length?`${season.episodes.length-aired.length} still to air`:'',missing?`${missing} not in the library`:''].filter(Boolean).join(' · ');
+ // Marking a season marks the aired episodes here; one with no file keeps its own toggle.
+ const marks=aired.filter(here).map(e=>episodeState(show,number,e).kind);
  const all=marks.length>0&&marks.every(k=>k==='watched');
- const mark=marks.length?`<button type="button" class="sheet-secondary" data-mark-season="${show.id}/${number}" data-watched="${all}" aria-label="${all?'Mark season '+number+' as unwatched':'Mark season '+number+' as watched'}">${icon(all?'close':'check')}${all?'Mark season as unwatched':'Mark season as watched'}</button>`:'';
+ const name=number===0?'specials':'season '+number;
+ const mark=marks.length?`<button type="button" class="sheet-secondary" data-mark-season="${show.id}/${number}" data-watched="${all}">${icon(all?'close':'check')}Mark ${name} as ${all?'unwatched':'watched'}</button>`:'';
  return `<div class="season-bar"><p class="season-summary">${summary}</p>${mark}</div><ol class="episode-list">${season.episodes.map(ep=>episodeRow(show,number,ep)).join('')}</ol>`;
 }
 function showDetails(show,seasonParam){
  const sum=showSummary(show), title=escapeText(show.title);
- const defaultSeason=(sum.next||sum.upcoming||{season:show.seasons[0].number}).season;
+ const defaultSeason=(sum.next||sum.upcoming||{season:seasonOrder(show)[0].number}).season;
  const requested=Number((seasonParam||'').replace('season-',''));
  const selected=show.seasons.some(s=>s.number===requested)?requested:defaultSeason;
  const {next,upcoming}=sum, playing=next?.state.kind==='playing';
  let primary,note;
  if(next){
-   const code=episodeCode(next.season,next.ep[0]);
+   const code=epCode(show,next.season,next.ep);
    primary=next.state.kind==='playing'?`Resume ${code}`:`Play ${code}`;
-   note=next.state.kind==='playing'?`<progress max="100" value="${next.state.percent}" aria-label="Watched so far"></progress>“${escapeText(next.ep[1])}” · ${next.state.left}`:sum.started?`Up next: “${escapeText(next.ep[1])}”`:`“${escapeText(next.ep[1])}” · ${next.ep[2]} min`;
+   note=next.state.kind==='playing'?`<progress max="100" value="${next.state.percent}" aria-label="Watched so far"></progress>“${escapeText(next.ep[1])}” · ${next.state.left}`:`“${escapeText(next.ep[1])}” · ${next.ep[2]} min`;
  }else{
    primary='Play from the start';
    note=upcoming?`You’re caught up. ${episodeCode(upcoming.season,upcoming.ep[0])}, “${escapeText(upcoming.ep[1])}”, ${airsLabel(upcoming.ep[3]).toLowerCase()}.`:'You’ve watched every episode.';
  }
  const actors=show.cast.filter(c=>c[1]&&!/Producer|Director|Writer|Creator/.test(c[1])).slice(0,3).map(c=>personLink(c[0]));
  const starring=actors.length?`Starring ${actors.length>1?actors.slice(0,-1).join(', ')+' and '+actors.at(-1):actors[0]}`:'';
- const seasons=show.seasons.length+(show.seasons.length===1?' season':' seasons');
+ const seasons=seasonCount(show);
  const years=show.year+(sum.endYear>show.year?'–'+sum.endYear:'');
- const tabs=show.seasons.length>1?`<div class="season-tabs" role="tablist" aria-label="Seasons">${show.seasons.map(s=>`<button role="tab" id="season-tab-${s.number}" aria-controls="season-panel" aria-selected="${s.number===selected}" tabindex="${s.number===selected?0:-1}" data-season="${s.number}">Season ${s.number}</button>`).join('')}</div>`:'<p class="season-single">Season 1</p>';
+ const tabs=show.seasons.length>1?`<div class="season-tabs" role="tablist" aria-label="Seasons">${seasonOrder(show).map(s=>`<button role="tab" id="season-tab-${s.number}" aria-controls="season-panel" aria-selected="${s.number===selected}" tabindex="${s.number===selected?0:-1}" data-season="${s.number}">${seasonName(s.number)}</button>`).join('')}</div>`:`<p class="season-single">${seasonName(show.seasons[0].number)}</p>`;
  const extras=show.extras.length?`<section class="movie-shelf extras"><h2>Extras</h2><div class="poster-row extras-row">${show.extras.map(([name,seconds,image],i)=>`<button class="resume-card" data-play="${show.id}/extra-${i}" aria-label="Play ${escapeText(name)}, ${Math.max(1,Math.round(seconds/60))} min"><img src="${image}" alt="" loading="lazy"><strong>${escapeText(name)}</strong><small>${Math.max(1,Math.round(seconds/60))} min</small></button>`).join('')}</div></section>`:'';
  return `<div class="film-banner poster-only"><a href="#shows" class="back">← TV Shows</a></div>
  <section class="film-sheet">
- <aside class="sheet-side"><img class="sheet-poster" src="${show.poster}" alt=""><dl><dt>First aired</dt><dd>${dateLabel(show.seasons[0].episodes[0][3],{dateStyle:'long'})}</dd><dt>Watched</dt><dd>${sum.watched} of ${sum.aired.length} episodes</dd></dl></aside>
+ <aside class="sheet-side"><img class="sheet-poster" src="${show.poster}" alt=""><dl><dt>First aired</dt><dd>${dateLabel(seasonOrder(show)[0].episodes[0][3],{dateStyle:'long'})}</dd><dt>Watched</dt><dd>${sum.watched} of ${sum.aired.length} episodes</dd>${sum.missing?`<dt>In the library</dt><dd>${sum.aired.length} of ${sum.aired.length+sum.missing} aired episodes</dd>`:''}</dl></aside>
  <div class="sheet-main"><div class="sheet-info"><h1>${title}</h1>
  <div class="sheet-facts"><span class="media-meta">${years}</span><span aria-hidden="true">·</span><span>${seasons}</span><span class="sheet-rating">${escapeText(show.rating)}</span><span>${show.genres.slice(0,2).map(escapeText).join(', ')}</span>${following.has(show.id)?`<span class="following-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z M10 20.5a2 2 0 0 0 4 0"/></svg>Following</span>`:''}</div></div>
- <div class="sheet-actions">${playGroup(splitPlay(next?`${show.id}/${next.season}/${next.ep[0]}/${next.state.kind==='playing'?'resume':'start'}`:`${show.id}/${show.seasons[0].number}/1/start`,primary),playing?`<p class="next-note">${note}</p>`:'')}
+ <div class="sheet-actions">${playGroup(splitPlay(next?`${show.id}/${next.season}/${next.ep[0]}/${next.state.kind==='playing'?'resume':'start'}`:`${show.id}/${seasonOrder(show)[0].number}/${seasonOrder(show)[0].episodes[0][0]}/start`,primary),next?`<p class="next-note">${note}</p>`:'')}${playing?`<button class="sheet-secondary tv-start" data-play="${show.id}/${next.season}/${next.ep[0]}/start" aria-label="Play ${epCode(show,next.season,next.ep)} from the start">${icon('restart')}From the start</button>`:''}
  <button class="sheet-secondary" data-save-film="${show.id}" aria-pressed="${myList.has(show.id)}">${listLabel(myList.has(show.id))}</button>
  ${ratingChip(show.id,show.title)}${moreMenu({id:show.id,name:show.title,watched:sum.aired.length>0&&sum.watched===sum.aired.length,what:'show',aired:sum.aired.length,follows:following.has(show.id),queue:next?`${show.id}/${next.season}/${next.ep[0]}`:''})}${playLine(show.id,show.title,'show',plainCopy(showCopies[show.id]||'1080p · SDR'))}
- ${playing?'':`<p class="next-note">${note}</p>`}</div>
+ ${next?'':`<p class="next-note">${note}</p>`}</div>
  <section class="sheet-story" aria-label="Synopsis"><p>${escapeText(show.description)}</p>${starring?`<p class="sheet-byline">${starring}</p>`:''}</section></div></section>
  <section class="episodes" aria-labelledby="episodes-title" data-show="${show.id}">
  <div class="episodes-head"><h2 id="episodes-title">Episodes</h2></div>
@@ -1574,6 +1645,7 @@ function selectSeason(tab,focus){
  panel.setAttribute('aria-labelledby',tab.id);panel.innerHTML=seasonPanel(show,number);
  revealTab(tab);
  if(focus)tab.focus({preventScroll:true});
+ openEpisode='';
  history.replaceState(null,'',`#show/${show.id}/season-${number}`);
 }
 
@@ -1720,7 +1792,12 @@ function render(){
    detachBackdrop=attachBackdrop(film[0]);
  }
  if(page==='show'){
+   // #show/id/season-5/episode-4 opens the show on that season, with that episode's row open.
+   const episode=location.hash.split('/')[3]?.replace('episode-',''), season=(collectionId||'').replace('season-','');
+   const opening=Boolean(episode&&season&&openEpisode!==`${show.id}/${season}/${episode}`);
+   openEpisode=episode&&season?`${show.id}/${season}/${episode}`:'';
    view.innerHTML=showDetails(show,collectionId);
+   if(opening){const row=document.getElementById(`ep-${season}-${episode}`);if(row)requestAnimationFrame(()=>{row.scrollIntoView({block:'center'});row.querySelector('.ep-open')?.focus({preventScroll:true})})}
    detachBackdrop=attachBackdrop(show.id);
    revealTab(view.querySelector('.season-tabs [aria-selected=true]'));
    view.querySelectorAll('.poster-row').forEach(row=>shelfObserver.observe(row));
@@ -1769,6 +1846,16 @@ view.addEventListener('click',e=>{
  }
  const seasonTab=e.target.closest('[data-season]');
  if(seasonTab){selectSeason(seasonTab);return}
+ const epOpen=e.target.closest('[data-ep-open]');
+ if(epOpen){
+   const key=epOpen.dataset.epOpen, [id,season,number]=key.split('/');
+   openEpisode=openEpisode===key?'':key;
+   history.replaceState(null,'',`#show/${id}/season-${season}${openEpisode?'/episode-'+number:''}`);
+   const show=shows.find(s=>s.id===id), panel=view.querySelector('#season-panel');
+   panel.innerHTML=seasonPanel(show,Number(season));
+   panel.querySelector(`[data-ep-open="${key}"]`)?.focus();
+   return;
+ }
  const follow=e.target.closest('[data-follow]');
  if(follow){
    const id=follow.dataset.follow, on=follow.dataset.following!=='true', was=unfollowed.has(id);
@@ -1812,7 +1899,7 @@ view.addEventListener('click',e=>{
    }else{
      const was={...episodeMarks}, show=shows.find(x=>x.id===id);
      restore=()=>{for(const k in episodeMarks)delete episodeMarks[k];Object.assign(episodeMarks,was)};
-     showEpisodes(show).forEach(({season,ep,state})=>{if(state.kind!=='upcoming')episodeMarks[`${id}/${season}/${ep[0]}`]=on});
+     showEpisodes(show).forEach(({season,ep,state})=>{if(state.kind!=='upcoming'&&state.kind!=='missing')episodeMarks[`${id}/${season}/${ep[0]}`]=on});
    }
    rerenderWork(on?'Marked as watched.':'Marked as unwatched.','.sheet-more',restore);return;
  }
@@ -1820,8 +1907,8 @@ view.addEventListener('click',e=>{
  if(markSeason){
    const [id,n]=markSeason.dataset.markSeason.split('/'), on=markSeason.dataset.watched!=='true';
    const show=shows.find(x=>x.id===id), season=show.seasons.find(x=>x.number===Number(n)), was={...episodeMarks};
-   season.episodes.filter(ep=>ep[3]<=today).forEach(ep=>episodeMarks[`${id}/${n}/${ep[0]}`]=on);
-   rerenderWork(`Season ${n} marked as ${on?'watched':'unwatched'}.`,'[data-mark-season]',()=>{for(const k in episodeMarks)delete episodeMarks[k];Object.assign(episodeMarks,was)},'.season-bar');
+   season.episodes.filter(ep=>ep[3]<=today&&!ep[6]?.missing).forEach(ep=>episodeMarks[`${id}/${n}/${ep[0]}`]=on);
+   rerenderWork(`${seasonName(Number(n))} marked as ${on?'watched':'unwatched'}.`,'[data-mark-season]',()=>{for(const k in episodeMarks)delete episodeMarks[k];Object.assign(episodeMarks,was)},'.season-bar');
    return;
  }
  if(e.target.closest('[data-undo-mark]')&&undoMark){const at=undoAt;undoMark();rerenderWork('Undone.',at==='.season-bar'?'[data-mark-season]':'.sheet-more');return}
@@ -1891,6 +1978,10 @@ function route(){if(!location.hash.startsWith('#person/'))personFrom=null;render
 let undoMark=null, undoAt='.sheet-actions';
 function rerenderWork(message,focusSel='.sheet-more',undo=null,at='.sheet-actions'){
  undoMark=undo;undoAt=at;
+ // A show stays on the season in view: a mark can change which season Play's
+ // episode is in, and the page mustn't jump to it.
+ const tab=view.querySelector('.season-tabs [aria-selected=true]'), [route0,id,season]=location.hash.slice(1).split('/');
+ if(route0==='show'&&tab&&!season)history.replaceState(null,'',`#show/${id}/season-${tab.dataset.season}`);
  const y=scrollY;route();scrollTo(0,y);
  if(undo)view.querySelector(at)?.insertAdjacentHTML('beforeend',`<p class="work-note">${escapeText(message)} <button type="button" class="link-button" data-undo-mark>Undo</button></p>`);
  view.querySelector(focusSel)?.focus({preventScroll:true});
@@ -1942,6 +2033,7 @@ addEventListener('DOMContentLoaded',route)
 </script>
 <script src="sample.js"></script>
 <script src="kids.js"></script>
+<script src="shows.js"></script>
 <script src="states.js"></script>
 <script src="queue.js"></script>
 <script src="player.js"></script>

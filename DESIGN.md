@@ -526,14 +526,25 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   900px, the device's name beside it ("Kitchen TV"); its name says so to
   screen readers ("Casting and remote control, Play goes to Kitchen
   TV"). The cast icon carries an `accent` dot while anything casts. On a TV's browser there's no ▾ and no cast
-  menu. More holds Mark as watched or unwatched (all of a show's aired
-  episodes at once) and, for a show, Follow or Stop following (a bell,
+  menu. More holds Mark as watched or unwatched (for a show, Mark all as
+  watched or unwatched: its aired episodes here at once) and, for a show, Follow or Stop following (a bell,
   "An alert when new episodes arrive"), said under the actions with
   **Undo**. A followed show says so after its facts: a bell and
   "Following" in `primary-strong`, the profile's own state, quiet. Marking says so under the actions, "Marked as
   watched." with **Undo**; a film marked watched part way through keeps
   its place, and Mark as unwatched ("Back to Resume, 42 min left") brings
   Resume back.
+  **A show's place** hangs from Play the same way in every state: in
+  progress, the bar and "“Missiles” · 14 min left"; not started, or its
+  next episode not begun, the episode and its length, "“Circus” · 44 min",
+  with no bar. Only when there's nothing next does a line sit after the
+  playback line instead: "You're caught up. S2 E5, “Go Time!”, arrives
+  tomorrow." or "You've watched every episode." On a TV, a show part
+  way through an episode gets From the start after Play, as a film does.
+  A show's side facts keep **Watched** ("27 of 36 episodes") in every
+  state, since the bar under Play is one episode's; and, when the library
+  lacks some aired episodes, **In the library** ("18 of 20 aired
+  episodes").
   On phones (and wherever the row is under 600px), Play is full width
   with its place hanging right under it (the bar across the button's
   width and the time at its end, "“Missiles” · 14 min left" for a show;
@@ -542,9 +553,14 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   then the playback line; ▾, More and How it plays open as sheets from
   the bottom. For administrators, their items follow in More under "For
   administrators", after a rule: Fix the match, Edit details, Choose
-  artwork, Scan its folder; on a work waiting for a match, Choose the
-  match (the same candidates as Needs a match, in a dialog on the page)
-  and Scan its folder. A work no watcher's More would hold still gets
+  artwork, Scan its folder; for a show, **Episode order** after Fix the
+  match ([A show's seasons and episodes](#a-shows-seasons-and-episodes));
+  on a work waiting for a match, Choose the match (the same candidates
+  as Needs a match, in a dialog on the page) and Scan its folder. A
+  show's Fix the match lists shows, and says why by its seasons too
+  ("The folder has 6 seasons and 36 episodes, and so does this show");
+  another match matches its episodes again by their numbers, and
+  watched marks stay. A work no watcher's More would hold still gets
   More for them, never a button of its own. The story keeps to 60ch.
   "Directed by" and "Starring" link each name that's in the credits
   (underlined at 40%, full on hover). Credits list a person once, with
@@ -588,21 +604,105 @@ person's work in this house, the posters leading:
 
 ### Episode row
 
-Still (16:9, `radius-sm`) with progress, number and title, runtime and
-air date, two lines of summary. A round button in the still's corner is
-the episode's watched toggle (`aria-pressed`, named "Watched: S5 E3,
-title"; each change is announced): filled `primary` with a tick when
-watched, an empty ring (`on-night`) when not, so the two differ by shape
-as well as color. It shows on hover or focus, and always on touch
-screens, where its target is 44px. Beside a season's summary, **Mark
-season as watched** (or unwatched, once it all is) marks its aired
-episodes at once, with Undo beside it. Episodes to come are
-listed with when they arrive and can't be played; seasons are tabs
-(`index.html#show/show-slow-horses`). While something plays where Play
-goes, each aired episode's heading ends in a quiet **More** (⋯, 36px,
-44px to a finger, `ink-soft`), opening a menu with Play next and Add to
-queue for that episode ([The queue](#the-queue)); with nothing playing
-there it isn't drawn, so the row stays as it was.
+`index.html#show/show-slow-horses`. Still (16:9, `radius-sm`) with
+progress, then the number and title, runtime and air date, and two lines
+of summary. The still plays the episode (Resume when it's part way); a
+round button in its corner is the episode's watched toggle
+(`aria-pressed`, named "Watched: S5 E3, title"; each change is
+announced): filled `primary` with a tick when watched, an empty ring
+(`on-night`) when not, so the two differ by shape as well as color. It
+shows on hover or focus, and always on touch screens, where its target
+is 44px. On a TV it shows only on the row with focus, reached with Up
+from the still, so going down the list with OK never marks one; a
+watched episode keeps its tick, drawn. Beside a season's summary, **Mark
+season 5 as watched** (or unwatched, once it all is; "Mark specials as
+watched" on Specials) marks its aired episodes here at once, with Undo
+beside it, and the page stays on that season.
+While something plays where Play goes, each aired episode's heading ends
+in a quiet **More** (⋯, 36px, 44px to a finger, `ink-soft`), opening a
+menu with Play next and Add to queue for that episode
+([The queue](#the-queue)); with nothing playing there it isn't drawn, so
+the row stays as it was.
+
+**The title opens the row.** An episode has no page of its own: its title
+is a button (`aria-expanded`, a quiet chevron after it) that opens the row
+in place, with the whole summary and, for administrators, its file's path
+in `media-meta`. Its address is the show's, with the season and the
+episode (`#show/show-slow-horses/season-5/episode-4`): opening it shows
+the season with that row open and in view. Anything that opens an
+episode rather than playing it links there.
+
+The row's states:
+
+| State | Still | Meta line | Toggle |
+|---|---|---|---|
+| Watched | The still | "45 min · Sep 24, 2025 · Watched" | Filled |
+| Part way | The still with its bar | "39 min · Oct 15, 2025 · 14 min left" | Ring |
+| To come | Grayed, not a button | "Nov 25, 2026 · Arrives tomorrow" in `accent` | None |
+| Not in the library | A dashed frame (`line-control`) with the number in the display face (`faint`, hidden from screen readers), not a button | "Dec 27, 2024 · Not in the library"; title and summary `ink-soft` | Ring, for one seen elsewhere |
+| Two episodes in one file | The first's still | "99 min · May 8, 2024 · Two episodes, one file", under "1–2 Are You Happy in Your Life? / Trip of a Lifetime" | One, for both |
+
+### A show's seasons and episodes
+
+What 1b2's shows add to a show's page, its cards and Continue Watching
+(the mock's "Shows (phase 1b2)" group links each):
+
+- **Seasons** are tabs in the show's order, opening on the season of
+  Play's episode and kept in the address (`/season-2`). A change on the
+  page (a mark, Undo) redraws it on the season in view.
+- **Specials** (season 0) are the last tab, **Specials**, after the show's
+  own seasons (`#show/show-ted-lasso/season-0`). They aren't counted
+  among its seasons ("4 seasons"), its episodes or its episodes left, and
+  are never Play's or Next up's; a special's code is "Special 1", never
+  "S0 E1". Played from Specials, the next special follows it. Extras
+  aren't specials: trailers and featurettes keep their own row.
+- **To come**: an episode still to air is listed in its place with when it
+  arrives, and can't be played or queued. A season all still to come is a
+  tab of its own. With nothing next, the line after the actions says
+  what's coming and when (`#show/show-stick/season-2`).
+- **Not in the library**: an aired episode with no file here is listed in
+  its place, quiet (the row's states above), so a gap shows where it is.
+  It isn't counted (the counts are of the episodes here, as catalog.md's
+  "12 of 24 episodes"), isn't next up and isn't marked with its season;
+  its own toggle marks it. A season only partly here says so in its
+  summary ("10 episodes · 2024–2025 · 2 not in the library",
+  `#show/show-silo/season-2`), and the side facts add In the library.
+- **Two episodes in one file** with no chapters to split them are one
+  row, numbered "1–2", the titles joined with a slash, the runtime the
+  file's, and one toggle (`#show/show-dark-matter/season-1`). Their code
+  is "S1 E1–2" wherever it's written: Play, Continue Watching, the player.
+  With chapters, they're two rows as usual.
+- **A limited profile** sees a smaller show, never a fenced one. An
+  episode or season its limits hide (by a label on it; age limits go by
+  the show) isn't listed, isn't counted, isn't next up and is skipped by
+  the queue; it's never drawn as missing. Numbers aren't changed, so a
+  gap can show: with "See it as Robin", Ted Lasso's season 2 goes from 7
+  to 9 and says "11 episodes". A season with nothing left is no tab; a
+  show with nothing left isn't there.
+- **Episode order**, for administrators, in More where the providers give
+  more than one: a dialog of the orders as radio rows (Aired order, "As
+  it was first shown: 6 seasons, 36 episodes. From TMDB."; DVD order;
+  Absolute order, "One run, numbered 1 to 36"), the current one marked
+  **Now**, and **Use this order**. It changes the numbers for everyone,
+  so it waits for the button rather than saving on its own; then the
+  page says "Slow Horses now goes by DVD order. Bosh is numbering its
+  seasons and episodes again." Watchers never see the order, only its
+  numbers.
+- **A card in Continue Watching** (Home, a library's Recommended) is the
+  episode's still with its bar, then the show's name, then "S5 E4 ·
+  Missiles" (`ink-soft`, one line, cut with an ellipsis), then "14 min
+  left", or "Next episode" for one not begun. "Up next" is the queue's
+  word, so the card doesn't use it.
+- **The show library** has Sort and Filters as Movies has: Watch status
+  (Not started, Started, Watched), Genre and Availability, the chosen
+  filters shown as removable chips.
+- **A show waiting for its match** (`#show/nm-severance`) is named from
+  its folder, its poster the drawn placeholder (the ticket mark while the
+  first scan runs), its episodes numbered rows from their files. For
+  administrators the notice ends "Choose the match from More, or with the
+  others in Needs a match", linked, and More holds Choose the match and
+  Scan its folder; its side facts give the folder and how many episodes.
+  To others its details are on the way.
 
 ### Buttons
 
@@ -1350,7 +1450,10 @@ see labels, limits and birthdays; a child's profile never does, in an
 error or anywhere else. A conversion or streams limit can be named in a
 playback error, since it's about the device, not the person; an age limit
 or a label never is. Try it with **See it as Kids** in the mock's
-"A limited profile" group.
+"A limited profile" group. A show is smaller the same way: an episode a
+label hides is simply not in it, its counts and Next up without it
+([A show's seasons and episodes](#a-shows-seasons-and-episodes); "See it
+as Robin").
 
 ### Later phases on today's pages
 

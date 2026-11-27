@@ -21,6 +21,12 @@ html.tv{--text-2xs:calc(13px * var(--size-scale));--text-xs:calc(15px * var(--si
    it from that card alone (Up), never by passing over the row. */
 :is(.tv,.pad) .resume-hide{opacity:0;visibility:hidden}
 :is(.tv,.pad) .resume-item:focus-within .resume-hide{opacity:1;visibility:visible}
+/* An episode's watched toggle: only on the row with focus, reached with Up
+   from its still, so passing down the list with OK never marks one. */
+:is(.tv,.pad) .ep-seen{visibility:hidden}
+:is(.tv,.pad) .episode:focus-within .ep-seen{visibility:visible;opacity:1}
+/* A watched episode keeps its tick meanwhile, drawn, not a control. */
+:is(.tv,.pad) .episode.is-watched:not(:focus-within) .ep-media::after{content:"";position:absolute;top:8px;right:8px;width:30px;height:30px;border-radius:var(--radius-full);background:var(--color-primary) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center/15px no-repeat}
 /* A shorter hero, its story kept to two lines, so the first screen shows
    Continue Watching below it. */
 .tv .hero .summary{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}

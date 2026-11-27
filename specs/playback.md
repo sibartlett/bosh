@@ -856,7 +856,8 @@ all see and change the same one.
 - **The source** is the show, playlist or collection the session was
   started from, or none (a film played from its page). For a show it's
   the next episode by [Next up](catalog.md#next-up)'s rules from the last
-  of its episodes played, worked out when it's reached, so an episode of
+  of its episodes played (from a special, the next special), worked out
+  when it's reached, so an episode of
   that show added by hand and played moves the show on past it; an
   episode already in Up next is skipped. For a playlist or a collection,
   the item after the last of its items played, in its order. The queue's
@@ -875,7 +876,8 @@ all see and change the same one.
 - **What a title adds**: a film or an episode, itself. A show, its next
   episode (what its Play would play). A season, a show for Play
   shuffled, a playlist or a collection, its items, in order, up to the
-  queue's limit: aired episodes, and only what the profile sees.
+  queue's limit: aired episodes with a copy here, and only what the
+  profile sees.
 - **Autoplay**: at the credits marker (else 30 seconds before the end),
   the report's answer names what plays next: Up next's first entry, else
   the source's next. Players count down 10 seconds, with Play now and

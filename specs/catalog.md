@@ -123,7 +123,7 @@ locations, its settings, and who may see it.
 |---|---|---|
 | `movie` | – | |
 | `show` | – | |
-| `season` | `show` | Number 0 is specials |
+| `season` | `show` | Number 0 is specials, listed after the show's seasons and outside its run ([Next up](#next-up)) |
 | `episode` | `season` | |
 | `artist` | – | A music artist or group, not a person ([People](#people)) |
 | `album` | `artist` | The album artist; tracks may credit others |
@@ -171,9 +171,11 @@ new field from a provider needs no migration.
 TVDB and others number episodes in several orders. Each episode keeps its
 numbers in every order the provider gives (`aired`, `dvd`, `absolute`), and
 each show has the order it is shown and matched in (default `aired`), set by
-the owner. Seasons are made for the show's order. Anime and other shows
-where files use absolute numbers match by `absolute` whatever the order
-shown.
+an administrator on the show's page, which offers only the orders its
+providers give (DVD and absolute come from TheTVDB). Watched marks,
+progress and edits stay with their episodes when the order changes.
+Seasons are made for the show's order. Anime and other shows where files
+use absolute numbers match by `absolute` whatever the order shown.
 
 ## Files and copies
 
@@ -633,6 +635,16 @@ From Pley's rules:
   unwatched episode after where the person had gotten to.
 - A seen episode stopped part way stays out of Continue Watching (it plays
   from its start), and can still be next up.
+- **What's skipped**: specials (season 0) are outside the order, never
+  next up after the show's own episodes, and a special played doesn't move
+  the show's place; an episode with no copy the person may play (not in
+  the library, or hidden by their limits) is passed over, so a gap never
+  stops a show. Two episodes in one copy are one step: next up is the one
+  after both.
+- **Counts** of a show's episodes (watched, left, "12 of 24") are of its
+  aired episodes the person may play, specials apart. A season or an
+  episode a person may not see is left out of its show for them: its
+  seasons, counts, Next up and queue, and it's never shown as missing.
 - **Removing** a movie or a show from Continue Watching hides it until the
   person plays it again (the `Hidden` data above); progress and watched
   marks stay. Undo puts it back.
@@ -749,7 +761,9 @@ number of one catalog counter (`catalog_seq`), so that:
   of SQL, the same in every query (a test holds them alike): a work is
   seen when it's in a library seen and every rule lets it through.
 - A rule reads a work's **labels** (`work_tags` of kind `label`, on the
-  work itself or, for a season or episode, its show) and its **age**
+  work itself and, for a season or an episode, on its season and show
+  too; a hidden label on one episode hides just it, while a shown label
+  counts on the show alone) and its **age**
   (`works.min_age`): the age its rating is for, worked out as the rating
   is written (by a match, an NFO, an edit) from the rating's country, or
   the server's for a rating without one, by the table of 29 countries' ratings

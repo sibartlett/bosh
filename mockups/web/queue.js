@@ -105,7 +105,7 @@ const BQ = window.boshQueue = {
     if (s.kind === 'show') {
       const show = shows.find(x => x.id === s.id); if (!show) return [];
       const all = showEpisodes(show), i = all.findIndex(e => e.season === s.season && e.ep[0] === s.ep);
-      out = all.slice(i + 1).filter(e => e.state.kind !== 'upcoming').map(e => `${show.id}/${e.season}/${e.ep[0]}`);
+      out = all.slice(i + 1).filter(e => e.state.kind !== 'upcoming' && e.state.kind !== 'missing' && !e.ep[6]?.withPrev).map(e => `${show.id}/${e.season}/${e.ep[0]}`);
     } else {
       const pl = playlists.find(p => p.id === s.id); if (!pl) return [];
       out = pl.items.slice(pl.items.indexOf(s.at) + 1).map(id => `${id}/start/pl-${pl.id}`);
@@ -132,7 +132,7 @@ const BQ = window.boshQueue = {
     const s = show.seasons.find(x => x.number === Number(season)), ep = s?.episodes.find(e => e[0] === Number(number)) || s?.episodes[0];
     // A show's extra (<show>/extra-<n>): never queued, only ever what plays now.
     if (!ep) return { kind: 'extra', title: show.title, line: 'Extra', frame: show.backdrop?.src, route: `#play/${spec}` };
-    return { kind: 'episode', title: show.title, line: `${episodeCode(season, ep[0])} · ${ep[1]}`, frame: ep[5] || show.backdrop?.src, fallback: show.backdrop?.src, route: `#play/${id}/${season}/${ep[0]}/start`, minutes: ep[2] };
+    return { kind: 'episode', title: show.title, line: `${epCode(show, Number(season), ep)} · ${ep[1]}`, frame: ep[5] || show.backdrop?.src, fallback: show.backdrop?.src, route: `#play/${id}/${season}/${ep[0]}/start`, minutes: ep[2] };
   },
 };
 

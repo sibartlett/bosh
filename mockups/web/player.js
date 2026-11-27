@@ -122,25 +122,29 @@ function itemFor(parts) {
       duration: seconds, frame: image, fallback: show.backdrop.src, resumeAt: 0, chapters: [{ at: 0, name: name }], intro: null, credits: seconds, next: null, prev: null,
       copy: { ...copyFor('1080p', 'SDR'), path: `/volume1/media/TV/${show.title}/Extras/${name}.mkv` } };
   }
-  const order = showEpisodes(show);
-  const season = nums[0] || showSummary(show).next?.season || 1;
-  const number = nums[1] || showSummary(show).next?.ep[0] || 1;
+  const season = nums[0] ?? showSummary(show).next?.season ?? 1;
+  // A special plays on into the next special; the show's own run skips them.
+  // Two episodes in one file are one entry, and an episode with no file is skipped.
+  const order = (season === 0
+    ? (show.seasons.find(s => s.number === 0)?.episodes || []).map(ep => ({ season: 0, ep, state: episodeState(show, 0, ep) }))
+    : showEpisodes(show)).filter(e => !e.ep[6]?.withPrev && e.state.kind !== 'missing');
+  const number = nums[1] ?? showSummary(show).next?.ep[0] ?? 1;
   const index = order.findIndex(e => e.season === season && e.ep[0] === number);
   const entry = order[index] || order[0];
   const raw = rawIds().has(id) || show.raw;
   const [, name, minutes, , , still] = entry.ep;
-  const duration = (minutes || 45) * 60;
+  const duration = ((minutes || 45) + (pairedWith(show, entry.season, entry.ep)?.[2] || 0)) * 60;
   const backdrop = raw ? null : show.backdrop?.src || null;
   const neighbour = step => {
     const other = order[index + step];
     if (!other || other.state.kind === 'upcoming') return null;
-    return { route: `#play/${id}/${other.season}/${other.ep[0]}/start`, label: `${episodeCode(other.season, other.ep[0])} · ${other.ep[1]}`, line: show.title, frame: other.ep[5] || backdrop };
+    return { route: `#play/${id}/${other.season}/${other.ep[0]}/start`, label: `${epCode(show, other.season, other.ep)} · ${other.ep[1]}`, line: show.title, frame: other.ep[5] || backdrop };
   };
   const [copyRes, copyRange] = (showCopies[id] || '1080p · SDR').split(' · ');
   const intro = [52, 52 + 78];
   return {
     kind: 'episode', id, key: `${id}/${entry.season}/${entry.ep[0]}`, mode, sample,
-    title: show.title, line: `${episodeCode(entry.season, entry.ep[0])} · ${name}`, back: `#show/${id}`, backLabel: show.title, active: 'shows',
+    title: show.title, line: `${epCode(show, entry.season, entry.ep)} · ${name}${pairedWith(show, entry.season, entry.ep) ? ' / ' + pairedWith(show, entry.season, entry.ep)[1] : ''}`, back: `#show/${id}`, backLabel: show.title, active: 'shows',
     duration, frame: still || backdrop, fallback: backdrop,
     resumeAt: entry.state.kind === 'playing' ? Math.round(duration * entry.state.percent / 100) : 0,
     chapters: [{ at: 0, name: 'Opening' }, { at: intro[0], name: 'Intro' }, { at: intro[1], name: 'Part one' }, { at: Math.round(duration * 0.38), name: 'Part two' }, { at: Math.round(duration * 0.7), name: 'Part three' }, { at: duration - 95, name: 'Credits' }],

@@ -33,6 +33,7 @@
     plus: 'M12 5v14M5 12h14',
     restart: 'M4.5 12a7.5 7.5 0 1 0 2.2-5.3 M4.5 4.5v4.6h4.6',
     disk: 'M4 5h16v14H4z M4 14h16 M8 16.5h.01',
+    list: 'M9 6.5h11 M9 12h11 M9 17.5h11 M4.5 6.5h.01 M4.5 12h.01 M4.5 17.5h.01',
   };
   const svg = (name, cls = '') => `<svg class="adm-icon ${cls}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${P[name]}"/></svg>`;
   const esc = escapeText;
@@ -770,7 +771,62 @@
         </dl></details></li>`).join('')}</ul></details>`;
     view.append(files);
   }
-  const tmdbOf = id => id === 'film-1538251548' ? '577922' : String(parseInt(NUM(id), 10) % 900000 + 10000);
+  const tmdbOf = id => id === 'film-1538251548' ? '577922' : id === 'show-slow-horses' ? '95480' : String(parseInt(NUM(id), 10) % 900000 + 10000);
+
+  // A show's More, for administrators: the same items as a film's, and the
+  // show's episode order where its providers give more than one (catalog.md →
+  // Show orders). Episodes follow their show's match; they have none of their own.
+  const showOrders = {};
+  const orderNames = { aired: 'Aired order', dvd: 'DVD order', absolute: 'Absolute order' };
+  const asWork = show => Object.assign([show.id, show.title, show.year, show.genres.join(', '), show.description], { show });
+  function decorateShow(show) {
+    if (!mock.admin || !view.querySelector('.film-sheet')) return;
+    if (show.raw) {
+      // A show waiting for a match: its More holds the administrators' items alone.
+      const waiting = serverSample.needsMatch.some(n => n.id === show.id);
+      view.querySelector('.sheet-actions').insertAdjacentHTML('beforeend', `<button type="button" class="sheet-secondary sheet-more" popovertarget="more-menu">${icon('more')}More</button><div class="flyout more-menu" id="more-menu" popover aria-label="More for ${esc(show.title)}"><div class="adm-items">
+        <p class="menu-head">For administrators</p>
+        ${waiting ? `<button type="button" data-open="choose">${svg('match')}<span>Choose the match<small>Bosh couldn't tell which it is</small></span></button>` : ''}
+        <button type="button" data-scan-folder>${svg('scan')}<span>Scan its folder<small>Look for changed or new files now</small></span></button></div></div>`);
+      return;
+    }
+    const more = view.querySelector('#more-menu');
+    if (!more) return;
+    more.insertAdjacentHTML('beforeend', `<hr><div class="adm-items">
+        <p class="menu-head">For administrators</p>
+        <button type="button" data-open="fix">${svg('match')}<span>Fix the match<small>Matched to TMDB ${tmdbOf(show.id)}</small></span></button>
+        <button type="button" data-open="order">${svg('list')}<span>Episode order<small>${orderNames[showOrders[show.id] || 'aired']}</small></span></button>
+        <button type="button" data-open="meta">${svg('pencil')}<span>Edit details<small>Title, summary, genres and more</small></span></button>
+        <button type="button" data-open="art">${svg('image')}<span>Choose artwork<small>Poster and backdrop</small></span></button>
+        <button type="button" data-scan-folder>${svg('scan')}<span>Scan its folder<small>Look for changed or new files now</small></span></button>
+      </div>`);
+  }
+  function showFixDialog(work) {
+    const show = work.show, seasons = show.seasons.filter(s => s.number !== 0), episodes = seasons.reduce((n, s) => n + s.episodes.length, 0);
+    const current = `tmdb-${tmdbOf(show.id)}`;
+    if (!byId(current)) providerIndex.push({ id: current, provider: 'TMDB', title: show.title, year: show.year, kind: 'Show', poster: show.poster });
+    const list = [[current, 96, [[1, 'The title matches exactly'], [1, `The year matches: ${show.year}`], [1, `The folder has ${seasons.length} seasons and ${episodes} episodes, and so does this show`]]],
+      ...searchResults('fix', show.title, show.year).filter(([id]) => id !== current)];
+    openDialog(`${closeX}<h2 id="adm-dialog-title">Fix the match</h2>
+      <p class="dialog-lede">Now matched to <strong>${esc(show.title)} (${show.year})</strong>, TMDB ${tmdbOf(show.id)}. Another match replaces its details and artwork, and its episodes are matched again by their numbers; your own edits and everyone's watched marks stay.</p>
+      <div class="fix-results" id="fix-list">${candidateList('fix', list, { current })}</div>
+      ${otherWays('fix', { title: show.title, year: show.year, kind: 'Show', own: false })}`);
+    dialog.querySelector('#mw-fix-title').focus();
+  }
+  function orderDialog(work) {
+    const show = work.show, chosen = showOrders[show.id] || 'aired';
+    const seasons = show.seasons.filter(s => s.number !== 0), episodes = seasons.reduce((n, s) => n + s.episodes.length, 0);
+    const orders = [
+      ['aired', 'Aired order', `As it was first shown: ${seasons.length} seasons, ${episodes} episodes. From TMDB.`],
+      ['dvd', 'DVD order', `As the discs number them: ${seasons.length} seasons, ${episodes} episodes. From TheTVDB.`],
+      ['absolute', 'Absolute order', `One run, numbered 1 to ${episodes}, as anime often is. From TheTVDB.`],
+    ];
+    openDialog(`${closeX}<h2 id="adm-dialog-title">Episode order</h2>
+      <p class="dialog-lede">How ${esc(show.title)}'s seasons and episodes are numbered, for everyone and in every app. Watched marks and places stay with their episodes. Files named in another order still match.</p>
+      <fieldset class="order-choice"><legend class="adm-sr">Episode order</legend>${orders.map(([id, name, what]) => `<label class="copy-opt order-opt"><input type="radio" name="show-order" value="${id}"${id === chosen ? ' checked' : ''}><span><strong>${name}</strong>${id === chosen ? ' <span class="pill ok">Now</span>' : ''}<small>${what}</small></span></label>`).join('')}</fieldset>
+      <div class="dialog-foot"><button type="button" class="btn secondary" data-close>Cancel</button><button type="button" class="btn primary" data-set-order="${show.id}">Use this order</button></div>`, false);
+    dialog.querySelector('input[name="show-order"]:checked').focus();
+  }
 
   // Dialogs: Fix the match, Edit details, Choose artwork, and asking first.
   const dialog = document.createElement('dialog');
@@ -869,7 +925,7 @@
   function artDialog(film) {
     const n = NUM(film[0]);
     const chosen = S.art[film[0]] || {};
-    const poster = [[`${film[0]}.jpg`, 'TMDB · English', '2000 × 3000'], [`stills/${n}.jpg`, 'Frame grab from the file', 'Made by Bosh']];
+    const poster = [[film.show?.poster || `${film[0]}.jpg`, 'TMDB · English', '2000 × 3000'], [`stills/${n}.jpg`, 'Frame grab from the file', 'Made by Bosh']];
     const backdrop = [[providerBackdrops[film[0]]?.src || `stills/${n}.jpg`, 'TMDB · No text', '3840 × 2160'], [`stills/${n}.jpg`, 'Frame grab from the file', 'Made by Bosh']];
     const grid = (kind, opts) => `<fieldset class="art-grid art-${kind}"><legend class="adm-sr">${cap(kind)}</legend>${opts.map(([src, from, size], i) => {
       const on = chosen[kind] ? chosen[kind] === src : i === 0;
@@ -1003,8 +1059,21 @@
       document.getElementById('more-menu')?.hidePopover();
       const workId = location.hash.split('/')[1];
       if (opener.dataset.open === 'choose') { chooseDialog(workId); return; }
-      dialogFilm = films.find(f => f[0] === workId);
-      ({ fix: fixDialog, meta: metaDialog, art: artDialog })[opener.dataset.open](dialogFilm);
+      const show = shows.find(s => s.id === workId);
+      dialogFilm = show ? asWork(show) : films.find(f => f[0] === workId);
+      ({ fix: show ? showFixDialog : fixDialog, order: orderDialog, meta: metaDialog, art: artDialog })[opener.dataset.open](dialogFilm);
+      return;
+    }
+    const setOrder = t.closest('[data-set-order]');
+    if (setOrder) {
+      const id = setOrder.dataset.setOrder, show = shows.find(s => s.id === id), value = dialog.querySelector('input[name="show-order"]:checked').value;
+      const was = showOrders[id] || 'aired';
+      dialog.close();
+      if (value === was) return;
+      showOrders[id] = value;
+      route();
+      flashOnPage(`${esc(show.title)} now goes by ${orderNames[value].toLowerCase()}. Bosh is numbering its seasons and episodes again; the page changes when it's done.`);
+      say(`${show.title} now goes by ${orderNames[value].toLowerCase()}.`);
       return;
     }
     // The limits' steppers, as in setup: a step saves like typing does.
@@ -1294,6 +1363,7 @@
   renderHooks.push(parts => {
     paintIndicator();
     if (parts[0] === 'title') { const film = films.find(f => f[0] === parts[1]); if (film && view.querySelector('.film-sheet')) decorateFilm(film); }
+    if (parts[0] === 'show') { const show = shows.find(s => s.id === parts[1]); if (show) decorateShow(show); }
   });
   // A phone turned to a wider screen leaves the Settings list for an area.
   matchMedia('(max-width: 680px)').addEventListener('change', () => { if (location.hash === '#settings') route(); });
