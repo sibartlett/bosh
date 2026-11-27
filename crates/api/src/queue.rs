@@ -166,9 +166,27 @@ impl From<QueueView> for QueueAnswer {
     }
 }
 
+/// What a request does with a queue, for an administrator's confirmation.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Asks {
+    /// Reads it: Activity asks again every few seconds, which isn't using
+    /// administration, so confirmation is checked and not extended.
+    Read,
+    /// Adds, shuffles or moves, which only its own profile does: an
+    /// administrator is refused once confirmed, and nothing is extended.
+    Own,
+    /// Removes or clears: using administration, which keeps it confirmed.
+    Change,
+}
+
 /// Who asks about `session`'s queue: its own profile (from the device
 /// `headers` name), an administrator, or no one who may.
-async fn changer(state: &AppState, headers: &HeaderMap, session: Uuid) -> Result<(Viewer, Changer), Box<Response>> {
+async fn changer(
+    state: &AppState,
+    headers: &HeaderMap,
+    session: Uuid,
+    asks: Asks,
+) -> Result<(Viewer, Changer), Box<Response>> {
     let Some(viewer) = state.auth.viewer(headers).await else {
         return Err(Box::new(ApiError::unauthorized().into_response()));
     };
@@ -176,16 +194,17 @@ async fn changer(state: &AppState, headers: &HeaderMap, session: Uuid) -> Result
         return Err(Box::new(ApiError::new(ErrorCode::Unavailable, "play.notYet").into_response()));
     };
     let not_found = || Box::new(ApiError::new(ErrorCode::NotFound, "queue.notFound").into_response());
-    let owner = playback.queue_owner(session).ok_or_else(not_found)?;
-    if owner == viewer.profile {
+    let owner = playback.queue_owner(session);
+    if owner == Some(viewer.profile) {
         let device = crate::history::browser_name(state, headers).await;
         return Ok((viewer, Changer::Own { device }));
     }
     if viewer.admin {
-        return admin(state, headers, viewer, owner)
+        return admin(state, headers, viewer, owner, asks)
             .await
             .map(|viewer| (viewer, Changer::Admin { profile: viewer.profile }));
     }
+    let owner = owner.ok_or_else(not_found)?;
     // Another profile of the account is told so; another account's session
     // isn't there.
     match state.accounts.me(viewer.account, owner).await {
@@ -198,19 +217,32 @@ async fn changer(state: &AppState, headers: &HeaderMap, session: Uuid) -> Result
     }
 }
 
-/// An administrator asking about another profile's session, by Activity
-/// Stop's rules ([web.md](../../../specs/web.md#activity)): administration
-/// confirmed recently (and this use keeps it so), and only a session
-/// Activity shows them. A session whose account has an administrator is
-/// seen by its own account and the owner alone, so the owner's queue is
-/// only ever the owner's; any other answers as not there.
-async fn admin(state: &AppState, headers: &HeaderMap, viewer: Viewer, owner: Uuid) -> Result<Viewer, Box<Response>> {
+/// An administrator asking about a session not their profile's, by
+/// Activity Stop's rules ([web.md](../../../specs/web.md#activity)):
+/// administration confirmed recently, asked before anything is looked up
+/// so a session they don't see and one there isn't answer alike; then
+/// only a session Activity shows them. A session whose account has an
+/// administrator is seen by its own account and the owner alone, so no
+/// other administrator reaches the owner's; any other answers as not
+/// there.
+async fn admin(
+    state: &AppState,
+    headers: &HeaderMap,
+    viewer: Viewer,
+    owner: Option<Uuid>,
+    asks: Asks,
+) -> Result<Viewer, Box<Response>> {
     let not_found = || Box::new(ApiError::new(ErrorCode::NotFound, "queue.notFound").into_response());
-    if !state.auth.confirmed(headers).await {
+    let confirmed = match asks {
+        Asks::Change => state.auth.confirmed(headers).await,
+        Asks::Read | Asks::Own => state.auth.confirmation_held(headers).await,
+    };
+    if !confirmed {
         return Err(Box::new(
             ApiError::new(ErrorCode::ConfirmationRequired, "auth.confirmationRequired").into_response(),
         ));
     }
+    let owner = owner.ok_or_else(not_found)?;
     let audience = match state.accounts.activity_audience(owner).await {
         Ok(audience) => audience,
         Err(accounts::AccountsError::NotFound) => return Err(not_found()),
@@ -287,7 +319,7 @@ pub(crate) async fn get(
     session: Result<Path<Uuid>, PathRejection>,
 ) -> Response {
     let Ok(Path(session)) = session else { return ApiError::not_found().into_response() };
-    if let Err(response) = changer(&state, &headers, session).await {
+    if let Err(response) = changer(&state, &headers, session, Asks::Read).await {
         return *response;
     }
     let Some(playback) = state.playback.get() else { return ApiError::not_found().into_response() };
@@ -327,8 +359,8 @@ pub(crate) enum AtName {
         (status = 200, description = "The queue, changed", body = QueueAnswer),
         (status = 400, description = "The body isn't an add, or names more than 100 titles", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
-        (status = 403, description = "`other_profile`, or an administrator, who only removes and clears", body = ApiError),
-        (status = 404, description = "No such session, or a title the session's profile doesn't see", body = ApiError),
+        (status = 403, description = "`other_profile`, or an administrator, who only removes and clears; `confirmation_required`: an administrator's administration needs confirming", body = ApiError),
+        (status = 404, description = "No such session, one the caller doesn't see, or a title the session's profile doesn't see", body = ApiError),
         (status = 409, description = "`queue_kind`: music and video don't mix; `queue_full`: at its limit", body = ApiError),
         (status = 422, description = "`not_supported`: a title that's never queued, or a Jellyfin app's own queue", body = ApiError),
         (status = 429, description = "Too many changes", body = ApiError),
@@ -342,7 +374,7 @@ pub(crate) async fn add(
     body: Result<Json<AddBody>, JsonRejection>,
 ) -> Response {
     let Ok(Path(session)) = session else { return ApiError::not_found().into_response() };
-    let (_, changer) = match changer(&state, &headers, session).await {
+    let (_, changer) = match changer(&state, &headers, session, Asks::Own).await {
         Ok(found) => found,
         Err(response) => return *response,
     };
@@ -371,8 +403,8 @@ pub(crate) async fn add(
     responses(
         (status = 200, description = "The queue, shuffled", body = QueueAnswer),
         (status = 401, description = "Not signed in", body = ApiError),
-        (status = 403, description = "`other_profile`, or an administrator", body = ApiError),
-        (status = 404, description = "No such session", body = ApiError),
+        (status = 403, description = "`other_profile`, or an administrator; `confirmation_required`: an administrator's administration needs confirming", body = ApiError),
+        (status = 404, description = "No such session, or one the caller doesn't see", body = ApiError),
         (status = 422, description = "A Jellyfin app's own queue", body = ApiError),
         (status = 429, description = "Too many changes", body = ApiError),
     ),
@@ -384,7 +416,7 @@ pub(crate) async fn shuffle(
     session: Result<Path<Uuid>, PathRejection>,
 ) -> Response {
     let Ok(Path(session)) = session else { return ApiError::not_found().into_response() };
-    let (_, changer) = match changer(&state, &headers, session).await {
+    let (_, changer) = match changer(&state, &headers, session, Asks::Own).await {
         Ok(found) => found,
         Err(response) => return *response,
     };
@@ -418,8 +450,8 @@ pub(crate) struct MoveBody {
         (status = 200, description = "The queue, changed", body = QueueAnswer),
         (status = 400, description = "The body isn't a move", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
-        (status = 403, description = "`other_profile`, or an administrator", body = ApiError),
-        (status = 404, description = "No such session", body = ApiError),
+        (status = 403, description = "`other_profile`, or an administrator; `confirmation_required`: an administrator's administration needs confirming", body = ApiError),
+        (status = 404, description = "No such session, or one the caller doesn't see", body = ApiError),
         (status = 409, description = "`conflict`: an entry is gone; `details.queue` is the queue now", body = ApiError),
         (status = 422, description = "A Jellyfin app's own queue", body = ApiError),
         (status = 429, description = "Too many changes", body = ApiError),
@@ -433,7 +465,7 @@ pub(crate) async fn move_entry(
     body: Result<Json<MoveBody>, JsonRejection>,
 ) -> Response {
     let Ok(Path((session, entry))) = path else { return ApiError::not_found().into_response() };
-    let (_, changer) = match changer(&state, &headers, session).await {
+    let (_, changer) = match changer(&state, &headers, session, Asks::Own).await {
         Ok(found) => found,
         Err(response) => return *response,
     };
@@ -471,7 +503,7 @@ pub(crate) async fn remove(
     path: Result<Path<(Uuid, Uuid)>, PathRejection>,
 ) -> Response {
     let Ok(Path((session, entry))) = path else { return ApiError::not_found().into_response() };
-    let (_, changer) = match changer(&state, &headers, session).await {
+    let (_, changer) = match changer(&state, &headers, session, Asks::Change).await {
         Ok(found) => found,
         Err(response) => return *response,
     };
@@ -503,7 +535,7 @@ pub(crate) async fn clear(
     session: Result<Path<Uuid>, PathRejection>,
 ) -> Response {
     let Ok(Path(session)) = session else { return ApiError::not_found().into_response() };
-    let (_, changer) = match changer(&state, &headers, session).await {
+    let (_, changer) = match changer(&state, &headers, session, Asks::Change).await {
         Ok(found) => found,
         Err(response) => return *response,
     };

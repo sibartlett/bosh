@@ -34,6 +34,10 @@ impl Auth for Signed {
     fn confirmed<'a>(&'a self, _: &'a HeaderMap) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
         Box::pin(std::future::ready(self.1.load(Ordering::SeqCst)))
     }
+
+    fn confirmation_held<'a>(&'a self, headers: &'a HeaderMap) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
+        self.confirmed(headers)
+    }
 }
 
 const SAM: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: false };
@@ -44,6 +48,8 @@ const LEE: Viewer = Viewer { account: Uuid::from_u128(7), profile: Uuid::from_u1
 const OWNER: Viewer = Viewer { account: Uuid::from_u128(5), profile: Uuid::from_u128(6), admin: true };
 /// An administrator who isn't the owner.
 const ADA: Viewer = Viewer { account: Uuid::from_u128(9), profile: Uuid::from_u128(10), admin: true };
+/// A member of Ada's account.
+const MAY: Viewer = Viewer { account: Uuid::from_u128(9), profile: Uuid::from_u128(11), admin: false };
 const DEVICE: &str = "00000000-0000-0000-0000-00000000000a";
 
 const FILMS: [&str; 5] = ["Alien (1979)", "Brazil (1985)", "Fargo (1996)", "Heat (1995)", "Ronin (1998)"];
@@ -62,7 +68,7 @@ struct Server {
 }
 
 /// A server with five films, scanned and probed, and the accounts and
-/// profiles of [`SAM`], [`KIM`], [`LEE`], [`OWNER`] and [`ADA`].
+/// profiles of [`SAM`], [`KIM`], [`LEE`], [`OWNER`], [`ADA`] and [`MAY`].
 async fn server() -> Server {
     let dir = tempfile::tempdir().unwrap();
     let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
@@ -134,7 +140,7 @@ async fn server() -> Server {
         run(&db, sqlx::query("INSERT INTO accounts (id, name, created) VALUES (?1, ?2, 0)").bind(account).bind(name))
             .await;
     }
-    for (viewer, role, main) in [(SAM, 3, 1), (KIM, 3, 0), (LEE, 3, 1), (OWNER, 1, 1), (ADA, 2, 1)] {
+    for (viewer, role, main) in [(SAM, 3, 1), (KIM, 3, 0), (LEE, 3, 1), (OWNER, 1, 1), (ADA, 2, 1), (MAY, 3, 0)] {
         run(
             &db,
             sqlx::query(
@@ -375,8 +381,18 @@ async fn an_administrator_reaches_another_queue_as_activitys_stop_does() {
     // clears a member's queue.
     s.as_viewer(ADA);
     s.confirmed.store(false, Ordering::SeqCst);
-    for method in [Method::GET, Method::DELETE] {
-        let refused = s.send(method, &format!("/api/v1/playback/{member}/queue"), None).await;
+    let first = entry(&s.queue_as(&member, SAM).await, 0);
+    s.as_viewer(ADA);
+    let missing = Uuid::from_u128(99);
+    for (method, path) in [
+        (Method::GET, format!("{member}/queue")),
+        (Method::DELETE, format!("{member}/queue")),
+        (Method::DELETE, format!("{member}/queue/{first}")),
+        // The owner's, and one there isn't, answer alike until confirmed.
+        (Method::GET, format!("{owners}/queue")),
+        (Method::GET, format!("{missing}/queue")),
+    ] {
+        let refused = s.send(method, &format!("/api/v1/playback/{path}"), None).await;
         assert_eq!(refused.status(), StatusCode::FORBIDDEN);
         assert_eq!(json(refused).await["code"], "confirmation_required");
     }
@@ -412,6 +428,16 @@ async fn an_administrator_reaches_another_queue_as_activitys_stop_does() {
     assert_eq!(cleared.status(), StatusCode::OK);
     s.as_viewer(SAM);
     assert_eq!(s.add(&member, &[heat], "last").await.status(), StatusCode::OK);
+
+    // An account holding an administrator is reached by its own account's
+    // administrators and the owner.
+    s.as_viewer(MAY);
+    let mays = s.play(fargo, json!({})).await["session"].as_str().unwrap().to_owned();
+    s.add(&mays, &[alien], "last").await;
+    s.confirmed.store(true, Ordering::SeqCst);
+    for viewer in [ADA, OWNER] {
+        assert_eq!(next(&s.queue_as(&mays, viewer).await), [alien]);
+    }
 }
 
 #[tokio::test]

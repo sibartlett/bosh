@@ -6392,7 +6392,7 @@
             }
           },
           "403": {
-            "description": "`other_profile`, or an administrator, who only removes and clears",
+            "description": "`other_profile`, or an administrator, who only removes and clears; `confirmation_required`: an administrator's administration needs confirming",
             "content": {
               "application/json": {
                 "schema": {
@@ -6402,7 +6402,7 @@
             }
           },
           "404": {
-            "description": "No such session, or a title the session's profile doesn't see",
+            "description": "No such session, one the caller doesn't see, or a title the session's profile doesn't see",
             "content": {
               "application/json": {
                 "schema": {
@@ -6568,7 +6568,7 @@
             }
           },
           "403": {
-            "description": "`other_profile`, or an administrator",
+            "description": "`other_profile`, or an administrator; `confirmation_required`: an administrator's administration needs confirming",
             "content": {
               "application/json": {
                 "schema": {
@@ -6578,7 +6578,7 @@
             }
           },
           "404": {
-            "description": "No such session",
+            "description": "No such session, or one the caller doesn't see",
             "content": {
               "application/json": {
                 "schema": {
@@ -6776,7 +6776,7 @@
             }
           },
           "403": {
-            "description": "`other_profile`, or an administrator",
+            "description": "`other_profile`, or an administrator; `confirmation_required`: an administrator's administration needs confirming",
             "content": {
               "application/json": {
                 "schema": {
@@ -6786,7 +6786,7 @@
             }
           },
           "404": {
-            "description": "No such session",
+            "description": "No such session, or one the caller doesn't see",
             "content": {
               "application/json": {
                 "schema": {
