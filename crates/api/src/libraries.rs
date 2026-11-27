@@ -1228,8 +1228,8 @@ pub(crate) async fn cards_with(
             let data = data.remove(&w.id).unwrap_or_default();
             let seasons = (w.kind == "show").then(|| seasons.get(&w.id).copied().unwrap_or(0));
             let (watched, left) = match counts.get(&w.id) {
-                Some((episodes, watched)) if w.kind == "show" => {
-                    (*episodes > 0 && watched >= episodes, Some(episodes - watched))
+                Some(c) if w.kind == "show" => {
+                    (c.episodes > 0 && c.episodes_watched >= c.episodes, Some(c.episodes - c.episodes_watched))
                 }
                 _ if w.kind == "show" => (false, Some(0)),
                 _ => (data.watched, None),

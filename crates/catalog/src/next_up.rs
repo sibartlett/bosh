@@ -21,7 +21,7 @@ use std::collections::HashMap;
 use uuid::Uuid;
 
 use crate::played::{Resume, as_json};
-use crate::{Access, Catalog, CatalogError, now_ms};
+use crate::{Access, Catalog, CatalogError, ShowCounts, now_ms};
 
 /// Shows looked at for Continue Watching at a time, for each card it
 /// holds.
@@ -472,25 +472,35 @@ impl Catalog {
         Ok(cards)
     }
 
-    /// How many of each of `shows`' own episodes (specials apart) have
-    /// aired with a copy here, as `access` sees them, and how many of those
-    /// `profile` has watched (catalog.md#next-up, its counts). A show with
-    /// none is left out.
+    /// How many of each of `shows`' own episodes (specials apart, unless
+    /// they're all it has) have aired with a copy here, as `access` sees
+    /// them, and how many of those `profile` has watched
+    /// (catalog.md#next-up, its counts). A show with none is left out.
+    /// Whether it sees the shows is the caller's check.
     pub async fn show_counts(
         &self,
         access: &Access,
         profile: Uuid,
         shows: &[Uuid],
-    ) -> Result<HashMap<Uuid, (i64, i64)>, CatalogError> {
+    ) -> Result<HashMap<Uuid, ShowCounts>, CatalogError> {
         let today = now_ms(&self.context) / 1000;
         let wanted = as_json(shows);
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
         Ok(sqlx::query!(
-            r#"SELECT w.root_id AS "show!: Uuid", COUNT(*) AS "episodes!: i64",
-                      SUM(COALESCE(st.watched, 0)) AS "watched!: i64"
+            r#"SELECT w.root_id AS "show!: Uuid", COUNT(*) AS "all!: i64",
+                      SUM(COALESCE(st.watched, 0)) AS "all_watched!: i64",
+                      SUM(s."index" > 0) AS "run!: i64",
+                      SUM(s."index" > 0 AND COALESCE(st.watched, 0) = 1) AS "run_watched!: i64",
+                      SUM(own.yes) AS "all_files!: i64",
+                      SUM(own.yes AND COALESCE(st.watched, 0) = 1) AS "all_files_watched!: i64",
+                      SUM(own.yes AND s."index" > 0) AS "run_files!: i64",
+                      SUM(own.yes AND s."index" > 0 AND COALESCE(st.watched, 0) = 1) AS "run_files_watched!: i64",
+                      COUNT(DISTINCT w.parent_id) AS "seasons!: i64"
                FROM works w JOIN works s ON s.id = w.parent_id
                LEFT JOIN work_states st ON st.work_id = w.id AND st.profile_id = ?2
-               WHERE w.root_id IN (SELECT unhex(value) FROM json_each(?1)) AND w.kind = 'episode' AND s."index" > 0
+               JOIN (SELECT c.work_id, MAX(c.part_of IS NULL) AS yes FROM copies c GROUP BY c.work_id) own
+                 ON own.work_id = w.id
+               WHERE w.root_id IN (SELECT unhex(value) FROM json_each(?1)) AND w.kind = 'episode'
                  AND (w.date IS NULL OR w.date <= date(?3, 'unixepoch'))
                  AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.copies > 0
                    AND (?4 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?4))))
@@ -512,7 +522,13 @@ impl Catalog {
         .fetch_all(self.db.read())
         .await?
         .into_iter()
-        .map(|r| (r.show, (r.episodes, r.watched)))
+        .map(|r| {
+            let run = r.run > 0;
+            let (episodes, episodes_watched) = if run { (r.run, r.run_watched) } else { (r.all, r.all_watched) };
+            let (here, watched) =
+                if run { (r.run_files, r.run_files_watched) } else { (r.all_files, r.all_files_watched) };
+            (r.show, ShowCounts { episodes, episodes_watched, here, watched, seasons: r.seasons })
+        })
         .collect())
     }
 

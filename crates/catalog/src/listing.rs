@@ -61,13 +61,18 @@ pub struct EpisodeRow {
 /// How many of a show's episodes are here and watched, for its card.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ShowCounts {
-    /// Episodes with a copy of their own in a library the profile sees,
-    /// specials apart (catalog.md#next-up) unless they're all it has here:
-    /// a double episode's second, in its first's file, isn't counted.
+    /// Episodes aired with a copy in a library the profile sees, that its
+    /// limits let it see, specials apart (catalog.md#next-up) unless
+    /// they're all it has here. Each of a double episode's two counts.
+    pub episodes: i64,
+    /// Of them, those the profile has watched.
+    pub episodes_watched: i64,
+    /// Those episodes as files, as Jellyfin's apps count them: a double
+    /// episode's second, in its first's file, isn't counted.
     pub here: i64,
     /// Of them, those the profile has watched.
     pub watched: i64,
-    /// Seasons with one of them, specials too.
+    /// Seasons with one of those episodes here, specials too.
     pub seasons: i64,
 }
 
@@ -92,45 +97,45 @@ impl Catalog {
         let today = now_ms(&self.context) / 1000;
         let limit = limit.map_or(-1, i64::from);
         Ok(sqlx::query!(
-            r#"SELECT e.id AS "id!: Uuid", w.id AS "show!: Uuid", w.title AS show_title,
-                      w.sort_title AS show_sort_title, s.id AS "season!: Uuid",
+            r#"SELECT w.id AS "id!: Uuid", sh.id AS "show!: Uuid", sh.title AS show_title,
+                      sh.sort_title AS show_sort_title, s.id AS "season!: Uuid",
                       s."index" AS "season_number!: i64", s.title AS season_title,
-                      e."index" AS "number?: i64", e.title, e.date, e.runtime,
-                      IFNULL((SELECT SUM(lw.copies) FROM library_works lw WHERE lw.work_id = e.id
+                      w."index" AS "number?: i64", w.title, w.date, w.runtime,
+                      IFNULL((SELECT SUM(lw.copies) FROM library_works lw WHERE lw.work_id = w.id
                          AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2)))), 0) AS "copies!: i64",
-                      IFNULL((SELECT SUM(lw.reachable) FROM library_works lw WHERE lw.work_id = e.id
+                      IFNULL((SELECT SUM(lw.reachable) FROM library_works lw WHERE lw.work_id = w.id
                          AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2)))), 0) AS "reachable!: i64",
-                      (SELECT MIN(lw.added) FROM library_works lw WHERE lw.work_id = e.id AND lw.copies > 0
+                      (SELECT MIN(lw.added) FROM library_works lw WHERE lw.work_id = w.id AND lw.copies > 0
                          AND (?5 IS NULL OR lw.library_id = ?5)
                          AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2)))) AS "added?: i64",
-                      (SELECT c.duration FROM copies c WHERE c.work_id = e.id AND c.duration IS NOT NULL
+                      (SELECT c.duration FROM copies c WHERE c.work_id = w.id AND c.duration IS NOT NULL
                          ORDER BY c.added DESC LIMIT 1) AS "duration?: i64",
-                      coalesce(e.date > date(?7, 'unixepoch'), 0) AS "to_air!: bool",
-                      (SELECT m.work_id FROM copies f JOIN copies m ON m.id = f.part_of WHERE f.work_id = e.id
-                         AND NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = e.id AND c.part_of IS NULL)
+                      coalesce(w.date > date(?7, 'unixepoch'), 0) AS "to_air!: bool",
+                      (SELECT m.work_id FROM copies f JOIN copies m ON m.id = f.part_of WHERE f.work_id = w.id
+                         AND NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id AND c.part_of IS NULL)
                          ORDER BY m.added LIMIT 1) AS "follows?: Uuid"
-               FROM works e JOIN works s ON s.id = e.parent_id AND s.kind = 'season' AND s."index" IS NOT NULL
-               JOIN works w ON w.id = e.root_id AND w.kind = 'show'
-               WHERE e.kind = 'episode'
-                 AND (?3 IS NULL OR e.root_id = ?3)
-                 AND (?4 IS NULL OR e.parent_id = ?4)
-                 AND (?5 IS NULL OR EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = e.id
+               FROM works w JOIN works s ON s.id = w.parent_id AND s.kind = 'season' AND s."index" IS NOT NULL
+               JOIN works sh ON sh.id = w.root_id AND sh.kind = 'show'
+               WHERE w.kind = 'episode'
+                 AND (?3 IS NULL OR w.root_id = ?3)
+                 AND (?4 IS NULL OR w.parent_id = ?4)
+                 AND (?5 IS NULL OR EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
                                             AND v.library_id = ?5 AND v.copies > 0))
-                 AND (?2 IS NULL OR EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
+                 AND (?2 IS NULL OR EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = sh.id
                                             AND v.library_id IN (SELECT unhex(value) FROM json_each(?2))))
                  AND (?1 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?1) r WHERE NOT (
-    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
     AND ((json_extract(r.value, '$.only') = 0
           AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
                OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
                     AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
-               ORDER BY CASE WHEN ?6 THEN (SELECT MIN(lw.added) FROM library_works lw WHERE lw.work_id = e.id
+               ORDER BY CASE WHEN ?6 THEN (SELECT MIN(lw.added) FROM library_works lw WHERE lw.work_id = w.id
                                              AND lw.copies > 0 AND (?5 IS NULL OR lw.library_id = ?5)
                                              AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2))))
                         END DESC,
-                        w.sort_title, w.id, s."index" = 0, s."index", e."index" IS NULL, e."index", e.date, e.title, e.id
+                        sh.sort_title, sh.id, s."index" = 0, s."index", w."index" IS NULL, w."index", w.date, w.title, w.id
                LIMIT ?8"#,
             rules,
             libraries,
@@ -166,41 +171,6 @@ impl Catalog {
         .collect())
     }
 
-    /// How many of each of `shows`' episodes are here for `access` and
-    /// watched by `profile`. Whether it sees the shows is the caller's
-    /// check.
-    pub async fn show_counts(
-        &self,
-        access: &Access,
-        profile: Uuid,
-        shows: &[Uuid],
-    ) -> Result<HashMap<Uuid, ShowCounts>, CatalogError> {
-        let wanted = crate::played::as_json(shows);
-        let libraries = access.libraries_json();
-        Ok(sqlx::query!(
-            r#"SELECT e.root_id AS "show!: Uuid",
-                      CASE WHEN SUM(s."index" <> 0) > 0 THEN SUM(s."index" <> 0) ELSE COUNT(*) END AS "here!: i64",
-                      IFNULL(CASE WHEN SUM(s."index" <> 0) > 0 THEN SUM(s."index" <> 0 AND st.watched = 1)
-                                  ELSE SUM(st.watched = 1) END, 0) AS "watched!: i64",
-                      COUNT(DISTINCT e.parent_id) AS "seasons!: i64"
-               FROM works e JOIN works s ON s.id = e.parent_id
-               LEFT JOIN work_states st ON st.work_id = e.id AND st.profile_id = ?2
-               WHERE e.root_id IN (SELECT unhex(value) FROM json_each(?1)) AND e.kind = 'episode'
-                 AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = e.id AND lw.copies > 0
-                               AND (?3 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?3))))
-                 AND EXISTS (SELECT 1 FROM copies c WHERE c.work_id = e.id AND c.part_of IS NULL)
-               GROUP BY e.root_id"#,
-            wanted,
-            profile,
-            libraries
-        )
-        .fetch_all(self.db.read())
-        .await?
-        .into_iter()
-        .map(|r| (r.show, ShowCounts { here: r.here, watched: r.watched, seasons: r.seasons }))
-        .collect())
-    }
-
     /// The shows `access` sees whose episodes `profile` has watched or
     /// played part of, the latest first, with when it last did: where a
     /// show's next episode is looked for (catalog.md#next-up).
@@ -222,7 +192,7 @@ impl Catalog {
                WHERE (?3 IS NULL OR EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
                                             AND v.library_id IN (SELECT unhex(value) FROM json_each(?3))))
                  AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
-    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
     AND ((json_extract(r.value, '$.only') = 0
           AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')

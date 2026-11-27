@@ -17,7 +17,7 @@ use std::collections::{HashMap, HashSet};
 use axum::extract::{Path, State};
 use axum::routing::get;
 use axum::{Json, Router};
-use catalog::{EpisodeRow, EpisodesOf, PeopleData, SeasonListed, WorkSummary};
+use catalog::{EpisodeRow, EpisodesOf, PeopleData, SeasonListed, ShowEpisode, WorkSummary};
 use uuid::Uuid;
 
 use crate::client::Q;
@@ -39,12 +39,11 @@ pub(crate) fn routes() -> Router<Jellyfin> {
 }
 
 /// An episode as listed: its row, and the last number of the other
-/// episodes its file holds (`S01E01-E02`), and their ids.
+/// episodes its file holds (`S01E01-E02`).
 #[derive(Debug, Clone)]
 pub(crate) struct Episode {
     pub(crate) row: EpisodeRow,
     pub(crate) end: Option<i64>,
-    pub(crate) joined: Vec<Uuid>,
 }
 
 impl Episode {
@@ -98,7 +97,6 @@ pub(crate) async fn tree(jellyfin: &Jellyfin, caller: &Caller, show: Uuid) -> Jf
 pub(crate) fn fold(rows: Vec<EpisodeRow>) -> Vec<Episode> {
     let ids: HashSet<Uuid> = rows.iter().map(|r| r.id).collect();
     let mut ends: HashMap<Uuid, i64> = HashMap::new();
-    let mut joined: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
     let mut kept = Vec::with_capacity(rows.len());
     for row in rows {
         match row.follows.filter(|first| ids.contains(first) && *first != row.id) {
@@ -107,17 +105,12 @@ pub(crate) fn fold(rows: Vec<EpisodeRow>) -> Vec<Episode> {
                     let end = ends.entry(first).or_insert(number);
                     *end = (*end).max(number);
                 }
-                joined.entry(first).or_default().push(row.id);
             }
             None => kept.push(row),
         }
     }
     kept.into_iter()
-        .map(|row| Episode {
-            end: ends.get(&row.id).copied().filter(|end| row.number.is_some_and(|n| n < *end)),
-            joined: joined.remove(&row.id).unwrap_or_default(),
-            row,
-        })
+        .map(|row| Episode { end: ends.get(&row.id).copied().filter(|end| row.number.is_some_and(|n| n < *end)), row })
         .collect()
 }
 
@@ -334,10 +327,8 @@ pub(crate) struct NextUpAsk {
 }
 
 /// Next up for the caller (catalog.md#next-up): each show's next
-/// episode, the show watched most recently first.
-///
-/// Worked out here from the catalog's watch state, until the catalog has
-/// Next up of its own (with shows' playback): then this asks it.
+/// episode by the catalog's rules (the ones the web's Continue Watching
+/// and the queue follow), the show watched most recently first.
 pub(crate) async fn next_up(jellyfin: &Jellyfin, caller: &Caller, ask: NextUpAsk) -> JfResult<Vec<Listed>> {
     let catalog = &jellyfin.inner.catalog;
     let access = &caller.limits.access;
@@ -358,7 +349,10 @@ pub(crate) async fn next_up(jellyfin: &Jellyfin, caller: &Caller, ask: NextUpAsk
             continue;
         }
         let Some(tree) = tree(jellyfin, caller, show).await? else { continue };
-        let Some((at, next)) = next_of(&tree, ask.series.is_some() && ask.first_episode) else { continue };
+        let episodes = catalog.show_episodes(access, caller.token.profile, show).await?;
+        let Some((at, id)) = next_of(&episodes, ask.series.is_some() && ask.first_episode) else { continue };
+        // Its item: a double episode's file is its first's.
+        let Some(next) = tree.episodes.iter().find(|e| e.row.id == id) else { continue };
         if let (Some(cutoff), Some(at)) = (ask.cutoff, at)
             && at < cutoff
         {
@@ -374,41 +368,23 @@ pub(crate) async fn next_up(jellyfin: &Jellyfin, caller: &Caller, ask: NextUpAsk
 }
 
 /// A show's next episode (catalog.md#next-up), and when the person was
-/// last at the show. Specials are outside the run, an episode not here is
-/// passed over, and a double episode's file is one step.
-fn next_of(tree: &Tree, first_episode: bool) -> Option<(Option<i64>, &Episode)> {
-    let data = |e: &Episode| tree.data.get(&e.row.id);
-    let watched = |e: &Episode| data(e).is_some_and(|d| d.watched);
-    let at = tree
-        .episodes
+/// last at the show: [`catalog::next_up`]; not started, its first episode
+/// where one show is asked for.
+fn next_of(episodes: &[ShowEpisode], first_episode: bool) -> Option<(Option<i64>, Uuid)> {
+    let at = episodes
         .iter()
-        .filter_map(data)
-        .flat_map(|d| [d.last_watched.filter(|_| d.watched), d.resume.map(|r| r.updated)])
+        .flat_map(|e| [e.last_watched.filter(|_| e.watched), e.resume.map(|r| r.updated)])
         .flatten()
         .max();
-    let run: Vec<&Episode> = tree.episodes.iter().filter(|e| e.row.season_number != 0).collect();
-    // The episode watched most recently, the later in the run of two
-    // watched at once.
-    let last = run
-        .iter()
-        .enumerate()
-        .filter_map(|(i, e)| data(e).filter(|d| d.watched).map(|d| (d.last_watched.unwrap_or(0), i)))
-        .max();
-    let Some((_, last)) = last else {
-        // Not started: its first episode, where one show is asked for.
-        return if first_episode { run.into_iter().find(|e| e.here()).map(|e| (at, e)) } else { None };
-    };
-    let next = run.iter().skip(last + 1).find(|e| e.here()).copied();
-    // A rewatch goes on in order; otherwise the one after, unwatched, or
-    // the first unwatched after where the person had got to.
-    let rewatch = run.get(last).and_then(|e| data(e)).is_some_and(|d| d.times_watched > 1);
-    let pick = if rewatch || next.is_some_and(|e| !watched(e)) {
-        next
+    let started = episodes.iter().any(|e| !e.special() && e.watched);
+    let next = if started {
+        catalog::next_up(episodes)
+    } else if first_episode {
+        catalog::first_episode(episodes).filter(|at| !episodes[*at].special())
     } else {
-        let furthest = run.iter().rposition(|e| watched(e)).unwrap_or(last);
-        run.iter().skip(furthest + 1).find(|e| e.here() && !watched(e)).copied()
+        None
     };
-    pick.map(|e| (at, e))
+    next.map(|n| (at, episodes[n].id))
 }
 
 /// `/Shows/NextUp`: Next up, paged. With `SeriesId`, that show's alone (a
@@ -492,29 +468,12 @@ mod tests {
         }
     }
 
-    fn watched(at: i64, times: i64) -> PeopleData {
-        PeopleData { watched: true, times_watched: times, last_watched: Some(at), ..PeopleData::default() }
+    fn ep(id: u128, season: i64) -> ShowEpisode {
+        ShowEpisode { id: Uuid::from_u128(id), season, aired: true, here: true, ..ShowEpisode::default() }
     }
 
-    fn tree(rows: Vec<EpisodeRow>, data: &[(u128, PeopleData)]) -> Tree {
-        Tree {
-            show: WorkSummary {
-                id: Uuid::from_u128(100),
-                kind: "show".into(),
-                title: "Show".into(),
-                sort_title: "show".into(),
-                year: None,
-                copies: 1,
-                reachable: 1,
-            },
-            seasons: Vec::new(),
-            episodes: fold(rows),
-            data: data.iter().map(|(id, d)| (Uuid::from_u128(*id), d.clone())).collect(),
-        }
-    }
-
-    fn next(tree: &Tree, first: bool) -> Option<u128> {
-        next_of(tree, first).map(|(_, e)| e.row.id.as_u128())
+    fn next(episodes: &[ShowEpisode], first: bool) -> Option<u128> {
+        next_of(episodes, first).map(|(_, id)| id.as_u128())
     }
 
     #[test]
@@ -527,43 +486,21 @@ mod tests {
     }
 
     #[test]
-    fn next_up_follows_the_catalogs_rules() {
-        let rows = || vec![row(1, 1, 1, None), row(2, 1, 2, None), row(3, 1, 3, None), row(4, 2, 1, None)];
-        // The one after the episode watched most recently.
-        assert_eq!(next(&tree(rows(), &[(1, watched(10, 1))]), false), Some(2));
-        // Across seasons.
-        assert_eq!(
-            next(&tree(rows(), &[(1, watched(10, 1)), (2, watched(11, 1)), (3, watched(12, 1))]), false),
-            Some(4)
-        );
-        // A gap filled: the first unwatched after where the person had got to.
-        assert_eq!(
-            next(&tree(rows(), &[(1, watched(10, 1)), (3, watched(11, 1)), (2, watched(12, 1))]), false),
-            Some(4)
-        );
-        // A rewatch goes on in order, seen or not.
-        assert_eq!(
-            next(&tree(rows(), &[(1, watched(20, 2)), (2, watched(10, 1)), (3, watched(11, 1))]), false),
-            Some(2)
-        );
-        // Not started: nothing, unless the show is asked for.
-        assert_eq!(next(&tree(rows(), &[]), false), None);
-        assert_eq!(next(&tree(rows(), &[]), true), Some(1));
-        // The last one watched: nothing after.
-        assert_eq!(next(&tree(rows(), &[(4, watched(10, 1))]), false), None);
-    }
-
-    #[test]
-    fn next_up_passes_over_specials_missing_episodes_and_double_files() {
-        let mut missing = row(2, 1, 2, None);
-        missing.copies = 0;
-        let rows = vec![row(9, 0, 1, None), row(1, 1, 1, None), missing, row(3, 1, 3, None), row(4, 1, 4, Some(3))];
-        // A special watched last doesn't move the show's place.
-        let t = tree(rows.clone(), &[(1, watched(10, 1)), (9, watched(20, 1))]);
-        assert_eq!(next(&t, false), Some(3), "the missing second passed over");
-        // The double file is one step: nothing after it.
-        let t = tree(rows, &[(1, watched(10, 1)), (3, watched(11, 1))]);
-        assert_eq!(next(&t, false), None);
+    fn next_up_is_the_catalogs() {
+        let seen = |mut e: ShowEpisode, at: i64| {
+            e.watched = true;
+            e.times_watched = 1;
+            e.last_watched = Some(at);
+            e
+        };
+        let episodes = vec![seen(ep(1, 1), 10), ep(2, 1), ep(9, 0)];
+        assert_eq!(next_of(&episodes, false), Some((Some(10), Uuid::from_u128(2))));
+        // Not started: nothing, unless the show is asked for; never a
+        // special.
+        let fresh = vec![ep(1, 1), ep(2, 1)];
+        assert_eq!(next(&fresh, false), None);
+        assert_eq!(next(&fresh, true), Some(1));
+        assert_eq!(next(&[ep(9, 0)], true), None);
     }
 
     #[test]

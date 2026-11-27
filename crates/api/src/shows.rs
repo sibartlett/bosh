@@ -317,7 +317,8 @@ async fn show(
     let library = catalog.libraries_of(access, id).await?.into_iter().next();
     let labels = if with_labels { catalog.work_labels(id).await? } else { Vec::new() };
     let credits = catalog.credits(id).await?.into_iter().map(CreditInfo::from).collect();
-    let (episodes, watched_episodes) = catalog.show_counts(access, profile, &[id]).await?.remove(&id).unwrap_or((0, 0));
+    let counts = catalog.show_counts(access, profile, &[id]).await?.remove(&id);
+    let (episodes, watched_episodes) = counts.map_or((0, 0), |c| (c.episodes, c.episodes_watched));
     let episodes_seen = catalog.show_episodes(access, profile, id).await?;
     let next = match catalog::show_next(&episodes_seen) {
         Some(next) => {
