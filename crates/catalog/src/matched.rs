@@ -662,15 +662,13 @@ impl Catalog {
     }
 }
 
-/// `work`'s copies (a show's, its episodes') are its by the owner, who
-/// chose it.
+/// `work`'s copies are its by the owner, who chose it; a show is marked
+/// so itself, its episodes' copies still moving as their names say.
 pub(crate) async fn owners_copies(tx: &mut Transaction<'static, Sqlite>, work: Uuid) -> Result<(), CatalogError> {
-    sqlx::query!(
-        "UPDATE copies SET work_by_owner = 1 WHERE work_id IN (SELECT id FROM works WHERE root_id = ?1)",
-        work
-    )
-    .execute(&mut **tx)
-    .await?;
+    sqlx::query!("UPDATE copies SET work_by_owner = 1 WHERE work_id = ?1", work).execute(&mut **tx).await?;
+    sqlx::query!("UPDATE works SET match_by_owner = 1 WHERE id = ?1 AND kind = 'show'", work)
+        .execute(&mut **tx)
+        .await?;
     Ok(())
 }
 
@@ -760,6 +758,14 @@ pub(crate) async fn merge(
     seq: i64,
     now: i64,
 ) -> Result<(), CatalogError> {
+    // A show the owner matched by hand stays so, merged.
+    sqlx::query!(
+        "UPDATE works SET match_by_owner = 1 WHERE id = ?2 AND (SELECT match_by_owner FROM works WHERE id = ?1) = 1",
+        from,
+        into
+    )
+    .execute(&mut **tx)
+    .await?;
     // A show's seasons, and a season's episodes, first: a work goes only
     // after its children.
     crate::shows::merge_children(tx, from, into, seq, now).await?;

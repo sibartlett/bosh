@@ -461,5 +461,6 @@ async fn a_location_that_is_the_show_is_one_show_named_after_it() {
         sqlx::query_scalar("SELECT title FROM works WHERE kind = 'show'").fetch_all(s.db.read()).await.unwrap();
     let folder = s.media.path().file_name().unwrap().to_str().unwrap().to_owned();
     assert_eq!(titles.len(), 1, "{titles:?}");
+    assert!(!titles[0].is_empty());
     assert!(folder.contains(titles[0].as_str()), "{titles:?}, from {folder}");
 }

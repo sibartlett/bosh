@@ -326,8 +326,8 @@ fn more(text: &str, mut end: usize, first: u32, more: &Regex, ranges: bool) -> (
         let next = more.captures(rest).and_then(|c| {
             // A dash anywhere before the number makes a range; the number
             // is the last group.
-            let dash = c.get(0).is_some_and(|d| d.as_str().contains('-'));
             let n = c.get(c.len() - 1)?;
+            let dash = rest[..n.start()].contains('-');
             Some((dash, n.as_str().parse::<u32>().ok()?, n.end()))
         });
         let next = next.or_else(|| {
@@ -573,6 +573,8 @@ mod tests {
         assert_eq!((name.episodes.as_slice(), name.title.as_deref()), ([5, 6].as_slice(), Some("Title")));
         let name = episode("Show/Show - 1x05-07.mkv");
         assert_eq!(name.episodes, [5, 6, 7]);
+        let name = episode("Show/Show.1x05x07-Title.mkv");
+        assert_eq!(name.episodes, [5, 7], "a dash after the second isn't a range");
         // A title's number isn't another episode.
         let name = episode("Show/Show - 1x05 - 10 Things I Hate.mkv");
         assert_eq!((name.episodes.as_slice(), name.title.as_deref()), ([5].as_slice(), Some("10 Things I Hate")));

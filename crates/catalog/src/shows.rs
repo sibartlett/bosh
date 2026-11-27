@@ -438,7 +438,7 @@ async fn add_show_ids(tx: &mut Transaction<'static, Sqlite>, show: Uuid, guess: 
 }
 
 /// Whether the owner matched `show` by hand.
-async fn owners_show(tx: &mut Transaction<'static, Sqlite>, show: Uuid) -> Result<bool, CatalogError> {
+pub(crate) async fn owners_show(tx: &mut Transaction<'static, Sqlite>, show: Uuid) -> Result<bool, CatalogError> {
     Ok(sqlx::query_scalar!(r#"SELECT match_by_owner AS "m!: bool" FROM works WHERE id = ?1"#, show)
         .fetch_optional(&mut **tx)
         .await?
@@ -538,6 +538,11 @@ pub(crate) async fn names_episode(
     };
     if !numbered {
         return Ok(false);
+    }
+    // A show the owner matched by hand keeps its episodes, whatever ids
+    // their folder's name gives.
+    if owners_show(tx, row.show).await? {
+        return Ok(true);
     }
     // Ids that are another show's name it.
     for (provider, value) in &guess.ids {

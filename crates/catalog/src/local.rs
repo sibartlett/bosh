@@ -590,8 +590,10 @@ impl Catalog {
         )
         .fetch_one(&mut **tx)
         .await?;
+        // A show the owner matched by hand keeps its folders whatever
+        // their NFOs say.
         let has = ids_of(tx, show.id).await?;
-        if owned.iter().all(|id| has.contains(id)) {
+        if owned.iter().all(|id| has.contains(id)) || crate::shows::owners_show(tx, show.id).await? {
             return Ok(episode);
         }
         let mut other = None;
