@@ -1,0 +1,194 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id: Uuid\", profile_id AS \"profile: Uuid\", library_id AS \"library: Uuid\", kind, title,\n                      series_id, title_key, program_key, channel_id AS \"channel: Uuid\", start,\n                      only_channel AS \"only_channel: Uuid\", padding_before, padding_after, priority, created\n               FROM live_rules ORDER BY created, id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_rules",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "profile: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_rules",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "name": "library: Uuid",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_rules",
+            "name": "library_id"
+          }
+        }
+      },
+      {
+        "name": "kind",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_rules",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "title",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_rules",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "series_id",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_rules",
+            "name": "series_id"
+          }
+        }
+      },
+      {
+        "name": "title_key",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_rules",
+            "name": "title_key"
+          }
+        }
+      },
+      {
+        "name": "program_key",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_rules",
+            "name": "program_key"
+          }
+        }
+      },
+      {
+        "name": "channel: Uuid",
+        "ordinal": 8,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_rules",
+            "name": "channel_id"
+          }
+        }
+      },
+      {
+        "name": "start",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_rules",
+            "name": "start"
+          }
+        }
+      },
+      {
+        "name": "only_channel: Uuid",
+        "ordinal": 10,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_rules",
+            "name": "only_channel"
+          }
+        }
+      },
+      {
+        "name": "padding_before",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_rules",
+            "name": "padding_before"
+          }
+        }
+      },
+      {
+        "name": "padding_after",
+        "ordinal": 12,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_rules",
+            "name": "padding_after"
+          }
+        }
+      },
+      {
+        "name": "priority",
+        "ordinal": 13,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_rules",
+            "name": "priority"
+          }
+        }
+      },
+      {
+        "name": "created",
+        "ordinal": 14,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_rules",
+            "name": "created"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "709adb7be5389fc0d81e2fe82978a07ba5f3e250a28faea178ce8d43fea48cea"
+}

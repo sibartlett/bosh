@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_settings SET recordings_folder = ?1 WHERE id = 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "7d543eaf736d0ecf3adee950e62af2cf55f33d2fbcf076d9f8347306cd002989"
+}

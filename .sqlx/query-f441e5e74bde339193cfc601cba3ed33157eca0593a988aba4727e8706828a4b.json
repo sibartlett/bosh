@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT library_id AS \"library: Uuid\", program_key FROM live_rules WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "library: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_rules",
+            "name": "library_id"
+          }
+        }
+      },
+      {
+        "name": "program_key",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_rules",
+            "name": "program_key"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "f441e5e74bde339193cfc601cba3ed33157eca0593a988aba4727e8706828a4b"
+}

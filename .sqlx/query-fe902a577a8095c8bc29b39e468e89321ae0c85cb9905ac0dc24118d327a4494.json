@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT e.id AS \"id!: Uuid\" FROM works e\n               LEFT JOIN episode_numbers n ON n.work_id = e.id AND n.\"order\" = 'aired'\n               LEFT JOIN works s ON s.id = e.parent_id\n               WHERE e.root_id = ?1 AND e.kind = 'episode'\n                 AND ((n.season = ?2 AND n.number = ?3) OR (n.work_id IS NULL AND s.\"index\" = ?2 AND e.\"index\" = ?3))\n               ORDER BY n.work_id IS NULL, e.id LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "fe902a577a8095c8bc29b39e468e89321ae0c85cb9905ac0dc24118d327a4494"
+}

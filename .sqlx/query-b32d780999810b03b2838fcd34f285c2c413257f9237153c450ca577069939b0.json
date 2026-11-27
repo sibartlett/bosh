@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_recordings SET library_id = ?2 WHERE rule_id = ?1 AND state IN ('scheduled', 'conflict')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "b32d780999810b03b2838fcd34f285c2c413257f9237153c450ca577069939b0"
+}

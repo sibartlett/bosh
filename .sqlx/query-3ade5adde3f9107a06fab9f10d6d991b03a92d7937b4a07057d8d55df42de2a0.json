@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_programs SET work_id = ?4, matched = 1 WHERE guide = ?1 AND channel = ?2 AND start = ?3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "3ade5adde3f9107a06fab9f10d6d991b03a92d7937b4a07057d8d55df42de2a0"
+}

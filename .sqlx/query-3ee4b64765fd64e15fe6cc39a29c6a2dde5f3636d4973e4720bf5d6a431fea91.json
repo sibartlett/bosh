@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_recordings SET state = ?2, reason = COALESCE(?3, reason), ended = COALESCE(?4, ended)\n             WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "3ee4b64765fd64e15fe6cc39a29c6a2dde5f3636d4973e4720bf5d6a431fea91"
+}

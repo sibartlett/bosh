@@ -191,7 +191,8 @@
       "notALibrary": "That isn't one of the libraries.",
       "libraryTwice": "A library can be in the order only once.",
       "label": "A label needs 1 to 50 characters, none of them unprintable.",
-      "tooManyLabels": "A work can have at most 50 labels."
+      "tooManyLabels": "A work can have at most 50 labels.",
+      "wantState": "That isn't a want's state."
     }
   },
   "settings": {
@@ -564,6 +565,7 @@
     "unreadable": "Live TV couldn't be read or written.",
     "notABody": "The body isn't what this asks for.",
     "notAllowed": "This profile doesn't watch Live TV.",
+    "notRecording": "This profile doesn't record.",
     "notAFilter": "That filter can't be read.",
     "offline": "The channel is offline: none of its feeds play now.",
     "noConnectionFree": "No connection is free to watch this channel.",
@@ -586,7 +588,17 @@
       "guideChannel": "That isn't one of the guide's channels.",
       "mergeTwo": "Choose two or more different ones.",
       "emptyName": "A name can't be empty.",
-      "tooManyGroups": "That's more than 5,000 groups at once."
+      "tooManyGroups": "That's more than 5,000 groups at once.",
+      "notAMovie": "That program isn't a movie.",
+      "notASeries": "A movie isn't a series: record it as a movie.",
+      "library": "That isn't one of the libraries this profile sees.",
+      "libraryKind": "Episodes go into a shows library, movies into a movies library.",
+      "tooManyRules": "That's more than 1,000 rules.",
+      "padding": "Padding is 0 to 10,800 seconds.",
+      "keepLatest": "Keeping the latest takes 1 to 1,000.",
+      "scheduleWindow": "A window of the schedule is at most 15 days, and ends after it starts.",
+      "recordingsFolder": "The recordings folder is a full path.",
+      "recordingsFolderUnwritable": "The recordings folder can't be made or written to."
     }
   }
 }

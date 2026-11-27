@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM wants WHERE ended IS NOT NULL AND ended < ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "d33cd664c196af35019998d7c9731550a9bb02a61edf3dc9f6f1171ba6b16cfe"
+}

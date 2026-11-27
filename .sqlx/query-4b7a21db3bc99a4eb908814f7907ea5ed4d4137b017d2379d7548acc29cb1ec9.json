@@ -1,0 +1,81 @@
+{
+  "db_name": "SQLite",
+<<<<<<<< HEAD:.sqlx/query-be7d95c48c86dd26dc1c7fb7e7da34055e36093003dcb87594b4b1cfc3fa1ada.json
+  "query": "SELECT days_ahead, buffer_minutes, buffer_megabytes, jellyfin_channels FROM live_settings WHERE id = 1",
+========
+  "query": "SELECT days_ahead, buffer_minutes, buffer_megabytes, recordings_folder FROM live_settings WHERE id = 1",
+>>>>>>>> 45b332a0 (live: recordings, with programs matched to works):.sqlx/query-4b7a21db3bc99a4eb908814f7907ea5ed4d4137b017d2379d7548acc29cb1ec9.json
+  "describe": {
+    "columns": [
+      {
+        "name": "days_ahead",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_settings",
+            "name": "days_ahead"
+          }
+        }
+      },
+      {
+        "name": "buffer_minutes",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_settings",
+            "name": "buffer_minutes"
+          }
+        }
+      },
+      {
+        "name": "buffer_megabytes",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_settings",
+            "name": "buffer_megabytes"
+          }
+        }
+      },
+      {
+<<<<<<<< HEAD:.sqlx/query-be7d95c48c86dd26dc1c7fb7e7da34055e36093003dcb87594b4b1cfc3fa1ada.json
+        "name": "jellyfin_channels",
+========
+        "name": "recordings_folder",
+>>>>>>>> 45b332a0 (live: recordings, with programs matched to works):.sqlx/query-4b7a21db3bc99a4eb908814f7907ea5ed4d4137b017d2379d7548acc29cb1ec9.json
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_settings",
+<<<<<<<< HEAD:.sqlx/query-be7d95c48c86dd26dc1c7fb7e7da34055e36093003dcb87594b4b1cfc3fa1ada.json
+            "name": "jellyfin_channels"
+========
+            "name": "recordings_folder"
+>>>>>>>> 45b332a0 (live: recordings, with programs matched to works):.sqlx/query-4b7a21db3bc99a4eb908814f7907ea5ed4d4137b017d2379d7548acc29cb1ec9.json
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+<<<<<<<< HEAD:.sqlx/query-be7d95c48c86dd26dc1c7fb7e7da34055e36093003dcb87594b4b1cfc3fa1ada.json
+      false
+    ]
+  },
+  "hash": "be7d95c48c86dd26dc1c7fb7e7da34055e36093003dcb87594b4b1cfc3fa1ada"
+========
+      true
+    ]
+  },
+  "hash": "4b7a21db3bc99a4eb908814f7907ea5ed4d4137b017d2379d7548acc29cb1ec9"
+>>>>>>>> 45b332a0 (live: recordings, with programs matched to works):.sqlx/query-4b7a21db3bc99a4eb908814f7907ea5ed4d4137b017d2379d7548acc29cb1ec9.json
+}

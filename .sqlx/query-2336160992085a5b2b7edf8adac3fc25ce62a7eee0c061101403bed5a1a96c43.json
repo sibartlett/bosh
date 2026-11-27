@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_programs SET matched = 0 WHERE work_id IS NULL AND matched = 1 AND (?1 IS NULL OR guide = ?1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "2336160992085a5b2b7edf8adac3fc25ce62a7eee0c061101403bed5a1a96c43"
+}

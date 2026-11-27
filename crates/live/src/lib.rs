@@ -10,8 +10,8 @@
 //! addresses stay inside their provider; a logo's address is kept to fetch
 //! it through its provider, and is never sent.
 //!
-//! Matching programs to works is left for later: programs keep what it
-//! will match on (series and episode ids and numbers, a title and year).
+//! Programs are matched to the catalog's works after each guide refresh
+//! ([`matching`]); recordings ([`recordings`]) record them into libraries.
 
 mod apps;
 mod build;
@@ -20,7 +20,9 @@ mod guide;
 mod jobs;
 mod lineup;
 mod logos;
+mod matching;
 pub mod names;
+pub mod recordings;
 pub mod tuning;
 mod view;
 
@@ -79,6 +81,8 @@ pub const BUFFER_MEGABYTES: u32 = 4096;
 pub const GUIDE_ROWS_AT_MOST: u32 = 100;
 /// The most channels in a page.
 pub const PAGE_AT_MOST: u32 = 200;
+/// The longest recordings folder, in bytes.
+pub const FOLDER_AT_MOST: usize = 4096;
 
 /// Why Live TV couldn't do what was asked.
 #[derive(Debug, thiserror::Error)]
@@ -97,6 +101,10 @@ pub enum LiveError {
     Provider(String),
     #[error("the connections: {0}")]
     Store(#[from] integrations::StoreError),
+    #[error("the catalog: {0}")]
+    Catalog(#[from] catalog::CatalogError),
+    #[error("a file: {0}")]
+    Io(#[from] std::io::Error),
 }
 
 fn invalid(field: &'static str, why: &'static str) -> LiveError {
@@ -115,6 +123,12 @@ struct Inner {
     discover: Vec<Arc<dyn Discover>>,
     /// One rebuild of the channels at a time.
     building: tokio::sync::Mutex<()>,
+    /// The catalog, for matching programs to works: set by recordings.
+    catalog: std::sync::OnceLock<catalog::Catalog>,
+    /// The recordings folder when Settings names none: set by recordings.
+    recordings_default: std::sync::OnceLock<std::path::PathBuf>,
+    /// Raised by every guide refresh, so the schedule is worked out again.
+    guides_read: std::sync::atomic::AtomicU64,
 }
 
 impl Live {
@@ -130,7 +144,17 @@ impl Live {
         blobs: Option<metadata::Blobs>,
         discover: Vec<Arc<dyn Discover>>,
     ) -> Self {
-        Self(Arc::new(Inner { context, db, connections, blobs, discover, building: tokio::sync::Mutex::new(()) }))
+        Self(Arc::new(Inner {
+            context,
+            db,
+            connections,
+            blobs,
+            discover,
+            building: tokio::sync::Mutex::new(()),
+            catalog: std::sync::OnceLock::new(),
+            recordings_default: std::sync::OnceLock::new(),
+            guides_read: std::sync::atomic::AtomicU64::new(0),
+        }))
     }
 
     fn now(&self) -> i64 {
@@ -193,27 +217,53 @@ impl Live {
     /// Live TV's settings.
     pub async fn settings(&self) -> Result<Settings, LiveError> {
         let row = sqlx::query!(
-            "SELECT days_ahead, buffer_minutes, buffer_megabytes, jellyfin_channels FROM live_settings WHERE id = 1"
+            "SELECT days_ahead, buffer_minutes, buffer_megabytes, jellyfin_channels, recordings_folder
+             FROM live_settings WHERE id = 1"
         )
         .fetch_optional(self.0.db.read())
         .await?;
-        let Some(row) = row else { return Ok(Settings::default()) };
+        let default = self.recordings_default();
+        let Some(row) = row else { return Ok(Settings { recordings_folder: default, ..Settings::default() }) };
         Ok(Settings {
             days_ahead: u32::try_from(row.days_ahead).unwrap_or(DAYS_AHEAD),
             buffer_minutes: u32::try_from(row.buffer_minutes).unwrap_or(BUFFER_MINUTES),
             buffer_megabytes: u32::try_from(row.buffer_megabytes).unwrap_or(BUFFER_MEGABYTES),
             jellyfin_channels: AppChannels::named(&row.jellyfin_channels),
+            recordings_folder: row.recordings_folder.unwrap_or(default),
         })
+    }
+
+    /// The recordings folder when Settings names none; empty when there
+    /// are no recordings.
+    fn recordings_default(&self) -> String {
+        self.0.recordings_default.get().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()
     }
 
     /// Changes Live TV's settings: what the change leaves out stays.
     pub async fn set_settings(&self, change: SettingsChange) -> Result<Settings, LiveError> {
         let current = self.settings().await?;
+        // A folder set: absolute, made if it isn't there. Empty: the default.
+        let folder: Option<Option<String>> = match change.recordings_folder.as_deref().map(str::trim) {
+            None => None,
+            Some("") => Some(None),
+            Some(set) => {
+                let path = std::path::Path::new(set);
+                if set.len() > FOLDER_AT_MOST || set.contains('\0') || !path.is_absolute() {
+                    return Err(invalid("recordings_folder", "liveTv.invalid.recordingsFolder"));
+                }
+                Some(Some(set.to_owned()))
+            }
+        };
         let settings = Settings {
             days_ahead: change.days_ahead.unwrap_or(current.days_ahead),
             buffer_minutes: change.buffer_minutes.unwrap_or(current.buffer_minutes),
             buffer_megabytes: change.buffer_megabytes.unwrap_or(current.buffer_megabytes),
             jellyfin_channels: change.jellyfin_channels.unwrap_or(current.jellyfin_channels),
+            recordings_folder: match &folder {
+                Some(Some(set)) => set.clone(),
+                Some(None) => self.recordings_default(),
+                None => current.recordings_folder,
+            },
         };
         if !(1..=DAYS_AHEAD_AT_MOST).contains(&settings.days_ahead) {
             return Err(invalid("days_ahead", "liveTv.invalid.daysAhead"));
@@ -223,6 +273,12 @@ impl Live {
         }
         if !(BUFFER_MEGABYTES_AT_LEAST..=BUFFER_MEGABYTES_AT_MOST).contains(&settings.buffer_megabytes) {
             return Err(invalid("buffer_megabytes", "liveTv.invalid.bufferMegabytes"));
+        }
+        // Made once the rest is known good.
+        if let Some(Some(set)) = &folder
+            && tokio::fs::create_dir_all(set).await.is_err()
+        {
+            return Err(invalid("recordings_folder", "liveTv.invalid.recordingsFolderUnwritable"));
         }
         let (days, minutes, megabytes) =
             (i64::from(settings.days_ahead), i64::from(settings.buffer_minutes), i64::from(settings.buffer_megabytes));
@@ -238,6 +294,11 @@ impl Live {
         )
         .execute(&mut *tx)
         .await?;
+        if let Some(folder) = &folder {
+            sqlx::query!("UPDATE live_settings SET recordings_folder = ?1 WHERE id = 1", folder)
+                .execute(&mut *tx)
+                .await?;
+        }
         tx.commit().await?;
         Ok(settings)
     }
@@ -375,7 +436,7 @@ impl Live {
 }
 
 /// Live TV's settings.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct Settings {
     /// Days of guide kept ahead, 1 to 14.
     pub days_ahead: u32,
@@ -386,6 +447,9 @@ pub struct Settings {
     pub buffer_megabytes: u32,
     /// Which channels Jellyfin's apps list (jellyfin.md#live-tv).
     pub jellyfin_channels: AppChannels,
+    /// The folder recordings are written to (live.md#recordings): the one
+    /// set, else `recordings` in the data folder.
+    pub recordings_folder: String,
 }
 
 impl Default for Settings {
@@ -395,12 +459,13 @@ impl Default for Settings {
             buffer_minutes: BUFFER_MINUTES,
             buffer_megabytes: BUFFER_MEGABYTES,
             jellyfin_channels: AppChannels::All,
+            recordings_folder: String::new(),
         }
     }
 }
 
 /// A change to Live TV's settings: what isn't sent stays.
-#[derive(Debug, Clone, Copy, Default, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Default, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SettingsChange {
     /// Days of guide kept ahead, 1 to 14.
@@ -411,6 +476,9 @@ pub struct SettingsChange {
     pub buffer_megabytes: Option<u32>,
     /// Which channels Jellyfin's apps list.
     pub jellyfin_channels: Option<AppChannels>,
+    /// The folder recordings are written to: a full path, made if it
+    /// isn't there; empty for the default.
+    pub recordings_folder: Option<String>,
 }
 
 /// A provider, as administrators see it: never its address or credentials.

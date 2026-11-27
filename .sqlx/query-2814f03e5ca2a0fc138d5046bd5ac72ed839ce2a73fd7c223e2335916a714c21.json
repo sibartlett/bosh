@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_recordings SET channel_id = ?2, channel_name = ?3, program_start = ?4, program_stop = ?5,\n                 start = ?6, stop = ?7, title = ?8, subtitle = ?9, description = ?10, season = ?11, episode = ?12,\n                 year = ?13, state = ?14, reason = ?15, conflicts = ?16, shares = ?17, moved_from = ?18,\n                 library_id = ?19\n             WHERE id = ?1 AND NOT (channel_id = ?2 AND channel_name = ?3 AND program_start = ?4 AND program_stop = ?5\n                 AND start = ?6 AND stop = ?7 AND title = ?8 AND subtitle IS ?9 AND description IS ?10\n                 AND season IS ?11 AND episode IS ?12 AND year IS ?13 AND state = ?14 AND reason IS ?15\n                 AND conflicts = ?16 AND shares IS ?17 AND moved_from IS ?18 AND library_id = ?19)\n                 AND state IN ('scheduled', 'conflict')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 19
+    },
+    "nullable": []
+  },
+  "hash": "2814f03e5ca2a0fc138d5046bd5ac72ed839ce2a73fd7c223e2335916a714c21"
+}

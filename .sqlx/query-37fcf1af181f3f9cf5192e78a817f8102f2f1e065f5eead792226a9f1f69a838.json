@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT e.id AS \"id!: Uuid\" FROM works e\n               WHERE e.root_id = ?1 AND e.kind = 'episode'\n                 AND e.id NOT IN (SELECT unhex(value) FROM json_each(?2))\n                 AND NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = e.id)\n                 AND NOT EXISTS (SELECT 1 FROM work_states st WHERE st.work_id = e.id)\n                 AND NOT EXISTS (SELECT 1 FROM progress p WHERE p.work_id = e.id)\n                 AND NOT EXISTS (SELECT 1 FROM history h WHERE h.work_id = e.id)\n                 AND NOT EXISTS (SELECT 1 FROM wants w WHERE w.work_id = e.id AND w.state IN ('wanted', 'recording'))",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "37fcf1af181f3f9cf5192e78a817f8102f2f1e065f5eead792226a9f1f69a838"
+}

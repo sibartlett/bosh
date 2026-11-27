@@ -895,7 +895,8 @@ impl Catalog {
                  AND NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = e.id)
                  AND NOT EXISTS (SELECT 1 FROM work_states st WHERE st.work_id = e.id)
                  AND NOT EXISTS (SELECT 1 FROM progress p WHERE p.work_id = e.id)
-                 AND NOT EXISTS (SELECT 1 FROM history h WHERE h.work_id = e.id)"#,
+                 AND NOT EXISTS (SELECT 1 FROM history h WHERE h.work_id = e.id)
+                 AND NOT EXISTS (SELECT 1 FROM wants w WHERE w.work_id = e.id AND w.state IN ('wanted', 'recording'))"#,
             show,
             kept
         )

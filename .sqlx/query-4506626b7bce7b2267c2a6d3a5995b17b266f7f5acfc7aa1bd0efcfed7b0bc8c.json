@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT copy_id AS \"copy: Uuid\", path, profile_id AS \"profile: Uuid\", want_id AS \"want: Uuid\", state\n               FROM live_recordings WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "copy: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "copy_id"
+          }
+        }
+      },
+      {
+        "name": "path",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "path"
+          }
+        }
+      },
+      {
+        "name": "profile: Uuid",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "name": "want: Uuid",
+        "ordinal": 3,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "want_id"
+          }
+        }
+      },
+      {
+        "name": "state",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "state"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      true,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "4506626b7bce7b2267c2a6d3a5995b17b266f7f5acfc7aa1bd0efcfed7b0bc8c"
+}

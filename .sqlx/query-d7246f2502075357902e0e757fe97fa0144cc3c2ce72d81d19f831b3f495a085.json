@@ -1,0 +1,314 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id: Uuid\", rule_id AS \"rule: Uuid\", profile_id AS \"profile: Uuid\",\n                          library_id AS \"library: Uuid\", work_id AS \"work: Uuid\", channel_id AS \"channel: Uuid\",\n                          channel_name, program_start, program_stop, start, stop, title, subtitle, description,\n                          season, episode, year, state, reason, conflicts, shares AS \"shares: Uuid\", moved_from,\n                          incomplete, size, copy_id AS \"copy: Uuid\"\n                   FROM live_recordings WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "rule: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "rule_id"
+          }
+        }
+      },
+      {
+        "name": "profile: Uuid",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "name": "library: Uuid",
+        "ordinal": 3,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "library_id"
+          }
+        }
+      },
+      {
+        "name": "work: Uuid",
+        "ordinal": 4,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "channel: Uuid",
+        "ordinal": 5,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "channel_id"
+          }
+        }
+      },
+      {
+        "name": "channel_name",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "channel_name"
+          }
+        }
+      },
+      {
+        "name": "program_start",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "program_start"
+          }
+        }
+      },
+      {
+        "name": "program_stop",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "program_stop"
+          }
+        }
+      },
+      {
+        "name": "start",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "start"
+          }
+        }
+      },
+      {
+        "name": "stop",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "stop"
+          }
+        }
+      },
+      {
+        "name": "title",
+        "ordinal": 11,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "subtitle",
+        "ordinal": 12,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "subtitle"
+          }
+        }
+      },
+      {
+        "name": "description",
+        "ordinal": 13,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "name": "season",
+        "ordinal": 14,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "season"
+          }
+        }
+      },
+      {
+        "name": "episode",
+        "ordinal": 15,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "episode"
+          }
+        }
+      },
+      {
+        "name": "year",
+        "ordinal": 16,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "year"
+          }
+        }
+      },
+      {
+        "name": "state",
+        "ordinal": 17,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "name": "reason",
+        "ordinal": 18,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "reason"
+          }
+        }
+      },
+      {
+        "name": "conflicts",
+        "ordinal": 19,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "conflicts"
+          }
+        }
+      },
+      {
+        "name": "shares: Uuid",
+        "ordinal": 20,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "shares"
+          }
+        }
+      },
+      {
+        "name": "moved_from",
+        "ordinal": 21,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "moved_from"
+          }
+        }
+      },
+      {
+        "name": "incomplete",
+        "ordinal": 22,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "incomplete"
+          }
+        }
+      },
+      {
+        "name": "size",
+        "ordinal": 23,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "size"
+          }
+        }
+      },
+      {
+        "name": "copy: Uuid",
+        "ordinal": 24,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "copy_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      false,
+      true,
+      true,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "d7246f2502075357902e0e757fe97fa0144cc3c2ce72d81d19f831b3f495a085"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO copies (id, work_id, edition_key, origin, work_by_owner, added, seq)\n             VALUES (?1, ?2, ?3, 'recorded', 1, ?4, ?5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "4de2fc1d4b3ab66bdbba5b51d603aa83f212e641f9bdd36a11570747399eaafe"
+}

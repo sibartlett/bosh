@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_recordings SET state = 'canceled', reason = 'stopped', ended = ?2\n             WHERE id = ?1 AND state IN ('scheduled', 'conflict')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "a9a14b8d3157daf52e4018f455b710dfcf7f35c792ae5e8713a613579ddfcf2d"
+}

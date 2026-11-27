@@ -666,6 +666,12 @@ impl Tuning {
         self.0.state().tuners.values().filter(|t| t.is_live()).count()
     }
 
+    /// A provider's connections: `set` by hand (its `connection_limit`),
+    /// else its own where it says, else 1.
+    pub async fn limit(&self, provider: Uuid, set: Option<i64>) -> u32 {
+        self.0.provider_limit(provider, set).await
+    }
+
     /// Claims a connection for a local recording of `channel` (wave 3's
     /// hook): it comes before every viewer, and is never taken over. A
     /// local viewer's connection is taken when no other is free, its
@@ -931,6 +937,11 @@ impl Drop for Joining {
     }
 }
 
+/// The provider a limit is asked of.
+struct FeedProvider {
+    provider: Uuid,
+}
+
 /// 256 random bits, as hex.
 fn stream_key(context: &Context) -> String {
     let mut bytes = [0u8; 32];
@@ -1057,9 +1068,16 @@ impl Inner {
     /// The limit of a provider's connections: set by hand, else what it
     /// says, else one; kept a while.
     async fn limit_of(&self, feed: &FeedRow) -> u32 {
-        if let Some(limit) = feed.limit.filter(|l| *l > 0) {
+        self.provider_limit(feed.provider, feed.limit).await
+    }
+
+    /// A provider's connections: `set` by hand, else its own where it
+    /// says (asked at most once a [`Timings::limit_for`]), else 1.
+    async fn provider_limit(&self, provider_id: Uuid, set: Option<i64>) -> u32 {
+        if let Some(limit) = set.filter(|l| *l > 0) {
             return u32::try_from(limit).unwrap_or(u32::MAX);
         }
+        let feed = FeedProvider { provider: provider_id };
         let now = self.now();
         if let Some((limit, at)) = self.state().limits.get(&feed.provider).copied()
             && now.saturating_sub(at) < self.timings.limit_for

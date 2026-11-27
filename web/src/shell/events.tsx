@@ -48,6 +48,8 @@ const names: Record<EventName, true> = {
   activity_session: true,
   playback_stopped: true,
   live_session_ended: true,
+  recording_changed: true,
+  schedule_changed: true,
 };
 
 /** What a `playback_stopped` event says: the session an administrator stopped, who, and their message. */

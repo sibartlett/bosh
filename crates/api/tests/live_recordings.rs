@@ -1,0 +1,274 @@
+//! Live TV's recordings through the API: a rule made from an airing, the
+//! schedule it makes, and who sees what. A member sees only its own
+//! rules and recordings; an administrator sees everyone's; a profile its
+//! limits keep from recording is refused every route.
+
+#![allow(clippy::unwrap_used)]
+
+use std::fmt::Write as _;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+
+use api::{Api, Auth, Viewer};
+use axum::Router;
+use axum::body::Body;
+use axum::http::{HeaderMap, Method, Request, StatusCode};
+use axum::routing::get;
+use context::{Context, ManualClock, SystemRandom};
+use http_body_util::BodyExt;
+use serde_json::{Value, json};
+use tower::ServiceExt;
+use uuid::Uuid;
+
+const OWNER: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: true };
+const SAM: Viewer = Viewer { account: Uuid::from_u128(3), profile: Uuid::from_u128(4), admin: false };
+const KIM: Viewer = Viewer { account: Uuid::from_u128(3), profile: Uuid::from_u128(5), admin: false };
+const GRAN: Viewer = Viewer { account: Uuid::from_u128(3), profile: Uuid::from_u128(6), admin: false };
+
+/// The clock's start: 2027-01-15 08:00 UTC.
+const T0: i64 = 1_800_000_000_000;
+const MINUTE: i64 = 60_000;
+
+struct As;
+
+impl Auth for As {
+    fn viewer<'a>(&'a self, headers: &'a HeaderMap) -> Pin<Box<dyn Future<Output = Option<Viewer>> + Send + 'a>> {
+        let viewer = match headers.get("x-as").and_then(|v| v.to_str().ok()) {
+            Some("owner") => Some(OWNER),
+            Some("sam") => Some(SAM),
+            Some("kim") => Some(KIM),
+            Some("gran") => Some(GRAN),
+            _ => None,
+        };
+        Box::pin(std::future::ready(viewer))
+    }
+}
+
+fn xmltv_time(ms: i64) -> String {
+    jiff::Timestamp::from_millisecond(ms).unwrap().strftime("%Y%m%d%H%M%S +0000").to_string()
+}
+
+/// Two programs on one channel: a quiz in an hour, a film after it.
+fn guide() -> String {
+    let mut xml =
+        String::from("<?xml version=\"1.0\"?><tv><channel id=\"one\"><display-name>One</display-name></channel>");
+    for (at, long, title, more) in [
+        (60, 30, "Quiz Night", "<sub-title>Round One</sub-title><episode-num system=\"onscreen\">S01E01</episode-num>"),
+        (120, 90, "The Long Film", "<category>Movie</category><date>1999</date>"),
+    ] {
+        let _ = write!(
+            xml,
+            "<programme start=\"{}\" stop=\"{}\" channel=\"one\"><title>{title}</title>{more}</programme>",
+            xmltv_time(T0 + at * MINUTE),
+            xmltv_time(T0 + (at + long) * MINUTE),
+        );
+    }
+    xml.push_str("</tv>");
+    xml
+}
+
+struct Server {
+    _dir: tempfile::TempDir,
+    api: Api,
+    channel: Uuid,
+    shows: Uuid,
+}
+
+async fn server() -> Server {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let playlist = format!(
+        "#EXTM3U url-tvg=\"{base}/guide.xml\"\n#EXTINF:-1 tvg-id=\"one\" group-title=\"All\",One\n{base}/s/1.ts\n"
+    );
+    let xml = guide();
+    let app = Router::new()
+        .route("/list.m3u", get(move || std::future::ready(playlist.clone())))
+        .route("/guide.xml", get(move || std::future::ready(xml.clone())));
+    tokio::spawn(async move { axum::serve(listener, app).await });
+
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let clock = Arc::new(ManualClock::at_unix_secs(u64::try_from(T0 / 1000).unwrap()));
+    let context = Context::new(clock, Arc::new(SystemRandom));
+    let mut registry = integrations::Registry::new();
+    registry.register(Arc::new(live_m3u::M3u)).unwrap();
+    registry.register(Arc::new(live_xmltv::Xmltv)).unwrap();
+    registry.register(Arc::new(sources_local::Local)).unwrap();
+    let connections = integrations::Connections::new(
+        context.clone(),
+        db.clone(),
+        registry,
+        integrations::SecretKey::derive(&[1; 32]),
+        dir.path().join("cache/connections"),
+    );
+    let mut tx = db.write().await.unwrap();
+    for (account, name) in [(OWNER.account, "owner"), (SAM.account, "sam")] {
+        sqlx::query("INSERT INTO accounts (id, name, created) VALUES (?1, ?2, 0)")
+            .bind(account)
+            .bind(name)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    for (viewer, name, role, main) in
+        [(OWNER, "Owner", 1, 1), (SAM, "Sam", 3, 1), (KIM, "Kim", 3, 0), (GRAN, "Gran", 3, 0)]
+    {
+        sqlx::query("INSERT INTO profiles (id, account_id, name, role, main, created) VALUES (?1, ?2, ?3, ?4, ?5, 0)")
+            .bind(viewer.profile)
+            .bind(viewer.account)
+            .bind(name)
+            .bind(role)
+            .bind(main)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let no_recording =
+        limits::Limits { live_tv: limits::LiveTv { watch: true, record: false }, ..limits::Limits::default() };
+    limits::ProfileLimits::new(context.clone(), db.clone()).set(GRAN.profile, no_recording).await.unwrap();
+
+    let accounts = accounts::Accounts::new(context.clone(), db.clone());
+    let catalog = catalog::Catalog::new(context.clone(), db.clone());
+    let local = sources_local::this_computer(&connections).await.unwrap();
+    let root = dir.path().join("Shows");
+    std::fs::create_dir_all(&root).unwrap();
+    let shows = catalog
+        .add_library(catalog::NewLibrary {
+            name: "Shows".into(),
+            kind: "shows".into(),
+            language: "en".into(),
+            country: "GB".into(),
+            locations: vec![catalog::NewLocation { connection: local, root: root.to_string_lossy().into_owned() }],
+        })
+        .await
+        .unwrap();
+    let jobs = jobs::Jobs::builder(context.clone(), db.clone()).build();
+    let live = live::Live::new(context.clone(), db.clone(), connections.clone());
+    let tuning =
+        live::tuning::Tuning::new(live.clone(), dir.path().join("cache/live"), None, live::tuning::Timings::default());
+    let recordings = live::recordings::Recordings::new(
+        tuning.clone(),
+        catalog.clone(),
+        None,
+        None,
+        dir.path().join("recordings"),
+        live::recordings::RecordTimings::default(),
+    );
+    let api = Api::new(context, db.clone(), accounts, catalog, connections.clone(), jobs, Arc::new(As))
+        .with_live(live.clone())
+        .with_tuning(tuning)
+        .with_recordings(recordings);
+
+    let m3u = connections.registry().get("m3u").unwrap().clone();
+    let settings = json!({ "address": format!("{base}/list.m3u") });
+    let info =
+        connections.store().create(m3u.as_ref(), "IPTV", &[integrations::Role::LiveProvider], settings).await.unwrap();
+    connections.open(info.id).await.unwrap();
+    live.adopt().await.unwrap();
+    live.refresh(info.id).await.unwrap();
+    for guide in live.all_guides().await.unwrap() {
+        live.refresh_guide(guide).await.unwrap();
+        live.refresh_guide(guide).await.unwrap();
+    }
+    let seeing = live::Seeing { profile: OWNER.profile, groups: None };
+    let page = live.channels_for(&seeing, &live::Filter::default(), None, 10).await.unwrap();
+    let channel = page.items.into_iter().find(|c| c.name == "One").unwrap().id;
+    Server { _dir: dir, api, channel, shows: shows.library.id }
+}
+
+impl Server {
+    async fn json(&self, who: &str, method: Method, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+        let request = Request::builder().method(method).uri(uri).header("x-requested-with", "web").header("x-as", who);
+        let (request, body) = match body {
+            Some(body) => (request.header("content-type", "application/json"), Body::from(body.to_string())),
+            None => (request, Body::empty()),
+        };
+        let response = self.api.router().oneshot(request.body(body).unwrap()).await.unwrap();
+        let status = response.status();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    }
+
+    fn quiz(&self, kind: &str) -> Value {
+        json!({ "kind": kind, "channel": self.channel, "start": T0 + 60 * MINUTE, "library": self.shows })
+    }
+}
+
+#[tokio::test]
+async fn a_rule_makes_the_schedule_each_profile_sees_its_own() {
+    let s = server().await;
+
+    let (_, made) = s.json("sam", Method::POST, "/api/v1/live/rules", Some(s.quiz("series"))).await;
+    assert_eq!(made["kind"], "series", "{made}");
+    assert_eq!(made["title"], "Quiz Night");
+    assert_eq!(made["priority"], "normal");
+    let rule = made["id"].as_str().unwrap().to_owned();
+
+    // The schedule has its episode; the owner sees it too, Kim doesn't.
+    let (status, schedule) = s.json("sam", Method::GET, "/api/v1/live/schedule", None).await;
+    assert_eq!(status, StatusCode::OK, "{schedule}");
+    let items = schedule["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1, "{schedule}");
+    assert_eq!(items[0]["state"], "scheduled");
+    assert_eq!(items[0]["season"], 1);
+    assert_eq!(items[0]["start"], T0 + 60 * MINUTE);
+    let recording = items[0]["id"].as_str().unwrap().to_owned();
+    let (_, all) = s.json("owner", Method::GET, "/api/v1/live/schedule", None).await;
+    assert_eq!(all["items"].as_array().unwrap().len(), 1);
+    let (_, none) = s.json("kim", Method::GET, "/api/v1/live/schedule", None).await;
+    assert_eq!(none["items"], json!([]));
+    let (_, rules) = s.json("kim", Method::GET, "/api/v1/live/rules", None).await;
+    assert_eq!(rules["items"], json!([]));
+    let (_, rules) = s.json("owner", Method::GET, "/api/v1/live/rules", None).await;
+    assert_eq!(rules["items"].as_array().unwrap().len(), 1);
+    for uri in [format!("/api/v1/live/rules/{rule}"), format!("/api/v1/live/recordings/{recording}")] {
+        assert_eq!(s.json("sam", Method::GET, &uri, None).await.0, StatusCode::OK, "{uri}");
+        assert_eq!(s.json("kim", Method::GET, &uri, None).await.0, StatusCode::NOT_FOUND, "{uri}");
+        assert_eq!(s.json("kim", Method::DELETE, &uri, None).await.0, StatusCode::NOT_FOUND, "{uri}");
+    }
+
+    // Changed: its padding moves the recording's start.
+    let uri = format!("/api/v1/live/rules/{rule}");
+    let (status, changed) = s.json("sam", Method::PATCH, &uri, Some(json!({ "padding_before": 120 }))).await;
+    assert_eq!(status, StatusCode::OK, "{changed}");
+    let (_, schedule) = s.json("sam", Method::GET, "/api/v1/live/schedule", None).await;
+    assert_eq!(schedule["items"][0]["start"], T0 + 58 * MINUTE, "{schedule}");
+
+    // A film isn't a series; a padding past three hours isn't kept.
+    let film = json!({ "kind": "series", "channel": s.channel, "start": T0 + 120 * MINUTE, "library": s.shows });
+    let (status, refused) = s.json("sam", Method::POST, "/api/v1/live/rules", Some(film)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    let mut long = s.quiz("program");
+    long["padding_after"] = json!(20_000);
+    assert_eq!(s.json("sam", Method::POST, "/api/v1/live/rules", Some(long)).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+    let mut nowhere = s.quiz("program");
+    nowhere["start"] = json!(T0 + 61 * MINUTE);
+    assert_eq!(s.json("sam", Method::POST, "/api/v1/live/rules", Some(nowhere)).await.0, StatusCode::NOT_FOUND);
+
+    // Deleted, the rule's recordings go with it.
+    assert_eq!(s.json("sam", Method::DELETE, &uri, None).await.0, StatusCode::NO_CONTENT);
+    let (_, schedule) = s.json("sam", Method::GET, "/api/v1/live/schedule", None).await;
+    assert_eq!(schedule["items"], json!([]), "{schedule}");
+}
+
+#[tokio::test]
+async fn a_profile_that_doesnt_record_is_refused() {
+    let s = server().await;
+    for (method, uri, body) in [
+        (Method::GET, "/api/v1/live/rules", None),
+        (Method::POST, "/api/v1/live/rules", Some(s.quiz("program"))),
+        (Method::GET, "/api/v1/live/schedule", None),
+        (Method::GET, "/api/v1/live/recordings", None),
+    ] {
+        let (status, refused) = s.json("gran", method, uri, body).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{uri}");
+        assert_eq!(refused["code"], "forbidden", "{refused}");
+    }
+    assert_eq!(s.json("nobody", Method::GET, "/api/v1/live/rules", None).await.0, StatusCode::UNAUTHORIZED);
+    // A window past 15 days isn't read.
+    let uri = format!("/api/v1/live/schedule?from={T0}&to={}", T0 + 16 * 86_400_000);
+    assert_eq!(s.json("sam", Method::GET, &uri, None).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+}

@@ -378,6 +378,16 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
             .handler(live_guide)
             .schedule(live::Live::schedule())
             .build();
+        // Recording programs (live.md#recordings): rules, the schedule,
+        // and recordings written to `recordings/` unless set elsewhere.
+        let recordings = live::recordings::Recordings::new(
+            tuning.clone(),
+            catalog.clone(),
+            Some(seer.clone()),
+            Some(jobs.clone()),
+            folder.path().join("recordings"),
+            live::recordings::RecordTimings::default(),
+        );
         let (jellyfin_catalog, jellyfin_blobs, jellyfin_seer) = (catalog.clone(), blobs.clone(), seer.clone());
         // A restore, once it's ready, asks for this.
         let (restart, mut restarting) = tokio::sync::watch::channel(false);
@@ -415,7 +425,8 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         .with_scans(scanner, watcher.clone())
         .with_backups(backups.clone(), restart.clone())
         .with_live(live)
-        .with_tuning(tuning.clone());
+        .with_tuning(tuning.clone())
+        .with_recordings(recordings.clone());
         // The Jellyfin-compatible API answers its apps' requests in front
         // of the server's own (jellyfin.md). Both write words in the
         // server's language, the API's one cache of it, read again when
@@ -456,6 +467,7 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         let (stop_playback, playback_stopping) = tokio::sync::watch::channel(false);
         let mut measuring = tokio::spawn(machine.run(playback::SystemMeasure::new(), playback_stopping.clone()));
         let mut tuned = tokio::spawn(tuning.clone().run(playback_stopping.clone()));
+        let mut recorded = tokio::spawn(recordings.clone().run(playback_stopping.clone()));
         let mut playing = tokio::spawn(playback.clone().run(playback_stopping));
         let mut serving = tokio::spawn(api.serve(listener));
         let (stop_watching, watching_stopping) = tokio::sync::watch::channel(false);
@@ -471,6 +483,7 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         tokio::spawn(api.send_activity(playback.changes()));
         tokio::spawn(api.send_activity(tuning.changes()));
         tokio::spawn(api.send_live_endings(tuning.endings()));
+        tokio::spawn(api.send_recording_changes(recordings.changes()));
         tokio::spawn(jellyfin.clone().tell_stops(playback.changes()));
         tokio::spawn(jellyfin.clone().tell_live_endings(tuning.endings()));
         let mut working = tokio::spawn({
@@ -538,6 +551,7 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
             opening.abort();
             stop_watching_locations(&stop_watching, &mut watching).await;
             stop_playback_sessions(&stop_playback, &mut playing).await;
+            stop_recordings(&mut recorded).await;
             // Its tuners stop with the sessions, their connections let go.
             if tokio::time::timeout(STOP_WAIT, &mut tuned).await.is_err() {
                 tracing::warn!("Live TV's tuners didn't stop within {} s", STOP_WAIT.as_secs());
@@ -584,6 +598,8 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         stop_watching_locations(&stop_watching, &mut watching).await;
         // Before the transcoder, whose jobs the sessions end.
         stop_playback_sessions(&stop_playback, &mut playing).await;
+        // Recordings under way are paused, taken up at the next start.
+        stop_recordings(&mut recorded).await;
         // Its last minute is kept before the database closes; the same
         // stop as the sessions' ends it.
         stop_measuring(&mut measuring).await;
@@ -765,6 +781,14 @@ async fn send_health_changes(mut changes: tokio::sync::broadcast::Receiver<integ
             Err(RecvError::Lagged(_)) => {}
             Err(RecvError::Closed) => return,
         }
+    }
+}
+
+/// Waits for recordings under way to pause, after the same stop as the
+/// sessions'.
+async fn stop_recordings(recorded: &mut tokio::task::JoinHandle<()>) {
+    if tokio::time::timeout(STOP_WAIT, recorded).await.is_err() {
+        tracing::warn!("Live TV's recordings didn't pause within {} s", STOP_WAIT.as_secs());
     }
 }
 
