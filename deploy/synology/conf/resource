@@ -1,0 +1,6 @@
+{
+    "port-config": {
+        "protocol-file": "app/bosh.sc"
+    },
+    "video-driver": {}
+}

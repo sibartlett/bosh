@@ -1,0 +1,6 @@
+#!/bin/sh
+# From Pley's deploy/synology/scripts/preuninst (https://github.com/pley-media-server/pley,
+# commit 7335b91cc), Copyright (c) 2026 the Pley authors; AGPL-3.0-only.
+#
+# Before uninstalling: nothing to check. Package Center stopped Bosh already.
+exit 0

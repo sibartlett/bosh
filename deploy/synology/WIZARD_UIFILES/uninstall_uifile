@@ -1,0 +1,16 @@
+[{
+    "step_title": "Uninstall Bosh",
+    "items": [{
+        "type": "singleselect",
+        "desc": "Bosh's data: the library database, accounts, watch history, keys, backups and artwork.",
+        "subitems": [{
+            "key": "wizard_keep_data",
+            "desc": "<b>Keep it</b>, for a later install of Bosh.",
+            "defaultValue": true
+        }, {
+            "key": "wizard_delete_data",
+            "desc": "<b style=\"color: red\">Delete it.</b> Accounts, libraries, watch history and the backups in the data folder are lost; the media files stay.",
+            "defaultValue": false
+        }]
+    }]
+}]

@@ -1,0 +1,7 @@
+#!/bin/sh
+# From Pley's deploy/synology/scripts/preupgrade (https://github.com/pley-media-server/pley,
+# commit 7335b91cc), Copyright (c) 2026 the Pley authors; AGPL-3.0-only.
+#
+# Before upgrading: nothing to move. The data folder (var) survives an
+# upgrade; only the programs (target) are replaced.
+exit 0

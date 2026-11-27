@@ -63,7 +63,7 @@ Contents: [Terms](#terms) · [What runs](#what-runs) ·
 | Linux | Release archives (glibc and a static musl build) and a hardened systemd unit | Yes |
 | macOS (Apple silicon) | Release archive and a launch agent; VideoToolbox | Yes |
 | Windows (x86-64, ARM64) | An installer: a service or in the notification area, with FFmpeg and a firewall rule | Yes, both |
-| Synology (Intel, DSM 7) | A package, from Pley's, tested on a NAS before each release | Yes |
+| Synology (Intel, DSM 7) | A package, from Pley's, around the static musl build, using SynoCommunity's FFmpeg (`ffmpeg8`, or `ffmpeg7`) and its video driver for Quick Sync ([deploy/synology](../deploy/synology/README.md)); tested on a NAS before each release | Yes |
 | Unraid | A template for the Docker image | Yes |
 | Raspberry Pi 4 and 5 | The ARM64 Docker image or Linux archive; no hardware encoder for video, so few conversions | Secondary tier; the Pi 4's iroh speed measured in phase 0 |
 | Raspberry Pi 3 | The same, for a small library played directly; 1 GB of memory and no AES instructions | Best effort, secondary tier: the least it runs on |
@@ -75,7 +75,9 @@ Contents: [Terms](#terms) · [What runs](#what-runs) ·
   critical; Linux, Windows on x86-64 and ARM64, and the Pis are secondary.
   Windows on ARM64 is also built and tested in CI on Windows ARM runners.
 - FFmpeg 8 or newer; the Docker image and the Windows installer bring
-  their own. The transcoder reports what the FFmpeg it found can do.
+  their own. The Synology package takes SynoCommunity's, and runs with
+  its FFmpeg 7 too, with less (no catching up at 2×, no shader cache:
+  [docs/TRANSCODER.md](../docs/TRANSCODER.md)). The transcoder reports what the FFmpeg it found can do.
 - Hardware it runs well on, memory and start time: the overview's
   [quality targets](overview.md#quality-targets), measured in CI and met
   on a Synology DS920+.
@@ -129,7 +131,8 @@ Two places, each for its own kind of setting:
 - Default data folders, as Pley's: `~/.local/share/bosh` on Linux
   (`/var/lib/bosh` for the service), `~/Library/Application
   Support/bosh` on macOS, `%LOCALAPPDATA%\bosh` on Windows
-  (`%ProgramData%\bosh` for the service), `/config` in Docker.
+  (`%ProgramData%\bosh` for the service), `/config` in Docker,
+  `/var/packages/bosh/var` in the Synology package.
 
 ## The data folder
 

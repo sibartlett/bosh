@@ -1,0 +1,16 @@
+{
+    ".url": {
+        "SYNO.SDS.Bosh": {
+            "type": "url",
+            "title": "Bosh",
+            "desc": "Your own media server",
+            "icon": "images/bosh-{0}.png",
+            "protocol": "http",
+            "port": "2674",
+            "url": "/",
+            "allUsers": true,
+            "grantPrivilege": "all",
+            "advanceGrantPrivilege": true
+        }
+    }
+}

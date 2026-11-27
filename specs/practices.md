@@ -226,8 +226,9 @@ Checked by hand, in two tiers:
   has moved since its checks ran. Both come back when the repository goes
   public, in phase 1d.
 - **Until the release workflow** (phase 1d): the Packages workflow builds
-  the archives and the Docker images on pull requests that change the
-  packaging (`deploy/`, `scripts/build.sh`), and when run by hand, which
+  the archives, the Synology package and the Docker images on pull
+  requests that change the packaging (`deploy/`, `scripts/build.sh`,
+  `scripts/build-spk.sh`), and when run by hand, which
   also builds macOS's archive and, on `main`, publishes the image as
   `ghcr.io/<owner>/bosh:main` for checking on devices. The image takes
   FFmpeg from Pley's published FFmpeg image, pinned by digest, until Bosh
