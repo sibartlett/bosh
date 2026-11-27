@@ -26,6 +26,8 @@ mod queued;
 pub mod ratings;
 mod scanned;
 mod search;
+mod show_pages;
+mod shows;
 mod tracks;
 mod watched;
 
@@ -65,6 +67,8 @@ pub use scanned::{
     WorkSummary, WorksPage, edition_key, sort_title,
 };
 pub use search::{BUILD_EVERY, Found, QUERY_AT_MOST, RESULTS, RESULTS_AT_MOST, Search, fold};
+pub use show_pages::{EpisodeListed, EpisodePlace, SeasonListed, ShowOwnFacts};
+pub use shows::{EpisodeFound, EpisodeGuess, SeasonFound, ShowFacts, ShowToFill, season_title};
 pub use tracks::{SubtitleChoice, TrackLike};
 pub use watched::{DataField, Mark, Marked, PeopleChange, TIMES_AT_MOST, WatchedMark};
 

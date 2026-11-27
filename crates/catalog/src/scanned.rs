@@ -13,6 +13,7 @@ use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 
 use crate::local::{ArtworkSidecar, NfoSidecar, SubtitleSidecar, artwork_of, local_artwork, nfo_of, subtitles_of};
+use crate::shows::EpisodeGuess;
 use crate::{Access, Catalog, CatalogError, next_seq, now_ms};
 
 /// How long a file is missing before its copies go: a file replaced in two
@@ -132,13 +133,17 @@ pub struct NewPart {
 /// What a file's name and sidecars say its work is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Guess {
-    /// The work's kind: `movie` so far.
+    /// The work's kind: `movie` or `episode`.
     pub kind: &'static str,
+    /// For an episode, its show's title, year and ids; the rest is in
+    /// `episode`.
     pub title: String,
     pub year: Option<i32>,
     /// Provider ids, taken as certain: (`tmdb`, `949`), (`imdb`, `tt0113277`).
     pub ids: Vec<(&'static str, String)>,
     pub edition: Option<String>,
+    /// What an episode's name says of it.
+    pub episode: Option<EpisodeGuess>,
 }
 
 /// A work as a list shows it.
@@ -314,9 +319,46 @@ impl Catalog {
             .execute(&mut *tx)
             .await?;
         }
+        for other in self.follow_episodes(&mut tx, &library, copy, guess, seq, now).await? {
+            availability(&mut tx, other, now).await?;
+        }
         availability(&mut tx, work, now).await?;
         tx.commit().await?;
         Ok(work)
+    }
+
+    /// For an episode's copy: its double episode's other episodes' copies,
+    /// kept beside it ([`crate::shows::follow_copy`]). Returns the works
+    /// whose copies changed.
+    #[allow(clippy::too_many_arguments, reason = "one transaction's state, passed down")]
+    async fn follow_episodes(
+        &self,
+        tx: &mut Transaction<'static, Sqlite>,
+        library: &Library,
+        copy: Uuid,
+        guess: &Guess,
+        seq: i64,
+        now: i64,
+    ) -> Result<Vec<Uuid>, CatalogError> {
+        let Some(episode) = &guess.episode else { return Ok(Vec::new()) };
+        let others = if episode.numbers.len() > 1 && episode.date.is_none() {
+            // In the show of the copy's own episode.
+            let own = sqlx::query!(
+                r#"SELECT w.id AS "work!: Uuid", w.root_id AS "show!: Uuid" FROM copies c JOIN works w ON w.id = c.work_id
+                   WHERE c.id = ?1"#,
+                copy
+            )
+            .fetch_one(&mut **tx)
+            .await?;
+            let mut found =
+                crate::shows::episodes_in(tx, &self.context, library, own.show, guess, episode, seq, now).await?;
+            found.remove(0);
+            found.retain(|&w| w != own.work);
+            found
+        } else {
+            Vec::new()
+        };
+        crate::shows::follow_copy(tx, &self.context, copy, &others, seq, now).await
     }
 
     /// A file at the same path that changed: what it holds is read again
@@ -424,7 +466,7 @@ impl Catalog {
             for &(id, _, moved) in &files {
                 let rows = sqlx::query!(
                     r#"SELECT c.id AS "id!: Uuid" FROM copy_parts p JOIN copies c ON c.id = p.copy_id
-                       WHERE p.file_id = ?1 AND c.origin = 'scanned'"#,
+                       WHERE p.file_id = ?1 AND c.origin = 'scanned' AND c.part_of IS NULL"#,
                     id
                 )
                 .fetch_all(&mut *tx)
@@ -433,7 +475,7 @@ impl Catalog {
                     let at = match candidates.iter().position(|c| c.id == row.id) {
                         Some(at) => at,
                         None => {
-                            candidates.push(Candidate::read(&mut tx, row.id, &group.guess).await?);
+                            candidates.push(Candidate::read(&mut tx, &library, first, row.id, &group.guess).await?);
                             candidates.len() - 1
                         }
                     };
@@ -452,7 +494,7 @@ impl Catalog {
                     .is_some()
                     && present_parts(&mut tx, *copy).await?.is_empty()
                 {
-                    let mut left = Candidate::read(&mut tx, *copy, &group.guess).await?;
+                    let mut left = Candidate::read(&mut tx, &library, first, *copy, &group.guess).await?;
                     left.left = true;
                     candidates.push(left);
                 }
@@ -544,11 +586,22 @@ impl Catalog {
             }
             sqlx::query!("UPDATE copies SET seq = ?2 WHERE id = ?1", copy, seq).execute(&mut *tx).await?;
 
-            // Its files leave other copies the scanner keeps.
+            // Its files leave other copies the scanner keeps, and the
+            // copies following those (a double episode's others) go with
+            // them: their works' availability follows.
             for &(id, _, _) in &files {
+                let followers = sqlx::query_scalar!(
+                    r#"SELECT DISTINCT c.work_id AS "w!: Uuid" FROM copies c
+                       WHERE c.part_of IN (SELECT p.copy_id FROM copy_parts p WHERE p.file_id = ?1 AND p.copy_id != ?2)"#,
+                    id,
+                    copy
+                )
+                .fetch_all(&mut *tx)
+                .await?;
+                works.extend(followers);
                 sqlx::query!(
                     "DELETE FROM copy_parts WHERE file_id = ?1 AND copy_id != ?2
-                         AND copy_id IN (SELECT id FROM copies WHERE origin = 'scanned')",
+                         AND copy_id IN (SELECT id FROM copies WHERE origin = 'scanned' AND part_of IS NOT ?2)",
                     id,
                     copy
                 )
@@ -620,11 +673,16 @@ impl Catalog {
                 .execute(&mut *tx)
                 .await?;
             }
+            // A double episode's other episodes have copies of their own.
+            works.extend(self.follow_episodes(&mut tx, &library, copy, &group.guess, seq, now).await?);
         }
         works.sort_unstable();
         works.dedup();
-        for work in works {
+        // Every empty copy first: one going takes its followers along.
+        for &work in &works {
             remove_empty_copies(&mut tx, work).await?;
+        }
+        for work in works {
             // A work its name was found or made for that it didn't go to
             // is marked so, for removing later.
             availability(&mut tx, work, now).await?;
@@ -834,6 +892,11 @@ impl Catalog {
         seq: i64,
         now: i64,
     ) -> Result<Uuid, CatalogError> {
+        if let Some(episode) = &guess.episode {
+            let found =
+                crate::shows::episodes_for(tx, &self.context, library, guess, episode, except, seq, now).await?;
+            return found.first().copied().ok_or(CatalogError::Db(sqlx::Error::RowNotFound));
+        }
         for (provider, value) in &guess.ids {
             let found = sqlx::query_scalar!(
                 r#"SELECT work_id AS "w!: Uuid" FROM work_ids WHERE provider = ?1 AND kind = ?2 AND value = ?3"#,
@@ -921,8 +984,10 @@ async fn add_ids(tx: &mut Transaction<'static, Sqlite>, work: Uuid, guess: &Gues
 
 /// What a write needs of a location's library.
 pub(crate) struct Library {
-    id: Uuid,
-    language: String,
+    pub(crate) id: Uuid,
+    pub(crate) language: String,
+    /// The location the files are in.
+    pub(crate) location: Uuid,
 }
 
 async fn library_of(tx: &mut Transaction<'static, Sqlite>, location: Uuid) -> Result<Library, CatalogError> {
@@ -932,7 +997,7 @@ async fn library_of(tx: &mut Transaction<'static, Sqlite>, location: Uuid) -> Re
     )
     .fetch_one(&mut **tx)
     .await?;
-    Ok(Library { id: row.id, language: row.language })
+    Ok(Library { id: row.id, language: row.language, location })
 }
 
 /// The library of the location `file` is in.
@@ -1021,7 +1086,15 @@ struct Candidate {
 }
 
 impl Candidate {
-    async fn read(tx: &mut Transaction<'static, Sqlite>, copy: Uuid, guess: &Guess) -> Result<Self, CatalogError> {
+    /// `copy` as a candidate for the group of `guess`, whose first file is
+    /// `first`.
+    async fn read(
+        tx: &mut Transaction<'static, Sqlite>,
+        library: &Library,
+        first: Uuid,
+        copy: Uuid,
+        guess: &Guess,
+    ) -> Result<Self, CatalogError> {
         let row = sqlx::query!(
             r#"SELECT c.work_id AS "work!: Uuid", c.work_by_owner AS "by_owner!: bool",
                       (w.title = ?2 COLLATE NOCASE AND w.year IS ?3) AS "named!: bool"
@@ -1032,15 +1105,14 @@ impl Candidate {
         )
         .fetch_one(&mut **tx)
         .await?;
-        Ok(Self {
-            id: copy,
-            work: row.work,
-            by_owner: row.by_owner,
-            named: row.named,
-            ours: 0,
-            kept: false,
-            left: false,
-        })
+        // An episode is still the name's while its numbers are, whatever
+        // its show's folder is now called, unless the name is another
+        // show's.
+        let named = match &guess.episode {
+            Some(episode) => crate::shows::names_episode(tx, library, first, row.work, guess, episode).await?,
+            None => row.named,
+        };
+        Ok(Self { id: copy, work: row.work, by_owner: row.by_owner, named, ours: 0, kept: false, left: false })
     }
 }
 
@@ -1078,6 +1150,38 @@ pub(crate) async fn availability(
     work: Uuid,
     now: i64,
 ) -> Result<(), CatalogError> {
+    availability_of(tx, work, true, now).await
+}
+
+/// [`availability`] for an episode alone, leaving its season's and show's
+/// rows to the caller: for many episodes of one show at once.
+pub(crate) async fn episode_availability(
+    tx: &mut Transaction<'static, Sqlite>,
+    work: Uuid,
+    now: i64,
+) -> Result<(), CatalogError> {
+    availability_of(tx, work, false, now).await
+}
+
+async fn availability_of(
+    tx: &mut Transaction<'static, Sqlite>,
+    work: Uuid,
+    tree_too: bool,
+    now: i64,
+) -> Result<(), CatalogError> {
+    let Some(tree) = sqlx::query!(
+        r#"SELECT kind, parent_id AS "parent?: Uuid", root_id AS "root!: Uuid" FROM works WHERE id = ?1"#,
+        work
+    )
+    .fetch_optional(&mut **tx)
+    .await?
+    else {
+        return Ok(());
+    };
+    // A show and its seasons count their episodes.
+    if tree.kind == "show" || tree.kind == "season" {
+        return crate::shows::tree_availability(tx, work, now).await;
+    }
     let rows = sqlx::query!(
         r#"WITH per_copy AS (
                SELECT c.id, c.added, l.library_id,
@@ -1099,7 +1203,8 @@ pub(crate) async fn availability(
             "INSERT INTO library_works (library_id, work_id, parent_id, root_id, kind, copies, reachable, added)
              SELECT ?1, id, parent_id, root_id, kind, ?3, ?4, ?5 FROM works WHERE id = ?2
              ON CONFLICT (library_id, work_id) DO UPDATE SET
-                 copies = excluded.copies, reachable = excluded.reachable, added = min(coalesce(added, excluded.added), excluded.added)",
+                 parent_id = excluded.parent_id, root_id = excluded.root_id, copies = excluded.copies,
+                 reachable = excluded.reachable, added = min(coalesce(added, excluded.added), excluded.added)",
             row.library,
             work,
             row.copies,
@@ -1130,6 +1235,14 @@ pub(crate) async fn availability(
     )
     .execute(&mut **tx)
     .await?;
+    if tree.kind == "episode" && tree_too {
+        if let Some(parent) = tree.parent
+            && parent != tree.root
+        {
+            crate::shows::tree_availability(tx, parent, now).await?;
+        }
+        crate::shows::tree_availability(tx, tree.root, now).await?;
+    }
     Ok(())
 }
 

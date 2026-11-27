@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!: Uuid\" FROM works s WHERE s.parent_id = ?1 AND s.kind = 'season'\n                 AND s.\"index\" NOT IN (SELECT value FROM json_each(?2))\n                 AND NOT EXISTS (SELECT 1 FROM works e WHERE e.parent_id = s.id)",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "a3cf7a93817f0218cd24a9ae65f056fb6fe5aa4795dbc9c4a0a0652b054dbe66"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE copies SET seq = ?2, duration = (SELECT duration FROM copies WHERE id = ?3) WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "26819ef5ed677fcfd05443a1f232f72aff8f200f7c5176789b672f7612164615"
+}

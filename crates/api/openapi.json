@@ -5170,7 +5170,7 @@
           {
             "name": "provider",
             "in": "query",
-            "description": "Looks a work up by its id instead of searching: `tmdb`, or `imdb`\n(looked up on TMDB).",
+            "description": "Looks a work up by its id instead of searching: `tmdb`, or `imdb`\n(looked up on TMDB), or for a show `tvdb` too.",
             "required": false,
             "schema": {
               "type": "string"
@@ -5193,6 +5193,15 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "What's searched for: `movie` (when not given) or `show`.",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -9272,6 +9281,124 @@
         "x-access": "session"
       }
     },
+    "/api/v1/shows/{id}": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "A show with its seasons.",
+        "operationId": "get_show",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The show's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The show",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShowDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such show",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/shows/{id}/seasons/{number}": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "A season of a show, with its episodes and the profile's place in each.",
+        "operationId": "get_season",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The show's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "number",
+            "in": "path",
+            "description": "The season's number: 0 for specials",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The season",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeasonDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such show or season",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/streams/{key}/{file}": {
       "get": {
         "tags": [
@@ -11924,7 +12051,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "`movie`."
+            "description": "`movie` or `show`."
           },
           "original_title": {
             "type": [
@@ -13204,6 +13331,159 @@
           "track"
         ]
       },
+      "EpisodeInfo": {
+        "type": "object",
+        "description": "An episode, as a season's list shows it.",
+        "required": [
+          "id",
+          "state",
+          "title",
+          "copies",
+          "available",
+          "watched"
+        ],
+        "properties": {
+          "absolute": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Its number counted from the show's first episode, specials aside."
+          },
+          "also": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JoinedEpisode"
+            },
+            "description": "The other episodes its file holds (`S01E01-E02`), in order: one\nrow covers them all (\"1–2\"), and plays them as one."
+          },
+          "available": {
+            "type": "boolean",
+            "description": "Whether one of them plays now."
+          },
+          "copies": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its copies in the libraries the profile sees: none for one not\nhere (missing, or yet to air)."
+          },
+          "date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it aired (or airs), `YYYY-MM-DD`."
+          },
+          "duration_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Its newest copy's duration that's known."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The work: what `/works/{id}` and a play request name."
+          },
+          "number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Its number in its season, in the aired order."
+          },
+          "resume": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ResumeInfo",
+                "description": "Where the profile may resume it, if anywhere."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "runtime_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How long it runs, as the provider says."
+          },
+          "state": {
+            "$ref": "#/components/schemas/EpisodeState",
+            "description": "Here, missing or yet to air."
+          },
+          "still": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PictureInfo",
+                "description": "Its still, once fetched or found beside its file."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "watched": {
+            "type": "boolean",
+            "description": "Whether the profile has watched it."
+          }
+        }
+      },
+      "EpisodeShow": {
+        "type": "object",
+        "description": "The show an episode found is in, and where.",
+        "required": [
+          "id",
+          "title"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "season": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "EpisodeState": {
+        "type": "string",
+        "description": "Whether an episode is here, missing or yet to air.",
+        "enum": [
+          "here",
+          "missing",
+          "to_air"
+        ]
+      },
       "Error": {
         "type": "object",
         "description": "An answer that isn't a success: its code, a message for people, and\nwhat the code says `details` holds.",
@@ -14130,6 +14410,35 @@
           }
         }
       },
+      "JoinedEpisode": {
+        "type": "object",
+        "description": "Another episode a row's file holds: a double episode's second.",
+        "required": [
+          "id",
+          "title",
+          "watched"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "title": {
+            "type": "string"
+          },
+          "watched": {
+            "type": "boolean",
+            "description": "Whether the profile has watched it."
+          }
+        }
+      },
       "KeptOut": {
         "type": "object",
         "description": "What keeping plays for a time would remove now.",
@@ -14809,7 +15118,7 @@
           },
           "provider": {
             "type": "string",
-            "description": "`tmdb`, or `imdb` (looked up on TMDB)."
+            "description": "`tmdb`, or `imdb` (looked up on TMDB), or for a show `tvdb` too."
           }
         }
       },
@@ -17888,6 +18197,141 @@
           }
         }
       },
+      "SeasonDetail": {
+        "type": "object",
+        "description": "A season with its episodes.",
+        "required": [
+          "id",
+          "show",
+          "number",
+          "title",
+          "episodes"
+        ],
+        "properties": {
+          "episodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EpisodeInfo"
+            },
+            "description": "Its episodes in order; any its files name without a number (by\ndate, until the show is matched) after."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "poster": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PictureInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "show": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Its show."
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "SeasonInfo": {
+        "type": "object",
+        "description": "A season of a show, with its episodes counted.",
+        "required": [
+          "id",
+          "number",
+          "title",
+          "episodes",
+          "aired",
+          "copied",
+          "available",
+          "missing",
+          "watched"
+        ],
+        "properties": {
+          "aired": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Those aired by today (an episode without a date counts)."
+          },
+          "available": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Those with a copy that plays now."
+          },
+          "copied": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Those with a copy here, in the libraries the profile sees."
+          },
+          "date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its first episode's air date."
+          },
+          "episodes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The episodes it has, here or not."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "missing": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Those aired with no copy here: listed as not in the library."
+          },
+          "number": {
+            "type": "integer",
+            "format": "int64",
+            "description": "0 for specials."
+          },
+          "poster": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PictureInfo",
+                "description": "Its poster, else none: a client shows the show's."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "watched": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Those the profile has watched."
+          }
+        }
+      },
       "Sees": {
         "type": "object",
         "description": "What a profile sees: how many works, of how many, and its limits in\nwords.",
@@ -18373,6 +18817,176 @@
               "type": "string"
             },
             "description": "The steps skipped, in order: none that's done."
+          }
+        }
+      },
+      "ShowDetail": {
+        "type": "object",
+        "description": "A show, as its page shows it.",
+        "required": [
+          "id",
+          "title",
+          "genres",
+          "ids",
+          "credits",
+          "origin",
+          "episode_order",
+          "episode_orders",
+          "available",
+          "seasons"
+        ],
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "Whether one of its episodes plays now."
+          },
+          "backdrop": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PictureInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "content_rating": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its age rating (`TV-MA`) in the library's country, when known."
+          },
+          "credits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreditInfo"
+            },
+            "description": "Who's in it and who made it: cast in order, then crew by role,\nits creators as `creator`. Guest stars are each episode's."
+          },
+          "episode_order": {
+            "type": "string",
+            "description": "The order its episodes are numbered and played in: `aired`, `dvd`\nor `absolute` (catalog.md#show-orders)."
+          },
+          "episode_orders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The orders its provider gives, `aired` first: what an\nadministrator may choose among, where there's more than one."
+          },
+          "first_aired": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its first episode's air date and its last aired so far, specials\naside, `YYYY-MM-DD`."
+          },
+          "genres": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Its genres, in the provider's order."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ids": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProviderId"
+            },
+            "description": "Its providers' ids, by provider and then value."
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Its labels: for administrators and accounts' main profiles only,\nand empty for everyone else."
+          },
+          "last_aired": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "library": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WorkLibrary",
+                "description": "The first library it's in, in the libraries' order: where its page\ngoes back to."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "next_aired": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When its next episode airs, after today."
+          },
+          "origin": {
+            "type": "string",
+            "description": "`provider` once matched online, `unidentified` while it's titled\nas its folders' names say, or `owners_own`."
+          },
+          "original_title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its title in its own language, once matched."
+          },
+          "poster": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PictureInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "seasons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SeasonInfo"
+            },
+            "description": "Its seasons in order, specials last."
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`continuing`, `ended` or `canceled`, once matched."
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tagline": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
           }
         }
       },
@@ -19032,7 +19646,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "`movie` so far; `show`, `episode` and the other kinds of work as\nthey come."
+            "description": "`movie`, `show` or `episode` so far; the other kinds of work as\nthey come."
           },
           "original_title": {
             "type": [
@@ -19046,6 +19660,17 @@
               {
                 "$ref": "#/components/schemas/PictureInfo",
                 "description": "Its poster, once fetched."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "show": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EpisodeShow",
+                "description": "An episode's show, and its season and number there."
               },
               {
                 "type": "null"
@@ -19754,7 +20379,7 @@
           "copies": {
             "type": "integer",
             "format": "int64",
-            "description": "How many copies it has in the libraries the profile sees."
+            "description": "How many copies it has in the libraries the profile sees; for a\nshow, how many of its episodes have one."
           },
           "id": {
             "type": "string",
@@ -19803,6 +20428,14 @@
                 "type": "null"
               }
             ]
+          },
+          "seasons": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "A show's seasons, specials aside."
           },
           "summary": {
             "type": [

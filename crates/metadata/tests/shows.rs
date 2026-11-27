@@ -1,0 +1,300 @@
+//! Matching a show library's shows on TMDB, with a local stand-in for TMDB
+//! and a real catalog: the show, then its seasons and episodes.
+
+#![allow(clippy::unwrap_used)]
+
+use std::sync::Arc;
+
+use catalog::{Catalog, EpisodeGuess, FileFacts, Guess, NewLibrary, NewLocation, NewPart};
+use context::{Context, ManualClock, SeededRandom};
+use integrations::{Connections, Registry, Role, SecretKey};
+use metadata::{Matched, Matcher};
+use metadata_tmdb::Tmdb;
+use metadata_tmdb::fake::{FakeEpisode, FakeSeason, FakeShow, FakeTmdb};
+use uuid::Uuid;
+
+const KEY: &str = "0123456789abcdef0123456789abcdef";
+
+struct Setup {
+    _dir: tempfile::TempDir,
+    db: db::Db,
+    fake: FakeTmdb,
+    catalog: Catalog,
+    matcher: Arc<Matcher>,
+    library: Uuid,
+    location: Uuid,
+    files: std::cell::Cell<i64>,
+}
+
+fn severance() -> FakeShow {
+    FakeShow {
+        tvdb: Some(371_980),
+        imdb: Some("tt11280740"),
+        status: "Returning Series",
+        overview: "Mark leads a team of office workers…",
+        genres: &["Drama", "Mystery"],
+        popularity: 50.0,
+        votes: 2000,
+        cast: &[(1, "Adam Scott", "Mark Scout"), (2, "Britt Lower", "Helly R.")],
+        creators: &[(3, "Dan Erickson")],
+        rating: "TV-MA",
+        seasons: vec![
+            FakeSeason { number: 0, episodes: vec![FakeEpisode::new(1, "Main Title", "2022-02-01")] },
+            FakeSeason {
+                number: 1,
+                episodes: vec![
+                    FakeEpisode::new(1, "Good News About Hell", "2022-02-18"),
+                    FakeEpisode {
+                        guests: &[(4, "Yul Vazquez", "Peter Kilmer")],
+                        ..FakeEpisode::new(2, "Half Loop", "2022-02-18")
+                    },
+                    FakeEpisode::new(3, "In Perpetuity", "2022-02-25"),
+                ],
+            },
+            FakeSeason { number: 2, episodes: vec![FakeEpisode::new(1, "Hello, Ms. Cobel", "2025-01-17")] },
+        ],
+        ..FakeShow::new(95396, "Severance", "2022-02-18")
+    }
+}
+
+async fn setup() -> Setup {
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
+    let context = Context::new(clock, Arc::new(SeededRandom::new(7)));
+    let fake = FakeTmdb::start(KEY, Vec::new()).await;
+    fake.add_show(severance());
+    let mut registry = Registry::new();
+    registry.register(Arc::new(Tmdb::at(fake.api()))).unwrap();
+    let connections = Connections::new(
+        Context::system(),
+        db.clone(),
+        registry,
+        SecretKey::derive(&[5; 32]),
+        dir.path().join("cache"),
+    );
+    let catalog = Catalog::new(context.clone(), db.clone());
+    let added = catalog
+        .add_library(NewLibrary {
+            name: "Shows".into(),
+            kind: "shows".into(),
+            language: "en".into(),
+            country: "US".into(),
+            locations: vec![NewLocation { connection: Uuid::from_u128(1), root: "/shows".into() }],
+        })
+        .await
+        .unwrap();
+    let tmdb = connections.registry().get("tmdb").unwrap().clone();
+    let info = connections
+        .store()
+        .create(tmdb.as_ref(), "TMDB", &[Role::MetadataProvider], serde_json::json!({ "api_key": KEY }))
+        .await
+        .unwrap();
+    connections.open(info.id).await.unwrap();
+    let matcher = Matcher::new(context, catalog.clone(), connections);
+    Setup {
+        _dir: dir,
+        db,
+        fake,
+        catalog,
+        matcher,
+        library: added.library.id,
+        location: added.locations[0].id,
+        files: std::cell::Cell::new(0),
+    }
+}
+
+impl Setup {
+    /// A copy of the episode a file's name describes, as a scan adds it.
+    async fn add(
+        &self,
+        folder: &str,
+        show: &str,
+        year: Option<i32>,
+        ids: &[(&'static str, &str)],
+        episode: EpisodeGuess,
+    ) {
+        let n = self.files.get() + 1;
+        self.files.set(n);
+        let part = NewPart {
+            file: FileFacts {
+                path: format!("{folder}/episode {n}.mkv"),
+                size: n,
+                modified: None,
+                version: None,
+                fingerprint: Some(vec![u8::try_from(n).unwrap(); 8]),
+            },
+            position: 0,
+        };
+        let guess = Guess {
+            kind: "episode",
+            title: show.into(),
+            year,
+            ids: ids.iter().map(|(p, v)| (*p, (*v).to_owned())).collect(),
+            edition: None,
+            episode: Some(EpisodeGuess { show_folder: folder.into(), ..episode }),
+        };
+        self.catalog.add_copy(self.location, vec![part], &guess).await.unwrap();
+    }
+
+    async fn numbered(&self, folder: &str, show: &str, season: i64, number: i64) {
+        let episode = EpisodeGuess { season: Some(season), numbers: vec![number], ..EpisodeGuess::default() };
+        self.add(folder, show, None, &[], episode).await;
+    }
+
+    async fn run(&self) -> Matched {
+        self.matcher.match_library(self.library, || false).await.unwrap()
+    }
+
+    /// Every episode, as "Show | Season | E<n> Title: copies".
+    async fn episodes(&self) -> Vec<String> {
+        let rows: Vec<(String, String, Option<i64>, String, i64)> = sqlx::query_as(
+            r#"SELECT sh.title, se.title, e."index", e.title, (SELECT COUNT(*) FROM copies c WHERE c.work_id = e.id)
+               FROM works e JOIN works se ON se.id = e.parent_id JOIN works sh ON sh.id = e.root_id
+               WHERE e.kind = 'episode' ORDER BY sh.title, sh.id, se."index", e."index", e.title"#,
+        )
+        .fetch_all(self.db.read())
+        .await
+        .unwrap();
+        rows.into_iter()
+            .map(|(show, season, index, title, copies)| {
+                let number = index.map_or("-".to_owned(), |n| format!("E{n}"));
+                format!("{show} | {season} | {number} {title}: {copies}")
+            })
+            .collect()
+    }
+
+    async fn count(&self, sql: &'static str) -> i64 {
+        sqlx::query_scalar(sql).fetch_one(self.db.read()).await.unwrap()
+    }
+}
+
+#[tokio::test]
+async fn a_show_found_by_search_takes_its_seasons_and_episodes() {
+    let s = setup().await;
+    s.numbered("Severance", "Severance", 1, 2).await;
+    s.numbered("Severance", "Severance", 1, 1).await;
+    let matched = s.run().await;
+    assert_eq!(matched.matched, 1, "{matched:?}");
+    assert_eq!(
+        s.episodes().await,
+        [
+            "Severance | Specials | E1 Main Title: 0",
+            "Severance | Season 1 | E1 Good News About Hell: 1",
+            "Severance | Season 1 | E2 Half Loop: 1",
+            "Severance | Season 1 | E3 In Perpetuity: 0",
+            "Severance | Season 2 | E1 Hello, Ms. Cobel: 0",
+        ],
+        "the episodes the files don't have are listed too"
+    );
+    let (status, order, rating): (Option<String>, Option<String>, Option<String>) =
+        sqlx::query_as("SELECT status, episode_order, content_rating FROM works WHERE kind = 'show'")
+            .fetch_one(s.db.read())
+            .await
+            .unwrap();
+    assert_eq!(
+        (status.as_deref(), order.as_deref(), rating.as_deref()),
+        (Some("continuing"), Some("aired"), Some("TV-MA"))
+    );
+    // Its ids, its creator, an episode's guest, a season's poster and an
+    // episode's still.
+    assert_eq!(
+        s.count("SELECT COUNT(*) FROM work_ids i JOIN works w ON w.id = i.work_id WHERE w.kind = 'show'").await,
+        3
+    );
+    assert_eq!(s.count("SELECT COUNT(*) FROM credits WHERE role = 'creator'").await, 1);
+    assert_eq!(s.count("SELECT COUNT(*) FROM credits WHERE role = 'guest'").await, 1);
+    assert_eq!(
+        s.count("SELECT COUNT(*) FROM artwork a JOIN works w ON w.id = a.work_id WHERE w.kind = 'season' AND a.kind = 'poster'")
+            .await,
+        3
+    );
+    assert_eq!(
+        s.count("SELECT COUNT(*) FROM artwork a JOIN works w ON w.id = a.work_id WHERE w.kind = 'episode' AND a.kind = 'thumb'")
+            .await,
+        5
+    );
+    // Absolute numbers for every episode after the specials.
+    assert_eq!(s.count(r#"SELECT COUNT(*) FROM episode_numbers WHERE "order" = 'absolute'"#).await, 4);
+    // Its age goes to its episodes.
+    assert_eq!(s.count("SELECT COUNT(DISTINCT min_age) FROM works WHERE min_age IS NOT NULL").await, 1);
+    assert_eq!(s.count("SELECT COUNT(*) FROM works WHERE min_age IS NULL").await, 0);
+}
+
+#[tokio::test]
+async fn ids_from_a_folder_are_looked_up_without_searching() {
+    for ids in [vec![("tmdb", "95396")], vec![("tvdb", "371980")], vec![("imdb", "tt11280740")]] {
+        let s = setup().await;
+        let episode = EpisodeGuess { season: Some(1), numbers: vec![1], ..EpisodeGuess::default() };
+        s.add("Sev", "Sev", None, &ids, episode).await;
+        let matched = s.run().await;
+        assert_eq!(matched.matched, 1, "{ids:?}");
+        assert!(!s.fake.paths().iter().any(|p| p.contains("search")), "{ids:?}: {:?}", s.fake.paths());
+        assert_eq!(s.count("SELECT COUNT(*) FROM works WHERE kind = 'show' AND title = 'Severance'").await, 1);
+    }
+}
+
+#[tokio::test]
+async fn absolute_and_dated_episodes_move_to_their_seasons() {
+    let s = setup().await;
+    let absolute = EpisodeGuess { numbers: vec![4], absolute: true, ..EpisodeGuess::default() };
+    s.add("Severance", "Severance", None, &[], absolute).await;
+    let dated = EpisodeGuess { date: Some("2022-02-25".into()), ..EpisodeGuess::default() };
+    s.add("Severance", "Severance", None, &[], dated).await;
+    s.run().await;
+    assert_eq!(
+        s.episodes().await,
+        [
+            "Severance | Specials | E1 Main Title: 0",
+            "Severance | Season 1 | E1 Good News About Hell: 0",
+            "Severance | Season 1 | E2 Half Loop: 0",
+            "Severance | Season 1 | E3 In Perpetuity: 1",
+            "Severance | Season 2 | E1 Hello, Ms. Cobel: 1",
+        ]
+    );
+    // The season made for the date's year went, empty.
+    assert_eq!(s.count("SELECT COUNT(*) FROM works WHERE kind = 'season'").await, 3);
+}
+
+#[tokio::test]
+async fn shows_found_alike_become_one_with_their_seasons() {
+    let s = setup().await;
+    s.numbered("Severance", "Severance", 1, 1).await;
+    s.numbered("Other drive/Severance (2022)", "Severance", 1, 2).await;
+    s.run().await;
+    assert_eq!(s.count("SELECT COUNT(*) FROM works WHERE kind = 'show'").await, 1);
+    assert_eq!(s.count("SELECT COUNT(*) FROM works WHERE kind = 'season'").await, 3);
+    assert_eq!(
+        s.episodes().await[1..3],
+        ["Severance | Season 1 | E1 Good News About Hell: 1", "Severance | Season 1 | E2 Half Loop: 1"]
+    );
+}
+
+#[tokio::test]
+async fn a_new_episode_after_the_match_is_filled_in() {
+    let s = setup().await;
+    s.numbered("Severance", "Severance", 1, 1).await;
+    s.run().await;
+    // A season the provider didn't list before.
+    let mut show = severance();
+    show.seasons.push(FakeSeason { number: 3, episodes: vec![FakeEpisode::new(1, "Season Three", "2027-01-01")] });
+    s.fake.add_show(show);
+    s.numbered("Severance", "Severance", 3, 1).await;
+    let matched = s.run().await;
+    assert_eq!(matched.credited, 1, "{matched:?}");
+    assert!(s.episodes().await.contains(&"Severance | Season 3 | E1 Season Three: 1".to_owned()));
+    // Nothing new: not asked again.
+    let asked = s.fake.requests();
+    s.run().await;
+    assert_eq!(s.fake.requests(), asked);
+}
+
+#[tokio::test]
+async fn a_show_the_provider_cant_tell_waits_with_its_episodes() {
+    let s = setup().await;
+    s.numbered("Nothing Like It", "Nothing Like It", 1, 3).await;
+    let matched = s.run().await;
+    assert_eq!(matched.waiting, 1);
+    assert_eq!(s.episodes().await, ["Nothing Like It | Season 1 | E3 Episode 3: 1"], "listed from its files");
+}

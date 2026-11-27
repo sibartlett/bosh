@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT c.work_id AS \"w!: Uuid\" FROM copies c\n                       WHERE c.part_of IN (SELECT p.copy_id FROM copy_parts p WHERE p.file_id = ?1 AND p.copy_id != ?2)",
+  "describe": {
+    "columns": [
+      {
+        "name": "w!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "copies",
+            "name": "work_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1e159edc99b0a6e8e4533066f745f9cd29215f6c3a802d67dffab248b084cdaa"
+}

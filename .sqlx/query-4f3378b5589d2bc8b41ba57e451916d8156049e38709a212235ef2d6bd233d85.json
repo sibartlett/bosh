@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM work_ids WHERE kind IN ('season', 'episode')\n                     AND work_id IN (SELECT id FROM works WHERE root_id = ?1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "4f3378b5589d2bc8b41ba57e451916d8156049e38709a212235ef2d6bd233d85"
+}

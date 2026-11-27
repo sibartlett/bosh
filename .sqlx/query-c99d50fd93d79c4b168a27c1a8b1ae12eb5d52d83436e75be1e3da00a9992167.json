@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE works SET match_by_owner = 1 WHERE id = ?2 AND (SELECT match_by_owner FROM works WHERE id = ?1) = 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "c99d50fd93d79c4b168a27c1a8b1ae12eb5d52d83436e75be1e3da00a9992167"
+}

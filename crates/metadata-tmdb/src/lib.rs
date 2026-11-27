@@ -1,7 +1,8 @@
 //! The `tmdb` integration ([scanning.md](../../../specs/scanning.md#providers)):
-//! The Movie Database, a `MetadataProvider` for movies and the people in
-//! them so far. A movie is asked for once with its credits, age ratings and
-//! pictures (`append_to_response`); a person on their own.
+//! The Movie Database, a `MetadataProvider` for movies, shows and the
+//! people in them. A movie or show is asked for once with its credits, age
+//! ratings and pictures (`append_to_response`); a show's seasons each on
+//! their own, with their episodes; a person on their own.
 //!
 //! A connection takes one secret, the owner's API key: TMDB's v3 key (sent
 //! as `api_key`) or its v4 read access token (sent as a bearer token).
@@ -16,6 +17,7 @@
 
 #[cfg(feature = "test-util")]
 pub mod fake;
+mod tv;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -27,7 +29,7 @@ use integrations::{
 };
 use metadata_api::{
     CAST_AT_MOST, CREW_AT_MOST, Credit, LIST_AT_MOST, LONG_TEXT_AT_MOST, MetadataProvider, Movie, MovieCandidate,
-    MovieSearch, PICTURES_AT_MOST, Person, Picture, ProviderError, TEXT_AT_MOST, bounded,
+    MovieSearch, PICTURES_AT_MOST, Person, Picture, ProviderError, Season, Show, TEXT_AT_MOST, bounded,
 };
 use reqwest::header::{AUTHORIZATION, HeaderValue};
 use schemars::Schema;
@@ -365,6 +367,69 @@ impl MetadataProvider for Client {
             let page: Option<Page> = self.get_json(&["search", "movie"], &query).await?;
             Ok(page
                 .map(|page| page.results.into_iter().filter_map(SearchResult::into_candidate).collect())
+                .unwrap_or_default())
+        })
+    }
+
+    fn show<'a>(&'a self, id: &'a str, language: &'a str) -> BoxFuture<'a, metadata_api::Result<Option<Show>>> {
+        Box::pin(async move {
+            if !is_id(id) {
+                return Ok(None);
+            }
+            let primary = language.split('-').next().unwrap_or_default();
+            let pictures = if primary == "en" { "en,null".to_owned() } else { format!("{primary},null,en") };
+            let query = [
+                ("language", language),
+                ("append_to_response", "credits,content_ratings,images,external_ids"),
+                ("include_image_language", pictures.as_str()),
+            ];
+            let found: Option<tv::TmdbShow> = self.get_json_up_to(&["tv", id], &query, MOVIE_AT_MOST).await?;
+            Ok(found.map(tv::TmdbShow::into_show))
+        })
+    }
+
+    fn season<'a>(
+        &'a self,
+        show: &'a str,
+        number: u32,
+        language: &'a str,
+    ) -> BoxFuture<'a, metadata_api::Result<Option<Season>>> {
+        Box::pin(async move {
+            if !is_id(show) {
+                return Ok(None);
+            }
+            let season = number.to_string();
+            let found: Option<tv::TmdbSeason> =
+                self.get_json_up_to(&["tv", show, "season", &season], &[("language", language)], MOVIE_AT_MOST).await?;
+            Ok(found.map(|season| season.into_season(number)))
+        })
+    }
+
+    fn find_show<'a>(&'a self, provider: &'a str, id: &'a str) -> BoxFuture<'a, metadata_api::Result<Option<String>>> {
+        Box::pin(async move {
+            let source = match provider {
+                "imdb" if is_imdb(id) => "imdb_id",
+                "tvdb" if is_id(id) => "tvdb_id",
+                _ => return Ok(None),
+            };
+            let found: Option<tv::FoundShows> = self.get_json(&["find", id], &[("external_source", source)]).await?;
+            Ok(found.and_then(|found| found.tv_results.into_iter().next()).map(|show| show.id.to_string()))
+        })
+    }
+
+    fn search_shows<'a>(&'a self, search: &'a MovieSearch) -> BoxFuture<'a, metadata_api::Result<Vec<MovieCandidate>>> {
+        Box::pin(async move {
+            let Some(title) = bounded(&search.title, TEXT_AT_MOST) else {
+                return Ok(Vec::new());
+            };
+            let year = search.year.map(|y| y.to_string());
+            let mut query = vec![("query", title.as_str()), ("include_adult", "false"), ("language", &search.language)];
+            if let Some(year) = &year {
+                query.push(("first_air_date_year", year));
+            }
+            let page: Option<tv::ShowPage> = self.get_json(&["search", "tv"], &query).await?;
+            Ok(page
+                .map(|page| page.results.into_iter().filter_map(tv::ShowResult::into_candidate).collect())
                 .unwrap_or_default())
         })
     }

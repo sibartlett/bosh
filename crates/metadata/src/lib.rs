@@ -3,7 +3,8 @@
 //! fetching what the provider knows of it (steps 6 and 7 of
 //! scanning.md#a-files-way-in).
 //!
-//! So far, movies on TMDB. The [`MATCH`] job finds a movie library's works
+//! So far, movies and shows on TMDB ([`shows`] for shows). The [`MATCH`]
+//! job finds a movie library's works
 //! that a scan added as not yet identified and matches each: by an id its
 //! names gave (TMDB's, or IMDb's looked up), else by searching for its
 //! title and year ([`score`]). A work matched takes the provider's ids and
@@ -25,8 +26,8 @@
 //! A library whose language or country changes has its matched works
 //! fetched again in it ([`refresh`]).
 //!
-//! Not yet: collections, other languages, refreshing on a schedule, and
-//! shows, music and books.
+//! Not yet: collections, other languages, refreshing on a schedule, a
+//! show's other orders (DVD), music and books.
 
 pub mod artwork;
 pub mod blobs;
@@ -35,6 +36,7 @@ pub mod people;
 pub mod picture;
 pub mod refresh;
 pub mod score;
+pub mod shows;
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -220,7 +222,7 @@ impl Matcher {
             return Ok(matched);
         };
         for library in self.catalog.libraries().await? {
-            if library.kind == "movies" {
+            if library.kind == "movies" || library.kind == "shows" {
                 self.match_one(provider.as_ref(), library.id, &stop, &mut matched).await?;
             }
             if matched.stopped {
@@ -251,6 +253,9 @@ impl Matcher {
         let Some(detail) = self.catalog.library(library).await? else {
             return Ok(());
         };
+        if detail.library.kind == "shows" {
+            return self.match_shows(provider, library, &detail.language, &detail.country, stop, matched).await;
+        }
         if detail.library.kind != "movies" {
             return Ok(());
         }

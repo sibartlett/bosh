@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO episode_numbers (work_id, \"order\", season, number) VALUES (?1, ?2, ?3, ?4)\n           ON CONFLICT (work_id, \"order\") DO UPDATE SET season = excluded.season, number = excluded.number",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "66fa3d1f376550a5eb318cf348f372b0a69605eb0ea46d1929622d937ff6e785"
+}

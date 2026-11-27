@@ -54,7 +54,7 @@ const LOOK_EVERY: Duration = Duration::from_secs(60);
 const WATCH_AGAIN: Duration = Duration::from_secs(10 * 60);
 
 /// The library kinds scanned so far.
-const SCANNED_KINDS: &[&str] = &["movies"];
+const SCANNED_KINDS: &[&str] = &["movies", "shows"];
 
 /// Watches locations, and runs [`WALKS`] jobs.
 pub struct Watcher {

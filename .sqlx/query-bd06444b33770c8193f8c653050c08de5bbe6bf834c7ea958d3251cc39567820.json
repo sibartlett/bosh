@@ -1,0 +1,33 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT s.parent_id AS \"show!: Uuid\", COUNT(*) AS \"seasons!: i64\" FROM works s\n               WHERE s.parent_id IN (SELECT unhex(value) FROM json_each(?1)) AND s.kind = 'season' AND s.\"index\" > 0\n               GROUP BY s.parent_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "show!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "parent_id"
+          }
+        }
+      },
+      {
+        "name": "seasons!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false
+    ]
+  },
+  "hash": "bd06444b33770c8193f8c653050c08de5bbe6bf834c7ea958d3251cc39567820"
+}

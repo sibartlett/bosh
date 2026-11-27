@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO works (id, kind, parent_id, root_id, language, title, sort_title, \"index\", date, year, origin,\n                              field_sources, min_age, added, seq)\n           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'unidentified', '{\"title\":\"generated\"}',\n                   (SELECT min_age FROM works WHERE id = ?4), ?11, ?12)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 12
+    },
+    "nullable": []
+  },
+  "hash": "423dba5541ae33bc810d8b599c26937a85415cf39e9073c6dbcf43621c5065cf"
+}

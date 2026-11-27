@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE library_works SET parent_id = ?2, root_id = ?3 WHERE work_id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "89ef47561fce2b2e7d815a7c432e261149e54054642d53504e0bd48a56117fca"
+}

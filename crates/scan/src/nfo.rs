@@ -140,6 +140,39 @@ pub fn movie(entries: Vec<Nfo>) -> Option<Nfo> {
     })
 }
 
+/// The entry of `entries` that's a show's: its `<tvshow>`, else a link to
+/// a show's page.
+pub fn show(entries: Vec<Nfo>) -> Option<Nfo> {
+    entries.into_iter().find(|nfo| match nfo.kind {
+        NfoKind::TvShow => true,
+        NfoKind::Link => nfo.links_to == Some(NfoKind::TvShow),
+        _ => false,
+    })
+}
+
+/// The entry of `entries` that's an episode's: the first `<episodedetails>`
+/// (a file of several episodes has one for each).
+pub fn episode(entries: Vec<Nfo>) -> Option<Nfo> {
+    entries.into_iter().find(|nfo| nfo.kind == NfoKind::Episode)
+}
+
+/// A show's ids, as the catalog keeps them: TMDB's, TheTVDB's and IMDb's.
+pub fn show_ids(ids: &NfoIds) -> Vec<(String, String)> {
+    let mut all = self::ids(ids);
+    if let Some(tvdb) = ids.tvdb {
+        all.push(("tvdb".to_owned(), tvdb.to_string()));
+    }
+    all
+}
+
+/// The providers a show's NFO names, as `'static`.
+pub fn show_provider(name: &str) -> Option<&'static str> {
+    match name {
+        "tvdb" => Some("tvdb"),
+        _ => provider(name),
+    }
+}
+
 /// A movie's ids, as the catalog keeps them: (`tmdb`, `603`), (`imdb`,
 /// `tt0133093`).
 pub fn ids(ids: &NfoIds) -> Vec<(String, String)> {

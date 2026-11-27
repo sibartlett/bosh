@@ -46,13 +46,15 @@ pub(crate) struct CandidatesQuery {
     /// Only works of about this year, when given.
     year: Option<i32>,
     /// Looks a work up by its id instead of searching: `tmdb`, or `imdb`
-    /// (looked up on TMDB).
+    /// (looked up on TMDB), or for a show `tvdb` too.
     provider: Option<String>,
     /// The provider's id: `949`, or `tt0113277`.
     id: Option<String>,
     /// The library whose language and country the provider is asked in;
     /// the server's when not given.
     library: Option<Uuid>,
+    /// What's searched for: `movie` (when not given) or `show`.
+    kind: Option<String>,
 }
 
 /// Works a provider has that may be the one searched for.
@@ -69,7 +71,7 @@ pub(crate) struct CandidateInfo {
     provider: String,
     /// The provider's id for it: what `/works/{id}/match` takes.
     id: String,
-    /// `movie`.
+    /// `movie` or `show`.
     kind: String,
     title: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -113,7 +115,7 @@ pub(crate) struct ReasonInfo {
 }
 
 impl CandidateInfo {
-    fn found(c: metadata::fix::Candidate, entered: bool) -> Self {
+    fn found(c: metadata::fix::Candidate, kind: &str, entered: bool) -> Self {
         let mut reasons: Vec<ReasonInfo> = c
             .reasons
             .iter()
@@ -126,7 +128,7 @@ impl CandidateInfo {
             poster: c.poster.as_deref().and_then(|url| poster_address(c.provider, url)),
             provider: c.provider.to_owned(),
             id: c.id,
-            kind: "movie".into(),
+            kind: kind.into(),
             title: c.title,
             original_title: c.original_title,
             year: c.year,
@@ -220,10 +222,15 @@ pub(crate) async fn candidates(
     if query.year.is_some_and(|y| !(1870..=9999).contains(&y)) {
         return invalid("year", "manage.badYear");
     }
+    let (wanted, kind) = match query.kind.as_deref() {
+        None | Some("movie") => (metadata::fix::Wanted::Movie, "movie"),
+        Some("show") => (metadata::fix::Wanted::Show, "show"),
+        Some(_) => return invalid("kind", "manage.badKind"),
+    };
     let looked_up = match (&query.provider, &query.id) {
         (Some(provider), Some(id)) => {
             let id = id.trim();
-            if let Err(response) = id_shaped(provider, id) {
+            if let Err(response) = id_shaped(provider, id, wanted) {
                 return *response;
             }
             Some((provider.as_str(), id))
@@ -241,13 +248,15 @@ pub(crate) async fn candidates(
     };
     let language = metadata::provider_language(&language, &country);
     let found = match looked_up {
-        Some((provider, id)) => match metadata::fix::look_up(&state.connections, provider, id, &language).await {
-            Ok(Some(found)) => vec![CandidateInfo::found(found, true)],
-            Ok(None) => return not_found_by_id(provider),
-            Err(err) => return fix_failed(&err),
-        },
-        None => match metadata::fix::candidates(&state.connections, title, query.year, &language).await {
-            Ok(found) => found.into_iter().map(|c| CandidateInfo::found(c, false)).collect(),
+        Some((provider, id)) => {
+            match metadata::fix::look_up(&state.connections, wanted, provider, id, &language).await {
+                Ok(Some(found)) => vec![CandidateInfo::found(found, kind, true)],
+                Ok(None) => return not_found_by_id(provider, wanted),
+                Err(err) => return fix_failed(&err),
+            }
+        }
+        None => match metadata::fix::candidates(&state.connections, wanted, title, query.year, &language).await {
+            Ok(found) => found.into_iter().map(|c| CandidateInfo::found(c, kind, false)).collect(),
             Err(err) => return fix_failed(&err),
         },
     };
@@ -255,9 +264,11 @@ pub(crate) async fn candidates(
 }
 
 /// Whether `id` is shaped as `provider`'s ids are, or the answer to give.
-fn id_shaped(provider: &str, id: &str) -> Result<(), Box<Response>> {
+fn id_shaped(provider: &str, id: &str, wanted: metadata::fix::Wanted) -> Result<(), Box<Response>> {
+    let digits = !id.is_empty() && id.len() <= 12 && id.bytes().all(|b| b.is_ascii_digit());
     let shaped = match provider {
-        "tmdb" => !id.is_empty() && id.len() <= 12 && id.bytes().all(|b| b.is_ascii_digit()),
+        "tmdb" => digits,
+        "tvdb" if wanted == metadata::fix::Wanted::Show => digits,
         "imdb" => {
             id.strip_prefix("tt").is_some_and(|d| (1..=12).contains(&d.len()) && d.bytes().all(|b| b.is_ascii_digit()))
         }
@@ -266,8 +277,15 @@ fn id_shaped(provider: &str, id: &str) -> Result<(), Box<Response>> {
     if shaped { Ok(()) } else { Err(Box::new(invalid("id", "manage.badId"))) }
 }
 
-fn not_found_by_id(provider: &str) -> Response {
-    if provider == "imdb" { invalid("id", "manage.noMovieWithImdbId") } else { invalid("id", "manage.noMovieWithId") }
+fn not_found_by_id(provider: &str, wanted: metadata::fix::Wanted) -> Response {
+    let why = match (wanted, provider) {
+        (metadata::fix::Wanted::Movie, "imdb") => "manage.noMovieWithImdbId",
+        (metadata::fix::Wanted::Movie, _) => "manage.noMovieWithId",
+        (metadata::fix::Wanted::Show, "imdb") => "manage.noShowWithImdbId",
+        (metadata::fix::Wanted::Show, "tvdb") => "manage.noShowWithTvdbId",
+        (metadata::fix::Wanted::Show, _) => "manage.noShowWithId",
+    };
+    invalid("id", why)
 }
 
 /// A candidate's poster, small: fetched from the provider through Bosh,
@@ -378,7 +396,7 @@ fn fix_failed(err: &FixError) -> Response {
 /// Which work a work is, by a provider's id.
 #[derive(Deserialize, ToSchema)]
 pub(crate) struct MatchRequest {
-    /// `tmdb`, or `imdb` (looked up on TMDB).
+    /// `tmdb`, or `imdb` (looked up on TMDB), or for a show `tvdb` too.
     provider: String,
     /// The provider's id: `949`, or `tt0113277`.
     id: String,
@@ -441,13 +459,17 @@ pub(crate) async fn match_work(
         return ApiError::new(ErrorCode::BadRequest, "manage.notAMatch").into_response();
     };
     let given = request.id.trim();
-    if let Err(response) = id_shaped(&request.provider, given) {
-        return *response;
-    }
-    match state.catalog.work_revision(work).await {
-        Ok(Some(_)) => {}
+    let wanted = match state.catalog.work_kind(work).await {
+        // A season or an episode is matched with its show.
+        Ok(Some(kind)) => match metadata::fix::Wanted::of(&kind) {
+            Some(wanted) => wanted,
+            None => return ApiError::not_found().into_response(),
+        },
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return internal(&err),
+    };
+    if let Err(response) = id_shaped(&request.provider, given, wanted) {
+        return *response;
     }
     // The works named alike beside it, still waiting.
     let mut alike = Vec::new();
@@ -479,7 +501,7 @@ pub(crate) async fn match_work(
     let result = match fixed {
         Fixed::Matched => MatchResult { work, merged: false, alike: went },
         Fixed::Merged { into } => MatchResult { work: into, merged: true, alike: went },
-        Fixed::NotFound => return not_found_by_id(&request.provider),
+        Fixed::NotFound => return not_found_by_id(&request.provider, wanted),
         Fixed::KeptApart => {
             return ApiError::new(ErrorCode::Conflict, "manage.keptApart").into_response();
         }

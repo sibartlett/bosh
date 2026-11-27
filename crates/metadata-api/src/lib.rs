@@ -6,7 +6,8 @@
 //! are the `metadata` part's and the catalog's.
 //!
 //! A connection with the role hands out a [`MetadataProvider`]
-//! ([`provider_of`]). So far, movies and the people credited in them.
+//! ([`provider_of`]). So far, movies and shows, their seasons and episodes,
+//! and the people credited in them.
 //!
 //! Everything a provider gives is untrusted: it bounds what it reads, and
 //! the types here carry text already trimmed to [`TEXT_AT_MOST`] and
@@ -29,6 +30,13 @@ pub const CAST_AT_MOST: usize = 50;
 pub const CREW_AT_MOST: usize = 30;
 /// The most pictures of a kind a movie lists, to choose from.
 pub const PICTURES_AT_MOST: usize = 24;
+/// The most seasons a show lists: past this, a show is misread.
+pub const SEASONS_AT_MOST: usize = 100;
+/// The most episodes a season lists (a daily show's year has a few
+/// hundred).
+pub const EPISODES_AT_MOST: usize = 500;
+/// The most guest stars an episode's credits keep.
+pub const GUESTS_AT_MOST: usize = 20;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ProviderError {
@@ -49,14 +57,14 @@ pub enum ProviderError {
 
 pub type Result<T, E = ProviderError> = std::result::Result<T, E>;
 
-/// A movie found by a search, as the provider ranks them.
+/// A movie or show found by a search, as the provider ranks them.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MovieCandidate {
     /// The provider's own id for it.
     pub id: String,
     pub title: String,
     pub original_title: Option<String>,
-    /// Its first release's year.
+    /// Its first release's year; a show's first episode's.
     pub year: Option<i32>,
     /// The provider's measure of interest in it, for ties.
     pub popularity: f64,
@@ -73,7 +81,8 @@ pub struct Credit {
     /// The provider's own id for the person.
     pub person: String,
     pub name: String,
-    /// `cast`, `director`, `writer`, `producer` or `composer`.
+    /// `cast`, `director`, `writer`, `producer` or `composer`; for a show,
+    /// `creator` too, and for an episode, `guest`.
     pub role: &'static str,
     /// Whom they play, for cast.
     pub character: Option<String>,
@@ -97,11 +106,12 @@ pub struct Person {
     pub photo: Option<String>,
 }
 
-/// What a search asks for.
+/// What a search asks for, of movies or of shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MovieSearch {
     pub title: String,
-    /// Only movies released this year, when given.
+    /// Only movies released this year, or shows first aired in it, when
+    /// given.
     pub year: Option<i32>,
     /// BCP 47, with the region: `en-US`, `pt-BR`.
     pub language: String,
@@ -149,6 +159,78 @@ pub struct Movie {
     pub credits: Vec<Credit>,
 }
 
+/// A show, as the provider knows it, in the language asked for.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Show {
+    /// Every provider id it gives: its own first (`tmdb`, `1396`), then
+    /// others it knows (`tvdb`, `81189`; `imdb`, `tt0903747`).
+    pub ids: Vec<(&'static str, String)>,
+    pub title: String,
+    pub original_title: Option<String>,
+    pub summary: Option<String>,
+    pub tagline: Option<String>,
+    /// Its first episode's air date, `YYYY-MM-DD`, and its last's.
+    pub date: Option<String>,
+    pub year: Option<i32>,
+    pub last_aired: Option<String>,
+    /// `continuing`, `ended` or `canceled` (catalog.md#kinds).
+    pub status: Option<&'static str>,
+    /// An episode's usual minutes.
+    pub runtime: Option<u32>,
+    pub genres: Vec<String>,
+    /// Its networks, as a movie's studios.
+    pub studios: Vec<String>,
+    pub countries: Vec<String>,
+    pub rating: Option<f64>,
+    pub votes: Option<u32>,
+    pub pictures: Vec<Picture>,
+    pub content_ratings: Vec<(String, String)>,
+    /// Its regular cast in order, then its creators and crew.
+    pub credits: Vec<Credit>,
+    /// Its seasons, by number: `0` for specials.
+    pub seasons: Vec<SeasonSummary>,
+}
+
+/// A season as its show lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SeasonSummary {
+    pub number: u32,
+    pub episodes: u32,
+}
+
+/// A season, with its episodes, as the provider knows them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Season {
+    pub number: u32,
+    pub title: Option<String>,
+    pub summary: Option<String>,
+    /// Its first episode's air date.
+    pub date: Option<String>,
+    /// Its posters, the provider's choice first.
+    pub pictures: Vec<Picture>,
+    pub episodes: Vec<Episode>,
+}
+
+/// An episode, as its season lists it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Episode {
+    /// The provider's own id for it, where it gives one.
+    pub ids: Vec<(&'static str, String)>,
+    /// Its number in its season.
+    pub number: u32,
+    pub title: Option<String>,
+    pub summary: Option<String>,
+    /// Its air date, `YYYY-MM-DD`.
+    pub date: Option<String>,
+    pub runtime: Option<u32>,
+    pub rating: Option<f64>,
+    pub votes: Option<u32>,
+    /// A picture from it (`thumb`), the provider's choice.
+    pub still: Option<String>,
+    /// Its guest stars, then its directors and writers.
+    pub credits: Vec<Credit>,
+}
+
 /// A connection's `MetadataProvider` role.
 pub trait MetadataProvider: Send + Sync {
     /// The name its ids go by in the catalog: `tmdb`.
@@ -168,6 +250,22 @@ pub trait MetadataProvider: Send + Sync {
     /// Movies that may be the one `search` describes, best first, at most
     /// a page of them.
     fn search_movies<'a>(&'a self, search: &'a MovieSearch) -> BoxFuture<'a, Result<Vec<MovieCandidate>>>;
+
+    /// The show with the provider's own `id`; `None` if it has none.
+    fn show<'a>(&'a self, id: &'a str, language: &'a str) -> BoxFuture<'a, Result<Option<Show>>>;
+
+    /// Season `number` of the show with the provider's own `id`, with its
+    /// episodes; `None` if it has none.
+    fn season<'a>(&'a self, show: &'a str, number: u32, language: &'a str) -> BoxFuture<'a, Result<Option<Season>>>;
+
+    /// The provider's own id for the show another provider calls `id`
+    /// (`tvdb`, `81189`; `imdb`, `tt0903747`); `None` if it doesn't know
+    /// it, or can't look that provider's ids up.
+    fn find_show<'a>(&'a self, provider: &'a str, id: &'a str) -> BoxFuture<'a, Result<Option<String>>>;
+
+    /// Shows that may be the one `search` describes, best first, at most a
+    /// page of them.
+    fn search_shows<'a>(&'a self, search: &'a MovieSearch) -> BoxFuture<'a, Result<Vec<MovieCandidate>>>;
 
     /// Where the provider keeps the picture named `file` (the last part of
     /// a picture's address, `abc.jpg`), small, for choosing among

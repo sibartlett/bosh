@@ -50,6 +50,7 @@ mod search;
 mod server_numbers;
 mod settings;
 mod setup;
+mod shows;
 mod tasks;
 mod time;
 mod watched;
@@ -611,6 +612,11 @@ fn libraries_and_works() -> OpenApiRouter<AppState> {
         .routes(routes!(search::search))
 }
 
+/// A show's page: the show and its seasons' episodes.
+fn shows() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new().routes(routes!(shows::get)).routes(routes!(shows::season))
+}
+
 /// Limits, connections, backups, casting and the network.
 fn limits_and_settings() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -674,6 +680,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .merge(people())
         .merge(apps_and_devices())
         .merge(libraries_and_works())
+        .merge(shows())
         .merge(limits_and_settings())
         .merge(activity())
         .route_layer(axum::middleware::from_fn(layers::time_limit))
