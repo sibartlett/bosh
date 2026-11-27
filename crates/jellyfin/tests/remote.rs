@@ -808,3 +808,82 @@ async fn an_app_stopped_in_activity_shows_the_message_then_stops() {
     let stop = next_of(&mut moonfin, "Playstate").await;
     assert_eq!(stop["Data"]["Command"], "Stop");
 }
+
+#[tokio::test]
+async fn play_next_and_add_to_queue_reach_the_servers_queue_and_an_apps_own() {
+    let s = server().await;
+    let (token, mut moonfin, moonfins) = moonfin(&s).await;
+    let mut player = web_socket(&s, &s.sam).await;
+    let device = Uuid::from_u128(9);
+    let can = ["play", "pause", "seek", "tracks", "stop", "volume"];
+    say(&mut player, json!({ "type": "hello", "device": device, "tab": Uuid::from_u128(10), "can": can, "browser": "firefox", "system": "mac" }))
+        .await;
+    let announced = until(&mut player, |m| m["type"] == "announced").await;
+    let web = announced["id"].as_str().unwrap().replace('-', "");
+
+    // The web player plays Heat.
+    let headers = [("cookie", s.sam.as_str()), ("x-requested-with", "web")];
+    let profile = json!({
+        "containers": ["mp4"], "video": [{ "codec": "h264" }], "audio_decode": ["aac"],
+        "hls": { "segments": ["ts", "fmp4"], "variants": true }, "seamless_switch": false,
+    });
+    let body = json!({ "work": s.work, "device": device, "profile": profile });
+    let played = s.send(Method::POST, "/api/v1/play", Some(body), &headers).await;
+    assert_eq!(played.status(), StatusCode::OK);
+    let session = json(played).await["session"].as_str().unwrap().to_owned();
+
+    // Play next and Add to queue, from an app, go into its queue.
+    for command in ["PlayNext", "PlayLast"] {
+        let uri = format!("/Sessions/{web}/Playing?playCommand={command}&itemIds={}", s.id());
+        let queued = s.app(MOONFIN, &token, Method::POST, &uri, None).await;
+        assert_eq!(queued.status(), StatusCode::NO_CONTENT, "{command}");
+    }
+    let queue = json(s.send(Method::GET, &format!("/api/v1/playback/{session}/queue"), None, &headers).await).await;
+    assert_eq!(queue["next"].as_array().unwrap().len(), 2, "{queue}");
+    assert_eq!(queue["next"][0]["added_by"]["device"], "Pixel", "the app's device");
+    // The remote's bar hears of it.
+    let listed = until(&mut player, |m| m["type"] == "target" && m["target"]["queue"]["count"] == 2).await;
+    assert_eq!(listed["target"]["queue"]["session"], session.as_str());
+    assert_eq!(listed["target"]["queue"]["first"]["work"], s.work.to_string());
+
+    // Jellyfin's sessions list it: what plays, then Up next, each entry
+    // by its own id.
+    let sessions = json(s.app(MOONFIN, &token, Method::GET, "/Sessions", None).await).await;
+    let browser = sessions.as_array().unwrap().iter().find(|session| session["Id"] == web).unwrap();
+    let items = browser["NowPlayingQueue"].as_array().unwrap();
+    assert_eq!(items.len(), 3, "{browser}");
+    assert!(items.iter().all(|item| item["Id"] == s.id()));
+    let entries: std::collections::HashSet<&str> =
+        items.iter().map(|item| item["PlaylistItemId"].as_str().unwrap()).collect();
+    assert_eq!(entries.len(), 3, "each entry its own id");
+
+    // To a Jellyfin app, which keeps its own queue, the command goes as it
+    // came, once it lists `PlayNext`.
+    let (swift, _) = s.sign_in(SWIFTFIN, "sam").await;
+    let uri = format!("/Sessions/{}/Playing?playCommand=PlayLast&itemIds={}", moonfins.replace('-', ""), s.id());
+    let refused = s.app(SWIFTFIN, &swift, Method::POST, &uri, None).await;
+    assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+    let mut capabilities = moonfin_capabilities();
+    capabilities["SupportedCommands"].as_array_mut().unwrap().push(json!("PlayNext"));
+    let said = s.app(MOONFIN, &token, Method::POST, "/Sessions/Capabilities/Full", Some(capabilities)).await;
+    assert_eq!(said.status(), StatusCode::NO_CONTENT);
+    let queued = s.app(SWIFTFIN, &swift, Method::POST, &uri, None).await;
+    assert_eq!(queued.status(), StatusCode::NO_CONTENT);
+    let play = next_of(&mut moonfin, "Play").await;
+    assert_eq!(play["Data"]["PlayCommand"], "PlayLast");
+    assert_eq!(play["Data"]["ItemIds"], json!([s.id()]));
+    assert!(play["Data"].get("StartPositionTicks").is_none(), "{play}");
+
+    // Shuffled, the queue is replaced and one of the titles plays now.
+    let uri = format!("/Sessions/{web}/Playing?playCommand=PlayShuffle&itemIds={}", s.id());
+    let call = s.app(MOONFIN, &token, Method::POST, &uri, None);
+    let obeyed = async {
+        let command = until(&mut player, |m| m["type"] == "command").await;
+        assert_eq!(command["command"]["type"], "play", "{command}");
+        say(&mut player, json!({ "type": "answer", "id": command["id"], "ok": true })).await;
+    };
+    let (answer, ()) = tokio::join!(call, obeyed);
+    assert_eq!(answer.status(), StatusCode::NO_CONTENT);
+    let queue = json(s.send(Method::GET, &format!("/api/v1/playback/{session}/queue"), None, &headers).await).await;
+    assert!(queue["next"].as_array().unwrap().is_empty(), "{queue}");
+}

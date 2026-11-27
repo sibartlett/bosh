@@ -43,6 +43,7 @@ mod people;
 mod play;
 mod problems;
 mod profile_limits;
+mod queue;
 mod quick_connect;
 mod remote;
 mod search;
@@ -313,6 +314,11 @@ impl Api {
         // Each session starting reads its profile's limits again, whichever
         // API it starts through (accounts.md#limits).
         playback.set_limits(Arc::new(profile_limits::LimitsNow(self.state.seer.clone())));
+        // Autoplay is each profile's own setting (playback.md#autoplay), and
+        // a queue's change is its targets' change, for remotes' bars.
+        playback.set_autoplay(Arc::new(queue::Autoplay(self.state.accounts.clone())));
+        let targets = self.state.targets.clone();
+        playback.set_queue_listener(Arc::new(move |session| targets.session_changed(session)));
         // Set once, as the API is made.
         let _ = self.state.playback.set(playback);
         self
@@ -640,9 +646,19 @@ fn activity() -> OpenApiRouter<AppState> {
         .routes(routes!(tasks::cancel))
 }
 
+/// A session's queue (playback.md#the-queue).
+fn the_queue() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(queue::get, queue::add, queue::clear))
+        .routes(routes!(queue::shuffle))
+        .routes(routes!(queue::move_entry))
+        .routes(routes!(queue::remove))
+}
+
 fn routes() -> OpenApiRouter<AppState> {
     let api = the_server_and_signing_in()
         .merge(activity_numbers_and_history())
+        .merge(the_queue())
         .merge(people())
         .merge(apps_and_devices())
         .merge(libraries_and_works())

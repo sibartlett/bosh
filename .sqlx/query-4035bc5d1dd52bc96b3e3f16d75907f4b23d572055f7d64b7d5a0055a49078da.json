@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT title, sort FROM collections\n                       WHERE id = ?1 AND (?2 IS NULL OR library_id IN (SELECT unhex(value) FROM json_each(?2)))",
+  "describe": {
+    "columns": [
+      {
+        "name": "title",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "collections",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "sort",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "collections",
+            "name": "sort"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "4035bc5d1dd52bc96b3e3f16d75907f4b23d572055f7d64b7d5a0055a49078da"
+}

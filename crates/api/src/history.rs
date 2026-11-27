@@ -408,6 +408,21 @@ pub(crate) async fn kept_out(
 /// `device`. A failure only leaves the play's device unnamed.
 pub(crate) async fn describe_browser(state: &AppState, headers: &HeaderMap, device: Uuid) {
     let Some(playback) = state.playback.get() else { return };
+    let about = playback::DeviceAbout {
+        kind: playback::DeviceKind::Browser,
+        name: browser_name(state, headers).await,
+        app: "Bosh".into(),
+        version: String::new(),
+    };
+    if let Err(err) = playback.describe_device(device, &about).await {
+        tracing::warn!("a browser playing can't be named for History: {err}");
+    }
+}
+
+/// What the browser `headers` come from is, as History names it ("Firefox
+/// on Windows", in the server's language): the device a queue's entry was
+/// added from, too.
+pub(crate) async fn browser_name(state: &AppState, headers: &HeaderMap) -> String {
     let agent = headers.get(axum::http::header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or_default();
     let (browser, system) = browser_and_system(agent);
     let described = targets::Description {
@@ -421,15 +436,7 @@ pub(crate) async fn describe_browser(state: &AppState, headers: &HeaderMap, devi
         app: None,
     };
     let language = crate::language::server_language(state).await;
-    let about = playback::DeviceAbout {
-        kind: playback::DeviceKind::Browser,
-        name: described.worded(language),
-        app: "Bosh".into(),
-        version: String::new(),
-    };
-    if let Err(err) = playback.describe_device(device, &about).await {
-        tracing::warn!("a browser playing can't be named for History: {err}");
-    }
+    described.worded(language)
 }
 
 /// The browser and system a `User-Agent` names, where they're ones the

@@ -311,6 +311,8 @@ pub enum Forbid {
     QuickConnectOff,
     /// Only the profile itself sets its theme, font set and text size.
     AppearanceNotYours,
+    /// Only the profile itself turns its autoplay on or off.
+    PlayingNotYours,
 }
 
 /// Why an action can't happen now.

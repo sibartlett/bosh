@@ -270,6 +270,8 @@ pub(crate) struct ProfileInfo {
     /// Its theme, font set and text size, for the client to draw in before
     /// anything else (accounts.md#appearance).
     appearance: crate::household::AppearanceView,
+    /// How it plays: its autoplay (playback.md#the-queue).
+    playing: crate::household::PlayingView,
 }
 
 /// The server, as someone signed in to it sees it.
@@ -330,7 +332,14 @@ pub(crate) async fn me_info(state: &AppState, me: Me) -> MeInfo {
             }
         }
     };
-    let (owner, country) = tokio::join!(owner, country);
+    // Its own settings for playing: the defaults while they can't be read.
+    let playing = async {
+        state.accounts.playing(me.profile).await.unwrap_or_else(|err| {
+            tracing::error!("a profile's settings for playing can't be read: {err}");
+            accounts::household::Playing::default()
+        })
+    };
+    let (owner, country, playing) = tokio::join!(owner, country, playing);
     MeInfo {
         account: AccountInfo {
             id: me.account,
@@ -344,6 +353,7 @@ pub(crate) async fn me_info(state: &AppState, me: Me) -> MeInfo {
             main: me.main,
             picture: crate::household::picture_address(me.profile, me.picture),
             appearance: me.appearance.into(),
+            playing: playing.into(),
         },
         server: MeServer { owner, country },
     }
@@ -474,6 +484,7 @@ fn forbidden(why: Forbid) -> Text {
         Forbid::PasswordChangeNeeded => "auth.passwordChangeNeeded",
         Forbid::QuickConnectOff => "quickConnect.off",
         Forbid::AppearanceNotYours => "household.appearanceNotYours",
+        Forbid::PlayingNotYours => "household.playingNotYours",
     })
 }
 
@@ -494,6 +505,7 @@ fn forbid_reason(why: Forbid) -> &'static str {
         Forbid::PasswordChangeNeeded => "password_change_needed",
         Forbid::QuickConnectOff => "quick_connect_off",
         Forbid::AppearanceNotYours => "appearance_not_yours",
+        Forbid::PlayingNotYours => "playing_not_yours",
     }
 }
 

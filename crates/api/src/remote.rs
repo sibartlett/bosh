@@ -228,6 +228,25 @@ pub(crate) struct TargetInfo {
     /// cast device that failed after it took the command.
     #[serde(skip_serializing_if = "Option::is_none")]
     problem: Option<String>,
+    /// What its session's queue holds, for a remote's bar: where it plays
+    /// a session whose queue the server holds and this profile reaches.
+    /// The whole queue is read from `GET /playback/{session}/queue`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    queue: Option<QueueInfo>,
+}
+
+/// A target's queue, in short ([playback.md](../../../specs/playback.md#the-queue)).
+#[derive(Serialize, ToSchema, Debug, Clone)]
+pub(crate) struct QueueInfo {
+    /// The session whose queue it is.
+    session: Uuid,
+    /// Goes up with every change.
+    version: u64,
+    /// The entries in Up next.
+    count: usize,
+    /// The first of them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    first: Option<crate::queue::EntryAnswer>,
 }
 
 impl TargetInfo {
@@ -248,7 +267,23 @@ impl TargetInfo {
             reachable: listed.reachable,
             state: listed.state,
             problem,
+            queue: None,
         }
+    }
+
+    /// With its session's queue, where `who` reaches it and the queue is
+    /// its profile's: a cast device another profile casts to shows none,
+    /// as its titles are that profile's to see.
+    fn with_queue(mut self, state: &AppState, who: &Who) -> Self {
+        let Some(playback) = state.playback.get() else { return self };
+        let session = state.targets.session_of(who, self.id).filter(|s| playback.queue_owner(*s) == Some(who.profile));
+        self.queue = session.and_then(|s| playback.queue_summary(s)).map(|q| QueueInfo {
+            session: q.session,
+            version: q.version,
+            count: q.count,
+            first: q.first.as_ref().map(crate::queue::entry_answer),
+        });
+        self
     }
 }
 
@@ -395,6 +430,8 @@ struct SocketPlayer {
     next: AtomicU64,
     /// The server's clock, for when commands were sent.
     context: context::Context,
+    /// The server's playback, where it has it: its session's queue.
+    playback: Option<playback::Playback>,
 }
 
 impl SocketPlayer {
@@ -449,6 +486,14 @@ impl Target for SocketPlayer {
 
     fn reach(&self, who: &Who) -> Reach {
         targets::player_reach(self.owned().owner, who)
+    }
+
+    fn session(&self) -> Option<Uuid> {
+        let (profile, device) = {
+            let owned = self.owned();
+            (owned.owner.profile, owned.description.device?)
+        };
+        self.playback.as_ref()?.live_session(profile, device)
     }
 
     fn replaced(&self) {
@@ -836,7 +881,8 @@ impl Remote {
     fn everything(&mut self) -> RemoteOut {
         let listed = self.state.targets.list(&self.who);
         self.shown = listed.iter().map(|l| l.id).collect();
-        let mut targets: Vec<TargetInfo> = listed.into_iter().map(|l| TargetInfo::new(self.language, l)).collect();
+        let mut targets: Vec<TargetInfo> =
+            listed.into_iter().map(|l| TargetInfo::new(self.language, l).with_queue(&self.state, &self.who)).collect();
         // By name as this client reads it: a player's is worded for it.
         targets.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
         RemoteOut::Targets { targets }
@@ -848,7 +894,8 @@ impl Remote {
         match self.state.targets.find(&self.who, id) {
             Some(listed) => {
                 self.shown.insert(id);
-                Some(RemoteOut::Target { target: Box::new(TargetInfo::new(self.language, listed)) })
+                let info = TargetInfo::new(self.language, listed).with_queue(&self.state, &self.who);
+                Some(RemoteOut::Target { target: Box::new(info) })
             }
             None => self.shown.remove(&id).then_some(RemoteOut::TargetGone { id }),
         }
@@ -1004,6 +1051,13 @@ impl Remote {
                         "remote.tooManyCommands",
                     ));
                 }
+                // A remote's command touches what the target plays:
+                // autoplay's run starts again.
+                if let (Some(playback), Some(session)) =
+                    (self.state.playback.get(), self.state.targets.session_of(&self.who, target))
+                {
+                    playback.queue_touched_session(session);
+                }
                 // A player answers, a device may take its time: the socket
                 // carries on meanwhile.
                 let (targets, who, language) = (self.state.targets.clone(), self.who, self.language);
@@ -1073,6 +1127,7 @@ impl Remote {
             waiting: Mutex::new(HashMap::new()),
             next: AtomicU64::new(1),
             context: self.state.context.clone(),
+            playback: self.state.playback.get().cloned(),
         });
         let targets = &self.state.targets;
         let registration = if hello.tab.is_some() {

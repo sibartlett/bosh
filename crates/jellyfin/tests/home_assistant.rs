@@ -498,12 +498,28 @@ async fn home_assistant_signs_in_follows_and_controls_a_session_and_browses() {
     };
     let (answer, ()) = tokio::join!(call, obeyed);
     assert_eq!(answer.status(), StatusCode::NO_CONTENT);
-    // Queueing, there being no queues, is refused.
-    for command in ["PlayNext", "PlayLast", "PlayShuffle"] {
+    // Queueing (playback.md#the-queue): Play next and Add to queue to a
+    // player playing nothing go into the queue its next session takes up.
+    for command in ["PlayNext", "PlayLast"] {
         let uri = format!("/Sessions/{web}/Playing?playCommand={command}&itemIds={id}");
-        let refused = s.call(Some(&token), Method::POST, &uri, Some(json!({}))).await;
-        assert_eq!(refused.status(), StatusCode::BAD_REQUEST, "{command}");
+        let queued = s.call(Some(&token), Method::POST, &uri, Some(json!({}))).await;
+        assert_eq!(queued.status(), StatusCode::NO_CONTENT, "{command}");
     }
+    // Play shuffled plays one of the titles now.
+    let uri = format!("/Sessions/{web}/Playing?playCommand=PlayShuffle&itemIds={id}");
+    let call = s.call(Some(&token), Method::POST, &uri, Some(json!({})));
+    let obeyed = async {
+        let command = until(&mut player, |m| m["type"] == "command").await;
+        assert_eq!(command["command"]["type"], "play", "{command}");
+        assert_eq!(command["command"]["work"], s.work.to_string());
+        say(&mut player, json!({ "type": "answer", "id": command["id"], "ok": true })).await;
+    };
+    let (answer, ()) = tokio::join!(call, obeyed);
+    assert_eq!(answer.status(), StatusCode::NO_CONTENT);
+    // A command Jellyfin has that the server doesn't is refused.
+    let uri = format!("/Sessions/{web}/Playing?playCommand=PlayInstantMix&itemIds={id}");
+    let refused = s.call(Some(&token), Method::POST, &uri, Some(json!({}))).await;
+    assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
 
     // Its media browser: the libraries, `get_media_folders`, with no query.
     let folders = s.get(&token, &format!("/Users/{user}/Items")).await;

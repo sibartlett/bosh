@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT p.id AS \"id: Uuid\", p.account_id AS \"account: Uuid\", p.name, p.role, p.main AS \"main: bool\",\n                      p.pin_hash IS NOT NULL AS \"has_pin!: bool\", pp.updated AS picture,\n                      p.language, p.audio_language, p.subtitles, p.subtitle_language, p.created,\n                      p.theme, p.fonts, p.text_size\n               FROM profiles p LEFT JOIN profile_pictures pp ON pp.profile_id = p.id\n               WHERE ?1 IS NULL OR p.account_id = ?1\n               ORDER BY p.main DESC, p.created, p.id",
+  "query": "SELECT p.id AS \"id: Uuid\", p.account_id AS \"account: Uuid\", p.name, p.role, p.main AS \"main: bool\",\n                      p.pin_hash IS NOT NULL AS \"has_pin!: bool\", pp.updated AS picture,\n                      p.language, p.audio_language, p.subtitles, p.subtitle_language, p.created,\n                      p.theme, p.fonts, p.text_size, p.autoplay AS \"autoplay: bool\"\n               FROM profiles p LEFT JOIN profile_pictures pp ON pp.profile_id = p.id\n               WHERE ?1 IS NULL OR p.account_id = ?1\n               ORDER BY p.main DESC, p.created, p.id",
   "describe": {
     "columns": [
       {
@@ -162,6 +162,17 @@
             "name": "text_size"
           }
         }
+      },
+      {
+        "name": "autoplay: bool",
+        "ordinal": 15,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "autoplay"
+          }
+        }
       }
     ],
     "parameters": {
@@ -182,8 +193,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "fe3d7bce8f7b1e2c03567e0887c02758a8c7e2f4ce743bd1320672faca108257"
+  "hash": "6b33dd30dba8ccd81f10b2d14cd7b78cdc9b4ea9917d57a5df119431b19dbe6b"
 }

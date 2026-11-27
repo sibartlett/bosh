@@ -73,6 +73,20 @@
     },
     "stoppedByAdministrator": "An administrator stopped this playback."
   },
+  "queue": {
+    "notARequest": "The body isn't a change to the queue.",
+    "tooManyTitles": "At most {{most}} titles go into the queue at once.",
+    "notFound": "There's no such playback, or no such title in your libraries.",
+    "ended": "This playback ended. Its queue is with its device.",
+    "adminsRemoveOnly": "Administrators can only remove titles from someone's queue or clear it.",
+    "heldByApp": "This queue is the Jellyfin app's own: change it in the app.",
+    "notQueueable": "That can't go in a queue. Extras, trailers, books, channels and episodes still to air play on their own.",
+    "kind": "Music and video don't share a queue. Play it now to start a new one.",
+    "full": "The queue holds at most {{most}} titles.",
+    "changed": "The queue changed meanwhile. Here it is as it is now.",
+    "tooManyChanges": "Too many changes to the queue. Try again in a second.",
+    "otherProfile": "That queue is another profile's."
+  },
   "connections": {
     "notAConnection": "The body isn't a connection.",
     "noSuchIntegration": "There's no such integration to add.",
@@ -232,6 +246,7 @@
     "notAWebSocket": "This address takes only a WebSocket.",
     "notSupported": "That session doesn't take that.",
     "noItem": "Say which title to play, with ItemIds.",
+    "queueFull": "The queue is full. Take something out of it first.",
     "noPosition": "Say where to move to, with SeekPositionTicks.",
     "noVolume": "Say the volume, with Volume, from 0 to 100.",
     "noIndex": "Say which track, with Index.",
@@ -390,6 +405,7 @@
     "adminUnderMember": "A profile can't be an administrator while its account's main profile is a member.",
     "pinNotYours": "Only the profile itself or its account's main profile sets its PIN.",
     "appearanceNotYours": "Only the profile itself chooses its theme, fonts and text size.",
+    "playingNotYours": "Only the profile itself turns its autoplay on or off.",
     "tooManyProfiles": "An account can have at most {{most}} profiles.",
     "notAnAdministrator": "Ownership goes to another account's main profile that's an administrator.",
     "disabled": "That account is disabled. Enable it first.",

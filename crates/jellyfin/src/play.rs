@@ -273,6 +273,8 @@ fn original() -> PlayRequest {
         // Set from the token as it starts.
         limits: playback::PlayLimits::default(),
         client: playback::Client::default(),
+        // The app keeps its own queue, and reports it.
+        queued: playback::Queued { app: true, ..playback::Queued::default() },
     }
 }
 
@@ -783,12 +785,21 @@ async fn report(jellyfin: &Jellyfin, caller: &Caller, body: &Body, reported: Rep
         };
         jellyfin.app_reported(caller, copy, app).await;
     }
-    let report = Report { position_ms: position, state, measures: playback::Measures::default() };
+    let report = Report { position_ms: position, state, measures: playback::Measures::default(), touched: false };
     // Only the play named (or, unnamed, the latest): a report for an old
     // play never reaches a newer one, which may be another viewing. A
     // stream opened again after a session ended goes on under the play's
     // id.
     if let Some(live) = &play {
+        // The app's own queue, shown read only: it keeps it itself.
+        if let Some(serde_json::Value::Array(queue)) = body.get("NowPlayingQueue") {
+            let works: Vec<Uuid> = queue
+                .iter()
+                .take(playback::QUEUE_AT_MOST + 1)
+                .filter_map(|item| crate::client::field(item, "Id").and_then(serde_json::Value::as_str).and_then(parse))
+                .collect();
+            jellyfin.inner.playback.app_queue(live.session, &works, Some(work));
+        }
         match jellyfin.inner.playback.report(live.profile, live.session, report).await {
             Ok(_) => {
                 jellyfin.plays().reported(&live.id, position, state == PlayState::Paused);

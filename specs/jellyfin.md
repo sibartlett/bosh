@@ -405,9 +405,8 @@ As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
   Only Jellyfin's values are used in its enumerations (Swiftfin refuses a
   list with one it doesn't know);
   `ControllableByUserId` keeps those its commands reach, and `DeviceId`
-  those of a device. `POST /Sessions/{id}/Playing` (`PlayNow`, and
-  `PlayNext`, `PlayLast` and `PlayShuffle` once the queue is built:
-  Queues, below), `/Playing/{command}` (all of `PlaystateCommand`:
+  those of a device. `POST /Sessions/{id}/Playing` (`PlayNow`,
+  `PlayNext`, `PlayLast` and `PlayShuffle`: Queues, below), `/Playing/{command}` (all of `PlaystateCommand`:
   `PlayPause` by the state, `Rewind` and `FastForward` 10 seconds),
   `/Command` and `/Command/{command}` (`SetVolume`, `VolumeUp`,
   `VolumeDown`, `Mute`, `Unmute`, `ToggleMute`, `SetAudioStreamIndex`,
@@ -419,19 +418,23 @@ As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
   Jellyfin app that lists `DisplayMessage`; the server's own players and
   cast devices don't show messages. Sessions of other accounts are never
   listed or reachable.
-- **Queues** ([playback.md](playback.md#the-queue)): designed, not
-  built, so today only `PlayNow` is taken and the others answer `400`.
-  Once built, on a session whose queue the server holds (the web
-  client's players, casts):
+- **Queues** ([playback.md](playback.md#the-queue)): on a session whose
+  queue the server holds (the web client's players, casts); other
+  `PlayCommand`s (`PlayInstantMix`) answer `400`:
   - `PlayNow` plays `ItemIds[StartIndex]` now, and with more than one id
     puts the ones after it at the front of Up next, in order, as Play next
     would (Jellyfin's apps send an album or a season this way).
   - `PlayNext` is Play next, and `PlayLast` is Add to queue, with every
-    id in `ItemIds`, in order; a show, season, playlist or collection
-    adds what the queue's rules say it adds.
+    id in `ItemIds`, in order; a playlist or collection adds what the
+    queue's rules say it adds (a show or season too, with Shows). To a
+    player playing nothing, they make the queue its next session picks
+    up.
+  - At most 100 ids are read, as many as an add takes, and with
+    `PlayNow` the one played besides; those past it are left out.
   - `PlayShuffle` is Play shuffled: the ids' titles (a show's or season's
     aired episodes, a playlist's or collection's items) in a random order,
-    the first playing now, replacing the queue.
+    the first playing now, replacing the queue. To a player playing
+    nothing, the rest go first in the queue its next session picks up.
   - Each title is checked against the session's profile; one it can't
     see answers `404` and nothing is added. A full queue answers `400`,
     naming it; a track into a queue of video, `400` too.
@@ -442,9 +445,11 @@ As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
     stays empty, as Jellyfin's apps that show a queue fetch the items
     themselves.
   - On a Jellyfin app's session, the command is sent to the app as
-    Jellyfin's `Play` with that `PlayCommand`, where the app listed it
-    (Moonfin does; Swiftfin is checked in phase 1c); the app keeps its
-    own queue, and its `NowPlayingQueue` is what it reports.
+    Jellyfin's `Play` with that `PlayCommand` and the ids its profile
+    sees: `PlayNow` always, the others where the app listed `PlayNext`
+    (whether Moonfin and Swiftfin do is checked in phase 1c), else `400`;
+    the app keeps its own queue, and its `NowPlayingQueue` is what it
+    reports, shown read only.
 - **What Moonfin and Swiftfin do**: Moonfin can be controlled fully
   (play, pause, seek, next and previous, tracks, volume, messages) and
   controls other sessions from its remote and its "play on". Swiftfin can
@@ -494,8 +499,8 @@ so people get it without installing anything:
 
 - **What it gives**: a media player for each controllable session of the
   account (the web client's players, Jellyfin apps, casts), with play,
-  pause, seek, stop, volume and playing a chosen title, and once the
-  queue is built its "Play next" and "Add to queue" (`PlayNext` and
+  pause, seek, stop, volume and playing a chosen title, and its "Play
+  next" and "Add to queue" (`PlayNext` and
   `PlayLast`; Queues, in [Sessions](#sessions-and-remote-control)); a sensor counting
   active sessions; and browsing the libraries in Home Assistant's media
   browser, to play titles on its other players (speakers, Cast devices).
@@ -533,18 +538,18 @@ so people get it without installing anything:
   makes them, headers and bodies included): signing in with a name and
   password, the config entry's id, every session field it reads with the
   type it expects, the now-playing picture's address and the picture,
-  seek, pause, unpause, play-pause, stop, play now, volume, mute and
-  unmute on the web client's player, browsing a movie library to a
+  seek, pause, unpause, play-pause, stop, play now, play next, add to
+  queue, play shuffled, volume, mute and unmute on the web client's
+  player, browsing a movie library to a
   movie whose file type Python can guess, its stream's address,
   another account's sessions out of reach, and a title the profile
   doesn't see listed playing by name alone, with no picture. Its run in
   Home Assistant itself is in [Apps tested](#apps-tested).
 - **Waiting**: shows (phase 1b2), which bring an episode's show, season
   and number to its media player, and the show's backdrop; music (phase
-  5a), for its music libraries and audio streams; queues, since
-  `PlayNext`, `PlayLast` and `PlayShuffle` are refused, there being none;
-  and app passwords (phase 1d), until which an account with two-step
-  sign-in can't sign it in.
+  5a), for its music libraries and audio streams; and app passwords
+  (phase 1d), until which an account with two-step sign-in can't sign it
+  in.
 - **Pictures without a token**: as Jellyfin's apps load them, a work's
   pictures open by its id alone, and a session lists the id of what
   plays, so a profile in the account can load the poster of a title

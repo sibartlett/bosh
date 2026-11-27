@@ -239,6 +239,11 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none", with = "present")]
         #[schema(value_type = Option<i64>)]
         subtitles: Option<Option<i64>>,
+        /// The playback session whose queue goes with it: what plays on the
+        /// sender moving here (playback.md#the-queue). The sender's own
+        /// profile's only.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        queue_from: Option<Uuid>,
     },
     Pause,
     Resume,
@@ -302,13 +307,14 @@ impl Command {
     /// level not above 100, a title cut.
     pub fn bounded(self) -> Self {
         match self {
-            Self::Play { work, start_ms, title, copy, audio, subtitles } => Self::Play {
+            Self::Play { work, start_ms, title, copy, audio, subtitles, queue_from } => Self::Play {
                 work,
                 start_ms: start_ms.map(|ms| ms.max(0)),
                 title: title.map(cut),
                 copy,
                 audio,
                 subtitles,
+                queue_from,
             },
             Self::Seek { position_ms } => Self::Seek { position_ms: position_ms.max(0) },
             Self::Volume { level, muted } => Self::Volume { level: level.map(|l| l.min(100)), muted },
@@ -569,6 +575,13 @@ pub trait Target: Send + Sync + 'static {
     /// by default.
     fn replaced(&self) {}
 
+    /// The playback session the server holds for what it plays now, whose
+    /// queue it shows (playback.md#the-queue): a player's or a cast's.
+    /// None, by default: a Jellyfin app keeps its own.
+    fn session(&self) -> Option<Uuid> {
+        None
+    }
+
     /// Whether it shows it's still there within `within`: a player whose
     /// socket answers. Yes, by default.
     fn answers(&self, within: std::time::Duration) -> Pin<Box<dyn Future<Output = bool> + Send + '_>> {
@@ -718,6 +731,27 @@ impl Targets {
     pub fn find(&self, who: &Who, id: Uuid) -> Option<Listed> {
         let target = self.get(id)?;
         Self::listed(id, target.as_ref(), who)
+    }
+
+    /// The playback session `id` plays now ([`Target::session`]), if it's
+    /// `who`'s to reach.
+    pub fn session_of(&self, who: &Who, id: Uuid) -> Option<Uuid> {
+        let target = self.get(id)?;
+        if target.reach(who) != Reach::Yes {
+            return None;
+        }
+        target.session()
+    }
+
+    /// Tells listeners the state of the targets playing `session` changed:
+    /// its queue did.
+    pub fn session_changed(&self, session: Uuid) {
+        let all: Vec<(Uuid, Arc<dyn Target>)> = self.all().iter().map(|(id, t)| (*id, t.clone())).collect();
+        for (id, target) in all {
+            if target.session() == Some(session) {
+                let _ = self.changes.send(Change::Changed(id));
+            }
+        }
     }
 
     /// Sends `command` from `who` to `id`, if it's theirs to reach and it

@@ -1,0 +1,493 @@
+//! The playback queue's routes ([playback.md](../../../specs/playback.md#the-queue)):
+//! a session's queue, shown and changed by its own profile, and cleared or
+//! thinned by an administrator. The queue is `playback`'s; these routes
+//! decide who's asking and translate.
+
+use axum::Json;
+use axum::extract::rejection::{JsonRejection, PathRejection};
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, HeaderValue, header};
+use axum::response::{IntoResponse, Response};
+use i18n::Text;
+use playback::{At, Changer, EntryKind, HeldBy, QueueError, QueueKind, QueueView, SourceKind};
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use crate::error::{ApiError, ErrorCode};
+use crate::{AppState, Viewer};
+
+/// A session's queue, as its profile sees it.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct QueueAnswer {
+    /// The playback session whose queue it is.
+    session: Uuid,
+    /// Goes up with each change: a client asks again when it moves.
+    version: u64,
+    kind: QueueKindName,
+    /// What plays now.
+    now: Option<EntryAnswer>,
+    /// Up next: the titles added by hand, in the order they play.
+    next: Vec<EntryAnswer>,
+    /// What the session was started from, and its next three.
+    source: Option<SourceAnswer>,
+    /// `app`: a Jellyfin app's own queue, shown as it reports it and read
+    /// only.
+    held_by: HeldByName,
+    /// The session's profile's autoplay.
+    autoplay: bool,
+}
+
+/// What a queue holds: films and episodes, or music.
+#[derive(Serialize, ToSchema, Debug, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum QueueKindName {
+    Video,
+    Audio,
+}
+
+#[derive(Serialize, ToSchema, Debug, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum HeldByName {
+    Server,
+    App,
+}
+
+#[derive(Serialize, ToSchema, Debug, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum EntryKindName {
+    Film,
+    Episode,
+    Track,
+}
+
+/// A title in a queue.
+#[derive(Serialize, ToSchema, Debug, Clone)]
+pub(crate) struct EntryAnswer {
+    /// The entry's own id: moves and removals name it.
+    id: Uuid,
+    work: Uuid,
+    kind: EntryKindName,
+    title: String,
+    /// An episode's show.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    show: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    season: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    episode: Option<i64>,
+    duration_ms: Option<i64>,
+    /// Who added it, and from which device.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    added_by: Option<AddedByAnswer>,
+}
+
+#[derive(Serialize, ToSchema, Debug, Clone)]
+pub(crate) struct AddedByAnswer {
+    profile: Uuid,
+    /// The device's name, as it's shown.
+    device: String,
+}
+
+/// What a session was started from.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct SourceAnswer {
+    kind: SourceKindName,
+    id: Uuid,
+    title: String,
+    /// Its next three, which play in order once Up next is played.
+    next: Vec<EntryAnswer>,
+}
+
+/// What a session's source is.
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum SourceKindName {
+    Show,
+    Playlist,
+    Collection,
+}
+
+impl SourceKindName {
+    pub(crate) fn kind(self) -> SourceKind {
+        match self {
+            Self::Show => SourceKind::Show,
+            Self::Playlist => SourceKind::Playlist,
+            Self::Collection => SourceKind::Collection,
+        }
+    }
+}
+
+pub(crate) fn entry_answer(entry: &playback::Entry) -> EntryAnswer {
+    EntryAnswer {
+        id: entry.id,
+        work: entry.work,
+        kind: match entry.kind {
+            EntryKind::Film => EntryKindName::Film,
+            EntryKind::Episode => EntryKindName::Episode,
+            EntryKind::Track => EntryKindName::Track,
+        },
+        title: entry.title.clone(),
+        show: entry.show.clone(),
+        season: entry.season,
+        episode: entry.episode,
+        duration_ms: entry.duration_ms,
+        added_by: entry.added_by.as_ref().map(|a| AddedByAnswer { profile: a.profile, device: a.device.clone() }),
+    }
+}
+
+impl From<QueueView> for QueueAnswer {
+    fn from(view: QueueView) -> Self {
+        Self {
+            session: view.session,
+            version: view.version,
+            kind: match view.kind {
+                QueueKind::Video => QueueKindName::Video,
+                QueueKind::Audio => QueueKindName::Audio,
+            },
+            now: view.now.as_ref().map(entry_answer),
+            next: view.next.iter().map(entry_answer).collect(),
+            source: view.source.map(|s| SourceAnswer {
+                kind: match s.kind {
+                    SourceKind::Show => SourceKindName::Show,
+                    SourceKind::Playlist => SourceKindName::Playlist,
+                    SourceKind::Collection => SourceKindName::Collection,
+                },
+                id: s.id,
+                title: s.title,
+                next: s.next.iter().map(entry_answer).collect(),
+            }),
+            held_by: match view.held_by {
+                HeldBy::Server => HeldByName::Server,
+                HeldBy::App => HeldByName::App,
+            },
+            autoplay: view.autoplay,
+        }
+    }
+}
+
+/// Who asks about `session`'s queue: its own profile (from the device
+/// `headers` name), an administrator, or no one who may.
+async fn changer(state: &AppState, headers: &HeaderMap, session: Uuid) -> Result<(Viewer, Changer), Box<Response>> {
+    let Some(viewer) = state.auth.viewer(headers).await else {
+        return Err(Box::new(ApiError::unauthorized().into_response()));
+    };
+    let Some(playback) = state.playback.get() else {
+        return Err(Box::new(ApiError::new(ErrorCode::Unavailable, "play.notYet").into_response()));
+    };
+    let not_found = || Box::new(ApiError::new(ErrorCode::NotFound, "queue.notFound").into_response());
+    let owner = playback.queue_owner(session).ok_or_else(not_found)?;
+    if owner == viewer.profile {
+        let device = crate::history::browser_name(state, headers).await;
+        return Ok((viewer, Changer::Own { device }));
+    }
+    if viewer.admin {
+        return Ok((viewer, Changer::Admin { profile: viewer.profile }));
+    }
+    // Another profile of the account is told so; another account's session
+    // isn't there.
+    match state.accounts.me(viewer.account, owner).await {
+        Ok(Some(_)) => Err(Box::new(ApiError::new(ErrorCode::OtherProfile, "queue.otherProfile").into_response())),
+        Ok(None) => Err(not_found()),
+        Err(err) => {
+            tracing::error!("a queue's profile can't be read: {err}");
+            Err(Box::new(ApiError::new(ErrorCode::Internal, "errors.internal").into_response()))
+        }
+    }
+}
+
+fn answer(result: Result<QueueView, QueueError>) -> Response {
+    match result {
+        Ok(view) => Json(QueueAnswer::from(view)).into_response(),
+        Err(err) => queue_error(err),
+    }
+}
+
+pub(crate) fn queue_error(err: QueueError) -> Response {
+    match err {
+        QueueError::NotFound => ApiError::new(ErrorCode::NotFound, "queue.notFound").into_response(),
+        QueueError::Gone => ApiError::new(ErrorCode::Gone, "queue.ended").into_response(),
+        QueueError::NotAllowed => ApiError::new(ErrorCode::Forbidden, "queue.adminsRemoveOnly").into_response(),
+        QueueError::HeldByApp => ApiError::new(ErrorCode::NotSupported, "queue.heldByApp").into_response(),
+        QueueError::NotQueueable => ApiError::new(ErrorCode::NotSupported, "queue.notQueueable").into_response(),
+        QueueError::Kind => ApiError::new(ErrorCode::QueueKind, "queue.kind").into_response(),
+        QueueError::Full => {
+            ApiError::new(ErrorCode::QueueFull, Text::new("queue.full").with("most", playback::QUEUE_AT_MOST))
+                .with_details(serde_json::json!({ "most": playback::QUEUE_AT_MOST }))
+                .into_response()
+        }
+        QueueError::Conflict(view) => {
+            let queue = serde_json::to_value(QueueAnswer::from(*view)).unwrap_or_default();
+            ApiError::new(ErrorCode::Conflict, "queue.changed")
+                .with_details(serde_json::json!({ "queue": queue }))
+                .into_response()
+        }
+        QueueError::TooMany => {
+            let mut response = ApiError::new(ErrorCode::TooManyRequests, "queue.tooManyChanges").into_response();
+            response.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from_static("1"));
+            response
+        }
+        QueueError::Catalog(err) => {
+            tracing::error!("the queue can't read the catalog: {err}");
+            ApiError::new(ErrorCode::Internal, "errors.internal").into_response()
+        }
+    }
+}
+
+/// The session's queue: what plays now, Up next, and the source's next
+/// three. For the session's own profile, and administrators (Activity).
+#[utoipa::path(
+    get,
+    path = "/playback/{session}/queue",
+    operation_id = "get_queue",
+    tag = "playback",
+    params(("session" = Uuid, Path, description = "The playback session")),
+    responses(
+        (status = 200, description = "The queue", body = QueueAnswer),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "`other_profile`: another profile's session", body = ApiError),
+        (status = 404, description = "No such session playing, or not the account's", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn get(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    session: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    let Ok(Path(session)) = session else { return ApiError::not_found().into_response() };
+    if let Err(response) = changer(&state, &headers, session).await {
+        return *response;
+    }
+    let Some(playback) = state.playback.get() else { return ApiError::not_found().into_response() };
+    answer(playback.queue(session).await)
+}
+
+/// Titles to add to a queue, and where.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AddBody {
+    /// Films and episodes, or a playlist or a collection (its items, in
+    /// order): at most 100.
+    works: Vec<Uuid>,
+    /// `next` puts them at the front of Up next, in the order given (Play
+    /// next); `last` at its end (Add to queue).
+    at: AtName,
+}
+
+#[derive(Deserialize, ToSchema, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum AtName {
+    Next,
+    Last,
+}
+
+/// Play next or Add to queue: by the session's own profile, each title
+/// checked against that profile's limits. A title it doesn't see answers
+/// `not_found`, and nothing is added.
+#[utoipa::path(
+    post,
+    path = "/playback/{session}/queue",
+    operation_id = "add_to_queue",
+    tag = "playback",
+    params(("session" = Uuid, Path, description = "The playback session")),
+    request_body = AddBody,
+    responses(
+        (status = 200, description = "The queue, changed", body = QueueAnswer),
+        (status = 400, description = "The body isn't an add, or names more than 100 titles", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "`other_profile`, or an administrator, who only removes and clears", body = ApiError),
+        (status = 404, description = "No such session, or a title the session's profile doesn't see", body = ApiError),
+        (status = 409, description = "`queue_kind`: music and video don't mix; `queue_full`: at its limit", body = ApiError),
+        (status = 422, description = "`not_supported`: a title that's never queued, or a Jellyfin app's own queue", body = ApiError),
+        (status = 429, description = "Too many changes", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn add(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    session: Result<Path<Uuid>, PathRejection>,
+    body: Result<Json<AddBody>, JsonRejection>,
+) -> Response {
+    let Ok(Path(session)) = session else { return ApiError::not_found().into_response() };
+    let (_, changer) = match changer(&state, &headers, session).await {
+        Ok(found) => found,
+        Err(response) => return *response,
+    };
+    let Ok(Json(body)) = body else {
+        return ApiError::new(ErrorCode::BadRequest, "queue.notARequest").into_response();
+    };
+    if body.works.len() > playback::ADD_AT_MOST {
+        let why = Text::new("queue.tooManyTitles").with("most", playback::ADD_AT_MOST);
+        return ApiError::new(ErrorCode::BadRequest, why).into_response();
+    }
+    let Some(playback) = state.playback.get() else { return ApiError::not_found().into_response() };
+    let at = match body.at {
+        AtName::Next => At::Next,
+        AtName::Last => At::Last,
+    };
+    answer(playback.queue_add(session, &changer, &body.works, at).await)
+}
+
+/// Puts Up next in a random order, once: by the session's own profile.
+#[utoipa::path(
+    post,
+    path = "/playback/{session}/queue/shuffle",
+    operation_id = "shuffle_queue",
+    tag = "playback",
+    params(("session" = Uuid, Path, description = "The playback session")),
+    responses(
+        (status = 200, description = "The queue, shuffled", body = QueueAnswer),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "`other_profile`, or an administrator", body = ApiError),
+        (status = 404, description = "No such session", body = ApiError),
+        (status = 422, description = "A Jellyfin app's own queue", body = ApiError),
+        (status = 429, description = "Too many changes", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn shuffle(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    session: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    let Ok(Path(session)) = session else { return ApiError::not_found().into_response() };
+    let (_, changer) = match changer(&state, &headers, session).await {
+        Ok(found) => found,
+        Err(response) => return *response,
+    };
+    let Some(playback) = state.playback.get() else { return ApiError::not_found().into_response() };
+    answer(playback.queue_shuffle(session, &changer).await)
+}
+
+/// Where an entry moves.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MoveBody {
+    /// The entry it goes after; null, first.
+    #[serde(default)]
+    after: Option<Uuid>,
+}
+
+/// Moves an entry of Up next after another, or first: by the session's
+/// own profile. Either entry gone answers `conflict`, with the queue as it
+/// is in `details.queue`.
+#[utoipa::path(
+    post,
+    path = "/playback/{session}/queue/{entry}/move",
+    operation_id = "move_in_queue",
+    tag = "playback",
+    params(
+        ("session" = Uuid, Path, description = "The playback session"),
+        ("entry" = Uuid, Path, description = "The entry to move"),
+    ),
+    request_body = MoveBody,
+    responses(
+        (status = 200, description = "The queue, changed", body = QueueAnswer),
+        (status = 400, description = "The body isn't a move", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "`other_profile`, or an administrator", body = ApiError),
+        (status = 404, description = "No such session", body = ApiError),
+        (status = 409, description = "`conflict`: an entry is gone; `details.queue` is the queue now", body = ApiError),
+        (status = 422, description = "A Jellyfin app's own queue", body = ApiError),
+        (status = 429, description = "Too many changes", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn move_entry(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    path: Result<Path<(Uuid, Uuid)>, PathRejection>,
+    body: Result<Json<MoveBody>, JsonRejection>,
+) -> Response {
+    let Ok(Path((session, entry))) = path else { return ApiError::not_found().into_response() };
+    let (_, changer) = match changer(&state, &headers, session).await {
+        Ok(found) => found,
+        Err(response) => return *response,
+    };
+    let Ok(Json(body)) = body else {
+        return ApiError::new(ErrorCode::BadRequest, "queue.notARequest").into_response();
+    };
+    let Some(playback) = state.playback.get() else { return ApiError::not_found().into_response() };
+    answer(playback.queue_move(session, &changer, entry, body.after).await)
+}
+
+/// Takes an entry out of Up next: by the session's own profile, or an
+/// administrator. One already gone answers the queue as it is.
+#[utoipa::path(
+    delete,
+    path = "/playback/{session}/queue/{entry}",
+    operation_id = "remove_from_queue",
+    tag = "playback",
+    params(
+        ("session" = Uuid, Path, description = "The playback session"),
+        ("entry" = Uuid, Path, description = "The entry to remove"),
+    ),
+    responses(
+        (status = 200, description = "The queue", body = QueueAnswer),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "`other_profile`", body = ApiError),
+        (status = 404, description = "No such session", body = ApiError),
+        (status = 422, description = "A Jellyfin app's own queue", body = ApiError),
+        (status = 429, description = "Too many changes", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn remove(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    path: Result<Path<(Uuid, Uuid)>, PathRejection>,
+) -> Response {
+    let Ok(Path((session, entry))) = path else { return ApiError::not_found().into_response() };
+    let (_, changer) = match changer(&state, &headers, session).await {
+        Ok(found) => found,
+        Err(response) => return *response,
+    };
+    let Some(playback) = state.playback.get() else { return ApiError::not_found().into_response() };
+    answer(playback.queue_remove(session, &changer, entry).await)
+}
+
+/// Empties Up next (the source stays): by the session's own profile, or an
+/// administrator (Activity's Clear the queue).
+#[utoipa::path(
+    delete,
+    path = "/playback/{session}/queue",
+    operation_id = "clear_queue",
+    tag = "playback",
+    params(("session" = Uuid, Path, description = "The playback session")),
+    responses(
+        (status = 200, description = "The queue, cleared", body = QueueAnswer),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "`other_profile`", body = ApiError),
+        (status = 404, description = "No such session", body = ApiError),
+        (status = 422, description = "A Jellyfin app's own queue", body = ApiError),
+        (status = 429, description = "Too many changes", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn clear(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    session: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    let Ok(Path(session)) = session else { return ApiError::not_found().into_response() };
+    let (_, changer) = match changer(&state, &headers, session).await {
+        Ok(found) => found,
+        Err(response) => return *response,
+    };
+    let Some(playback) = state.playback.get() else { return ApiError::not_found().into_response() };
+    answer(playback.queue_clear(session, &changer).await)
+}
+
+/// Profiles' autoplay, as playback reads it while naming what plays next.
+pub(crate) struct Autoplay(pub(crate) accounts::Accounts);
+
+impl playback::Autoplay for Autoplay {
+    fn autoplay<'a>(
+        &'a self,
+        profile: Uuid,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<bool, String>> + Send + 'a>> {
+        Box::pin(async move { self.0.playing(profile).await.map(|p| p.autoplay).map_err(|err| err.to_string()) })
+    }
+}
