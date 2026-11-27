@@ -109,6 +109,7 @@ const BQ = window.boshQueue = {
         ? (show.seasons.find(x => x.number === 0)?.episodes || []).map(ep => ({ season: 0, ep, state: episodeState(show, 0, ep) }))
         : showEpisodes(show);
       const i = all.findIndex(e => e.season === Number(s.season) && e.ep[0] === Number(s.ep));
+      if (i < 0) return [];
       out = all.slice(i + 1).filter(e => e.state.kind !== 'upcoming' && !e.ep[6]?.missing && !e.ep[6]?.withPrev).map(e => `${show.id}/${e.season}/${e.ep[0]}`);
     } else {
       const pl = playlists.find(p => p.id === s.id); if (!pl) return [];

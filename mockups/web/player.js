@@ -136,9 +136,10 @@ function itemFor(parts) {
   const duration = ((minutes || 45) + (pairedWith(show, entry.season, entry.ep)?.[2] || 0)) * 60;
   const backdrop = raw ? null : show.backdrop?.src || null;
   const neighbour = step => {
-    const other = order[index + step];
+    // An address for an episode that can't play here plays the first, and goes on from it.
+    const other = order[Math.max(index, 0) + step];
     if (!other || other.state.kind === 'upcoming') return null;
-    return { route: `#play/${id}/${other.season}/${other.ep[0]}/start`, label: `${epCode(show, other.season, other.ep)} · ${other.ep[1]}`, line: show.title, frame: other.ep[5] || backdrop };
+    return { route: `#play/${id}/${other.season}/${other.ep[0]}/start`, label: `${epCode(show, other.season, other.ep)} · ${titleOfEpisode(show, other.season, other.ep)}`, line: show.title, frame: other.ep[5] || backdrop };
   };
   const [copyRes, copyRange] = (showCopies[id] || '1080p · SDR').split(' · ');
   const intro = [52, 52 + 78];

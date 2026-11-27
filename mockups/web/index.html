@@ -1588,7 +1588,7 @@ function episodeRow(show,season,ep){
  const seen=state.kind==='upcoming'?'':`<button type="button" class="ep-seen" data-ep-seen="${key}" aria-pressed="${state.kind==='watched'}" aria-label="Watched: ${code}, ${escapeText(plain)}">${icon('check')}</button>`;
  const more=pair&&pair[4]?`<p>${escapeText(pair[4])}</p>`:'';
  const file=mock.admin&&state.kind!=='upcoming'&&!missing?`<p class="episode-file"><span class="media-meta">${escapeText(`/volume1/media/TV/${show.title}/Season ${String(season).padStart(2,'0')}/${show.title} - S${String(season).padStart(2,'0')}E${String(number).padStart(2,'0')}${pair?'-E'+String(pair[0]).padStart(2,'0'):''}.mkv`)}</span></p>`:'';
- return `<li class="episode is-${state.kind}${missing?' is-missing':''}${open?' is-open':''}" id="ep-${season}-${number}"><div class="ep-media">${media}${seen}</div><div class="episode-text"><div class="episode-heading">${state.kind==='upcoming'||missing?'':window.queueRowMenu?.(key,`${code}, ${plain}`)||''}<h3><button type="button" class="ep-open" data-ep-open="${key}" aria-expanded="${open}" aria-controls="ep-more-${season}-${number}"><span class="episode-number">${pair?number+'–'+pair[0]:number}</span> ${title}${icon('down')}</button></h3><p class="episode-meta">${meta}</p></div><div class="episode-summary" id="ep-more-${season}-${number}">${summary?`<p>${escapeText(summary)}</p>`:''}${open?more+file:''}</div></div></li>`;
+ return `<li class="episode is-${state.kind}${missing&&state.kind!=='missing'?' is-missing':''}${open?' is-open':''}" id="ep-${season}-${number}"><div class="ep-media">${media}${seen}</div><div class="episode-text"><div class="episode-heading">${state.kind==='upcoming'||missing?'':window.queueRowMenu?.(key,`${code}, ${plain}`)||''}<h3><button type="button" class="ep-open" data-ep-open="${key}" aria-expanded="${open}" aria-controls="ep-more-${season}-${number}"><span class="episode-number">${pair?number+'–'+pair[0]:number}</span> ${title}${icon('down')}</button></h3><p class="episode-meta">${meta}</p></div><div class="episode-summary" id="ep-more-${season}-${number}">${summary?`<p>${escapeText(summary)}</p>`:''}${open?more+file:''}</div></div></li>`;
 }
 function seasonPanel(show,number){
  const season=show.seasons.find(s=>s.number===number);
@@ -1617,7 +1617,7 @@ function showDetails(show,seasonParam){
    note=next.state.kind==='playing'?`<progress max="100" value="${next.state.percent}" aria-label="Watched so far"></progress>“${named}” · ${next.state.left}`:`“${named}” · ${runtimeOf(show,next.season,next.ep)} min`;
  }else{
    primary='Play from the start';
-   note=upcoming?`You’re caught up. ${episodeCode(upcoming.season,upcoming.ep[0])}, “${escapeText(upcoming.ep[1])}”, ${airsLabel(upcoming.ep[3]).toLowerCase()}.`:'You’ve watched every episode.';
+   note=upcoming?`You’re caught up. ${epCode(show,upcoming.season,upcoming.ep)}, “${escapeText(titleOfEpisode(show,upcoming.season,upcoming.ep))}”, ${airsLabel(upcoming.ep[3]).toLowerCase()}.`:'You’ve watched every episode.';
  }
  const actors=show.cast.filter(c=>c[1]&&!/Producer|Director|Writer|Creator/.test(c[1])).slice(0,3).map(c=>personLink(c[0]));
  const starring=actors.length?`Starring ${actors.length>1?actors.slice(0,-1).join(', ')+' and '+actors.at(-1):actors[0]}`:'';
@@ -1708,6 +1708,7 @@ document.addEventListener('click',e=>{
 // The address the page was last drawn for, so a redraw in place is told from arriving.
 let shownHash='';
 function render(){
+ const arriving=location.hash!==shownHash;shownHash=location.hash;
  detachBackdrop?.();
  detachBackdrop=null;
  shelfObserver.disconnect();
@@ -1805,7 +1806,7 @@ function render(){
    // #show/id/season-5/episode-4 opens the show on that season, with that episode's row open.
    const episode=location.hash.split('/')[3]?.replace('episode-',''), season=(collectionId||'').replace('season-','');
    // Opened from its address (a link, Back): show the row. A redraw in place doesn't move the page.
-   const opening=Boolean(episode&&season&&location.hash!==shownHash);
+   const opening=Boolean(episode&&season&&arriving);
    openEpisode=episode&&season?`${show.id}/${season}/${episode}`:'';
    view.innerHTML=showDetails(show,collectionId);
    if(opening){const row=document.getElementById(`ep-${season}-${episode}`);if(row)requestAnimationFrame(()=>{row.scrollIntoView({block:'center'});row.querySelector('.ep-open')?.focus({preventScroll:true})})}
@@ -1984,7 +1985,7 @@ view.addEventListener('click',e=>{
    row.scrollBy({left:Number(step.dataset.step)*row.clientWidth,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
  }
  if(e.target.closest('[data-play]'))openPlayer(e.target.closest('[data-play]').dataset.play)});
-function route(){if(!location.hash.startsWith('#person/'))personFrom=null;render();shownHash=location.hash;paintWhere();renderHooks.forEach(hook=>hook(location.hash.slice(1).split('/')))}
+function route(){if(!location.hash.startsWith('#person/'))personFrom=null;render();paintWhere();renderHooks.forEach(hook=>hook(location.hash.slice(1).split('/')))}
 // Redraw a work's page in place after a change to it, keeping the scroll and focus.
 let undoMark=null, undoAt='.sheet-actions';
 function rerenderWork(message,focusSel='.sheet-more',undo=null,at='.sheet-actions'){
