@@ -122,6 +122,11 @@ impl Plays {
         }
     }
 
+    /// The token whose play is playback's session `session`.
+    pub(crate) fn token_of(&self, session: Uuid) -> Option<Uuid> {
+        self.plays.values().find(|p| p.session == session).map(|p| p.token)
+    }
+
     /// The play `id`, if it's the token's and for `work`.
     fn named(&self, id: &str, token: Uuid, work: Option<Uuid>) -> Option<Play> {
         self.plays.get(id).filter(|p| p.token == token && work.is_none_or(|w| p.work == w)).cloned()
@@ -209,6 +214,7 @@ async fn start(
             streams: usize::try_from(effective.playing.streams).unwrap_or(usize::MAX),
             conversion: effective.playing.conversion,
         },
+        client: jellyfin.client_of(token.id),
         ..request
     };
     // Named for History as the app names itself and its device.
@@ -266,6 +272,7 @@ fn original() -> PlayRequest {
         direct_only: false,
         // Set from the token as it starts.
         limits: playback::PlayLimits::default(),
+        client: playback::Client::default(),
     }
 }
 

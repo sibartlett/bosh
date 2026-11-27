@@ -656,6 +656,16 @@ impl Attempt<'_> {
             choose_subtitles: false,
             direct_only: false,
             limits: self.casting.inner.sees.play_limits(self.caster.profile).await,
+            client: playback::Client {
+                kind: match self.device.protocol {
+                    crate::devices::Protocol::AirPlay => playback::ClientKind::AirPlay,
+                    crate::devices::Protocol::Cast => playback::ClientKind::Cast,
+                },
+                device: self.device.name.clone(),
+                app: None,
+                user_agent: None,
+                cast_by: Some(self.caster.profile),
+            },
         };
         // A device of its own for each try: playback ends a device's last
         // session as its next starts, and the cast playing on the device

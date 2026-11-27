@@ -70,7 +70,8 @@
       "transcoderDown": "the transcoder isn't running",
       "partStreamFailed": "a part's stream wasn't made",
       "transcoderBusy": "the transcoder can't make streams now"
-    }
+    },
+    "stoppedByAdministrator": "An administrator stopped this playback."
   },
   "connections": {
     "notAConnection": "The body isn't a connection.",
@@ -485,6 +486,9 @@
     "notARange": "The dashboard shows 24 hours, 7 days or 30 days.",
     "notAFilter": "History's filters couldn't be read.",
     "notAKeep": "Plays are kept for 3 months, 1 year, 2 years or for good.",
-    "unreadable": "History and the server's numbers couldn't be read."
+    "unreadable": "History and the server's numbers couldn't be read.",
+    "notAStop": "The body isn't a stop: send an optional message.",
+    "messageTooLong": "A message is 200 characters at most.",
+    "notAQuery": "The query can't be read."
   }
 }

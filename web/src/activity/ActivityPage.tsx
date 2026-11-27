@@ -1,14 +1,21 @@
-// Activity, for administrators (specs/web.md#activity, DESIGN.md#activity),
-// loaded on demand: the head, the tabs, and the tab the address names.
-// For now its Dashboard and History; Now playing and Tasks join them in
-// the same frame, which then opens on Now playing.
-import { useTranslation } from "react-i18next";
+// Activity, for administrators (specs/web.md#activity, DESIGN.md#activity):
+// its own area from the user menu, watched rather than changed. The head
+// says it's live while the event stream is open; under it the tabs, in
+// the mockup's order: Now playing, Tasks, the Dashboard and History.
+// Loaded on demand, as Settings are.
 import { Link, Navigate, NavLink, Route, Routes } from "react-router";
+import { useQuery } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import type { Me } from "../api";
-import { isAdmin } from "../shell";
-import { buttonClass, cx, EmptyState } from "../ui";
+import { isAdmin, useLive } from "../shell";
+import { Announcer } from "../settings/common";
+import { buttonClass, Button, EmptyState, Notice } from "../ui";
 import { Dashboard } from "./Dashboard";
+import { sessionsQuery, timeOf } from "./data";
 import { History } from "./History";
+import { NowPlaying } from "./NowPlaying";
+import { Tasks } from "./Tasks";
+import "../work.css";
 import "./activity.css";
 
 export default function ActivityPage({ me }: { me: Me }) {
@@ -17,59 +24,79 @@ export default function ActivityPage({ me }: { me: Me }) {
     return (
       <EmptyState
         level={1}
-        icon="history"
+        icon="users"
         title={t("title")}
         action={
-          <Link to="/" className={buttonClass("secondary")}>
-            {t("goHome")}
+          <Link to="/" className={buttonClass("primary")}>
+            {t("notAdmin.home")}
           </Link>
         }
       >
-        {t("notAdmin")}
+        {t("notAdmin.line")}
       </EmptyState>
     );
   }
   return (
-    <div className="act flex flex-col gap-6">
-      <header className="flex flex-col gap-4">
-        <div className="flex flex-col gap-2">
-          <h1 className="font-display text-heading">{t("title")}</h1>
-          <p className="text-base text-ink-soft">{t("line")}</p>
-        </div>
-        <Tabs />
-      </header>
-      <Routes>
-        <Route index element={<Navigate to="dashboard" replace />} />
-        <Route path="dashboard" element={<Dashboard />} />
-        <Route path="history" element={<History />} />
-        <Route path="*" element={<Navigate to="/activity" replace />} />
-      </Routes>
-    </div>
+    <Announcer>
+      <div className="act">
+        <Head />
+        <Routes>
+          <Route index element={<NowPlaying />} />
+          <Route path="tasks" element={<Tasks />} />
+          <Route path="dashboard" element={<Dashboard />} />
+          <Route path="history" element={<History />} />
+          <Route path="*" element={<Navigate to="/activity" replace />} />
+        </Routes>
+      </div>
+    </Announcer>
   );
 }
 
-function Tabs() {
+/** "Activity", what it holds, Live, and the tabs; a trouble notice while live updates are lost. */
+function Head() {
   const { t } = useTranslation("activity");
-  const tabs = [
-    { to: "/activity/dashboard", label: t("tabs.dashboard") },
-    { to: "/activity/history", label: t("tabs.history") },
-  ];
+  const live = useLive();
+  // The count beside Now playing: what the page shows, from the same query.
+  const sessions = useQuery(sessionsQuery);
+  const playing = sessions.data?.items.length;
+  const lostAt = live.open ? null : (live.lostAt ?? Date.now());
   return (
-    <nav aria-label={t("tabs.label")} className="tabs flex gap-1 overflow-x-auto border-b border-line">
-      {tabs.map((tab) => (
-        <NavLink
-          key={tab.to}
-          to={tab.to}
-          className={({ isActive }) =>
-            cx(
-              "-mb-px inline-flex min-h-11 items-center gap-2 border-b-2 px-3 text-md whitespace-nowrap no-underline",
-              isActive ? "border-primary font-semibold text-primary-strong" : "border-transparent text-ink-soft hover:text-ink",
-            )
+    <>
+      <div className="act-head">
+        <div>
+          <h1 tabIndex={-1}>{t("title")}</h1>
+          <p className="area-line">{t("line")}</p>
+        </div>
+        {lostAt === null ? (
+          <span className="live">{t("live")}</span>
+        ) : (
+          <span className="live is-stale">{t("updatedAt", { time: timeOf(lostAt) })}</span>
+        )}
+      </div>
+      <nav className="section-links act-tabs" aria-label={t("tabs.label")}>
+        <NavLink to="/activity" end>
+          {t("tabs.now")}
+          {playing !== undefined && <span className="count"> {playing}</span>}
+        </NavLink>
+        <NavLink to="/activity/tasks">{t("tabs.tasks")}</NavLink>
+        <NavLink to="/activity/dashboard">{t("tabs.dashboard")}</NavLink>
+        <NavLink to="/activity/history">{t("tabs.history")}</NavLink>
+      </nav>
+      {lostAt !== null && (
+        <Notice
+          tone="trouble"
+          icon="offline"
+          className="act-notice"
+          title={t("lost.title")}
+          action={
+            <Button kind="secondary" onClick={live.retry}>
+              {t("lost.tryNow")}
+            </Button>
           }
         >
-          {tab.label}
-        </NavLink>
-      ))}
-    </nav>
+          {t("lost.line", { time: timeOf(lostAt) })}
+        </Notice>
+      )}
+    </>
   );
 }

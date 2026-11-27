@@ -28,6 +28,31 @@ pub struct JobInfo {
     pub attempts: u32,
     pub last_error: Option<String>,
     pub running: bool,
+    /// When it may run, waiting out a failure or a later time
+    /// (milliseconds since 1970); 0 for now.
+    pub not_before: i64,
+}
+
+/// A kind paused: when, and by which profile, where that's known.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Paused {
+    pub kind: String,
+    pub since: i64,
+    pub by: Option<Uuid>,
+}
+
+/// How many jobs of a class and kind wait.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct WaitingCount {
+    pub class: Class,
+    pub kind: String,
+    pub count: u64,
+    /// Of them, those waiting for a later time.
+    pub later: u64,
+    /// Some are for what's likely to be watched soon.
+    pub soon: bool,
+    /// The soonest of those later times.
+    pub next: Option<i64>,
 }
 
 fn class(n: i64) -> Class {
@@ -292,9 +317,10 @@ pub(crate) async fn hurry(db: &Db, kind: &str, subject: Option<&str>) -> Result<
     Ok(done.rows_affected())
 }
 
-pub(crate) async fn pause(db: &Db, kind: &str, now: i64) -> Result<(), DbError> {
+/// Pauses a kind, noting who did; one paused already keeps who and when.
+pub(crate) async fn pause(db: &Db, kind: &str, now: i64, by: Option<Uuid>) -> Result<(), DbError> {
     let mut tx = db.write().await?;
-    sqlx::query!("INSERT OR IGNORE INTO job_kinds_paused (kind, since) VALUES (?1, ?2)", kind, now)
+    sqlx::query!("INSERT OR IGNORE INTO job_kinds_paused (kind, since, paused_by) VALUES (?1, ?2, ?3)", kind, now, by)
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
@@ -312,11 +338,149 @@ pub(crate) async fn paused(db: &Db) -> Result<Vec<String>, DbError> {
     Ok(sqlx::query_scalar!("SELECT kind FROM job_kinds_paused ORDER BY kind").fetch_all(db.read()).await?)
 }
 
+/// The kinds paused, with when and by whom.
+pub(crate) async fn paused_kinds(db: &Db) -> Result<Vec<Paused>, DbError> {
+    let rows = sqlx::query!(r#"SELECT kind, since, paused_by AS "by: Uuid" FROM job_kinds_paused ORDER BY kind"#)
+        .fetch_all(db.read())
+        .await?;
+    Ok(rows.into_iter().map(|r| Paused { kind: r.kind, since: r.since, by: r.by }).collect())
+}
+
+/// How many jobs of each class and kind wait (not running, not waiting
+/// out a failure), and of those how many wait for a later time, with the
+/// soonest such time.
+/// A paused kind's jobs waiting out a failure count too: its row is
+/// where it's resumed, and they wait on the pause as much as on the try.
+pub(crate) async fn waiting_counts(db: &Db, now: i64) -> Result<Vec<WaitingCount>, DbError> {
+    let rows = sqlx::query!(
+        r#"SELECT class AS "class!: i64", kind AS "kind!: String", count(*) AS "count!: i64",
+                  sum(CASE WHEN not_before > ?1 THEN 1 ELSE 0 END) AS "later!: i64",
+                  sum(soon) AS "soon!: i64",
+                  min(CASE WHEN not_before > ?1 THEN not_before END) AS "next: i64"
+           FROM jobs WHERE running = 0
+             AND (attempts = 0 OR kind IN (SELECT kind FROM job_kinds_paused))
+           GROUP BY class, kind ORDER BY class, kind"#,
+        now
+    )
+    .fetch_all(db.read())
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| WaitingCount {
+            class: class(r.class),
+            kind: r.kind,
+            count: u64::try_from(r.count).unwrap_or(0),
+            later: u64::try_from(r.later).unwrap_or(0),
+            soon: r.soon > 0,
+            next: r.next,
+        })
+        .collect())
+}
+
+/// Jobs waiting out a failure, the soonest try first, at most `limit`; and
+/// how many there are. A paused kind's are left out: they're with its
+/// row ([`waiting_counts`], [`of_kind`]), where it's resumed.
+pub(crate) async fn retrying(db: &Db, limit: i64) -> Result<(Vec<JobInfo>, u64), DbError> {
+    let rows = sqlx::query!(
+        r#"SELECT id AS "id: Uuid", kind, subject, class, soon, queued, attempts, last_error, running, not_before
+           FROM jobs WHERE running = 0 AND attempts > 0 AND kind NOT IN (SELECT kind FROM job_kinds_paused)
+           ORDER BY not_before, id LIMIT ?1"#,
+        limit
+    )
+    .fetch_all(db.read())
+    .await?;
+    let total = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "n!: i64" FROM jobs
+           WHERE running = 0 AND attempts > 0 AND kind NOT IN (SELECT kind FROM job_kinds_paused)"#
+    )
+    .fetch_one(db.read())
+    .await?;
+    let jobs = rows
+        .into_iter()
+        .map(|r| JobInfo {
+            id: r.id,
+            kind: r.kind,
+            subject: r.subject,
+            class: class(r.class),
+            soon: r.soon != 0,
+            queued: r.queued,
+            attempts: count(r.attempts),
+            last_error: r.last_error,
+            running: r.running != 0,
+            not_before: r.not_before,
+        })
+        .collect();
+    Ok((jobs, u64::try_from(total).unwrap_or(0)))
+}
+
+/// A kind's jobs waiting (not waiting out a failure, unless the kind is
+/// paused, as [`waiting_counts`] counts them), in the order they'll run,
+/// at most `limit`; and how many there are.
+pub(crate) async fn of_kind(db: &Db, kind: &str, now: i64, limit: i64) -> Result<(Vec<JobInfo>, u64), DbError> {
+    let rows = sqlx::query!(
+        r#"SELECT id AS "id: Uuid", kind, subject, class, soon, queued, attempts, last_error, running, not_before
+           FROM jobs WHERE kind = ?1 AND running = 0
+             AND (attempts = 0 OR kind IN (SELECT kind FROM job_kinds_paused))
+           ORDER BY not_before > ?3, class, soon DESC, queued, id LIMIT ?2"#,
+        kind,
+        limit,
+        now
+    )
+    .fetch_all(db.read())
+    .await?;
+    let total = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "n!: i64" FROM jobs WHERE kind = ?1 AND running = 0
+             AND (attempts = 0 OR kind IN (SELECT kind FROM job_kinds_paused))"#,
+        kind
+    )
+    .fetch_one(db.read())
+    .await?;
+    let jobs = rows
+        .into_iter()
+        .map(|r| JobInfo {
+            id: r.id,
+            kind: r.kind,
+            subject: r.subject,
+            class: class(r.class),
+            soon: r.soon != 0,
+            queued: r.queued,
+            attempts: count(r.attempts),
+            last_error: r.last_error,
+            running: r.running != 0,
+            not_before: r.not_before,
+        })
+        .collect();
+    Ok((jobs, u64::try_from(total).unwrap_or(0)))
+}
+
+/// One job, if it's there.
+pub(crate) async fn one(db: &Db, id: Uuid) -> Result<Option<JobInfo>, DbError> {
+    let row = sqlx::query!(
+        r#"SELECT id AS "id: Uuid", kind, subject, class, soon, queued, attempts, last_error, running, not_before
+           FROM jobs WHERE id = ?1"#,
+        id
+    )
+    .fetch_optional(db.read())
+    .await?;
+    Ok(row.map(|r| JobInfo {
+        id: r.id,
+        kind: r.kind,
+        subject: r.subject,
+        class: class(r.class),
+        soon: r.soon != 0,
+        queued: r.queued,
+        attempts: count(r.attempts),
+        last_error: r.last_error,
+        running: r.running != 0,
+        not_before: r.not_before,
+    }))
+}
+
 /// Every job, running first, then in the queue's order, at most `limit`.
 pub(crate) async fn list(db: &Db, limit: i64) -> Result<Vec<JobInfo>, DbError> {
     let rows = sqlx::query!(
-        r#"SELECT id AS "id: Uuid", kind, subject, class, soon, queued, attempts, last_error, running FROM jobs
-           ORDER BY running DESC, class, soon DESC, queued LIMIT ?1"#,
+        r#"SELECT id AS "id: Uuid", kind, subject, class, soon, queued, attempts, last_error, running, not_before
+           FROM jobs ORDER BY running DESC, class, soon DESC, queued LIMIT ?1"#,
         limit
     )
     .fetch_all(db.read())
@@ -333,6 +497,7 @@ pub(crate) async fn list(db: &Db, limit: i64) -> Result<Vec<JobInfo>, DbError> {
             attempts: count(r.attempts),
             last_error: r.last_error,
             running: r.running != 0,
+            not_before: r.not_before,
         })
         .collect())
 }

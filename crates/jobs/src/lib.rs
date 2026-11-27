@@ -35,7 +35,7 @@ pub use cpu::{CpuError, CpuPool};
 use pick::{Candidate, Gates, pick};
 pub use schedule::{MISSED_RUN_DELAY, Schedule};
 use schedule::{Plan, ms};
-pub use store::JobInfo;
+pub use store::{JobInfo, Paused};
 
 /// A New job waiting longer than this moves up to Live.
 pub const NEW_WAITS_AT_MOST: Duration = Duration::from_secs(60 * 60);
@@ -395,9 +395,11 @@ impl Jobs {
         Ok(found)
     }
 
-    /// Pauses a kind: its jobs wait (those running finish).
-    pub async fn pause(&self, kind: &str) -> Result<(), DbError> {
-        store::pause(&self.inner.db, kind, self.now()).await
+    /// Pauses a kind: its jobs wait (those running finish). The pause is
+    /// kept in the database, so it holds across restarts until someone
+    /// resumes it; `by` is the profile that paused it, where there's one.
+    pub async fn pause(&self, kind: &str, by: Option<Uuid>) -> Result<(), DbError> {
+        store::pause(&self.inner.db, kind, self.now(), by).await
     }
 
     pub async fn resume(&self, kind: &str) -> Result<(), DbError> {
@@ -419,6 +421,118 @@ impl Jobs {
     /// The jobs, running first, then in the order they'll run.
     pub async fn list(&self, limit: u32) -> Result<Vec<JobInfo>, DbError> {
         store::list(&self.inner.db, i64::from(limit)).await
+    }
+
+    /// The kinds paused, with when and by whom.
+    pub async fn paused_kinds(&self) -> Result<Vec<Paused>, DbError> {
+        store::paused_kinds(&self.inner.db).await
+    }
+
+    /// Whether a part of this server runs jobs of `kind`.
+    pub fn knows(&self, kind: &str) -> bool {
+        self.inner.handlers.contains_key(kind)
+    }
+
+    /// One job, if it's there.
+    pub async fn job(&self, id: Uuid) -> Result<Option<JobInfo>, DbError> {
+        store::one(&self.inner.db, id).await
+    }
+
+    /// A kind's jobs waiting, in the order they'll run, at most `limit`, and
+    /// how many there are. A paused kind's jobs waiting out a failure are
+    /// among them, after those ready (`attempts` and `last_error` say so).
+    pub async fn of_kind(&self, kind: &str, limit: u32) -> Result<(Vec<JobInfo>, u64), DbError> {
+        store::of_kind(&self.inner.db, kind, self.now(), i64::from(limit)).await
+    }
+
+    /// The queue as Activity → Tasks shows it (web.md#activity): what runs
+    /// and what it holds; what waits, by class and kind, and why; what
+    /// waits out a failure (at most `retrying_at_most`); and the
+    /// scheduler's next runs.
+    pub async fn overview(&self, retrying_at_most: u32) -> Result<Overview, DbError> {
+        let now = self.now();
+        let db = &self.inner.db;
+        let counts = store::waiting_counts(db, now).await?;
+        let paused = store::paused_kinds(db).await?;
+        let (retrying, retrying_total) = store::retrying(db, i64::from(retrying_at_most)).await?;
+        let mut last_runs = HashMap::new();
+        for s in &self.inner.schedules {
+            if let Some(last) = store::last_run(db, &s.name).await? {
+                last_runs.insert(s.name.clone(), last);
+            }
+        }
+        let capacity = |resource: &str| self.inner.capacities.get(resource).copied().unwrap_or(1);
+        let state = self.state();
+        let mut used: HashMap<String, u32> = HashMap::new();
+        for claim in state.running.values().flat_map(|r| &r.claims) {
+            let held = used.entry(claim.resource.clone()).or_default();
+            *held = held.saturating_add(claim.units);
+        }
+        let gates = Gates { playing: state.playing || now < state.played_until, quiet: state.quiet };
+        let mut running: Vec<RunningJob> = state
+            .running
+            .iter()
+            .map(|(id, r)| RunningJob {
+                id: *id,
+                kind: r.kind.clone(),
+                subject: r.subject.clone(),
+                class: r.class,
+                holds: r.claims.iter().map(|c| c.resource.clone()).collect(),
+            })
+            .collect();
+        // Oldest first: ids are UUIDv7.
+        running.sort_by_key(|r| r.id);
+        let full = state.running.len() >= MOST_RUNNING;
+        let waiting = counts
+            .into_iter()
+            .map(|c| {
+                let paused = paused.iter().find(|p| p.kind == c.kind).cloned();
+                let handler = self.inner.handlers.get(c.kind.as_str());
+                let why = if paused.is_some() {
+                    Why::Paused
+                } else if handler.is_none() {
+                    Why::NotRun
+                } else if c.later == c.count {
+                    Why::Later(c.next.unwrap_or(now))
+                } else if c.class == Class::Idle && gates.playing {
+                    Why::Playback
+                } else if !gates.allow(c.class, c.soon) {
+                    Why::Quiet
+                } else if full {
+                    // No room for another job at all: its turn, with none named.
+                    Why::Turn(String::new())
+                } else {
+                    // By a subject-less claim: a handler whose claims depend
+                    // on the subject (a location's disk) is read as its
+                    // first job's would be, roughly.
+                    let claims = handler.map(|h| h.claims("")).unwrap_or_default();
+                    let busy = claims.iter().find(|claim| {
+                        // Capped at the resource's capacity, as `pick` takes it.
+                        let units = claim.units.min(capacity(&claim.resource));
+                        used.get(&claim.resource).copied().unwrap_or(0).saturating_add(units)
+                            > capacity(&claim.resource)
+                    });
+                    match busy {
+                        Some(claim) => Why::Turn(claim.resource.clone()),
+                        None => Why::Ready,
+                    }
+                };
+                KindWaiting { class: c.class, kind: c.kind, count: c.count, why, paused }
+            })
+            .collect();
+        drop(state);
+        let missed = now.saturating_add(ms(MISSED_RUN_DELAY));
+        let mut coming: Vec<Coming> = self
+            .inner
+            .schedules
+            .iter()
+            .map(|s| {
+                let at = last_runs.get(&s.name).map_or(missed, |last| last.saturating_add(ms(s.every)).max(now));
+                Coming { name: s.name.clone(), kind: s.kind, subject: s.subject.clone(), at }
+            })
+            .collect();
+        coming.sort_by(|a, b| a.at.cmp(&b.at).then_with(|| a.name.cmp(&b.name)));
+        Ok(Overview { running, waiting, retrying, retrying_total, coming })
     }
 
     /// Playback says whether anything plays. Idle work stops at its next
@@ -721,6 +835,71 @@ impl Jobs {
             tracing::warn!(kind = %ended.kind, "can't record a job's end: {err}");
         }
     }
+}
+
+/// The queue as Activity → Tasks shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Overview {
+    /// What runs now, the oldest first.
+    pub running: Vec<RunningJob>,
+    /// What waits, by class then kind.
+    pub waiting: Vec<KindWaiting>,
+    /// What waits out a failure, the soonest try first.
+    pub retrying: Vec<JobInfo>,
+    /// How many wait out a failure in all.
+    pub retrying_total: u64,
+    /// The scheduler's next runs, the soonest first.
+    pub coming: Vec<Coming>,
+}
+
+/// A job running.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunningJob {
+    pub id: Uuid,
+    pub kind: String,
+    pub subject: String,
+    pub class: Class,
+    /// The resources it holds.
+    pub holds: Vec<String>,
+}
+
+/// A kind's jobs waiting in a class.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KindWaiting {
+    pub class: Class,
+    pub kind: String,
+    pub count: u64,
+    pub why: Why,
+    pub paused: Option<Paused>,
+}
+
+/// Why a kind's jobs wait.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Why {
+    /// Someone paused the kind.
+    Paused,
+    /// No part of this server runs it (a kind of an older or newer one).
+    NotRun,
+    /// Each waits for a later time: the soonest (milliseconds since 1970).
+    Later(i64),
+    /// Idle work gives way to playback.
+    Playback,
+    /// Idle work waits for quiet hours.
+    Quiet,
+    /// Its turn with a resource that's in use.
+    Turn(String),
+    /// Nothing holds it back: it starts as soon as the queue looks.
+    Ready,
+}
+
+/// One of the scheduler's next runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Coming {
+    pub name: String,
+    pub kind: &'static str,
+    pub subject: String,
+    /// When (milliseconds since 1970).
+    pub at: i64,
 }
 
 /// The delay before the next try after `attempts` failures: a minute,

@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT kind, since, paused_by AS \"by: Uuid\" FROM job_kinds_paused ORDER BY kind",
+  "describe": {
+    "columns": [
+      {
+        "name": "kind",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "job_kinds_paused",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "since",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "job_kinds_paused",
+            "name": "since"
+          }
+        }
+      },
+      {
+        "name": "by: Uuid",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "job_kinds_paused",
+            "name": "paused_by"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "51162a7fcf51c42c887bac05c5d06ad27452b1ff6bc48dbd06ef81261b743b84"
+}

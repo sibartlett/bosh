@@ -423,7 +423,7 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         // the stop, before the transcoder and the database go.
         let (stop_playback, playback_stopping) = tokio::sync::watch::channel(false);
         let mut measuring = tokio::spawn(machine.run(playback::SystemMeasure::new(), playback_stopping.clone()));
-        let mut playing = tokio::spawn(playback.run(playback_stopping));
+        let mut playing = tokio::spawn(playback.clone().run(playback_stopping));
         let mut serving = tokio::spawn(api.serve(listener));
         let (stop_watching, watching_stopping) = tokio::sync::watch::channel(false);
         let mut watching = tokio::spawn(watcher.run(jobs.clone(), watching_stopping));
@@ -433,6 +433,10 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         tokio::spawn(send_works_changes(works_changes, api.hub().clone(), jellyfin.clone()));
         tokio::spawn(end_what_ratings_keep_out(ratings_changes, api.clone()));
         tokio::spawn(api::backups::send_changes(backups.changes(), api.hub().clone()));
+        // Activity's live sessions, and stops told to the Jellyfin apps
+        // playing them (web.md#activity).
+        tokio::spawn(api.send_activity(playback.changes()));
+        tokio::spawn(jellyfin.clone().tell_stops(playback.changes()));
         let mut working = tokio::spawn({
             let jobs = jobs.clone();
             async move {

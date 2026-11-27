@@ -1,0 +1,134 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.id AS \"id!: Uuid\", w.kind, w.title, w.year, w.\"index\" AS \"idx: i64\",\n                      p.\"index\" AS \"parent_index: i64\",\n                      r.id AS \"root_id: Uuid\", r.title AS \"root_title?: String\",\n                      (SELECT l.id FROM library_works lw JOIN libraries l ON l.id = lw.library_id\n                         WHERE lw.work_id = w.id ORDER BY l.position LIMIT 1) AS \"library_id: Uuid\",\n                      (SELECT l.name FROM library_works lw JOIN libraries l ON l.id = lw.library_id\n                         WHERE lw.work_id = w.id ORDER BY l.position LIMIT 1) AS \"library_name: String\"\n               FROM works w\n               LEFT JOIN works p ON p.id = w.parent_id\n               LEFT JOIN works r ON r.id = w.root_id AND w.root_id != w.id\n               WHERE w.id IN (SELECT unhex(value) FROM json_each(?1))",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "kind",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "title",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "year",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "year"
+          }
+        }
+      },
+      {
+        "name": "idx: i64",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "index"
+          }
+        }
+      },
+      {
+        "name": "parent_index: i64",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "index"
+          }
+        }
+      },
+      {
+        "name": "root_id: Uuid",
+        "ordinal": 6,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "root_title?: String",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "library_id: Uuid",
+        "ordinal": 8,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "libraries",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "library_name: String",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "libraries",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "217a60e2bd7078832b324c289b0a3ecc37d91a54318e5f655d1bc84835c95890"
+}

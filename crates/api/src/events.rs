@@ -120,6 +120,17 @@ pub enum EventType {
     /// its `profile` id and its `appearance`, so its other open clients
     /// redraw in it (accounts.md#appearance).
     ProfileChanged,
+    /// A play session `started`, `changed` (paused, played on, buffered)
+    /// or `ended` (its `session` id and `change`), for administrators who
+    /// see it in Activity (web.md#activity): the owner sees every one;
+    /// another administrator, members' accounts' and their own account's.
+    /// Activity asks for its sessions again.
+    ActivitySession,
+    /// An administrator stopped one of the profile's play sessions (sent to
+    /// that profile alone): its `session` id, who stopped it (`by`, their
+    /// profile's name) and their `message`, plain text, or null. The player
+    /// playing it stops and says so.
+    PlaybackStopped,
 }
 
 impl EventType {
@@ -135,6 +146,8 @@ impl EventType {
             Self::WorkChanged => "work_changed",
             Self::BackupsChanged => "backups_changed",
             Self::ProfileChanged => "profile_changed",
+            Self::ActivitySession => "activity_session",
+            Self::PlaybackStopped => "playback_stopped",
         }
     }
 }
@@ -148,6 +161,14 @@ pub enum Audience {
     Profile(Uuid),
     /// Those that see the library (accounts.md#limits).
     Library(Uuid),
+    /// Administrators who see a profile's sessions in Activity
+    /// (accounts.md#sessions): of `account`, every administrator, unless
+    /// it's `guarded`, an account holding an administrator, when only its
+    /// own account and the owner's profile (the `Uuid`) see it.
+    Activity {
+        account: Uuid,
+        guarded: Option<Uuid>,
+    },
 }
 
 impl Audience {
@@ -159,6 +180,9 @@ impl Audience {
             Self::Administrators => viewer.admin,
             Self::Profile(id) => viewer.profile == id,
             Self::Library(id) => viewer.admin || access.is_none_or(|a| a.sees_library(id)),
+            Self::Activity { account, guarded } => {
+                viewer.admin && (viewer.account == account || guarded.is_none_or(|owner| viewer.profile == owner))
+            }
         }
     }
 }
@@ -693,6 +717,15 @@ mod tests {
         assert!(Audience::Library(kids).includes(&alex, Some(&only_kids)));
         assert!(!Audience::Library(kids).includes(&alex, Some(&none)), "a library a profile doesn't see");
         assert!(Audience::Library(kids).includes(&sam, Some(&none)), "an administrator sees every library");
+        // Activity: a member's account's sessions to every administrator;
+        // an administrator's account's to its own and the owner's alone.
+        let member = Audience::Activity { account: Uuid::from_u128(9), guarded: None };
+        assert!(member.includes(&sam, None) && !member.includes(&alex, None), "administrators only");
+        let owner = Uuid::from_u128(8);
+        let jordans = Audience::Activity { account: Uuid::from_u128(7), guarded: Some(owner) };
+        assert!(!jordans.includes(&sam, None), "another administrator's account");
+        assert!(jordans.includes(&Viewer { profile: owner, ..sam }, None), "the owner sees it");
+        assert!(jordans.includes(&Viewer { account: Uuid::from_u128(7), ..sam }, None), "its own account");
     }
 
     async fn next(stream: &mut (impl Stream<Item = Result<SseEvent, Infallible>> + Unpin)) -> Option<String> {

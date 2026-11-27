@@ -7,6 +7,7 @@ import { MemoryRouter } from "react-router";
 import { App } from "../App";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { at, me, serve, start, type Handler } from "../testing";
+import { STOPPED_EVENT } from "../shell/events";
 import { commandFor } from "./keys";
 import { closePlayer, notePlaying, openPlayer, usePlaying } from "./store";
 import { inIntro, NO_MARKERS, UpNext, useUpNext, type Markers } from "./markers";
@@ -1329,4 +1330,30 @@ test("a cached work gone since shows Nothing here once it's read again, not the 
   const card = await screen.findByRole("alert");
   expect(within(card).getByRole("heading", { name: "Nothing here" })).toBeTruthy();
   expect(screen.queryByText("That copy is gone.")).toBeNull();
+});
+
+test("a play an administrator stopped says who stopped it, and their message", async () => {
+  signedIn({
+    "POST /api/v1/play": () => ({ status: 200, body: direct }),
+    "POST /api/v1/playback/s1/report": () => ({
+      status: 410,
+      body: { code: "gone", message: "Sam stopped this.", details: { stopped_by: "Sam", message: "Time for bed." } },
+    }),
+  });
+  start("/play/w1");
+  await streaming();
+  video().dispatchEvent(new Event("playing"));
+  expect(await screen.findByRole("heading", { name: "Sam stopped this" })).toBeTruthy();
+  expect(document.querySelector(".p-card-message")?.textContent).toBe("“Time for bed.”");
+});
+
+test("a stop the event stream says ends the play at once", async () => {
+  signedIn({ "POST /api/v1/play": () => ({ status: 200, body: direct }) });
+  start("/play/w1");
+  await streaming();
+  act(() => {
+    globalThis.dispatchEvent(new CustomEvent(STOPPED_EVENT, { detail: { session: "s1", by: "Jordan", message: null } }));
+  });
+  expect(await screen.findByRole("heading", { name: "Jordan stopped this" })).toBeTruthy();
+  expect(screen.getByText("You can play it again from where it stopped.")).toBeTruthy();
 });

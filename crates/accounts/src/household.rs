@@ -164,6 +164,18 @@ impl Subtitles {
     }
 }
 
+/// Who sees a profile's sessions in Activity
+/// ([`Accounts::activity_audience`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ActivityAudience {
+    /// The profile's account, whose administrators always see it.
+    pub account: Uuid,
+    /// For an account holding an administrator, the owner's profile: only
+    /// it and the profile's own account see it (as `sessions_seen` lists
+    /// them). `None`: every administrator does.
+    pub guarded: Option<Uuid>,
+}
+
 /// An account, as administrators list it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Account {
@@ -437,6 +449,49 @@ impl Accounts {
             hide_sessions_use(viewer, account);
         }
         Ok(accounts)
+    }
+
+    /// The profiles whose play sessions and plays `viewer` sees in Activity
+    /// (web.md#activity, accounts.md#sessions): every one to the owner; to
+    /// another administrator, members' accounts' and its own account's,
+    /// never the owner's or other administrators' accounts'. For
+    /// administrators with administration confirmed; read afresh each
+    /// time, so a change of role applies at once.
+    /// Only checks administration, never extending it: Activity asks
+    /// again every few seconds, which isn't someone using it.
+    pub async fn activity_profiles(&self, viewer: &SessionViewer) -> Result<Vec<Profile>, AccountsError> {
+        self.administration_held(viewer)?;
+        let accounts = self.accounts_where(None).await?;
+        Ok(accounts
+            .into_iter()
+            .filter(|a| a.id == viewer.account || sessions_seen(viewer, a).is_ok())
+            .flat_map(|a| a.profiles)
+            .collect())
+    }
+
+    /// Who sees `profile`'s sessions in Activity besides members' accounts'
+    /// administrators: `None` when any administrator does (a member's
+    /// account), else its own account and the owner's. `Err(NotFound)` for
+    /// a profile that isn't there.
+    pub async fn activity_audience(&self, profile: Uuid) -> Result<ActivityAudience, AccountsError> {
+        let accounts = self.accounts_where(None).await?;
+        let account =
+            accounts.iter().find(|a| a.profiles.iter().any(|p| p.id == profile)).ok_or(AccountsError::NotFound)?;
+        let owner = accounts.iter().flat_map(|a| &a.profiles).find(|p| p.role == Role::Owner).map(|p| p.id);
+        Ok(ActivityAudience {
+            account: account.id,
+            // No owner (not set up yet): its own account alone.
+            guarded: account.has_administrator().then(|| owner.unwrap_or(Uuid::nil())),
+        })
+    }
+
+    /// Every profile's name, by id, for administrators with administration
+    /// confirmed (who paused a kind in Tasks). Only checks administration,
+    /// as [`Self::activity_profiles`] does.
+    pub async fn profile_names(&self, viewer: &SessionViewer) -> Result<Vec<(Uuid, String)>, AccountsError> {
+        self.administration_held(viewer)?;
+        let accounts = self.accounts_where(None).await?;
+        Ok(accounts.into_iter().flat_map(|a| a.profiles).map(|p| (p.id, p.name)).collect())
     }
 
     /// One account, for administrators, or its own main profile.

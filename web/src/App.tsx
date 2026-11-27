@@ -29,11 +29,11 @@ import { LoadBoundary, Logo, Problem, Spinner } from "./ui";
 // Settings load on demand (DESIGN.md#mapping-to-the-stack).
 const SettingsPage = lazy(() => withWords(import("./settings/SettingsPage"), ["settings", "backups", "users", "limits", "account"]));
 
+// Activity loads on demand, as Settings do; the player's words name how a session plays.
+const ActivityPage = lazy(() => withWords(import("./activity/ActivityPage"), ["activity", "player", "account"]));
+
 // Account loads on demand, as Settings do.
 const AccountPage = lazy(() => withWords(import("./account/AccountPage"), ["account", "limits", "settings"]));
-
-// Activity loads on demand, as Settings do.
-const ActivityPage = lazy(() => withWords(import("./activity/ActivityPage"), ["activity", "account"]));
 
 // Setup loads on demand: it's seen once.
 const SetupPage = lazy(() => withWords(import("./setup/SetupPage"), ["setup", "backups", "settings"]));
@@ -157,18 +157,6 @@ function Settings({ me }: { me: Me }) {
     </LoadBoundary>
   );
 }
-/** Account, loaded on demand; like Settings, each address starts the boundary afresh. */
-function Account({ me }: { me: Me }) {
-  const { pathname } = useLocation();
-  const { t } = useTranslation("shell");
-  return (
-    <LoadBoundary key={pathname} what={t("loads.account")}>
-      <Suspense fallback={<Spinner />}>
-        <AccountPage me={me} />
-      </Suspense>
-    </LoadBoundary>
-  );
-}
 /** Activity, loaded on demand; like Settings, each address starts the boundary afresh. */
 function Activity({ me }: { me: Me }) {
   const { pathname } = useLocation();
@@ -177,6 +165,18 @@ function Activity({ me }: { me: Me }) {
     <LoadBoundary key={pathname} what={t("loads.activity")}>
       <Suspense fallback={<Spinner />}>
         <ActivityPage me={me} />
+      </Suspense>
+    </LoadBoundary>
+  );
+}
+/** Account, loaded on demand; like Settings, each address starts the boundary afresh. */
+function Account({ me }: { me: Me }) {
+  const { pathname } = useLocation();
+  const { t } = useTranslation("shell");
+  return (
+    <LoadBoundary key={pathname} what={t("loads.account")}>
+      <Suspense fallback={<Spinner />}>
+        <AccountPage me={me} />
       </Suspense>
     </LoadBoundary>
   );

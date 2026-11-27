@@ -209,7 +209,7 @@ async fn a_new_library_is_scanned_and_its_works_listed() {
 async fn a_scan_is_queued_until_every_folders_has_run() {
     let s = server(Some(OWNER)).await;
     // The scans wait, as behind other work.
-    s.jobs.pause(scan::SCAN_LOCATION).await.unwrap();
+    s.jobs.pause(scan::SCAN_LOCATION, None).await.unwrap();
     let locations = json!([{ "root": s.root("Movies") }, { "root": s.root("Shows") }]);
     let added = json(s.add(json!({ "name": "Movies", "kind": "movies", "locations": locations })).await).await;
     let id = added["id"].as_str().unwrap().to_owned();
@@ -241,7 +241,7 @@ async fn a_scan_is_queued_until_every_folders_has_run() {
 #[tokio::test]
 async fn a_scan_under_way_is_queued_whatever_the_queue_said() {
     let s = server(Some(OWNER)).await;
-    s.jobs.pause(scan::SCAN_LOCATION).await.unwrap();
+    s.jobs.pause(scan::SCAN_LOCATION, None).await.unwrap();
     let locations = json!([{ "root": s.root("Movies") }, { "root": s.root("Shows") }]);
     let added = json(s.add(json!({ "name": "Movies", "kind": "movies", "locations": locations })).await).await;
     let id = added["id"].as_str().unwrap().to_owned();

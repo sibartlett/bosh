@@ -174,6 +174,8 @@ export function ErrorCard(props: { problem: Problem; title: string | null; admin
 /** Playing ended: played to the end, or the server ended it, or the stream kept failing. */
 export function EndedCard(props: {
   why: "end" | "gone" | "failing";
+  /** Stopped by an administrator in Activity: who, and their message. */
+  stop?: { by: string; message: string | null };
   title: string | null;
   at: number;
   onAgain: () => void;
@@ -201,8 +203,19 @@ export function EndedCard(props: {
       <span className="p-error-mark">
         <PIcon name="alert" />
       </span>
-      <h3 id="p-overlay-title">{t("cards.stopped")}</h3>
-      <p>{props.why === "gone" ? t("cards.endedOnServer") : t("cards.keepsFailing")}</p>
+      <h3 id="p-overlay-title">{props.stop ? <Trans t={t} i18nKey="cards.stoppedBy" components={{ name: <bdi /> }} values={{ name: props.stop.by }} /> : t("cards.stopped")}</h3>
+      {props.stop ? (
+        // Their words, as text: never read as markup.
+        props.stop.message ? (
+          <p className="p-card-message">
+            <Trans t={t} i18nKey="cards.stopMessage" components={{ message: <bdi /> }} values={{ message: props.stop.message }} />
+          </p>
+        ) : (
+          <p>{t("cards.stoppedNoMessage")}</p>
+        )
+      ) : (
+        <p>{props.why === "gone" ? t("cards.endedOnServer") : t("cards.keepsFailing")}</p>
+      )}
       <div className="p-card-actions">
         <button type="button" className="p-action" onClick={props.onAgain}>
           <PIcon name="retry" />

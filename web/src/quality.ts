@@ -19,7 +19,7 @@ const table: Partial<Record<QualityName, readonly [number, string]>> = {
 };
 
 /** A quality as the table names it, for one the copy doesn't name otherwise; one a newer server names, by its id. */
-function named(id: QualityName): string {
+export function qualityName(id: QualityName): string {
   if (id === "original") return t("quality.original");
   if (id === "auto") return t("quality.auto");
   const row = table[id];
@@ -31,7 +31,7 @@ function named(id: QualityName): string {
 /** A quality's name for a copy: "8 Mbps 720p" for a 720p copy's 8 Mbps; "8 Mbps" for a copy whose size isn't known. */
 export function qualityLabel(id: QualityName, offered: Offered[]): string {
   const at = offered.find((o) => o.id === id);
-  if (!at) return named(id);
+  if (!at) return qualityName(id);
   const mbps = t("quality.mbps", { mbps: count(at.kbps / 1000) });
   if (at.lines == null) return mbps;
   return t("quality.at", { mbps, lines: at.lines >= 2160 ? "4K" : `${at.lines}p` });

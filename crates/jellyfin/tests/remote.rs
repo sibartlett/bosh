@@ -123,6 +123,7 @@ async fn server() -> Server {
         connections.clone(),
         playback::Transcoders::new(),
     );
+    let playback_changes = playback.changes();
     let profile_limits = limits::ProfileLimits::new(context.clone(), db.clone());
     let api = Api::new(
         context.clone(),
@@ -147,6 +148,8 @@ async fn server() -> Server {
     )
     .with_targets(api.targets().clone())
     .with_session_check(Duration::from_secs(1));
+    // Stops from Activity reach the apps playing (web.md#activity).
+    tokio::spawn(jellyfin.clone().tell_stops(playback_changes));
     let api = api.with_front(Arc::new({
         let jellyfin = jellyfin.clone();
         move |router| jellyfin.in_front_of(router)
@@ -780,4 +783,28 @@ async fn an_app_hears_of_its_profiles_watch_state_and_its_libraries() {
             break;
         }
     }
+}
+
+#[tokio::test]
+async fn an_app_stopped_in_activity_shows_the_message_then_stops() {
+    let s = server().await;
+    let (token, mut moonfin, _) = moonfin(&s).await;
+    let info = s.app(MOONFIN, &token, Method::POST, &format!("/Items/{}/PlaybackInfo", s.id()), Some(json!({}))).await;
+    assert_eq!(info.status(), StatusCode::OK);
+    let web = [("cookie", s.sam.as_str()), ("x-requested-with", "web")];
+    let list = json(s.send(Method::GET, "/api/v1/activity/sessions", None, &web).await).await;
+    let card = &list["items"][0];
+    assert_eq!(card["device"]["kind"], "jellyfin");
+    assert_eq!(card["device"]["name"], "Pixel");
+    assert_eq!(card["device"]["app"], "Moonfin 1.0");
+    let stop = format!("/api/v1/activity/sessions/{}/stop", card["id"].as_str().unwrap());
+    let stopped = s.send(Method::POST, &stop, Some(json!({ "message": "Time for bed." })), &web).await;
+    assert_eq!(stopped.status(), StatusCode::NO_CONTENT);
+
+    let message = next_of(&mut moonfin, "GeneralCommand").await;
+    assert_eq!(message["Data"]["Name"], "DisplayMessage");
+    assert_eq!(message["Data"]["Arguments"]["Header"], "sam");
+    assert_eq!(message["Data"]["Arguments"]["Text"], "Time for bed.");
+    let stop = next_of(&mut moonfin, "Playstate").await;
+    assert_eq!(stop["Data"]["Command"], "Stop");
 }

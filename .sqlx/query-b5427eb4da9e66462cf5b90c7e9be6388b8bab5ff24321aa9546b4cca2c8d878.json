@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT OR IGNORE INTO job_kinds_paused (kind, since, paused_by) VALUES (?1, ?2, ?3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "b5427eb4da9e66462cf5b90c7e9be6388b8bab5ff24321aa9546b4cca2c8d878"
+}

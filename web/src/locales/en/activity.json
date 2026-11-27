@@ -1,10 +1,14 @@
 {
   "title": "Activity",
   "line": "What's playing, what the server is doing, and what was watched.",
-  "notAdmin": "Activity is for the server's administrators: what's playing, what the server is doing and what was watched. Ask the owner if you need something from it.",
-  "goHome": "Go to Home",
+  "notAdmin": {
+    "line": "Activity is for the server's administrators: what's playing, what the server is doing and what was watched. Ask the owner if you need something from it.",
+    "home": "Go to Home"
+  },
   "tabs": {
     "label": "Activity",
+    "now": "Now playing",
+    "tasks": "Tasks",
     "dashboard": "Dashboard",
     "history": "History"
   },
@@ -123,5 +127,211 @@
       "forever": "Plays are kept forever."
     },
     "change": "Change in Settings → Server"
+  },
+  "live": "Live",
+  "updatedAt": "Updated at {{time}}",
+  "lost": {
+    "title": "Live updates stopped.",
+    "line": "What's here was up to date at {{time}}. Bosh is trying again.",
+    "tryNow": "Try now"
+  },
+  "stats": {
+    "label": "Now",
+    "playing": "Playing",
+    "paused": "{{count, number}} paused",
+    "sending": "Sending",
+    "mbps": "{{mbps}} Mbps",
+    "away": "{{mbps}} away from home",
+    "transcoder": "Transcoder",
+    "sessions_one": "{{count, number}} session",
+    "sessions_other": "{{count, number}} sessions",
+    "video": "{{count, number}} converting video",
+    "noVideo": "none converting video"
+  },
+  "empty": {
+    "title": "Nothing's playing",
+    "line": "When someone plays something, it shows here: who, what, on which device and how it plays."
+  },
+  "card": {
+    "sessions": "Sessions",
+    "label": "{{title}}: {{name}} on {{device}}",
+    "where": "{{title}}: where {{name}} is",
+    "of": "{{at}} of {{length}}",
+    "episode": "S{{season}} E{{episode}}",
+    "paused": "Paused",
+    "buffering": "Buffering",
+    "home": "Home",
+    "away": "Away",
+    "now": "{{rate}} now",
+    "from": "From {{copy}}",
+    "howItPlays": "How it plays",
+    "stop": "Stop…",
+    "browserOn": "{{browser}} on {{system}}",
+    "aBrowser": "A web browser",
+    "castBy": "Cast by {{name}}",
+    "kinds": {
+      "browser": "Bosh",
+      "jellyfin": "Jellyfin app",
+      "cast": "Google Cast",
+      "airplay": "AirPlay"
+    }
+  },
+  "details": {
+    "why": "Why",
+    "qualityAndWay": "Quality and the way here",
+    "network": "Network",
+    "homeNetwork": "Home network",
+    "awayNetwork": "Away from home",
+    "unknownNetwork": "Not known",
+    "device": "Device",
+    "copy": "Copy",
+    "started": "Started"
+  },
+  "reasons": {
+    "container": "The player doesn't open the file's format.",
+    "video_codec": "The player doesn't play the video's codec.",
+    "video_profile": "The player doesn't play the video's profile.",
+    "video_size": "The video is larger than the player plays.",
+    "frame_rate": "The video's frame rate is higher than the player plays.",
+    "bit_depth": "The player doesn't play the video's bit depth.",
+    "video_level": "The player doesn't play the video's level.",
+    "video_bitrate": "The video's bitrate is higher than the player plays.",
+    "dynamic_range": "The screen doesn't show the video's HDR, so it's converted to SDR.",
+    "audio_codec": "The player doesn't play the audio's codec.",
+    "audio_track": "The audio chosen isn't the file's first, and the player doesn't switch tracks.",
+    "not_probed": "The file hasn't been read yet.",
+    "several_parts": "It's in several files, joined into one stream.",
+    "no_streams": "The player plays no streams the server converts.",
+    "asked_direct": "Played as it is, as the player asked.",
+    "asked_stream": "Streamed, as the player asked.",
+    "quality": "A lower quality was chosen.",
+    "lowered_network": "Lowered for the connection.",
+    "lowered_device": "Lowered for the device.",
+    "started_network": "Started lower, as this network was slow last time.",
+    "subtitle_pictures": "The subtitles are pictures and are drawn into the video.",
+    "subtitle_format": "The player doesn't show the subtitles' format, so they're drawn into the video.",
+    "subtitles_left_out": "The subtitles chosen can't be shown on the player."
+  },
+  "stop": {
+    "title": "Stop {{name}}'s {{title}}?",
+    "lede": "It stops on {{device}}, where it is. {{name}} can play it again from there.",
+    "messageFor": "A message for {{name}}",
+    "none": "No message",
+    "presets": {
+      "restarting": "The server is restarting in a few minutes.",
+      "stream": "Someone else needs the stream.",
+      "bed": "Time for bed."
+    },
+    "own": "Your own words",
+    "field": "Message",
+    "hint": "Up to {{count, number}} characters.",
+    "left": "{{count, number}} characters left",
+    "shows": {
+      "browser": "{{name}} sees it in the player.",
+      "app": "{{app}} shows it where it can; it stops either way.",
+      "cast": "{{device}} can't show a message: it stops without one."
+    },
+    "go": "Stop {{title}}",
+    "stopping": "Stopping…",
+    "tryAgain": "Try again",
+    "cancel": "Cancel",
+    "done": "Stopped {{title}} on {{device}}.",
+    "doneWith": "Stopped {{title}} on {{device}}. {{name}} sees “{{message}}”",
+    "gone": "{{title}} had already stopped."
+  },
+  "tasks": {
+    "running": "Running now",
+    "nothingRunning": "Nothing is running.",
+    "using": "Using {{what}}",
+    "inLine": "In line",
+    "jobs_one": "{{count, number}} job",
+    "jobs_other": "{{count, number}} jobs",
+    "waitingCount_one": "{{count, number}} job waiting",
+    "waitingCount_other": "{{count, number}} jobs waiting",
+    "order": "In order: what someone is waiting on first, then deadlines, new files, upkeep, and what can wait for quiet. Playback comes before all of it.",
+    "classes": {
+      "waiting": "Waiting",
+      "live": "Live",
+      "new": "New",
+      "upkeep": "Upkeep",
+      "idle": "Idle"
+    },
+    "classLines": {
+      "waiting": "Someone is waiting on it",
+      "live": "It has a deadline",
+      "new": "Files that just arrived",
+      "upkeep": "Work that keeps things right",
+      "idle": "Work that can wait for quiet"
+    },
+    "why": {
+      "not_run": "No part of this server runs it.",
+      "later": "Waiting until {{time}}",
+      "laterSoon": "Waiting a moment",
+      "playback": "Giving way to playback",
+      "quiet": "Waiting for quiet hours",
+      "turn": "Waiting its turn",
+      "turnFor": "Waiting for {{what}}",
+      "ready": "Starts in a moment"
+    },
+    "resources": {
+      "cpu": "the processor",
+      "disk": "the disk {{path}}"
+    },
+    "pausedBy": "Paused by {{name}} {{when}}",
+    "pausedSince": "Paused {{when}}",
+    "pausedPill": "Paused",
+    "jobsButton": "Jobs",
+    "pause": "Pause",
+    "resume": "Resume",
+    "pausedSaid": "{{kind}} paused. Jobs of this kind wait until it's resumed; the rest go on.",
+    "resumedSaid": "{{kind}} resumed.",
+    "next": "Next",
+    "queued": "Queued {{when}}",
+    "more_one": "And {{count, number}} more job, in the order they'll run.",
+    "more_other": "And {{count, number}} more jobs, in the order they'll run.",
+    "runNow": "Run now",
+    "runNowLabel": "Run now: {{what}}",
+    "runsNext": "Runs next",
+    "runsNextSaid": "It runs next: it's moved to the front, with what someone is waiting on.",
+    "cancel": "Cancel",
+    "cancelLabel": "Cancel {{kind}}: {{what}}",
+    "yesCancel": "Yes, cancel",
+    "cancelRunning": "It's partway and starts over next time. Press again to cancel it.",
+    "canceledSaid": "Canceled. It's queued again when it's next needed, as by the next scan.",
+    "retrying": "Trying again later",
+    "retryLine": "Tried again with growing waits, then recorded on what they were for and dropped.",
+    "retryNext": "Try {{attempt, number}} at {{time}}",
+    "retryNow": "Try now",
+    "retryMore_one": "And {{count, number}} more.",
+    "retryMore_other": "And {{count, number}} more.",
+    "coming": "Coming up",
+    "nothingWaiting": "Nothing waiting",
+    "caughtUp": "Bosh is caught up. Work shows here as it's queued: scans, metadata, previews, backups.",
+    "kinds": {
+      "scan_location": "Checking a folder for new files",
+      "scan_walks": "Walking folders it can't watch",
+      "metadata_match": "Identifying works",
+      "metadata_refresh": "Refreshing metadata",
+      "metadata_artwork": "Fetching artwork",
+      "playback_probe": "Reading files",
+      "backups_daily": "The daily backup",
+      "backups_now": "A backup",
+      "integrations_health": "Checking connections"
+    },
+    "working": "Working on it",
+    "emptyClasses": {
+      "one": "Nothing in {{classes}}: it's empty.",
+      "some": "Nothing in {{classes}}: they're empty.",
+      "urgent": "Nothing in {{classes}}: no one is waiting on work, and nothing has a deadline."
+    },
+    "tomorrowAt": "Tomorrow, {{time}}"
+  },
+  "containers": {
+    "matroska": "Matroska (MKV)",
+    "webm": "WebM",
+    "mov": "MP4",
+    "mp4": "MP4",
+    "mpegts": "MPEG-TS",
+    "avi": "AVI"
   }
 }

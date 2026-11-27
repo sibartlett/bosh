@@ -1,0 +1,350 @@
+//! Activity's Now playing and Tasks through the API (web.md#activity): who sees
+//! whose sessions, stopping one with a message its player learns, and the
+//! job queue's controls, a pause holding across a restart.
+
+#![allow(clippy::unwrap_used)]
+
+use std::sync::Arc;
+use std::time::{Duration, UNIX_EPOCH};
+
+use accounts::Accounts;
+use api::{Api, SessionAuth};
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode, header};
+use axum::response::Response;
+use catalog::{NewLibrary, NewLocation, Probed};
+use context::{Context, ManualClock, SeededRandom};
+use http_body_util::BodyExt;
+use jobs::{BoxFuture, Class, Done, Handler, JobCx, JobError};
+use serde_json::{Value, json};
+use tower::ServiceExt;
+use transcoder_api::{MediaInfo, MediaStream, StreamKind};
+use uuid::Uuid;
+
+const PASSWORD: &str = "correct horse battery";
+const KIND: &str = "test.previews";
+
+/// A kind of job that never gets to run in these tests: the queue isn't
+/// started.
+struct Previews;
+
+impl Handler for Previews {
+    fn kind(&self) -> &'static str {
+        KIND
+    }
+
+    fn run<'a>(&'a self, _: JobCx) -> BoxFuture<'a, Result<Done, JobError>> {
+        Box::pin(async { Ok(Done::Finished) })
+    }
+}
+
+struct Server {
+    _dir: tempfile::TempDir,
+    _media: tempfile::TempDir,
+    db: db::Db,
+    context: Context,
+    accounts: Accounts,
+    catalog: catalog::Catalog,
+    connections: integrations::Connections,
+    api: Api,
+    jobs: jobs::Jobs,
+    work: Uuid,
+}
+
+/// A server with one movie, an MP4 of H.264 and AAC, scanned and probed,
+/// playing as it is, and no transcoder.
+async fn server() -> Server {
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(3)));
+    let mut registry = integrations::Registry::new();
+    registry.register(Arc::new(sources_local::Local)).unwrap();
+    let connections = integrations::Connections::new(
+        context.clone(),
+        db.clone(),
+        registry,
+        integrations::SecretKey::derive(&[1; 32]),
+        dir.path().join("cache/connections"),
+    );
+    let connection = sources_local::this_computer(&connections).await.unwrap();
+    let accounts = Accounts::new(context.clone(), db.clone());
+    let catalog = catalog::Catalog::new(context.clone(), db.clone());
+    let media = tempfile::tempdir().unwrap();
+    let film = media.path().join("Heat (1995).mp4");
+    std::fs::write(&film, vec![7u8; 10_000]).unwrap();
+    let file = std::fs::File::options().write(true).open(&film).unwrap();
+    file.set_modified(UNIX_EPOCH + Duration::from_secs(1_700_000_000)).unwrap();
+    let library = catalog
+        .add_library(NewLibrary {
+            name: "Movies".into(),
+            kind: "movies".into(),
+            language: "en".into(),
+            country: "US".into(),
+            locations: vec![NewLocation { connection, root: media.path().to_str().unwrap().to_owned() }],
+        })
+        .await
+        .unwrap();
+    let location = library.locations[0].id;
+    let scanner = scan::Scanner::new(context.clone(), catalog.clone(), connections.clone());
+    scanner.scan(location, || false).await.unwrap();
+    let info = MediaInfo {
+        container: Some("mp4".into()),
+        duration_ms: Some(600_000),
+        bitrate: Some(4_000_000),
+        streams: vec![
+            MediaStream {
+                index: 0,
+                kind: StreamKind::Video,
+                codec: "h264".into(),
+                width: Some(1920),
+                height: Some(1080),
+                ..MediaStream::default()
+            },
+            MediaStream {
+                index: 1,
+                kind: StreamKind::Audio,
+                codec: "aac".into(),
+                channels: Some(2),
+                ..MediaStream::default()
+            },
+        ],
+        ..MediaInfo::default()
+    };
+    for file in catalog.files_to_probe(location, 1, None, 10).await.unwrap() {
+        let probed =
+            Probed { probe: serde_json::to_string(&info).unwrap(), version: 1, media: playback::probe::summary(&info) };
+        assert!(catalog.probed(&file, &probed).await.unwrap());
+    }
+    let work: Uuid = sqlx::query_scalar("SELECT id FROM works").fetch_one(db.read()).await.unwrap();
+    let jobs = jobs::Jobs::builder(context.clone(), db.clone()).handler(Arc::new(Previews)).build();
+    let api = make_api(&context, &db, &accounts, &catalog, &connections, true);
+    Server { _dir: dir, _media: media, db, context, accounts, catalog, connections, api, jobs, work }
+}
+
+/// The API over the server's parts, with playback or without.
+fn make_api(
+    context: &Context,
+    db: &db::Db,
+    accounts: &Accounts,
+    catalog: &catalog::Catalog,
+    connections: &integrations::Connections,
+    playing: bool,
+) -> Api {
+    let jobs = jobs::Jobs::builder(context.clone(), db.clone()).handler(Arc::new(Previews)).build();
+    let api = Api::new(
+        context.clone(),
+        db.clone(),
+        accounts.clone(),
+        catalog.clone(),
+        connections.clone(),
+        jobs,
+        Arc::new(SessionAuth::new(accounts.clone())),
+    );
+    if !playing {
+        return api;
+    }
+    api.with_playback(playback::Playback::new(
+        context.clone(),
+        db.clone(),
+        catalog.clone(),
+        connections.clone(),
+        playback::Transcoders::new(),
+    ))
+}
+
+impl Server {
+    /// The API made afresh over the same database, as after a restart.
+    fn restart(&self, playing: bool) -> Api {
+        make_api(&self.context, &self.db, &self.accounts, &self.catalog, &self.connections, playing)
+    }
+
+    async fn send(&self, method: Method, uri: &str, cookie: Option<&str>, body: Option<Value>) -> Response {
+        let mut request = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header("x-requested-with", "web")
+            .header(header::USER_AGENT, "Mozilla/5.0 (Macintosh) Firefox/140.0");
+        if let Some(cookie) = cookie {
+            request = request.header(header::COOKIE, cookie);
+        }
+        let body = match body {
+            Some(body) => {
+                request = request.header(header::CONTENT_TYPE, "application/json");
+                Body::from(body.to_string())
+            }
+            None => Body::empty(),
+        };
+        self.api.router().oneshot(request.body(body).unwrap()).await.unwrap()
+    }
+
+    async fn call(&self, method: Method, uri: &str, cookie: &str, body: Option<Value>) -> (StatusCode, Value) {
+        let response = self.send(method, uri, Some(cookie), body).await;
+        (response.status(), json(response).await)
+    }
+
+    /// Plays the movie as the cookie's profile, on a device of its own: the
+    /// session's id.
+    async fn play(&self, cookie: &str, device: u128) -> String {
+        let body = json!({
+            "work": self.work,
+            "device": Uuid::from_u128(device),
+            "profile": {
+                "containers": ["mp4"],
+                "video": [{ "codec": "h264" }],
+                "audio_decode": ["aac"],
+                "hls": { "segments": ["ts"], "variants": true },
+                "seamless_switch": false,
+            },
+        });
+        let (status, decision) = self.call(Method::POST, "/api/v1/play", cookie, Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{decision}");
+        decision["session"].as_str().unwrap().to_owned()
+    }
+
+    async fn sessions(&self, cookie: &str) -> Vec<String> {
+        let (status, list) = self.call(Method::GET, "/api/v1/activity/sessions", cookie, None).await;
+        assert_eq!(status, StatusCode::OK, "{list}");
+        list["items"].as_array().unwrap().iter().map(|s| s["profile"]["name"].as_str().unwrap().to_owned()).collect()
+    }
+}
+
+async fn json(response: Response) -> Value {
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    serde_json::from_slice(&body).unwrap_or(Value::Null)
+}
+
+fn cookie(response: &Response) -> String {
+    let set = response.headers().get(header::SET_COOKIE).unwrap().to_str().unwrap();
+    set.split(';').next().unwrap().to_owned()
+}
+
+/// Sam, the owner; Jordan, an administrator of another account; Priya, a
+/// member: their cookies.
+async fn household(s: &Server) -> (String, String, String) {
+    let code = s.accounts.setup_code().await.unwrap().unwrap();
+    let body = json!({ "code": code, "name": "Sam", "password": PASSWORD });
+    let response = s.send(Method::POST, "/api/v1/auth/setup", None, Some(body)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let sam = cookie(&response);
+    let mut joined = Vec::new();
+    for (name, role) in [("Jordan", "administrator"), ("Priya", "member")] {
+        let (status, made) =
+            s.call(Method::POST, "/api/v1/invitations", &sam, Some(json!({ "role": role, "note": name }))).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        let body = json!({ "code": made["code"], "name": name, "password": PASSWORD });
+        let response = s.send(Method::POST, "/api/v1/auth/invitations/accept", None, Some(body)).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        joined.push(cookie(&response));
+    }
+    let priya = joined.pop().unwrap();
+    let jordan = joined.pop().unwrap();
+    for who in [&sam, &jordan] {
+        let confirm = json!({ "password": PASSWORD });
+        assert_eq!(s.call(Method::POST, "/api/v1/auth/confirm", who, Some(confirm)).await.0, StatusCode::NO_CONTENT);
+    }
+    (sam, jordan, priya)
+}
+
+#[tokio::test]
+async fn the_owner_sees_every_session_and_another_administrator_not_the_owners() {
+    let s = server().await;
+    let (sam, jordan, priya) = household(&s).await;
+    let sams = s.play(&sam, 1).await;
+    s.play(&jordan, 2).await;
+    s.play(&priya, 3).await;
+
+    let mut seen = s.sessions(&sam).await;
+    seen.sort();
+    assert_eq!(seen, ["Jordan", "Priya", "Sam"], "the owner sees everyone's");
+    let mut seen = s.sessions(&jordan).await;
+    seen.sort();
+    assert_eq!(seen, ["Jordan", "Priya"], "another administrator: their own and members', never the owner's");
+
+    let (status, list) = s.call(Method::GET, "/api/v1/activity/sessions", &jordan, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(list["totals"]["playing"], 2, "the totals count only what's shown");
+    let card = &list["items"][0];
+    assert_eq!(card["work"]["title"], "Heat");
+    assert_eq!(card["work"]["library"], "Movies");
+    assert_eq!(card["method"], "direct");
+    assert_eq!(card["device"]["kind"], "browser");
+    assert_eq!(card["copy"]["source"]["video"]["height"], 1080);
+    assert_eq!(card["kbps"], 4000);
+
+    // The owner's session answers as not there to Jordan, and stays.
+    let stop = format!("/api/v1/activity/sessions/{sams}/stop");
+    let (status, body) = s.call(Method::POST, &stop, &jordan, None).await;
+    assert_eq!((status, body["code"].as_str()), (StatusCode::NOT_FOUND, Some("not_found")));
+    assert_eq!(s.sessions(&sam).await.len(), 3);
+
+    // A member isn't let in.
+    let (status, _) = s.call(Method::GET, "/api/v1/activity/sessions", &priya, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = s.call(Method::GET, "/api/v1/jobs", &priya, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn a_session_stopped_with_a_message_tells_its_player() {
+    let s = server().await;
+    let (sam, _, priya) = household(&s).await;
+    let session = s.play(&priya, 3).await;
+    let stop = format!("/api/v1/activity/sessions/{session}/stop");
+
+    let long = json!({ "message": "a".repeat(201) });
+    assert_eq!(s.call(Method::POST, &stop, &sam, Some(long)).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+    let refused = s.send(Method::POST, &stop, Some(&sam), None).await;
+    assert_eq!(refused.status(), StatusCode::NO_CONTENT, "no body is no message");
+    assert!(s.sessions(&sam).await.is_empty(), "the card leaves");
+
+    let session = s.play(&priya, 4).await;
+    let stop = format!("/api/v1/activity/sessions/{session}/stop");
+    let message = json!({ "message": "  Time for bed.\u{202E}  " });
+    assert_eq!(s.call(Method::POST, &stop, &sam, Some(message)).await.0, StatusCode::NO_CONTENT);
+    let report = json!({ "position_ms": 1000, "state": "playing" });
+    let (status, body) =
+        s.call(Method::POST, &format!("/api/v1/playback/{session}/report"), &priya, Some(report)).await;
+    assert_eq!(status, StatusCode::GONE);
+    assert_eq!(body["details"]["stopped_by"], "Sam");
+    assert_eq!(body["details"]["message"], "Time for bed.", "plain text, cleaned");
+    let (status, _) = s.call(Method::POST, &stop, &sam, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "stopped already");
+}
+
+#[tokio::test]
+async fn a_kind_paused_in_tasks_stays_paused_across_a_restart() {
+    let mut s = server().await;
+    let (sam, jordan, _) = household(&s).await;
+    s.jobs.queue(KIND, "", Class::Idle, false).await.unwrap();
+
+    let unknown = s.call(Method::POST, "/api/v1/jobs/kinds/no.such/pause", &sam, None).await;
+    assert_eq!(unknown.0, StatusCode::NOT_FOUND);
+    let pause = format!("/api/v1/jobs/kinds/{KIND}/pause");
+    assert_eq!(s.call(Method::POST, &pause, &jordan, None).await.0, StatusCode::NO_CONTENT);
+
+    // The server starts again.
+    s.api = s.restart(false);
+    let (status, queue) = s.call(Method::GET, &format!("/api/v1/jobs?kind={KIND}"), &sam, None).await;
+    assert_eq!(status, StatusCode::OK, "{queue}");
+    let kind = &queue["waiting"][0];
+    assert_eq!(
+        (kind["kind"].as_str(), kind["why"].as_str(), kind["count"].as_u64()),
+        (Some(KIND), Some("paused"), Some(1))
+    );
+    assert_eq!(kind["paused"]["by"], "Jordan", "who paused it is said");
+    let job = queue["kind"]["items"][0]["id"].as_str().unwrap().to_owned();
+
+    let resume = format!("/api/v1/jobs/kinds/{KIND}/resume");
+    assert_eq!(s.call(Method::POST, &resume, &sam, None).await.0, StatusCode::NO_CONTENT);
+    let run_now = format!("/api/v1/jobs/{job}/run-now");
+    assert_eq!(s.call(Method::POST, &run_now, &sam, None).await.0, StatusCode::NO_CONTENT);
+    let (_, queue) = s.call(Method::GET, "/api/v1/jobs", &sam, None).await;
+    assert_eq!(queue["waiting"][0]["class"], "waiting", "run now moves it to the front");
+    assert!(queue["waiting"][0]["paused"].is_null());
+    let cancel = format!("/api/v1/jobs/{job}");
+    assert_eq!(s.call(Method::DELETE, &cancel, &sam, None).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(s.call(Method::DELETE, &cancel, &sam, None).await.0, StatusCode::NOT_FOUND);
+    let (_, queue) = s.call(Method::GET, "/api/v1/jobs", &sam, None).await;
+    assert!(queue["waiting"].as_array().unwrap().is_empty());
+}

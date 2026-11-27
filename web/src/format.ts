@@ -73,6 +73,12 @@ export function andList(items: readonly string[]): string {
   return t("list.and", { items: items.slice(0, -1).join(t("list.separator")), last: items.at(-1) });
 }
 
+/** A choice as it's said: "A, B or C". */
+export function orList(items: readonly string[]): string {
+  if (items.length <= 1) return items[0] ?? "";
+  return t("list.or", { items: items.slice(0, -1).join(t("list.separator")), last: items.at(-1) });
+}
+
 /** A number with `digits` after the point: "23.4". */
 export function decimal(n: number, digits: number): string {
   return n.toLocaleString(locale(), { minimumFractionDigits: digits, maximumFractionDigits: digits });

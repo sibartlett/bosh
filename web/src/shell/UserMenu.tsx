@@ -16,7 +16,7 @@ type Role = keyof (typeof en)["common"]["roles"];
 /**
  * The user menu (DESIGN.md#menus-and-dialogs), always last in the top bar:
  * who you are, opening Account, with the account's other profiles under
- * it to switch to; Settings (on phones), Light or dark (this browser's)
+ * it to switch to; Activity (for administrators), Settings (on phones), Light or dark (this browser's)
  * and the profile's Theme and fonts; then Sign out.
  */
 export function UserMenu({ me }: { me: Me }) {
@@ -31,6 +31,8 @@ export function UserMenu({ me }: { me: Me }) {
   // "Switched to Alex.", said once the menu has closed.
   const [said, setSaid] = useState("");
   const picks = useQuery({ ...picksQuery, enabled: open });
+  const admin = me.profile.role !== "member";
+  const playing = useQuery({ ...playingQuery, enabled: open && admin });
   const mine = picks.data?.find((p) => p.current);
   const signOut = useMutation({
     mutationFn: () => call(api.POST("/api/v1/auth/sign-out")),
@@ -45,7 +47,7 @@ export function UserMenu({ me }: { me: Me }) {
     trigger.current?.focus();
     setSaid(t("profiles:switcher.switched", { name: now.profile.name }));
     // Stay on the page, unless the new profile can't see it.
-    if (pathname.startsWith("/settings") && now.profile.role === "member") navigate("/", { replace: true });
+    if ((pathname.startsWith("/settings") || pathname.startsWith("/activity")) && now.profile.role === "member") navigate("/", { replace: true });
   };
   useEffect(() => {
     if (!said) return;
@@ -85,6 +87,19 @@ export function UserMenu({ me }: { me: Me }) {
         </Link>
         {picks.data && <Switcher picks={picks.data} onSwitched={switched} onMore={() => setOpen(false)} />}
         <hr className="my-1 border-line" />
+        {/* Activity, for administrators, with what's playing once administration is confirmed. */}
+        {admin && (
+          <Link
+            className={cx(menuItemClass, "group")}
+            to="/activity"
+            aria-current={pathname.startsWith("/activity") ? "page" : undefined}
+            onClick={() => setOpen(false)}
+          >
+            <span className="shrink-0">{t("activity")}</span>
+            {!!playing.data && <span className="ml-auto text-xs text-muted">{t("activityPlaying", { count: playing.data })}</span>}
+            <Icon name="right" className={cx("size-5 shrink-0 text-muted", !playing.data && "ml-auto")} />
+          </Link>
+        )}
         <Link className={cx(menuItemClass, "wide:hidden")} to="/settings" onClick={() => setOpen(false)}>
           <Icon name="settings" className="size-5" />
           {t("settings")}
@@ -129,6 +144,21 @@ export function UserMenu({ me }: { me: Me }) {
     </div>
   );
 }
+
+/**
+ * How many sessions Activity shows, for its row: asked without Confirm
+ * it's you (straight through `fetch`, not `api`), so opening the menu
+ * never asks for the password; unconfirmed, there's no count.
+ */
+const playingQuery = {
+  queryKey: ["activity", "sessions", "count"],
+  queryFn: async (): Promise<number> => {
+    const response = await globalThis.fetch("/api/v1/activity/sessions", { headers: { "X-Requested-With": "web" }, credentials: "same-origin" });
+    if (!response.ok) return 0;
+    const body = (await response.json()) as { items?: unknown[] };
+    return Array.isArray(body.items) ? body.items.length : 0;
+  },
+} as const;
 
 /** The row holds four; with more, three and More, which opens "Who's watching?". */
 const ROOM = 4;

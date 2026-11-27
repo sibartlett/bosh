@@ -62,6 +62,8 @@ function signedIn(more: Record<string, Handler> = {}, who: object = me) {
     "GET /api/v1/me": () => ({ status: 200, body: who }),
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
     "GET /api/v1/activity/server": () => ({ status: 200, body: numbers }),
+    // The head counts what's playing, on every tab.
+    "GET /api/v1/activity/sessions": () => ({ status: 200, body: { items: [], totals: { playing: 0, paused: 0, kbps: 0, away_kbps: 0, transcoder: 0, converting_video: 0 } } }),
     "GET /api/v1/activity/dashboard": (_, url) => {
       asked.push(url.search);
       return { status: 200, body: { range: url.searchParams.get("range") ?? "24h", buckets: day24(), video_limit: 4, hardware_share: 0.91, minutes_at_limit: 12 } };
@@ -91,7 +93,9 @@ afterEach(() => {
 
 test("the dashboard's charts say what matters, read out under the arrow keys, and change range", async () => {
   const { asked } = signedIn();
+  // Activity opens on Now playing; the Dashboard is a tab of it.
   start("/activity");
+  await userEvent.click(await screen.findByRole("link", { name: "Dashboard" }));
   await waitFor(() => expect(at.current).toBe("/activity/dashboard"));
   expect(await screen.findByRole("heading", { level: 1, name: "Activity" })).toBeTruthy();
   const streams = await screen.findByRole("region", { name: "Sessions, by how they play" });

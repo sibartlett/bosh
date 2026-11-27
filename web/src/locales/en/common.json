@@ -81,6 +81,7 @@
   },
   "list": {
     "and": "{{items}} and {{last}}",
+    "or": "{{items}} or {{last}}",
     "separator": ", "
   },
   "size": {

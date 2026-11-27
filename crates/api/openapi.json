@@ -1472,6 +1472,135 @@
         "x-access": "admin_session"
       }
     },
+    "/api/v1/activity/sessions": {
+      "get": {
+        "tags": [
+          "activity"
+        ],
+        "summary": "The play sessions the caller may see in Activity, newest first, with\ntheir totals: the owner sees everyone's; another administrator,\nmembers' accounts' and their own account's.",
+        "operationId": "list_activity_sessions",
+        "responses": {
+          "200": {
+            "description": "The sessions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivitySessions"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/activity/sessions/{id}/stop": {
+      "post": {
+        "tags": [
+          "activity"
+        ],
+        "summary": "Stops a play session, with an optional message its player shows as it\nstops (\"Simon stopped this: Time for bed.\"); a Jellyfin app gets it as\nJellyfin's message where the app shows messages, then the stop. A\nsession the caller can't see answers as not there.",
+        "operationId": "stop_activity_session",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The session",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StopBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Stopped"
+          },
+          "400": {
+            "description": "The body isn't a stop",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such session, or one the caller doesn't see",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The message is longer than 200 characters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
     "/api/v1/auth/confirm": {
       "post": {
         "tags": [
@@ -3314,6 +3443,285 @@
           },
           "409": {
             "description": "`invitation_gone`: it was used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/jobs": {
+      "get": {
+        "tags": [
+          "activity"
+        ],
+        "summary": "The server's job queue: what runs and what it holds; what waits, by\nclass and kind, with how many and why; what waits out a failure; and\nthe scheduler's next runs. With `kind`, that kind's next jobs too.",
+        "operationId": "list_jobs",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "A kind whose jobs waiting to list.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The queue",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobsAnswer"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/jobs/kinds/{kind}/pause": {
+      "post": {
+        "tags": [
+          "activity"
+        ],
+        "summary": "Pauses a kind: its jobs wait, those running finish. The pause is kept,\nso it holds across restarts until someone resumes it; who paused it and\nwhen is said. Pausing one paused already changes nothing.",
+        "operationId": "pause_job_kind",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "The kind",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Paused"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such kind",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/jobs/kinds/{kind}/resume": {
+      "post": {
+        "tags": [
+          "activity"
+        ],
+        "summary": "Resumes a kind paused: its jobs run again in their turn.",
+        "operationId": "resume_job_kind",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "The kind",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Resumed"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such kind",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/jobs/{id}": {
+      "delete": {
+        "tags": [
+          "activity"
+        ],
+        "summary": "Cancels a job: one waiting goes; one running stops at its next\ncheckpoint and starts over when it's next needed, as a cancelled job is\nqueued again then.",
+        "operationId": "cancel_job",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The job",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Cancelled"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such job (finished, or cancelled)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/jobs/{id}/run-now": {
+      "post": {
+        "tags": [
+          "activity"
+        ],
+        "summary": "Runs a job now: it moves to the front, as what someone is waiting on\n(Waiting), and one waiting out a failure tries at once.",
+        "operationId": "run_job_now",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The job",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Moved to the front"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such job (finished, or cancelled)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5839,7 +6247,7 @@
             }
           },
           "410": {
-            "description": "The session ended",
+            "description": "The session ended. Stopped by an administrator in Activity, `details.stopped_by` names them and `details.message` is their message (plain text, or null)",
             "content": {
               "application/json": {
                 "schema": {
@@ -9538,6 +9946,353 @@
           }
         }
       },
+      "ActivityCopy": {
+        "type": "object",
+        "description": "The copy it plays.",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SourceView",
+                "description": "Its file as it is, where it was read."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ActivityDevice": {
+        "type": "object",
+        "description": "What a session plays on.",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "app": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A Jellyfin app's name and version (\"Swiftfin 1.3\")."
+          },
+          "cast_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ActivityProfile",
+                "description": "For a cast, who cast it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DeviceKind"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its name, as the app or cast device says it; null for a browser,\nnamed from `user_agent`."
+          },
+          "user_agent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A browser's user agent."
+          }
+        }
+      },
+      "ActivityProfile": {
+        "type": "object",
+        "description": "A profile, as Activity names it.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "picture": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its picture's address; null for none."
+          }
+        }
+      },
+      "ActivityQuality": {
+        "type": "object",
+        "description": "The quality chosen, and what plays.",
+        "required": [
+          "chosen",
+          "playing"
+        ],
+        "properties": {
+          "chosen": {
+            "$ref": "#/components/schemas/QualityName"
+          },
+          "playing": {
+            "$ref": "#/components/schemas/QualityName"
+          }
+        }
+      },
+      "ActivitySession": {
+        "type": "object",
+        "description": "A play session, as Activity's card shows it.",
+        "required": [
+          "id",
+          "profile",
+          "device",
+          "work",
+          "position_ms",
+          "state",
+          "started",
+          "method",
+          "reasons",
+          "quality",
+          "copy"
+        ],
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The address it plays from, where known."
+          },
+          "copy": {
+            "$ref": "#/components/schemas/ActivityCopy"
+          },
+          "device": {
+            "$ref": "#/components/schemas/ActivityDevice"
+          },
+          "duration_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "home": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether it plays from the home network; null when not known."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kbps": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "What it sends now, in kbps (its stream's bitrate while it plays, 0\npaused); null when not known.",
+            "minimum": 0
+          },
+          "method": {
+            "$ref": "#/components/schemas/PlayMethod"
+          },
+          "output": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OutputAnswer",
+                "description": "What the stream sends; null for `direct`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "position_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Where it is now, in milliseconds."
+          },
+          "profile": {
+            "$ref": "#/components/schemas/ActivityProfile"
+          },
+          "quality": {
+            "$ref": "#/components/schemas/ActivityQuality"
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Why it plays this way, as `/play`'s decision's keys."
+          },
+          "started": {
+            "type": "string",
+            "description": "When it started (RFC 3339)."
+          },
+          "state": {
+            "$ref": "#/components/schemas/ActivityState"
+          },
+          "work": {
+            "$ref": "#/components/schemas/ActivityWorkView"
+          }
+        }
+      },
+      "ActivitySessions": {
+        "type": "object",
+        "description": "The play sessions the caller may see, newest first, with their totals.",
+        "required": [
+          "items",
+          "totals"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActivitySession"
+            }
+          },
+          "totals": {
+            "$ref": "#/components/schemas/ActivityTotals"
+          }
+        }
+      },
+      "ActivityState": {
+        "type": "string",
+        "enum": [
+          "playing",
+          "paused",
+          "buffering"
+        ]
+      },
+      "ActivityTotals": {
+        "type": "object",
+        "description": "The totals over the sessions listed: nothing of those left out.",
+        "required": [
+          "playing",
+          "paused",
+          "kbps",
+          "away_kbps",
+          "transcoder",
+          "converting_video"
+        ],
+        "properties": {
+          "away_kbps": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "converting_video": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "kbps": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What they send now, in kbps, and of it what goes away from home.",
+            "minimum": 0
+          },
+          "paused": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "playing": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Sessions, paused ones among them.",
+            "minimum": 0
+          },
+          "transcoder": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Sessions through the transcoder, and of them those converting video.",
+            "minimum": 0
+          }
+        }
+      },
+      "ActivityWorkView": {
+        "type": "object",
+        "description": "What plays.",
+        "required": [
+          "id",
+          "kind",
+          "title"
+        ],
+        "properties": {
+          "episode": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`movie`, `episode`, `video`, …"
+          },
+          "library": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The library it's in."
+          },
+          "picture": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its picture's address, a backdrop or still (the show's for an\nepisode without its own); null for none."
+          },
+          "season": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "show": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An episode's show, season and number."
+          },
+          "title": {
+            "type": "string"
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
       "AddDevice": {
         "type": "object",
         "description": "A device to add.",
@@ -10883,6 +11638,17 @@
           }
         }
       },
+      "ClassName": {
+        "type": "string",
+        "description": "A job's class.",
+        "enum": [
+          "waiting",
+          "live",
+          "new",
+          "upkeep",
+          "idle"
+        ]
+      },
       "CloseCallInfo": {
         "type": "object",
         "description": "A work matched by a close call (scanning.md#needs-a-match).",
@@ -10972,6 +11738,34 @@
             "type": "integer",
             "description": "Every close call: more than are listed when there are over 100.",
             "minimum": 0
+          }
+        }
+      },
+      "ComingView": {
+        "type": "object",
+        "description": "One of the scheduler's next runs.",
+        "required": [
+          "kind",
+          "at"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "description": "When (RFC 3339)."
+          },
+          "kind": {
+            "type": "string",
+            "description": "The job it queues."
+          },
+          "subject": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubjectView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -11602,6 +12396,15 @@
           }
         }
       },
+      "DeviceKind": {
+        "type": "string",
+        "enum": [
+          "browser",
+          "jellyfin",
+          "cast",
+          "airplay"
+        ]
+      },
       "DiskHolds": {
         "type": "object",
         "description": "What Bosh keeps in a folder on a disk.",
@@ -11758,7 +12561,9 @@
           "scan_finished",
           "work_changed",
           "backups_changed",
-          "profile_changed"
+          "profile_changed",
+          "activity_session",
+          "playback_stopped"
         ]
       },
       "FieldInfo": {
@@ -12466,6 +13271,121 @@
           }
         }
       },
+      "JobView": {
+        "type": "object",
+        "description": "A job waiting.",
+        "required": [
+          "id",
+          "kind",
+          "class",
+          "queued",
+          "attempts"
+        ],
+        "properties": {
+          "attempts": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Failures so far.",
+            "minimum": 0
+          },
+          "class": {
+            "$ref": "#/components/schemas/ClassName"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The last failure's reason."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it may run next, waiting out a failure or a later time (RFC\n3339); null for as soon as it can."
+          },
+          "queued": {
+            "type": "string",
+            "description": "When it was queued (RFC 3339)."
+          },
+          "subject": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubjectView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "JobsAnswer": {
+        "type": "object",
+        "description": "The queue, as Tasks shows it.",
+        "required": [
+          "running",
+          "waiting",
+          "retrying",
+          "retrying_total",
+          "coming"
+        ],
+        "properties": {
+          "coming": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ComingView"
+            },
+            "description": "The scheduler's next runs, the soonest first."
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/KindJobs",
+                "description": "With `?kind=`, that kind's jobs waiting, in the order they'll run."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "retrying": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JobView"
+            },
+            "description": "What waits out a failure, the soonest try first (50 at most)."
+          },
+          "retrying_total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many wait out a failure in all.",
+            "minimum": 0
+          },
+          "running": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RunningView"
+            },
+            "description": "What runs now, the oldest first."
+          },
+          "waiting": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KindView"
+            },
+            "description": "What waits, by class in order, each with its kinds."
+          }
+        }
+      },
       "KeptOut": {
         "type": "object",
         "description": "What keeping plays for a time would remove now.",
@@ -12539,6 +13459,83 @@
           },
           "needed": {
             "type": "boolean"
+          }
+        }
+      },
+      "KindJobs": {
+        "type": "object",
+        "description": "A kind's jobs waiting, in the order they'll run.",
+        "required": [
+          "kind",
+          "items",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JobView"
+            }
+          },
+          "kind": {
+            "type": "string"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many wait in all.",
+            "minimum": 0
+          }
+        }
+      },
+      "KindView": {
+        "type": "object",
+        "description": "A kind's jobs waiting in a class.",
+        "required": [
+          "class",
+          "kind",
+          "count",
+          "why"
+        ],
+        "properties": {
+          "class": {
+            "$ref": "#/components/schemas/ClassName"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "kind": {
+            "type": "string"
+          },
+          "paused": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PausedView",
+                "description": "Set while the kind is paused."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resource": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For `turn`, the resource it waits for."
+          },
+          "until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For `later`, when the first may run (RFC 3339)."
+          },
+          "why": {
+            "$ref": "#/components/schemas/WhyName"
           }
         }
       },
@@ -13589,6 +14586,26 @@
           }
         },
         "additionalProperties": false
+      },
+      "PausedView": {
+        "type": "object",
+        "description": "Who paused a kind, and when.",
+        "required": [
+          "since"
+        ],
+        "properties": {
+          "by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The profile's name; null when not known (a profile since deleted)."
+          },
+          "since": {
+            "type": "string",
+            "description": "When (RFC 3339)."
+          }
+        }
       },
       "PersonDetail": {
         "type": "object",
@@ -15644,6 +16661,46 @@
           "recently_added"
         ]
       },
+      "RunningView": {
+        "type": "object",
+        "description": "A job running.",
+        "required": [
+          "id",
+          "kind",
+          "class",
+          "holds"
+        ],
+        "properties": {
+          "class": {
+            "$ref": "#/components/schemas/ClassName"
+          },
+          "holds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What it holds: its turn with a service, a disk's slot, the\nprocessor (`cpu`), named by resource."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "Its kind: `scan.location`, `metadata.match`, …"
+          },
+          "subject": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubjectView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "SampleView": {
         "type": "object",
         "description": "The numbers at one moment.",
@@ -16412,6 +17469,141 @@
           }
         ],
         "description": "How a Jellyfin app signed in."
+      },
+      "SourceAudioView": {
+        "type": "object",
+        "required": [
+          "codec"
+        ],
+        "properties": {
+          "channels": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "codec": {
+            "type": "string"
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "SourceVideoView": {
+        "type": "object",
+        "required": [
+          "codec",
+          "dynamic_range"
+        ],
+        "properties": {
+          "codec": {
+            "type": "string"
+          },
+          "dv_profile": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "dynamic_range": {
+            "type": "string",
+            "description": "`sdr`, `hdr10`, `hdr10plus`, `hlg` or `dolby_vision`."
+          },
+          "height": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "width": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "SourceView": {
+        "type": "object",
+        "description": "A copy's file as it is.",
+        "properties": {
+          "audio": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SourceAudioView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "container": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kbps": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "video": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SourceVideoView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "StopBody": {
+        "type": "object",
+        "description": "How a session is stopped.",
+        "properties": {
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A message the player shows as it stops: plain text (never HTML or\nMarkdown), 200 characters at most, its control and direction\ncharacters taken out. A cast device shows none."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SubjectView": {
+        "type": "object",
+        "description": "What a job is for.",
+        "properties": {
+          "library": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The library it's for."
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The location's folder it's for."
+          }
+        }
       },
       "SubtitleDelivery": {
         "type": "string",
@@ -17255,6 +18447,19 @@
           }
         }
       },
+      "WhyName": {
+        "type": "string",
+        "description": "Why a kind's jobs wait.",
+        "enum": [
+          "paused",
+          "not_run",
+          "later",
+          "playback",
+          "quiet",
+          "turn",
+          "ready"
+        ]
+      },
       "WorkDetail": {
         "type": "object",
         "description": "A work, as its page shows it.",
@@ -17651,7 +18856,7 @@
     },
     {
       "name": "activity",
-      "description": "Activity, for administrators: the server's numbers, the dashboard and History"
+      "description": "Activity, for administrators: the play sessions now and stopping one, the job queue, the server's numbers, the dashboard and History"
     }
   ],
   "x-websockets": {
