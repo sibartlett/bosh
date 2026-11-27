@@ -149,15 +149,22 @@ async fn live_tv_through_the_api_within_each_profiles_limits() {
     let s = server().await;
     // Added through the API, and its lineup read.
     let address = format!("{}/list.m3u", s.base);
+    // A limit that can't be used is refused before anything is added.
+    let body =
+        json!({ "integration": "m3u", "name": "IPTV", "settings": { "address": address }, "connection_limit": 0 });
+    let (status, _) = s.json("owner", Method::POST, "/api/v1/live/providers", Some(body)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(s.get("owner", "/api/v1/live/providers").await.1["items"], json!([]));
     let (status, added) = s
         .json(
             "owner",
             Method::POST,
             "/api/v1/live/providers",
-            Some(json!({ "integration": "m3u", "name": "IPTV", "settings": { "address": address } })),
+            Some(json!({ "integration": "m3u", "name": "IPTV", "settings": { "address": address }, "connection_limit": 2 })),
         )
         .await;
     assert_eq!(status, StatusCode::CREATED, "{added}");
+    assert_eq!(added["provider"]["connection_limit"], 2, "set as it's added, in the one call");
     let id: Uuid = added["provider"]["id"].as_str().unwrap().parse().unwrap();
     assert_eq!(added["facts"][0]["key"], "live.lineup");
     s.live.refresh(id).await.unwrap();
@@ -242,6 +249,37 @@ async fn live_tv_through_the_api_within_each_profiles_limits() {
     assert_eq!(s.names("kid", "/api/v1/live/channels").await, ["Nick Jr"]);
     let (_, lineup) = s.get("owner", "/api/v1/live/lineup?state=hidden").await;
     assert_eq!((lineup["total"].as_i64(), lineup["counts"]["all"].as_i64()), (Some(1), Some(4)));
+
+    // Everything matching, but the channels unticked after choosing it.
+    let body = json!({ "all_matching": {}, "except": [film], "hidden": true });
+    let (status, changed) = s.json("owner", Method::POST, "/api/v1/live/lineup/bulk", Some(body)).await;
+    assert_eq!((status, changed["changed"].as_i64()), (StatusCode::OK, Some(3)), "{changed}");
+    assert_eq!(s.names("sam", "/api/v1/live/channels").await, ["Film4 HD"]);
+    let body = json!({ "all_matching": { "state": "hidden" }, "hidden": false });
+    let (status, changed) = s.json("owner", Method::POST, "/api/v1/live/lineup/bulk", Some(body)).await;
+    assert_eq!((status, changed["changed"].as_i64()), (StatusCode::OK, Some(3)), "{changed}");
+
+    // Groups hidden and shown many at once, as a region's Hide all.
+    let news = groups["items"][2]["id"].as_str().unwrap().to_owned();
+    let body = json!({ "ids": [movies, news], "hidden": true });
+    let (status, _) = s.send("owner", Method::POST, "/api/v1/live/admin/groups/bulk", Some(body.clone())).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, shown) = s.get("sam", "/api/v1/live/groups").await;
+    let names: Vec<&str> = shown["items"].as_array().unwrap().iter().map(|g| g["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["Kids"]);
+    assert_eq!(
+        s.send("sam", Method::POST, "/api/v1/live/admin/groups/bulk", Some(body)).await.0,
+        StatusCode::FORBIDDEN
+    );
+    let body = json!({ "ids": [movies, news, Uuid::nil()], "hidden": false });
+    let (status, _) = s.send("owner", Method::POST, "/api/v1/live/admin/groups/bulk", Some(body)).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "one no longer there is passed over");
+    let (_, shown) = s.get("sam", "/api/v1/live/groups").await;
+    assert_eq!(shown["items"].as_array().unwrap().len(), 3);
+    let many: Vec<Uuid> = (0..5_001).map(Uuid::from_u128).collect();
+    let body = json!({ "ids": many, "seen": true });
+    let (status, _) = s.send("owner", Method::POST, "/api/v1/live/admin/groups/bulk", Some(body)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 
     let (status, settings) = s.get("owner", "/api/v1/live/settings").await;
     assert_eq!((status, settings["days_ahead"].as_i64()), (StatusCode::OK, Some(7)));

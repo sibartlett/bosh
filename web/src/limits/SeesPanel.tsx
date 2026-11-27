@@ -9,7 +9,8 @@ import { useEffect, useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { count, date } from "../format";
 import { cx, Icon, Problem, Skeleton, type IconName } from "../ui";
-import { checkQuery, seesQuery, type CheckedWork, type SeesLine } from "./data";
+import { LiveSeesLine } from "../live/LiveLimits";
+import { checkQuery, limitsQuery, seesQuery, type CheckedWork, type SeesLine } from "./data";
 import { partId, type Part } from "./LimitsEditor";
 
 const lineIcons: Record<string, IconName> = {
@@ -34,6 +35,7 @@ export function LimitsLayout({ main, panel }: { main: ReactNode; panel: ReactNod
 export function SeesPanel({ profile, name }: { profile: string; name: string }) {
   const { t } = useTranslation("limits");
   const sees = useQuery({ ...seesQuery(profile), placeholderData: keepPreviousData });
+  const own = useQuery(limitsQuery(profile));
   const heading = useId();
   return (
     <aside aria-labelledby={heading} className="flex flex-col gap-4 rounded-lg border border-line bg-sunken p-5">
@@ -56,7 +58,7 @@ export function SeesPanel({ profile, name }: { profile: string; name: string }) 
               />
             </span>
           </div>
-          <Lines lines={sees.data.lines} />
+          <Lines lines={sees.data.lines} extra={own.data?.role === "member" && <LiveSeesLine limits={own.data.limits} top={own.data.within?.limits} />} />
           {sees.data.within && (
             <div className="flex flex-col gap-2 border-t border-line pt-3">
               <p className="text-sm font-semibold text-ink-soft">{t("sees.within", { main: sees.data.within.name })}</p>
@@ -71,7 +73,7 @@ export function SeesPanel({ profile, name }: { profile: string; name: string }) 
   );
 }
 
-function Lines({ lines }: { lines: SeesLine[] }) {
+function Lines({ lines, extra }: { lines: SeesLine[]; extra?: ReactNode }) {
   return (
     <ul className="flex flex-col gap-2">
       {lines.map((line, n) => (
@@ -80,6 +82,7 @@ function Lines({ lines }: { lines: SeesLine[] }) {
           <span>{line.kind === "age" ? withDates(line.text) : line.text}</span>
         </li>
       ))}
+      {extra}
     </ul>
   );
 }
@@ -101,7 +104,7 @@ export function withDates(text: string): string {
 /** On a phone, a line of links to the editor's parts. */
 function Jump({ profile }: { profile: string }) {
   const { t } = useTranslation("limits");
-  const parts: Part[] = ["libraries", "age", "labels", "playing"];
+  const parts: Part[] = ["libraries", "age", "labels", "playing", "live"];
   const go = (part: Part) => {
     const heading = document.getElementById(partId(profile, part));
     if (!heading) return;

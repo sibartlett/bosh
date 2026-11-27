@@ -768,6 +768,7 @@ fn live_tv_groups_and_guides() -> OpenApiRouter<AppState> {
         .routes(routes!(live_tv::admin_groups))
         .routes(routes!(live_tv::change_group))
         .routes(routes!(live_tv::merge_groups))
+        .routes(routes!(live_tv::change_groups))
         .routes(routes!(live_tv::order_groups))
         .routes(routes!(live_tv::guides))
         .routes(routes!(live_tv::order_guides))

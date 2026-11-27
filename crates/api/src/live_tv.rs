@@ -114,6 +114,9 @@ pub(crate) struct NewProvider {
     /// Its settings, as its integration's form has them; secrets included.
     #[schema(value_type = Object)]
     settings: serde_json::Value,
+    /// Connections at most, 1 to 1,000, set as it's added: an M3U playlist
+    /// says nothing of its own. Left out, the provider's own.
+    connection_limit: Option<i64>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -150,6 +153,10 @@ pub(crate) async fn add_provider(
         Some(integration) if integration.roles().contains(&Role::LiveProvider) => integration.clone(),
         _ => return ApiError::invalid("integration", "connections.noSuchIntegration").into_response(),
     };
+    // Checked before it's added, so a limit refused never leaves it half set.
+    if request.connection_limit.is_some_and(|l| !(1..=1000).contains(&l)) {
+        return ApiError::invalid("connection_limit", "liveTv.invalid.newLimit").into_response();
+    }
     let name = request.name.unwrap_or_else(|| integration.id().to_owned());
     let adding = tokio::spawn({
         let connections = state.connections.clone();
@@ -165,6 +172,15 @@ pub(crate) async fn add_provider(
     };
     if let Err(err) = live.adopt().await {
         return failed(err);
+    }
+    // Checked above, so only the database can refuse it. It's added all the
+    // same (an error would have it added twice on a retry); the answer's
+    // provider shows the limit it has.
+    if let Some(limit) = request.connection_limit {
+        let change = ProviderChange { connection_limit: Some(limit), ..ProviderChange::default() };
+        if let Err(err) = live.change_provider(info.id, change).await {
+            tracing::error!("a new provider's connection limit can't be set: {err}");
+        }
     }
     if let Err(err) = state.jobs.queue(live::REFRESH, &info.id.to_string(), jobs::Class::Waiting, true).await {
         tracing::error!("a provider's refresh can't be queued: {err}");
@@ -553,6 +569,10 @@ pub(crate) struct Bulk {
     /// …or all matching this filter.
     #[schema(value_type = Option<Object>)]
     all_matching: Option<EditorFilterBody>,
+    /// With `all_matching`: these channels are left out (unticked after
+    /// choosing everything matching).
+    #[serde(default)]
+    except: Vec<Uuid>,
     hidden: Option<bool>,
     /// Put in this group, by hand.
     group: Option<Uuid>,
@@ -602,7 +622,10 @@ pub(crate) async fn bulk(
             let filter =
                 EditorFilter { provider: f.provider, region: f.region, group: f.group, state: f.state, q: f.q };
             match live.matching(&filter).await {
-                Ok(ids) => ids,
+                Ok(ids) => {
+                    let except: std::collections::HashSet<Uuid> = bulk.except.iter().copied().collect();
+                    ids.into_iter().filter(|id| !except.contains(id)).collect()
+                }
                 Err(err) => return failed(err),
             }
         }
@@ -830,6 +853,52 @@ pub(crate) async fn change_group(
         read_guides_again(&state, &live).await;
     }
     answer(done)
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct GroupsChange {
+    /// At most 5,000.
+    ids: Vec<Uuid>,
+    /// Hide them, or show them; left out, they stay.
+    hidden: Option<bool>,
+    /// Looked over: no longer new.
+    #[serde(default)]
+    seen: bool,
+}
+
+/// Hides, shows or marks seen many groups at once: a region's Show all or
+/// Hide all, new groups looked over. Ids no longer there are passed over.
+#[utoipa::path(
+    post, path = "/live/admin/groups/bulk", operation_id = "change_live_groups", tag = "live",
+    request_body = GroupsChange,
+    responses(
+        (status = 204, description = "Changed"),
+        (status = 400, description = "The body isn't a change", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator, or administration needs confirming", body = ApiError),
+        (status = 422, description = "Too many at once", body = ApiError),
+        (status = 503, description = "The server has no Live TV", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn change_groups(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    request: Result<Json<GroupsChange>, JsonRejection>,
+) -> Response {
+    let live = take!(admin_live(&state, &headers).await);
+    let Ok(Json(change)) = request else { return not_a_body() };
+    let shows = change.hidden == Some(false);
+    match live.change_groups(&change.ids, change.hidden, change.seen).await {
+        Ok(()) => {
+            if shows {
+                read_guides_again(&state, &live).await;
+            }
+            StatusCode::NO_CONTENT.into_response()
+        }
+        Err(err) => failed(err),
+    }
 }
 
 #[derive(Deserialize, ToSchema)]

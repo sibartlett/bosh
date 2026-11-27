@@ -120,7 +120,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
           >
             {t("skipToContent")}
           </a>
-          <Sidebar libraries={items} />
+          <Sidebar libraries={items} admin={isAdmin(me)} />
           <div className="flex min-w-0 flex-col">
             <TopBar me={me} />
             {/* Always in the page, so what fills it is heard. */}
@@ -154,8 +154,26 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
 const navItem =
   "flex min-h-11 items-center gap-3 rounded-md px-3 text-base text-ink-soft no-underline hover:bg-well hover:text-ink [&[aria-current]]:bg-tint [&[aria-current]]:font-semibold [&[aria-current]]:text-primary-strong";
 
-function Sidebar({ libraries }: { libraries: Library[] }) {
+/**
+ * Live TV for an administrator while no provider is set up: the entry that
+ * leads to setting it up (DESIGN.md#live-tv, "No provider"). Members don't
+ * see Live TV until there's a provider. Asked as the profile, so it never
+ * asks to confirm administration.
+ */
+function useLiveSetUp(admin: boolean): boolean {
+  const groups = useQuery({
+    queryKey: ["live", "groups"],
+    queryFn: () => call(api.GET("/api/v1/live/groups")),
+    enabled: admin,
+    retry: false,
+    staleTime: 60_000,
+  });
+  return admin && groups.data !== undefined && groups.data.items.length === 0;
+}
+
+function Sidebar({ libraries, admin }: { libraries: Library[]; admin: boolean }) {
   const { t } = useTranslation("shell");
+  const setUp = useLiveSetUp(admin);
   return (
     <aside
       data-tv="rail"
@@ -174,6 +192,12 @@ function Sidebar({ libraries }: { libraries: Library[] }) {
         {libraries.map((library) => (
           <LibraryLink key={library.id} library={library} />
         ))}
+        {setUp && (
+          <NavLink to="/live" className={cx(navItem, "mt-4")}>
+            <Icon name="antenna" className="size-5" />
+            {t("liveTv")}
+          </NavLink>
+        )}
       </nav>
       <NavLink to="/settings" className={cx(navItem, "mt-auto")}>
         <Icon name="settings" className="size-5" />

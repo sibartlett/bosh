@@ -1,0 +1,315 @@
+// Adding a provider (DESIGN.md#settings--live-tv, "Add a provider"): the
+// kind as three cards, then its form: Xtream's server and sign-in; an M3U
+// playlist by address or by a file on the server; an HDHomeRun found on
+// the network, or by its address. Test says what it found. A large lineup
+// (live.md#a-large-lineup) adds a second step, choosing what to bring in.
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState, type FormEvent } from "react";
+import { useTranslation } from "react-i18next";
+import { Link, useNavigate, useParams } from "react-router";
+import { api, call } from "../api";
+import { Segmented } from "../account/parts";
+import { count } from "../format";
+import { AreaHead, asError, fieldError } from "../settings/common";
+import { connectionsQuery } from "../settings/tmdb";
+import { Button, buttonClass, cx, Field, Icon, Notice, NumberStepper, Problem, Spinner } from "../ui";
+import { discoverQuery, factsLine, isKind, isLarge, KINDS, LARGE, lineupOf, liveKey, type Fact, type Kind } from "./data";
+import { kindIcon, Steps } from "./parts";
+
+type Source = "address" | "file";
+
+export function AddProvider() {
+  const { t } = useTranslation("live");
+  const params = useParams();
+  const navigate = useNavigate();
+  const client = useQueryClient();
+  const kind: Kind = isKind(params.kind) ? params.kind : "xtream";
+  const [fields, setFields] = useState<Record<string, string>>({});
+  const [source, setSource] = useState<Source>("address");
+  const [limit, setLimit] = useState(1);
+  const [tuner, setTuner] = useState<string | null>(null);
+  const [manual, setManual] = useState(false);
+  const [missing, setMissing] = useState<string[]>([]);
+  const connections = useQuery(connectionsQuery);
+  const found = useQuery({ ...discoverQuery, enabled: kind === "hdhomerun" });
+  const added = new Set(
+    (connections.data?.items ?? []).filter((c) => c.integration === "hdhomerun").map((c) => String((c.config as Record<string, unknown>).device_id ?? "")),
+  );
+  const tuners = found.data?.items ?? [];
+  // The first one not yet added is picked to start with.
+  const chosenTuner = tuners.find((x) => x.device_id === tuner && !added.has(x.device_id)) ?? (tuner === null ? (tuners.find((x) => !added.has(x.device_id)) ?? null) : null);
+  const set = (name: string, value: string) => {
+    setFields({ ...fields, [name]: value });
+    setMissing(missing.filter((m) => m !== name));
+    test.reset();
+  };
+  const settings = (): Record<string, string> | null => {
+    const v = (name: string) => (fields[name] ?? "").trim();
+    const need = (names: string[]) => {
+      const empty = names.filter((n) => !v(n));
+      setMissing(empty);
+      return empty.length === 0;
+    };
+    switch (kind) {
+      case "xtream":
+        return need(["server", "username", "password"]) ? { server: v("server"), username: v("username"), password: v("password") } : null;
+      case "m3u":
+        return need([source]) ? { [source]: v(source) } : null;
+      case "hdhomerun":
+        if (!manual && chosenTuner) return { address: chosenTuner.address, device_id: chosenTuner.device_id };
+        return need(["address"]) ? { address: v("address") } : null;
+    }
+  };
+  const test = useMutation({
+    mutationFn: (body: Record<string, string>) => call(api.POST("/api/v1/live/providers/test", { body: { integration: kind, settings: body as Record<string, never> } })),
+  });
+  const tested = test.data ? lineupOf(test.data.facts as Fact[]) : null;
+  const large = tested ? isLarge(tested.channels, tested.groups) : false;
+  const add = useMutation({
+    // One call: a limit set after would leave it added on its own if it failed.
+    mutationFn: (body: Record<string, string>) =>
+      call(
+        api.POST("/api/v1/live/providers", {
+          body: {
+            integration: kind,
+            name: (fields.name ?? "").trim() || null,
+            settings: body as Record<string, never>,
+            connection_limit: kind === "m3u" ? limit : undefined,
+          },
+        }),
+      ),
+    onSuccess: (answer) => {
+      void client.invalidateQueries({ queryKey: liveKey });
+      void client.invalidateQueries({ queryKey: connectionsQuery.queryKey });
+      const p = answer.provider;
+      if (p.choosing || isLarge(p.channels, p.groups)) {
+        navigate(`/settings/live-tv/providers/${p.id}/choose`, { state: { added: true } });
+      } else {
+        navigate("/settings/live-tv", { state: { flash: t("add.added", { name: p.name }) } });
+      }
+    },
+  });
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    const body = settings();
+    if (body && !add.isPending) add.mutate(body);
+  };
+  const runTest = () => {
+    const body = settings();
+    if (body) test.mutate(body);
+  };
+  const kindChange = (next: Kind) => {
+    setFields({});
+    setMissing([]);
+    test.reset();
+    add.reset();
+    navigate(`/settings/live-tv/providers/new/${next}`, { replace: true });
+  };
+  const missingWords = (name: string) => (missing.includes(name) ? t("add.needed") : fieldError(add.error ?? test.error, name));
+  const big = large && !add.isPending;
+  return (
+    <div className="flex flex-col gap-section">
+      <AreaHead area="live-tv" title={t("add.title")} back={{ to: "/settings/live-tv", label: t("area") }} line={t("add.line", { channels: count(LARGE.channels), groups: count(LARGE.groups) })} />
+      {large && <Steps steps={[t("add.steps.connect"), t("add.steps.choose")]} at={0} />}
+      <form onSubmit={submit} noValidate className="flex max-w-[44rem] flex-col gap-6">
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-2 text-sm font-semibold text-ink-soft">{t("add.kind")}</legend>
+          <div className="grid gap-3 sm:grid-cols-3">
+            {KINDS.map((k) => (
+              <label
+                key={k}
+                className={cx(
+                  "relative flex cursor-pointer flex-col gap-1.5 rounded-lg border p-4 has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus",
+                  k === kind ? "border-primary bg-tint-soft" : "border-line bg-raised hover:bg-well",
+                )}
+              >
+                <input type="radio" name="live-kind" value={k} checked={k === kind} onChange={() => kindChange(k)} className="sr-only" />
+                <Icon name={kindIcon(k)} className={cx("size-6", k === kind ? "text-primary-strong" : "text-ink-soft")} />
+                <strong className="text-md font-semibold">{t(`kinds.${k}.name`)}</strong>
+                <small className="text-sm text-ink-soft">{t(`kinds.${k}.line`)}</small>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        {kind !== "hdhomerun" && (
+          <Field
+            label={t("add.name")}
+            required={false}
+            value={fields.name ?? ""}
+            placeholder={t(`add.namePlaceholder.${kind}`)}
+            onChange={(e) => set("name", e.target.value)}
+            hint={t("add.nameHint")}
+            autoComplete="off"
+          />
+        )}
+        {kind === "xtream" && (
+          <>
+            <Field
+              label={t("providers.form.xtream.server")}
+              value={fields.server ?? ""}
+              onChange={(e) => set("server", e.target.value)}
+              placeholder={t("add.serverPlaceholder")}
+              error={missingWords("server")}
+              spellCheck={false}
+              autoCapitalize="none"
+              autoComplete="off"
+              inputMode="url"
+              className="[&_input]:font-mono"
+            />
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field
+                label={t("providers.form.xtream.username")}
+                value={fields.username ?? ""}
+                onChange={(e) => set("username", e.target.value)}
+                error={missingWords("username")}
+                spellCheck={false}
+                autoCapitalize="none"
+                autoComplete="off"
+              />
+              <Field
+                label={t("providers.form.xtream.password")}
+                type="password"
+                value={fields.password ?? ""}
+                onChange={(e) => set("password", e.target.value)}
+                error={missingWords("password")}
+                autoComplete="off"
+              />
+            </div>
+            <p className="text-sm text-muted">{t("add.secrets")}</p>
+          </>
+        )}
+        {kind === "m3u" && (
+          <>
+            <Segmented<Source>
+              legend={t("add.playlist")}
+              value={source}
+              onChange={(next) => {
+                setSource(next);
+                setMissing([]);
+                test.reset();
+              }}
+              choices={[
+                { value: "address", label: t("add.byAddress") },
+                { value: "file", label: t("add.byFile") },
+              ]}
+            />
+            {source === "address" ? (
+              <Field
+                label={t("providers.form.m3u.address")}
+                value={fields.address ?? ""}
+                onChange={(e) => set("address", e.target.value)}
+                placeholder={t("add.addressPlaceholder")}
+                hint={t("add.addressSecret")}
+                error={missingWords("address")}
+                spellCheck={false}
+                autoCapitalize="none"
+                autoComplete="off"
+                inputMode="url"
+                className="[&_input]:font-mono"
+              />
+            ) : (
+              <Field
+                label={t("add.file")}
+                value={fields.file ?? ""}
+                onChange={(e) => set("file", e.target.value)}
+                placeholder={t("add.filePlaceholder")}
+                hint={t("add.fileHint")}
+                error={missingWords("file")}
+                spellCheck={false}
+                autoCapitalize="none"
+                autoComplete="off"
+                className="[&_input]:font-mono"
+              />
+            )}
+            <NumberStepper label={t("providers.form.limit")} value={limit} min={1} max={1000} onChange={setLimit} hint={t("providers.form.limitM3u")} />
+          </>
+        )}
+        {kind === "hdhomerun" && (
+          <>
+            <div aria-live="polite" className="flex flex-col gap-2">
+              {found.isPending && (
+                <p className="flex items-center gap-2 text-base text-ink-soft">
+                  <Spinner />
+                  {t("add.looking")}
+                </p>
+              )}
+              {found.error && <Problem error={found.error} retry={() => void found.refetch()} />}
+              {found.data && tuners.length === 0 && <p className="text-base text-ink-soft">{t("add.noneFound")}</p>}
+              {tuners.length > 0 && (
+                <fieldset className="flex flex-col gap-1">
+                  <legend className="mb-1.5 text-sm font-semibold text-ink-soft">{t("add.found")}</legend>
+                  {tuners.map((x) => {
+                    const already = added.has(x.device_id);
+                    return (
+                      <label key={x.device_id} className={cx("flex min-h-11 items-start gap-3 py-1.5", already ? "cursor-default opacity-60" : "cursor-pointer")}>
+                        <input
+                          type="radio"
+                          name="live-tuner"
+                          disabled={already}
+                          checked={!already && !manual && chosenTuner?.device_id === x.device_id}
+                          onChange={() => {
+                            setTuner(x.device_id);
+                            setManual(false);
+                            test.reset();
+                          }}
+                          className="mt-1 size-4 accent-primary"
+                        />
+                        <span className="flex flex-col">
+                          <span className="text-md">{t("add.tuner", { id: x.device_id })}</span>
+                          <small className="text-sm text-muted">
+                            {[x.address, x.tuners ? t("add.tuners", { count: x.tuners }) : null, already ? t("add.already") : null].filter(Boolean).join(" · ")}
+                          </small>
+                        </span>
+                      </label>
+                    );
+                  })}
+                </fieldset>
+              )}
+            </div>
+            <details open={manual || (found.data !== undefined && tuners.length === 0)} onToggle={(e) => setManual((e.currentTarget as HTMLDetailsElement).open)} className="flex flex-col gap-3">
+              <summary className="min-h-11 cursor-pointer content-center text-base font-semibold text-primary-strong">{t("add.notListed")}</summary>
+              <Field
+                label={t("providers.form.hdhomerun.address")}
+                value={fields.address ?? ""}
+                onChange={(e) => set("address", e.target.value)}
+                placeholder={t("add.tunerPlaceholder")}
+                hint={t("add.tunerHint")}
+                error={missingWords("address")}
+                spellCheck={false}
+                autoCapitalize="none"
+                autoComplete="off"
+                className="mt-3 [&_input]:font-mono"
+              />
+            </details>
+          </>
+        )}
+        <div aria-live="polite">
+          {test.isPending && (
+            <p className="flex items-center gap-2 text-base text-ink-soft">
+              <Spinner />
+              {t(kind === "hdhomerun" ? "add.testingTuner" : "add.testingList")}
+            </p>
+          )}
+          {test.data && (
+            <Notice tone="good" title={factsLine(test.data.facts as Fact[]) || t("providers.testedOk")} live={false}>
+              {large && t("add.large")}
+            </Notice>
+          )}
+          {test.error != null && <Notice tone="problem" title={asError(test.error).message} live={false} />}
+        </div>
+        {add.error != null && <Problem error={asError(add.error)} />}
+        <div className="flex flex-wrap items-center gap-3">
+          <Button kind="secondary" icon="check" busy={test.isPending && t("providers.testing")} onClick={runTest}>
+            {t("providers.test")}
+          </Button>
+          <Button type="submit" kind="primary" busy={add.isPending && t("add.adding")}>
+            {big ? t("add.next") : t(kind === "hdhomerun" ? "add.addTuner" : "add.add")}
+          </Button>
+          <Link className={buttonClass("quiet")} to="/settings/live-tv">
+            {t("cancel")}
+          </Link>
+        </div>
+      </form>
+    </div>
+  );
+}

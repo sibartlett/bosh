@@ -363,7 +363,16 @@ async fn change(
     let changing =
         tokio::spawn(async move { if add { lineups.add(&lineup).await } else { lineups.remove(&lineup).await } });
     match changing.await {
-        Ok(Ok(change)) => Json(SdLineupChange { changes_remaining: change.changes_remaining }).into_response(),
+        Ok(Ok(change)) => {
+            // The guide's stations changed with it: read them now, not at the
+            // next due read, hours away. Only where Live TV runs guide reads.
+            if state.live.get().is_some()
+                && let Err(err) = state.jobs.queue(live::GUIDE, &id.to_string(), jobs::Class::Waiting, true).await
+            {
+                tracing::warn!("a guide's read after a lineup change can't be queued: {err}");
+            }
+            Json(SdLineupChange { changes_remaining: change.changes_remaining }).into_response()
+        }
         Ok(Err(err)) => failed(&err),
         Err(err) => {
             tracing::error!("a lineup change failed: {err}");

@@ -568,6 +568,7 @@
       "bufferMinutes": "The pause buffer holds 1 to 60 minutes.",
       "bufferMegabytes": "The pause buffer holds 64 to 65,536 MB.",
       "limit": "Connections are 1 to 1,000, or 0 for the provider's own.",
+      "newLimit": "Connections are 1 to 1,000.",
       "reserve": "Connections kept are 0 to 1,000.",
       "refreshHours": "Hours between refreshes are 1 to 168.",
       "cursor": "That isn't a page of this list.",
@@ -577,7 +578,8 @@
       "tooLong": "That's too long.",
       "guideChannel": "That isn't one of the guide's channels.",
       "mergeTwo": "Choose two or more different ones.",
-      "emptyName": "A name can't be empty."
+      "emptyName": "A name can't be empty.",
+      "tooManyGroups": "That's more than 5,000 groups at once."
     }
   }
 }

@@ -38,9 +38,10 @@ import {
   type RatingSystem,
 } from "./data";
 import { Labels } from "./Labels";
+import { LivePart } from "../live/LiveLimits";
 
 /** The editor's parts, for the jump list on phones. */
-export type Part = "libraries" | "age" | "labels" | "playing";
+export type Part = "libraries" | "age" | "labels" | "playing" | "live";
 
 /** The id of a part's heading, for the jump list. */
 export function partId(profile: string, part: Part): string {
@@ -60,6 +61,8 @@ const partOf: Record<string, Part> = {
   conversion: "playing",
   away_quality: "playing",
   subtitles: "playing",
+  live_groups: "live",
+  live_tv: "live",
 };
 
 /** The editor, given its profile's id and name; `admin` says who's setting them. */
@@ -229,6 +232,19 @@ function Editor(props: {
         saved={saved === "playing"}
         error={errorIn("playing")}
         onChange={(next) => change("playing", next)}
+      />
+      <LivePart
+        id={ids("live")}
+        limits={limits}
+        top={top}
+        main={main}
+        name={name}
+        saved={saved === "live"}
+        error={errorIn("live")}
+        onChange={(next, words) => {
+          change("live", next);
+          if (words) say(words);
+        }}
       />
       <LaterParts limits={limits} name={name} />
     </div>
@@ -716,9 +732,6 @@ function LaterParts({ limits, name }: { limits: Limits; name: string }) {
   const { t } = useTranslation(["limits", "common"]);
   return (
     <>
-      <Later id="limits-live" title={t("later.live")} pill={t("later.livePhase")}>
-        <Switch label={t("later.liveWatch")} checked={limits.live_tv.watch} disabled hint={t("later.liveLine")} onChange={() => undefined} />
-      </Later>
       <Later id="limits-downloads" title={t("later.downloads")} pill={t("later.downloadsPhase")}>
         <Switch label={t("later.downloadsKeep")} checked={limits.downloads} disabled hint={t("later.downloadsLine")} onChange={() => undefined} />
       </Later>

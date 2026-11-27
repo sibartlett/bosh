@@ -68,6 +68,21 @@ const paths = {
   // Bosh's ticket mark, drawn as a line: a work a scan has just let in.
   ticket:
     "M3 6h18v3.75a2.25 2.25 0 0 0 0 4.5V18H3v-3.75a2.25 2.25 0 0 0 0-4.5z M12 7.5c-.375 2.625-1.5 3.75-4.125 4.5 2.625.375 3.75 1.875 4.125 4.5.75-2.625 1.875-4.125 4.125-4.5-2.25-.75-3.375-1.875-4.125-4.5z",
+  // Live TV's: a broadcast mast, for Live TV and a tuner.
+  antenna: "M12 21V11 M8.5 7.5a5 5 0 0 1 7 0 M5.6 4.6a9 9 0 0 1 12.8 0 M12 11h.01 M8 21h8",
+  // An IPTV subscription: a screen with a play mark.
+  iptv: "M3 6h18v12H3z M7 21h10 M12 18v3 M8 10l3 2-3 2z",
+  // A playlist: lines and a play mark.
+  playlist: "M4 6h12 M4 11h12 M4 16h7 M15 14.5v6l5-3z",
+  // A guide: a grid of rows and a column.
+  guide: "M3.5 5h17v14h-17z M3.5 9.5h17 M9 9.5V19",
+  merge: "M6 4v5a5 5 0 0 0 5 5h7 M15 11l3 3-3 3 M6 20v-4",
+  split: "M6 4v16 M6 12h6a6 6 0 0 0 6-6V4 M15 7l3-3 3 3",
+  // Kept apart: a cross between two ends.
+  apart: "M7 7l10 10 M17 7 7 17 M4 12h3 M17 12h3",
+  eye: "M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z M12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z",
+  // A handle to drag by.
+  grip: "M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01",
 } as const;
 
 export type IconName = keyof typeof paths;

@@ -48,6 +48,11 @@ impl Drop for Server {
 }
 
 async fn server(viewer: Option<Viewer>) -> Server {
+    server_with(viewer, false).await
+}
+
+/// The server, with Live TV when `with_live`.
+async fn server_with(viewer: Option<Viewer>, with_live: bool) -> Server {
     let dir = tempfile::tempdir().unwrap();
     let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
     db.migrate().await.unwrap();
@@ -66,7 +71,12 @@ async fn server(viewer: Option<Viewer>) -> Server {
     let accounts = accounts::Accounts::new(context.clone(), db.clone());
     let catalog = catalog::Catalog::new(context.clone(), db.clone());
     let jobs = jobs::Jobs::builder(context.clone(), db.clone()).build();
+    let live = with_live.then(|| live::Live::with(context.clone(), db.clone(), connections.clone(), None, Vec::new()));
     let api = Api::new(context, db, accounts, catalog, connections, jobs.clone(), Arc::new(Signed(viewer)));
+    let api = match live {
+        Some(live) => api.with_live(live),
+        None => api,
+    };
     Server { _dir: dir, fake, api, jobs }
 }
 
@@ -133,6 +143,8 @@ async fn an_administrator_signs_in_chooses_a_lineup_and_sees_its_stations() {
     let added = s.send(Method::PUT, &format!("{base}/lineups/USA-OTA-60030"), None).await;
     assert_eq!(added.status(), StatusCode::OK);
     assert_eq!(json(added).await, json!({ "changes_remaining": 5 }));
+    let jobs = s.jobs.list(50).await.unwrap();
+    assert!(!jobs.iter().any(|j| j.kind == live::GUIDE), "no guide read where there's no Live TV: {jobs:?}");
     let account = json(s.send(Method::GET, &base, None).await).await;
     assert_eq!(account["lineups"][0]["id"], "USA-OTA-60030");
     assert_eq!(account["lineups"][0]["transport"], "Antenna");
@@ -168,4 +180,43 @@ async fn only_administrators_and_only_schedules_direct_connections() {
     let member = server(Some(MEMBER)).await;
     let refused = member.send(Method::GET, &format!("/api/v1/connections/{id}/schedules-direct/countries"), None).await;
     assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn a_guide_added_is_live_tvs_at_once() {
+    let s = server_with(Some(OWNER), true).await;
+    let (id, _) = s.add().await;
+    // Listed in Settings → Live TV's Guides as soon as it's added, not at
+    // the next due check.
+    let guides = s.send(Method::GET, "/api/v1/live/guides", None).await;
+    assert_eq!(guides.status(), StatusCode::OK);
+    let guides = json(guides).await;
+    assert_eq!(guides["items"].as_array().unwrap().len(), 1, "{guides}");
+    assert_eq!(guides["items"][0]["id"], id.as_str());
+    assert_eq!(guides["items"][0]["integration"], "schedulesdirect");
+}
+
+#[tokio::test]
+async fn a_lineup_added_or_taken_off_has_the_guide_read_again() {
+    let s = server_with(Some(OWNER), true).await;
+    let (id, _) = s.add().await;
+    let base = format!("/api/v1/connections/{id}/schedules-direct");
+    let reads = || async {
+        let jobs = s.jobs.list(50).await.unwrap();
+        jobs.into_iter().filter(|j| j.kind == live::GUIDE && j.subject == id).collect::<Vec<_>>()
+    };
+    // The read on adding, before any lineup, is done with.
+    for job in reads().await {
+        s.jobs.cancel(job.id).await.unwrap();
+    }
+    assert!(reads().await.is_empty());
+    let added = s.send(Method::PUT, &format!("{base}/lineups/USA-OTA-60030"), None).await;
+    assert_eq!(added.status(), StatusCode::OK);
+    assert_eq!(reads().await.len(), 1, "the new lineup's stations are read now");
+    for job in reads().await {
+        s.jobs.cancel(job.id).await.unwrap();
+    }
+    let removed = s.send(Method::DELETE, &format!("{base}/lineups/USA-OTA-60030"), None).await;
+    assert_eq!(removed.status(), StatusCode::OK);
+    assert_eq!(reads().await.len(), 1, "and read again when one goes");
 }
