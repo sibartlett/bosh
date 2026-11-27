@@ -1,0 +1,187 @@
+#!/bin/sh
+# From Pley's deploy/synology/scripts/start-stop-status (https://github.com/pley-media-server/pley,
+# commit 7335b91cc), Copyright (c) 2026 the Pley authors; AGPL-3.0-only.
+#
+# Bosh on DSM: what Package Center runs to start, stop and check Bosh
+# (deploy/synology/README.md). Runs as the package user, bosh
+# (conf/privilege). The data folder is the package's var folder, which DSM
+# keeps across upgrades and, unless the uninstall wizard says otherwise,
+# uninstalls.
+
+pkg_dest="${SYNOPKG_PKGDEST:-/var/packages/bosh/target}"
+pkg_var="${SYNOPKG_PKGVAR:-/var/packages/bosh/var}"
+bosh="$pkg_dest/bin/bosh"
+pid_file="$pkg_var/bosh.pid"
+log_file="$pkg_var/logs/bosh.log"
+# This start's standard error, its first 64 KB: what Bosh says before its
+# log opens (a mistake in bosh.toml, say), and the setup link.
+start_log="$pkg_var/logs/start.log"
+config_file="$pkg_var/bosh.toml"
+
+# What Bosh and this script write is the bosh user's alone, as the
+# systemd unit has it (UMask=0077).
+umask 077
+
+# Bosh's data folder and its shader caches (specs/ops.md#configuration).
+export BOSH_DATA_DIR="$pkg_var"
+export HOME="$pkg_var"
+
+# A message Package Center shows after the action.
+say() {
+    [ -n "${SYNOPKG_TEMP_LOGFILE:-}" ] && echo "$1" > "$SYNOPKG_TEMP_LOGFILE"
+    echo "$1" >&2
+}
+
+# SynoCommunity's FFmpeg, the newest package installed: the package carries
+# none of its own (deploy/synology/README.md says why).
+ffmpeg_dir() {
+    for pkg in ffmpeg8 ffmpeg7; do
+        dir="/var/packages/$pkg/target/bin"
+        if [ -x "$dir/ffmpeg" ] && [ -x "$dir/ffprobe" ]; then
+            echo "$dir"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# Whether bosh.toml names a program (`ffmpeg = …`), which an environment
+# variable would override.
+in_config() {
+    grep -q "^[[:space:]]*$1[[:space:]]*=" "$config_file" 2>/dev/null
+}
+
+running() {
+    [ -f "$pid_file" ] && kill -0 "$(cat "$pid_file")" 2>/dev/null
+}
+
+start() {
+    if running; then
+        return 0
+    fi
+    rm -f "$pid_file"
+    mkdir -p "$pkg_var/logs"
+    if ! in_config ffmpeg || ! in_config ffprobe; then
+        if dir=$(ffmpeg_dir); then
+            in_config ffmpeg || export BOSH_FFMPEG="$dir/ffmpeg"
+            in_config ffprobe || export BOSH_FFPROBE="$dir/ffprobe"
+        else
+            say "Bosh needs FFmpeg. Install ffmpeg8 (or ffmpeg7) from SynoCommunity's package source, then start Bosh again."
+            return 1
+        fi
+    fi
+
+    # Bosh writes its log to logs/bosh.log itself; its standard error says
+    # the same, so only the start of it is kept, written as it comes (dd
+    # byte by byte: head would hold it back until it had all 64 KB) and the
+    # rest read and dropped. Nothing here holds Package Center's output open.
+    (
+        "$bosh" run < /dev/null 2>&1 > /dev/null &
+        echo $! > "$pid_file"
+        wait
+    ) < /dev/null 2> /dev/null | { dd bs=1 count=65536; cat > /dev/null; } > "$start_log" 2> /dev/null &
+
+    # Wait for Bosh to take requests (/health/ready, through `bosh health`):
+    # a start that migrates the database takes longer than one that
+    # doesn't.
+    i=0
+    while [ $i -lt 30 ]; do
+        sleep 1
+        i=$((i + 1))
+        if [ $i -gt 2 ] && ! running; then
+            rm -f "$pid_file"
+            why=$(grep -v '^[[:space:]]*$' "$start_log" 2>/dev/null | tail -n 1)
+            say "Bosh stopped right after starting${why:+: $why}. More is in $start_log and $log_file."
+            return 1
+        fi
+        if "$bosh" health > /dev/null 2>&1; then
+            break
+        fi
+    done
+
+    # The setup link, the first time: the log line says
+    # "open http://…/setup?code=…", just after Bosh starts taking requests.
+    link=""
+    j=0
+    while [ $j -lt 5 ]; do
+        link=$(sed -n 's/.*open \(http[^ ]*setup?code=[^ ]*\).*/\1/p' "$start_log" 2>/dev/null | head -n 1)
+        [ -n "$link" ] && break
+        grep -q 'Bosh started' "$start_log" 2>/dev/null && [ $j -gt 0 ] && break
+        sleep 1
+        j=$((j + 1))
+    done
+    if [ -n "$link" ]; then
+        say "Bosh isn't set up yet. Open $(reachable "$link") to create the first account; the link is also in $log_file."
+    elif [ $i -ge 30 ]; then
+        say "Bosh is still starting. Its log says how it's going: $log_file"
+    fi
+    return 0
+}
+
+# The NAS's address on the local network, for a link someone opens from
+# another computer: the source address of its default route, else its name.
+nas_address() {
+    addr=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.*src \([0-9.]*\).*/\1/p' | head -n 1)
+    [ -n "$addr" ] || addr=$(hostname 2>/dev/null)
+    echo "$addr"
+}
+
+# A link Bosh logged, with the NAS's address in place of "localhost": when
+# Bosh listens on every address it names this computer, which the person
+# reading Package Center isn't on. A link to one address is kept.
+reachable() {
+    case "$1" in
+        http://localhost:*)
+            addr=$(nas_address)
+            if [ -n "$addr" ]; then
+                echo "http://$addr:${1#http://localhost:}"
+                return
+            fi
+            ;;
+    esac
+    echo "$1"
+}
+
+stop() {
+    if ! running; then
+        rm -f "$pid_file"
+        return 0
+    fi
+    pid=$(cat "$pid_file")
+    # Bosh stops its transcoder (which stops FFmpeg) and exits within 30
+    # seconds (specs/ops.md#starting-and-stopping); a little more is given.
+    kill "$pid"
+    i=0
+    while kill -0 "$pid" 2>/dev/null && [ $i -lt 35 ]; do
+        sleep 1
+        i=$((i + 1))
+    done
+    if kill -0 "$pid" 2>/dev/null; then
+        kill -9 "$pid"
+    fi
+    rm -f "$pid_file"
+    return 0
+}
+
+case "$1" in
+    start)
+        start
+        ;;
+    stop)
+        stop
+        ;;
+    status)
+        # 0: running; 3: not running (DSM's codes).
+        if running; then
+            exit 0
+        fi
+        exit 3
+        ;;
+    log)
+        echo "$log_file"
+        ;;
+    *)
+        # prestart, prestop and killall: nothing to check or do.
+        exit 0
+        ;;
+esac

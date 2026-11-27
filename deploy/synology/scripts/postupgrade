@@ -1,0 +1,7 @@
+#!/bin/sh
+# From Pley's deploy/synology/scripts/postupgrade (https://github.com/pley-media-server/pley,
+# commit 7335b91cc), Copyright (c) 2026 the Pley authors; AGPL-3.0-only.
+#
+# After upgrading: nothing to restore. Bosh backs up its database and
+# migrates it itself when the new version starts (specs/ops.md#upgrades).
+exit 0

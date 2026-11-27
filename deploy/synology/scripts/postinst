@@ -1,0 +1,8 @@
+#!/bin/sh
+# From Pley's deploy/synology/scripts/postinst (https://github.com/pley-media-server/pley,
+# commit 7335b91cc), Copyright (c) 2026 the Pley authors; AGPL-3.0-only.
+#
+# After installing or upgrading: nothing to do. DSM made the data folder
+# (the package's var) and gave it to the package user; the first start
+# creates everything in it.
+exit 0

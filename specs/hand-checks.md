@@ -3,7 +3,7 @@
 Status: **draft**. Expect changes. Covers what's built so far: watching
 locations and the scheduled walks, scanning, search, play sessions and
 resume, subtitles, copies of several parts, the Jellyfin API's first
-slice, and movies' NFOs.
+slice, movies' NFOs, and the Synology package.
 
 CI builds and tests on Linux and Windows, and on macOS when run by hand
 ([practices.md](practices.md#ci)), but its runners have none
@@ -119,6 +119,52 @@ it covers.
   movies' `movie.nfo` gives neither of them anything; the edited title
   shows within 2 minutes.
 - Covers: [scanning.md: sidecars](scanning.md#sidecars).
+
+**SYN-6 · The package installs, upgrades and uninstalls**
+- Set up: the DS920+ with SynoCommunity's package source, **ffmpeg8**
+  (or **ffmpeg7**) and **SynoCli Video Driver** installed, and Bosh's
+  Docker container (SYN-1) stopped, since both use port 2674. Two
+  packages from the Packages workflow (the `synology-package` artifact):
+  an older commit's and the one under test. Install as
+  [deploy/synology/README.md](../deploy/synology/README.md) says.
+- Do:
+  1. Before FFmpeg is installed, or with it stopped and uninstalled, try
+     a Manual Install: it refuses and says to install FFmpeg.
+  2. Install the older package with Run after installation ticked.
+     Open the setup link Package Center shows, from another computer,
+     and make the first account. Give `bosh` read access to a media
+     shared folder and add a library from it. Play a movie that needs
+     a transcode.
+  3. Over SSH: `ps -eo user,args | grep '[b]osh'`, `id bosh`,
+     `sudo ls -la /var/packages/bosh/var /var/packages/bosh/var/logs`.
+  4. Open Bosh from the DSM desktop icon. Stop and start it in Package
+     Center; look at its Log tab.
+  5. Install the package under test over it with Manual Install.
+  6. Uninstall, keeping the data. Install the package under test again.
+  7. Uninstall, deleting the data.
+- Pass:
+  1. The refusal names SynoCommunity and ffmpeg8.
+  2. Package Center shows the setup link with the NAS's address, not
+     `localhost`; it opens setup with the code filled in. The library
+     scans, and the movie plays, transcoded with Quick Sync (Activity
+     shows the GPU).
+  3. Both programs run as `bosh`, never root; `bosh` is in
+     `videodriver`; the data folder is `700` and owned by `bosh`;
+     `logs/` has `bosh.log`, `transcoder.log` and `start.log`.
+  4. The icon opens the web client at port 2674. Stopping takes under
+     30 seconds, and `bosh.log` ends with "Bosh stopped". The Log tab
+     shows `bosh.log`.
+  5. The upgrade keeps the account, the library and play state, and
+     starts without asking for setup again. Package Center shows the
+     new version.
+  6. The reinstall finds everything as it was: no setup, same library.
+  7. `/volume1/@appdata/bosh` is gone. The media shared folder is
+     untouched.
+- Covers: [ops.md: where it runs](ops.md#where-it-runs),
+  [ops.md: upgrades](ops.md#upgrades),
+  [ops.md: starting and stopping](ops.md#starting-and-stopping),
+  [ops.md: security](ops.md#security),
+  [accounts.md: first start](accounts.md#first-start).
 
 ## Linux VM
 

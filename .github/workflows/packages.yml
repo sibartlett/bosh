@@ -1,8 +1,8 @@
 name: Packages
 
-# The release archives and the Docker images (specs/practices.md#ci), from
-# Pley's server workflow. Built on pull requests that change the packaging,
-# and by hand (Actions -> Packages -> Run workflow), which also builds the
+# The release archives, the Synology package and the Docker images
+# (specs/practices.md#ci), from Pley's server workflow. Built on pull
+# requests that change the packaging, and by hand (Actions -> Packages -> Run workflow), which also builds the
 # macOS archive and, on main, publishes the image to GitHub's registry as
 # ghcr.io/<owner>/bosh:main and :sha-<commit>.
 #
@@ -14,6 +14,7 @@ on:
     paths:
       - deploy/**
       - scripts/build.sh
+      - scripts/build-spk.sh
       - web/package.json
       - web/bun.lock
       - web/index.html
@@ -112,6 +113,77 @@ jobs:
           path: |
             dist/*.tar.gz
             dist/*.zip
+          if-no-files-found: error
+
+  # bosh-<version>-synology-x86_64.spk, around the static Linux archive
+  # above (deploy/synology). Its scripts run on the NAS, so they're
+  # checked here; installing it is a hand check (SYN-6 in
+  # specs/hand-checks.md).
+  synology-package:
+    name: Synology package
+    needs: archive
+    # The archive's other targets don't matter to it.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the scripts
+        run: shellcheck --shell=sh deploy/synology/scripts/* scripts/build-spk.sh
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: archive-x86_64-unknown-linux-musl
+          path: archive
+      - name: Build the package
+        run: |
+          mkdir -p release
+          tar -xzf archive/bosh-*-linux-x86_64-static.tar.gz -C release
+          ./scripts/build-spk.sh release/bosh-*-linux-x86_64-static
+      - name: Check the package
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
+          spk="dist/bosh-$version-synology-x86_64.spk"
+          test -f "$spk" || fail "no $spk"
+          tar -tf "$spk"
+          for f in INFO PACKAGE_ICON.PNG PACKAGE_ICON_256.PNG package.tgz scripts/start-stop-status scripts/preinst scripts/postinst scripts/preuninst scripts/postuninst scripts/preupgrade scripts/postupgrade conf/privilege conf/resource WIZARD_UIFILES/uninstall_uifile; do
+            tar -tf "$spk" | grep -qx "$f" || fail "$spk lacks $f"
+          done
+          for f in scripts/start-stop-status scripts/preinst scripts/postinst scripts/preuninst scripts/postuninst scripts/preupgrade scripts/postupgrade; do
+            tar -tvf "$spk" "$f" | grep -q '^-rwxr-xr-x' || fail "$f isn't executable"
+          done
+          mkdir package
+          tar -xOf "$spk" package.tgz | tar -xzf - -C package
+          for f in bin/bosh bin/bosh-transcoder app/config app/bosh.sc app/images/bosh-256.png bosh.example.toml LICENSE.txt LICENSING.md; do
+            test -f "package/$f" || fail "package.tgz lacks $f"
+          done
+          for f in package/bin/bosh package/bin/bosh-transcoder; do
+            file "$f" | grep -q 'x86-64' || fail "$f isn't x86-64"
+            file "$f" | grep -Eq 'statically linked|static-pie linked' || fail "$f isn't static"
+          done
+          package/bin/bosh --version | grep -F "$version" || fail "bosh --version doesn't say $version"
+          package/bin/bosh-transcoder --version
+          for size in 16 24 32 48 64 72 256; do
+            file "package/app/images/bosh-$size.png" | grep -q "PNG image data, $size x $size" || fail "no $size px icon"
+          done
+          file <(tar -xOf "$spk" PACKAGE_ICON.PNG) | grep -q 'PNG image data, 72 x 72' || fail "PACKAGE_ICON.PNG isn't 72 px"
+          file <(tar -xOf "$spk" PACKAGE_ICON_256.PNG) | grep -q 'PNG image data, 256 x 256' || fail "PACKAGE_ICON_256.PNG isn't 256 px"
+          for f in conf/privilege conf/resource WIZARD_UIFILES/uninstall_uifile; do
+            tar -xOf "$spk" "$f" | python3 -m json.tool > /dev/null || fail "$f isn't JSON"
+          done
+          python3 -m json.tool package/app/config > /dev/null || fail "app/config isn't JSON"
+          info=$(tar -xOf "$spk" INFO)
+          echo "$info"
+          grep -qx "version=\"$version\"" <<<"$info" || fail "INFO's version isn't $version"
+          grep -qx 'package="bosh"' <<<"$info" || fail "INFO's package isn't bosh"
+          grep -qx "checksum=\"$(tar -xOf "$spk" package.tgz | md5sum | cut -d' ' -f1)\"" <<<"$info" || fail "INFO's checksum isn't package.tgz's"
+          if grep -q '@' <<<"$info"; then fail "INFO has a placeholder left"; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: synology-package
+          path: dist/*.spk
           if-no-files-found: error
 
   docker:

@@ -1,0 +1,18 @@
+#!/bin/sh
+# From Pley's deploy/synology/scripts/postuninst (https://github.com/pley-media-server/pley,
+# commit 7335b91cc), Copyright (c) 2026 the Pley authors; AGPL-3.0-only.
+#
+# After uninstalling: DSM keeps the package's data folder (var, on the
+# volume's @appdata) for a later install. Delete it only when the uninstall
+# wizard (WIZARD_UIFILES/uninstall_uifile) was told to. An upgrade runs this
+# script too, without the wizard, and keeps the data.
+
+if [ "${wizard_delete_data:-false}" = "true" ] && [ "${SYNOPKG_PKG_STATUS:-}" = "UNINSTALL" ]; then
+    data="${SYNOPKG_PKGDEST_VOL:-}/@appdata/${SYNOPKG_PKGNAME:-bosh}"
+    case "$data" in
+        /volume*/@appdata/bosh)
+            rm -rf "$data"
+            ;;
+    esac
+fi
+exit 0

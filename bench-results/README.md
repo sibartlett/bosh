@@ -13,7 +13,7 @@ Record no addresses, host names, user names or keys.
 # Hand checks: <platform>, <date>
 
 - **Commit**: `<sha>` (<branch or pull request>)
-- **Installed as**: <Docker image, release archive, local build>
+- **Installed as**: <Docker image, release archive, Synology package, local build>
 - **Machine**: <kind and model>, <system and version>, <processor>, <memory>
 - **Media**: <disk, USB disk or share, and its file system>
 - **Clients**: <app and version, browser and version>, if any

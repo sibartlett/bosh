@@ -1,0 +1,17 @@
+#!/bin/sh
+# From Pley's deploy/synology/scripts/preinst (https://github.com/pley-media-server/pley,
+# commit 7335b91cc), Copyright (c) 2026 the Pley authors; AGPL-3.0-only.
+#
+# Before installing or upgrading: Bosh runs FFmpeg from SynoCommunity's
+# package (deploy/synology/README.md), so refuse without one rather than
+# install something that can't play anything.
+
+for pkg in ffmpeg8 ffmpeg7; do
+    if [ -x "/var/packages/$pkg/target/bin/ffmpeg" ] && [ -x "/var/packages/$pkg/target/bin/ffprobe" ]; then
+        exit 0
+    fi
+done
+if [ -n "${SYNOPKG_TEMP_LOGFILE:-}" ]; then
+    echo "Bosh needs FFmpeg. Add SynoCommunity's package source (https://packages.synocommunity.com) in Package Center, install ffmpeg8 (or ffmpeg7) from it, then install Bosh again. For hardware transcoding on an Intel NAS, install SynoCli Video Driver too." > "$SYNOPKG_TEMP_LOGFILE"
+fi
+exit 1

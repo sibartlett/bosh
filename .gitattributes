@@ -9,6 +9,7 @@
 
 # Binary files.
 *.png binary
+*.PNG binary
 *.jpg binary
 *.jpeg binary
 *.webp binary

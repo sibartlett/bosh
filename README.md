@@ -23,8 +23,9 @@ bun scripts/check-spelling.mjs
 The web client is in [web/](web/README.md): `bun install`, then `bun run dev`
 beside `cargo run -p bosh`.
 
-`scripts/build.sh` makes a release archive in `dist/`, and
-[deploy/docker](deploy/docker/README.md) has the Docker image.
+`scripts/build.sh` makes a release archive in `dist/`,
+[deploy/docker](deploy/docker/README.md) has the Docker image, and
+[deploy/synology](deploy/synology/README.md) the Synology package.
 
 `--workspace` includes `tools/iroh-bench`, which builds on Linux and macOS
 only. How it's built, tested and released is in
