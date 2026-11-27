@@ -97,9 +97,9 @@
 }
 /* On a TV, Move and Remove show on the row holding focus, as Continue
    Watching's × does, so the remote reaches them from that row alone. */
-/* No dragging on a TV: the grip goes, and Move up and Move down do it. */
 :is(.tv,.pad) .q-row[data-entry] .q-actions{opacity:0;visibility:hidden}
 :is(.tv,.pad) .q-row[data-entry]:focus-within .q-actions{opacity:1;visibility:visible}
 :is(.tv,.pad) .q-row[data-entry]:focus-within{background:color-mix(in srgb,currentColor 8%,transparent)}
-@media(prefers-reduced-motion:reduce){.q-row[data-entry] .q-actions,.q-track,.q-track:after{transition:none}}
+/* No dragging on a TV: Move up and Move down do it, so the grip goes. */
 .tv .q-grip{display:none}
+@media(prefers-reduced-motion:reduce){.q-row[data-entry] .q-actions,.q-track,.q-track:after{transition:none}}
