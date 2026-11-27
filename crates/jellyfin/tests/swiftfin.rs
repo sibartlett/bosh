@@ -647,8 +647,10 @@ async fn swiftfin_browses_a_show_to_its_episodes_and_plays_one() {
     assert_eq!(names(&s.items(&token, &uri).await), ["Good News About Hell", "In Perpetuity"], "by their place");
     // A missing episode, named, is there as a virtual item.
     let fifth = work(&s.db, "episode", "The Grim Barbarity").await;
-    let uri = format!("/Items?ids={}&isMissing=true", hex(fifth));
-    assert_eq!(names(&s.items(&token, &uri).await), ["The Grim Barbarity"]);
+    for uri in [format!("/Items?ids={}", hex(fifth)), format!("/Items?ids={}&isMissing=true", hex(fifth))] {
+        assert_eq!(names(&s.items(&token, &uri).await), ["The Grim Barbarity"], "{uri}");
+    }
+    assert!(s.items(&token, &format!("/Items?ids={}&isMissing=false", hex(fifth))).await.is_empty());
     let opened = s.get(&token, &format!("/Items/{}", hex(fifth))).await;
     assert_eq!((opened["LocationType"].as_str(), opened["IndexNumber"].as_i64()), (Some("Virtual"), Some(5)));
     // Recently added, as Swiftfin's home row asks across libraries.

@@ -62,8 +62,8 @@ pub struct EpisodeRow {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ShowCounts {
     /// Episodes with a copy of their own in a library the profile sees,
-    /// specials apart (catalog.md#next-up): a double episode's second, in
-    /// its first's file, isn't counted.
+    /// specials apart (catalog.md#next-up) unless they're all it has here:
+    /// a double episode's second, in its first's file, isn't counted.
     pub here: i64,
     /// Of them, those the profile has watched.
     pub watched: i64,
@@ -178,8 +178,10 @@ impl Catalog {
         let wanted = crate::played::as_json(shows);
         let libraries = access.libraries_json();
         Ok(sqlx::query!(
-            r#"SELECT e.root_id AS "show!: Uuid", IFNULL(SUM(s."index" <> 0), 0) AS "here!: i64",
-                      IFNULL(SUM(s."index" <> 0 AND st.watched = 1), 0) AS "watched!: i64",
+            r#"SELECT e.root_id AS "show!: Uuid",
+                      CASE WHEN SUM(s."index" <> 0) > 0 THEN SUM(s."index" <> 0) ELSE COUNT(*) END AS "here!: i64",
+                      IFNULL(CASE WHEN SUM(s."index" <> 0) > 0 THEN SUM(s."index" <> 0 AND st.watched = 1)
+                                  ELSE SUM(st.watched = 1) END, 0) AS "watched!: i64",
                       COUNT(DISTINCT e.parent_id) AS "seasons!: i64"
                FROM works e JOIN works s ON s.id = e.parent_id
                LEFT JOIN work_states st ON st.work_id = e.id AND st.profile_id = ?2

@@ -566,7 +566,8 @@ async fn named(jellyfin: &Jellyfin, caller: &Caller, ids: &[Uuid]) -> JfResult<V
     let mut summaries = catalog.work_summaries(&caller.limits.access, &others).await?;
     let mut trees: HashMap<Uuid, Option<Tree>> = HashMap::new();
     let mut found = Vec::with_capacity(ids.len());
-    for id in ids {
+    let mut seen = HashSet::new();
+    for id in ids.iter().filter(|id| seen.insert(**id)) {
         if let Some((_, show)) = parents.get(id) {
             if !trees.contains_key(show) {
                 let tree = shows::tree(jellyfin, caller, *show).await?;
@@ -632,9 +633,13 @@ async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
         return Ok(Json(QueryResult::all(items)));
     }
     works.retain(|w| LISTED_KINDS.contains(&w.kind.as_str()) && wants(kinds, &w.kind));
-    // Missing episodes are listed only where asked for.
-    let missing = q.flag("IsMissing") == Some(true);
-    works.retain(|w| shows::is_virtual(w) == missing);
+    // Missing episodes are listed only where asked for; those named by
+    // `Ids` are, unless `IsMissing` says otherwise.
+    let named_only = !q.list("Ids").is_empty() && q.flag("IsMissing").is_none();
+    if !named_only {
+        let missing = q.flag("IsMissing") == Some(true);
+        works.retain(|w| shows::is_virtual(w) == missing);
+    }
     if let Some(term) = q.get("SearchTerm").map(str::to_lowercase) {
         works.retain(|w| w.title.to_lowercase().contains(&term));
     }
@@ -642,7 +647,7 @@ async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
     // movie or show its owner filed under another letter is under that.
     if let Some(start) = q.get("NameStartsWith").map(catalog::sort_title) {
         works.retain(|w| match w.kind.as_str() {
-            "movie" | "show" => w.sort_title.starts_with(&start),
+            "movie" | "show" => w.sort_title.to_lowercase().starts_with(&start),
             _ => catalog::sort_title(&w.title).starts_with(&start),
         });
     }
@@ -919,10 +924,15 @@ async fn latest(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfRes
         }
     }
     found.sort_by_key(|f| std::cmp::Reverse(f.0));
-    // A work in two libraries, once: where it arrived last.
+    // A work in two libraries, once, where it arrived last; grouped, a
+    // show once, whether as itself or an episode.
     let mut seen = HashSet::new();
-    let page: Vec<Listed> =
-        found.into_iter().map(|(_, listed)| listed).filter(|l| seen.insert(l.id)).take(limit).collect();
+    let page: Vec<Listed> = found
+        .into_iter()
+        .map(|(_, listed)| listed)
+        .filter(|l| seen.insert(if group { l.show().unwrap_or(l.id) } else { l.id }))
+        .take(limit)
+        .collect();
     Ok(Json(build(&jellyfin, &caller, page, wants_sources(&q)).await?))
 }
 

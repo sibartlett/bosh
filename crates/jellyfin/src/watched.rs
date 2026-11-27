@@ -79,11 +79,11 @@ async fn mark(jellyfin: &Jellyfin, caller: &Caller, id: &str, mark: Mark) -> JfR
     if let Some(kind @ ("show" | "season")) = kind.as_deref() {
         return mark_episodes(jellyfin, caller, work, kind == "show", mark).await;
     }
+    // Read before the first mark, so a failure leaves none.
+    let joined = if kind.as_deref() == Some("episode") { joined(jellyfin, caller, work).await? } else { Vec::new() };
     let marked = catalog.mark_watched(profile, work, mark).await?.ok_or(JfError::NotFound)?;
-    if kind.as_deref() == Some("episode") {
-        for joined in joined(jellyfin, caller, work).await? {
-            catalog.mark_watched(profile, joined, mark).await?;
-        }
+    for joined in joined {
+        catalog.mark_watched(profile, joined, mark).await?;
     }
     let data = match catalog.people_data(profile, &[work]).await {
         Ok(mut data) => data.remove(&work),
@@ -128,8 +128,10 @@ async fn mark_episodes(
             catalog.mark_watched(caller.token.profile, *id, mark).await?;
         }
     }
-    // A show's count is of its run, specials apart, as its card's.
-    let counted = episodes.iter().filter(|e| !is_show || e.row.season_number != 0).count();
+    // A show's count is of its run, specials apart unless they're all it
+    // has here, as its card's.
+    let run = episodes.iter().filter(|e| e.row.season_number != 0).count();
+    let counted = if is_show && run > 0 { run } else { episodes.len() };
     let here = i64::try_from(counted).unwrap_or(i64::MAX);
     let watched = if mark == Mark::Watched { here } else { 0 };
     Ok(Json(folder_data(&hex(work), here, watched)))
