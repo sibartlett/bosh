@@ -173,15 +173,20 @@ function Row({ invitation: i, libraries, onWithdraw }: { invitation: Invitation;
   );
 }
 
+/** An answer that trying again can't change: used meanwhile, gone, or the owner's to withdraw. */
+function cantWithdraw(error: unknown): boolean {
+  return error instanceof Failure && (error.reason === "invitation_gone" || error.reason === "owner_only" || error.status === 404);
+}
+
 function Withdraw({ invitation, onClose }: { invitation: Invitation; onClose: () => void }) {
   const { t } = useTranslation(["users", "common", "limits"]);
   const client = useQueryClient();
   const say = useSay();
   const withdraw = useMutation({
     mutationFn: () => call(api.DELETE("/api/v1/invitations/{id}", { params: { path: { id: invitation.id } } })),
-    // Used meanwhile: the server says so, and the list moves it to Used.
+    // Used or gone meanwhile: the server says so, and the list is asked again.
     onError: (error) => {
-      if (error instanceof Failure && error.reason === "invitation_gone") void client.invalidateQueries({ queryKey: invitationsQuery.queryKey });
+      if (cantWithdraw(error)) void client.invalidateQueries({ queryKey: invitationsQuery.queryKey });
     },
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: invitationsQuery.queryKey });
@@ -195,8 +200,7 @@ function Withdraw({ invitation, onClose }: { invitation: Invitation; onClose: ()
       confirm={t("invitations.askConfirm")}
       busy={withdraw.isPending && t("invitations.withdrawing")}
       error={withdraw.error}
-      // Used meanwhile, or gone: trying again can't withdraw it.
-      over={withdraw.error instanceof Failure && (withdraw.error.reason === "invitation_gone" || withdraw.error.status === 404)}
+      over={cantWithdraw(withdraw.error)}
       onConfirm={() => withdraw.mutate()}
       onCancel={() => {
         withdraw.reset();
@@ -524,12 +528,12 @@ function InviteAge(props: { draft: Draft; systems: RatingSystem[]; error?: strin
           means={t("new.birthdayMeans")}
           above={() => false}
           main={null}
-          onChange={(value) => {
+          onChange={(value, words) => {
             if (value.how !== "birthday") return;
             props.onChange({ month: value.month, year: value.year });
-            // A month still to come this year moves the year back: said, as nothing's saved yet.
-            const now = thisMonth();
-            if (draft.year === now.year && value.year === now.year - 1 && value.month > now.month) say(t("new.yearMoved", { year: value.year, month: date(Date.UTC(2000, value.month - 1, 1), { month: "long", timeZone: "UTC" }) }));
+            // BirthdayPick moves the year only for a month still to come
+            // here (nothing above it): said in words for a form not yet saved.
+            if (words && value.year !== draft.year) say(t("new.yearMoved", { year: value.year, month: date(Date.UTC(2000, value.month - 1, 1), { month: "long", timeZone: "UTC" }) }));
           }}
         />
       )}

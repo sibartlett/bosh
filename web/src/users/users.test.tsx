@@ -540,3 +540,21 @@ test("Watching now follows playing as it starts and stops", async () => {
   stream.send("activity_session", {});
   await waitFor(() => expect(screen.queryByText("Watching now")).toBeNull());
 });
+
+test("withdrawing an invitation that's gone, or the owner's to withdraw, offers only Close and asks for the list again", async () => {
+  for (const answer of [
+    { status: 404, body: { code: "not_found", message: "No such invitation." } },
+    { status: 403, body: { code: "forbidden", message: "Only the owner can do that.", details: { reason: "owner_only" } } },
+  ]) {
+    const sent = signedIn({ "GET /api/v1/invitations": () => ({ status: 200, body: [waiting] }), "DELETE /api/v1/invitations/i1": () => answer });
+    start("/settings/users/invitations");
+    await userEvent.click(await screen.findByRole("button", { name: "Withdraw the invitation for Sam, next door" }));
+    const dialog = await screen.findByRole("dialog", { name: "Withdraw the invitation for Sam, next door?" });
+    const asked = sentTo(sent, "GET /api/v1/invitations").length;
+    await userEvent.click(within(dialog).getByRole("button", { name: "Withdraw it" }));
+    expect(await within(dialog).findByText(answer.body.message)).toBeTruthy();
+    expect(within(dialog).queryByRole("button", { name: "Withdraw it" })).toBeNull();
+    await waitFor(() => expect(sentTo(sent, "GET /api/v1/invitations").length).toBeGreaterThan(asked));
+    cleanup();
+  }
+});
