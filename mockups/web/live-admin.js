@@ -52,8 +52,8 @@
   const prov = id => T.providers.find(p => p.id === id);
   const kindName = { xtream: 'Xtream', m3u: 'M3U playlist', hdhomerun: 'HDHomeRun', server: 'A paired server' };
   const kindIcon = { xtream: 'iptv', m3u: 'playlist', hdhomerun: 'antenna' };
-  // Connections in use now: Alex on Field Sports 1, Silo recording on Drama Box (Northwind IPTV); Harbor Patrol recording from the antenna.
-  const USED = { iptv: [['Field Sports 1', 'Alex, on Living Room TV'], ['Drama Box', 'Recording Silo']], hdhr: [['KBSH', 'Recording Harbor Patrol']], m3u: [] };
+  // Connections in use now (8:42 PM, as Activity has them): Robin on World 24, Silo recording on Drama Box (Northwind IPTV); Harbor Patrol recording from the antenna.
+  const USED = { iptv: [['World 24', 'Robin, on Bedroom TV'], ['Drama Box', 'Recording Silo']], hdhr: [['KBSH', 'Recording Harbor Patrol']], m3u: [] };
 
   // The lineup as administrators see it: every channel, hidden ones and feeds without a guide too.
   const FEED_NAMES = { iptv: (c, q) => `US| ${c.name.toUpperCase()} ${q}`, hdhr: c => `${c.num} ${c.name}`, m3u: (c, q) => `${c.name} ${q}`, globe: (c, q) => `${chRegion(c) ? chRegion(c) + '| ' : ''}${c.name.replace(/^[A-Z]{2}: /, '').toUpperCase()} ${q}` };

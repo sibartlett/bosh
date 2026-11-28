@@ -305,7 +305,7 @@
         A.askFirst({ title: `Make ${esc(p.name)} an administrator?`, danger: false, confirm: 'Make an administrator',
           body: `<p>${esc(p.name)} will manage libraries, accounts and the server, see everyone's activity, and see every library and rating: ${esc(possessive(p.name))} limits stop applying.</p><p>Opening Settings will ask for ${esc(possessive(mainOf(accountOf(p.account)).name))} password${p.main ? '' : ' as well as the PIN'}. You can undo this.</p>`,
           onConfirm: () => { p.role = 'admin'; U.flash = `${esc(p.name)} is an administrator.`; rerender('h1'); } });
-      } else { p.role = 'member'; p.limits ||= H.limits({}); U.flash = `${esc(p.name)} is a member again, with the limits below.`; rerender('h1'); }
+      } else { p.role = 'member'; p.limits ||= H.limits({}, !!p.main); U.flash = `${esc(p.name)} is a member again, with the limits below.`; rerender('h1'); }
       return;
     }
     if (t.id === 'si-2all') {
@@ -427,7 +427,8 @@
       A.dialogEl().querySelector('#addp-form').onsubmit = ev => {
         ev.preventDefault(); const name = A.dialogEl().querySelector('#addp-name').value.trim(); if (!name) { A.dialogEl().querySelector('#addp-name').setAttribute('aria-invalid', 'true'); return; }
         const id = H.freshId(name);
-        const top = mainOf(a).role === 'member' ? structuredClone(mainOf(a).limits) : H.limits({});
+        // A new profile starts within its main profile's limits, but without Record (accounts.md).
+        const top = mainOf(a).role === 'member' ? { ...structuredClone(mainOf(a).limits), record: false } : H.limits({});
         profiles[id] = { name, role: 'member', tone: 1 + a.profiles.length % 4, account: a.id, limits: top }; a.profiles.push(id);
         A.closeDialog(); U.flash = `Added ${esc(name)}. Its limits save as you change them.`; location.hash = `#settings/users/a/${a.id}/${id}`;
       };
@@ -445,7 +446,7 @@
         if (!sign) { D.querySelector('#mk-name').setAttribute('aria-invalid', 'true'); D.querySelector('#mk-name').focus(); return; }
         if (accounts.some(a => a.sign === sign)) { const f = D.querySelector('#mk-name'); f.setAttribute('aria-invalid', 'true'); f.closest('.field').insertAdjacentHTML('beforeend', `<p class="field-error" role="alert">${svg('alert')}That sign-in name is taken.</p>`); f.focus(); return; }
         const id = H.freshId(sign);
-        profiles[id] = { name, role: 'member', tone: 2, main: true, account: id, limits: H.limits({}) };
+        profiles[id] = { name, role: 'member', tone: 2, main: true, account: id, limits: H.limits({}, true) };
         accounts.push({ id, sign, home: false, twoStep: false, seen: '2026-11-24T10:00', created: '2026-11-24', profiles: [id], fresh: true });
         A.closeDialog(); U.flash = `Made ${esc(sign)}. They choose a new password when they first sign in.`; location.hash = '#settings/users/a/' + id;
       };
