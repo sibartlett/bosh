@@ -728,8 +728,8 @@ async fn two_taps_at_once_make_one_rule_and_a_films_timer_is_a_movie() {
     let timer = timers.iter().find(|t| t["Name"] == "The Great Escape").unwrap();
     assert_eq!(timer["ProgramInfo"]["IsMovie"], true, "{timer}");
     assert!(timer["ProgramInfo"].get("IsSeries").is_none_or(|s| s == false), "{timer}");
-    // Recorded once already, by a series tap on the film: a timer makes no
-    // second rule.
+    // Recorded once already, by that timer: a series tap on the film makes
+    // no second rule.
     let rules = |s: &Server, user: String| {
         let recordings = s.recordings.clone();
         async move {

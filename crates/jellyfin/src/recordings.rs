@@ -265,7 +265,7 @@ fn series_dto(
         Some(next) => (next.channel, Some(next.channel_name.clone()), next.program_start, next.program_stop),
         None => {
             let channel = airing.and_then(|a| a.channel).or(rule.channel).unwrap_or_default();
-            let start = airing.and_then(|a| a.start).or(rule.next).unwrap_or(rule.created);
+            let start = airing.and_then(|a| a.start).unwrap_or(rule.created);
             (channel, airing.and_then(|a| a.channel_name.clone()), start, start)
         }
     };
@@ -368,23 +368,31 @@ async fn rules_of(recorder: &Recorder) -> JfResult<HashMap<Uuid, Rule>> {
     Ok(rules.into_iter().map(|r| (r.id, r)).collect())
 }
 
-/// Whether the caller's own profile records the program already, so the
-/// app's second tap makes no second rule. For a series, a rule of the
-/// same kind and title (as rules compare titles) on its channel or any,
-/// whether it schedules this airing or not (an episode the library has, a
-/// repeat). For one program or a movie, a one-program or movie rule made
-/// from the same airing that still records it; one whose recording was
-/// taken off goes, so a new one records it again.
-async fn has_rule(recorder: &Recorder, kind: RuleKind, channel: Uuid, start: i64, title: &str) -> JfResult<bool> {
+/// What the caller's own profile has for the program already: whether a
+/// rule records it, so the app's second tap makes no second rule, and the
+/// rules a new one replaces. For a series, a rule of the same kind and
+/// title (as rules compare titles) on its channel or any, whether it
+/// schedules this airing or not (an episode the library has, a repeat).
+/// For one program or a movie, a one-program or movie rule made from the
+/// same airing, unless its recording was taken off: then a new one
+/// replaces it, so the program records again.
+async fn has_rule(
+    recorder: &Recorder,
+    kind: RuleKind,
+    channel: Uuid,
+    start: i64,
+    title: &str,
+) -> JfResult<(bool, Vec<Uuid>)> {
     let own = Asker { profile: recorder.asker.profile, admin: false };
     let rules = recorder.recordings.rules(&own).await.map_err(failed)?;
     if matches!(kind, RuleKind::Series | RuleKind::New) {
         let key = live::recordings::title_key(title);
-        return Ok(rules.iter().any(|r| {
+        let has = rules.iter().any(|r| {
             r.kind == kind
                 && live::recordings::title_key(&r.title) == key
                 && r.channel.is_none_or(|only| only == channel)
-        }));
+        });
+        return Ok((has, Vec::new()));
     }
     let airings = recorder.recordings.rule_airings(&own).await.map_err(failed)?;
     let made: Vec<Uuid> = rules
@@ -394,20 +402,10 @@ async fn has_rule(recorder: &Recorder, kind: RuleKind, channel: Uuid, start: i64
         .map(|r| r.id)
         .collect();
     if made.is_empty() {
-        return Ok(false);
+        return Ok((false, Vec::new()));
     }
-    let marks = recorder.recordings.marks(&own, &[(channel, start)]).await.map_err(failed)?;
-    let recording = marks.get(&(channel, start)).and_then(|m| m.rule).map(|(rule, _)| rule);
-    if recording.is_some_and(|rule| made.contains(&rule)) {
-        return Ok(true);
-    }
-    for rule in made {
-        match recorder.recordings.remove_rule(&own, rule).await {
-            Ok(()) | Err(live::LiveError::NotFound(_)) => {}
-            Err(err) => return Err(refused(err)),
-        }
-    }
-    Ok(false)
+    let taken_off = recorder.recordings.taken_off(&own, &made).await.map_err(failed)?;
+    Ok((taken_off.len() < made.len(), taken_off))
 }
 
 /// Makes a rule of `kind` for the program at `start` on `channel`, as
@@ -423,7 +421,8 @@ async fn add(
     body: &Body,
 ) -> JfResult<()> {
     let _one = jellyfin.inner.making_rules.lock().await;
-    if has_rule(recorder, kind, channel, start, &program.title).await? {
+    let (has, replaced) = has_rule(recorder, kind, channel, start, &program.title).await?;
+    if has {
         return Ok(());
     }
     let library = library_for(jellyfin, caller, program.movie).await?;
@@ -442,6 +441,13 @@ async fn add(
         priority: body.number("Priority").map(priority_of),
     };
     recorder.recordings.add_rule(&recorder.asker, new).await.map_err(refused)?;
+    let own = Asker { profile: recorder.asker.profile, admin: false };
+    for rule in replaced {
+        match recorder.recordings.remove_rule(&own, rule).await {
+            Ok(()) | Err(live::LiveError::NotFound(_)) => {}
+            Err(err) => return Err(refused(err)),
+        }
+    }
     Ok(())
 }
 
@@ -543,7 +549,8 @@ async fn defaults(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfR
 
 /// `POST /LiveTv/Timers`: records one program, as a one-program rule
 /// into the caller's first library of its kind. A program the profile
-/// has a one-program rule for already is left as it is.
+/// has a one-program or movie rule for already is left as it is, unless
+/// its recording was taken off: then a new rule replaces it.
 async fn add_timer(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q, body: Body) -> JfResult<StatusCode> {
     let recorder = recorder(&jellyfin, &caller).ok_or(JfError::Forbidden)?;
     let airing = airing_of(&jellyfin, &body, &q)?;
@@ -554,7 +561,7 @@ async fn add_timer(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q, body:
 
 /// `POST /LiveTv/Timers/{id}`: a one-program timer's padding, priority
 /// and keeping. A series' episode has its series timer's, and one whose
-/// rule is gone has ended: sent unchanged, either is taken as it is;
+/// rule is gone has none: sent unchanged, either is taken as it is;
 /// changed, it's refused.
 async fn change_timer(
     State(jellyfin): State<Jellyfin>,

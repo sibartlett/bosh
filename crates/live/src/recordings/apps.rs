@@ -147,6 +147,27 @@ impl Recordings {
         Ok(found.into_iter().collect())
     }
 
+    /// Of `rules`, those `asker` sees whose recording was taken off (a
+    /// canceled one) with none still to come or under way: a one-program
+    /// or movie rule that will record nothing more.
+    pub async fn taken_off(&self, asker: &Asker, rules: &[Uuid]) -> Result<Vec<Uuid>, LiveError> {
+        let ids = serde_json::to_string(&rules.iter().map(|r| r.simple().to_string()).collect::<Vec<_>>())
+            .unwrap_or_else(|_| "[]".to_owned());
+        Ok(sqlx::query_scalar!(
+            r#"SELECT l.id AS "id: Uuid" FROM live_rules l
+               WHERE l.id IN (SELECT unhex(value) FROM json_each(?1)) AND (?2 OR l.profile_id = ?3)
+                 AND EXISTS (SELECT 1 FROM live_recordings r WHERE r.rule_id = l.id AND r.state = 'canceled')
+                 AND NOT EXISTS (SELECT 1 FROM live_recordings r WHERE r.rule_id = l.id
+                                 AND r.state IN ('scheduled', 'conflict', 'recording'))
+               ORDER BY l.id"#,
+            ids,
+            asker.admin,
+            asker.profile
+        )
+        .fetch_all(self.0.live.0.db.read())
+        .await?)
+    }
+
     /// The finished recordings of `work` that `asker` sees.
     pub async fn recordings_of_work(&self, asker: &Asker, work: Uuid) -> Result<Vec<Uuid>, LiveError> {
         Ok(sqlx::query_scalar!(
