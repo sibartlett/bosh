@@ -99,30 +99,28 @@ export function AppearancePart({ profile }: { profile: Profile }) {
     leaveRef.current = leave;
   });
   useEffect(() => () => leaveRef.current(), []);
-  // The tab hidden, closed or reloaded: sent as it goes, kept alive past
-  // the page. Behind a change still on its way, it waits its turn instead
-  // (sent alongside, it could land first and be undone).
+  // The tab closed or reloaded: sent as the page goes, kept alive past it.
   useEffect(() => {
     const going = () => {
       const waiting = settling.current;
       if (!waiting) return;
-      if (!stillMine() || savingFor(profile.id) > 1) return leaveRef.current();
+      if (!stillMine()) return leaveRef.current();
       settling.current = null;
       clearTimeout(waiting.timer);
       void api.PATCH("/api/v1/profiles/{id}", { params: { path: { id: profile.id } }, body: { appearance: waiting.what }, keepalive: true });
       waiting.release();
-      // Should the page come back (the back button), it asks the server again.
+    };
+    // Back from the back/forward cache: the server's look, asked again.
+    const back = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
       if (savingFor(profile.id) === 0) setChosen(null);
       void client.invalidateQueries({ queryKey: profileQuery(profile.id).queryKey });
     };
-    const hidden = () => {
-      if (document.visibilityState === "hidden") going();
-    };
     globalThis.addEventListener("pagehide", going);
-    document.addEventListener("visibilitychange", hidden);
+    globalThis.addEventListener("pageshow", back);
     return () => {
       globalThis.removeEventListener("pagehide", going);
-      document.removeEventListener("visibilitychange", hidden);
+      globalThis.removeEventListener("pageshow", back);
     };
   }, [profile.id]);
   const save = (what: Partial<Appearance>, said: string) => {

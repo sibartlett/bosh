@@ -243,6 +243,18 @@ test("a theme still settling as the tab goes is sent as the page goes (#243)", a
   expect(sent.filter((s) => s.route === `PATCH /api/v1/profiles/${SIMON}`)).toHaveLength(1);
 });
 
+test("back from the back/forward cache, Appearance asks the server again (#243)", async () => {
+  const sent = household("simon", { simon: bosh, kids: bosh });
+  start("/account/profile");
+  await screen.findByRole("region", { name: "Appearance" });
+  const asked = () => sent.filter((s) => s.route === `GET /api/v1/profiles/${SIMON}`).length;
+  const before = asked();
+  const back = new Event("pageshow") as Event & { persisted: boolean };
+  Object.defineProperty(back, "persisted", { value: true });
+  globalThis.dispatchEvent(back);
+  await waitFor(() => expect(asked()).toBe(before + 1));
+});
+
 test("a theme still settling as the profile is switched is never sent, to either profile (#243)", async () => {
   const sent = household("simon", { simon: bosh, kids: { theme: "plum", fonts: "clear", size: "larger" } });
   const user = userEvent.setup();

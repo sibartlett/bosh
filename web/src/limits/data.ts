@@ -72,7 +72,6 @@ export const ratingsQuery = {
  */
 export type Month = { year: number; month: number };
 
-
 /** The age a rating is for, if the table knows it. */
 export function ratingAge(systems: readonly RatingSystem[], country: string, rating: string): number | null {
   const system = systems.find((s) => s.country === country);
