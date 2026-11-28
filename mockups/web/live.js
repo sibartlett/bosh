@@ -334,8 +334,8 @@
   function scheduled() {
     const out = [];
     for (let d = 0; d < 7; d++) for (const c of CH) for (const p of programs(c, d)) {
-      if (!p.rule || (d === 0 && p.at + p.len < NOW)) continue;
-      const r = ruleById(p.rule); if (!r || S.skipped[p.id] || movedOff(p)) continue;
+      if (d === 0 && p.at + p.len < NOW) continue;
+      const r = p.rule ? ruleById(p.rule) : madeRuleOf(p); if (!r || S.skipped[p.id] || movedOff(p)) continue;
       out.push({ p, r, c, d, now: d === 0 && p.at <= NOW && NOW < p.at + p.len });
     }
     // What Record was chosen on, as a rule of one (or the series, from this airing): the profile's own.
@@ -421,7 +421,25 @@
   // A program records when its rule still exists and the profile may see it (a member sees only their own), or when Record was chosen on it.
   // With another airing chosen, Thursday's Ted Lasso isn't recorded and the late one is.
   const movedOff = p => S.fixed === 'airing' && p.conflict && p.rule === 'r-lasso';
-  const ruleOf = p => movedOff(p) ? null : S.fixed === 'airing' && p.id === 'pilot-3-late' ? ruleById('r-lasso') : (p.rule && ruleById(p.rule)) || null;
+  // A rule made in the mockup (Record series, or a movie at any airing) has no
+  // programs of its own: it records the airings that match it.
+  const matchesRule = (r, p) => {
+    if (r.channel !== 'any' && r.channel !== p.ch) return false;
+    if (r.kind === 'movie') return p.work?.kind === 'film' && p.work.id === r.work;
+    if (r.episodes === 'new' && !p.fresh) return false;
+    return r.work ? p.work?.kind === 'episode' && p.work.show === r.work : !p.work && p.title === r.title;
+  };
+  const madeRuleOf = p => RULES.find(r => r.made && matchesRule(r, p)) || null;
+  // Record series (or a movie at any airing) on a program: a rule of the profile's own.
+  function makeRule(p, kind, o = {}) {
+    const w = p.work;
+    const r = { id: `r-made-${p.id}`, made: true, kind, title: w?.kind === 'episode' ? showOf(w.show)?.title || p.title : p.title,
+      work: w?.kind === 'episode' ? w.show : w?.kind === 'film' ? w.id : undefined, episodes: 'all', channel: 'any', before: 0, after: 2,
+      keep: 'all', keepN: 5, priority: 'normal', by: mock.profile.id, library: w?.kind === 'film' ? 'Movies' : 'TV Shows', ...o };
+    RULES.push(r); delete S.recording[p.id];
+    return r;
+  }
+  const ruleOf = p => movedOff(p) ? null : S.fixed === 'airing' && p.id === 'pilot-3-late' ? ruleById('r-lasso') : (p.rule ? ruleById(p.rule) : madeRuleOf(p)) || null;
   const isRecorded = p => !!(S.recording[p.id] || (ruleOf(p) && seesRule(ruleOf(p))));
   const recNow = p => isRecorded(p) && p.day === 0 && p.at <= NOW && NOW < p.at + p.len;
   const tags = p => [p.fresh ? '<span class="lv-tag">New</span>' : '', p.live ? '<span class="lv-tag">Live</span>' : ''].join('');
@@ -792,7 +810,7 @@
     const c = chById(p.ch), wk = workOf(p), d = p.day;
     const now = d === 0 && p.at <= NOW && NOW < p.at + p.len, past = d === 0 && p.at + p.len <= NOW;
     const pct = now ? Math.round((NOW - p.at) / p.len * 100) : 0;
-    const r = p.rule && ruleById(p.rule), lim = limits();
+    const r = p.rule ? ruleById(p.rule) : madeRuleOf(p), lim = limits();
     const recState = !isRecorded(p) ? '' : recNow(p) ? 'Recording now' : r && seesRule(r) ? (r.kind === 'series' ? `Will record: your “${esc(r.title)}” rule` : 'Will record') : S.recording[p.id] === 'series' ? 'Will record: the series' : S.recording[p.id] ? 'Will record' : '';
     const others = wk?.kind === 'episode' || wk?.kind === 'film' ? airings(p).slice(0, 3) : [];
     const series = wk?.kind === 'episode' || /S\d+ E\d+/.test(p.line || '');
@@ -1502,7 +1520,7 @@
     return `<div class="p-panel lv-recpanel" id="lv-record" role="dialog" aria-label="Record" ${LP.panel === 'record' ? '' : 'hidden'}>
       <div class="p-view-head p-sheet-head"><h3>Record</h3><button class="p-quiet p-done" data-lv-p="panel-close">Done</button></div>
       ${has ? `<p class="p-hint">${recMark(recNow(p) ? 'Recording now' : 'Will record')} ${ruleOf(p) && seesRule(ruleOf(p)) ? `by the “${esc(ruleOf(p).title)}” rule` : ''}, to ${clock(p.at + p.len + (ruleOf(p) && seesRule(ruleOf(p)) ? ruleOf(p).after : 2))}.</p>
-        <div class="p-rows"><a class="p-row" href="#live/rule/${ruleOf(p) && seesRule(ruleOf(p)) ? p.rule : 'new-' + p.id}">${icon('pencil')}${ruleOf(p) && seesRule(ruleOf(p)) ? 'Change the rule' : 'Recording options'}${icon('right')}</a>${S.recording[p.id] ? `<button class="p-row" data-lv-p="unrecord">${icon('close')}Stop recording this</button>` : ''}</div>`
+        <div class="p-rows"><a class="p-row" href="#live/rule/${ruleOf(p) && seesRule(ruleOf(p)) ? ruleOf(p).id : 'new-' + p.id}">${icon('pencil')}${ruleOf(p) && seesRule(ruleOf(p)) ? 'Change the rule' : 'Recording options'}${icon('right')}</a>${S.recording[p.id] ? `<button class="p-row" data-lv-p="unrecord">${icon('close')}Stop recording this</button>` : ''}</div>`
       : `<div class="p-rows lv-recrows">
           <button class="p-row" data-lv-p="rec-one">${icon('rec')}<span>This ${workOf(p)?.kind === 'film' ? 'movie' : 'program'}<small>${esc(p.title)}, from ${clock(p.at)}: what’s aired is in the buffer only, so it starts from now</small></span></button>
           ${series ? `<button class="p-row" data-lv-p="rec-series">${icon('series')}<span>The series<small>Every episode of ${esc(p.title)} the guide shows, on any channel</small></span></button>` : ''}
@@ -1569,7 +1587,7 @@
       case 'pick': LP.panel = 'guide'; drawPlayer(); lp.querySelector('.lv-pg-row')?.focus(); return;
       case 'panel-close': { const was = LP.panel; LP.panel = ''; drawPlayer(); lp.querySelector(`[data-lv-p="${was}"]`)?.focus(); return; }
       case 'rec-one': S.recording[p.id] = 'program'; LP.panel = ''; drawPlayer(); lp.querySelector('[data-lv-p="record"]')?.focus(); return say(`Recording ${p.title} to ${clock(p.at + p.len)}.`);
-      case 'rec-series': S.recording[p.id] = 'series'; LP.panel = ''; drawPlayer(); lp.querySelector('[data-lv-p="record"]')?.focus(); return say(`Recording ${p.title}, now and every episode the guide shows.`);
+      case 'rec-series': makeRule(p, 'series'); LP.panel = ''; drawPlayer(); lp.querySelector('[data-lv-p="record"]')?.focus(); return say(`Recording ${p.title}, now and every episode the guide shows.`);
       case 'unrecord': delete S.recording[p.id]; LP.panel = ''; drawPlayer(); return say('Not recording.');
       case 'take': tookOver.add(c.id); LP.state = ''; LP.smallHolds = false; drawPlayer(); say(`Took over the connection from Field Sports 1. Playing ${c.name}.`); lp.querySelector('[data-lv-p="toggle"]')?.focus(); return;
       case 'retry': return drawPlayer();
@@ -1666,7 +1684,16 @@
     const recS = t.closest('[data-lv-record-series]'); if (recS) { dlg.close(); location.hash = `#live/rule/series-${recS.dataset.lvRecordSeries}`; return; }
     const un = t.closest('[data-lv-unrecord]'); if (un) { const p = progById(un.dataset.lvUnrecord); delete S.recording[p.id]; programDialog(p); openDialog(); refreshUnder(); return; }
     const save = t.closest('[data-lv-save-rule]');
-    if (save) { e.preventDefault(); const pid = save.dataset.program; if (pid) S.recording[pid] = dlg.querySelector('[name=lv-kind]:checked')?.value === 'series' ? 'series' : 'program'; const r = ruleById(save.dataset.lvSaveRule); if (r) { r.priority = dlg.querySelector('[name=lv-pri]:checked').value; if (r.id === 'r-lasso' && S.fixed !== 'airing') S.fixed = r.priority === 'high' ? 'priority' : null; } const fromPlayer = !lp.hidden && dlg.dataset.back?.startsWith('#live/watch/') ? dlg.dataset.back : ''; if (fromPlayer) say(r ? 'Saved the rule.' : 'Recording added.'); else S.flash = r ? `Saved the “${esc(r.title)}” rule.` : 'Recording added.'; dlg.close(); location.hash = fromPlayer || '#live/recordings'; return; }
+    if (save) { e.preventDefault(); const pid = save.dataset.program; const kind = dlg.querySelector('[name=lv-kind]:checked')?.value;
+      // Record series, or a movie at any airing, makes a rule: it joins the Rules tab and records every airing it matches.
+      // One airing is a recording of its own, not a rule.
+      let made = null;
+      if (pid && !save.dataset.lvSaveRule && (kind === 'series' || kind === 'movie')) {
+        const p = progById(pid), val = n => dlg.querySelector(n)?.value;
+        if (p) made = makeRule(p, kind, { episodes: kind === 'series' ? val('[name=lv-eps]:checked') || 'all' : 'all', channel: kind === 'series' && val('[name=lv-ch]:checked') === 'one' ? p.ch : 'any',
+          before: Number(val('#lv-before')) || 0, after: Number(val('#lv-after')) || 0, keep: val('[name=lv-keep]:checked') || 'all', keepN: Number(val('#lv-keepn')) || 5,
+          priority: val('[name=lv-pri]:checked') || 'normal', library: val('#lv-lib') || 'TV Shows' });
+      } else if (pid) S.recording[pid] = kind === 'series' ? 'series' : 'program'; const r = ruleById(save.dataset.lvSaveRule); if (r) { r.priority = dlg.querySelector('[name=lv-pri]:checked').value; if (r.id === 'r-lasso' && S.fixed !== 'airing') S.fixed = r.priority === 'high' ? 'priority' : null; } const fromPlayer = !lp.hidden && dlg.dataset.back?.startsWith('#live/watch/') ? dlg.dataset.back : ''; if (fromPlayer) say(made ? 'Added the rule.' : r ? 'Saved the rule.' : 'Recording added.'); else S.flash = made ? `Added the “${esc(made.title)}” rule.` : r ? `Saved the “${esc(r.title)}” rule.` : 'Recording added.'; dlg.close(); location.hash = fromPlayer || (made ? '#live/recordings/rules' : '#live/recordings'); return; }
     // Deleting what was recorded asks first: its file and its copy go.
     const delRec = t.closest('[data-lv-delete-rec]');
     if (delRec) { const i = RECORDED.findIndex(x => x.id === delRec.dataset.lvDeleteRec); if (i < 0) return; const x = RECORDED[i]; if (!confirm(`Delete the recording of ${x.title}? ${x.state === 'recorded' ? 'Its file and its copy in your library go.' : 'It comes off this list.'} Its rule won’t record it again.`)) return; RECORDED.splice(i, 1); S.flash = `Deleted the recording of ${esc(x.title)}.`; route(); return; }
@@ -1737,7 +1764,7 @@
   }
   // Thursday's Ted Lasso (S4 E3) isn't in the library, so Priya's series rule wants it.
   { const e = (typeof shows !== 'undefined' ? shows : []).find(s => s.id === 'show-ted-lasso')?.seasons.find(s => s.number === 4)?.episodes.find(x => x[0] === 3); if (e) e[6] = { ...(e[6] || {}), missing: true }; }
-  window.boshLive = { BIG, groupTag, groupLabel, groupPlain, PROVIDERS, GROUPS, CH, chById, programs, onNow, logo, icon, filled, clock, NOW, S, RULES, limits, clearPrograms, recMark, nameOf };
+  window.boshLive = { BIG, groupTag, groupLabel, groupPlain, PROVIDERS, GROUPS, CH, chById, programs, onNow, recNow, logo, icon, filled, clock, NOW, S, RULES, limits, clearPrograms, recMark, nameOf };
 
   /* ---------- The mockup's controls ---------- */
 

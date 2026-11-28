@@ -28,8 +28,9 @@
 
   /* ---------- Sample data ---------- */
 
-  // The mockup's clock: 10:42 PM on November 24.
-  const NOW = new Date('2026-11-24T22:42:00');
+  // The mockup's clock: 8:42 PM on November 24, Live TV's (live.js), so a
+  // channel, a recording and a connection read the same on both pages.
+  const NOW = new Date('2026-11-24T20:42:00');
   const ACT = {
     state: 'live',      // live, empty (nothing playing or waiting: a new server), stale (live updates lost)
     stopFails: false,   // the mock's switch: stopping a session fails
@@ -99,10 +100,10 @@
       home: false, way: 'Away from home, through Tailscale Funnel', address: '81.2.69.142',
       mode: 'Video converted', mbps: 0, quality: '720p · Automatic, at most 4 Mbps',
       copy: '1080p · SDR · AV1 · 6.1 Mbps', from: 'this server', fromLibrary: 'Movies',
-      why: ['Converting video: Infuse asked for H.264 or HEVC, and this copy is AV1.', 'Smaller than the file: Automatic stepped down to 4 Mbps 720p at 9:58 PM, as the network slowed.'],
+      why: ['Converting video: Infuse asked for H.264 or HEVC, and this copy is AV1.', 'Smaller than the file: Automatic stepped down to 4 Mbps 720p at 7:58 PM, as the network slowed.'],
       io: [['Video', 'AV1 · 1920×1080 · 6.1 Mbps', 'H.264 · 720p · 4 Mbps'], ['Audio', 'English · Opus · 5.1', ''], ['Subtitles', 'Off', ''], ['Container', 'Matroska (MKV)', 'HLS, TS segments']],
       by: 'Converted on the processor (software): Quick Sync on this computer doesn’t read AV1.',
-      chosen: 'Automatic', playing: '4 Mbps 720p', step: 'Down to 4 Mbps 720p at 9:58 PM: the network slowed.',
+      chosen: 'Automatic', playing: '4 Mbps 720p', step: 'Down to 4 Mbps 720p at 7:58 PM: the network slowed.',
     },
     {
       id: 's-jordan', profile: 'jordan', state: 'playing',
@@ -121,14 +122,14 @@
     // Its length is the program's; its place, how far into it Robin is.
     {
       id: 's-live', profile: 'robin', state: 'playing',
-      live: { channel: '7.1 Seven', behind: 4 * 60, provider: 'Northwind IPTV', feed: 'Seven HD', connection: '1 of 2' },
-      work: { title: 'Late with Lou', line: 'Live · 7.1 Seven', art: '', library: 'live' },
-      at: 8 * 60, length: 70 * 60,
+      live: { channel: '101 World 24', behind: 4 * 60, provider: 'Northwind IPTV', feed: 'World 24 HD', connection: '2 of 2' },
+      work: { title: 'World Tonight', line: 'Live · 101 World 24', art: '', library: 'live' },
+      at: 38 * 60, length: 60 * 60,
       device: { name: 'Bedroom TV', app: 'Jellyfin for Android TV 0.17', type: 'jellyfin' },
       home: true, way: 'Home network',
       mode: 'Streamed', mbps: 6.4, quality: '1080i · Original',
-      copy: 'Northwind IPTV’s Seven HD feed', from: 'this server', fromLibrary: 'Live TV',
-      why: ['Streaming: a live channel always comes through the server, which keeps its pause buffer.', '4 minutes behind live: Robin paused at 10:34 PM and played on.'],
+      copy: 'Northwind IPTV’s World 24 HD feed', from: 'this server', fromLibrary: 'Live TV',
+      why: ['Streaming: a live channel always comes through the server, which keeps its pause buffer.', '4 minutes behind live: Robin paused at 8:34 PM and played on.'],
       io: [['Video', 'H.264 High · 1920×1080i · 6.0 Mbps', 'Copied'], ['Audio', 'English · AAC · Stereo', 'Copied'], ['Subtitles', 'Closed captions (CEA-608)', 'WebVTT, beside the stream'], ['Container', 'MPEG-TS, from Northwind IPTV', 'HLS, TS segments']],
       by: 'Copied by the transcoder into the pause buffer: nothing is converted.',
       chosen: 'Original', playing: 'Original',
@@ -309,15 +310,20 @@
 
   // Live TV's connections, by provider (live.md → Connections): in use
   // against each one's limit. The reserve is kept for this home: paired
-  // servers never take it. At 10:42 PM only Robin's channel is running.
+  // servers never take it. At 8:42 PM, Live TV's clock, Robin's channel is
+  // running, and so are the recordings Live TV's guide shows as recording
+  // now, each on its channel's first provider.
   function liveConnections(idle) {
     const L = window.boshLive; if (!L || L.S.noProviders) return '';
     const live = !idle && sessions.some(s => s.live);
+    const recs = idle ? [] : L.CH.flatMap(c => { const p = L.onNow(c); return p && L.recNow(p) ? [{ c, p }] : []; });
     const inUse = { iptv: live ? 1 : 0, hdhr: 0, m3u: 0 };
+    recs.forEach(({ c }) => { inUse[c.feeds[0].prov] = (inUse[c.feeds[0].prov] || 0) + 1; });
+    const who = [live ? 'Robin on 101 World 24.' : '', recs.length ? `Recording ${recs.map(({ c, p }) => `${esc(p.title)} on ${esc(c.num)} ${esc(c.name)}`).join(' and ')}.` : ''].filter(Boolean).join(' ');
     return `<div class="srv-part">
         <p class="srv-label">Live TV connections <a href="#settings/live-tv">Providers</a></p>
         <ul class="meters">${L.PROVIDERS.map(p => { const n = inUse[p.id] || 0; return `<li><span class="m-name">${esc(p.name)}</span><span class="m-fig">${n} of ${p.limit}</span><span class="m-bar" role="meter" aria-label="${esc(p.name)}: connections in use" aria-valuemin="0" aria-valuemax="${p.limit}" aria-valuenow="${n}" aria-valuetext="${n} of ${p.limit}${p.reserve ? `, ${p.reserve} kept for this home` : ''}"><span style="width:${n / p.limit * 100}%"></span></span></li>`; }).join('')}</ul>
-        <p class="srv-note">${live ? 'Robin on 7.1 Seven.' : 'No one is watching or recording.'} One of Northwind IPTV’s is kept for this home: paired servers never use it.</p>
+        <p class="srv-note">${who || 'No one is watching or recording.'} One of Northwind IPTV’s is kept for this home: paired servers never use it.</p>
       </div>`;
   }
 
@@ -403,15 +409,15 @@
       ] },
       { id: 'idle', name: 'Idle', line: 'Work that can wait for quiet', kinds: [
         { id: 'previews', name: 'Making seek previews', n: 1204, why: 'Waiting for quiet: something is playing. Quiet hours start at 2:00 AM.', icon: 'clock', jobs: ['Home Alone 2: Lost In New York (1992)', 'The Super Mario Galaxy Movie (2026)'] },
-        { id: 'markers', name: 'Finding intros and credits', n: 380, why: '', icon: 'clock', paused: 'Paused by Simon today at 9:12 PM', jobs: ['Slow Horses, season 5', 'Silo, season 2'] },
+        { id: 'markers', name: 'Finding intros and credits', n: 380, why: '', icon: 'clock', paused: 'Paused by Simon today at 7:12 PM', jobs: ['Slow Horses, season 5', 'Silo, season 2'] },
         { id: 'cleanup', name: 'Clean-up', n: 1, why: 'Waiting for quiet: something is playing', icon: 'clock', jobs: ['Old segments in transcode/'] },
       ] },
     ],
     retrying: [
-      { id: 'f1', kind: 'Fetching artwork', subject: 'The Beast (2026)', why: 'TMDB answered “too many requests”.', next: 'Try 4 of 13 at 10:58 PM' },
-      { id: 'f2', kind: 'Reading a file', subject: '/volume2/media/Movies/Fall 2 (2026)/Fall 2.mkv', why: 'The file couldn’t be read: an input or output error.', next: 'Try 2 of 13 at 10:46 PM' },
+      { id: 'f1', kind: 'Fetching artwork', subject: 'The Beast (2026)', why: 'TMDB answered “too many requests”.', next: 'Try 4 of 13 at 8:58 PM' },
+      { id: 'f2', kind: 'Reading a file', subject: '/volume2/media/Movies/Fall 2 (2026)/Fall 2.mkv', why: 'The file couldn’t be read: an input or output error.', next: 'Try 2 of 13 at 8:46 PM' },
     ],
-    coming: [['11:30 PM', 'Checking /mnt/nas for new files (it can’t watch for them)'], ['3:00 AM', 'The daily backup'], ['4:00 AM', 'Refreshing Movies’ metadata'], ['4:00 AM', 'Clean-up']],
+    coming: [['9:30 PM', 'Checking /mnt/nas for new files (it can’t watch for them)'], ['3:00 AM', 'The daily backup'], ['4:00 AM', 'Refreshing Movies’ metadata'], ['4:00 AM', 'Clean-up']],
   };
 
   function tasksPage() {
@@ -457,14 +463,14 @@
   const RANGES = { '24h': 'The last 24 hours', '7d': 'The last 7 days', '30d': 'The last 30 days' };
   const RANGE_SHORT = { '24h': '24 hours', '7d': '7 days', '30d': '30 days' };
   function labels(range) {
-    if (range === '24h') return Array.from({ length: 24 }, (_, i) => { const h = (23 + i) % 24; return h === 0 ? '12 AM' : h < 12 ? `${h} AM` : h === 12 ? '12 PM' : `${h - 12} PM`; });
+    if (range === '24h') return Array.from({ length: 24 }, (_, i) => { const h = (NOW.getHours() + 1 + i) % 24; return h === 0 ? '12 AM' : h < 12 ? `${h} AM` : h === 12 ? '12 PM' : `${h - 12} PM`; });
     const n = range === '7d' ? 7 : 30, f = new Intl.DateTimeFormat('en-US', range === '7d' ? { weekday: 'short' } : { month: 'short', day: 'numeric' });
     return Array.from({ length: n }, (_, i) => f.format(new Date(NOW.getTime() - (n - 1 - i) * 86400000)));
   }
   // Evening-heavy watching: low through the night, rising after school and work.
   function evening(range, seed, peak) {
     const L = labels(range);
-    if (range === '24h') return L.map((_, i) => { const h = (23 + i) % 24; const base = h < 7 ? .05 : h < 16 ? .2 : h < 18 ? .45 : h < 23 ? 1 : .5; return Math.round(peak * base * (.8 + .4 * series(seed, 24, .5, .5)[i])); });
+    if (range === '24h') return L.map((_, i) => { const h = (NOW.getHours() + 1 + i) % 24; const base = h < 7 ? .05 : h < 16 ? .2 : h < 18 ? .45 : h < 23 ? 1 : .5; return Math.round(peak * base * (.8 + .4 * series(seed, 24, .5, .5)[i])); });
     return series(seed, L.length, peak * .7, peak * .25).map(Math.round);
   }
   function dashData(range) {
@@ -647,11 +653,11 @@
   /* ---------- History ---------- */
 
   const HIST = [
-    ['2026-11-24T21:58', 'grandad', 'Shrek', '2001', 'backdrops/1338530881.webp', 'library', 'Grandad’s iPad', 'Video converted', 'Watching now', ''],
-    ['2026-11-24T21:31', 'alex', 'Tenet', '2020', 'backdrops/1538251548.webp', 'library', 'Firefox on Windows', 'Streamed · Audio converted', 'Watching now', ''],
-    ['2026-11-24T20:40', 'priya', 'Slow Horses', 'S5 E2 · “Incommunicado”', 'shows/slow-horses/s5e2.jpg', 'shows', 'Living Room Apple TV', 'Video converted', '47 min', 'Finished'],
-    ['2026-11-24T19:05', 'kids', 'Minions & Monsters', '2026', 'backdrops/6779829484.webp', 'kids-movies', 'Kitchen TV', 'Streamed', '1 h 31 min', 'Finished'],
-    ['2026-11-24T17:20', 'mila', 'The Super Mario Galaxy Movie', '2026', 'backdrops/1886871755.webp', 'kids-movies', 'Mila’s tablet', 'As it is', '38 min', 'Stopped at 41%'],
+    ['2026-11-24T19:58', 'grandad', 'Shrek', '2001', 'backdrops/1338530881.webp', 'library', 'Grandad’s iPad', 'Video converted', 'Watching now', ''],
+    ['2026-11-24T19:31', 'alex', 'Tenet', '2020', 'backdrops/1538251548.webp', 'library', 'Firefox on Windows', 'Streamed · Audio converted', 'Watching now', ''],
+    ['2026-11-24T18:40', 'priya', 'Slow Horses', 'S5 E2 · “Incommunicado”', 'shows/slow-horses/s5e2.jpg', 'shows', 'Living Room Apple TV', 'Video converted', '47 min', 'Finished'],
+    ['2026-11-24T17:05', 'kids', 'Minions & Monsters', '2026', 'backdrops/6779829484.webp', 'kids-movies', 'Kitchen TV', 'Streamed', '1 h 31 min', 'Finished'],
+    ['2026-11-24T15:20', 'mila', 'The Super Mario Galaxy Movie', '2026', 'backdrops/1886871755.webp', 'kids-movies', 'Mila’s tablet', 'As it is', '38 min', 'Stopped at 41%'],
     ['2026-11-24T08:12', 'jordan', 'Slow Horses', 'S1 E1 · “Failure’s Contagious”', 'shows/slow-horses/s1e1.jpg', 'shows', 'Chrome on Mac', 'As it is', '22 min', 'Stopped at 54%'],
     ['2026-11-23T22:04', 'simon', 'Michael', '2026', 'backdrops/1895068395.webp', 'library', 'Living Room Apple TV', 'As it is', '2 h 7 min', 'Finished'],
     ['2026-11-23T20:15', 'priya', 'Slow Horses', 'S5 E1 · “Bad Dates”', 'shows/slow-horses/s5e1.jpg', 'shows', 'Living Room Apple TV', 'Video converted', '45 min', 'Finished'],

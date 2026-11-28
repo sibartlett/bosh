@@ -74,8 +74,10 @@
     </div>`;
   }
 
-  const defaults = () => ({ libraries: 'all', age: { how: 'none' }, unrated: true, hide: [], show: [], showOnly: false, live: true, liveGroups: 'all', record: true, streams: 3, away: true, conversion: true, awayQuality: 'Original', subtitles: true, downloads: false });
-  const limits = over => Object.assign(defaults(), over);
+  const defaults = () => ({ libraries: 'all', age: { how: 'none' }, unrated: true, hide: [], show: [], showOnly: false, live: true, liveGroups: 'all', record: false, streams: 3, away: true, conversion: true, awayQuality: 'Original', subtitles: true, downloads: false });
+  // Record is on by default for an account's main profile and off for its
+  // others (accounts.md → Live TV): pass main for a main profile.
+  const limits = (over, main = false) => Object.assign(defaults(), { record: main }, over);
 
   // Accounts, in the order the list shows them. `seen` is the last use of any session.
   const accounts = [
@@ -88,13 +90,14 @@
   const profiles = {
     simon: { name: 'Simon', role: 'owner', tone: 1, main: true, account: 'simon' },
     alex: { name: 'Alex', role: 'member', tone: 2, pin: true, account: 'simon', limits: limits({}) },
-    robin: { name: 'Robin', role: 'member', tone: 3, account: 'simon', limits: limits({ age: { how: 'rating', country: 'United Kingdom', rating: '15' }, hide: ['Too sad'] }) },
+    // Robin records: Simon turned it on, so Live TV shows a member's recordings.
+    robin: { name: 'Robin', role: 'member', tone: 3, account: 'simon', limits: limits({ age: { how: 'rating', country: 'United Kingdom', rating: '15' }, hide: ['Too sad'], record: true }) },
     kids: { name: 'Kids', role: 'member', tone: 4, account: 'simon', limits: limits({ libraries: ['kids-movies'], age: { how: 'birthday', month: 3, year: 2017 }, unrated: false, hide: ['Scary'], show: ['Family Night'], live: true, liveGroups: ['Kids'], record: false, streams: 1, away: false, awayQuality: '720p', subtitles: false }) },
     jordan: { name: 'Jordan', role: 'admin', tone: 2, main: true, account: 'jordan' },
-    priya: { name: 'Priya', role: 'member', tone: 3, main: true, account: 'priya', limits: limits({ libraries: ['library', 'kids-movies'], age: { how: 'rating', country: 'United States', rating: 'R' }, hide: ['Not for kids'], streams: 2, record: false }) },
+    priya: { name: 'Priya', role: 'member', tone: 3, main: true, account: 'priya', limits: limits({ libraries: ['library', 'kids-movies'], age: { how: 'rating', country: 'United States', rating: 'R' }, hide: ['Not for kids'], streams: 2, record: false }, true) },
     mila: { name: 'Mila', role: 'member', tone: 1, account: 'priya', pin: false, limits: limits({ libraries: ['kids-movies'], age: { how: 'age', age: 8 }, unrated: false, hide: ['Not for kids', 'Scary'], streams: 1, record: false }) },
-    grandad: { name: 'Grandad', role: 'member', tone: 1, main: true, account: 'grandad', limits: limits({ libraries: ['library', 'shows'], streams: 1 }) },
-    marcus: { name: 'Marcus', role: 'member', tone: 2, main: true, account: 'marcus', limits: limits({}) },
+    grandad: { name: 'Grandad', role: 'member', tone: 1, main: true, account: 'grandad', limits: limits({ libraries: ['library', 'shows'], streams: 1 }, true) },
+    marcus: { name: 'Marcus', role: 'member', tone: 2, main: true, account: 'marcus', limits: limits({}, true) },
   };
   // The mockup's bigger household (sample.js → moreProfiles) joins Simon's account.
   for (const [id, sp] of Object.entries(sampleProfiles)) if (!profiles[id]) {
@@ -107,7 +110,7 @@
   try { big = sessionStorage.getItem('bosh-many-accounts') === '1'; } catch {}
   if (big) more.forEach((name, i) => {
     const id = name.toLowerCase();
-    profiles[id] = { name, role: i === 3 ? 'admin' : 'member', tone: 1 + (i % 4), main: true, account: id, limits: limits(i % 5 === 0 ? { libraries: ['library', 'shows'], streams: 2 } : {}) };
+    profiles[id] = { name, role: i === 3 ? 'admin' : 'member', tone: 1 + (i % 4), main: true, account: id, limits: limits(i % 5 === 0 ? { libraries: ['library', 'shows'], streams: 2 } : {}, true) };
     accounts.push({ id, sign: id, home: i % 6 === 0, twoStep: i % 3 === 0, seen: `2026-${i % 2 ? '11' : '10'}-${String(1 + (i * 7) % 24).padStart(2, '0')}T${String(9 + i % 12).padStart(2, '0')}:20`, created: '2026-10-21', disabled: i === 17 ? '2026-11-12' : undefined, profiles: [id] });
   });
   const accountOf = id => accounts.find(a => a.id === id);
@@ -154,7 +157,7 @@
   // what each profile's own limits allow.
   function effective(id) {
     const p = profiles[id];
-    if (!p?.limits || ['owner', 'admin'].includes(p.role)) return limits({}); // administrators have no limits
+    if (!p?.limits || ['owner', 'admin'].includes(p.role)) return limits({}, true); // administrators have no limits
     const l = p.limits, T = ceilingOf(id);
     if (!T) return l;
     const own = ageOf(l), top = ageOf(T);

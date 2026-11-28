@@ -93,7 +93,10 @@ Rules:
 
 - Text meets 4.5:1 and controls 3:1 against what they sit on, in both
   modes and every theme. Every pair in the mockup was measured; measure a
-  new one.
+  new one. Every text token passes on every surface it can meet, even
+  where the mockup doesn't draw them together yet: Bosh's own closest are
+  `media-meta` on `tint` in light (#5c615c, 4.54:1) and `muted` on `tint`
+  in dark (#9bac9f, 4.54:1).
 - `faint` is never text. `muted` is the faintest text.
 - `record` is a mark, never text alone and never a problem: a red dot
   always has words beside it ("Recording", "Records tonight at 9:00 PM").
@@ -455,7 +458,9 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
 - Shows its dominant color until the picture loads, then fades the
   picture in. Without artwork: a drawn placeholder on `tint-soft` with the
   kind's icon, the title in the display face and the year
-  (`index.html#title/raw-sinners`). A work the first scan has just found
+  (`index.html#title/raw-sinners`). The title and its margins scale with
+  the poster, down to 10px on the show page's small poster on phones, so
+  a word breaks only when it can't fit at all. A work the first scan has just found
   carries Bosh's ticket mark instead, drawn as a line and tilted as in the
   logo, as if it had just been let in (`?state=filling`).
 - Badges in the top corners: watched, episodes left ("8 left" on the
@@ -1371,12 +1376,14 @@ size (an account's page could show its sessions this way).
   rate said once); and "From" the copy in `muted` `text-xs`, naming the
   server only when it isn't this one. The card's name for screen readers
   is the title, who and the device ("Toy Story 5: Kids on Kitchen TV").
-- **A live channel's session**: the program's title, with "Live · 7.1
-  Seven" as its line; with no picture, the channel's number large in
+- **A live channel's session**: the program's title, with "Live · 101
+  World 24" as its line; with no picture, the channel's number large in
   `on-night-soft` on `forest`; in place of the place and length, "Live" or
   "4 min behind live"; progress is the program's. "From" names the
-  provider's feed and connection ("From Northwind IPTV's Seven HD feed,
-  connection 1 of 2"), and How it plays's facts give the channel.
+  provider's feed and connection ("From Northwind IPTV's World 24 HD feed,
+  connection 2 of 2"), and How it plays's facts give the channel. The
+  mockup's Activity keeps Live TV's clock (8:42 PM), so its sessions,
+  recordings and connections agree with the guide.
 - The foot: **How it plays** (quiet, with a chevron that turns; it opens
   the player's How it plays below, as Why, a table of In and Out, who
   converts it, then the quality and the way here with the address) and

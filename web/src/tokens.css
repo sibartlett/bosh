@@ -56,8 +56,8 @@
   /* Text, strongest to faintest */
   --color-ink: light-dark(#172c26, #e5ede2);
   --color-ink-soft: light-dark(#405347, #c0cdbf); /* labels and inactive controls */
-  --color-muted: light-dark(#52645a, #9aab9e);    /* secondary text: years, counts, meta */
-  --color-media-meta: light-dark(#5e635e, #abb0aa); /* credits, release years and runtimes */
+  --color-muted: light-dark(#52645a, #9bac9f);    /* secondary text: years, counts, meta */
+  --color-media-meta: light-dark(#5c615c, #abb0aa); /* credits, release years and runtimes */
   --color-faint: light-dark(#92a08f, #55685d);    /* separators only, never text people read */
 
   /* Greens */
