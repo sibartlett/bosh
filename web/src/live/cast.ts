@@ -154,6 +154,8 @@ export interface CastStopped {
   by?: string | null;
   by_you?: boolean;
   taken_channel?: string | null;
+  /** The device it was taken on, when it was by this profile. */
+  taken_on?: string | null;
   stopped_by?: string | null;
   message?: string | null;
 }

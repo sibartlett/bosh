@@ -98,6 +98,7 @@
       "why": {
         "taken_over": "Someone took over its connection",
         "taken_over_you": "You took over its connection",
+        "taken_over_you_on": "You took over its connection on {{on}}",
         "taken_over_by": "{{by}} took over its connection",
         "taken_back": "The channel's provider needed the connection",
         "off_air": "{{name}} went off air",
@@ -106,7 +107,11 @@
         "recording": "A recording needed its connection",
         "not_allowed": "{{name}} isn't allowed now",
         "other": "It stopped"
-      }
+      },
+      "upTo": "Channel up on {{name}}: {{channel}}",
+      "downTo": "Channel down on {{name}}: {{channel}}",
+      "upTitleTo": "Channel up: {{channel}}",
+      "downTitleTo": "Channel down: {{channel}}"
     }
   },
   "addLibrary": {

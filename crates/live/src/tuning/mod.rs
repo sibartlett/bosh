@@ -122,10 +122,11 @@ pub struct Watch {
     pub plays: Plays,
     /// A connection to take over, from [`TuneError::NoConnectionFree`].
     pub take_over: Option<Uuid>,
-    /// A session of the same viewer this one takes the place of: a cast
+    /// A session of the same profile's this one takes the place of: a cast
     /// changing channel, or a channel moving to a device. Its connection
-    /// counts as free when only it holds it, and it ends as this one
-    /// starts; should this one not start, it goes on.
+    /// counts as free when only it holds it, and it goes on until the
+    /// caller ends it with [`Tuning::replaced`], once this one plays. Where
+    /// its connection had to be let go for this one, it can't go on.
     pub replaces: Option<Uuid>,
 }
 
@@ -187,8 +188,8 @@ pub enum EndReason {
     /// Its player went quiet.
     Gone,
     /// Someone took its connection over (live.md#taking-over-among-local-viewers):
-    /// their profile's name, and its id.
-    TakenOver { by: String, by_profile: Uuid, channel: String },
+    /// their profile's name, its id, and the device they took it on.
+    TakenOver { by: String, by_profile: Uuid, channel: String, device: String },
     /// An administrator stopped it in Activity.
     Stopped(StopNote),
     /// Every feed of its channel failed.
@@ -478,13 +479,6 @@ impl Tuning {
             max_height: watch.plays.max_height,
         };
         inner.state().sessions.insert(id, session);
-        // The session this takes the place of ends as it starts.
-        if let Some(old) = watch.replaces {
-            let theirs = inner.state().sessions.get(&old).is_some_and(|s| s.viewer.profile == watch.viewer.profile);
-            if theirs {
-                inner.end(old, EndReason::Replaced);
-            }
-        }
         if let Err(err) = inner.live.watched(watch.viewer.profile, channel.id).await {
             tracing::warn!("what was watched can't be kept: {err}");
         }
@@ -567,17 +561,33 @@ impl Tuning {
         }
     }
 
-    /// Keeps `profile`'s session `id` as a report would, without a state:
-    /// a cast's follower, while its device plays. Whether it's there.
-    pub fn keep(&self, profile: Uuid, id: Uuid) -> Result<(), Gone> {
+    /// Keeps `profile`'s session `id` as a report would: a cast's follower,
+    /// while its device plays, with the device's state when it says one.
+    /// Whether it's there.
+    pub fn keep(&self, profile: Uuid, id: Uuid, playing: Option<PlayState>) -> Result<(), Gone> {
         let now = self.0.now();
         let mut state = self.0.state();
         match state.sessions.get_mut(&id).filter(|s| s.viewer.profile == profile) {
             Some(session) => {
                 session.last_seen = now;
+                if let Some(playing) = playing
+                    && session.state != playing
+                {
+                    session.state = playing;
+                    let _ = self.0.changes.send(LiveChange::Changed { session: id, profile });
+                }
                 Ok(())
             }
             None => Err(gone_by_id(&state, profile, id)),
+        }
+    }
+
+    /// `profile`'s session `old` gives way to one that plays in its place
+    /// ([`Watch::replaces`]).
+    pub fn replaced(&self, profile: Uuid, old: Uuid) {
+        let theirs = self.0.state().sessions.get(&old).is_some_and(|s| s.viewer.profile == profile);
+        if theirs {
+            self.0.end(old, EndReason::Replaced);
         }
     }
 
@@ -1271,7 +1281,12 @@ impl Inner {
                 continue;
             }
             let limit = self.limit_of(feed).await;
-            let replaced = watch.and_then(|w| w.replaces);
+            // Only a session of the asking profile's own gives way.
+            let replaced = watch.and_then(|w| {
+                let old = w.replaces?;
+                let state = self.state();
+                state.sessions.get(&old).is_some_and(|s| s.viewer.profile == w.viewer.profile).then_some(old)
+            });
             let in_use = self.in_use_but(feed.provider, None, replaced);
             let uses = self.uses(&in_use, feed.provider);
             let reserve = u32::try_from(feed.reserve.max(0)).unwrap_or(0);
@@ -1323,6 +1338,7 @@ impl Inner {
                 by: viewer.name.clone(),
                 by_profile: viewer.profile,
                 channel: channel.name.clone(),
+                device: watch.map(|w| w.client.device.clone()).unwrap_or_default(),
             };
             self.end_where(|s| s.tuner.id == taken.id, &reason);
             self.halt(&taken).await;

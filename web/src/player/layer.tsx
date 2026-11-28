@@ -42,10 +42,10 @@ export function whereToWatch(channel: string, search: URLSearchParams, watching:
   const on = search.get("on");
   if (on && /^[\w-]{1,64}$/.test(on)) return on;
   if (search.has("here")) return null;
+  if (watching?.channel === channel && watching.on === null) return null;
   const remote = currentRemote();
   const playing = castOf(remote, channel);
   if (playing) return playing.id;
-  if (watching?.channel === channel && watching.on === null) return null;
   return watchGoesTo(remote)?.id ?? null;
 }
 
@@ -97,16 +97,22 @@ export function PlayerLayer() {
   );
 }
 
+/** The small players up now: a film's and a remote can both be. */
+let smallUp = 0;
+
 /**
- * The page keeps room for a small player while one is up. Added and taken
- * away by the layer whose player it is, so a film's small player under a
- * device's remote keeps its room.
+ * The page keeps room for a small player while one is up: counted, so a
+ * film's small player keeps its room when the small remote beside it goes.
  */
 function useSmall(small: boolean) {
   useEffect(() => {
     if (!small) return;
+    smallUp += 1;
     document.body.classList.add("has-mini");
-    return () => document.body.classList.remove("has-mini");
+    return () => {
+      smallUp -= 1;
+      if (smallUp === 0) document.body.classList.remove("has-mini");
+    };
   }, [small]);
 }
 
@@ -162,7 +168,11 @@ function LiveLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
               if (full) back();
             }}
             onExpand={() => navigate(`/live/watch/${watching.channel}?on=${on}`)}
-            onSwitch={(channel, opened) => navigate(`/live/watch/${channel}?on=${on}`, { replace: full, state: opened })}
+            // The device plays another channel: the remote follows it, small or whole where it is.
+            onSwitch={(channel, opened) => {
+              if (full) navigate(`/live/watch/${channel}?on=${on}`, { replace: true, state: opened });
+              else openLive(channel, opened, on);
+            }}
             onMove={(target) => moveTo(target, { ...watching.opened, replaces: undefined, started: false, moveFrom: on })}
             onHere={() => {
               // Watch here makes This browser where Play goes only if Play went to that device.

@@ -13,7 +13,7 @@ import { sendCommand, type Target } from "../remote/socket";
 import { Icon } from "../ui";
 import { dismissCastStop, stepChannel, type CastStopped } from "./cast";
 import { ChannelLogo } from "./logo";
-import { channelQuery, nowAndNext, timeOfDay } from "./player/data";
+import { channelQuery, neighborsQuery, nowAndNext, timeOfDay } from "./player/data";
 import { channelLabel } from "./watch";
 import "./castMenu.css";
 
@@ -23,6 +23,7 @@ const round = "grid size-9 shrink-0 cursor-pointer place-items-center rounded-fu
 export function stoppedWhy(stopped: CastStopped, t: (key: string, options?: Record<string, unknown>) => string): string {
   switch (stopped.reason) {
     case "taken_over":
+      if (stopped.by_you && stopped.taken_on) return t("devices.channel.why.taken_over_you_on", { on: stopped.taken_on });
       return stopped.by_you ? t("devices.channel.why.taken_over_you") : stopped.by ? t("devices.channel.why.taken_over_by", { by: stopped.by }) : t("devices.channel.why.taken_over");
     case "taken_back":
     case "lost":
@@ -46,6 +47,10 @@ export function ChannelNowPlaying(props: { target: Target; onRemote: () => void;
   const guide = useQuery({ ...channelQuery(channel.id, channel.number || channel.name), retry: false });
   const now = nowAndNext(guide.data?.programs ?? [], Date.now());
   const logo = guide.data?.channel.logo ?? false;
+  // Where channel up and down go, said on their buttons.
+  const neighbors = useQuery({ ...neighborsQuery(channel.id, guide.data?.channel.number ?? channel.number ?? null), retry: false });
+  const up = neighbors.data?.up;
+  const down = neighbors.data?.down;
   const [note, setNote] = useState<{ text: string; who: string | null } | null>(null);
   const left = now.now ? Math.max(0, Math.round((now.now.stop - Date.now()) / 60_000)) : 0;
   const share = now.now ? Math.max(0, Math.min(1, (Date.now() - now.now.start) / (now.now.stop - now.now.start))) : 0;
@@ -115,10 +120,14 @@ export function ChannelNowPlaying(props: { target: Target; onRemote: () => void;
           <span className="min-w-0 flex-1 truncate">{t("devices.channel.remote")}</span>
           <Icon name="right" className="size-4 shrink-0 text-muted" />
         </Link>
-        <button type="button" aria-label={t("devices.channel.up", { name: target.name })} title={t("devices.channel.upTitle")} onClick={() => step("next")} className={round}>
+        <button type="button" aria-label={up ? t("devices.channel.upTo", { name: target.name, channel: channelLabel(up) }) : t("devices.channel.up", { name: target.name })}
+          title={up ? t("devices.channel.upTitleTo", { channel: channelLabel(up) }) : t("devices.channel.upTitle")}
+          onClick={() => step("next")} className={round}>
           <Icon name="up" className="size-4 stroke-[2.2]" />
         </button>
-        <button type="button" aria-label={t("devices.channel.down", { name: target.name })} title={t("devices.channel.downTitle")} onClick={() => step("previous")} className={round}>
+        <button type="button" aria-label={down ? t("devices.channel.downTo", { name: target.name, channel: channelLabel(down) }) : t("devices.channel.down", { name: target.name })}
+          title={down ? t("devices.channel.downTitleTo", { channel: channelLabel(down) }) : t("devices.channel.downTitle")}
+          onClick={() => step("previous")} className={round}>
           <Icon name="down" className="size-4 stroke-[2.2]" />
         </button>
         <button type="button" aria-label={t("devices.channel.stop", { channel: channel.name, name: target.name })} title={t("devices.channel.stopTitle")} onClick={stop} className={round}>

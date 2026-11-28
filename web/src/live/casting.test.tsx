@@ -208,8 +208,9 @@ test("no connection free for the device: its card, and one Take over casts at on
 });
 
 test.each([
-  [{ reason: "taken_over", by: "Simon", by_you: false, taken_channel: "Cinema Classics" }, "Simon took over the connection", "Kitchen TV stopped. Simon is watching Cinema Classics there.", "Choose another channel"],
-  [{ reason: "taken_back" }, "The channel's provider needed the connection", "Kitchen TV stopped. Seven came from a server that shares its channels with this one", "Choose another channel"],
+  [{ reason: "taken_over", by: "Simon", by_you: false, taken_channel: "Cinema Classics" }, "Simon took over the connection", "Kitchen TV stopped. Simon is watching Cinema Classics there.", "Watch 101 Seven on Kitchen TV"],
+  [{ reason: "taken_over", by: "Sam", by_you: true, taken_channel: "Cinema Classics", taken_on: "Living Room TV" }, "You took over the connection on Living Room TV", "Kitchen TV stopped. You're watching Cinema Classics there.", "Watch 101 Seven on Kitchen TV"],
+  [{ reason: "taken_back" }, "The channel's provider needed the connection", "Kitchen TV stopped. Seven came from a server that shares its channels with this one, and it needed the connection for its own home. No other feed of Seven is free.", "Choose another channel"],
   [{ reason: "off_air" }, "Seven went off air", "Kitchen TV stopped, as none of Seven's feeds is playing.", "Next channel on Kitchen TV"],
   [{ reason: "lost" }, "Kitchen TV stopped playing", "Bosh lost touch with it: it may have been turned off, or another app took over its screen. Seven is still on.", "Play on Kitchen TV again"],
 ])("a cast that stops says why: %o", async (why, title, line, first) => {
@@ -359,4 +360,34 @@ test("Watch here stops the device and plays the channel in this browser, which b
   await waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/live/channels/ch101/watch")).toBe(true));
   expect(await screen.findByRole("button", { name: "Watch on another device" })).toBeTruthy();
   expect(sessionStorage.getItem("bosh.playsOn")).toBeNull();
+});
+
+test("a step that lands on the channel playing leaves the remote playing it", async () => {
+  const sockets = remoteSockets();
+  signedIn({ "POST /api/v1/cast/channel/step": () => started(seven) });
+  start("/live/watch/ch101?on=t-kitchen");
+  await connected(sockets, [playing(kitchen)]);
+  expect(await screen.findByText("Playing on")).toBeTruthy();
+  await userEvent.click(await screen.findByRole("button", { name: /^Channel up on Kitchen TV/ }));
+  await waitFor(() => expect(screen.queryByText(/^Starting/)).toBeNull());
+  expect(screen.getByText("Playing on")).toBeTruthy();
+  expect(at.current).toBe("/live/watch/ch101?on=t-kitchen");
+});
+
+test("in the player's cast panel, the device Play goes to already takes the channel", async () => {
+  const sockets = remoteSockets();
+  const sent = signedIn({
+    "POST /api/v1/live/channels/ch101/watch": () => ({ status: 201, body: watching }),
+    "POST /api/v1/cast/channel": () => started(),
+  });
+  // Play went to the TV before this channel was opened here.
+  playGoesTo(kitchen);
+  start("/live/watch/ch101?here");
+  await connected(sockets, [kitchen, den]);
+  await waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/live/channels/ch101/watch")).toBe(true));
+  await userEvent.click(await screen.findByRole("button", { name: "Watch on another device" }));
+  const panel = await screen.findByRole("dialog", { name: "Watch Seven on" });
+  await userEvent.click(within(panel).getByRole("button", { name: /Kitchen TV/ }));
+  await waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/cast/channel")).toBe(true));
+  expect(at.current).toBe("/live/watch/ch101?on=t-kitchen");
 });

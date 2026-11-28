@@ -140,8 +140,9 @@ pub enum EventType {
     /// A Live TV channel the profile cast stopped other than by its own
     /// doing (sent to that profile alone): its live `session`, the
     /// `device` (its id as a target of the device menu, and `device_name`), the `channel` (`id`, `name`,
-    /// `number`) and `reason`: `taken_over` (with `by`, `by_you` and
-    /// `taken_channel`), `taken_back`, `off_air`, `lost` (turned off,
+    /// `number`) and `reason`: `taken_over` (with `by`, `by_you`,
+    /// `taken_channel`, and `taken_on`, the device, when it's by them),
+    /// `taken_back`, `off_air`, `lost` (turned off,
     /// another app took it, or nothing fetched), `stopped` (with
     /// `stopped_by` and `message`), `recording` (with `taken_channel`) or
     /// `not_allowed`. The web client's remote says why.

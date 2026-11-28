@@ -84,6 +84,9 @@ impl Target for CastTarget {
             can.retain(|c| !matches!(c, Capability::Pause | Capability::Seek));
             if caster == who.profile {
                 can.extend([Capability::Next, Capability::Previous]);
+            } else {
+                // Only its caster controls it (control_device).
+                can.retain(|c| !matches!(c, Capability::Volume));
             }
             return can;
         }

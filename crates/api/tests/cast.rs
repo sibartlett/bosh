@@ -156,7 +156,7 @@ async fn a_channel_casts_only_where_the_server_has_live_tv() {
     let child = server(Some(CHILD), true).await;
     let (status, body) = child.send(Method::POST, "/api/v1/cast/channel", Some(a_channel_cast())).await;
     assert_eq!((status, body["code"].as_str()), (StatusCode::SERVICE_UNAVAILABLE, Some("unavailable")), "{body}");
-    let step = json!({ "device": "cast:tv", "direction": "up" });
+    let step = json!({ "device": "cast:tv", "direction": "next" });
     let (status, body) = child.send(Method::POST, "/api/v1/cast/channel/step", Some(step)).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
 }

@@ -274,7 +274,7 @@ html.tv .lv-jump{font-size:var(--text-lg);padding:16px 24px}
 .lv-chan-text .lv-oncast span{font:inherit;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lv-oncast .lv-icon{width:13px;height:13px;flex:none;stroke-width:2}
 .lv-cell-cast{display:inline-block;width:14px;height:14px;margin-right:5px;vertical-align:-2px;color:var(--color-accent);stroke-width:2}
-@media(max-width:680px){.lv-chan-text .lv-oncast span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}}
+@media(max-width:680px){.lv-chan-text .lv-oncast span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}.lv-chan-text:has(.lv-oncast){display:flex;align-items:center;justify-content:center;gap:3px}}
 
 /* The program dialog's Watch, split as a work's Play is: its ▾ a hairline apart, holding Just this time and where Play goes. */
 .lv-split{display:inline-flex}

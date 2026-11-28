@@ -444,6 +444,8 @@ export default function LivePlayer(props: {
   const devices = channelDevices(remote);
   const chosen = remote.chosen?.id ?? null;
   const wasChosen = useRef(chosen);
+  const castTo = (target: Target) =>
+    props.onCast(target, sessionRef.current, { ...(props.opened ?? {}), name, number: number ?? undefined, logo: logo.logo, group: view?.group ?? props.opened?.group ?? null });
   useEffect(() => {
     const was = wasChosen.current;
     wasChosen.current = chosen;
@@ -451,7 +453,7 @@ export default function LivePlayer(props: {
     const target = playsOn(remote);
     // Only a device that takes a channel, while it plays here (a card has nothing to move).
     if (!target || !castsChannels(target) || card) return;
-    props.onCast(target, sessionRef.current, { ...(props.opened ?? {}), name, number: number ?? undefined, logo: logo.logo, group: view?.group ?? props.opened?.group ?? null });
+    castTo(target);
   }, [chosen]);
 
   // ---- The controls hide while it plays ----
@@ -880,6 +882,8 @@ export default function LivePlayer(props: {
                   chooseTarget(null);
                   closeGuide();
                 }
+                // The device Play goes to already: the channel moves there now.
+                else if (chosen === target.id) castTo(target);
                 // The choice moves the channel there, as the cast menu's does (above).
                 else chooseTarget(target);
               }}

@@ -115,7 +115,10 @@ export default function CastRemote(props: {
     if (!ready) return;
     if (attempt.n === 0 && phaseRef.current.kind === "playing") return;
     if (attempt.n === 0 && target?.state.channel?.id === channel && target.state.playing !== "idle") {
+      // It plays there already: what it was moving from goes, as once it starts.
       setPhase({ kind: "playing" });
+      if (props.opened?.replaces) void stopSession(props.opened.replaces, true);
+      if (props.opened?.moveFrom && props.opened.moveFrom !== on) void stopOn(props.opened.moveFrom).catch(() => undefined);
       return;
     }
     let cancelled = false;
@@ -189,6 +192,11 @@ export default function CastRemote(props: {
   }, [phase.kind]);
 
   // ---- Doing what's asked ----
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => void (mounted.current = false);
+  }, []);
   const [panel, setPanel] = useState<"guide" | "cast" | null>(null);
   const [recording, setRecording] = useState(false);
   const [help, setHelp] = useState(false);
@@ -200,10 +208,14 @@ export default function CastRemote(props: {
     const to = direction === "next" ? neighbors.data?.up : neighbors.data?.down;
     setPhase({ kind: "starting", name: to ? channelLabel(to) : null });
     void stepChannel(on, direction, takeOver).then((answer) => {
+      // The remote closed meanwhile: the device's channel is the cast menu's to say.
+      if (!mounted.current) return;
       switch (answer.kind) {
         case "playing":
           say(t("cast.said.playing", { name: answer.channel.name, device }));
-          props.onSwitch(answer.channel.id, { name: answer.channel.name, number: answer.channel.number, started: true });
+          // The only channel it sees: it plays on, the same.
+          if (answer.channel.id === channel) setPhase({ kind: "playing" });
+          else props.onSwitch(answer.channel.id, { name: answer.channel.name, number: answer.channel.number, started: true });
           return;
         case "busy":
           setPhase({ kind: "busy", connections: answer.connections, channel: answer.channel, step: direction });
@@ -647,7 +659,11 @@ function StoppedCard(props: {
   );
   switch (stopped.reason) {
     case "taken_over": {
-      const title = stopped.by_you ? t("cast.stopped.takenOverYou") : stopped.by ? t("cast.stopped.takenOverBy", { by: stopped.by }) : t("cast.stopped.takenOverSomeone");
+      const title = stopped.by_you
+        ? stopped.taken_on
+          ? t("cast.stopped.takenOverYouOn", { on: stopped.taken_on })
+          : t("cast.stopped.takenOverYou")
+        : stopped.by ? t("cast.stopped.takenOverBy", { by: stopped.by }) : t("cast.stopped.takenOverSomeone");
       const line = stopped.taken_channel
         ? stopped.by_you
           ? t("cast.stopped.takenOverLineYou", { device, channel: stopped.taken_channel })
@@ -657,9 +673,9 @@ function StoppedCard(props: {
         <Card icon="swap" title={title} pill={props.pill}>
           <p>{line}</p>
           <div className="p-card-actions">
-            <button type="button" className="p-action p-first" onClick={props.onChoose}>
-              <PIcon name="guide" />
-              {t("busy.choose")}
+            <button type="button" className="p-action p-first" onClick={props.onAgain}>
+              <PIcon name="cast" />
+              {t("cast.stopped.watchOn", { channel: channelLabel(stopped.channel), device })}
             </button>
             {guide}
           </div>

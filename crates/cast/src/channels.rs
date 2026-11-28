@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use live::Seeing;
 use live::tuning::{Busy, ChannelRow, EndReason, Gone, Plays, TuneError, Tuning, Viewer, Watch};
-use playback::{Client, ClientKind, StopNote};
+use playback::{Client, ClientKind, PlayState, StopNote};
 use tokio::sync::{broadcast, mpsc};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -138,7 +138,8 @@ pub enum ChannelError {
 pub enum StopReason {
     /// Someone took its connection over: their name, whether it was the
     /// caster themselves elsewhere, and what they watch.
-    TakenOver { by: String, you: bool, channel: String },
+    /// `on`, the device it was taken on, said only to whoever took it.
+    TakenOver { by: String, you: bool, channel: String, on: Option<String> },
     /// The provider took its connection back (live.md#taken-back).
     TakenBack,
     /// Every feed of its channel failed.
@@ -173,8 +174,10 @@ impl StopReason {
         Some(match reason {
             EndReason::Left | EndReason::Replaced => return None,
             EndReason::Gone => Self::Lost,
-            EndReason::TakenOver { by, by_profile, channel } => {
-                Self::TakenOver { by: by.clone(), you: *by_profile == caster, channel: channel.clone() }
+            EndReason::TakenOver { by, by_profile, channel, device } => {
+                let you = *by_profile == caster;
+                let on = (you && !device.is_empty()).then(|| device.clone());
+                Self::TakenOver { by: by.clone(), you, channel: channel.clone(), on }
             }
             EndReason::Stopped(note) => Self::Stopped(note.clone()),
             EndReason::Offline => Self::OffAir,
@@ -258,6 +261,13 @@ impl Casting {
 
     /// The channel cast playing on the device of `key` for `profile`: its
     /// session and channel.
+    /// Whether a newer cast than `cast_id` starts or plays on the device.
+    fn newer_on(&self, key: &str, cast_id: u64) -> bool {
+        let state = self.state();
+        state.pending.get(key).is_some_and(|(id, _)| *id != cast_id)
+            || state.playing.get(key).is_some_and(|(id, _)| *id != cast_id)
+    }
+
     pub(crate) fn channel_on(&self, key: &str, profile: Uuid) -> Option<(Uuid, OnChannel)> {
         let state = self.state();
         state.sessions.iter().find_map(|(session, live)| {
@@ -322,9 +332,32 @@ impl Casting {
         // viewer, unless the caller's own moves here.
         let replaces = cast.replaces.or_else(|| self.channel_on(&key, caster.profile).map(|(session, _)| session));
         // The profile's streams: its live sessions and its plays, but the
-        // one this replaces.
-        let streams = tuning.sessions_of(caster.profile).into_iter().filter(|s| Some(*s) != replaces).count()
-            + self.inner.playback.live().iter().filter(|p| p.profile == caster.profile).count();
+        // ones this one takes the place of: the session it replaces, the
+        // same channel cast elsewhere (moving between devices, the other
+        // stops once this plays), and a film cast to this device.
+        let (same_channel, on_device): (HashSet<Uuid>, HashSet<Uuid>) = {
+            let state = self.state();
+            let mine = state.sessions.iter().filter(|(_, live)| live.caster.profile == caster.profile);
+            (
+                mine.clone()
+                    .filter(|(_, live)| live.channel.as_ref().is_some_and(|c| c.id == row.id))
+                    .map(|(s, _)| *s)
+                    .collect(),
+                mine.filter(|(_, live)| live.device.key() == key).map(|(s, _)| *s).collect(),
+            )
+        };
+        let streams = tuning
+            .sessions_of(caster.profile)
+            .into_iter()
+            .filter(|s| Some(*s) != replaces && !same_channel.contains(s) && !on_device.contains(s))
+            .count()
+            + self
+                .inner
+                .playback
+                .live()
+                .iter()
+                .filter(|p| p.profile == caster.profile && !on_device.contains(&p.id))
+                .count();
         if streams >= limit.streams {
             return Err(CastError::Failed("casting.failed.streamsInUse").into());
         }
@@ -415,7 +448,7 @@ impl Casting {
                         () = ours.cancelled() => break Err(None),
                         loaded = &mut load => break loaded.map_err(Some),
                         // Kept while the device starts, however long it takes.
-                        _ = keep.tick() => { let _ = tuning.keep(caster.profile, session); }
+                        _ = keep.tick() => { let _ = tuning.keep(caster.profile, session, None); }
                     }
                 }
             })
@@ -465,6 +498,7 @@ impl Casting {
                     );
                     Ok(loaded)
                 }
+                Err(_) if off => Err(Some(CastError::Failed("casting.failed.turnedOff"))),
                 Err(err) => Err(err),
             };
             menu::changed(&state, &key);
@@ -495,6 +529,10 @@ impl Casting {
                 });
             }
         };
+        // What this takes the place of goes, now that it plays.
+        if let Some(old) = replaces {
+            tuning.replaced(caster.profile, old);
+        }
         tracing::info!("a channel is cast to a device ({:?})", device.protocol);
         let following = ChannelFollowing {
             casting: self.clone(),
@@ -557,6 +595,8 @@ enum Over {
     /// It stopped by itself, its caster told why; its viewer had ended, or
     /// is ended.
     Why(StopReason, bool),
+    /// The device ended it: it's left as it is, its caster told it's lost.
+    Gone,
 }
 
 impl ChannelFollowing {
@@ -597,7 +637,7 @@ impl ChannelFollowing {
                     }
                     Ok(_) => {}
                     Err(broadcast::error::RecvError::Lagged(_)) => {
-                        if let Err(gone) = tuning.keep(caster.profile, session) {
+                        if let Err(gone) = tuning.keep(caster.profile, session, None) {
                             break ended_why(gone);
                         }
                     }
@@ -612,7 +652,12 @@ impl ChannelFollowing {
                             }
                             menu::changed(&state, &device.key());
                         }
-                        if let Err(gone) = tuning.keep(caster.profile, session) {
+                        let as_played = match playing {
+                            Playing::Playing => PlayState::Playing,
+                            Playing::Paused => PlayState::Paused,
+                            Playing::Buffering => PlayState::Buffering,
+                        };
+                        if let Err(gone) = tuning.keep(caster.profile, session, Some(as_played)) {
                             break ended_why(gone);
                         }
                     }
@@ -623,8 +668,13 @@ impl ChannelFollowing {
                         }
                         menu::changed(&state, &device.key());
                     }
-                    // Turned off, another app took its screen, or it gave up.
-                    Some(Event::Ended(_)) | None => break Over::Why(StopReason::Lost, false),
+                    // A newer cast to the device ended this one's media: it
+                    // takes the device.
+                    Some(Event::Ended(_)) | None if casting.newer_on(&device.key(), cast_id) => break Over::Superseded,
+                    // Turned off, another app took its screen, or it gave
+                    // up: left, not stopped, as what took it may share its
+                    // app.
+                    Some(Event::Ended(_)) | None => break Over::Gone,
                 },
                 command = commands.recv(), if commanded => match command {
                     Some(Control::Volume(percent)) => { player.set_volume(percent.min(100)).await; }
@@ -656,6 +706,11 @@ impl ChannelFollowing {
             Over::Stopped => {
                 let _ = tuning.leave(caster.profile, session, true);
                 None
+            }
+            Over::Gone => {
+                player.leave();
+                let _ = tuning.leave(caster.profile, session, true);
+                Some(StopReason::Lost)
             }
             Over::Why(reason, ended) => {
                 player.stop().await;
