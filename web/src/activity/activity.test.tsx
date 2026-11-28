@@ -289,7 +289,7 @@ test("the network says what was sent at home and away, and who Bosh is sending t
   // 19 hours of 1 GB, one of 40 MB, and the busiest's 12 GB: 31 GB, 3 of it away.
   expect(network.textContent).toMatch(/Busiest at .+: 12\sGB sent\. 10% of everything sent went away from home\./);
   // The first hours weren't counted: said, so their missing columns aren't read as nothing sent.
-  expect(network.textContent).toMatch(/Counted from .+: Bosh didn't count what it sent before\./);
+  expect(network.textContent).toMatch(/Counting began at .+\./);
   for (const key of ["At home", "Away from home"]) expect(within(network).getAllByText(key).length).toBeGreaterThan(0);
   expect(within(network).getAllByRole("row")).toHaveLength(25);
   // A quiet hour beside the busy one keeps its own unit, not 0.0 GB.
@@ -341,7 +341,7 @@ test("hours Bosh wasn't running aren't blamed on counting", async () => {
   start("/activity/dashboard");
   const network = await screen.findByRole("region", { name: "The network" });
   await waitFor(() => expect(network.textContent).toMatch(/Busiest at/));
-  expect(network.textContent).not.toMatch(/Counted from/);
+  expect(network.textContent).not.toMatch(/Counting began/);
 });
 
 test("who Bosh is sending to stays under an as-of line when a later ask fails", async () => {

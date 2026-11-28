@@ -1436,8 +1436,9 @@ Its line names the busiest bucket and what share of the whole range went
 away: "Busiest at **9 PM**: **12 GB** sent. **9%** of everything sent went
 away from home." An hour or day before Bosh counted shows no column; a
 range with nothing sent says "Nothing was sent in this time." A range
-that starts with Bosh running but not yet counting adds "Counted from
-**10 AM**: Bosh didn't count what it sent before.", so a missing column
+that starts with Bosh running but not yet counting adds "Counting began
+at **10 AM**." (the first counted hour or day, the first column that can
+have one), so a missing column
 isn't read as nothing sent; hours Bosh wasn't running at all don't. The tip
 gives both and their total; Show as a table, a row a bucket.
 

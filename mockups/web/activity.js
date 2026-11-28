@@ -476,12 +476,15 @@
     // What Bosh sent in each hour or day, in GB: at home, and away from home.
     const gbOf = v => +(v * (range === '24h' ? .15 : 1.6)).toFixed(1);
     const home = evening(range, 2, range === '24h' ? 70 : 60).map(gbOf), away = evening(range, 6, range === '24h' ? 24 : 20).map(v => gbOf(v * .3));
+    // Over 24 hours, Bosh was running but not yet counting for the first two: no columns.
+    const uncounted = range === '24h' ? 2 : 0;
+    for (let i = 0; i < uncounted; i++) home[i] = away[i] = null;
     const memHost = series(11, L.length, 9.6, .4, .2), memBosh = series(5, L.length, 1.35, .08, .2);
     const cpuHost = range === '24h' ? L.map((_, i) => 10 + direct[i] * 2 + video[i] * 9) : series(12, L.length, 24, 6), cpuBosh = cpuHost.map((v, i) => Math.max(1, v * .62 - 2 + (i % 3)));
     // Live TV's connections at most, by provider, against each one's limit: Northwind's 2 were full once.
     const iptv = evening(range, 4, 2).map(v => Math.min(2, v)), hdhr = evening(range, 9, 2).map(v => Math.min(4, v)), m3u = L.map((_, i) => i === L.length - 4 ? 1 : 0);
     iptv[iptv.indexOf(Math.max(...iptv))] = 2;
-    return { L, direct, streamed, video, conv, home, away, memHost, memBosh, cpuHost, cpuBosh, iptv, hdhr, m3u };
+    return { L, direct, streamed, video, conv, home, away, uncounted, memHost, memBosh, cpuHost, cpuBosh, iptv, hdhr, m3u };
   }
 
   // A chart: columns (stacked) or a line over an area, one y axis, hover and keys.
@@ -543,10 +546,10 @@
     const total = d.L.map((_, i) => d.direct[i] + d.streamed[i] + d.video[i]);
     const busiest = total.indexOf(Math.max(...total));
     const unitWord = r === '24h' ? 'at once, at most' : 'plays';
-    const sent = d.L.map((_, i) => +(d.home[i] + d.away[i]).toFixed(1));
+    const sent = d.L.map((_, i) => +((d.home[i] ?? 0) + (d.away[i] ?? 0)).toFixed(1));
     const peak = sent.indexOf(Math.max(...sent));
-    const awayShare = Math.round(d.away.reduce((a, b) => a + b, 0) / sent.reduce((a, b) => a + b, 0) * 100);
-    const gbFmt = v => `${v >= 10 || Number.isInteger(v) ? Math.round(v) : v.toFixed(1)} GB`;
+    const awayShare = Math.round(d.away.reduce((a, b) => a + (b ?? 0), 0) / sent.reduce((a, b) => a + b, 0) * 100);
+    const gbFmt = v => v == null ? '–' : `${v >= 10 || Number.isInteger(v) ? Math.round(v) : v.toFixed(1)} GB`;
     const avg = a => Math.round(a.reduce((x, y) => x + y, 0) / a.length);
     dashSeries = {
       streams: { L: d.L, unit: r === '24h' ? 'sessions' : 'plays', rows: [['As it is', z(d.direct), 'k-1'], ['Streamed, or audio converted', z(d.streamed), 'k-2'], ['Video converted', z(d.video), 'k-3']], kind: 'stack' },
@@ -580,7 +583,7 @@
           ${table(d.L, [{ name: 'This computer', values: z(d.memHost), fmt: v => v.toFixed(1) + ' GB' }, { name: 'Bosh', values: z(d.memBosh), fmt: v => v.toFixed(1) + ' GB' }])}
         </section>
         <section class="chart" aria-labelledby="c-net"><h2 id="c-net">The network</h2>
-          ${empty ? '<p class="chart-line">Nothing was sent in this time.</p>' : `<p class="chart-line">Busiest ${r === '24h' ? 'at' : 'on'} <b>${d.L[peak]}</b>: <b>${gbFmt(sent[peak])}</b> sent. <b>${awayShare}%</b> of everything sent went away from home.</p>`}
+          ${empty ? '<p class="chart-line">Nothing was sent in this time.</p>' : `<p class="chart-line">Busiest ${r === '24h' ? 'at' : 'on'} <b>${d.L[peak]}</b>: <b>${gbFmt(sent[peak])}</b> sent. <b>${awayShare}%</b> of everything sent went away from home.${d.uncounted ? ` Counting began at <b>${d.L[d.uncounted]}</b>.` : ''}</p>`}
           <ul class="legend"><li class="key k-1">At home</li><li class="key k-3">Away from home</li></ul>
           ${plot('net', { L: d.L, stacks: [{ cls: 'c1', values: z(d.home) }, { cls: 'c3', values: z(d.away) }], max: Math.max(1, ...sent), fmt: v => v + ' GB', label: `What Bosh sent, at home and away from home, ${RANGES[r].toLowerCase()}` })}
           ${table(d.L, [{ name: 'At home', values: z(d.home), fmt: gbFmt }, { name: 'Away from home', values: z(d.away), fmt: gbFmt }])}
@@ -631,8 +634,8 @@
     const { w, left, step, top, ih } = plotEl._geo, cx = left + i * step + step / 2;
     g.innerHTML = s.kind === 'stack' ? `<rect class="col-hover" x="${left + i * step}" y="${top}" width="${step}" height="${ih}"/>` : `<line class="cross" x1="${cx}" x2="${cx}" y1="${top}" y2="${top + ih}"/>`;
     const tip = plotEl.querySelector('.tip');
-    const fmt = v => s.unit === '%' ? Math.round(v) + '%' : s.unit === 'GB' ? `${v >= 10 ? Math.round(v) : v.toFixed(1)} GB` : `${Math.round(v)}${s.unit && s.unit !== 'sessions' && s.unit !== 'plays' ? ' ' + s.unit : ''}`;
-    tip.innerHTML = `<b>${s.L[i] === s.L[n - 1] && n === 24 ? 'This hour' : s.L[i]}</b>${s.rows.map(([name, v, k]) => `<div><span class="key ${k === 'k-line3' ? '' : k}">${esc(name)}</span><span>${fmt(v[i])}</span></div>`).join('')}${s.kind === 'stack' && s.rows.length > 1 ? `<div><span>Total</span><span>${fmt(s.rows.reduce((t, r) => t + r[1][i], 0))}</span></div>` : ''}`;
+    const fmt = v => v == null ? '–' : s.unit === '%' ? Math.round(v) + '%' : s.unit === 'GB' ? `${v >= 10 ? Math.round(v) : v.toFixed(1)} GB` : `${Math.round(v)}${s.unit && s.unit !== 'sessions' && s.unit !== 'plays' ? ' ' + s.unit : ''}`;
+    tip.innerHTML = `<b>${s.L[i] === s.L[n - 1] && n === 24 ? 'This hour' : s.L[i]}</b>${s.rows.map(([name, v, k]) => `<div><span class="key ${k === 'k-line3' ? '' : k}">${esc(name)}</span><span>${fmt(v[i])}</span></div>`).join('')}${s.kind === 'stack' && s.rows.length > 1 ? `<div><span>Total</span><span>${fmt(s.rows.reduce((t, r) => t + (r[1][i] ?? 0), 0))}</span></div>` : ''}`;
     tip.hidden = false;
     const box = plotEl.getBoundingClientRect(), px = cx / w * box.width;
     tip.style.left = Math.min(box.width - tip.offsetWidth, Math.max(0, px - tip.offsetWidth / 2)) + 'px';
