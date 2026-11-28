@@ -410,9 +410,10 @@ sets the year.
   background: those waiting for a match, and those matched already as a
   refresh (Upkeep, going on from where it stopped). A work also in a
   library of another language or country keeps the text it has. With no
-  TMDB connection, the refresh waits until one is added or changed, and
-  runs then; one saved but not open yet (the server starting, or it
-  couldn't open) is looked for again within the hour.
+  TMDB connection, the refresh waits until one is added, changed or
+  opens (the server starting, or the health check opening one that
+  couldn't), and runs then, going on from where it stopped; a week at
+  most, as a backstop.
 - Text in other languages (titles, summaries, taglines) is fetched when a
   person whose language differs opens the work, kept per language, and
   shown to them; listings use the library's language until a person's has
@@ -567,8 +568,11 @@ Kept per profile, on works, never on copies or files:
   ahead of the clock (a clock put back since the mark, by up to 24
   hours; further is refused) is put back as now, so a play meanwhile is
   a rewatch, never a place held by a date still to come; the places it
-  held that are dated after now are dated now, so they stay held. The
-  server's own API and the Jellyfin-compatible API mark by the same path.
+  held that are dated after now are dated now, so they stay held. A
+  watched date ahead of the clock however it was written (a mark or a
+  play before the clock was put back) is put back as now in the same way
+  at start. The server's own API and the Jellyfin-compatible API mark by
+  the same path.
 - A show's progress is its episodes'; Continue Watching and Next Up come
   from them.
 - Removing a profile removes its data; it is never shared with a source

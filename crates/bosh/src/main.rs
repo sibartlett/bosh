@@ -325,6 +325,13 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         if let Err(err) = catalog.key_editions().await {
             tracing::error!("copies' editions can't be keyed again: {err}");
         }
+        // Watched dates ahead of the clock, from before it was put back:
+        // they'd hold new plays out of Continue Watching until it caught up.
+        match catalog.date_no_mark_ahead().await {
+            Ok(0) => {}
+            Ok(marks) => tracing::info!(marks, "watched dates ahead of the clock were put back as now"),
+            Err(err) => tracing::error!("watched dates ahead of the clock can't be put back: {err}"),
+        }
         // What each profile may see and play (accounts.md#limits): the
         // Jellyfin-compatible API and casting ask it as the server's API
         // does.

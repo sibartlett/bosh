@@ -122,6 +122,50 @@ impl Catalog {
         let _ = self.changes.send(change);
     }
 
+    /// Puts back as now every watched date ahead of the clock, at start:
+    /// one written before a clock was put back (a mark, a play that
+    /// finished, an older Undo), which would hold new plays out of
+    /// Continue Watching until the clock caught up. The places it held,
+    /// dated between now and it, are dated now too, so they stay held, as
+    /// Undo's are ([`Mark::Restore`]). Each is numbered, so a client that
+    /// syncs by number reads it again. How many marks were put back.
+    pub async fn date_no_mark_ahead(&self) -> Result<u64, CatalogError> {
+        let now = now_ms(&self.context);
+        let mut tx = self.db.write().await?;
+        let ahead = sqlx::query!(
+            r#"SELECT profile_id AS "profile!: Uuid", work_id AS "work!: Uuid", last_watched AS "at!: i64"
+               FROM work_states WHERE last_watched > ?1"#,
+            now
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        for mark in &ahead {
+            let seq = next_seq(&mut tx, mark.profile).await?;
+            sqlx::query!(
+                "UPDATE work_states SET last_watched = ?3, seq = ?4 WHERE profile_id = ?1 AND work_id = ?2",
+                mark.profile,
+                mark.work,
+                now,
+                seq
+            )
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query!(
+                "UPDATE progress SET updated = ?3, seq = ?5
+                 WHERE profile_id = ?1 AND work_id = ?2 AND updated > ?3 AND updated <= ?4",
+                mark.profile,
+                mark.work,
+                now,
+                mark.at,
+                seq
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(u64::try_from(ahead.len()).unwrap_or(u64::MAX))
+    }
+
     /// Marks `work` watched or unwatched for `profile`, or puts its mark
     /// back as it was; `None` if there's no such work. Nothing changes,
     /// and nothing is said, when the mark is already so. Marking by hand
