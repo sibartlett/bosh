@@ -34,6 +34,12 @@ const paths = {
   restart: "M4 12a8 8 0 1 0 2.4-5.7M4 4v5h5",
   minus: "M6 12h12",
   plus: "M12 6v12M6 12h12",
+  // Live TV's (DESIGN.md#live-tv): channel up and down, back to live, a feed changing, the guide.
+  chUp: "M7 14l5-5 5 5 M5 19h14",
+  chDown: "M7 10l5 5 5-5 M5 5h14",
+  toLive: "M5 6l7 6-7 6z M13 6l7 6-7 6z",
+  swap: "M4 8h13l-3-3 M20 16H7l3 3",
+  guide: "M3.5 5h17v14h-17z M3.5 9.5h17 M9 9.5V19",
   movie: "M3 5h18v14H3z M7 5v14 M17 5v14 M3 9h4 M3 15h4 M17 9h4 M17 15h4",
 };
 

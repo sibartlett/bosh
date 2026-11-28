@@ -74,6 +74,9 @@ const paths = {
   iptv: "M3 6h18v12H3z M7 21h10 M12 18v3 M8 10l3 2-3 2z",
   // A playlist: lines and a play mark.
   playlist: "M4 6h12 M4 11h12 M4 16h7 M15 14.5v6l5-3z",
+  // A channel's star (Favorites), and a group's pin.
+  star: "M12 3.8l2.5 5.2 5.6.7-4.1 3.9 1 5.6L12 16.5l-5 2.7 1-5.6-4.1-3.9 5.6-.7z",
+  pushpin: "M9 3.5h6l-.8 6.2 3.3 3.3H6.5l3.3-3.3z M12 13v7.5",
   // A guide: a grid of rows and a column.
   guide: "M3.5 5h17v14h-17z M3.5 9.5h17 M9 9.5V19",
   merge: "M6 4v5a5 5 0 0 0 5 5h7 M15 11l3 3-3 3 M6 20v-4",

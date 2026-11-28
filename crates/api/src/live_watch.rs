@@ -225,7 +225,10 @@ fn tuning(state: &AppState) -> Result<Tuning, Box<Response>> {
 fn tune_error(err: TuneError, caller: &Caller) -> Response {
     match err {
         TuneError::NotFound => ApiError::not_found().into_response(),
-        TuneError::Offline => ApiError::new(ErrorCode::Unavailable, "liveTv.offline").into_response(),
+        // Marked, so a client tells it from the server having no Live TV, or stopping.
+        TuneError::Offline => ApiError::new(ErrorCode::Unavailable, "liveTv.offline")
+            .with_details(serde_json::json!({ "reason": "offline" }))
+            .into_response(),
         TuneError::NoConnectionFree(busy) => {
             let busy: Vec<BusyConnection> = busy.into_iter().map(|b| busy_view(b, caller)).collect();
             ApiError::new(ErrorCode::NoConnectionFree, "liveTv.noConnectionFree")
@@ -293,7 +296,7 @@ fn stream_address(key: &str, delivery: Delivery) -> String {
         (status = 404, description = "No such channel the profile sees", body = ApiError),
         (status = 409, description = "No connection free: `details.connections` says what holds each", body = ApiError),
         (status = 422, description = "The device plays no raw stream and there's no transcoder", body = ApiError),
-        (status = 503, description = "The server has no Live TV, or the channel is offline", body = ApiError),
+        (status = 503, description = "The server has no Live TV, or the channel is offline (`details.reason`: `offline`)", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]

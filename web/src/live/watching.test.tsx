@@ -1,0 +1,355 @@
+// Live TV's guide and watching (specs/web.md#live-tv): the guide, a channel
+// watched and stopped on purpose, "No connection free" and Take over, a
+// session the server ends, a lineup of 25,000 and a typed number.
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { forgetShellShown } from "../shell/Shell";
+import { closeLive } from "../player/store";
+import { at, events, me, serve, start, type Handler } from "../testing";
+
+// The picture itself: jsdom plays nothing, so the readers are stood in for.
+vi.mock("./player/stream", async (original) => {
+  const real = await original<typeof import("./player/stream")>();
+  const stream = () => ({ close: vi.fn(), behind: () => 0, seekBehind: vi.fn() });
+  return { ...real, playTs: vi.fn(stream), playHls: vi.fn(stream) };
+});
+
+const member = { account: { id: "a", name: "Sam" }, profile: { id: "p", name: "Sam", role: "member" } };
+
+const groupView = (id: string, name: string, channels: number, more: Record<string, unknown> = {}) => ({
+  id,
+  name,
+  channels,
+  pinned: false,
+  region: null,
+  start_here: false,
+  ...more,
+});
+
+const channel = (n: number, more: Record<string, unknown> = {}) => ({
+  id: `ch${n}`,
+  name: n === 101 ? "Seven" : n === 102 ? "Nine" : `Channel ${n}`,
+  number: String(n),
+  logo: false,
+  offline: false,
+  favorite: false,
+  group: "g1",
+  quality: "hd",
+  ...more,
+});
+
+const program = (title: string, from: number, minutes: number) => ({
+  title,
+  start: from,
+  stop: from + minutes * 60_000,
+  categories: [],
+  live: false,
+  new: false,
+});
+
+/** Rows of channels numbered from `first`, for the window asked. */
+function rows(url: URL, first: number, total: number) {
+  const from = Number(url.searchParams.get("cursor") ?? "0");
+  const limit = Number(url.searchParams.get("limit") ?? "50");
+  const now = Date.now() - 10 * 60_000;
+  const out = [];
+  for (let i = from; i < Math.min(total, from + limit); i++) out.push({ channel: channel(first + i), programs: [program(`Show ${first + i}`, now, 60)] });
+  return { rows: out, total, next: from + limit < total ? String(from + limit) : null };
+}
+
+const sessionState = (more: Record<string, unknown> = {}) => ({
+  session: "s1",
+  channel: { id: "ch101", name: "Seven", number: "101" },
+  delivery: "hls",
+  state: "playing",
+  behind_ms: 0,
+  held_ms: 0,
+  failing_over: false,
+  connected: true,
+  now: null,
+  ...more,
+});
+
+const watching = { session: "s1", delivery: "hls", stream: "/api/v1/live/sessions/s1/stream.ts", hls: "/api/v1/live/sessions/s1/index.m3u8", state: sessionState() };
+
+/** Signed in to a lineup of one group of three channels, unless `routes` say otherwise. */
+function signedIn(routes: Record<string, Handler> = {}, who: unknown = me) {
+  return serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: who }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/server/settings": () => ({ status: 200, body: { name: "Bosh", country: "GB", language: "en" } }),
+    "GET /api/v1/live/groups": () => ({ status: 200, body: { favorites: 0, recent: 0, items: [groupView("g1", "Entertainment", 3)] } }),
+    "GET /api/v1/live/start": () => ({ status: 200, body: { favorites: false, recent: false, groups: [], pinned: false } }),
+    "GET /api/v1/live/guide": (_, url) => ({ status: 200, body: rows(url, 101, 3) }),
+    "GET /api/v1/live/channels": (_, url) => ({ status: 200, body: { items: rows(url, 101, 3).rows.map((r) => r.channel), total: 3 } }),
+    "GET /api/v1/live/channels/place": () => ({ status: 200, body: { place: 0 } }),
+    "POST /api/v1/live/sessions/s1/report": () => ({ status: 200, body: sessionState() }),
+    "DELETE /api/v1/live/sessions/s1": () => ({ status: 204 }),
+    ...routes,
+  });
+}
+
+beforeEach(() => {
+  vi.stubGlobal("scrollTo", vi.fn());
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
+});
+
+afterEach(() => {
+  act(() => closeLive());
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  forgetShellShown();
+});
+
+test("the guide shows each channel with what's on, and Live TV is in a member's sidebar", async () => {
+  signedIn({}, member);
+  start("/live");
+  expect(await screen.findByRole("link", { name: "Watch 101 Seven" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Watch 102 Nine" })).toBeTruthy();
+  expect(screen.getAllByText("Show 101").length).toBeGreaterThan(0);
+  expect(screen.getByRole("grid").getAttribute("aria-rowcount")).toBe("3");
+  const entry = await within(screen.getByRole("navigation", { name: "Main navigation" })).findByRole("link", { name: "Live TV" });
+  expect(entry.getAttribute("href")).toBe("/live");
+});
+
+test("a profile Live TV is off for is told so", async () => {
+  signedIn({ "GET /api/v1/live/groups": () => ({ status: 403, body: { code: "forbidden", message: "No." } }) }, member);
+  start("/live");
+  expect(await screen.findByRole("heading", { name: "Live TV isn't on for Sam" })).toBeTruthy();
+});
+
+test("a channel is watched, keeps playing small over the guide, and is stopped on purpose when closed", async () => {
+  const stopped: string[] = [];
+  const sent = signedIn({
+    "POST /api/v1/live/channels/ch101/watch": () => ({ status: 201, body: watching }),
+    "DELETE /api/v1/live/sessions/s1": (_, url) => {
+      stopped.push(url.search);
+      return { status: 204 };
+    },
+  });
+  start("/live");
+  await userEvent.click(await screen.findByRole("link", { name: "Watch 101 Seven" }));
+  await waitFor(() => expect(at.current).toBe("/live/watch/ch101"));
+  await waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/live/channels/ch101/watch")).toBe(true));
+  const asked = sent.find((s) => s.route === "POST /api/v1/live/channels/ch101/watch")!.body as Record<string, unknown>;
+  expect(asked.take_over ?? null).toBeNull();
+  // Leaving the player keeps it playing, small, over the guide.
+  await userEvent.click(await screen.findByRole("button", { name: "Leave the player (it keeps playing)" }));
+  await waitFor(() => expect(at.current).toBe("/live"));
+  const stop = await screen.findByRole("button", { name: "Stop watching Seven" });
+  expect(stopped).toEqual([]);
+  await userEvent.click(stop);
+  await waitFor(() => expect(stopped).toEqual(["?on_purpose=true"]));
+  expect(screen.queryByRole("button", { name: "Stop watching Seven" })).toBeNull();
+});
+
+test("a channel opened by its address plays, as \`bun run dev\` runs it too (StrictMode)", async () => {
+  const sent = signedIn({ "POST /api/v1/live/channels/ch101/watch": () => ({ status: 201, body: watching }) });
+  start("/live/watch/ch101", { strict: true });
+  expect(await screen.findByRole("button", { name: "Stop watching Seven" })).toBeTruthy();
+  await waitFor(() => expect(sent.filter((s) => s.route === "POST /api/v1/live/channels/ch101/watch").length).toBeGreaterThan(0));
+});
+
+test("with no connection free, who holds them is shown, and Take over asks again taking over", async () => {
+  let tries = 0;
+  const sent = signedIn({
+    "POST /api/v1/live/channels/ch101/watch": () => {
+      tries += 1;
+      if (tries > 1) return { status: 201, body: watching };
+      return {
+        status: 409,
+        body: {
+          code: "no_connection_free",
+          message: "No connection is free.",
+          details: {
+            connections: [
+              {
+                connection: "k1",
+                provider: "Northwind IPTV",
+                channel: { id: "ch9", name: "Sky News", number: "501" },
+                recording: false,
+                viewers: [{ name: "Kim", device: "Living room TV", small: false }],
+                people: 1,
+                yours: false,
+                can_take_over: true,
+              },
+              {
+                connection: "k2",
+                provider: "Northwind IPTV",
+                channel: { id: "ch8", name: "BBC One", number: "1" },
+                recording: true,
+                viewers: [],
+                people: 0,
+                yours: false,
+                can_take_over: false,
+              },
+            ],
+          },
+        },
+      };
+    },
+  });
+  // Opened by its address alone: no name until it plays.
+  start("/live/watch/ch101");
+  expect(await screen.findByRole("heading", { name: "No connection free for this channel" })).toBeTruthy();
+  expect(screen.getByText(/Kim · Living room TV/)).toBeTruthy();
+  expect(screen.getByText("A recording is never taken over")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Take over the connection playing 501 Sky News" }));
+  await waitFor(() => expect(tries).toBe(2));
+  const second = sent.filter((s) => s.route === "POST /api/v1/live/channels/ch101/watch")[1]!.body as Record<string, unknown>;
+  expect(second.take_over).toBe("k1");
+  await waitFor(() => expect(screen.queryByRole("heading", { name: "No connection free for this channel" })).toBeNull());
+});
+
+test("a session the server ends says why", async () => {
+  const stream = events();
+  signedIn({ "POST /api/v1/live/channels/ch101/watch": () => ({ status: 201, body: watching }) });
+  start("/live");
+  await userEvent.click(await screen.findByRole("link", { name: "Watch 101 Seven" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Leave the player (it keeps playing)" }));
+  await waitFor(() => expect(at.current).toBe("/live"));
+  await waitFor(() => expect(stream.opened.some((s) => s.readyState === 1)).toBe(true));
+  expect(await screen.findByRole("button", { name: "Stop watching Seven" })).toBeTruthy();
+  // In the small player, over the guide: the card opens the player to say why.
+  stream.send("live_session_ended", { session: "s1", reason: "taken_over", by: "Kim", channel: "Sky News" });
+  expect(await screen.findByRole("heading", { name: "Kim took over this connection" })).toBeTruthy();
+  expect(screen.getByText("They're watching Sky News, and every connection was in use.")).toBeTruthy();
+  expect(at.current).toBe("/live/watch/ch101");
+});
+
+test("many groups: the picker chooses every channel, and 25,000 draw only what's on screen", async () => {
+  const groups = Array.from({ length: 20 }, (_, i) => groupView(`g${i}`, `Group ${i}`, 1250, { region: i < 10 ? "UK" : "US" }));
+  const asked: string[] = [];
+  signedIn({
+    "GET /api/v1/live/groups": () => ({ status: 200, body: { favorites: 0, recent: 0, items: groups } }),
+    "GET /api/v1/live/start": () => ({ status: 200, body: { favorites: false, recent: false, groups: ["g0"], pinned: false } }),
+    "GET /api/v1/live/guide": (_, url) => {
+      asked.push(url.search);
+      const total = url.searchParams.get("group") ? 1250 : 25_000;
+      return { status: 200, body: rows(url, 1, total) };
+    },
+  });
+  start("/live");
+  // Opens on Your channels: the administrator's pick.
+  expect(await screen.findByRole("rowheader", { name: /Group 0/ })).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: /Groups/ }));
+  const picker = await screen.findByRole("dialog", { name: "Groups" });
+  expect(within(picker).getByText("United Kingdom")).toBeTruthy();
+  await userEvent.click(within(picker).getByRole("button", { name: /Every channel/ }));
+  await waitFor(() => expect(screen.getByRole("grid").getAttribute("aria-rowcount")).toBe("25000"));
+  const drawn = screen.getAllByRole("link", { name: /^Watch / }).length;
+  expect(drawn).toBeGreaterThan(0);
+  expect(drawn).toBeLessThan(120);
+  // Only the first window was asked for, never the whole lineup.
+  expect(asked.every((q) => !q.includes("cursor=") || Number(new URLSearchParams(q).get("cursor")) < 25_000)).toBe(true);
+  expect(asked.every((q) => Number(new URLSearchParams(q).get("limit")) <= 100)).toBe(true);
+});
+
+test("a number typed goes to its channel when typing stops", async () => {
+  const placed: string[] = [];
+  signedIn({
+    "GET /api/v1/live/channels/place": (_, url) => {
+      placed.push(url.searchParams.get("number") ?? "");
+      return { status: 200, body: { place: 1 } };
+    },
+  });
+  start("/live");
+  await screen.findByRole("link", { name: "Watch 101 Seven" });
+  fireEvent.keyDown(document, { key: "1" });
+  fireEvent.keyDown(document, { key: "0" });
+  fireEvent.keyDown(document, { key: "2" });
+  expect(await screen.findByText("Channel 102")).toBeTruthy();
+  expect(placed).toEqual([]);
+  await waitFor(() => expect(placed).toEqual(["102"]), { timeout: 3000 });
+  // Its row, at what's on now.
+  await waitFor(() => expect(document.activeElement?.closest("[role=row]")?.querySelector("a")?.getAttribute("aria-label")).toBe("Watch 102 Nine"), { timeout: 3000 });
+});
+
+test("channel up opens the next channel at its own address, the last stopped on purpose", async () => {
+  const stopped: string[] = [];
+  const sent = signedIn({
+    "POST /api/v1/live/channels/ch101/watch": () => ({ status: 201, body: watching }),
+    "POST /api/v1/live/channels/ch102/watch": () => ({ status: 201, body: { ...watching, session: "s2", state: sessionState({ session: "s2", channel: { id: "ch102", name: "Nine", number: "102" } }) } }),
+    "DELETE /api/v1/live/sessions/s1": (_, url) => {
+      stopped.push(url.search);
+      return { status: 204 };
+    },
+    "DELETE /api/v1/live/sessions/s2": () => ({ status: 204 }),
+  });
+  start("/live");
+  await userEvent.click(await screen.findByRole("link", { name: "Watch 101 Seven" }));
+  const up = await screen.findByRole("button", { name: "Channel up: 102 Nine" });
+  await userEvent.click(up);
+  await waitFor(() => expect(at.current).toBe("/live/watch/ch102"));
+  await waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/live/channels/ch102/watch")).toBe(true));
+  expect(stopped).toEqual(["?on_purpose=true"]);
+  // Still the whole player, on the new channel.
+  expect(await screen.findByRole("button", { name: "Stop watching Nine" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Leave the player (it keeps playing)" })).toBeTruthy();
+});
+
+test("a channel off air says so; another 503 says what the server said", async () => {
+  let offline = true;
+  signedIn({
+    "POST /api/v1/live/channels/ch101/watch": () =>
+      offline
+        ? { status: 503, body: { code: "unavailable", message: "Off air.", details: { reason: "offline" } } }
+        : { status: 503, body: { code: "unavailable", message: "The server is stopping." } },
+  });
+  start("/live");
+  await userEvent.click(await screen.findByRole("link", { name: "Watch 101 Seven" }));
+  expect(await screen.findByRole("heading", { name: "Seven isn't on air right now" })).toBeTruthy();
+  offline = false;
+  await userEvent.click(screen.getByRole("button", { name: "Back to the guide" }));
+  await waitFor(() => expect(at.current).toBe("/live"));
+  await userEvent.click(await screen.findByRole("link", { name: "Watch 101 Seven" }));
+  expect(await screen.findByRole("heading", { name: "Seven can't play here" })).toBeTruthy();
+  expect(screen.getByText(/The server is stopping\./)).toBeTruthy();
+});
+
+test("leaving while a channel tunes keeps it, small", async () => {
+  let answer: (value: unknown) => void = () => {};
+  const tuned = new Promise((resolve) => (answer = resolve));
+  serveLater(tuned);
+  start("/live");
+  await userEvent.click(await screen.findByRole("link", { name: "Watch 101 Seven" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Leave the player (it keeps playing)" }));
+  await waitFor(() => expect(at.current).toBe("/live"));
+  answer(null);
+  expect(await screen.findByRole("button", { name: "Stop watching Seven" })).toBeTruthy();
+});
+
+/** Signed in, the watch answered only once `tuned` settles. */
+function serveLater(tuned: Promise<unknown>) {
+  const sent = signedIn({ "POST /api/v1/live/channels/ch101/watch": () => ({ status: 201, body: watching }) });
+  const fetched = globalThis.fetch;
+  vi.stubGlobal("fetch", async (request: Request) => {
+    if (request.method === "POST" && new URL(request.url).pathname.endsWith("/watch")) await tuned;
+    return fetched(request);
+  });
+  return sent;
+}
+
+test("two groups pinned quickly both stay pinned", async () => {
+  const groups = Array.from({ length: 14 }, (_, i) => groupView(`g${i}`, `Group ${i}`, 10));
+  let pinned: string[] = [];
+  const sent = signedIn({
+    "GET /api/v1/live/groups": () => ({ status: 200, body: { favorites: 0, recent: 0, items: groups } }),
+    "GET /api/v1/live/start": () => ({ status: 200, body: { favorites: false, recent: false, groups: pinned.length ? pinned : ["g0"], pinned: pinned.length > 0 } }),
+    "PUT /api/v1/live/pins": (body) => {
+      pinned = (body as { groups: string[] }).groups;
+      return { status: 204 };
+    },
+  });
+  start("/live");
+  await userEvent.click(await screen.findByRole("button", { name: /Groups/ }));
+  const picker = await screen.findByRole("dialog", { name: "Groups" });
+  await userEvent.click(within(picker).getByRole("button", { name: "Pin Group 3" }));
+  await userEvent.click(within(picker).getByRole("button", { name: "Pin Group 5" }));
+  await waitFor(() => expect(sent.filter((s) => s.route === "PUT /api/v1/live/pins").map((s) => s.body)).toEqual([{ groups: ["g3"] }, { groups: ["g3", "g5"] }]));
+  expect(pinned).toEqual(["g3", "g5"]);
+});

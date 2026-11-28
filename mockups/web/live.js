@@ -560,16 +560,18 @@
     const first = isBig() && manyGroups() && S.group === 'start' && !S.find && !S.favorites.size && !S.recent.length && !S.pinned.length;
     return `${head('guide')}
       ${lapsed ? (mock.admin ? `<div class="notice-row"><div class="lv-notice caution">${icon('alert')}<div><p><strong>The guide for your antenna channels ends tonight at 10:00 PM.</strong> Schedules Direct says the account has lapsed. Renew it with them, then fetch again.</p><a class="lv-btn secondary small" href="#settings/live-tv/guides">Guides</a></div></div></div>` : '') : ''}
+      <div class="lv-controls">
       <div class="lv-bar">
         <div class="lv-day" role="group" aria-label="Day">
           <button type="button" class="lv-icon-btn" data-lv-day="${d - 1}" aria-label="Earlier day"${d === 0 ? ' aria-disabled="true"' : ''}>${icon('left')}</button>
           <span class="lv-day-name" aria-live="polite"><strong>${dayLabel(d)}</strong><small>${dayShort.format(dayDates[d])}</small></span>
           <button type="button" class="lv-icon-btn" data-lv-day="${d + 1}" aria-label="Next day"${d === 6 ? ' aria-disabled="true"' : ''}>${icon('right')}</button>
         </div>
-        <button type="button" class="lv-btn secondary small" data-lv-now>${icon('clock')}Now</button>
+        <button type="button" class="lv-btn secondary small lv-now" data-lv-now>${icon('clock')}Now</button>
         <label class="lv-find">${icon('search')}<input type="search" placeholder="Find a channel" aria-label="Find a channel by name or number" value="${esc(S.find)}" data-lv-find></label>
       </div>
       ${groupPills('guide')}
+      </div>
       ${first ? startPanel() : ''}
       ${empty ? `<div class="empty-state lv-empty">${icon('search')}<h2>No channel called “${esc(S.find)}”</h2><p>Try its number, or part of its name.</p><button type="button" data-lv-clear>Show every channel</button></div>` :
       `<div class="lv-guide" style="--ppm:${ppm}px;--w:${width}px" data-lv-guide>
@@ -579,7 +581,7 @@
             ${d === 0 ? `<span class="lv-now-line" style="left:calc(var(--chw) + ${nowX}px)" aria-hidden="true"></span>` : ''}</div>
         </div>
       </div>
-      <p class="lv-guide-foot">${visibleChannels().length.toLocaleString('en-US')} channels · the guide reaches ${dayName.format(dayDates[6])} · times are this server’s${limits().groups ? ` · ${esc(mock.profile.name)} sees ${limits().groups.join(' and ')}` : ''}</p>`}`;
+      <p class="lv-guide-foot">${visibleChannels().length.toLocaleString('en-US')} channels · the guide reaches ${dayName.format(dayDates[6])} · times are this device’s${limits().groups ? ` · ${esc(mock.profile.name)} sees ${limits().groups.join(' and ')}` : ''}</p>`}`;
   }
   const sectHead = (name, n) => `<div class="lv-sect-head" role="row"><h2 role="rowheader">${name === 'Favorites' ? filled('star') : ''}${groupTag(name)}<small>${n.toLocaleString('en-US')}</small></h2></div>`;
   const sectNone = name => `<p class="lv-sect-none">${name === 'Favorites' ? 'Star a channel to keep it here.' : 'None yet.'}</p>`;
@@ -1005,7 +1007,7 @@
   }
   function drawPlayer() {
     const c = chById(LP.ch), p = onNow(c), n = p && nextOf(c, p), wk = workOf(p);
-    const up = neighbor(c, -1), down = neighbor(c, 1);
+    const up = neighbor(c, 1), down = neighbor(c, -1);
     const rec = p && isRecorded(p);
     lp.className = 'player lv-player' + (LP.mini ? ' mini' : '') + (LP.paused ? ' is-paused' : '') + (LP.state ? ' is-blocked' : '');
     const pct = p ? Math.round((NOW - p.at) / p.len * 100) : 0;
@@ -1126,7 +1128,7 @@
   function blockCard(c, p) {
     const s = LP.state;
     if (s === 'switching') return `<div class="p-card" role="status"><svg class="p-card-spinner" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20"/></svg><h3>Switching to another feed…</h3><p>Northwind IPTV stopped sending ${esc(c.name)}. Bosh is trying its HDHomeRun feed, at the same place.</p></div>`;
-    if (s === 'offline') return `<div class="p-card" role="alert">${icon('offline', 'lv-card-icon')}<h3>${esc(c.name)} isn’t on air right now</h3><p>None of its feeds is playing. Bosh tries them again in the background, and it’s back in the guide when one plays.</p><div class="p-card-actions"><button class="p-action" data-lv-p="ch-down">${icon('chDown')}Next channel</button><a class="p-quiet" href="#live">The guide</a></div></div>`;
+    if (s === 'offline') return `<div class="p-card" role="alert">${icon('offline', 'lv-card-icon')}<h3>${esc(c.name)} isn’t on air right now</h3><p>None of its feeds is playing. Bosh tries them again in the background, and it’s back in the guide when one plays.</p><div class="p-card-actions"><button class="p-action" data-lv-p="ch-up">${icon('chUp')}Next channel</button><a class="p-quiet" href="#live">The guide</a></div></div>`;
     if (s === 'taken-over') return `<div class="p-card" role="alert">${icon('swap', 'lv-card-icon')}<h3>Simon took over this connection</h3><p>They’re watching Cinema Classics, and Northwind IPTV plays only 2 channels at once. Channels from your HDHomeRun still play.</p><div class="p-card-actions"><a class="p-action" href="#live/watch/seven">${icon('play')}Watch 7.1 Seven</a><a class="p-quiet" href="#live">The guide</a></div></div>`;
     if (s === 'taken-back') return `<div class="p-card" role="alert">${icon('swap', 'lv-card-icon')}<h3>The channel’s provider needed the connection</h3><p>${esc(c.name)} came from a server that shares its channels with this one, and it needed the connection for its own home. No other feed of ${esc(c.name)} is free.</p><div class="p-card-actions"><a class="p-quiet" href="#live">The guide</a></div></div>`;
     // No connection free: who's using them, and Take over where the rules allow.
@@ -1161,8 +1163,8 @@
       case 'back10': LP.behind = Math.min(LP.buffer, LP.behind + 10); drawSeek(); return say(`${spokenS(LP.behind)} behind live.`);
       case 'fwd10': if (LP.behind < 2) return; LP.behind = Math.max(0, LP.behind - 10); drawSeek(); return say(LP.behind < 2 ? 'Live.' : `${spokenS(LP.behind)} behind live.`);
       case 'live': LP.behind = 0; LP.paused = false; drawPlayer(); lp.querySelector(LP.mini ? '.lv-mini-bar [data-lv-p="toggle"]' : '[data-lv-p="toggle"].p-play')?.focus(); return say('Back to live.');
-      case 'ch-up': return go(neighbor(c, -1));
-      case 'ch-down': return go(neighbor(c, 1));
+      case 'ch-up': return go(neighbor(c, 1));
+      case 'ch-down': return go(neighbor(c, -1));
       case 'guide': case 'record': LP.panel = LP.panel === a ? '' : a; drawPlayer(); (lp.querySelector(a === 'guide' ? '.lv-pg-row.is-here' : '#lv-record .p-row') || lp.querySelector(`[data-lv-p="${a}"]`))?.focus(); return;
       // The channel stays blocked: the guide opens over its card, and closing the guide brings the card back.
       case 'pick': LP.panel = 'guide'; drawPlayer(); lp.querySelector('.lv-pg-row')?.focus(); return;

@@ -1,15 +1,27 @@
-// `/live` until the guide comes (a later wave, specs/web.md#live-tv): with
-// no provider, administrators get "Set up Live TV" and Add a provider, and
-// others are told it isn't set up yet; with one, administrators go on to
-// Settings → Live TV. A profile Live TV is off for is told so.
-import { useQuery } from "@tanstack/react-query";
+// `/live` (specs/web.md#live-tv; DESIGN.md#live-tv): the guide, opening on
+// Your channels (Favorites, Recently watched and the pinned groups, or the
+// administrators' Start here groups until the profile pins one) for a
+// lineup of many groups, else every channel. With no provider,
+// administrators get "Set up Live TV" and others are told it isn't set up
+// yet; a profile Live TV is off for is told so.
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, Navigate } from "react-router";
-import { Failure, type Me } from "../api";
+import { Link, Navigate, useNavigate } from "react-router";
+import { api, call, Failure, type Me } from "../api";
+import { count } from "../format";
+import { locale } from "../i18n";
 import { isAdmin } from "../shell";
-import { buttonClass, EmptyState, Problem, Skeleton } from "../ui";
+import { buttonClass, EmptyState, Icon, Problem, Skeleton } from "../ui";
 import { myGroupsQuery } from "./data";
+import { Guide } from "./guide/Guide";
+import { Picker } from "./guide/Picker";
+import { ProgramDialog } from "./guide/ProgramDialog";
+import { dayWindow, DAYS, firstView, PINS_AT_MOST, isMany, JUMP_AFTER_MS, layout, pinsOf, placeIn, sameView, sectionsOf, startQuery, type Groups, type Names, type Section, type Start, type View } from "./guide/views";
+import { RegionTag } from "./parts";
 import { NoProvider } from "./Providers";
+import type { ChannelView, ProgramView } from "./watch";
+import "./guide/guide.css";
 
 export default function LivePage({ me }: { me: Me }) {
   const { t } = useTranslation("live");
@@ -34,15 +46,378 @@ export default function LivePage({ me }: { me: Me }) {
     );
   }
   if (groups.error && status !== 503) return <Problem error={groups.error} retry={() => void groups.refetch()} />;
-  const none = status === 503 || (groups.data?.items.length ?? 0) === 0;
-  // An administrator goes to Settings, which knows what's missing: no
-  // provider, or one whose groups are yet to be chosen.
-  if (admin && status !== 503) return <Navigate to="/settings/live-tv" replace />;
-  if (admin) return <NoProvider level={1} />;
-  if (!none) return <Navigate to="/" replace />;
+  if (status === 503 || !groups.data) {
+    if (admin) return <NoProvider level={1} />;
+    return (
+      <EmptyState level={1} icon="antenna" title={t("page.notYetTitle")}>
+        {t("page.notYetLine")}
+      </EmptyState>
+    );
+  }
+  if (groups.data.items.length === 0) {
+    // A provider whose groups are yet to be chosen, or whose every group is
+    // hidden: an administrator goes to Settings, which knows what's missing.
+    if (admin) return <Navigate to="/settings/live-tv" replace />;
+    return (
+      <EmptyState level={1} icon="antenna" title={t("page.notYetTitle")}>
+        {t("page.notYetLine")}
+      </EmptyState>
+    );
+  }
+  return <GuidePage groups={groups.data} admin={admin} />;
+}
+
+function GuidePage({ groups, admin }: { groups: Groups; admin: boolean }) {
+  const { t } = useTranslation("live");
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  const start = useQuery({ ...startQuery, retry: false });
+  const many = isMany(groups);
+  const [view, setView] = useState<View>(() => firstView(groups));
+  const [day, setDay] = useState(0);
+  const [findText, setFindText] = useState("");
+  const [find, setFind] = useState("");
+  useEffect(() => {
+    const wait = setTimeout(() => setFind(findText), 300);
+    return () => clearTimeout(wait);
+  }, [findText]);
+  const [picker, setPicker] = useState(false);
+  const [program, setProgram] = useState<{ channel: ChannelView; program: ProgramView } | null>(null);
+  const [goTo, setGoTo] = useState<{ row: number; n: number } | null>(null);
+  // Stars changed here, until the guide is read again.
+  const [stars, setStars] = useState<ReadonlyMap<string, boolean>>(new Map());
+  const window = useMemo(() => dayWindow(day), [day]);
+  const names: Names = {
+    favorites: t("guide.favorites"),
+    recent: t("guide.recent"),
+    every: t("guide.every"),
+    found: t("guide.found"),
+    noGroup: t("channels.noGroup"),
+  };
+  const sections = useMemo(() => sectionsOf(view, groups, start.data, find, names), [view, groups, start.data, find]);
+  const total = groups.items.reduce((sum, g) => sum + g.channels, 0);
+  const byId = new Map(groups.items.map((g) => [g.id, g]));
+
+  // ---- A star ----
+  const star = async (channel: ChannelView, on: boolean) => {
+    setStars((was) => new Map(was).set(channel.id, on));
+    const request = on
+      ? api.PUT("/api/v1/live/channels/{id}/favorite", { params: { path: { id: channel.id } } })
+      : api.DELETE("/api/v1/live/channels/{id}/favorite", { params: { path: { id: channel.id } } });
+    try {
+      await call(request);
+      setSaid(on ? t("guide.starred", { name: channel.name }) : t("guide.unstarred", { name: channel.name }));
+      await client.invalidateQueries({ queryKey: ["live", "groups"] });
+      await client.invalidateQueries({ queryKey: ["live", "guide"] });
+      setStars((was) => {
+        const next = new Map(was);
+        next.delete(channel.id);
+        return next;
+      });
+    } catch (failed) {
+      setStars((was) => new Map(was).set(channel.id, !on));
+      setSaid(failed instanceof Error ? failed.message : String(failed));
+    }
+  };
+  const [said, setSaid] = useState("");
+
+  // ---- A pin ----
+  // Each pin is drawn at once and sent in turn, the whole list each time;
+  // the list meant is kept until the last is sent, so quick pins all stay.
+  const pinning = useRef<{ chain: Promise<void>; queued: number; wanted: string[] | null }>({ chain: Promise.resolve(), queued: 0, wanted: null });
+  const pin = (group: string, on: boolean) => {
+    const q = pinning.current;
+    const now = q.wanted ?? pinsOf(client.getQueryData<Start>(startQuery.queryKey));
+    const next = on ? [...now.filter((id) => id !== group), group].slice(0, PINS_AT_MOST) : now.filter((id) => id !== group);
+    q.wanted = next;
+    q.queued += 1;
+    void client.cancelQueries({ queryKey: startQuery.queryKey });
+    // None left: the administrators' Start here comes back, as the server says.
+    if (next.length > 0) client.setQueryData<Start>(startQuery.queryKey, (was) => (was ? { ...was, groups: next, pinned: true } : was));
+    const name = byId.get(group)?.name ?? "";
+    q.chain = q.chain.then(async () => {
+      try {
+        await call(api.PUT("/api/v1/live/pins", { body: { groups: next } }));
+        setSaid(on ? t("picker.pinned", { name }) : t("picker.unpinned", { name }));
+      } catch (failed) {
+        setSaid(failed instanceof Error ? failed.message : String(failed));
+      }
+      q.queued -= 1;
+      if (q.queued > 0) return;
+      q.wanted = null;
+      await Promise.all([client.invalidateQueries({ queryKey: ["live", "start"] }), client.invalidateQueries({ queryKey: ["live", "groups"] })]);
+    });
+  };
+
+  // ---- A number typed: "Channel 104", then to it ----
+  const [typed, setTyped] = useState<{ text: string; missing: boolean } | null>(null);
+  const buffer = useRef("");
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const jump = async (number: string) => {
+    const tryIn = async (list: Section[]) => {
+      const l = layout(list, 1, 0, 0);
+      for (let i = 0; i < list.length; i++) {
+        const section = list[i]!;
+        if ((section.total ?? 0) === 0 || section.kind === "found") continue;
+        const place = await placeIn(section.filter, number);
+        if (place !== null) return l.rowStart[i]! + place;
+      }
+      return null;
+    };
+    try {
+      const here = await tryIn(sections);
+      if (here !== null) {
+        setTyped(null);
+        setGoTo((g) => ({ row: here, n: (g?.n ?? 0) + 1 }));
+        return;
+      }
+      // Else in every channel.
+      const all: View = { kind: "all" };
+      const everywhere = sectionsOf(all, groups, start.data, "", names);
+      const there = await tryIn(everywhere);
+      if (there !== null) {
+        setFindText("");
+        setFind("");
+        setView(all);
+        setTyped(null);
+        setGoTo((g) => ({ row: there, n: (g?.n ?? 0) + 1 }));
+        return;
+      }
+    } catch {
+      // Said as not found.
+    }
+    setTyped({ text: number, missing: true });
+    timer.current = setTimeout(() => setTyped(null), 1600);
+  };
+  const jumpRef = useRef(jump);
+  jumpRef.current = jump;
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest("input, select, textarea, dialog, .player:not(.mini)")) return;
+      if (document.querySelector("dialog[open], .player:not(.mini)")) return;
+      if (/^[0-9]$/.test(event.key) || (event.key === "." && buffer.current)) {
+        event.preventDefault();
+        clearTimeout(timer.current);
+        buffer.current = (buffer.current + event.key).slice(0, 8);
+        setTyped({ text: buffer.current, missing: false });
+        timer.current = setTimeout(() => {
+          const number = buffer.current;
+          buffer.current = "";
+          void jumpRef.current(number);
+        }, JUMP_AFTER_MS);
+      } else if (event.key === "Enter" && buffer.current) {
+        event.preventDefault();
+        clearTimeout(timer.current);
+        const number = buffer.current;
+        buffer.current = "";
+        void jumpRef.current(number);
+      } else if (event.key === "Escape" && buffer.current) {
+        clearTimeout(timer.current);
+        buffer.current = "";
+        setTyped(null);
+      }
+    };
+    document.addEventListener("keydown", listener);
+    return () => {
+      document.removeEventListener("keydown", listener);
+      clearTimeout(timer.current);
+    };
+  }, []);
+
+  // ---- The pills ----
+  const choose = (next: View) => {
+    setView(next);
+    setFindText("");
+    setFind("");
+  };
+  const pill = (key: string, next: View, label: ReactNode) => (
+    <button key={key} type="button" className="lv-pill" aria-pressed={sameView(view, next) && !find} onClick={() => choose(next)}>
+      {label}
+    </button>
+  );
+  const groupLabel = (id: string) => {
+    const g = byId.get(id);
+    return (
+      <>
+        <RegionTag region={g?.region} className="lv-region" />
+        {g?.name || t("channels.noGroup")}
+      </>
+    );
+  };
+  let pills: ReactNode = null;
+  if (many) {
+    const quick = start.data?.groups ?? [];
+    const chosen = view.kind === "group" && !quick.includes(view.id) ? view.id : null;
+    pills = (
+      <div className="lv-groups lv-groups-many" role="group" aria-label={t("guide.show")}>
+        <button type="button" className="lv-pill lv-pill-groups" aria-haspopup="dialog" onClick={() => setPicker(true)}>
+          <Icon name="guide" className="lv-icon" />
+          {t("guide.groups")}
+          <small>{count(groups.items.length)}</small>
+        </button>
+        {pill("start", { kind: "start" }, t("guide.yours"))}
+        {view.kind === "all" && pill("all", { kind: "all" }, t("guide.every"))}
+        {chosen && pill(`g:${chosen}`, { kind: "group", id: chosen }, groupLabel(chosen))}
+        {pill(
+          "favorites",
+          { kind: "favorites" },
+          <>
+            <Icon name="star" className="lv-icon fill-current" />
+            {t("guide.favorites")}
+          </>,
+        )}
+        {pill("recent", { kind: "recent" }, t("guide.recent"))}
+        {quick.filter((id) => byId.has(id)).map((id) => pill(`g:${id}`, { kind: "group", id }, groupLabel(id)))}
+      </div>
+    );
+  } else if (groups.items.length > 1) {
+    pills = (
+      <div className="lv-groups" role="group" aria-label={t("guide.show")}>
+        {pill("all", { kind: "all" }, t("guide.all"))}
+        {pill(
+          "favorites",
+          { kind: "favorites" },
+          <>
+            <Icon name="star" className="lv-icon fill-current" />
+            {t("guide.favorites")}
+          </>,
+        )}
+        {pill("recent", { kind: "recent" }, t("guide.recent"))}
+        {groups.items.map((g) => pill(`g:${g.id}`, { kind: "group", id: g.id }, groupLabel(g.id)))}
+      </div>
+    );
+  }
+
+  // A first look: nothing starred, watched or pinned.
+  const first = many && view.kind === "start" && !find && !!start.data && groups.favorites === 0 && groups.recent === 0 && !start.data.pinned;
+  const found = sections[0]?.kind === "found";
+  const dayDate = new Date(window.day);
+  const dayName = day === 0 ? t("guide.today") : day === 1 ? t("guide.tomorrow") : dayDate.toLocaleDateString(locale(), { weekday: "long" });
+  const dayLine = dayDate.toLocaleDateString(locale(), { month: "long", day: "numeric" });
+  const noneLine = (section: Section) =>
+    section.kind === "favorites" ? t("guide.noneFavorites") : section.kind === "recent" ? t("guide.noneRecent") : section.kind === "found" ? t("guide.noneFound") : t("guide.noneYet");
+
   return (
-    <EmptyState level={1} icon="antenna" title={t("page.notYetTitle")}>
-      {t("page.notYetLine")}
-    </EmptyState>
+    <div className="lv-page">
+      <div className="library-head lv-head">
+        <div className="library-name">
+          <Icon name="antenna" />
+          <h1>{t("area")}</h1>
+        </div>
+      </div>
+      <div className="lv-controls">
+        <div className="lv-bar">
+          <div className="lv-day" role="group" aria-label={t("guide.day")}>
+            <button type="button" className="lv-icon-btn" aria-label={t("guide.earlier")} aria-disabled={day === 0 || undefined} onClick={() => day > 0 && setDay(day - 1)}>
+              <Icon name="left" className="lv-icon" />
+            </button>
+            <span className="lv-day-name" aria-live="polite">
+              <strong>{dayName}</strong>
+              <small>{dayLine}</small>
+            </span>
+            <button type="button" className="lv-icon-btn" aria-label={t("guide.later")} aria-disabled={day === DAYS - 1 || undefined} onClick={() => day < DAYS - 1 && setDay(day + 1)}>
+              <Icon name="right" className="lv-icon" />
+            </button>
+          </div>
+          <button
+            type="button"
+            className="lv-btn secondary small lv-now"
+            onClick={() => {
+              setDay(0);
+              setGoTo((g) => ({ row: 0, n: (g?.n ?? 0) + 1 }));
+            }}
+          >
+            <Icon name="clock" className="lv-icon" />
+            {t("guide.now")}
+          </button>
+          <label className="lv-find">
+            <Icon name="search" className="lv-icon" />
+            <input type="search" placeholder={t("guide.find")} aria-label={t("guide.findLabel")} value={findText} onChange={(event) => setFindText(event.target.value)} />
+          </label>
+        </div>
+        {pills}
+      </div>
+      {first && (
+        <section className="lv-start" aria-labelledby="lv-start-h">
+          <div className="lv-start-text">
+            <h2 id="lv-start-h">{t("first.title", { count: total, shown: count(total) })}</h2>
+            <p>{start.data.groups.length > 0 ? t("first.line") : t("first.lineNoPicks")}</p>
+            <div className="lv-start-ways">
+              <button type="button" className="lv-btn secondary" onClick={() => setPicker(true)}>
+                <Icon name="guide" className="lv-icon" />
+                {t("first.browse", { count: groups.items.length, shown: count(groups.items.length) })}
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+      {found && sections[0]?.total === 0 ? (
+        <EmptyState
+          level={2}
+          icon="search"
+          title={t("guide.noneCalled", { find })}
+          action={
+            <button type="button" className={buttonClass("secondary")} onClick={() => setFindText("")}>
+              {t("guide.showEvery")}
+            </button>
+          }
+        >
+          {t("guide.noneCalledLine")}
+        </EmptyState>
+      ) : sections.length === 0 ? (
+        <p className="lv-sect-none">{t("guide.noneYet")}</p>
+      ) : (
+        <div className="lv-guide-wrap">
+          <Guide
+            sections={sections}
+            window={window}
+            today={day === 0}
+            onProgram={(channel, p) => setProgram({ channel, program: p })}
+            onStar={(channel, on) => void star(channel, on)}
+            stars={stars}
+            goTo={goTo}
+            noneLine={noneLine}
+            label={t("guide.label", { day: `${dayName}, ${dayLine}` })}
+            admin={admin}
+          />
+          {typed && (
+            <p className="lv-jump" role="status">
+              {typed.missing ? t("jump.missing", { number: typed.text }) : t("jump.channel", { number: typed.text })}
+            </p>
+          )}
+        </div>
+      )}
+      <p className="lv-guide-foot">{t("guide.foot", { count: total, shown: count(total), reach: new Date(dayWindow(DAYS - 1).day).toLocaleDateString(locale(), { weekday: "long" }) })}</p>
+      <p className="sr-only" role="status">
+        {said}
+      </p>
+      {picker && (
+        <Picker
+          groups={groups}
+          start={start.data as Start | undefined}
+          view={view}
+          onChoose={(next) => {
+            setPicker(false);
+            choose(next);
+          }}
+          onPin={pin}
+          onClose={() => setPicker(false)}
+        />
+      )}
+      {program && (
+        <ProgramDialog
+          channel={program.channel}
+          program={program.program}
+          onWatch={() => {
+            const c = program.channel;
+            setProgram(null);
+            navigate(`/live/watch/${c.id}`, { state: { name: c.name, number: c.number, logo: c.logo, group: c.group } });
+          }}
+          onClose={() => setProgram(null)}
+        />
+      )}
+    </div>
   );
 }

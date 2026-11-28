@@ -1410,6 +1410,9 @@ See it as Kids, Robin or Simon. Channels are fictional, with drawn logos.
   the date under it in `muted`), **Now**, and Find a channel; then the
   groups as pills (All channels, Favorites with a star, Recently watched,
   then the server's groups), the chosen one `tint`.
+  On phones the day folds into the groups' row: Find a channel and Now
+  first, then ‹ Today › (the date for screen readers) with the pills
+  scrolling beside it, so the guide starts higher.
 - **Channel logos**: the provider's picture; drawn here as initials on a
   `tint` or profile tone, `radius-xs`, so a missing logo still reads as
   that channel. Grayscale at 60% when the channel is offline.
@@ -1433,7 +1436,8 @@ ways inside itself, up to the window's height less the head.
   the start time (or "18 min left" while on) and the episode in `muted`;
   the work's still at 72×40 where the cell is 240px or wider (from 47 minutes on the desktop),
   so a half hour keeps its words; New and Live
-  as outline tags at the right. On now: `tint-soft`, the title in
+  as outline tags at the right. On now: `tint-soft` (`tint` in dark mode, where
+  `tint-soft` reads weaker than the cells after it), the title in
   `primary-strong`, and a 3px `accent` progress bar along its foot. Past:
   no fill, the title in `ink-soft`. A program begun before the left edge
   slides its words in to stay readable. A conflict: a 1px `caution` inner
@@ -1446,8 +1450,8 @@ ways inside itself, up to the window's height less the head.
 - Today opens at the half hour at least 30 minutes before now, so what's
   on keeps its title; another day at 6 PM. **Now**
   scrolls back and focuses what's on. A line under the panel says how many
-  channels there are, how far the guide reaches, and that times are the
-  server's.
+  channels there are, how far the guide reaches, and that times are this
+  device's (the browser's clock and time zone).
 
 **The channel grid** (`#live/channels`): the same sections as cards in a
 grid, for zapping, each channel once (in its first section: a favorite
@@ -1573,14 +1577,17 @@ Family".
   a cell the arrows reach scrolls up out from under it. It keeps the buffer and the place behind live, and opening it again
   goes on from there. The full player's top bar is the films' too: Leave
   (it keeps playing) at the left; Keyboard shortcuts and Stop at the
-  right. A card has nothing playing, so leaving one stops the channel.
+  right. A card has nothing playing, so leaving one stops the channel;
+  a card that arrives in the small player (taken over, off air) opens the
+  player, as the bar has no room to say why.
   A film starting stops the channel, and a channel starting stops a
   film's small player.
 - **A small player holds a connection**, so "No connection free" names it
   like any other: "Robin · Kitchen laptop, in a small player · Football",
   with Take over.
 - **Keys**, added to the player's (and listed with `?`): Page Up and Page
-  Down change channel (not seek), E back to live, G the guide, R record.
+  Down change channel (not seek; up is the higher number, as on a remote),
+  E back to live, G the guide, R record.
 
 **Empty and limited.**
 

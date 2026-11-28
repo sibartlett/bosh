@@ -2,7 +2,8 @@
 // behind them share.
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api, call, Failure, type Me } from "../api";
-import { closePlayer, lastPosition } from "../player/store";
+import { stopWatching } from "../live/watch";
+import { closeLive, closePlayer, lastPosition } from "../player/store";
 import { showProfileLook } from "../shell/look";
 
 export const setupQuery = {
@@ -77,12 +78,17 @@ const kept = new Set(["me", "setup", "server"]);
 export function useSwitchProfile(done?: (me: Me) => void) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: ({ profile, pin }: { profile: string; pin?: string }) =>
-      call(api.POST("/api/v1/auth/switch", { body: { profile, pin: pin || null, playback: lastPosition() } })),
+    mutationFn: async ({ profile, pin }: { profile: string; pin?: string }) => {
+      // A channel stops as the profile watching it: after, it isn't theirs to stop.
+      await stopWatching();
+      return call(api.POST("/api/v1/auth/switch", { body: { profile, pin: pin || null, playback: lastPosition() } }));
+    },
     onSuccess: (me) => {
       nowWatching(client, me);
       done?.(me);
     },
+    // Refused (a wrong PIN, say): the channel stopped all the same, so its player goes too.
+    onError: () => closeLive(),
   });
 }
 
@@ -93,6 +99,7 @@ export function useSwitchProfile(done?: (me: Me) => void) {
  */
 export function nowWatching(client: QueryClient, me: Me) {
   closePlayer();
+  closeLive();
   // Drawn in the new profile's look at once, before anything of it shows.
   if (me.profile.appearance) showProfileLook(me.profile.id, me.profile.appearance);
   client.setQueryData(meQuery.queryKey, me);

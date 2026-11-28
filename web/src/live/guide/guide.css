@@ -1,0 +1,270 @@
+/* The guide page (DESIGN.md#live-tv): the head, the day, Now and Find a
+   channel, the groups' pills, the guide, a program's detail, Groups (the
+   picker), a first look and a number typed, as mockups/web/live.css draws
+   them. Plain CSS on the tokens, unlayered. Channel logos are parts.tsx's
+   ChannelLogo, on its neutral plate. */
+
+.lv-icon{width:20px;height:20px;flex:none}
+.lv-page h1:focus{outline:0}
+/* Buttons on paper, as Settings' (.adm .btn) */
+.lv-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:8px 16px;border:1px solid transparent;border-radius:var(--radius-full);font:500 var(--text-base)/1.2 var(--font-sans);text-decoration:none;cursor:pointer;white-space:nowrap;background:transparent;color:var(--color-ink)}
+.lv-btn .lv-icon{width:18px;height:18px}
+.lv-btn.small{min-height:36px;padding:6px 14px;font-size:var(--text-sm)}
+.lv-btn.primary{background:var(--color-primary);color:var(--color-on-night)}.lv-btn.primary:hover{background:var(--color-primary-hover)}
+.lv-btn.secondary{background:var(--color-raised);border-color:var(--color-line-control)}.lv-btn.secondary:hover{background:var(--color-well)}
+.lv-btn.quiet{color:var(--color-ink-soft);padding-inline:12px}.lv-btn.quiet:hover{background:var(--color-well);color:var(--color-ink)}
+.lv-btn.danger{color:var(--color-danger)}.lv-btn.danger:hover{background:var(--color-danger-soft)}
+.lv-icon-btn{display:grid;place-items:center;width:36px;height:36px;flex:none;padding:0;border:0;border-radius:var(--radius-full);background:transparent;color:var(--color-ink-soft);cursor:pointer}
+.lv-icon-btn:hover{background:var(--color-well);color:var(--color-ink)}
+.lv-icon-btn[aria-disabled=true]{color:var(--color-faint);cursor:default;background:transparent}
+.lv-grow{flex:1}
+@media(pointer:coarse){.lv-btn,.lv-icon-btn{min-height:44px;min-width:44px}}
+
+/* The recording mark is left out until recordings come (wave 4). */
+.lv-tag{display:inline-block;padding:0 6px;border-radius:var(--radius-xs);font:600 var(--text-2xs)/1.6 var(--font-sans);color:var(--color-ink-soft);box-shadow:inset 0 0 0 1px var(--color-line-control)}
+/* The head, the day, Now and the finder */
+.lv-head{margin-bottom:16px}
+.lv-bar{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:12px}
+.lv-bar-note{color:var(--color-muted);font-size:var(--text-sm);margin-right:auto}
+.lv-day{display:flex;align-items:center;gap:4px}
+.lv-day-name{display:grid;min-width:150px;text-align:center;line-height:1.2}
+.lv-day-name strong{font:var(--font-display-weight) var(--text-subheading)/1.1 var(--font-display);letter-spacing:calc(-.01em * var(--font-display-tracking))}
+.lv-day-name small{font-size:var(--text-xs);color:var(--color-muted)}
+.lv-find{margin-left:auto;display:flex;align-items:center;gap:8px;width:min(260px,100%);height:40px;padding:0 14px;border:1px solid var(--color-line-control);border-radius:var(--radius-full);background:var(--color-raised);color:var(--color-muted)}
+.lv-find input{min-width:0;width:100%;border:0;background:transparent;font:400 var(--text-base) var(--font-sans);color:var(--color-ink);outline:none}
+.lv-find:focus-within{outline:3px solid var(--color-focus);outline-offset:2px}
+.lv-groups{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -4px 16px;padding:4px}
+.lv-groups::-webkit-scrollbar{display:none}
+.lv-pill{display:inline-flex;align-items:center;gap:6px;flex:none;min-height:36px;padding:6px 14px;border:1px solid var(--color-line-control);border-radius:var(--radius-full);background:var(--color-paper);color:var(--color-ink-soft);font:500 var(--text-sm)/1.2 var(--font-sans);cursor:pointer}
+.lv-pill .lv-icon{width:14px;height:14px;color:var(--color-accent)}
+.lv-pill:hover{background:var(--color-well);color:var(--color-ink)}
+.lv-pill[aria-pressed=true]{background:var(--color-tint);border-color:transparent;color:var(--color-primary-strong)}
+.lv-guide-foot{margin-top:12px;font-size:var(--text-xs);color:var(--color-muted)}
+.lv-notice{display:flex;gap:12px;align-items:flex-start;padding:12px 16px;margin-bottom:16px;border-radius:var(--radius-md);font-size:var(--text-base);line-height:1.45}
+.lv-notice>.lv-icon{margin-top:2px}
+.lv-notice.caution{background:var(--color-caution-soft)}.lv-notice.caution>.lv-icon{color:var(--color-caution)}
+.lv-notice.trouble{background:var(--color-well)}.lv-notice.trouble>.lv-icon{color:var(--color-ink-soft)}
+.lv-notice.good{background:var(--color-tint-soft)}.lv-notice.good>.lv-icon{color:var(--color-primary-strong)}
+.lv-notice .lv-btn{margin-top:8px}
+.lv-notice:focus{outline:0}
+
+/* The guide: channels down, time across, now marked. One scroller in both
+   directions, with the times and the channels kept in view. */
+.lv-guide{--chw:220px;--rowh:64px;position:relative;border:1px solid var(--color-line);border-radius:var(--radius-lg);background:var(--color-raised);overflow:hidden}
+.lv-guide-scroll{position:relative;overflow:auto;max-height:max(440px,calc(100dvh - 300px));overscroll-behavior:contain;scrollbar-width:thin}
+.lv-guide-scroll:focus{outline:0}
+.lv-times{position:sticky;top:0;z-index:4;display:flex;width:calc(var(--chw) + var(--w));height:40px;background:var(--color-raised);border-bottom:1px solid var(--color-line)}
+.lv-corner{position:sticky;left:0;z-index:2;flex:none;display:flex;align-items:center;width:var(--chw);padding:0 16px;background:var(--color-raised);border-right:1px solid var(--color-line);font:600 var(--text-xs) var(--font-sans);color:var(--color-muted)}
+.lv-ticks{position:relative;flex:none}
+.lv-tick{position:absolute;top:0;bottom:0;display:flex;align-items:center;padding-left:8px;border-left:1px solid var(--color-line);font:500 var(--text-xs) var(--font-sans);color:var(--color-ink-soft);white-space:nowrap;font-variant-numeric:tabular-nums}
+.lv-now-flag{position:absolute;top:8px;z-index:1;transform:translateX(-50%);padding:2px 8px;border-radius:var(--radius-full);background:var(--color-accent);color:var(--color-paper);font:600 var(--text-2xs)/1.5 var(--font-sans);white-space:nowrap;font-variant-numeric:tabular-nums}
+.lv-tick.is-covered{color:transparent}
+.lv-rows{position:relative;width:calc(var(--chw) + var(--w))}
+.lv-now-line{position:absolute;top:0;bottom:0;z-index:2;width:2px;margin-left:-1px;background:var(--color-accent);pointer-events:none}
+.lv-sect-head{position:sticky;left:0;z-index:3;width:var(--scw,100%);display:flex;align-items:center;height:36px;padding:0 16px;background:var(--color-sunken);border-bottom:1px solid var(--color-line)}
+.lv-sect-head h2{display:flex;align-items:center;gap:6px;font:600 var(--text-sm)/1 var(--font-sans);letter-spacing:0;color:var(--color-ink)}
+.lv-sect-head h2 .lv-icon{width:14px;height:14px;color:var(--color-accent)}
+.lv-sect-head small{margin-left:4px;font-weight:500;color:var(--color-muted)}
+.lv-sect-none{position:sticky;left:0;padding:12px 16px;font-size:var(--text-sm);color:var(--color-muted);border-bottom:1px solid var(--color-line)}
+.lv-row{display:flex;height:var(--rowh);border-bottom:1px solid var(--color-line)}
+.lv-chan{position:sticky;left:0;z-index:3;flex:none;display:flex;align-items:center;width:var(--chw);background:var(--color-raised);border-right:1px solid var(--color-line)}
+.lv-chan-link{flex:1;min-width:0;display:flex;align-items:center;gap:12px;height:100%;padding:0 4px 0 14px}
+.lv-chan-link:hover .lv-chan-text span{text-decoration:underline;text-underline-offset:3px}
+.lv-chan-text{min-width:0;display:grid;line-height:1.25}
+.lv-chan-text b{font:600 var(--text-xs) var(--font-sans);color:var(--color-muted);font-variant-numeric:tabular-nums}
+.lv-chan-text span{font:500 var(--text-sm) var(--font-sans);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lv-off{font-size:var(--text-xs);color:var(--color-ink-soft)}
+.lv-star{display:grid;place-items:center;flex:none;width:36px;height:36px;margin-right:6px;padding:0;border:0;border-radius:var(--radius-full);background:transparent;color:var(--color-muted);cursor:pointer}
+.lv-star .lv-icon{width:18px;height:18px}
+.lv-star:hover{background:var(--color-well);color:var(--color-ink)}
+.lv-star[aria-pressed=true]{color:var(--color-accent)}
+.lv-track{position:relative;flex:none;width:var(--w)}
+.lv-cell{position:absolute;top:4px;bottom:4px;display:flex;align-items:center;gap:10px;min-width:0;padding:0 10px;overflow:hidden;border:0;border-radius:var(--radius-sm);background:var(--color-sunken);color:var(--color-ink);text-align:left;font:inherit;cursor:pointer}
+.lv-cell:hover{background:var(--color-well)}
+.lv-cell-text{min-width:0;display:grid;line-height:1.3}
+.lv-cell strong{font:500 var(--text-sm) var(--font-sans);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lv-cell small{font-size:var(--text-xs);color:var(--color-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}
+.lv-cell-art{flex:none;width:72px;height:40px;object-fit:cover;border-radius:var(--radius-xs);background:var(--color-forest)}
+.lv-cell-tags{margin-left:auto;display:flex;gap:4px;flex:none}
+/* On now reads stronger than what's later in both modes: dark mode's tint-soft sits below the panel, so it takes tint. */
+.lv-cell.is-now{background:light-dark(var(--color-tint-soft),var(--color-tint))}
+.lv-cell.is-now:hover{background:light-dark(var(--color-tint),color-mix(in oklab,var(--color-tint),var(--color-primary) 18%))}
+.lv-cell.is-now strong{color:var(--color-primary-strong)}
+.lv-cell-progress{position:absolute;left:0;bottom:0;height:3px;background:var(--color-accent);border-radius:0 var(--radius-full) var(--radius-full) 0}
+.lv-cell.is-past{background:transparent}
+.lv-cell.is-past strong{color:var(--color-ink-soft);font-weight:400}
+.lv-cell.is-past .lv-cell-art{opacity:.55}
+.lv-cell.is-clash{box-shadow:inset 0 0 0 1px var(--color-caution)}
+.lv-cell:focus-visible{outline:3px solid var(--color-focus);outline-offset:-3px;z-index:1}
+.lv-chan-link:focus-visible{outline:3px solid var(--color-focus);outline-offset:-3px}
+/* An offline channel: its programs lose their fill and their words drop a step, never below `muted`, so they stay readable */
+.lv-row.is-offline .lv-cell{background:transparent;box-shadow:inset 0 0 0 1px var(--color-line)}.lv-row.is-offline .lv-cell strong{color:var(--color-ink-soft);font-weight:400}.lv-row.is-offline .lv-cell .lv-cell-progress{display:none}.lv-row.is-offline .lv-cell-art{opacity:.5}
+.lv-noguide{position:absolute;top:4px;bottom:4px;display:grid;align-content:center;padding:0 12px;border-radius:var(--radius-sm);font:500 var(--text-sm)/1.3 var(--font-sans);color:var(--color-ink-soft);background:repeating-linear-gradient(135deg,var(--color-sunken) 0 6px,transparent 6px 12px)}
+.lv-noguide small{font-weight:400;font-size:var(--text-xs);color:var(--color-muted)}
+.lv-empty{margin-top:8px}
+/* A program's detail and a rule: dialogs on paper */
+dialog.lv-dialog{width:min(100% - 24px,560px);max-width:none;max-height:min(92dvh,860px);padding:0;overflow:auto;border:1px solid var(--color-line);border-radius:var(--radius-lg);background:var(--color-paper);color:var(--color-ink);box-shadow:var(--shadow-lg)}
+dialog.lv-dialog::backdrop{background:color-mix(in srgb,var(--color-night) 60%,transparent)}
+dialog.lv-dialog p{margin:0}
+.lv-dlg-hero{position:relative;aspect-ratio:16/7;background:var(--color-forest);overflow:hidden}
+.lv-dlg-art{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.lv-dlg-hero:after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,color-mix(in srgb,var(--color-night) 70%,transparent),transparent 60%)}
+.lv-dlg-plate{position:absolute;inset:0;display:grid;place-items:center;background:var(--color-sunken)}
+.lv-dlg-over{position:absolute;left:20px;bottom:14px;z-index:1}
+.lv-dlg-ch{display:flex;align-items:center;gap:10px;color:var(--color-on-night);font:500 var(--text-sm) var(--font-sans);text-shadow:var(--shadow-on-art)}
+.lv-dlg-x{position:absolute;top:10px;right:10px;z-index:2;display:grid;place-items:center;width:40px;height:40px;padding:0;border:0;border-radius:var(--radius-full);background:color-mix(in srgb,var(--color-night) 70%,transparent);color:var(--color-on-night);cursor:pointer}
+.lv-dlg-x:hover{background:var(--color-night)}
+.lv-dlg-x.on-paper{position:static;background:transparent;color:var(--color-ink-soft)}.lv-dlg-x.on-paper:hover{background:var(--color-well);color:var(--color-ink)}
+.lv-dlg-body{padding:20px clamp(20px,3vw,28px) 24px}
+.lv-dlg-body h2{font:var(--font-display-weight) var(--text-heading)/var(--text-heading--line-height) var(--font-display);letter-spacing:calc(-.03em * var(--font-display-tracking));overflow-wrap:anywhere}
+.lv-dlg-body h2:focus{outline:0}
+.lv-dlg-line{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px!important;font-size:var(--text-sm);color:var(--color-ink-soft)}
+.lv-dlg-progress{display:flex;align-items:center;gap:12px;margin-top:12px;font-size:var(--text-sm);color:var(--color-ink-soft);font-variant-numeric:tabular-nums}
+.lv-dlg-progress progress{width:160px;background:var(--color-well)}
+.lv-dlg-progress progress::-webkit-progress-value{background:var(--color-accent)}.lv-dlg-progress progress::-moz-progress-bar{background:var(--color-accent)}
+.lv-dlg-rec{margin-top:12px!important}
+.lv-dlg-summary{margin-top:14px!important;max-width:60ch;font-size:var(--text-lg);line-height:1.5;text-wrap:pretty}
+.lv-dlg-summary.muted{font-size:var(--text-base);color:var(--color-muted)}
+.lv-dlg-body .lv-notice{margin:16px 0 0}
+.lv-dlg-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:20px}
+.lv-dlg-cats{margin-top:10px!important;font-size:var(--text-sm);color:var(--color-muted)}
+.lv-dlg-plate .lv-dlg-logo{width:auto;min-width:120px;height:80px;padding:.4em .6em;font-size:clamp(20px,3.2vw,40px);border-radius:var(--radius-md)}
+.lv-dlg-plate .lv-dlg-logo img{max-height:64px}
+.lv-rule-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.lv-rule-head h2{font:var(--font-display-weight) var(--text-heading)/var(--text-heading--line-height) var(--font-display)}
+
+/* A long list draws what's in view: each heading and row placed at its
+   top, in a box the whole list's height. */
+.lv-rows{position:relative}
+.lv-item{position:absolute;left:0;width:calc(var(--chw) + var(--w))}
+.lv-row.is-loading .lv-chan-link{gap:12px}
+.lv-skel{display:block;border-radius:var(--radius-xs);background:var(--color-well)}
+.lv-skel-logo{width:40px;height:30px}
+.lv-skel-name{width:96px;height:12px}
+.lv-sect-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lv-guide-wrap{position:relative}
+.lv-notice .lv-btn{margin-top:0;margin-left:auto}
+.lv-notice{align-items:center}
+
+/* After the critique: the now line runs behind the programs, so what's on keeps its words */
+.lv-now-line{z-index:0}
+.lv-cell{z-index:1}
+/* A program begun before the guide's left edge: its words slide in to stay readable (--clip) */
+.lv-cell{padding-left:calc(10px + var(--clip, 0px))}
+.lv-cell.is-clipped .lv-cell-tags{display:none}
+/* "No guide" keeps its words at the left of what's in view, however far the guide has scrolled. */
+.lv-noguide{display:flex;align-items:center;padding-top:0;padding-bottom:0}
+.lv-noguide-text{position:sticky;left:calc(var(--chw) + 12px);display:grid;width:max-content;max-width:min(100%,420px)}
+/* The small player sits over the guide's foot: a focused cell scrolls clear of it */
+body.has-mini .lv-guide :is(.lv-cell,.lv-chan-link){scroll-margin-bottom:300px}
+@media(max-width:700px){body.has-mini .lv-guide :is(.lv-cell,.lv-chan-link){scroll-margin-bottom:200px}}
+
+@media(max-width:680px){
+ .lv-guide{--chw:76px;--rowh:58px;margin-inline:calc(-1 * var(--space-gutter));border-radius:0;border-inline:0}
+ .lv-guide-scroll{max-height:calc(100dvh - 330px);min-height:360px}
+ .lv-chan-link{flex-direction:column;justify-content:center;gap:4px;padding:0 4px;text-align:center}
+ .lv-chan-text span,.lv-chan .lv-star,.lv-corner{display:none}
+ .lv-corner{width:var(--chw)}
+ .lv-times .lv-corner{display:flex;padding:0;font-size:0}
+ .lv-chan .lv-logo{width:44px;height:30px}
+ .lv-cell{padding:0 8px;padding-left:calc(8px + var(--clip, 0px))}
+ .lv-bar{gap:8px}
+ .lv-day-name{min-width:0;flex:1}
+ .lv-day{flex:1}
+ .lv-find{width:100%;margin:0}
+ .lv-dlg-hero{aspect-ratio:16/9}
+ .lv-dlg-actions .lv-btn{flex:1 1 auto}
+ dialog.lv-dialog{width:100%;max-height:92dvh;margin:auto 0 0;border-radius:var(--radius-lg) var(--radius-lg) 0 0}
+ .lv-noguide-text{left:calc(var(--chw) + 8px)}
+}
+
+/* TV mode: seen from the sofa. Taller rows and a wider channel column, a lifted cell under focus. */
+html.tv .lv-guide{--chw:300px;--rowh:92px}
+html.tv .lv-times{height:52px}
+html.tv .lv-cell{gap:14px;padding:0 14px 0 calc(14px + var(--clip, 0px))}
+html.tv .lv-cell:focus-visible{outline:0;background:var(--color-tint);box-shadow:0 0 0 4px var(--color-focus),var(--shadow-lg);z-index:2}
+html.tv .lv-chan-link:focus-visible{outline:4px solid var(--color-focus);outline-offset:-4px}
+html.tv .lv-chan .lv-logo{width:56px;height:42px}
+
+/* Many groups: the region tag, Groups (the picker), where to start, a number typed, and the grid's pages. */
+.lv-region{display:inline-grid;place-items:center;min-width:26px;height:18px;padding:0 5px;margin-right:6px;border-radius:var(--radius-xs);background:var(--color-well);color:var(--color-ink-soft);font:600 10px/1 var(--font-sans);letter-spacing:.04em;vertical-align:1px}
+.lv-pill[aria-pressed=true] .lv-region{background:color-mix(in srgb,var(--color-primary) 14%,transparent);color:var(--color-primary-strong)}
+.lv-sect-head .lv-region{margin-right:8px}
+.lv-pill-groups{border-color:transparent;background:var(--color-well);color:var(--color-ink);font-weight:600}
+.lv-pill-groups small{margin-left:2px;font-weight:500;color:var(--color-muted);font-variant-numeric:tabular-nums}
+.lv-pill-groups .lv-icon{color:var(--color-ink-soft)}
+/* The picker */
+dialog.lv-picker-dlg{width:min(100% - 24px,520px);height:min(92dvh,760px);display:flex;flex-direction:column;overflow:hidden}
+dialog.lv-picker-dlg:not([open]){display:none}
+.lv-picker-dlg .lv-rule-head{padding:16px 16px 4px 24px}
+.lv-pick-find{padding:8px 24px 12px;border-bottom:1px solid var(--color-line)}
+.lv-pick-find .lv-find{width:100%;margin:0}
+.lv-pick-body{flex:1;overflow:auto;padding:8px 12px 24px;overscroll-behavior:contain}
+.lv-pick-list,.lv-pick-regions{list-style:none;margin:0;padding:0}
+.lv-pick-row{display:flex;align-items:center;gap:4px;border-radius:var(--radius-md)}
+.lv-pick-row:hover{background:var(--color-well)}
+.lv-pick-go{flex:1;min-width:0;display:flex;align-items:baseline;justify-content:space-between;gap:12px;min-height:44px;padding:8px 12px;border:0;border-radius:var(--radius-md);background:transparent;color:var(--color-ink);font:500 var(--text-base)/1.3 var(--font-sans);text-align:left;cursor:pointer}
+.lv-pick-go small{flex:none;font-size:var(--text-xs);color:var(--color-muted);font-variant-numeric:tabular-nums}
+.lv-pick-go[aria-current=true]{background:var(--color-tint);color:var(--color-primary-strong)}
+.lv-pick-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lv-pick-name .lv-icon{display:inline-block;width:14px;height:14px;margin-right:6px;color:var(--color-accent);vertical-align:-1px}
+.lv-pin{flex:none;display:grid;place-items:center;width:40px;height:40px;padding:0;border:0;border-radius:var(--radius-full);background:transparent;color:var(--color-muted);cursor:pointer}
+.lv-pin:hover{background:var(--color-paper);color:var(--color-ink)}
+.lv-pin[aria-pressed=true]{color:var(--color-primary-strong)}
+.lv-pin[aria-disabled=true]{opacity:.35;cursor:default}
+.lv-pin .lv-icon{width:18px;height:18px}
+.lv-pick-h{display:flex;align-items:baseline;gap:8px;margin:20px 12px 6px;font:600 var(--text-xs)/1.2 var(--font-sans);letter-spacing:.06em;text-transform:uppercase;color:var(--color-muted)}
+.lv-pick-h small{font-weight:500;letter-spacing:0;text-transform:none}
+.lv-pick-hint,.lv-pick-none,.lv-pick-more,.lv-pick-count{margin:4px 12px 8px!important;font-size:var(--text-sm);color:var(--color-ink-soft)}
+.lv-pick-count{color:var(--color-muted)}
+.lv-pick-region summary{display:flex;align-items:center;gap:8px;min-height:48px;padding:6px 12px;border-radius:var(--radius-md);cursor:pointer;list-style:none}
+.lv-pick-region summary::-webkit-details-marker{display:none}
+.lv-pick-region summary:hover{background:var(--color-well)}
+.lv-pick-region summary .lv-region{margin:0}
+.lv-pick-rname{flex:1;min-width:0;font-weight:500}
+.lv-pick-region summary small{font-size:var(--text-xs);color:var(--color-muted);font-variant-numeric:tabular-nums}
+.lv-pick-chev{width:16px;height:16px;color:var(--color-muted);transition:transform .2s}
+.lv-pick-region[open] .lv-pick-chev{transform:rotate(180deg)}
+.lv-pick-region>.lv-pick-list{padding:0 0 8px 20px}
+/* Where to start */
+.lv-start{display:grid;grid-template-columns:minmax(0,1fr);gap:24px;align-items:start;margin:0 0 20px;padding:20px 24px;border-radius:var(--radius-lg);background:var(--color-tint-soft)}
+.lv-start h2{font:var(--font-display-weight) var(--text-subheading)/1.2 var(--font-display);letter-spacing:calc(-.01em * var(--font-display-tracking));text-wrap:balance}
+.lv-start p{margin:8px 0 0;max-width:52ch;color:var(--color-ink-soft);text-wrap:pretty}
+.lv-start-ways{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+/* A number typed on the guide */
+.lv-jump{position:absolute;top:52px;right:16px;z-index:6;margin:0;padding:10px 16px;border-radius:var(--radius-md);background:var(--color-night);color:var(--color-on-night);font:500 var(--text-base)/1.2 var(--font-sans);box-shadow:var(--shadow-lg);font-variant-numeric:tabular-nums}
+.lv-jump b{font-weight:700;letter-spacing:.04em}
+@media(max-width:680px){
+ .lv-start{grid-template-columns:minmax(0,1fr);padding:16px;margin-inline:calc(-1 * var(--space-gutter) + 8px)}
+ .lv-start{gap:12px}
+ .lv-start-ways{margin-top:12px}
+ dialog.lv-picker-dlg{width:100%;height:92dvh;margin:auto 0 0}
+ .lv-pick-find{padding:8px 16px 12px}
+ .lv-pick-body{padding:8px 4px 24px}
+}
+html.tv .lv-pick-go{min-height:56px;font-size:var(--text-lg)}
+html.tv dialog.lv-picker-dlg{width:min(100% - 48px,760px)}
+html.tv .lv-jump{font-size:var(--text-lg);padding:16px 24px}
+@media(prefers-reduced-motion:reduce){.lv-pick-chev{transition:none}}
+.lv-pick-name{flex:none;max-width:70%}.lv-pick-go small{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lv-pin[aria-pressed=true] .lv-icon{fill:currentColor}
+.lv-groups-many{scroll-padding-inline:8px}
+.lv-dialog h2:focus,dialog [tabindex="-1"]:focus{outline:0}
+.lv-jump{top:52px}
+
+/* Phones fold the day and the groups into one row under Find and Now, so
+   the guide starts higher: Find a channel and Now, then ‹ Today › and the
+   pills scrolling beside it. The date stays for screen readers. */
+@media(max-width:680px){
+ .lv-controls{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px;margin-bottom:12px}
+ .lv-controls>.lv-bar{display:contents}
+ .lv-controls .lv-find{grid-row:1;grid-column:1/3}
+ .lv-controls .lv-now{grid-row:1;grid-column:3}
+ .lv-controls .lv-day{grid-row:2;grid-column:1/-1;flex:none;gap:0;justify-self:start}
+ .lv-controls:has(>.lv-groups) .lv-day{grid-column:1}
+ .lv-controls .lv-day-name{min-width:0;flex:none;padding:0 2px}
+ .lv-controls .lv-day-name strong{font:600 var(--text-base)/1.2 var(--font-sans);letter-spacing:0;white-space:nowrap}
+ .lv-controls .lv-day-name small{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ .lv-controls>.lv-groups{grid-row:2;grid-column:2/-1;margin:0 calc(-1 * var(--space-gutter)) 0 0;padding:4px var(--space-gutter) 4px 4px}
+ .lv-guide-scroll{max-height:calc(100dvh - 270px)}
+}
