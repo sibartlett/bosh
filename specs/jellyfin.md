@@ -260,7 +260,7 @@ to pick. The server can list profiles there, Plex-style:
 | Credits | `People`, and `Person` items |
 | Intro and credits markers | `/MediaSegments/{id}`: `Intro`, `Outro` |
 | Ad breaks (under consideration) | `/MediaSegments/{id}`: `Commercial` |
-| Seek previews | `Trickplay`, sheets at the one width the server makes |
+| Seek previews | `Trickplay`, sheets at the one width the server makes, 320 ([Trickplay](#trickplay)) |
 | Channel, program, recording | `TvChannel`, `Program`, `Recording` ([Live TV](#live-tv)) |
 | Recording rule | `SeriesTimer`; a single recording, `Timer` |
 
@@ -475,6 +475,64 @@ show or season are listed from the show, as [Shows](#shows) says.
   one after the other with progress per part; this server gives no
   `PartCount`, so every app plays one item and one timeline. An app that
   sends no profile, taken to play files as they are, can't play one yet.
+
+
+### Trickplay
+
+Seek previews, as Jellyfin 10.9 and later give them, for Swiftfin, Infuse,
+jellyfin-web and Jellyfin Media Player
+([scanning.md](scanning.md#seek-previews)). Jellyfin makes a set for each
+width in its settings; this server makes one, 320 pixels wide, and
+apps choose from the widths an item lists, so one is enough.
+
+- **On items**: `Trickplay` is filled in when `Fields` asks for it, and
+  on a single item (`/Items/{id}`, `/Users/{userId}/Items/{id}`), which
+  gives every field. It's an object keyed by media source id (the
+  `MediaSources[].Id` of the same sign-in), then by width as a string:
+
+  ```json
+  "Trickplay": {
+    "6f0c…": {
+      "320": { "Width": 320, "Height": 134, "TileWidth": 10, "TileHeight": 10,
+               "ThumbnailCount": 720, "Interval": 10000, "Bandwidth": 3800 }
+    }
+  }
+  ```
+
+  `Width` and `Height` are one thumbnail's pixels, `TileWidth` and
+  `TileHeight` the columns and rows of a sheet, `Interval` the
+  milliseconds between thumbnails, and `Bandwidth` the bits a second the
+  largest sheet takes over the time it covers, as Jellyfin works it out
+  (a 475 KB sheet over 1,000 seconds is 3,800).
+  A media source whose previews aren't made is left out, and an item
+  with none made has no `Trickplay` (not an empty object), which apps
+  take as nothing to show.
+- **`GET /Videos/{itemId}/Trickplay/{width}/tiles.m3u8`**, with
+  `mediaSourceId` (else the item's first), answers Jellyfin's image
+  playlist, `application/x-mpegURL`: `#EXTM3U`,
+  `#EXT-X-TARGETDURATION:` the number of sheets (Jellyfin's own quirk,
+  kept), `#EXT-X-VERSION:7`, `#EXT-X-MEDIA-SEQUENCE:1`,
+  `#EXT-X-PLAYLIST-TYPE:VOD`, `#EXT-X-IMAGES-ONLY`; then for each sheet
+  `#EXTINF:` the seconds it covers (`Interval` ÷ 1,000 × `TileWidth` ×
+  `TileHeight`, the last sheet only its own thumbnails'),
+  `#EXT-X-TILES:RESOLUTION={Width}x{Height},LAYOUT={TileWidth}x{TileHeight},DURATION={Interval ÷ 1,000}`
+  (`RESOLUTION=320x134,LAYOUT=10x10,DURATION=10` in the example)
+  and its address, relative, as
+  `{n}.jpg?MediaSourceId={id}&ApiKey={token}`; then `#EXT-X-ENDLIST`.
+  Jellyfin puts the caller's token there; this server does too, so a
+  player that loads the playlist's images without headers is let in, and
+  answers `404` for a width it doesn't make.
+- **`GET /Videos/{itemId}/Trickplay/{width}/{index}.jpg`**, with
+  `mediaSourceId`, answers sheet `index` (`image/jpeg`, cached for a day
+  by its address, which changes when the set is made again). It takes the
+  token as a header or `ApiKey` and `api_key`, as every route here does.
+- **A copy of several parts** has no `Trickplay` yet: its timeline is the
+  parts' joined, and joining their sets isn't built, as the web player's
+  previews aren't for it either.
+- Which width and route each app uses is checked in [Apps
+  tested](#apps-tested) as the build goes; the shape above is Jellyfin's
+  own (`TrickplayController`, `TrickplayManager.GetHlsPlaylist`,
+  `TrickplayInfoDto`).
 
 ## Live TV
 

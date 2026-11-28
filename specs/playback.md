@@ -832,7 +832,21 @@ by the same decision, with these differences:
   it, with the choice to stay, and playing it is a new request with
   `replaces`.
 - **Chapters** with their pictures, and **seek previews** as sprite sheets
-  (`previews`), made in the background for each file once, by fingerprint.
+  (`previews`), made in the background for each file once, by fingerprint
+  ([scanning.md](scanning.md#seek-previews)). The play answer's
+  `previews` is `null` until they're made, then `{width, height,
+  interval_ms, columns, rows, count, sheets}`: one thumbnail's pixels,
+  the time between thumbnails, a sheet's columns and rows, how many
+  thumbnails in all (thumbnail `k` shows `k × interval_ms`, left to right
+  and top to bottom across the sheets), and the sheets' keyed addresses
+  in order ([api.md](api.md#media-addresses)). A copy of several parts
+  gets `null` for now: joining its parts' sets isn't built.
+- **Previews made while it plays**: when a file's previews are made, the
+  sessions playing it get `previews_ready` on the event stream with the
+  session and its `previews`
+  ([api.md](api.md#events)), so a title opened and played at once gains
+  its pictures partway, without asking again. Nothing is announced: the
+  seek bar's preview simply has a picture from then on.
 
 ### Ad breaks
 

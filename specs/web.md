@@ -990,8 +990,11 @@ and Upkeep (Automation, Notifications, Backups, Logs).
   named alike in its folder ticked to go with a choice; a choice is said
   where the work was. Its search, look-up and choice are Fix the match's
   routes. Not yet: Background work, which waits for the
-  server's ([scanning.md](scanning.md#background-work)), and Undo after
-  a choice.
+  server's ([scanning.md](scanning.md#background-work)) and is designed
+  in [DESIGN.md](../DESIGN.md#background-work): each kind's files done,
+  what it's doing or why it waits, its space, the libraries it's off for
+  and the files that failed, with quiet hours, Make them now, and each
+  library's kinds on its Edit page; and Undo after a choice.
 
 ## Activity
 

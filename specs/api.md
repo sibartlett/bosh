@@ -353,6 +353,9 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   changes (a pause, a seek, a new decision) or ends, only for the sessions
   they may see, and `activity_server` every 10 seconds with the server's
   numbers. When confirmation lapses, they stop.
+- A file's seek previews made while a session plays it give that
+  session's client `previews_ready` with its `session` and `previews`
+  ([playback.md](playback.md#progress-and-markers)).
 - When a library is added, changed or removed, those who see it get
   `library_changed` with its `library`. When its works change after their
   scan, as matching finds them or they're refreshed in the library's

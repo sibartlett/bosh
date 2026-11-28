@@ -399,7 +399,7 @@
 
   const TASKS = {
     running: [
-      { id: 'r1', kind: 'Making seek previews', subject: 'Tenet (2020), the 4K copy', cls: 'Waiting', why: 'Someone opened it', pct: 62, holds: 'a transcoder slot' },
+      { id: 'r1', kind: 'Making seek previews', subject: 'Tenet (2020), the 1080p copy', cls: 'Waiting', why: 'Someone opened it', pct: 62, holds: 'a transcoder slot' },
       { id: 'r2', kind: 'Reading files', subject: 'Movies, /volume2/media/Movies', cls: 'New', count: [214, 1280], holds: 'the disk /volume2' },
       { id: 'r3', kind: 'Fetching artwork', subject: 'Slow Horses, season 5', cls: 'Upkeep', holds: 'its turn with TMDB' },
     ],
@@ -415,7 +415,7 @@
         { id: 'artwork', name: 'Fetching artwork', n: 64, why: 'Waiting its turn with TMDB', icon: 'wait', jobs: ['Slow Horses, season 4', 'Dark Matter'] },
       ] },
       { id: 'idle', name: 'Idle', line: 'Work that can wait for quiet', kinds: [
-        { id: 'previews', name: 'Making seek previews', n: 1204, why: 'Waiting for quiet: something is playing. Quiet hours start at 2:00 AM.', icon: 'clock', jobs: ['Home Alone 2: Lost In New York (1992)', 'The Super Mario Galaxy Movie (2026)'] },
+        { id: 'previews', name: 'Making seek previews', n: 1204, why: 'Waiting for quiet: something is playing. Quiet hours start at 2:00 AM.', icon: 'pause', jobs: ['Home Alone 2: Lost In New York (1992)', 'The Super Mario Galaxy Movie (2026)'] },
         { id: 'markers', name: 'Finding intros and credits', n: 380, why: '', icon: 'clock', paused: 'Paused by Simon today at 7:12 PM', jobs: ['Slow Horses, season 5', 'Silo, season 2'] },
         { id: 'cleanup', name: 'Clean-up', n: 1, why: 'Waiting for quiet: something is playing', icon: 'clock', jobs: ['Old segments in transcode/'] },
       ] },

@@ -697,7 +697,7 @@ function open(parts) {
   if (same && !item.sample) { closePanels(); sync(); overlay(); focusPlayer(); return; }
   if (P.item && (P.item.key !== item.key || fromQ)) { P.upNext = null; P.stayed = false; P.qNote = null; }
   BQ.started('here', item.key, fromQ);
-  P.item = item; P.hold = false; P.idle = false; P.panel = null; P.lastStep = null; P.steppedTo = new Set(); P.autoAt = 'original'; P.remembered = false; P.pip = false;
+  P.item = item; P.hold = false; P.noPreviews = false; P.idle = false; P.panel = null; P.lastStep = null; P.steppedTo = new Set(); P.autoAt = 'original'; P.remembered = false; P.pip = false;
   build();
   mediaSession();
   const s = item.sample;
@@ -736,6 +736,14 @@ function sampleState(s) {
   if (s === 'quality') { play(at); P.playing = false; openPanel('settings', 'quality'); return; }
   if (s === 'chapters') { play(at); P.playing = false; openPanel('settings', 'chapters'); return; }
   if (s === 'help') { play(at); P.playing = false; openHelp(); return; }
+  // The seek bar's preview held over a point, as a pointer or the keyboard
+  // leaves it: with the file's seek previews, or before they're made (the
+  // time and chapter alone, no picture and no empty box).
+  if (s === 'seeking' || s === 'seeking-unmade') {
+    P.noPreviews = s === 'seeking-unmade'; play(at); P.playing = false; sync();
+    setTimeout(() => { const r = $('.p-bar').getBoundingClientRect(); const tv = document.documentElement.classList.contains('tv'); previewAt(r.left + r.width * (tv ? P.time / P.item.duration : 0.42)); if (!tv) $('.p-bar').classList.add('hovering'); }, 60);
+    return;
+  }
   if (s === 'idle') { play(at); P.idle = true; sync(); return; }
   if (s === 'mini') { play(at); location.replace(it.back); return; }
   if (s === 'ask') { P.time = it.resumeAt || at; it.resumeAt = P.time; P.state = 'ask'; overlay(); sync(); focusPlayer(); return; }
@@ -859,23 +867,31 @@ function previewAt(clientX) {
   const pv = $('.p-preview');
   pv.hidden = false;
   pv.querySelector('strong').textContent = fmt(t);
-  pv.querySelector('small').textContent = chapterAt(t).name;
+  // A chapter only numbered ("Chapter 6") says nothing the time doesn't: only names show.
+  const chName = chapterAt(t).name;
+  pv.querySelector('small').textContent = /^Chapter \d+$/.test(chName) ? '' : chName;
+  pv.querySelector('small').hidden = /^Chapter \d+$/.test(chName);
+  // Where the pointer is on the bar (set by pointermove alone: the thumb needs no mark).
+  bar.style.setProperty('--hover', `${f * 100}%`);
+  pv.querySelector('.p-preview-art').hidden = Boolean(P.noPreviews);
   const previewImg = pv.querySelector('img');
   if (previewImg) previewImg.style.objectPosition = `${Math.round(f * 100)}% 50%`;
   const w = pv.offsetWidth, seekBox = $('.p-seek').getBoundingClientRect();
-  pv.style.left = Math.min(seekBox.width - w / 2, Math.max(w / 2, clientX - seekBox.left)) + 'px';
+  // A TV's page is zoomed (tv.css): measured boxes are in screen pixels, style in the page's.
+  const zoom = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+  pv.style.left = Math.min(seekBox.width / zoom - w / 2, Math.max(w / 2, (clientX - seekBox.left) / zoom)) + 'px';
   return t;
 }
-root.addEventListener('pointermove', e => { const bar = e.target.closest?.('.p-bar'); if (bar && !P.mini) previewAt(e.clientX); });
+root.addEventListener('pointermove', e => { const bar = e.target.closest?.('.p-bar'); if (bar && !P.mini) { previewAt(e.clientX); bar.classList.toggle('hovering', !bar.classList.contains('dragging')); } });
 root.addEventListener('pointerleave', e => { if (e.target === root) { const pv = $('.p-preview'); if (pv && !$('.p-bar.dragging')) pv.hidden = true; } }, true);
-root.addEventListener('pointerout', e => { if (e.target.closest?.('.p-bar') && !e.relatedTarget?.closest?.('.p-bar') && !$('.p-bar.dragging')) $('.p-preview').hidden = true; });
+root.addEventListener('pointerout', e => { if (e.target.closest?.('.p-bar') && !e.relatedTarget?.closest?.('.p-bar') && !$('.p-bar.dragging')) { $('.p-preview').hidden = true; $('.p-bar').classList.remove('hovering'); } });
 root.addEventListener('pointerdown', e => {
   const bar = e.target.closest('.p-bar');
   if (!bar || P.mini || !['playing', 'buffering'].includes(P.state)) return;
   bar.setPointerCapture(e.pointerId); bar.classList.add('dragging'); bar.focus({ preventScroll: true });
   P.time = previewAt(e.clientX); sync();
   const move = ev => { P.time = previewAt(ev.clientX); sync(); };
-  const up = ev => { bar.classList.remove('dragging'); bar.removeEventListener('pointermove', move); bar.removeEventListener('pointerup', up); bar.removeEventListener('pointercancel', up); seek(previewAt(ev.clientX)); $('.p-preview').hidden = true; poke(); };
+  const up = ev => { bar.classList.remove('dragging', 'hovering'); bar.removeEventListener('pointermove', move); bar.removeEventListener('pointerup', up); bar.removeEventListener('pointercancel', up); seek(previewAt(ev.clientX)); $('.p-preview').hidden = true; poke(); };
   bar.addEventListener('pointermove', move); bar.addEventListener('pointerup', up); bar.addEventListener('pointercancel', up);
 });
 root.addEventListener('focusin', e => { if (e.target.matches?.('.p-bar')) { const r = e.target.getBoundingClientRect(); previewAt(r.left + r.width * P.time / P.item.duration); } });
@@ -1059,6 +1075,8 @@ const links = [
   ['Small player', `#play/${film}/resume/state-mini`],
 ];
 const markers = [
+  ['Seek preview, with its picture', `#play/${ep}/resume/state-seeking`],
+  ['Seek preview, before previews are made', `#play/${ep}/resume/state-seeking-unmade`],
   ['Episode, Skip intro', `#play/${ep}/resume/state-intro`],
   ['Episode, Up next', `#play/${ep}/resume/state-credits`],
   ['Playlist, Up next', `#play/film-344796733/start/pl-family-night/state-credits`],
