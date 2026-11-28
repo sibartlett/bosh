@@ -312,18 +312,25 @@
   // against each one's limit. The reserve is kept for this home: paired
   // servers never take it. At 8:42 PM, Live TV's clock, Robin's channel is
   // running, and so are the recordings Live TV's guide shows as recording
-  // now, each on its channel's first provider.
+  // now, each on the first of its channel's feeds with a connection free
+  // (one with none free is missed). Who holds them is named only where the
+  // viewer may see that account's sessions; the counts are everyone's.
+  const listOf = new Intl.ListFormat('en-US', { type: 'conjunction' });
   function liveConnections(idle) {
     const L = window.boshLive; if (!L || L.S.noProviders) return '';
-    const live = !idle && sessions.some(s => s.live);
-    const recs = idle ? [] : L.CH.flatMap(c => { const p = L.onNow(c); return p && L.recNow(p) ? [{ c, p }] : []; });
-    const inUse = { iptv: live ? 1 : 0, hdhr: 0, m3u: 0 };
-    recs.forEach(({ c }) => { inUse[c.feeds[0].prov] = (inUse[c.feeds[0].prov] || 0) + 1; });
-    const who = [live ? 'Robin on 101 World 24.' : '', recs.length ? `Recording ${recs.map(({ c, p }) => `${esc(p.title)} on ${esc(c.num)} ${esc(c.name)}`).join(' and ')}.` : ''].filter(Boolean).join(' ');
+    const limit = Object.fromEntries(L.PROVIDERS.map(p => [p.id, p.limit]));
+    const inUse = { iptv: 0, hdhr: 0, m3u: 0 };
+    const take = feeds => { const f = feeds.find(f => (inUse[f.prov] || 0) < (limit[f.prov] || 0)); if (f) inUse[f.prov] = (inUse[f.prov] || 0) + 1; return !!f; };
+    const live = idle ? [] : sessions.filter(s => s.live && take([{ prov: 'iptv' }]));
+    const recs = idle ? [] : L.CH.flatMap(c => { const p = L.onNow(c); return p && L.recNow(p) && take(c.feeds) ? [{ c, p, by: L.ruleOf(p)?.by || L.mockProfile() }] : []; });
+    const watching = live.filter(s => sees(s.profile)).map(s => `${esc(H.profiles[s.profile].name)} on ${esc(s.live.channel)}`);
+    const recording = recs.filter(x => H.profiles[x.by] && sees(x.by)).map(({ c, p }) => `${esc(p.title)} on ${esc(c.num)} ${esc(c.name)}`);
+    const anyInUse = live.length || recs.length;
+    const who = [watching.length ? `${listOf.format(watching)}.` : '', recording.length ? `Recording ${listOf.format(recording)}.` : '', anyInUse ? '' : 'No one is watching or recording.'].filter(Boolean).join(' ');
     return `<div class="srv-part">
         <p class="srv-label">Live TV connections <a href="#settings/live-tv">Providers</a></p>
         <ul class="meters">${L.PROVIDERS.map(p => { const n = inUse[p.id] || 0; return `<li><span class="m-name">${esc(p.name)}</span><span class="m-fig">${n} of ${p.limit}</span><span class="m-bar" role="meter" aria-label="${esc(p.name)}: connections in use" aria-valuemin="0" aria-valuemax="${p.limit}" aria-valuenow="${n}" aria-valuetext="${n} of ${p.limit}${p.reserve ? `, ${p.reserve} kept for this home` : ''}"><span style="width:${n / p.limit * 100}%"></span></span></li>`; }).join('')}</ul>
-        <p class="srv-note">${who || 'No one is watching or recording.'} One of Northwind IPTV’s is kept for this home: paired servers never use it.</p>
+        <p class="srv-note">${who} One of Northwind IPTV’s is kept for this home: paired servers never use it.</p>
       </div>`;
   }
 

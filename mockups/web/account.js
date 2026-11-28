@@ -456,7 +456,7 @@
       const D = A.dialogEl(); D.querySelector('#own-name').focus();
       D.querySelector('#own-form').onsubmit = ev => { ev.preventDefault(); const n = D.querySelector('#own-name').value.trim(); if (!n) { D.querySelector('#own-name').setAttribute('aria-invalid', 'true'); return; }
         const a = myAccount(), id = H.freshId(n);
-        profiles[id] = { name: n, role: 'member', tone: 3, account: a.id, limits: me().limits ? structuredClone(me().limits) : H.limits({}) }; a.profiles.push(id);
+        profiles[id] = { name: n, role: 'member', tone: 3, account: a.id, limits: me().limits ? { ...structuredClone(me().limits), record: false } : H.limits({}) }; a.profiles.push(id);
         A.closeDialog(); S.flash = `Added ${esc(n)}. Its limits save as you change them.`; location.hash = '#account/profiles/' + id; };
       return;
     }

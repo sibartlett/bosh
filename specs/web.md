@@ -1040,8 +1040,8 @@ as an unknown one does.
     when it isn't this one (a paired server by name, phase 2); the
     library is in How it plays; a live channel instead shows its number
     and name on the card, "Live" or how far behind live, and the
-    provider's feed and connection ("From Northwind IPTV's Seven HD feed,
-    connection 1 of 2");
+    provider's feed and connection ("From Northwind IPTV's World 24 HD
+    feed, connection 2 of 2");
   - home or away, and on demand the way it came (home network, Tailscale,
     a reverse proxy, the relay) with the address;
   - **How it plays**, on demand, as the player's panel has it: why, what
