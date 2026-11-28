@@ -1238,7 +1238,7 @@
   function chooseWhere(v) {
     const i = v === 'here' ? null : Number(v);
     if (i === LP.cast) { LP.panel = ''; drawPlayer(); lp.querySelector('[data-lv-p="cast"]')?.focus(); return; }
-    if (i === null) moveHere(); else moveToDevice(i);
+    if (i === null) moveHere(true); else moveToDevice(i);
     lp.querySelector('[data-lv-p="cast"]')?.focus();
   }
   function moveToDevice(i) {
@@ -1251,12 +1251,14 @@
     drawPlayer();
     say(`${c.name} is starting on ${devName(i)}. This player is its remote now.`);
   }
-  function moveHere() {
+  function moveHere(panel) {
     const c = chById(LP.ch), was = LP.cast;
     // One thing plays here at a time: a film's small player stops for the channel.
     document.querySelector('section.player.mini:not(.lv-player) [data-p="close"]')?.click();
-    // Where Play goes changes only if it was that device (a remote opened just this time leaves it).
-    casts.delete(was); if (selectedDevice === was) selectedDevice = null;
+    // The film's stop takes the page's full-player class; this player is still full.
+    if (!LP.mini) document.body.classList.add('player-full');
+    // Like the top bar's choice, This browser in the panel makes it where Play goes; Watch here (the bar's, a card's) changes that only if Play went to that device.
+    casts.delete(was); if (panel || selectedDevice === was) selectedDevice = null;
     LP.cast = null; LP.changing = false; clearTimeout(LP.changeT); LP.panel = ''; LP.state = '';
     // Joining the running tuner starts at live, with its buffer behind it (live.md → Pausing and rewinding).
     LP.behind = 0; LP.paused = false;
@@ -1267,7 +1269,9 @@
   // The live player as a device's remote.
   function openRemote(c, to, sample) {
     const k = casts.get(to), plays = k?.live === c.id && !k.stopped;
-    clearTimeout(LP.changeT); LP.changing = false;
+    // A start still under way on this device carries on; anything else starts fresh.
+    const pending = plays && LP.changing && LP.cast === to && LP.ch === c.id;
+    if (!pending) { clearTimeout(LP.changeT); LP.changing = false; }
     // Only the classes this player set: a film's small player may be keeping the corner.
     if (LP.mini) document.body.classList.remove('has-mini');
     LP.mini = false;
@@ -1316,7 +1320,7 @@
         ${LP.state ? '' : `<button class="p-button" data-lv-p="stop" aria-label="Stop ${esc(c.name)} on ${d}" title="Stop on ${d}: frees the connection">${icon('stop')}</button>`}
       </div>
       <div class="p-center lv-onair">
-        <div class="lv-onair-box" role="status">${onairInner()}</div>
+        <div class="lv-onair-box">${onairInner()}</div>
       </div>
       <div class="p-bottom">
         <div class="lv-castbar">
@@ -1469,7 +1473,7 @@
     if (!location.hash.startsWith('#live') || dlg.open || location.hash.startsWith('#live/watch/')) return;
     // Redrawn in place: the guide keeps where it was scrolled both ways, the grid the page's scroll.
     const pageY = document.scrollingElement.scrollTop;
-    if (view.querySelector('[data-lv-guide]')) { const sc = view.querySelector('.lv-guide-scroll'), x = sc?.scrollLeft, y = sc?.scrollTop; view.innerHTML = guidePage(); const ns = view.querySelector('.lv-guide-scroll'); if (ns) ns.scrollTop = y || 0; mountGuide(undefined, x); }
+    if (view.querySelector('[data-lv-guide]')) { const sc = view.querySelector('.lv-guide-scroll'), x = sc?.scrollLeft, y = sc?.scrollTop; view.innerHTML = guidePage(); mountGuide(undefined, x); const ns = view.querySelector('.lv-guide-scroll'); if (ns && y) { ns.scrollTop = y; if (V) fillWindow(true); } }
     else if (view.querySelector('.lv-cards')) view.innerHTML = channelsPage();
     document.scrollingElement.scrollTop = pageY;
   };
@@ -1795,7 +1799,7 @@
   group.querySelectorAll('a[href^="#live/program/"]').forEach(a => { const c = chById(a.getAttribute('href').split('/')[2].split('-')[0]); const p = onNow(c); if (p) a.href = `#live/program/${p.id}`; });
   // The small player: open the channel, then leave it for the guide.
   // The casting links start from no take-over; the browser's own states play here, not where an earlier link sent Play.
-  group.addEventListener('click', e => { const a = e.target.closest('a[href^="#live/watch/"]'); if (!a) return; tookOver.clear(); if (!a.matches('[href*="/on-"], [href*="state-cast"]')) { selectedDevice = null; updateDevices(); } }, true);
+  group.addEventListener('click', e => { const a = e.target.closest('a[href^="#live/watch/"]'); if (!a) return; tookOver.clear(); if (!a.matches('[href*="/on-"], [href*="state-cast"]')) { selectedDevice = null; for (const [i, k] of [...casts]) if (k.live) casts.delete(i); updateDevices(); } }, true);
   // Play goes to Kitchen TV, as if chosen in the cast menu.
   group.querySelectorAll('[data-lv-mock-goes]').forEach(a => a.addEventListener('click', () => { selectedDevice = Number(a.dataset.lvMockGoes); updateDevices(); }, true));
   // Start the cast, leave the remote, then open the cast menu or stay on the guide.
