@@ -1774,12 +1774,15 @@ the device plays from live with no pause or seek. The mock's **Live TV
     live, with its buffer. That line is the whole of the honesty: no
     grayed-out pause, no ±10 s, no buffer bar, nothing else to explain.
     For the account's own players (a Bosh player), "Pause and rewind on
-    Simon's Mac Studio itself." and no button;
+    Simon's Mac Studio itself." and no button. On phones the line wraps,
+    the words first and the button under them;
   - under it the program's start and end around its progress, and Next;
   - the controls: channel up and down ("Channel up on Kitchen TV: 13.1
     Public 13"), then, on Google Cast devices only, the device's volume
-    (mute and the slider, "Kitchen TV's volume"); AirPlay keeps volume to
-    itself, so the remote has none. At the right Record and the guide. No
+    (mute and the slider, "Kitchen TV's volume"), on phones too, the
+    slider always out on touch; AirPlay keeps volume to itself, so the
+    remote has none. The program's time, hidden as a bar, is said as
+    text ("Slow Horses ends at 9:00 PM, 18 minutes left."). At the right Record and the guide. No
     subtitles or full screen: they're the device's;
   - keys: Page Up and Page Down change the device's channel, G the guide
     (a channel chosen there plays on the device: the band marks the
@@ -1808,10 +1811,11 @@ the device plays from live with no pause or seek. The mock's **Live TV
 - **Casting's Now playing**, for a channel: the channel's logo, the
   device, "● Live · 7.1 Seven" (the `primary` dot in place of Pause,
   which a channel has none of), the program with its time left and a thin
-  progress bar, then **Channel up**, **Channel down** and **Stop** as the
-  round 36px buttons; under them, where a film's queue line goes, **Open
-  the remote** with what's next ("Next: Slow Horses, 9:00 PM") and a
-  chevron. No queue: a channel has none.
+  progress bar on one line; then, where a film's queue line goes, **Remote**
+  with a chevron (named "Open the remote for Kitchen TV. Next on Seven:
+  Slow Horses at 9:00 PM"), with **Channel up**, **Channel down** and
+  **Stop** as the round 36px buttons at its end. No queue: a channel has
+  none.
 - **No connection free when casting.** A channel the device can't start
   opens the remote with the player's card, headed by a pill "For Kitchen
   TV": the same rows, Take over where the rules allow, and the note
@@ -1827,9 +1831,11 @@ the device plays from live with no pause or seek. The mock's **Live TV
 - **Stopped, and why.** A cast that stops opens its remote with a card
   (a small remote opens to say it), headed "Was on Kitchen TV", its first
   focus its way on:
-  - **taken over**: "Simon took over the connection", "Kitchen TV
-    stopped. Simon is watching Cinema Classics…", Watch 7.1 Seven on
-    Kitchen TV and The guide;
+  - **taken over**: by whoever may take it, which, from an administrator,
+    is only themselves elsewhere: "You took over the connection on the
+    Living Room TV" ("Simon took over the connection" to anyone else),
+    "Kitchen TV stopped. You're watching Cinema Classics there…", Watch
+    7.1 Seven on Kitchen TV and The guide;
   - **taken back**: "The channel's provider needed the connection", no
     one at the source named, Choose another channel and The guide;
   - **off air**: "Racing Live went off air", Next channel on Kitchen TV
@@ -1838,13 +1844,13 @@ the device plays from live with no pause or seek. The mock's **Live TV
     fetched for 45 seconds): "Kitchen TV stopped playing", "Bosh lost
     touch with it…", Play on Kitchen TV again, Watch here and The guide.
 
-  Casting's Now playing keeps the row, "Stopped · Simon took over its
-  connection" in `caution`, with a Dismiss ×, until it's dismissed or the
+  Casting's Now playing keeps the row, "Stopped · You took over its
+  connection on the Living Room TV" in `caution`, wrapping, never cut, with a Dismiss ×, until it's dismissed or the
   device plays again; the cast icon's dot goes, as nothing plays.
 - **Phones**: the player's panel and Casting are sheets from the bottom;
-  the dialog's ▾ opens as a sheet; on the remote the honesty line wraps
-  under the Live pill and Watch here to pause, and the device's name
-  leaves the cast button (it's in the middle already).
+  the dialog's ▾ opens as a sheet; the device's name leaves the remote's
+  cast button (it's in the middle already) and the guide's channel cell
+  keeps only the cast icon (its name still says the device).
 - **A TV's browser** has no casting: no cast button in the player, no ▾
   on Watch, and Watch always plays there.
 - **Said to screen readers**: moving ("Seven is starting on Kitchen TV.

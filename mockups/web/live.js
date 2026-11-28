@@ -639,7 +639,7 @@
       : lastEnd < TO ? `<span class="lv-noguide is-end" style="left:${(lastEnd - FROM) * ppm}px;width:${(TO - lastEnd) * ppm - 2}px">The guide ends here<small>${mock.admin ? 'Schedules Direct has lapsed' : 'Nothing is listed yet'}</small></span>` : '';
     return `<div class="lv-row${c.offline ? ' is-offline' : ''}" role="row" aria-rowindex="${i + 1}">
       <div class="lv-chan" role="rowheader">
-        <a class="lv-chan-link" href="#live/watch/${c.id}" data-lv-watch="${c.id}" tabindex="-1" aria-label="${watchLabel(c)}">${logo(c)}<span class="lv-chan-text"><b>${esc(c.num)}</b><span>${esc(c.name)}</span>${c.offline ? '<small class="lv-off">Offline</small>' : on !== null ? `<small class="lv-oncast">${icon('cast')}${esc(devName(on))}</small>` : ''}</span></a>
+        <a class="lv-chan-link" href="#live/watch/${c.id}" data-lv-watch="${c.id}" tabindex="-1" aria-label="${watchLabel(c)}">${logo(c)}<span class="lv-chan-text"><b>${esc(c.num)}</b><span>${esc(c.name)}</span>${c.offline ? '<small class="lv-off">Offline</small>' : on !== null ? `<small class="lv-oncast">${icon('cast')}<span>${esc(devName(on))}</span></small>` : ''}</span></a>
         <button type="button" class="lv-star" data-lv-star="${c.id}" aria-pressed="${fav}" aria-label="${fav ? 'Remove' : 'Add'} ${esc(c.name)} ${fav ? 'from' : 'to'} Favorites" tabindex="-1">${fav ? filled('star') : icon('star')}</button>
       </div>
       <div class="lv-track">${list.filter(p => p.at + p.len > FROM && p.at < TO).map(cell).join('')}${runOut}</div>
@@ -1277,8 +1277,10 @@
     // A card's first focus is its way on, never Take over; otherwise the cast button, which says where it plays.
     setTimeout(() => (LP.state ? lp.querySelector('.p-card-actions .p-action') || lp.querySelector('.p-card-actions a') : lp.querySelector('[data-lv-p="cast"]'))?.focus());
   }
+  // Only the viewer, or an administrator, takes over; when Simon (an administrator) is the viewer, it was Simon on another device.
+  function takerSelf() { return mock.profile.id === 'simon'; }
   function stopWhy(c, s) {
-    return { 'cast-taken-over': 'Simon took over its connection', 'cast-taken-back': 'The channel’s provider needed the connection', 'cast-offline': `${c.name} went off air`, 'cast-lost': 'Bosh lost touch with it' }[s];
+    return { 'cast-taken-over': takerSelf() ? 'You took over its connection on the Living Room TV' : 'Simon took over its connection', 'cast-taken-back': 'The channel’s provider needed the connection', 'cast-offline': `${c.name} went off air`, 'cast-lost': 'Bosh lost touch with it' }[s];
   }
   function drawRemote() {
     const c = chById(LP.ch), p = onNow(c), n = p && nextOf(c, p), i = LP.cast, d = esc(devName(i));
@@ -1313,7 +1315,7 @@
           <p class="lv-castnote">${note}</p>
           ${ownPlayer(i) ? '' : `<button type="button" class="lv-tolive lv-castnote-btn" data-lv-p="here">${icon('play')}Watch here to pause</button>`}
         </div>
-        ${p ? `<div class="lv-prog" aria-hidden="true"><span>${clock(p.at)}</span><span class="lv-prog-bar"><i style="width:${pct}%"></i></span><span>${clock(p.at + p.len)}</span>${n ? `<span class="lv-next">Next: ${esc(n.title)}</span>` : ''}</div>` : ''}
+        ${p ? `<div class="lv-prog" aria-hidden="true"><span>${clock(p.at)}</span><span class="lv-prog-bar"><i style="width:${pct}%"></i></span><span>${clock(p.at + p.len)}</span>${n ? `<span class="lv-next">Next: ${esc(n.title)}</span>` : ''}</div><p class="p-sr">${esc(p.title)} ends at ${clock(p.at + p.len)}, ${p.at + p.len - NOW} minutes left.${n ? ` Next: ${esc(n.title)}.` : ''}</p>` : ''}
         <div class="p-controls">
           <div class="p-group">
             <button class="p-button" data-lv-p="ch-up" aria-label="Channel up on ${d}: ${esc(chLabel(up))}" title="Channel up: ${esc(chLabel(up))} (Page Up)">${icon('chUp')}</button>
@@ -1353,7 +1355,7 @@
   // Why a cast stopped (casting.md → Live TV: a connection taken back or taken over stops the device, and the caster's web client says why).
   function castStopCard(c, s) {
     const d = esc(devName(LP.cast));
-    if (s === 'cast-taken-over') return `<div class="p-card" role="alert">${icon('swap', 'lv-card-icon')}<h3>Simon took over the connection</h3><p>${d} stopped. Simon is watching Cinema Classics, and Northwind IPTV plays only 2 channels at once. Channels from your HDHomeRun still play.</p><div class="p-card-actions"><a class="p-action" href="#live/watch/seven/on-${LP.cast}">${icon('cast')}Watch 7.1 Seven on ${d}</a><a class="p-quiet" href="#live">The guide</a></div></div>`;
+    if (s === 'cast-taken-over') return `<div class="p-card" role="alert">${icon('swap', 'lv-card-icon')}<h3>${takerSelf() ? 'You took over the connection on the Living Room TV' : 'Simon took over the connection'}</h3><p>${d} stopped. ${takerSelf() ? 'You’re' : 'Simon is'} watching Cinema Classics there, and Northwind IPTV plays only 2 channels at once. Channels from your HDHomeRun still play.</p><div class="p-card-actions"><a class="p-action" href="#live/watch/seven/on-${LP.cast}">${icon('cast')}Watch 7.1 Seven on ${d}</a><a class="p-quiet" href="#live">The guide</a></div></div>`;
     if (s === 'cast-taken-back') return `<div class="p-card" role="alert">${icon('swap', 'lv-card-icon')}<h3>The channel’s provider needed the connection</h3><p>${d} stopped. ${esc(c.name)} came from a server that shares its channels with this one, and it needed the connection for its own home. No other feed of ${esc(c.name)} is free.</p><div class="p-card-actions"><button class="p-action" data-lv-p="pick">${icon('guide')}Choose another channel</button><a class="p-quiet" href="#live">The guide</a></div></div>`;
     if (s === 'cast-offline') return `<div class="p-card" role="alert">${icon('offline', 'lv-card-icon')}<h3>${esc(c.name)} went off air</h3><p>${d} stopped, as none of ${esc(c.name)}’s feeds is playing. Bosh tries them again in the background, and it’s back in the guide when one plays.</p><div class="p-card-actions"><button class="p-action" data-lv-p="ch-up">${icon('chUp')}Next channel on ${d}</button><a class="p-quiet" href="#live">The guide</a></div></div>`;
     return `<div class="p-card" role="alert">${icon('cast', 'lv-card-icon')}<h3>${d} stopped playing</h3><p>Bosh lost touch with it: it may have been turned off, or another app took over its screen. ${esc(c.name)} is still on.</p><div class="p-card-actions"><button class="p-action" data-lv-p="recast">${icon('cast')}Play on ${d} again</button><button class="p-quiet" data-lv-p="here">Watch here</button><a class="p-quiet" href="#live">The guide</a></div></div>`;
@@ -1365,7 +1367,13 @@
       case 'toggle': case 'back10': case 'fwd10': case 'live':
         if (ownPlayer(i)) { say(`Pause and rewind on ${d} itself.`); return true; }
         say(`${d} plays from live, with no pause or rewind. To pause, choose Watch here.`); return true;
-      case 'mute': if (!hasVolume(i)) { say(`${d} keeps its volume to itself: use its own remote.`); return true; } return false;
+      case 'mute': {
+        if (!hasVolume(i)) { say(`${d} keeps its volume to itself: use its own remote.`); return true; }
+        LP.muted = !LP.muted;
+        const vol = lp.querySelector('.lv-castvol input'); if (vol) { vol.value = LP.muted ? 0 : 40; vol.setAttribute('aria-valuetext', LP.muted ? 'Muted' : '40%'); }
+        lp.querySelector('.lv-castvol [data-lv-p="mute"]')?.setAttribute('aria-pressed', LP.muted);
+        say(LP.muted ? `${d} muted.` : `${d}’s sound on.`); return true;
+      }
       case 'here': moveHere(); lp.querySelector('[data-lv-p="toggle"]')?.focus(); return true;
       case 'recast': LP.state = ''; castStarting(c.id, i); drawPlayer(); say(`Starting ${c.name} on ${d}.`); lp.querySelector('[data-lv-p="cast"]')?.focus(); return true;
       case 'take': tookOver.add(c.id); LP.state = ''; LP.smallHolds = false; castStarting(c.id, i); drawPlayer(); say(`Took over the connection from Field Sports 1. Starting ${c.name} on ${d}.`); lp.querySelector('[data-lv-p="cast"]')?.focus(); return true;
@@ -1386,7 +1394,7 @@
     const p = onNow(c), n = p && nextOf(c, p), up = neighbor(c, 1), down = neighbor(c, -1);
     const pct = p ? Math.round((NOW - p.at) / p.len * 100) : 0;
     return `<div class="cast-now lv-cast-now">${logo(c)}<p><strong>${d}</strong><small><span class="lv-cast-live"><i aria-hidden="true"></i>Live</span> · ${esc(chLabel(c))}</small>${p ? `<small>${esc(p.title)} · ${p.at + p.len - NOW} min left</small>` : ''}${p ? `<span class="lv-cast-prog" aria-hidden="true"><i style="width:${pct}%"></i></span>` : ''}</p>
-      <a class="cast-next lv-cast-remote" href="#live/watch/${c.id}/on-${i}" aria-label="Open the remote for ${d}${n ? `. Next on ${esc(c.name)}: ${esc(n.title)} at ${clock(n.at)}` : ''}">${icon('expand')}<span>Open the remote</span>${icon('right', 'lv-cast-go')}</a>
+      <a class="cast-next lv-cast-remote" href="#live/watch/${c.id}/on-${i}" aria-label="Open the remote for ${d}${n ? `. Next on ${esc(c.name)}: ${esc(n.title)} at ${clock(n.at)}` : ''}"><span>Remote</span>${icon('right', 'lv-cast-go')}</a>
       <button type="button" data-lv-cast-ch="1" data-dev="${i}" aria-label="Channel up on ${d}: ${esc(chLabel(up))}" title="Channel up: ${esc(chLabel(up))}">${icon('chUp')}</button><button type="button" data-lv-cast-ch="-1" data-dev="${i}" aria-label="Channel down on ${d}: ${esc(chLabel(down))}" title="Channel down: ${esc(chLabel(down))}">${icon('chDown')}</button><button type="button" data-lv-cast-stop="${i}" aria-label="Stop ${esc(c.name)} on ${d}" title="Stop">${icon('stop')}</button>
       ${k.note ? `<p class="lv-cast-note" role="status">${k.note}</p>` : ''}</div>`;
   };
