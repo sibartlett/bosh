@@ -224,17 +224,16 @@ Checked by hand, in two tiers:
 - Secrets in CI (the TMDB and fanart.tv project keys, signing keys) are
   only on the release workflow, never reachable from a pull request's
   build.
-- **While the repository is private**, to save Actions minutes: checks
-  run on pull requests only, not on pushes to `main`, and macOS runs only
-  by hand, since the work is checked on a Mac before each pull request. A
-  branch is brought up to date with `main` before it merges when `main`
-  has moved since its checks ran. Both come back when the repository goes
-  public, in phase 1d.
+- **When checks run**: on pull requests and on pushes to `main`, each
+  workflow for the paths it covers, macOS included. A new push to a pull
+  request cancels its running checks; runs on `main` are never canceled.
+  Pull requests from forks run with `pull_request` (never
+  `pull_request_target`), a read-only token and no secrets.
 - **Until the release workflow** (phase 1d): the Packages workflow builds
   the archives, the Synology package and the Docker images on pull
   requests that change the packaging (`deploy/`, `scripts/build.sh`,
-  `scripts/build-spk.sh`), and when run by hand, which
-  also builds macOS's archive and, on `main`, publishes the image as
+  `scripts/build-spk.sh`), macOS's archive included, and when run by
+  hand, which on `main` also publishes the image as
   `ghcr.io/<owner>/bosh:main` for checking on devices. The image takes
   FFmpeg from Pley's published FFmpeg image, pinned by digest, until Bosh
   builds its own from the same recipe.

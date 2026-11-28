@@ -3,11 +3,18 @@ name: Audit
 # Known vulnerabilities in the crates Cargo.lock holds (RustSec). Its own
 # workflow, apart from the license checks, so an advisory published for a
 # crate already in use shows as its own failure rather than blocking an
-# unrelated change: weekly, when the crates change, and by hand.
+# unrelated change: weekly, when the crates change (on pull requests and
+# pushes to main), and by hand.
 on:
   schedule:
     - cron: "17 6 * * 1"
   pull_request:
+    paths:
+      - Cargo.lock
+      - deny.toml
+      - .github/workflows/audit.yml
+  push:
+    branches: [main]
     paths:
       - Cargo.lock
       - deny.toml

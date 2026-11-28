@@ -2,10 +2,17 @@ name: Web
 
 # The web client's checks (specs/practices.md#ci): its API client generated
 # from the server's OpenAPI document, the types, the tests and the build.
-# On pull requests that change the client or the document, as the
-# repository is private (see server.yml).
+# On pull requests and pushes to main that change the client or the
+# document, and by hand.
 on:
   pull_request:
+    paths:
+      - web/**
+      - crates/api/openapi.json
+      - package.json
+      - .github/workflows/web.yml
+  push:
+    branches: [main]
     paths:
       - web/**
       - crates/api/openapi.json
@@ -17,7 +24,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: web-${{ github.ref }}
+  # As in server.yml: pull requests' superseded runs are canceled, no
+  # other run is.
+  group: web-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

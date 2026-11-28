@@ -2,14 +2,15 @@ name: Packages
 
 # The release archives, the Synology package and the Docker images
 # (specs/practices.md#ci), from Pley's server workflow. Built on pull
-# requests that change the packaging, and by hand (Actions -> Packages ->
-# Run workflow), which also builds the macOS archive and, on main,
+# requests that change the packaging, for every platform including macOS,
+# and by hand (Actions -> Packages -> Run workflow), which on main also
 # publishes the image to GitHub's registry as ghcr.io/<owner>/bosh:main
 # and :sha-<commit>.
 #
-# While the repository is private, to save Actions minutes: not on every
-# change to the crates, and macOS only by hand. The release workflow, with
-# signing and release tags, comes in phase 1d (PLAN.md).
+# Not on every change to the crates, nor on pushes to main: the packages
+# are the release branch's and nightly's work, and the Server workflow
+# tests the crates on every platform. The release workflow, with signing
+# and release tags, comes in phase 1d (PLAN.md).
 on:
   pull_request:
     paths:
@@ -30,6 +31,8 @@ permissions:
   contents: read
 
 concurrency:
+  # A new push to a pull request replaces its running checks. Runs by hand
+  # on one branch wait for each other rather than race to publish.
   group: packages-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -52,63 +55,45 @@ jobs:
           - { target: x86_64-unknown-linux-musl, os: ubuntu-22.04 }
           - { target: x86_64-pc-windows-msvc, os: windows-latest }
           - { target: aarch64-pc-windows-msvc, os: windows-11-arm }
-          - { target: aarch64-apple-darwin, os: macos-latest, by-hand: true }
+          - { target: aarch64-apple-darwin, os: macos-latest }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
-      - name: Only when run by hand
-        id: run
-        shell: bash
-        env:
-          BY_HAND: ${{ matrix.by-hand || false }}
-          EVENT: ${{ github.event_name }}
-        run: |
-          if [ "$BY_HAND" = true ] && [ "$EVENT" != workflow_dispatch ]; then
-            echo "Built when the workflow is run by hand." >> "$GITHUB_STEP_SUMMARY"
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-          fi
-      - if: steps.run.outputs.skip != 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - if: steps.run.outputs.skip != 'true'
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: stable
-      - if: steps.run.outputs.skip != 'true'
-        shell: bash
+      - shell: bash
         env:
           TARGET: ${{ matrix.target }}
         run: rustup toolchain install && rustup target add "$TARGET"
-      - if: steps.run.outputs.skip != 'true'
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
       - name: musl toolchain
-        if: steps.run.outputs.skip != 'true' && endsWith(matrix.target, '-linux-musl')
+        if: endsWith(matrix.target, '-linux-musl')
         run: sudo apt-get update && sudo apt-get install -y musl-tools
       # No build cache: archives are built from scratch.
       - name: Build
-        if: steps.run.outputs.skip != 'true'
         shell: bash
         env:
           TARGET: ${{ matrix.target }}
         run: scripts/build.sh --target "$TARGET"
       - name: The programs start
-        if: steps.run.outputs.skip != 'true'
         shell: bash
         run: |
           dir=$(find dist -mindepth 1 -maxdepth 1 -type d)
           "$dir"/bosh --version
           "$dir"/bosh-transcoder --version
       - name: Static
-        if: steps.run.outputs.skip != 'true' && endsWith(matrix.target, '-linux-musl')
+        if: endsWith(matrix.target, '-linux-musl')
         run: |
           for f in dist/*/bosh dist/*/bosh-transcoder; do
             file "$f" | grep -E 'statically linked|static-pie linked' || { echo "::error::$f isn't static"; exit 1; }
           done
-      - if: steps.run.outputs.skip != 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: archive-${{ matrix.target }}
           path: |

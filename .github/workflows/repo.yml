@@ -1,10 +1,23 @@
 name: Repository
 
 # What belongs to no single part: the workflows themselves, and the
-# spelling of the docs (specs/practices.md#from-pley). Pull requests only
-# while the repository is private, as in server.yml.
+# spelling of the docs (specs/practices.md#from-pley). On pull requests
+# and pushes to main that change them, and by hand.
 on:
   pull_request:
+    paths:
+      - .github/workflows/**
+      - scripts/check-spelling.mjs
+      - package.json
+      # What the spelling check reads: docs, and the apps' English words.
+      - "**/*.md"
+      - "**/locales/en/**"
+      - "**/locales/en.json"
+      - "**/res/values/strings*.xml"
+      - "**/resource.language.en_gb/**"
+      - "**/Localizable.xcstrings"
+  push:
+    branches: [main]
     paths:
       - .github/workflows/**
       - scripts/check-spelling.mjs
@@ -22,7 +35,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: repo-${{ github.ref }}
+  # As in server.yml: pull requests' superseded runs are canceled, no
+  # other run is.
+  group: repo-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Actions are pinned to commits.
