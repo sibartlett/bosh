@@ -416,9 +416,12 @@ show or season are listed from the show, as [Shows](#shows) says.
   AC-3 or AAC). As in Jellyfin, whether the file plays as it is stays up to
   `EnableDirectPlay`, though `AllowVideoStreamCopy=false` rules it out too.
 - What plays as it is gets `SupportsDirectPlay`; the rest gets a
-  `TranscodingUrl` to an HLS stream from the transcoder
-  (`/Videos/{id}/master.m3u8`, `/Audio/{id}/master.m3u8`), its multivariant
-  playlist naming what it carries.
+  `TranscodingUrl` to the session's HLS stream from the transcoder,
+  `/videos/{id}/hls1/{key}/master.m3u8` (the key names the session, and
+  opens it without a token), its multivariant playlist naming what it
+  carries. Jellyfin's own `/Videos/{id}/master.m3u8`, which starts a
+  conversion from its query, isn't served: apps open the `TranscodingUrl`
+  they're given.
 - HDR stays HDR where the profile shows the range, else is tone mapped;
   Dolby Vision is kept where the app lists `DOVI` profiles, else plays as
   its base layer or is converted, as Pley does.
@@ -433,11 +436,16 @@ show or season are listed from the show, as [Shows](#shows) says.
   `DeliveryMethod` says how it comes: the one that shows `Embed` (from the
   file played as it is), `External` (beside the stream, as WebVTT at its
   `DeliveryUrl`, `/Videos/{id}/{mediaSourceId}/Subtitles/{index}/0/Stream.vtt`,
-  which the media source's id opens without a token; while the transcoder
-  reads a track out, the cues read so far come first and the rest follow
-  in the same answer, as apps load the file once; a copy of several
-  parts, whose joined track a part read later would break into, sends
-  those read so far) or
+  which the media source's id opens without a token; `Stream.srt` and
+  `Stream.ass` give them as SubRip and ASS, and a place other than `0`
+  (or `startPositionTicks`) gives them from there, as Jellyfin does: cues
+  over before it left out, the rest moved back by it unless
+  `copyTimestamps=true`. While the transcoder reads a track out, the cues
+  read so far come first and the rest follow in the same answer, as apps
+  load the file once; the transcoder is asked only for what follows the
+  cues already sent. A copy of several parts has its parts' read one after
+  the other, each moved to where it starts, so a part's cues follow once
+  the part before has all been read) or
   `Encode` (drawn in); the others `Embed` where the player shows them from
   the file it plays, else `Encode`, so the app asks `PlaybackInfo` again
   with the track, as every app does for subtitles drawn in, where the
@@ -708,7 +716,12 @@ As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
 
 - **`/socket`** (`?ApiKey=` or `api_key=`, or the token in the
   `Authorization` header) keeps an app told of changes to the libraries
-  its profile may see (`LibraryChanged`, naming the library), its
+  its profile may see (`LibraryChanged`: the movies, shows, seasons and
+  episodes there it sees that changed since it was last told of the
+  library, or since it connected, at most 500, those that first had a copy
+  since then as `ItemsAdded` and the library as `FoldersAddedTo`, the rest
+  as `ItemsUpdated`; the library itself updated when none did; what left
+  the library isn't kept, so `ItemsRemoved` stays empty), its
   profile's watch state (`UserDataChanged`), commands for it (`Playstate`,
   `GeneralCommand` with `DisplayMessage` among them, `Play`), and, when it
   asks with `SessionsStart` (`"due,period"`, a second to a minute), the
@@ -842,7 +855,10 @@ from: its address on the way back to the app (or the one address it
 listens on), with its HTTP port; never a loopback address to an app
 elsewhere. `Id` is `/System/Info/Public`'s. A server listening on its own
 computer alone answers apps there alone; one listening on an IPv6
-address alone doesn't listen at all. Another program on UDP 7359 (a
+address alone doesn't listen at all, nor does one on every IPv6 address
+(`[::]`) whose socket takes IPv6 alone (`IPV6_V6ONLY`, read from it:
+Windows' default, and Linux's with `net.ipv6.bindv6only=1`). A question
+with no address to answer with spends none of the allowance. Another program on UDP 7359 (a
 Jellyfin on the same computer) is said in the log and in Settings →
 Other apps, and the server goes on without it, trying the port again
 every minute. The port is `discovery_port` in the config file, for tests:

@@ -466,6 +466,7 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         // off; a port another program has is said, never a failure.
         let discovery = jellyfin.discovery(jellyfin::discovery::Options {
             port: config.discovery_port,
+            ipv6_only: jellyfin::discovery::ipv6_only(&listener),
             ..jellyfin::discovery::Options::new(listen)
         });
         let api = api

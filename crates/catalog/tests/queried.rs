@@ -167,7 +167,9 @@ async fn each_filter_keeps_only_the_works_it_names() {
     assert_eq!(titles(WorksQuery { except: vec![matrix], ..q() }).await, ["Heat", "Speed", "Up"]);
     assert_eq!(titles(WorksQuery { only: Some(vec![matrix]), ..q() }).await, ["The Matrix"]);
     let action = vec![vec!["Action".into()]];
-    assert!(titles(WorksQuery { only: Some(vec![matrix]), genres: vec![vec!["Family".into()]], ..q() }).await.is_empty());
+    assert!(
+        titles(WorksQuery { only: Some(vec![matrix]), genres: vec![vec!["Family".into()]], ..q() }).await.is_empty()
+    );
     assert_eq!(titles(WorksQuery { only: Some(vec![matrix]), genres: action, ..q() }).await, ["The Matrix"]);
     assert_eq!(titles(WorksQuery { search: Some("eed".into()), ..q() }).await, ["Speed"]);
     assert!(titles(WorksQuery { genres: vec![vec!["Western".into()]], ..q() }).await.is_empty());

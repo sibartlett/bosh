@@ -25,6 +25,7 @@ playback.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+socket2 = "0.6.5"
 sources-api.workspace = true
 targets.workspace = true
 tokio = { workspace = true, features = ["net", "rt", "sync", "time"] }
