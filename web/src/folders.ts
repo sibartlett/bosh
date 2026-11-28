@@ -60,15 +60,15 @@ export function showFolder(path: string, folders: readonly Folder[]): string | n
     const root = folder.root.replace(/[\\/]+$/, "");
     const [first, ...rest] = path.slice(root.length).split(/[\\/]/).filter(Boolean);
     // A file straight in the location, or in a season's folder there: the location is the show.
-    return first && rest.length > 0 && !SEASON_FOLDER.test(first.trim()) ? `${root}${sep}${first}` : root || sep;
+    if (first && rest.length > 0 && !SEASON_FOLDER.test(first.trim())) return `${root}${sep}${first}`;
+    // A drive's root keeps its separator: `D:` alone is somewhere else.
+    return !root || root.endsWith(":") ? `${root}${sep}` : root;
   }
-  // Without the locations: the file's folder, cut at the deepest season's
-  // folder in it (`Season 1/Extras/` too).
+  // Without the locations: the file's folder, out of a season's folder
+  // it's in or one level under (`Season 1/Extras/`); folders higher up
+  // are the show's or above it, whatever they're called.
   const dirs = path.split(/[\\/]/).slice(0, -1);
-  let season = -1;
-  dirs.forEach((dir, i) => {
-    if (i > 0 && SEASON_FOLDER.test(dir.trim())) season = i;
-  });
+  const season = [dirs.length - 1, dirs.length - 2].find((i) => i > 0 && SEASON_FOLDER.test((dirs[i] ?? "").trim())) ?? -1;
   const kept = season > 0 ? dirs.slice(0, season) : dirs;
   return kept.length > 0 ? kept.join(sep) || sep : null;
 }

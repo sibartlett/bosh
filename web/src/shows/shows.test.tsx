@@ -588,6 +588,9 @@ test("a show's folder is the scanner's: the first in its location, never a seaso
   expect(showFolder("D:\\TV\\Severence\\Staffel 2\\S02E01.mkv", [])).toBe("D:\\TV\\Severence");
   expect(showFolder("/tv/Severence/Season 1/Extras/Making of.mkv", [])).toBe("/tv/Severence");
   expect(showFolder("S01E01.mkv", [])).toBeNull();
+  // A folder higher up named like a season is never taken for one.
+  expect(showFolder("/mnt/s1/tv/Severance/S01E01.mkv", [])).toBe("/mnt/s1/tv/Severance");
+  expect(showFolder("D:\\Season 1\\S01E01.mkv", at("D:\\"))).toBe("D:\\");
 });
 
 test("a show that can't be had says why, with Try again", async () => {
