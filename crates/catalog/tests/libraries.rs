@@ -209,6 +209,22 @@ async fn each_librarys_works_are_counted_as_the_profile_sees_them() {
     let age = Rule { age: Some(12), ..Rule::default() };
     let counts = catalog.library_work_counts(&Access::new(None, vec![age.clone()]), &all).await.unwrap();
     assert_eq!((counts[&movies], counts[&kids]), (1, 1), "the adults' film left out");
-    let counts = catalog.library_work_counts(&Access::new(Some(vec![kids]), vec![age]), &all).await.unwrap();
+    let counts = catalog.library_work_counts(&Access::new(Some(vec![kids]), vec![age.clone()]), &all).await.unwrap();
     assert_eq!((counts[&movies], counts[&kids]), (0, 1), "a library it doesn't see");
+
+    // Which works each access sees, all at once, as one at a time.
+    let works = [heat, toy_story, extra, Uuid::from_u128(99)];
+    for access in [
+        Access::everything(),
+        Access::new(None, vec![age.clone()]),
+        Access::new(Some(vec![kids]), vec![]),
+        Access::new(Some(vec![kids]), vec![age.clone()]),
+    ] {
+        let seen = catalog.sees_all(&access, &works).await.unwrap();
+        for work in works {
+            assert_eq!(seen.contains(&work), catalog.sees(&access, work).await.unwrap(), "{work} by {access:?}");
+        }
+    }
+    let seen = catalog.sees_all(&Access::new(None, vec![age]), &works).await.unwrap();
+    assert!(!seen.contains(&heat) && seen.contains(&toy_story));
 }

@@ -495,8 +495,11 @@ an administrator everyone's.
   movie once, so it's a timer. Jellyfin's apps can't choose a library: a
   rule records into the first movies library the profile sees for a
   movie, the first shows library for the rest, and without one the app is
-  told so (`400`). A program the profile records already, by a rule of
-  the same kind, is left as it is, so a double tap makes one.
+  told so (`400`). A program the profile has a rule for already, of the
+  same kind (one made from the same airing; for a series, one of the same
+  title on its channel or any), is left as it is, whether that rule
+  schedules it or not; timers are made one at a time, so two taps at once
+  make one.
 - **Fields.** `PrePaddingSeconds` and `PostPaddingSeconds` are the rule's
   padding (taken within 0 to 3 hours); `Priority` is the rule's, as a
   number from −2 (lowest) to 2 (highest), 0 normal; `KeepUntil:
@@ -507,7 +510,8 @@ an administrator everyone's.
   on any channel, kept until deleted.
 - **Changing one.** `POST /LiveTv/Timers/{id}` changes a one-program
   timer's padding, priority and keeping. A series' episode has its series
-  timer's: sent back unchanged it's taken, changed it's refused (`400`).
+  timer's, and one whose rule is gone has ended: sent back unchanged
+  either is taken, changed it's refused (`400`, saying which).
   `POST /LiveTv/SeriesTimers/{id}` changes padding, priority, keeping and
   `RecordAnyChannel`; whether it records only new episodes stays as made
   (`400`), as the server's rules have no way to change it.
@@ -521,20 +525,25 @@ an administrator everyone's.
   `/LiveTv/Recordings` lists the works, each once, the latest first, as
   the same items the libraries list: they open, play and resume through
   the items' routes. Filtered by `ChannelId`, `SeriesTimerId`, `IsMovie`
-  and `IsSeries` (by the rule, or the recording's numbers once the rule is
-  gone); recordings don't keep the guide's categories, so `IsKids`,
+  and `IsSeries` (a movie is recorded into a movies library, the rest
+  into shows, so the library says which); recordings don't keep the guide's categories, so `IsKids`,
   `IsNews` and `IsSports` find none. With `IsInProgress` (or
   `Status=InProgress`), those recording now, as their programs.
   `/LiveTv/Recordings/{id}` takes a work's id (or a recording's).
   `Folders`, `Series` and `Groups` are empty: recordings sit in their
   libraries.
 - **Deleting.** `DELETE /LiveTv/Recordings/{id}` and `DELETE /Items/{id}`
-  delete the finished recordings of that work the caller sees: their
-  copies and files go, and their rules don't record them again. Those
-  items carry `CanDelete`; `DELETE /Items/{id}` deletes nothing else
+  delete the caller's own profile's finished recordings of that work (an
+  administrator may delete anyone's by the recording's id): their copies
+  and files go, and their rules don't record them again. Those items
+  carry `CanDelete`; `DELETE /Items/{id}` deletes nothing else
   (`403`).
 - **Programs of a series timer**: `/LiveTv/Programs?SeriesTimerId=` lists
-  what it will record.
+  what it will record, paged. A series timer shows its next recording's
+  program, else the airing it was made from.
+- **The guide's marks** are the caller's own: an administrator's guide
+  shows its own profile's timers, not everyone's, as everyone's would
+  mark nearly every program.
 
 ## Watch state
 

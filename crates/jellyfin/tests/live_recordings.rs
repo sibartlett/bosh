@@ -705,3 +705,27 @@ async fn each_profile_sees_its_own_and_one_that_doesnt_record_sees_none() {
     assert_eq!(all.len(), 2, "{all:?}");
     assert!(all.iter().any(|t| t["Id"] == kims.simple().to_string()));
 }
+
+#[tokio::test]
+async fn two_taps_at_once_make_one_rule_and_a_films_timer_is_a_movie() {
+    let s = server().await;
+    let (token, user) = s.sign_in(WEB).await;
+    let bbc = s.channel("BBC One").await;
+    let episode = s.program(&token, &user, bbc, "EastEnders", 10).await;
+    let program = id(&episode);
+    let (first, second) =
+        tokio::join!(s.record(&token, &program, true, json!({})), s.record(&token, &program, true, json!({})));
+    assert_eq!((first, second), (StatusCode::NO_CONTENT, StatusCode::NO_CONTENT));
+    let series = s.list(WEB, &token, "/LiveTv/SeriesTimers", "SeriesTimerInfoDto").await;
+    assert_eq!(series.len(), 1, "{series:?}");
+    // Its next recording is what it shows.
+    assert_eq!(series[0]["StartDate"], episode["StartDate"]);
+
+    // The film, recorded by a single timer, is a movie, not a series.
+    let film = s.program(&token, &user, bbc, "The Great Escape", 180).await;
+    assert_eq!(s.record(&token, &id(&film), false, json!({})).await, StatusCode::NO_CONTENT);
+    let timers = s.timers(WEB, &token, "").await;
+    let timer = timers.iter().find(|t| t["Name"] == "The Great Escape").unwrap();
+    assert_eq!(timer["ProgramInfo"]["IsMovie"], true, "{timer}");
+    assert!(timer["ProgramInfo"].get("IsSeries").is_none_or(|s| s == false), "{timer}");
+}

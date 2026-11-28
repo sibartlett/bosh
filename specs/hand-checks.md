@@ -487,13 +487,14 @@ Against the Synology unless the results say otherwise.
   series from one of its episodes, give it a minute's padding in its
   editor, and cancel one of its episodes; record a program on another
   channel at the same time as the first (the provider has one
-  connection). Wait until the first has recorded, then play it from
+  connection), and a film. Wait until the first has recorded, then play it from
   Recordings and from its show in the library, and delete it. Sign in as
   the member profile.
 - Pass: the guide marks each program as it's recorded (the red dot), and
   as recording while it records. The schedule lists the series' episodes
   with their padding; the canceled one leaves it and the series stays.
-  The program in conflict shows it (note how each app shows a timer in
+  The film is scheduled as a movie, into the movies library. The program
+  in conflict shows it (note how each app shows a timer in
   conflict), and once its time passes it shows as failed, without an
   error. The finished recording is under Recordings and in its show,
   plays from the start, and once deleted is gone from both and from the

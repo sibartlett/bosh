@@ -29,7 +29,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use catalog::PeopleData;
 use i18n::Text;
-use live::recordings::{ProgramMark, RecordingState, RecordingView, RuleKind};
+use live::recordings::{Asker, ProgramMark, RecordingState, RecordingView, RuleKind};
 use live::tuning::{Delivery, EndReason, Ending, Gone, Plays, Report, TuneError, Tuning, Viewer, Watch};
 use live::{AppChannel, AppChannelQuery, AppChannels, AppProgram, Kind, ProgramKinds, ProgramQuery, Seeing};
 use playback::PlayState;
@@ -178,11 +178,14 @@ impl LiveState {
         }
     }
 
+    /// Remembers program `id`; a work known for it stays when `work` is
+    /// none (a recording's that wasn't matched).
     fn program_listed(&mut self, id: Uuid, channel: Uuid, start: i64, work: Option<Uuid>) {
+        let known = self.program(id).and_then(|(_, _, work)| work);
         if self.programs.len() >= PROGRAMS_AT_MOST && !self.programs.contains_key(&id) {
             self.earlier = std::mem::take(&mut self.programs);
         }
-        self.programs.insert(id, (channel, start, work));
+        self.programs.insert(id, (channel, start, work.or(known)));
     }
 
     fn program(&self, id: Uuid) -> Option<Listed> {
@@ -443,13 +446,30 @@ fn channel_item(jellyfin: &Jellyfin, channel: &AppChannel, now: Option<LiveItem>
     }
 }
 
-/// What programs carry beside the guide's own: each one's recording the
-/// caller sees, as a timer, and each matched work's picture and watch
-/// state, where the caller sees the work.
+/// What programs carry beside the guide's own: each one's recording by
+/// the caller's own profile, as a timer, the series timers recording its
+/// series, and each matched work's picture and watch state, where the
+/// caller sees the work. An administrator's guide marks only its own
+/// recordings: apps take a program's timer as "recording this", and
+/// cancel it from the same button.
 #[derive(Default)]
 pub(crate) struct Extras {
     marks: HashMap<(Uuid, i64), ProgramMark>,
+    /// The profile's series rules, by their title's lowercase: each rule
+    /// and the channel it's kept to.
+    series: HashMap<String, Vec<(Uuid, Option<Uuid>)>>,
     works: HashMap<Uuid, WorkExtras>,
+}
+
+impl Extras {
+    /// The series timer recording `program`'s series, if any.
+    fn series_timer_of(&self, program: &AppProgram) -> Option<String> {
+        if !program.series {
+            return None;
+        }
+        let rules = self.series.get(&program.title.to_lowercase())?;
+        rules.iter().find(|(_, only)| only.is_none_or(|c| c == program.channel)).map(|(id, _)| hex(*id))
+    }
 }
 
 struct WorkExtras {
@@ -465,19 +485,21 @@ pub(crate) async fn extras(jellyfin: &Jellyfin, caller: &Caller, programs: &[&Ap
         return Ok(extras);
     }
     if let Some(recorder) = crate::recordings::recorder(jellyfin, caller) {
+        let own = Asker { profile: recorder.asker.profile, admin: false };
         let keys: Vec<(Uuid, i64)> = programs.iter().map(|p| (p.channel, p.start)).collect();
-        extras.marks = recorder.recordings.marks(&recorder.asker, &keys).await.map_err(failed)?;
+        extras.marks = recorder.recordings.marks(&own, &keys).await.map_err(failed)?;
+        for rule in recorder.recordings.rules(&own).await.map_err(failed)? {
+            if matches!(rule.kind, RuleKind::Series | RuleKind::New) {
+                extras.series.entry(rule.title.to_lowercase()).or_default().push((rule.id, rule.channel));
+            }
+        }
     }
     let mut works: Vec<Uuid> = programs.iter().filter_map(|p| p.work).collect();
     works.sort_unstable();
     works.dedup();
     let catalog = &jellyfin.inner.catalog;
-    let mut seen = Vec::with_capacity(works.len());
-    for work in works {
-        if catalog.sees(&caller.limits.access, work).await? {
-            seen.push(work);
-        }
-    }
+    let seen = catalog.sees_all(&caller.limits.access, &works).await?;
+    let seen: Vec<Uuid> = works.into_iter().filter(|w| seen.contains(w)).collect();
     if seen.is_empty() {
         return Ok(extras);
     }
@@ -572,7 +594,7 @@ fn program_item(jellyfin: &Jellyfin, program: &AppProgram, extras: &Extras) -> L
         is_live: Some(program.live),
         is_premiere: Some(program.new),
         timer_id: mark.map(|m| hex(m.recording)),
-        series_timer_id: mark.and_then(|m| series_timer(m.rule)),
+        series_timer_id: mark.and_then(|m| series_timer(m.rule)).or_else(|| extras.series_timer_of(program)),
         status: mark.map(|m| status(m.state, m.moved)),
         user_data,
         image_tags,
@@ -582,11 +604,16 @@ fn program_item(jellyfin: &Jellyfin, program: &AppProgram, extras: &Extras) -> L
 
 /// A recording's program, as a timer's `ProgramInfo` and a recording
 /// under way: from what the recording kept, so it reads the same once the
-/// guide has moved on.
-pub(crate) fn recording_program(jellyfin: &Jellyfin, view: &RecordingView, rule: Option<RuleKind>) -> LiveItem {
+/// guide has moved on. `movie` says it records into a movies library, as
+/// only movies do.
+pub(crate) fn recording_program(
+    jellyfin: &Jellyfin,
+    view: &RecordingView,
+    rule: Option<RuleKind>,
+    movie: bool,
+) -> LiveItem {
     let id = jellyfin.inner.keys.program(view.channel, view.program_start);
     jellyfin.live().program_listed(id, view.channel, view.program_start, view.work);
-    let movie = rule == Some(RuleKind::Movie);
     let series =
         !movie && (view.season.is_some() || view.episode.is_some() || rule.is_some_and(|k| k != RuleKind::Program));
     LiveItem {
@@ -920,7 +947,8 @@ async fn programs_of(jellyfin: &Jellyfin, caller: &Caller, asked: &Asked<'_>) ->
     let (Some(tuning), Some(seeing)) = (jellyfin.tuning(), seeing(caller)) else { return empty() };
     // A series timer's programs: those it records.
     if let Some(rule) = asked.str("SeriesTimerId") {
-        return crate::recordings::programs_of_rule(jellyfin, caller, &rule, offset).await;
+        let limit = asked.limit(live::APP_PROGRAMS_AT_MOST);
+        return crate::recordings::programs_of_rule(jellyfin, caller, &rule, offset, limit).await;
     }
     // A library series' programs aren't matched here.
     if asked.str("LibrarySeriesId").is_some() {

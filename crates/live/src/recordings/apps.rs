@@ -34,6 +34,22 @@ pub struct RuleAiring {
     pub start: Option<i64>,
 }
 
+/// The most finished recordings an app's list reads.
+pub const FINISHED_AT_MOST: i64 = 10_000;
+
+/// A finished recording, as an app's list of them reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Finished {
+    pub id: Uuid,
+    pub profile: Uuid,
+    /// Its rule; none once the rule is gone.
+    pub rule: Option<Uuid>,
+    pub library: Uuid,
+    pub channel: Uuid,
+    /// The work its copy is of.
+    pub work: Uuid,
+}
+
 impl Recordings {
     /// The recording of each program in `programs` (its channel and its
     /// start, in ms since 1970) that `asker` sees: scheduled, in conflict
@@ -143,5 +159,33 @@ impl Recordings {
         )
         .fetch_all(self.0.live.0.db.read())
         .await?)
+    }
+
+    /// The finished recordings `asker` sees that are still copies of
+    /// their works, the latest first, [`FINISHED_AT_MOST`] at most.
+    pub async fn finished(&self, asker: &Asker) -> Result<Vec<Finished>, LiveError> {
+        let rows = sqlx::query!(
+            r#"SELECT id AS "id: Uuid", profile_id AS "profile: Uuid", rule_id AS "rule: Uuid",
+                      library_id AS "library: Uuid", channel_id AS "channel: Uuid", work_id AS "work!: Uuid"
+               FROM live_recordings
+               WHERE state = 'recorded' AND copy_id IS NOT NULL AND work_id IS NOT NULL AND (?1 OR profile_id = ?2)
+               ORDER BY start DESC, id LIMIT ?3"#,
+            asker.admin,
+            asker.profile,
+            FINISHED_AT_MOST
+        )
+        .fetch_all(self.0.live.0.db.read())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| Finished {
+                id: r.id,
+                profile: r.profile,
+                rule: r.rule,
+                library: r.library,
+                channel: r.channel,
+                work: r.work,
+            })
+            .collect())
     }
 }
