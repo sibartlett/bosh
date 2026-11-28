@@ -993,7 +993,7 @@
     if (to !== null && !devices[to]) to = null;
     // Opening the channel already playing here (the small player's Open) keeps it here.
     if (!onArg && LP.ch === c.id && !lp.hidden && LP.cast === null && !LP.state) to = null;
-    if (sample.startsWith('cast-panel')) to = null;
+    if (sample && !sample.startsWith('cast-') || sample.startsWith('cast-panel')) to = null;
     if (to !== null) return openRemote(c, to, sample);
     // One thing plays at a time: a film's or an episode's small player stops for a channel.
     document.querySelector('section.player.mini:not(.lv-player) [data-p="close"]')?.click();
@@ -1167,11 +1167,16 @@
   function castOf(id) { for (const [i, k] of casts) if (k.live === id && !k.stopped) return i; return null; }
   // Where Play (and Watch) go: a device, or null for this browser.
   function playsTo() { return isTV() ? null : selectedDevice; }
+  // Another channel from the player stays where this one plays: on the remote's device, or here (even while Play goes to a device).
+  function staySuffix() { return LP.cast !== null ? '/on-' + LP.cast : playsTo() !== null ? '/here' : ''; }
   // Cinema Classics has no connection free (Northwind IPTV's two are in use), so a cast of it is refused until someone takes one over.
   const tookOver = new Set();
+  // Each device's own volume and mute, as the server reads them from it (not this browser's).
+  const DEV_VOL = new Map();
+  const devVolume = i => { if (!DEV_VOL.has(i)) DEV_VOL.set(i, { vol: 40, muted: false }); return DEV_VOL.get(i); };
   const noConnFor = c => c.id === 'classics' && !tookOver.has(c.id);
   const devIcon = i => devices[i][2] === 'TV' ? icon('tv') : icon('computer');
-  const playingOn = i => { const k = casts.get(i); return k && !k.stopped ? ` · Playing ${esc(k.title[1])}` : ''; };
+  const playingOn = i => { const k = casts.get(i); return k && !k.stopped ? ` · ${k.paused ? 'Paused' : 'Playing'} ${esc(k.title[1])}` : ''; };
   function startCast(id, i) {
     casts.delete(i);
     casts.set(i, { title: ['live:' + id, `${chLabel(chById(id))} · Live`], spec: 'live:' + id, paused: false, live: id });
@@ -1184,7 +1189,8 @@
     if (hold) return;
     LP.changeT = setTimeout(() => {
       LP.changing = false;
-      if (!lp.hidden && LP.cast === i && LP.ch === id) { const f = document.activeElement?.dataset?.lvP; drawPlayer(); if (f) lp.querySelector(`[data-lv-p="${f}"]`)?.focus(); say(`${chById(id).name} is playing on ${devName(i)}.`); }
+      // Only the middle changes, so focus, an open panel and the shortcuts stay as they are.
+      if (!lp.hidden && LP.cast === i && LP.ch === id) { lp.classList.remove('is-starting'); const box = lp.querySelector('.lv-onair-box'); if (box) box.innerHTML = onairInner(); say(`${chById(id).name} is playing on ${devName(i)}.`); }
     }, 1600);
   }
   function watchLabel(c) {
@@ -1247,17 +1253,24 @@
   }
   function moveHere() {
     const c = chById(LP.ch), was = LP.cast;
-    casts.delete(was); selectedDevice = null;
+    // One thing plays here at a time: a film's small player stops for the channel.
+    document.querySelector('section.player.mini:not(.lv-player) [data-p="close"]')?.click();
+    // Where Play goes changes only if it was that device (a remote opened just this time leaves it).
+    casts.delete(was); if (selectedDevice === was) selectedDevice = null;
     LP.cast = null; LP.changing = false; clearTimeout(LP.changeT); LP.panel = ''; LP.state = '';
     // Joining the running tuner starts at live, with its buffer behind it (live.md → Pausing and rewinding).
     LP.behind = 0; LP.paused = false;
+    clearInterval(LP.timer); LP.timer = setInterval(tick, 1000);
     updateDevices(); drawPlayer();
     say(`${c.name} is playing here, from live. ${devName(was)} stopped.`);
   }
   // The live player as a device's remote.
   function openRemote(c, to, sample) {
-    const same = LP.cast === to && LP.ch === c.id && !lp.hidden && !LP.state;
-    LP.mini = false; document.body.classList.remove('has-mini');
+    const k = casts.get(to), plays = k?.live === c.id && !k.stopped;
+    clearTimeout(LP.changeT); LP.changing = false;
+    // Only the classes this player set: a film's small player may be keeping the corner.
+    if (LP.mini) document.body.classList.remove('has-mini');
+    LP.mini = false;
     LP.ch = c.id; LP.cast = to; LP.state = ''; LP.panel = ''; LP.paused = false; LP.behind = 0; LP.failedOver = false; LP.smallHolds = false;
     clearInterval(LP.timer);
     if (!S.recent.includes(c.id)) S.recent = [c.id, ...S.recent].slice(0, 6);
@@ -1270,7 +1283,7 @@
     else if (c.offline) LP.state = 'offline';
     else if (noConnFor(c)) LP.state = 'no-connection';
     else if (sample === 'cast-changing') castStarting(c.id, to, true);
-    else if (!same && castOf(c.id) !== to) castStarting(c.id, to);
+    else if (!plays) castStarting(c.id, to);
     document.body.classList.add('player-full');
     lp.hidden = false;
     drawPlayer();
@@ -1286,6 +1299,7 @@
     const c = chById(LP.ch), p = onNow(c), n = p && nextOf(c, p), i = LP.cast, d = esc(devName(i));
     const up = neighbor(c, 1), down = neighbor(c, -1), rec = p && isRecorded(p);
     const pct = p ? Math.round((NOW - p.at) / p.len * 100) : 0;
+    const dv = devVolume(i);
     lp.className = 'player lv-player is-remote' + (LP.mini ? ' mini' : '') + (LP.state ? ' is-blocked' : '') + (LP.changing ? ' is-starting' : '');
     const was = LP.state.startsWith('cast-');
     const card = LP.state && LP.panel !== 'guide' ? blockCard(c, p).replace(/^(<div class="p-card[^>]*>)/, `$1<p class="lv-card-for">${icon('cast')}${was ? 'Was on' : 'For'} ${d}</p>`) : '';
@@ -1302,12 +1316,7 @@
         ${LP.state ? '' : `<button class="p-button" data-lv-p="stop" aria-label="Stop ${esc(c.name)} on ${d}" title="Stop on ${d}: frees the connection">${icon('stop')}</button>`}
       </div>
       <div class="p-center lv-onair">
-        <div class="lv-onair-box" role="status">
-          ${LP.changing ? '<svg class="p-card-spinner lv-onair-spin" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20"/></svg>' : icon('cast', 'lv-onair-icon')}
-          <p class="lv-onair-kicker">${LP.changing ? `Starting ${esc(chLabel(c))} on` : 'Playing on'}</p>
-          <p class="lv-onair-device">${d}</p>
-          <p class="lv-onair-kind">${esc(devKind(i))}</p>
-        </div>
+        <div class="lv-onair-box" role="status">${onairInner()}</div>
       </div>
       <div class="p-bottom">
         <div class="lv-castbar">
@@ -1320,7 +1329,7 @@
           <div class="p-group">
             <button class="p-button" data-lv-p="ch-up" aria-label="Channel up on ${d}: ${esc(chLabel(up))}" title="Channel up: ${esc(chLabel(up))} (Page Up)">${icon('chUp')}</button>
             <button class="p-button" data-lv-p="ch-down" aria-label="Channel down on ${d}: ${esc(chLabel(down))}" title="Channel down: ${esc(chLabel(down))} (Page Down)">${icon('chDown')}</button>
-            ${hasVolume(i) ? `<span class="lv-sep" aria-hidden="true"></span><div class="p-volume lv-castvol"><button class="p-button" data-lv-p="mute" aria-label="Mute ${d}" aria-pressed="${LP.muted}" title="Mute ${d} (M)">${icon('volume')}</button><input type="range" min="0" max="100" value="${LP.muted ? 0 : 40}" aria-label="${d}’s volume" aria-valuetext="${LP.muted ? 'Muted' : '40%'}"></div>` : ''}
+            ${hasVolume(i) ? `<span class="lv-sep" aria-hidden="true"></span><div class="p-volume lv-castvol"><button class="p-button" data-lv-p="mute" aria-label="Mute ${d}" aria-pressed="${!!dv.muted}" title="Mute ${d} (M)">${icon('volume')}</button><input type="range" min="0" max="100" value="${dv.muted ? 0 : dv.vol}" aria-label="${d}’s volume" aria-valuetext="${dv.muted ? 'Muted' : dv.vol + '%'}"></div>` : ''}
           </div>
           <div class="p-group">
             ${limits().record ? `<button class="p-button lv-recbtn${rec ? ' is-on' : ''}" data-lv-p="record" aria-label="${rec ? 'Recording: options' : 'Record'}" title="Record (R)" aria-expanded="${LP.panel === 'record'}" aria-controls="lv-record">${icon('rec')}</button>` : ''}
@@ -1341,8 +1350,15 @@
       </div>
       <p class="p-sr" aria-live="polite" data-lv-live></p>`;
     const vol = lp.querySelector('.lv-castvol input');
-    if (vol) vol.oninput = () => { LP.muted = vol.value === '0'; vol.setAttribute('aria-valuetext', LP.muted ? 'Muted' : `${vol.value}%`); lp.querySelector('[data-lv-p="mute"]').setAttribute('aria-pressed', LP.muted); };
+    if (vol) vol.oninput = () => { const v = devVolume(i); v.muted = vol.value === '0'; if (!v.muted) v.vol = Number(vol.value); vol.setAttribute('aria-valuetext', v.muted ? 'Muted' : `${vol.value}%`); lp.querySelector('.lv-castvol [data-lv-p="mute"]').setAttribute('aria-pressed', v.muted); };
     if (LP.panel === 'guide') lp.querySelector('.lv-pg-row.is-here')?.scrollIntoView({ block: 'center' });
+  }
+  function onairInner() {
+    const c = chById(LP.ch), i = LP.cast;
+    return `${LP.changing ? '<svg class="p-card-spinner lv-onair-spin" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20"/></svg>' : icon('cast', 'lv-onair-icon')}
+          <p class="lv-onair-kicker">${LP.changing ? `Starting ${esc(chLabel(c))} on` : 'Playing on'}</p>
+          <p class="lv-onair-device">${esc(devName(i))}</p>
+          <p class="lv-onair-kind">${esc(devKind(i))}</p>`;
   }
   function helpDialog() {
     const remote = LP.cast !== null, d = remote ? esc(devName(LP.cast)) : '';
@@ -1369,10 +1385,10 @@
         say(`${d} plays from live, with no pause or rewind. To pause, choose Watch here.`); return true;
       case 'mute': {
         if (!hasVolume(i)) { say(`${d} keeps its volume to itself: use its own remote.`); return true; }
-        LP.muted = !LP.muted;
-        const vol = lp.querySelector('.lv-castvol input'); if (vol) { vol.value = LP.muted ? 0 : 40; vol.setAttribute('aria-valuetext', LP.muted ? 'Muted' : '40%'); }
-        lp.querySelector('.lv-castvol [data-lv-p="mute"]')?.setAttribute('aria-pressed', LP.muted);
-        say(LP.muted ? `${d} muted.` : `${d}’s sound on.`); return true;
+        const v = devVolume(i); v.muted = !v.muted;
+        const vol = lp.querySelector('.lv-castvol input'); if (vol) { vol.value = v.muted ? 0 : v.vol; vol.setAttribute('aria-valuetext', v.muted ? 'Muted' : `${v.vol}%`); }
+        lp.querySelector('.lv-castvol [data-lv-p="mute"]')?.setAttribute('aria-pressed', v.muted);
+        say(v.muted ? `${d} muted.` : `${d}’s sound on.`); return true;
       }
       case 'here': moveHere(); lp.querySelector('[data-lv-p="toggle"]')?.focus(); return true;
       case 'recast': LP.state = ''; castStarting(c.id, i); drawPlayer(); say(`Starting ${c.name} on ${d}.`); lp.querySelector('[data-lv-p="cast"]')?.focus(); return true;
@@ -1451,8 +1467,11 @@
     const sig = [...casts].filter(([, k]) => k.live && !k.stopped).map(([i, k]) => i + k.live).join() + '|' + selectedDevice;
     if (sig === castSig) return; castSig = sig;
     if (!location.hash.startsWith('#live') || dlg.open || location.hash.startsWith('#live/watch/')) return;
-    if (view.querySelector('[data-lv-guide]')) { const x = view.querySelector('.lv-guide-scroll')?.scrollLeft; view.innerHTML = guidePage(); mountGuide(undefined, x); }
+    // Redrawn in place: the guide keeps where it was scrolled both ways, the grid the page's scroll.
+    const pageY = document.scrollingElement.scrollTop;
+    if (view.querySelector('[data-lv-guide]')) { const sc = view.querySelector('.lv-guide-scroll'), x = sc?.scrollLeft, y = sc?.scrollTop; view.innerHTML = guidePage(); const ns = view.querySelector('.lv-guide-scroll'); if (ns) ns.scrollTop = y || 0; mountGuide(undefined, x); }
     else if (view.querySelector('.lv-cards')) view.innerHTML = channelsPage();
+    document.scrollingElement.scrollTop = pageY;
   };
   // The dialog's ▾: placed under its button. Change opens the cast menu, after the dialog closes (a modal leaves the rest inert).
   document.addEventListener('toggle', e => {
@@ -1491,7 +1510,7 @@
     return `<aside class="lv-pguide" id="lv-pguide" aria-labelledby="lv-pguide-h" ${LP.panel === 'guide' ? '' : 'hidden'}>
       <div class="p-view-head"><h3 id="lv-pguide-h">Guide</h3><span class="lv-pguide-sub">Favorites and ${esc(c.group)} · ${clock(NOW)}</span><a class="p-quiet lv-pg-all" href="#live">The whole guide</a><button class="p-button" data-lv-p="panel-close" aria-label="Close the guide">${icon('close')}</button></div>
       <ol class="lv-pg-list">${list.map(x => { const p = onNow(x), n = p && nextOf(x, p); const pct = p ? Math.round((NOW - p.at) / p.len * 100) : 0;
-        return `<li><a class="lv-pg-row${x.id === c.id ? ' is-here' : ''}" href="#live/watch/${x.id}${LP.cast !== null ? '/on-' + LP.cast : ''}"${x.id === c.id ? ' aria-current="true"' : ''}>${logo(x)}<span class="lv-pg-ch"><b>${esc(x.num)}</b>${esc(x.name)}</span>
+        return `<li><a class="lv-pg-row${x.id === c.id ? ' is-here' : ''}" href="#live/watch/${x.id}${staySuffix()}"${x.id === c.id ? ' aria-current="true"' : ''}>${logo(x)}<span class="lv-pg-ch"><b>${esc(x.num)}</b>${esc(x.name)}</span>
           <span class="lv-pg-now"><strong>${p ? esc(p.title) : 'No guide'}</strong>${p ? `<span class="lv-pg-bar"><i style="width:${pct}%"></i></span>` : ''}</span>
           <span class="lv-pg-next">${n ? `<b>${clock(n.at)}</b> ${esc(n.title)}` : ''}</span>${x.id === c.id ? `<span class="lv-pg-here">${LP.cast !== null ? `On ${esc(devName(LP.cast))}` : 'Watching'}</span>` : ''}</a></li>`; }).join('')}</ol>
     </aside>`;
@@ -1502,7 +1521,7 @@
     if (s.startsWith('cast-')) return castStopCard(c, s);
     if (s === 'switching') return `<div class="p-card" role="status"><svg class="p-card-spinner" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20"/></svg><h3>Switching to another feed…</h3><p>Northwind IPTV stopped sending ${esc(c.name)}. Bosh is trying its HDHomeRun feed, at the same place.</p></div>`;
     if (s === 'offline') return `<div class="p-card" role="alert">${icon('offline', 'lv-card-icon')}<h3>${esc(c.name)} isn’t on air right now</h3><p>None of its feeds is playing. Bosh tries them again in the background, and it’s back in the guide when one plays.</p><div class="p-card-actions"><button class="p-action" data-lv-p="ch-up">${icon('chUp')}Next channel</button><a class="p-quiet" href="#live">The guide</a></div></div>`;
-    if (s === 'taken-over') return `<div class="p-card" role="alert">${icon('swap', 'lv-card-icon')}<h3>Simon took over this connection</h3><p>They’re watching Cinema Classics, and Northwind IPTV plays only 2 channels at once. Channels from your HDHomeRun still play.</p><div class="p-card-actions"><a class="p-action" href="#live/watch/seven">${icon('play')}Watch 7.1 Seven</a><a class="p-quiet" href="#live">The guide</a></div></div>`;
+    if (s === 'taken-over') return `<div class="p-card" role="alert">${icon('swap', 'lv-card-icon')}<h3>Simon took over this connection</h3><p>They’re watching Cinema Classics, and Northwind IPTV plays only 2 channels at once. Channels from your HDHomeRun still play.</p><div class="p-card-actions"><a class="p-action" href="#live/watch/seven${staySuffix()}">${icon('play')}Watch 7.1 Seven</a><a class="p-quiet" href="#live">The guide</a></div></div>`;
     if (s === 'taken-back') return `<div class="p-card" role="alert">${icon('swap', 'lv-card-icon')}<h3>The channel’s provider needed the connection</h3><p>${esc(c.name)} came from a server that shares its channels with this one, and it needed the connection for its own home. No other feed of ${esc(c.name)} is free.</p><div class="p-card-actions"><a class="p-quiet" href="#live">The guide</a></div></div>`;
     // No connection free: who's using them, and Take over where the rules allow.
     const admin = mock.admin, me = mock.profile.id;
@@ -1528,12 +1547,12 @@
   function act(a, t) {
     const c = chById(LP.ch), p = onNow(c);
     // On the remote, another channel goes to the same device.
-    const go = ch => { location.hash = `#live/watch/${ch.id}${LP.cast !== null ? '/on-' + LP.cast : ''}`; };
+    const go = ch => { location.hash = `#live/watch/${ch.id}${staySuffix()}`; };
     if (LP.cast !== null && remoteAct(a, c)) return;
     switch (a) {
       case 'close': case 'leave': location.hash = lastLive; return;
       case 'stop': { const name = c.name; const wasMini = LP.mini; closePlayer(wasMini ? null : lastLive); if (wasMini) view.focus({ preventScroll: true }); announce(`Stopped ${name}. Its connection is free.`); return; }
-      case 'expand': location.hash = `#live/watch/${LP.ch}`; return;
+      case 'expand': location.hash = `#live/watch/${LP.ch}${LP.cast !== null ? '/on-' + LP.cast : ''}`; return;
       case 'toggle': LP.paused = !LP.paused; say(LP.paused ? 'Paused. The pause buffer keeps up to 5 minutes.' : LP.behind >= 2 ? `Playing, ${spokenS(LP.behind)} behind live.` : 'Playing live.'); drawPlayer(); if (LP.mini) lp.querySelector('.lv-mini-bar [data-lv-p="toggle"]')?.focus(); return;
       case 'back10': LP.behind = Math.min(LP.buffer, LP.behind + 10); drawSeek(); return say(`${spokenS(LP.behind)} behind live.`);
       case 'fwd10': if (LP.behind < 2) return; LP.behind = Math.max(0, LP.behind - 10); drawSeek(); return say(LP.behind < 2 ? 'Live.' : `${spokenS(LP.behind)} behind live.`);
@@ -1775,6 +1794,8 @@
   // Program links by their channel and day: the first on now.
   group.querySelectorAll('a[href^="#live/program/"]').forEach(a => { const c = chById(a.getAttribute('href').split('/')[2].split('-')[0]); const p = onNow(c); if (p) a.href = `#live/program/${p.id}`; });
   // The small player: open the channel, then leave it for the guide.
+  // The casting links start from no take-over; the browser's own states play here, not where an earlier link sent Play.
+  group.addEventListener('click', e => { const a = e.target.closest('a[href^="#live/watch/"]'); if (!a) return; tookOver.clear(); if (!a.matches('[href*="/on-"], [href*="state-cast"]')) { selectedDevice = null; updateDevices(); } }, true);
   // Play goes to Kitchen TV, as if chosen in the cast menu.
   group.querySelectorAll('[data-lv-mock-goes]').forEach(a => a.addEventListener('click', () => { selectedDevice = Number(a.dataset.lvMockGoes); updateDevices(); }, true));
   // Start the cast, leave the remote, then open the cast menu or stay on the guide.

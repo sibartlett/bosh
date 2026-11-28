@@ -62,7 +62,8 @@ const BQ = window.boshQueue = {
   // player, else the device Play goes to while it plays something.
   target() {
     if (window.boshPlayingHere?.()) return 'here';
-    if (typeof selectedDevice === 'number' && casts.has(selectedDevice)) return selectedDevice;
+    // A Live TV channel has no queue (live.js), playing or stopped.
+    if (typeof selectedDevice === 'number' && casts.has(selectedDevice) && !casts.get(selectedDevice).live) return selectedDevice;
     return null;
   },
   where(t) { return t === 'here' ? 'here' : `on ${devices[t][0]}`; },
