@@ -812,7 +812,7 @@ impl Remote {
             let me = self.player.as_ref().map(|(_, player)| player.clone());
             let waiting = if asking.is_none() { held.pop_front() } else { None };
             let next = if let Some(message) = waiting {
-                match self.from_client(message, me.as_ref(), &commands, &mut answers).await {
+                match self.heard_from_client(message, me.as_ref(), &commands, &mut answers).await {
                     Some(next) => next,
                     None => return,
                 }
@@ -845,7 +845,7 @@ impl Remote {
                             Next::Carry
                         }
                     }
-                    Some(Ok(message)) => match self.from_client(message, me.as_ref(), &commands, &mut answers).await {
+                    Some(Ok(message)) => match self.heard_from_client(message, me.as_ref(), &commands, &mut answers).await {
                         Some(next) => next,
                         None => return,
                     },
@@ -926,7 +926,7 @@ impl Remote {
     }
 
     /// What the client sent; `None` when it closed.
-    async fn from_client(
+    async fn heard_from_client(
         &mut self,
         message: Message,
         me: Option<&Arc<SocketPlayer>>,
