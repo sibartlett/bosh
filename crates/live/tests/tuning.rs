@@ -115,6 +115,9 @@ async fn stream(State(feeds): State<Shared>, Path(name): Path<String>) -> Respon
 /// The connections [`Says`] says its provider has.
 const SAYS: u32 = 4;
 
+/// Times a [`Says`] provider was asked its connections.
+static SAYS_ASKED: AtomicUsize = AtomicUsize::new(0);
+
 /// An M3U playlist whose provider says how many connections it has, as an
 /// Xtream server does.
 struct Says;
@@ -178,9 +181,13 @@ impl LiveProvider for SaysProvider {
         self.inner.lineup()
     }
 
+    /// A slow answer, as a far server's is.
     fn connections(&self) -> BoxFuture<'_, LiveResult<ConnectionStatus>> {
-        let status = ConnectionStatus { limit: Some(SAYS), in_use: None, subscription: None };
-        Box::pin(std::future::ready(Ok(status)))
+        SAYS_ASKED.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            Ok(ConnectionStatus { limit: Some(SAYS), in_use: None, subscription: None })
+        })
     }
 
     fn tune<'a>(&'a self, feed: &'a FeedId, quality: Option<Quality>) -> BoxFuture<'a, LiveResult<Tuned>> {
@@ -1009,6 +1016,7 @@ async fn providers_say_their_own_limit_and_who_holds_each_connection() {
     s.tuning.leave(kim.profile, kids_watched.session, false).unwrap();
 
     // A provider's own limit is never waited on: null until asked.
+    let before = SAYS_ASKED.load(Ordering::SeqCst);
     let mut providers = s.live.providers().await.unwrap();
     s.tuning.fill(&mut providers);
     assert_eq!(providers.iter().find(|p| p.id == b).unwrap().own_limit, None, "not yet asked");
@@ -1019,6 +1027,7 @@ async fn providers_say_their_own_limit_and_who_holds_each_connection() {
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+    assert_eq!(SAYS_ASKED.load(Ordering::SeqCst) - before, 1, "asked once, though listed while it answered");
     let of = |id: Uuid| providers.iter().find(|p| p.id == id).unwrap();
     let uses = |channel: &str, holder, viewers: &[&str]| ConnectionUse {
         channel: Some(channel.into()),

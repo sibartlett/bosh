@@ -8985,7 +8985,7 @@
             }
           },
           "422": {
-            "description": "It wasn't skipped or stopped, or its program has ended",
+            "description": "It wasn't skipped or stopped, its program has ended, or its stop is still finishing",
             "content": {
               "application/json": {
                 "schema": {
@@ -18459,7 +18459,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The profiles watching it, by name, each once."
+            "description": "The profiles watching it, by name, each profile once."
           }
         }
       },
@@ -23939,7 +23939,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "The connections the provider says it has; null where it says\nnothing (an M3U playlist) or can't be asked now. `connection_limit`,\nwhere set, is what's used."
+            "description": "The connections the provider says it has, as last asked; null where\nit says nothing (an M3U playlist), couldn't be asked, or hasn't been\nyet: it's asked in the background, never waited on, so a list read\nagain shortly has it. `connection_limit`, where set, is what's used."
           },
           "position": {
             "type": "integer",
@@ -25208,7 +25208,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/RecordingView",
-                "description": "The recording the schedule has for the program now; null when it\ndidn't put one back (the guide no longer has it, the library does,\nor an earlier recording of it was kept)."
+                "description": "The recording the schedule has for the program now; null when it\ndidn't put one back (the guide no longer has it, the library does,\nor an earlier recording of it was kept), or the schedule waits to be\nworked out: `schedule_changed` says when it's back."
               },
               {
                 "type": "null"

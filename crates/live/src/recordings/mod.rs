@@ -387,6 +387,9 @@ pub(crate) struct Inner {
     changes: broadcast::Sender<RecordingChange>,
     /// Recordings under way, by id: how each is to stop.
     running: Mutex<HashMap<Uuid, Arc<AtomicU8>>>,
+    /// Recordings being removed: canceled before their want is dropped,
+    /// so not put back meanwhile.
+    removing: Mutex<std::collections::HashSet<Uuid>>,
     /// One working out of the schedule at a time.
     scheduling: tokio::sync::Mutex<()>,
     /// One import names and moves its file at a time.
@@ -433,6 +436,7 @@ impl Recordings {
             timings,
             changes: broadcast::channel(256).0,
             running: Mutex::new(HashMap::new()),
+            removing: Mutex::new(std::collections::HashSet::new()),
             scheduling: tokio::sync::Mutex::new(()),
             importing: tokio::sync::Mutex::new(()),
             dirty: AtomicBool::new(true),
@@ -715,6 +719,13 @@ impl Recordings {
     /// recorded loses its file and its copy. Its rule doesn't record the
     /// program again.
     pub async fn remove_recording(&self, asker: &Asker, id: Uuid) -> Result<(), LiveError> {
+        self.0.removing.lock().unwrap_or_else(PoisonError::into_inner).insert(id);
+        let removed = self.remove_now(asker, id).await;
+        self.0.removing.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
+        removed
+    }
+
+    async fn remove_now(&self, asker: &Asker, id: Uuid) -> Result<(), LiveError> {
         let view = self.recording(asker, id).await?;
         let inner = &self.0;
         match view.state {
@@ -722,7 +733,7 @@ impl Recordings {
                 // Unless it started meanwhile: then it's stopped as one
                 // under way.
                 if !inner.cancel_waiting(id).await? {
-                    return Box::pin(self.remove_recording(asker, id)).await;
+                    return Box::pin(self.remove_now(asker, id)).await;
                 }
                 if let Some(want) = inner.want_of(id).await? {
                     let _ = inner.catalog.drop_want(want).await;
@@ -758,15 +769,22 @@ impl Recordings {
     /// so its rule may record the program again, and the schedule is worked
     /// out again. Only one canceled, whose rule is still there, whose
     /// program hasn't ended, and whose stop has finished (its want dropped).
-    /// Answers the recording the schedule has for the
-    /// program now, if it put one back: a stopped one records the rest.
+    /// Answers the recording the schedule has for the program now, if it
+    /// put one back (a stopped one records the rest); `None` when it didn't,
+    /// or when the schedule couldn't be worked out now and waits for the
+    /// next tick: the schedule's change event says when it's back.
     pub async fn restore_recording(&self, asker: &Asker, id: Uuid) -> Result<Option<RecordingView>, LiveError> {
         let view = self.recording(asker, id).await?;
         let not_skipped = || invalid("id", "liveTv.invalid.notSkipped");
         let inner = &self.0;
-        let stopping = inner.running.lock().unwrap_or_else(PoisonError::into_inner).contains_key(&id);
-        if view.state != RecordingState::Canceled || view.program_stop <= inner.live.now() || stopping {
+        if view.state != RecordingState::Canceled || view.program_stop <= inner.live.now() {
             return Err(not_skipped());
+        }
+        // Its stop is still finishing: its want isn't dropped yet.
+        let stopping = inner.running.lock().unwrap_or_else(PoisonError::into_inner).contains_key(&id)
+            || inner.removing.lock().unwrap_or_else(PoisonError::into_inner).contains(&id);
+        if stopping {
+            return Err(invalid("id", "liveTv.invalid.stillStopping"));
         }
         let Some(rule) = view.rule else { return Err(not_skipped()) };
         let Some(key) = sqlx::query_scalar!("SELECT program_key FROM live_recordings WHERE id = ?1", id)

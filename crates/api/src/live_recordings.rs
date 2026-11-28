@@ -326,7 +326,8 @@ pub(crate) async fn remove_recording(
 pub(crate) struct RestoredRecording {
     /// The recording the schedule has for the program now; null when it
     /// didn't put one back (the guide no longer has it, the library does,
-    /// or an earlier recording of it was kept).
+    /// or an earlier recording of it was kept), or the schedule waits to be
+    /// worked out: `schedule_changed` says when it's back.
     recording: Option<RecordingView>,
 }
 
@@ -341,7 +342,7 @@ pub(crate) struct RestoredRecording {
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "The profile doesn't record", body = ApiError),
         (status = 404, description = "There's no such recording the profile sees", body = ApiError),
-        (status = 422, description = "It wasn't skipped or stopped, or its program has ended", body = ApiError),
+        (status = 422, description = "It wasn't skipped or stopped, its program has ended, or its stop is still finishing", body = ApiError),
         (status = 503, description = "The server has no Live TV", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),

@@ -529,9 +529,10 @@ pub struct ProviderView {
     /// Its channels, dividers not counted.
     pub channels: i64,
     pub groups: i64,
-    /// The connections the provider says it has; null where it says
-    /// nothing (an M3U playlist) or can't be asked now. `connection_limit`,
-    /// where set, is what's used.
+    /// The connections the provider says it has, as last asked; null where
+    /// it says nothing (an M3U playlist), couldn't be asked, or hasn't been
+    /// yet: it's asked in the background, never waited on, so a list read
+    /// again shortly has it. `connection_limit`, where set, is what's used.
     pub own_limit: Option<i64>,
     /// Its connections in use now, and who holds each.
     pub in_use: Vec<ConnectionUse>,

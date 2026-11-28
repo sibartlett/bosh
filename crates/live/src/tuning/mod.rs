@@ -363,6 +363,8 @@ struct State {
     ended: VecDeque<(Uuid, String, Uuid, EndReason, Duration)>,
     /// Each provider's own limit, where it says, and when it was asked.
     limits: HashMap<Uuid, (Option<u32>, Duration)>,
+    /// Providers whose limit is being asked in the background.
+    asking: std::collections::HashSet<Uuid>,
     /// Recordings holding each tuner (wave 3's hook).
     recordings: HashMap<Uuid, usize>,
     /// Viewers and recordings joining each tuner, not yet holding it: it
@@ -420,6 +422,7 @@ impl Tuning {
                 sessions: HashMap::new(),
                 ended: VecDeque::new(),
                 limits: HashMap::new(),
+                asking: std::collections::HashSet::new(),
                 recordings: HashMap::new(),
                 joining: HashMap::new(),
                 retrying: None,
@@ -1386,11 +1389,20 @@ impl Inner {
     /// background when it isn't known or is due again.
     fn known_limit(self: &Arc<Self>, provider_id: Uuid) -> Option<u32> {
         let now = self.now();
-        let cached = self.state().limits.get(&provider_id).copied();
-        if cached.is_none_or(|(_, at)| now.saturating_sub(at) >= self.timings.limit_for) {
-            let inner = self.clone();
-            tokio::spawn(async move { inner.own_limit(provider_id).await });
-        }
+        let cached = {
+            let mut state = self.state();
+            let cached = state.limits.get(&provider_id).copied();
+            let due = cached.is_none_or(|(_, at)| now.saturating_sub(at) >= self.timings.limit_for);
+            // One ask at a time: a slow provider isn't asked again meanwhile.
+            if due && state.asking.insert(provider_id) {
+                let inner = self.clone();
+                tokio::spawn(async move {
+                    inner.own_limit(provider_id).await;
+                    inner.state().asking.remove(&provider_id);
+                });
+            }
+            cached
+        };
         cached.and_then(|(limit, _)| limit)
     }
 
@@ -1410,7 +1422,11 @@ impl Inner {
         {
             limit = status.limit;
         }
-        self.state().limits.insert(provider_id, (limit, now));
+        // An answer asked for later, already kept, isn't overwritten.
+        let mut state = self.state();
+        if state.limits.get(&provider_id).is_none_or(|(_, at)| *at <= now) {
+            state.limits.insert(provider_id, (limit, now));
+        }
         limit
     }
 
