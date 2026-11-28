@@ -79,8 +79,9 @@ function Collection_({ id, me }: { id: string; me: Me }) {
   const player = usePlayList();
   // Ordering shows every work, so each can be moved.
   useEffect(() => {
-    if (ordering && works.hasNextPage && !works.isFetchingNextPage) void works.fetchNextPage();
-  }, [ordering, works.hasNextPage, works.isFetchingNextPage]);
+    // A page that fails stops it: Try again (the page's notice) asks once more.
+    if (ordering && works.hasNextPage && !works.isFetchingNextPage && !works.isFetchNextPageError) void works.fetchNextPage();
+  }, [ordering, works.hasNextPage, works.isFetchingNextPage, works.isFetchNextPageError]);
   // On a TV, Play has focus first (DESIGN.md#states).
   const playRef = useRef<HTMLButtonElement>(null);
   const shown = !!collection && !!works.data;
@@ -125,7 +126,8 @@ function Collection_({ id, me }: { id: string; me: Me }) {
       try {
         const answer = await change.collection(id, { sort: "custom" });
         client.setQueryData(collectionQuery(id).queryKey, answer);
-        await client.invalidateQueries({ queryKey: ["collection-works", id] });
+        // Every order's pages are read anew: the custom one cached before is the old order.
+        await client.resetQueries({ queryKey: ["collection-works", id] });
       } catch (error) {
         setNote({ text: (error as Error).message });
         return;

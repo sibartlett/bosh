@@ -252,6 +252,13 @@ export function PlayerPage(props: {
   const [ask, setAsk] = useState<Ask | null>(() => (chose(opened) ? firstAsk(opened) : null));
   // Whether a shuffled list's rest has gone to Up next.
   const thenAdded = useRef(false);
+  // …and gone from this page's history entry as it opens, so a reload, or
+  // Back then Forward, doesn't add them again.
+  const entryKey = location.key;
+  useEffect(() => {
+    const entry = window.history.state as { key?: string; usr?: Record<string, unknown> } | null;
+    if (entry?.key === entryKey && entry.usr?.then) window.history.replaceState({ ...entry, usr: { ...entry.usr, then: undefined } }, "");
+  }, [entryKey]);
   // The audio the person chose, of the copy it's in: asked for again while that copy plays.
   const audioPicked = useRef<{ track: number; copy: string } | undefined>(
     opened && typeof opened.audio === "number" && typeof opened.copy === "string" ? { track: opened.audio, copy: opened.copy } : undefined,
@@ -353,9 +360,6 @@ export function PlayerPage(props: {
           const rest = opened?.then;
           if (rest?.length && !thenAdded.current) {
             thenAdded.current = true;
-            // Gone from this page's history entry too, so a reload or Back then Forward doesn't add them again.
-            const entry = window.history.state as { usr?: Record<string, unknown> } | null;
-            if (entry?.usr?.then) window.history.replaceState({ ...entry, usr: { ...entry.usr, then: undefined } }, "");
             void queueChange.add(decided.session, rest.slice(0, 100), "last").then(
               () => void client.invalidateQueries({ queryKey: ["queue", decided.session] }),
               () => undefined,

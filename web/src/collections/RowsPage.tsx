@@ -71,6 +71,8 @@ function Rows({ place, library }: { place: Place; library?: string }) {
         void refreshCollections(client);
         setStatus("saved");
       } catch (error) {
+        // A newer change, sent after, says what the rows are now.
+        if (ticket !== latest.current) return;
         setStatus(null);
         setFailed((error as Error).message);
         void client.invalidateQueries({ queryKey: rowsQuery(place, library).queryKey });

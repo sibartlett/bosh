@@ -65,9 +65,18 @@ function choosesOther(opened: Opened | null, was: Opened | Choice | null): boole
   if (!opened) return false;
   // An entry of the queue plays anew, even what plays now.
   if (typeof opened.start_ms === "number" || typeof opened.entry === "string") return true;
-  // Played from a collection or a playlist: the queue follows it, or a shuffled list's rest.
-  if (opened.from || opened.then?.length) return true;
   return (["copy", "audio", "subtitles"] as const).some((key) => opened[key] !== undefined && opened[key] !== was?.[key]);
+}
+
+/**
+ * Whether an opening plays from another collection or playlist, or with a
+ * shuffled list's rest, than the one playing: the queue follows it. The
+ * same again (Back to the player's page) plays on.
+ */
+function otherSource(opened: Opened | null, was: Opened | null): boolean {
+  if (!opened) return false;
+  const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  return (!!opened.from && !same(opened.from, was?.from)) || (!!opened.then?.length && !same(opened.then, was?.then));
 }
 
 /** The player says what plays now of `work`: its copy and tracks. */
@@ -82,7 +91,7 @@ export function notePlaying(work: string, choice: Choice) {
  */
 export function openPlayer(work: string, opened: Opened | null) {
   // The same opening again (an effect run twice) is the one playing.
-  if (playing?.work === work && (playing.opened === opened || !choosesOther(opened, now ?? playing.opened))) return;
+  if (playing?.work === work && (playing.opened === opened || (!choosesOther(opened, now ?? playing.opened) && !otherSource(opened, playing.opened)))) return;
   openings += 1;
   // One thing plays at a time: a channel stops for a film.
   if (watching) setWatching(null);
