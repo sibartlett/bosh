@@ -830,8 +830,8 @@ collection is made.
     “Horror” or content rating is “R”" · "the person looking hasn’t
     watched it").
   - *A box set from TMDB*: Bosh adds each film of the set as it arrives,
-    and "To leave box sets to another tool, turn off **Make collections
-    from TMDB**", linked to the library's setting.
+    and "To stop making box sets, turn off **Make collections from
+    TMDB**", linked to the library's setting, with no reason given.
   - *Kept by Library sync*, named as the administrator named the tool's
     token ("Kept by another tool" without one): "A tool makes this
     collection on its own schedule: what you change here lasts until its

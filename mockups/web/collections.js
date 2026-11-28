@@ -353,7 +353,7 @@ function collectionHeader(c, ids, sortedIds) {
   const adminLine = !mock.admin ? '' : c.kind === 'smart'
     ? `<div class="cl-source">${ic('rule')}<div class="cl-source-body"><span class="cl-source-name">Updates itself${viewerRule(c) ? ' <span class="cl-viewer">' + ic('person', 'cl-icon tiny') + 'Different for each person</span>' : ''}</span>${ruleHtml(c.rule)}</div></div>`
     : c.kind === 'tmdb'
-      ? `<div class="cl-source">${ic('box')}<p><span class="cl-source-name">A box set from TMDB</span> Bosh adds each film of the set as it arrives in ${esc(lib.name)}. To leave box sets to another tool, turn off <a href="#settings/libraries/${lib.id}">Make collections from TMDB</a>.</p></div>`
+      ? `<div class="cl-source">${ic('box')}<p><span class="cl-source-name">A box set from TMDB</span> Bosh adds each film of the set as it arrives in ${esc(lib.name)}. To stop making box sets, turn off <a href="#settings/libraries/${lib.id}">Make collections from TMDB</a>.</p></div>`
       : c.from === 'tool'
         ? `<div class="cl-source">${ic('sync')}<p><span class="cl-source-name">Kept by ${toolName(c)}</span> A tool makes this collection on its own schedule: what you change here lasts until its next run.</p></div>`
         : c.from === 'plex'
