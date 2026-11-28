@@ -22,6 +22,7 @@ on:
       - clippy.toml
       - deny.toml
       - scripts/check-boundaries.mjs
+      - scripts/test-watchdog.mjs
       - package.json
       - .github/workflows/server.yml
   workflow_dispatch:
@@ -95,8 +96,10 @@ jobs:
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       # The server's crates (the workspace's default members); the bench
-      # tool runs on Linux and macOS only, and is linted above.
-      - run: cargo test --locked
+      # tool runs on Linux and macOS only, and is linted above. A test
+      # program that runs for over 10 minutes is ended, naming the tests in
+      # it that hadn't finished, rather than holding the job to its limit.
+      - run: node scripts/test-watchdog.mjs --minutes 10 --locked
 
   # Its own job, as a matrix entry can't depend on how the run started.
   test-macos:
@@ -113,4 +116,4 @@ jobs:
           toolchain: stable
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: cargo test --locked
+      - run: node scripts/test-watchdog.mjs --minutes 10 --locked

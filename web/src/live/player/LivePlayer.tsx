@@ -93,6 +93,8 @@ export default function LivePlayer(props: {
   const session = watching?.session ?? null;
   const sessionRef = useRef(session);
   sessionRef.current = session;
+  // Lets the session go now, on purpose, as a failure leaves nothing playing.
+  const release = useRef<() => void>(() => {});
   useEffect(() => {
     watchingSession(session);
     return () => watchingSession(null);
@@ -144,9 +146,14 @@ export default function LivePlayer(props: {
       mine = null;
     };
     globalThis.addEventListener("pagehide", leaving);
+    release.current = () => {
+      if (mine) stopping = stop(mine, true);
+      mine = null;
+    };
     return () => {
       cancelled = true;
       globalThis.removeEventListener("pagehide", leaving);
+      release.current = () => {};
       // Handed to a device, the cast ends it as the device starts, keeping its tuner.
       if (mine && !takeHandedOver(mine)) stopping = stop(mine, true);
     };
@@ -239,8 +246,15 @@ export default function LivePlayer(props: {
         });
       },
       onFailed: (message: string) => {
-        if (delivery === "ts" && watching.hls) setDelivery("hls");
-        else setCard({ kind: "failed", message });
+        if (delivery === "ts" && watching.hls) {
+          setDelivery("hls");
+          return;
+        }
+        // Nothing plays behind the card: no more reports keeping the
+        // session, and its connection, alive. Try again asks afresh.
+        setWatching(null);
+        setCard({ kind: "failed", message });
+        release.current();
       },
     };
     element.muted = volume.muted || volume.level === 0;

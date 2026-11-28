@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { App } from "../App";
+import { decodeFailure } from "../Player";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { at, me, serve, start, type Handler } from "../testing";
 import { STOPPED_EVENT } from "../shell/events";
@@ -13,17 +14,27 @@ import { closePlayer, notePlaying, openPlayer, usePlaying } from "./store";
 import { inIntro, NO_MARKERS, UpNext, useUpNext, type Markers } from "./markers";
 import type { Entry, NextUp } from "../queue/data";
 
-// jsdom has no Media Source Extensions: hls.js only says what it loads.
+// jsdom has no Media Source Extensions: hls.js only says what it loads,
+// and its errors are raised by hand. Let go, it clears the element's
+// error, as hls.js does.
 const hlsLoaded: string[] = [];
+const hlsErrors: ((event: string, data: unknown) => void)[] = [];
 vi.mock("hls.js", () => ({
   default: class {
     static Events = { ERROR: "hlsError" };
-    on() {}
+    media: HTMLVideoElement | null = null;
+    on(event: string, handler: (event: string, data: unknown) => void) {
+      if (event === "hlsError") hlsErrors.push(handler);
+    }
     loadSource(url: string) {
       hlsLoaded.push(url);
     }
-    attachMedia() {}
-    destroy() {}
+    attachMedia(media: HTMLVideoElement) {
+      this.media = media;
+    }
+    destroy() {
+      if (this.media) Object.defineProperty(this.media, "error", { configurable: true, value: null });
+    }
   },
 }));
 
@@ -271,6 +282,126 @@ test("a stream that fails is asked for again of any copy, though the page named 
   const [asked, again] = plays(sent);
   expect(asked).toMatchObject({ copy: "c1", subtitles: 3 });
   expect(again).toMatchObject({ copy: null, replaces: "s1" });
+});
+
+/** Fails `element` as a browser's decoder does: a decode error, its message naming the track or not. */
+function decodeError(element: HTMLVideoElement, message = "") {
+  Object.defineProperty(element, "error", { configurable: true, value: { code: 3, message } });
+  element.dispatchEvent(new Event("error"));
+}
+
+/** A browser whose `<video>` claims `types`. */
+function claims(types: string[]) {
+  vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockImplementation((type: string) => (types.some((t) => type.startsWith(t)) ? "probably" : ""));
+}
+
+test("audio, then video, a decoder refused played as it is are left out of the profile, so the next streams convert them", async () => {
+  claims(['video/mp4; codecs="avc1', 'video/mp4; codecs="hvc1', 'audio/mp4; codecs="mp4a', 'audio/mp4; codecs="ac-3"']);
+  let n = 0;
+  const hevc = { ...heat, copies: [{ ...heat.copies[0], video_codec: "hevc" }] };
+  const sent = signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: hevc }),
+    "POST /api/v1/play": () => ({ status: 200, body: { ...direct, session: `s${++n}` } }),
+  });
+  start("/play/w1", { state: { title: "Heat", resume: true } });
+  await vi.waitFor(() => expect(plays(sent)).toHaveLength(1));
+  const profile = (body: unknown) => (body as { profile: { audio_decode: string[] } }).profile;
+  expect(profile(plays(sent)[0]).audio_decode).toContain("ac3");
+  const first = await vi.waitFor(() => {
+    const now = video();
+    expect(now.src).not.toBe("");
+    return now;
+  });
+  // The copy's AC-3 track plays as it is: the decoder failing on it leaves it out.
+  // The work's copies are known, so the track that plays is too.
+  await vi.waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/works/w1")).toBe(true));
+  await act(async () => {});
+  decodeError(first);
+  await vi.waitFor(() => expect(plays(sent)).toHaveLength(2));
+  expect(profile(plays(sent)[1]).audio_decode).not.toContain("ac3");
+  expect(profile(plays(sent)[1]).audio_decode).toContain("aac");
+  // Failing again, on the file's HEVC: that goes too.
+  const decoders = (body: unknown) => (body as { profile: { video: { codec: string }[] } }).profile.video.map((v) => v.codec);
+  expect(decoders(plays(sent)[1])).toEqual(["h264", "hevc"]);
+  const second = await vi.waitFor(() => {
+    const now = video();
+    expect(now).not.toBe(first);
+    expect(now.src).not.toBe("");
+    return now;
+  });
+  decodeError(second, "PIPELINE_ERROR_DECODE: video decoder reinitialization failed");
+  await vi.waitFor(() => expect(plays(sent)).toHaveLength(3));
+  expect(decoders(plays(sent)[2])).toEqual(["h264"]);
+});
+
+test("a decoder failing under hls.js counts against the codec it was sent, though hls.js clears the element's error", async () => {
+  // Not Safari: hls.js plays the stream.
+  claims(['video/mp4; codecs="avc1', 'video/mp4; codecs="hvc1', 'audio/mp4; codecs="mp4a']);
+  const output = { segments: "fmp4", video: { codec: "hevc", copied: true, tone_mapped: false }, audio: { codec: "aac", copied: true, channels: 2 } };
+  let n = 0;
+  const sent = signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
+    "POST /api/v1/play": () => ({ status: 200, body: { ...decision, session: `s${++n}`, url: "/api/v1/streams/k3y/main.m3u8", output } }),
+  });
+  hlsErrors.length = 0;
+  start("/play/w1", { state: { title: "Heat", resume: true } });
+  await vi.waitFor(() => expect(hlsErrors.length).toBeGreaterThan(0));
+  const element = video();
+  Object.defineProperty(element, "error", { configurable: true, value: { code: 3, message: "" } });
+  // One buffer for both tracks: whose isn't known, and AAC is never left out.
+  act(() => hlsErrors.at(-1)!("hlsError", { fatal: true, type: "mediaError", details: "bufferAppendError", sourceBufferName: "audiovideo" }));
+  await vi.waitFor(() => expect(plays(sent)).toHaveLength(2));
+  const decoders = (body: unknown) => (body as { profile: { video: { codec: string }[] } }).profile.video.map((v) => v.codec);
+  expect(decoders(plays(sent)[1])).toEqual(["h264"]);
+});
+
+test("only a decoder's refusal counts against a codec, not a file that failed to load", () => {
+  const error = (code: number, message: string) => ({ code, message }) as MediaError;
+  expect(decodeFailure(error(3, "PIPELINE_ERROR_DECODE: audio decoder failed"))).toEqual({ decode: true, track: "audio" });
+  expect(decodeFailure(error(4, "DEMUXER_ERROR_NO_SUPPORTED_STREAMS: no supported streams"))).toEqual({ decode: true, track: null });
+  // Safari's says nothing either way: not counted.
+  expect(decodeFailure(error(4, ""))).toEqual({ decode: false, track: null });
+  expect(decodeFailure(error(4, "MEDIA_ELEMENT_ERROR: Format error"))).toEqual({ decode: false, track: null });
+  expect(decodeFailure(error(4, "DEMUXER_ERROR_COULD_NOT_OPEN: FFmpegDemuxer: open context failed"))).toEqual({ decode: false, track: null });
+  expect(decodeFailure(error(4, "404: Not Found"))).toEqual({ decode: false, track: null });
+  expect(decodeFailure(error(2, "network error"))).toEqual({ decode: false, track: null });
+  expect(decodeFailure(null)).toEqual({ decode: false, track: null });
+});
+
+test("video a decoder refused, copied into a stream, is left out of the profile; AAC and H.264 never are", async () => {
+  claims(["application/vnd.apple.mpegurl", 'video/mp4; codecs="avc1', 'video/mp4; codecs="hvc1', 'audio/mp4; codecs="mp4a']);
+  const output = { segments: "fmp4", video: { codec: "hevc", copied: true, tone_mapped: false }, audio: { codec: "aac", copied: true, channels: 2 } };
+  let n = 0;
+  const sent = signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
+    "POST /api/v1/play": () => {
+      n += 1;
+      // Converted once HEVC is left out.
+      const out = n === 1 ? output : { ...output, video: { codec: "h264", copied: false, tone_mapped: false } };
+      return { status: 200, body: { ...decision, session: `s${n}`, output: out } };
+    },
+  });
+  start("/play/w1", { state: { title: "Heat", resume: true } });
+  const decoders = (body: unknown) => (body as { profile: { video: { codec: string }[] } }).profile.video.map((v) => v.codec);
+  const failing = async (count: number, message: string) => {
+    await vi.waitFor(() => expect(plays(sent)).toHaveLength(count));
+    const now = await vi.waitFor(() => {
+      const v = video();
+      expect(v.src).not.toBe("");
+      return v;
+    });
+    decodeError(now, message);
+  };
+  await failing(1, "PIPELINE_ERROR_DECODE: video decoder failed");
+  await vi.waitFor(() => expect(plays(sent)).toHaveLength(2));
+  expect(decoders(plays(sent)[0])).toEqual(["h264", "hevc"]);
+  expect(decoders(plays(sent)[1])).toEqual(["h264"]);
+  // Failing again on the copied AAC, or the converted H.264, leaves nothing more out.
+  await failing(2, "audio renderer error");
+  await vi.waitFor(() => expect(plays(sent)).toHaveLength(3));
+  const third = plays(sent)[2] as { profile: { audio_decode: string[] } };
+  expect(decoders(third)).toEqual(["h264"]);
+  expect(third.profile.audio_decode).toContain("aac");
 });
 
 test("played again after it kept failing, any copy may play, from where it was", async () => {

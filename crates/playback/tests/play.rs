@@ -154,6 +154,7 @@ fn browser() -> DeviceProfile {
 impl Setup {
     fn request(&self, profile: DeviceProfile) -> PlayRequest {
         PlayRequest {
+            no_copy: playback::NoCopy::default(),
             work: self.work,
             copy: None,
             profile,

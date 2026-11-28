@@ -223,6 +223,7 @@ impl Setup {
     /// Leaves a resume point at `position_ms`, from a session in a browser.
     async fn watched_to(&self, position_ms: i64) {
         let request = playback::PlayRequest {
+            no_copy: playback::NoCopy::default(),
             work: self.work,
             copy: None,
             profile: crate::profiles::Model::CastBasic.profile(),
@@ -553,6 +554,7 @@ async fn a_device_is_added_by_address_once_it_answers_as_one() {
 async fn an_airplay_casts_playlists_name_its_subtitles() {
     let s = setup().await;
     let request = playback::PlayRequest {
+        no_copy: playback::NoCopy::default(),
         work: s.work,
         copy: None,
         profile: crate::profiles::Model::AirPlayOther.profile(),

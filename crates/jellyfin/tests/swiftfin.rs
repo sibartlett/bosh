@@ -35,7 +35,7 @@ use metadata_tmdb::Tmdb;
 use metadata_tmdb::fake::{FakeEpisode, FakeSeason, FakeShow, FakeTmdb};
 use serde_json::{Value, json};
 use tower::ServiceExt;
-use transcoder_api::{MediaInfo, MediaStream, StreamKind};
+use transcoder_api::{AudioCodec, AudioMode, MediaInfo, MediaStream, StreamKind, VideoMode};
 use uuid::Uuid;
 
 const PASSWORD: &str = "correct horse battery";
@@ -1276,4 +1276,57 @@ async fn swiftfin_changes_the_password_and_reads_the_rest_of_its_settings() {
     let refused =
         s.send(Method::POST, &uri, Some(change("a new long password", "another long one")), Some(&token)).await;
     assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn a_retry_with_copies_turned_off_converts_them_and_says_so_in_its_address() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let first = work(&s.db, "episode", "Good News About Hell").await;
+    let opened = s.get(&token, &format!("/Items/{}?userId={user}", hex(first))).await;
+    let source_id = opened["MediaSources"][0]["Id"].as_str().unwrap().to_owned();
+    // AVPlayer plays the file as it is, with no subtitles.
+    let info = s.playback_info(&token, &user, first, &source_id, avplayer_profile(), -1).await;
+    assert_eq!(info["MediaSources"][0]["SupportsDirectPlay"], true);
+
+    // jellyfin-web's retries after an error: the video converted, then the
+    // sound too; each says how far it has gone in the stream's address.
+    let retry = async |query: &str| {
+        let body = json!({
+            "DeviceProfile": avplayer_profile(), "UserId": user, "AudioStreamIndex": 1,
+            "SubtitleStreamIndex": -1, "MediaSourceId": source_id,
+        });
+        let uri = format!("/Items/{}/PlaybackInfo?{query}", hex(first));
+        let answer = s.send(Method::POST, &uri, Some(body), Some(&token)).await;
+        assert_eq!(answer.status(), StatusCode::OK);
+        let info = json(answer).await;
+        let played = info["MediaSources"][0].clone();
+        assert_eq!(
+            (played["SupportsDirectPlay"].as_bool(), played["SupportsDirectStream"].as_bool()),
+            (Some(false), Some(false))
+        );
+        let job = s.transcoder.jobs.lock().unwrap().last().unwrap().1.clone();
+        (played["TranscodingUrl"].as_str().unwrap().to_owned(), job)
+    };
+    let (url, job) = retry("AllowVideoStreamCopy=false").await;
+    assert!(
+        url.starts_with(&format!("/videos/{}/hls1/", hex(first))) && url.ends_with("?AllowVideoStreamCopy=false"),
+        "{url}"
+    );
+    assert_eq!(job.video.map(|v| v.mode), Some(VideoMode::Transcode));
+    assert_eq!(job.audio.map(|a| a.mode), Some(AudioMode::Copy), "the sound plays on as it is");
+
+    let (url, job) = retry("AllowVideoStreamCopy=false&AllowAudioStreamCopy=false").await;
+    assert!(url.ends_with("?AllowVideoStreamCopy=false&AllowAudioStreamCopy=false"), "{url}");
+    assert_eq!(job.video.map(|v| v.mode), Some(VideoMode::Transcode));
+    let audio = job.audio.unwrap();
+    assert_eq!((audio.mode, audio.codec), (AudioMode::Transcode, AudioCodec::Aac));
+
+    // The sound alone, in a stream: the video copied, the sound converted.
+    // (Whether the file plays as it is stays up to EnableDirectPlay, as in
+    // Jellyfin.)
+    let (url, job) = retry("EnableDirectPlay=false&AllowAudioStreamCopy=false").await;
+    assert!(url.ends_with("?AllowAudioStreamCopy=false"), "{url}");
+    assert_eq!(job.video.map(|v| v.mode), Some(VideoMode::Copy));
+    assert_eq!(job.audio.map(|a| a.mode), Some(AudioMode::Transcode));
 }

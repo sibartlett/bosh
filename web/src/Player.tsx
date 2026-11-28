@@ -42,7 +42,7 @@ import { browserCodes, obey, reportState, useRemote, wordedName, type PlayerComm
 import { useAutoplay } from "./queue/Autoplay";
 import { change as queueChange, entryLabel, entryName, entryPictures, queueQuery, upcoming, type Entry, type NextUp } from "./queue/data";
 import { QIcon } from "./queue/icons";
-import { deviceId, deviceProfile } from "./profile";
+import { deviceId, deviceProfile, type DeviceProfile } from "./profile";
 import { STOPPED_EVENT, type StoppedNote } from "./shell/events";
 import { qualityLabel, type QualityName } from "./quality";
 import type { components } from "./schema";
@@ -51,6 +51,7 @@ import { episodeCode } from "./shows/episodes";
 import "./player/player.css";
 
 type Decision = components["schemas"]["Decision"];
+type CopyInfo = components["schemas"]["CopyInfo"];
 type Change = components["schemas"]["QualityChange"];
 type State = components["schemas"]["ReportState"];
 
@@ -119,6 +120,51 @@ function firstAsk(opened: Opened | null): Ask {
   if (typeof opened.entry === "string") ask.entry = opened.entry;
   if (opened.autoplayed === true) ask.autoplayed = true;
   return ask;
+}
+
+/** How a stream failed: whether a decoder refused what it was sent, and whose track, when the browser says. */
+export interface Failed {
+  decode: boolean;
+  track: "audio" | "video" | null;
+}
+
+/** Codecs this browser failed to decode in a work, by the server's names. */
+interface Refused {
+  work: string;
+  audio: string[];
+  video: string[];
+}
+
+/** hls.js's errors for a codec the browser won't take. */
+const REFUSED_CODEC: string[] = ["bufferAddCodecError", "bufferIncompatibleCodecsError", "manifestIncompatibleCodecsError"];
+
+/** What the server converts to: never left out, or nothing would be left to play. */
+const LAST_RESORT = { audio: "aac", video: "h264" } as const;
+
+/** The profile without the codecs this browser failed to decode: the server converts them instead. */
+export function withoutRefused(profile: DeviceProfile, refused: { audio: string[]; video: string[] }): DeviceProfile {
+  if (!refused.audio.length && !refused.video.length) return profile;
+  const kept = (codecs: string[]) => codecs.filter((c) => !refused.audio.includes(c));
+  return {
+    ...profile,
+    audio_decode: kept(profile.audio_decode),
+    audio_passthrough: kept(profile.audio_passthrough),
+    video: profile.video.filter((v) => !refused.video.includes(v.codec)),
+  };
+}
+
+/**
+ * A browser's error as a failure: a decode error is a decoder refusing what
+ * it was sent; so is a source it can't play whose message names a decoder
+ * or codec (Chromium's DEMUXER_ERROR_NO_SUPPORTED_STREAMS), but not
+ * another (a 404, a corrupt file, or Safari's, which says nothing either
+ * way). The message (Chromium's "…audio…") says whose, when it does.
+ */
+export function decodeFailure(error: MediaError | null): Failed {
+  const message = error?.message ?? "";
+  const decode = error?.code === 3 || (error?.code === 4 && /decod|codec|supported_streams/i.test(message));
+  const track = /audio/i.test(message) ? "audio" : /video/i.test(message) ? "video" : null;
+  return { decode, track: decode ? track : null };
 }
 
 /** How playing ended: played to the end, ended by the server, or failing too often. */
@@ -207,6 +253,10 @@ export function PlayerPage(props: {
   );
   // Streams that failed since the person last asked to play.
   const failures = useRef(0);
+  // Codecs this browser failed to decode in this work: left out of the
+  // profile asked with from then on, so the server converts them.
+  const refused = useRef<Refused>({ work, audio: [], video: [] });
+  if (refused.current.work !== work) refused.current = { work, audio: [], video: [] };
   // Where the stream playing now is, in ms; and where the next one takes over.
   const position = useRef<() => number>(() => 0);
   const [handoff, setHandoff] = useState<number | null>(null);
@@ -266,7 +316,7 @@ export function PlayerPage(props: {
         body: {
           work,
           device: deviceId(),
-          profile: deviceProfile(),
+          profile: withoutRefused(deviceProfile(), refused.current),
           start_ms: ask.start_ms ?? null,
           replaces: ask.replaces ?? null,
           keep_previous: !!ask.beside,
@@ -322,7 +372,8 @@ export function PlayerPage(props: {
   };
   /** The copy that played to its end; null when playing ended in a failure. */
   const endedOn = useRef<string | null>(null);
-  const failed = (position: number, session: string) => {
+  const failed = (position: number, d: Decision, why?: Failed) => {
+    if (why?.decode) refuse(d, why.track, info.data?.copies.find((c) => c.id === d.copy));
     failures.current += 1;
     if (failures.current > RETRIES) {
       setDecision(null);
@@ -331,7 +382,26 @@ export function PlayerPage(props: {
       endedOn.current = null;
       setEnded({ at: position, why: "failing" });
     } else {
-      again(position, session);
+      again(position, d.session);
+    }
+  };
+  /**
+   * A decoder refused what `d` sent it as it is: that codec is left out of
+   * the profile for the rest of the work. The track the browser named,
+   * else the audio first, then the video; never AAC or H.264, which the
+   * server converts to.
+   */
+  const refuse = (d: Decision, track: "audio" | "video" | null, copy: CopyInfo | undefined) => {
+    const r = refused.current;
+    const out = d.output;
+    const audioTrack = copy?.audio_tracks.find((t) => t.id === (d.audio ?? copy.audio));
+    const audio = d.method === "direct" ? (audioTrack?.codec ?? null) : out?.audio?.copied ? out.audio.codec : null;
+    const video = d.method === "direct" ? (copy?.video_codec ?? null) : out?.video?.copied ? out.video.codec : null;
+    const candidates: ["audio" | "video", string | null][] = track === "video" ? [["video", video]] : track === "audio" ? [["audio", audio]] : [["audio", audio], ["video", video]];
+    for (const [kind, codec] of candidates) {
+      if (!codec || LAST_RESORT[kind] === codec || r[kind].includes(codec)) continue;
+      r[kind] = [...r[kind], codec];
+      return;
     }
   };
 
@@ -1024,7 +1094,7 @@ export function PlayerPage(props: {
                 setEnded({ at, why, stop });
               }}
               onRecovered={() => (failures.current = 0)}
-              onFailed={(at) => (active ? failed(at, d.session) : notReady())}
+              onFailed={(at, why) => (active ? failed(at, d, why) : notReady())}
               onChange={stepped}
               onNext={(said, at) => active && setNextUp((was) => asQueued(said ?? keptNext(was, at)))}
               touched={touched}
@@ -1555,7 +1625,7 @@ function Playing(props: {
   onPart: (index: number | null) => void;
   /** Played to its end, or ended by the server. */
   onEnded: (position: number, why: "end" | "gone", stop?: StopNote) => void;
-  onFailed: (position: number) => void;
+  onFailed: (position: number, why?: Failed) => void;
   /** It has played on long enough that earlier failures don't count. */
   onRecovered: () => void;
   /** Automatic stepped. */
@@ -1731,8 +1801,15 @@ function Playing(props: {
         });
         hls.on(Hls.Events.ERROR, (_, data) => {
           if (data.fatal) {
+            // The browser refusing a codec, or the element saying its decoder
+            // failed (read before hls.js lets the element go, which clears
+            // it); not a stall or a broken segment. The buffer says whose,
+            // unless it holds both ("audiovideo").
+            const decode = REFUSED_CODEC.includes(data.details) || video.error?.code === 3;
+            const buffer = data.sourceBufferName ?? "";
+            const track = buffer === "audio" ? "audio" : buffer === "video" ? "video" : null;
             hls.destroy();
-            on.current.onFailed(position());
+            on.current.onFailed(position(), { decode, track });
           }
         });
         hls.on(Hls.Events.FRAG_LOADED, (_, data) => {
@@ -1800,7 +1877,7 @@ function Playing(props: {
     const failed = () => {
       if (gone) return;
       gone = true;
-      on.current.onFailed(position());
+      on.current.onFailed(position(), decodeFailure(video.error));
     };
     const paused = () => {
       measurer.interrupted();

@@ -45,15 +45,37 @@ export type Asked =
 export const LIVE_ENDED_EVENT = "bosh:live-session-ended";
 
 /**
+ * The sound mpegts.js reads from MPEG-TS and hands to Media Source
+ * Extensions, by the server's names for it (live-api's `Codecs`), and the
+ * type MSE is asked for it. E-AC-3, which mpegts.js reads too, is left
+ * out: mpegts.js 1.8 doesn't count it as the stream's sound, so the
+ * picture would start without it. MP2 plays only where Chromium's MPEG
+ * decoder takes it unasked, so it's left out as well.
+ */
+const TS_AUDIO: [codec: string, types: string[]][] = [
+  ["aac", ['audio/mp4; codecs="mp4a.40.2"']],
+  ["aac_latm", ['audio/mp4; codecs="mp4a.40.2"']],
+  ["ac3", ['audio/mp4; codecs="ac-3"']],
+  // As it is, but in MP4 on Firefox, as mpegts.js chooses.
+  ["mp3", ["audio/mpeg", 'audio/mp4; codecs="mp3"']],
+  ["opus", ['audio/mp4; codecs="opus"']],
+];
+
+/**
  * The browser's profile for a channel: its own, and the raw MPEG-TS where
  * mpegts.js can play it (Media Source Extensions with H.264), so the
  * server sends the channel as it comes when its codecs are among these.
+ * mpegts.js hands the sound to MSE, so only what MSE decodes is claimed
+ * then: a channel with other sound (AC-3 where MSE doesn't take it,
+ * E-AC-3) comes as HLS, its sound converted.
  */
 export function liveProfile(video?: HTMLVideoElement): DeviceProfile {
   const profile = deviceProfile(video);
   const mse = (globalThis as { MediaSource?: { isTypeSupported?: (type: string) => boolean } }).MediaSource;
-  const ts = typeof mse?.isTypeSupported === "function" && mse.isTypeSupported('video/mp4; codecs="avc1.42E01E,mp4a.40.2"');
-  return ts ? { ...profile, containers: [...(profile.containers ?? []), "ts"] } : profile;
+  const supported = (type: string) => typeof mse?.isTypeSupported === "function" && mse.isTypeSupported(type);
+  if (!supported('video/mp4; codecs="avc1.42E01E,mp4a.40.2"')) return profile;
+  const audio = TS_AUDIO.filter(([, types]) => types.some(supported)).map(([codec]) => codec);
+  return { ...profile, containers: [...(profile.containers ?? []), "ts"], audio_decode: audio };
 }
 
 async function asked(channel: string, options: { small?: boolean; takeOver?: string | null } = {}): Promise<Asked> {

@@ -19,6 +19,9 @@ pub struct Offer {
     pub height: Option<i64>,
     /// `sdr`, `hdr10`, `hlg`, `dolby_vision`…; `None` until it's read.
     pub dynamic_range: Option<String>,
+    /// Its video's codec, FFprobe's name (`h264`, `hevc`); `None` until
+    /// it's read.
+    pub video_codec: Option<String>,
     pub audio: Vec<AudioTrack>,
     pub subtitles: Vec<SubtitleTrack>,
     /// The audio that plays unless another is asked for: the one the file
@@ -62,6 +65,7 @@ pub fn offer(copy: &CopyToPlay, chosen: Option<SubtitleChoice>) -> Offer {
         width: video.and_then(|v| v.width).or(part.width),
         height: video.and_then(|v| v.height).or(part.height),
         dynamic_range: video.map(|v| v.dynamic_range().as_str().to_owned()),
+        video_codec: video.map(|v| v.codec.clone()),
         audio: media.streams.iter().filter(|s| s.kind == StreamKind::Audio).map(audio_track).collect(),
         subtitles: subtitles::tracks(&media).map(SubtitleTrack::of).collect(),
         audio_plays: audio_plays.map(|a| a.index),

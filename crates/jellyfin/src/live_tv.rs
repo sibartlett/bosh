@@ -735,6 +735,14 @@ pub(crate) struct Asked<'a> {
 }
 
 impl Asked<'_> {
+    /// The copies the app turned off as it retries after an error.
+    pub(crate) fn no_copy(&self) -> playback::NoCopy {
+        playback::NoCopy {
+            video: self.flag("AllowVideoStreamCopy") == Some(false),
+            audio: self.flag("AllowAudioStreamCopy") == Some(false),
+        }
+    }
+
     pub(crate) fn value(&self, name: &str) -> Option<&Value> {
         self.body.and_then(|b| b.get(name))
     }
@@ -904,7 +912,7 @@ async fn seen_channel(jellyfin: &Jellyfin, caller: &Caller, id: Uuid, sources: b
     let on = now.remove(&id).map(|p| program_item(jellyfin, &p, &extras));
     let mut item = channel_item(jellyfin, &channel, on);
     if sources {
-        item.media_sources = Some(vec![source(jellyfin, caller.token.id, &channel, None)]);
+        item.media_sources = Some(vec![source(jellyfin, caller.token.id, &channel, None, playback::NoCopy::default())]);
     }
     Ok(Some(item))
 }
@@ -1212,7 +1220,15 @@ struct LiveSource {
     live_stream_id: Option<String>,
 }
 
-fn source(jellyfin: &Jellyfin, token: Uuid, channel: &AppChannel, play: Option<&LivePlay>) -> LiveSource {
+/// A channel's media source; `no_copy`, the copies the app turned off as it
+/// retries, said in the HLS address as Jellyfin writes them.
+fn source(
+    jellyfin: &Jellyfin,
+    token: Uuid,
+    channel: &AppChannel,
+    play: Option<&LivePlay>,
+    no_copy: playback::NoCopy,
+) -> LiveSource {
     let id = jellyfin.inner.keys.live_source(token, channel.id);
     let channel_id = hex(channel.id);
     let mut source = LiveSource {
@@ -1256,7 +1272,11 @@ fn source(jellyfin: &Jellyfin, token: Uuid, channel: &AppChannel, play: Option<&
                 source.supports_transcoding = true;
                 source.transcoding_sub_protocol = "hls";
                 source.transcoding_container = Some("ts");
-                source.transcoding_url = Some(format!("/videos/{channel_id}/live/{}/index.m3u8", play.key));
+                source.transcoding_url = Some(format!(
+                    "/videos/{channel_id}/live/{}/index.m3u8{}",
+                    play.key,
+                    crate::play::copies_off(no_copy)
+                ));
             }
         }
     }
@@ -1275,7 +1295,8 @@ fn plays_of(asked: &Asked<'_>) -> Plays {
     let max_height = max.max_height.and_then(|h| u32::try_from(h).ok());
     let converted = asked.flag("EnableDirectStream") == Some(false)
         || asked.flag("EnableDirectPlay") == Some(false) && asked.flag("EnableDirectStream") != Some(true)
-        || asked.flag("AllowVideoStreamCopy") == Some(false);
+        || asked.flag("AllowVideoStreamCopy") == Some(false)
+        || asked.flag("AllowAudioStreamCopy") == Some(false);
     let mut plays = match device_profile(asked.value("DeviceProfile"), max) {
         None => Plays {
             ts: true,
@@ -1446,7 +1467,7 @@ pub(crate) async fn playback_info(
     };
     let play_session_id = play.as_ref().map_or_else(|| new_id(jellyfin), |p| p.id.clone());
     let answer = PlaybackInfoResponse {
-        media_sources: vec![source(jellyfin, token, &channel, play.as_ref())],
+        media_sources: vec![source(jellyfin, token, &channel, play.as_ref(), asked.no_copy())],
         play_session_id: Some(play_session_id),
         error_code: None,
     };
@@ -1480,7 +1501,7 @@ async fn open_stream(
     let named = asked.str("PlaySessionId");
     match open(&jellyfin, &caller, tuning, channel.id, plays_of(&asked), named.as_deref(), &headers).await {
         Ok(play) => {
-            let media_source = source(&jellyfin, caller.token.id, &channel, Some(&play));
+            let media_source = source(&jellyfin, caller.token.id, &channel, Some(&play), asked.no_copy());
             Ok(Json(LiveStreamResponse { media_source }).into_response())
         }
         Err(NotOpened::Playback) => Err(JfError::Unavailable(Text::new("jellyfin.liveNotOpened"))),
@@ -1697,6 +1718,24 @@ mod tests {
         assert_eq!(moment("1970-01-01T01:00:00+01:00"), Some(0));
         assert_eq!(moment("1970-01-01T00:00:02"), Some(2000), "no offset: UTC");
         assert_eq!(moment("tomorrow"), None);
+    }
+
+    #[test]
+    fn a_retry_with_copies_off_gets_no_raw_stream_and_says_so_in_its_address() {
+        let q = Q::from_pairs(&[("AllowVideoStreamCopy", "false"), ("AllowAudioStreamCopy", "false")]);
+        let asked = Asked { q: &q, body: None };
+        assert!(!plays_of(&asked).ts);
+        assert_eq!(asked.no_copy(), playback::NoCopy { video: true, audio: true });
+        assert_eq!(crate::play::copies_off(asked.no_copy()), "?AllowVideoStreamCopy=false&AllowAudioStreamCopy=false");
+        // The sound alone is converted: the raw stream would carry it as it is.
+        let q = Q::from_pairs(&[("AllowAudioStreamCopy", "false")]);
+        let asked = Asked { q: &q, body: None };
+        assert!(!plays_of(&asked).ts);
+        assert_eq!(crate::play::copies_off(asked.no_copy()), "?AllowAudioStreamCopy=false");
+        let q = Q::from_pairs(&[]);
+        let asked = Asked { q: &q, body: None };
+        assert!(plays_of(&asked).ts);
+        assert_eq!(crate::play::copies_off(asked.no_copy()), "");
     }
 
     #[test]
