@@ -866,6 +866,11 @@ impl Tuning {
         self.0.state().sessions.len()
     }
 
+    /// The ids of the sessions now.
+    pub fn session_ids(&self) -> std::collections::HashSet<Uuid> {
+        self.0.state().sessions.keys().copied().collect()
+    }
+
     /// The tuners running now.
     pub fn tuners(&self) -> usize {
         self.0.state().tuners.values().filter(|t| t.is_live()).count()

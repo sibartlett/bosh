@@ -3,7 +3,8 @@
 //! PNG, WebP or GIF by their own bytes; kept in `blobs/` and served from
 //! there after. The logo's address, which can be the provider's, is never
 //! sent. A logo that can't be fetched, or isn't a picture, isn't asked for
-//! again for a while ([`Failed`]).
+//! again for a while ([`Failed`]): an hour, or a minute when it may come
+//! right later.
 
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
@@ -20,38 +21,51 @@ pub struct Logo {
     pub content_type: &'static str,
 }
 
-/// How long a logo that couldn't be fetched isn't asked for again, in ms.
+/// How long a logo that couldn't be fetched isn't asked for again, in ms:
+/// one that isn't there or isn't a picture, and one that may come right
+/// later (the provider's server was busy or slow).
 const FAILED_FOR_MS: i64 = 3_600_000;
+const UNAVAILABLE_FOR_MS: i64 = 60_000;
 /// Failures remembered at most; past that, those over are forgotten, and
 /// if none is, all are.
 const FAILED_AT_MOST: usize = 50_000;
 
 /// Logos that couldn't be fetched lately, by channel: the address that
-/// failed, and when (ms since 1970). A channel whose address changes is
-/// asked for again.
+/// failed, and until when it isn't asked for again (ms since 1970). A
+/// channel whose address changes is asked for again, and every channel's
+/// after a rebuild of the channels (a provider refreshed or changed).
 #[derive(Default)]
 pub(crate) struct Failed(Mutex<HashMap<Uuid, (String, i64)>>);
-
-/// Whether a failure at `when` is still remembered at `now`.
-fn lately(when: i64, now: i64) -> bool {
-    (when..when.saturating_add(FAILED_FOR_MS)).contains(&now)
-}
 
 impl Failed {
     fn lately(&self, channel: Uuid, url: &str, now: i64) -> bool {
         let failed = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        failed.get(&channel).is_some_and(|(at, when)| at == url && lately(*when, now))
+        failed.get(&channel).is_some_and(|(at, until)| at == url && now < *until)
     }
 
-    fn failed(&self, channel: Uuid, url: &str, now: i64) {
+    /// `channel`'s logo at `url` failed at `now`, for `for_ms`.
+    fn failed(&self, channel: Uuid, url: &str, now: i64, for_ms: i64) {
         let mut failed = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if failed.len() >= FAILED_AT_MOST && !failed.contains_key(&channel) {
-            failed.retain(|_, (_, when)| lately(*when, now));
+            failed.retain(|_, (_, until)| now < *until);
             if failed.len() >= FAILED_AT_MOST {
                 failed.clear();
             }
         }
-        failed.insert(channel, (url.to_owned(), now));
+        failed.insert(channel, (url.to_owned(), now.saturating_add(for_ms)));
+    }
+
+    /// Forgets every failure: the channels were rebuilt.
+    pub(crate) fn forget(&self) {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).clear();
+    }
+}
+
+/// How long a logo that failed so isn't asked for again.
+fn failed_for(err: &live_api::LiveError) -> i64 {
+    match err {
+        live_api::LiveError::Unavailable(_) | live_api::LiveError::Limited => UNAVAILABLE_FOR_MS,
+        _ => FAILED_FOR_MS,
     }
 }
 
@@ -86,12 +100,12 @@ impl Live {
             Ok(bytes) => bytes.to_vec(),
             Err(err) => {
                 tracing::debug!(%channel, "a logo couldn't be fetched: {err}");
-                self.0.logos_failed.failed(channel, &url, self.now());
+                self.0.logos_failed.failed(channel, &url, self.now(), failed_for(&err));
                 return Ok(None);
             }
         };
         let Some(format) = metadata::picture::Format::of(&bytes) else {
-            self.0.logos_failed.failed(channel, &url, self.now());
+            self.0.logos_failed.failed(channel, &url, self.now(), FAILED_FOR_MS);
             return Ok(None);
         };
         let hash = match blobs.put(bytes.clone()).await {
@@ -115,13 +129,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_failed_logo_is_remembered_for_an_hour_at_its_address() {
+    fn a_failed_logo_is_remembered_for_a_while_at_its_address() {
         let failed = Failed::default();
         let channel = Uuid::from_u128(1);
-        failed.failed(channel, "http://a/logo.png", 1_000);
+        let missing = live_api::LiveError::NotFound;
+        failed.failed(channel, "http://a/logo.png", 1_000, failed_for(&missing));
         assert!(failed.lately(channel, "http://a/logo.png", 1_000 + FAILED_FOR_MS - 1));
         assert!(!failed.lately(channel, "http://a/logo.png", 1_000 + FAILED_FOR_MS), "an hour on");
         assert!(!failed.lately(channel, "http://a/other.png", 1_001), "a new address");
         assert!(!failed.lately(Uuid::from_u128(2), "http://a/logo.png", 1_001));
+        // A busy server: a minute.
+        let busy = live_api::LiveError::Unavailable("429".into());
+        failed.failed(channel, "http://a/logo.png", 1_000, failed_for(&busy));
+        assert!(failed.lately(channel, "http://a/logo.png", 1_000 + UNAVAILABLE_FOR_MS - 1));
+        assert!(!failed.lately(channel, "http://a/logo.png", 1_000 + UNAVAILABLE_FOR_MS));
+        // A rebuild forgets them.
+        failed.failed(channel, "http://a/logo.png", 1_000, FAILED_FOR_MS);
+        failed.forget();
+        assert!(!failed.lately(channel, "http://a/logo.png", 1_001));
     }
 }

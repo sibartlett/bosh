@@ -160,6 +160,8 @@ pub(crate) struct ShownChannels {
     held: Mutex<Option<(i64, Arc<HashSet<Uuid>>)>>,
     /// Raised by each rebuild, so a read begun before one isn't kept.
     generation: AtomicU64,
+    /// One read at a time: those asking meanwhile wait for it.
+    reading: tokio::sync::Mutex<()>,
 }
 
 impl ShownChannels {
@@ -312,16 +314,23 @@ pub struct ProgramQuery {
 /// last the query's own: a query by start with no near end to it (as
 /// Swiftfin's Programs tab asks, with none) is read for the next hours
 /// first, then days, then all, so a page filled early doesn't sort the
-/// whole guide of 500 channels. A page in the channels' order is read
-/// whole.
+/// whole guide of 500 channels. A page in the channels' order, a search
+/// (its few matches seldom fill a page), and programs on now or over
+/// (which start before now) are read at once.
 fn start_windows(query: &ProgramQuery, now: i64) -> Vec<Option<i64>> {
     const SPANS_MS: [i64; 2] = [6 * 3_600_000, 2 * 86_400_000];
     let mut windows = Vec::with_capacity(SPANS_MS.len() + 1);
-    if !query.by_channel {
+    let started = query.airing == Some(true) || query.aired == Some(true);
+    if !query.by_channel && !started && query.search.is_none() {
         let from = query.min_start.map_or(now, |m| m.max(now));
+        // Those ending by then start before it.
+        let max = match (query.max_start, query.max_end) {
+            (Some(start), Some(end)) => Some(start.min(end)),
+            (start, end) => start.or(end),
+        };
         for span in SPANS_MS {
             let bound = from.saturating_add(span);
-            if query.max_start.is_none_or(|max| bound < max) {
+            if max.is_none_or(|max| bound < max) {
                 windows.push(Some(bound));
             }
         }
@@ -464,6 +473,10 @@ impl Live {
     pub async fn is_channel(&self, id: Uuid) -> Result<bool, LiveError> {
         let shown = &self.0.shown;
         let now = self.now();
+        if let Some(ids) = shown.fresh(now) {
+            return Ok(ids.contains(&id));
+        }
+        let _one = shown.reading.lock().await;
         if let Some(ids) = shown.fresh(now) {
             return Ok(ids.contains(&id));
         }
@@ -828,9 +841,17 @@ mod tests {
         assert_eq!(start_windows(&ending, now), [Some(now + 6 * HOUR), Some(now + 12 * HOUR)]);
         let near = ProgramQuery { max_start: Some(now + HOUR), ..ProgramQuery::default() };
         assert_eq!(start_windows(&near, now), [Some(now + HOUR)]);
-        // In the channels' order, whole.
+        let ended = ProgramQuery { max_end: Some(now + 12 * HOUR), ..ProgramQuery::default() };
+        assert_eq!(start_windows(&ended, now), [Some(now + 6 * HOUR), None]);
+        // In the channels' order, searched, on now or over: at once.
         let by_channel = ProgramQuery { by_channel: true, ..ProgramQuery::default() };
         assert_eq!(start_windows(&by_channel, now), [None]);
+        let searched = ProgramQuery { search: Some("news".into()), ..ProgramQuery::default() };
+        assert_eq!(start_windows(&searched, now), [None]);
+        let airing = ProgramQuery { airing: Some(true), ..ProgramQuery::default() };
+        assert_eq!(start_windows(&airing, now), [None]);
+        let aired = ProgramQuery { aired: Some(true), ..ProgramQuery::default() };
+        assert_eq!(start_windows(&aired, now), [None]);
     }
 
     #[test]

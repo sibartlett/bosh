@@ -505,6 +505,7 @@ impl Live {
         .await?;
         tx.commit().await?;
         self.0.shown.forget();
+        self.0.logos_failed.forget();
         Ok(())
     }
 }

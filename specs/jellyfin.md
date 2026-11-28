@@ -545,9 +545,10 @@ queries (`crates/live/src/apps.rs`):
   `Fields=MediaSources` by `Ids` too), which Swiftfin plays it from.
 - A channel's logo is its `Primary` picture, loaded without a token as
   apps load pictures. Its tag is keyed from the logo's address, never
-  the address itself. A logo that can't be fetched, or isn't a picture,
-  isn't asked of the provider again for an hour (unless its address
-  changes). Whether an id is a channel, asked of every film's picture
+  the address itself. A logo that isn't there, or isn't a picture, isn't
+  asked of the provider again for an hour; one whose server was busy or
+  slow (a timeout, `408`, `429`, `5xx`), for a minute. A new address, or
+  a rebuild of the channels, asks again. Whether an id is a channel, asked of every film's picture
   and play, is answered from the channels shown, held in memory and read
   again after each rebuild of the channels, or a minute.
 - A channel's kinds come from its group's name alone, every kind it
@@ -577,7 +578,8 @@ queries (`crates/live/src/apps.rs`):
 - Reports keep the session alive and say if it's paused. `Stopped` and
   `/LiveStreams/Close` leave it, and the connection goes at once. Live
   streams are held in memory, 1,024 at most: past that, the oldest whose
-  session has ended goes, else the oldest, whose session is left. What
+  session has ended goes, else the oldest, whose session is left and
+  whose app is told why. What
   an app is told when its channel ends is in the language its
   `Accept-Language` asked for when it opened, else the server's. A
   report on a channel the profile may no longer see ends it. Starting a

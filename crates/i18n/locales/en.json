@@ -306,6 +306,7 @@
     "liveRecording": "A recording of {{channel}} needed this connection.",
     "liveOffline": "This channel went offline: none of its feeds play now.",
     "liveNotAllowed": "This profile can no longer watch this channel.",
+    "liveTooMany": "This channel stopped: too many channels are playing in apps on this server.",
     "noProgram": "Say which program to record, with ProgramId.",
     "noRecordingLibrary": "This profile has no library to record into: a shows library for episodes, a movies library for movies.",
     "timerOfSeries": "This recording is its series timer's: change the series timer instead.",

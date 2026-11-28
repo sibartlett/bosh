@@ -48,6 +48,9 @@ use crate::{Caller, Jellyfin, JfError, JfResult, MaybeCaller};
 /// it ends); past that, the oldest whose session has ended, else the
 /// oldest, whose session is left.
 const LIVE_PLAYS_AT_MOST: usize = 1024;
+/// Plays forgotten past the most as ended, kept a little longer: their
+/// ending may not have been told yet.
+const ENDED_KEPT: usize = 64;
 /// Programs listed remembered at least, for apps that ask for one again;
 /// twice as many at most. One listed again is kept again.
 const PROGRAMS_AT_MOST: usize = 131_072;
@@ -108,6 +111,9 @@ pub(crate) struct LivePlay {
 pub(crate) struct LiveState {
     plays: HashMap<String, LivePlay>,
     order: VecDeque<String>,
+    /// Plays forgotten as ended, the newest last, so their endings are
+    /// still told ([`ENDED_KEPT`]).
+    ended: VecDeque<LivePlay>,
     /// Programs listed lately (channel, start, and the work matched), and
     /// before that: when `programs` is full, it's `earlier`, and the
     /// earlier ones go.
@@ -136,9 +142,13 @@ impl LiveState {
             let older = self.order.len() - 1;
             let ended = self.order.iter().take(older).position(|id| self.plays.get(id).is_none_or(|p| !alive(p)));
             let Some(old) = self.order.remove(ended.unwrap_or(0)) else { break };
-            if let Some(old) = self.plays.remove(&old)
-                && ended.is_none()
-            {
+            let Some(old) = self.plays.remove(&old) else { continue };
+            if ended.is_some() {
+                if self.ended.len() >= ENDED_KEPT {
+                    self.ended.pop_front();
+                }
+                self.ended.push_back(old);
+            } else {
                 dropped.push(old);
             }
         }
@@ -184,6 +194,9 @@ impl LiveState {
     /// Forgets the play of tuning's session `session`, if it's still that
     /// session's (an id an app uses again names its newer play).
     fn remove_session(&mut self, session: Uuid) -> Option<LivePlay> {
+        if let Some(at) = self.ended.iter().position(|p| p.session == session) {
+            return self.ended.remove(at);
+        }
         let id = self.plays.values().find(|p| p.session == session)?.id.clone();
         self.remove(&id)
     }
@@ -1419,12 +1432,29 @@ async fn open(
         paused: false,
         language: app_language(headers),
     };
-    let dropped = jellyfin.live().insert(play.clone(), |p| tuning.state_of(p.profile, p.session).is_ok());
+    // The sessions alive, read once, only when past the most.
+    let sessions = std::cell::OnceCell::new();
+    let alive = |p: &LivePlay| sessions.get_or_init(|| tuning.session_ids()).contains(&p.session);
+    let dropped = jellyfin.live().insert(play.clone(), alive);
     for old in dropped {
         tracing::warn!("over {LIVE_PLAYS_AT_MOST} channels play through Jellyfin's apps; the oldest is left");
         let _ = tuning.leave(old.profile, old.session, true);
+        too_many(jellyfin, &old).await;
     }
     Ok(play)
+}
+
+/// Stops the app of a play left because too many play, and tells it why.
+async fn too_many(jellyfin: &Jellyfin, play: &LivePlay) {
+    let Some(target) = jellyfin.apps().target(play.token) else { return };
+    let language = match play.language {
+        Some(language) => language,
+        None => jellyfin.language(None).await,
+    };
+    let header = Text::new("jellyfin.liveTv").render(language);
+    if let Err(err) = target.live_ended(&header, &Text::new("jellyfin.liveTooMany").render(language)) {
+        tracing::info!("a Jellyfin app whose channel was left couldn't be told: {err:?}");
+    }
 }
 
 /// The app's language, from its `Accept-Language`, where the server has it.
@@ -1820,12 +1850,15 @@ mod tests {
         for n in 0..LIVE_PLAYS_AT_MOST {
             assert!(state.insert(play(&n.to_string(), 1, 2, n as u128), all_alive).is_empty());
         }
-        // The fifth has ended: it goes, though four are older.
+        // The sixth has ended: it goes, though five are older.
         let ended = Uuid::from_u128(5);
         let dropped = state.insert(play("new", 1, 2, 100_000), |p| p.session != ended);
         assert!(dropped.is_empty(), "none still playing left");
         assert_eq!(state.plays.len(), LIVE_PLAYS_AT_MOST);
         assert!(state.by_session(ended).is_none());
+        // Its ending, not yet told, still finds it.
+        assert_eq!(state.remove_session(ended).unwrap().id, "5");
+        assert!(state.remove_session(ended).is_none());
         assert!(state.by_session(Uuid::from_u128(0)).is_some(), "the oldest, still playing, kept");
         // Every one alive: the oldest goes, and is left.
         let dropped = state.insert(play("newer", 1, 2, 100_001), all_alive);
