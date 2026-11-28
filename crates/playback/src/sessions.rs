@@ -2547,15 +2547,6 @@ impl Playback {
             let read = if one || readable { Some(self.read_part_subtitles(part, at.bytes).await) } else { None };
             let (new, complete) = match read {
                 Some(Ok(read)) => read,
-                // Not there once some were read: read differently now, and
-                // read again later.
-                Some(Err(StreamError::NotFound)) if at.bytes > 0 => {
-                    if one {
-                        return Err(StreamError::Unavailable("the subtitles read before aren't there now".into()));
-                    }
-                    begun(&mut text);
-                    return Ok(SubtitlesRead { text, next: at, complete: false, failed: true });
-                }
                 // A part's own, as for one part: the answer.
                 Some(Err(err)) if one => return Err(err),
                 // Another part's: none.

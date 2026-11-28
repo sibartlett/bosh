@@ -76,9 +76,10 @@ const SUBTITLES_AT_MOST: usize = 16 * 1024 * 1024;
 const SUBTITLES_WAITED: u32 = 600;
 const SUBTITLES_READS: u32 = 3600;
 const SUBTITLES_EVERY: Duration = Duration::from_secs(1);
-/// Reads in a row a part of several can't be read in before its
-/// subtitles are passed over, so the next parts' show.
-const SUBTITLES_PART_FAILS: u32 = 30;
+/// Reads in a row a part of several can't be read in (five minutes, past a
+/// transcoder's restart) before its subtitles are passed over, so the next
+/// parts' show.
+const SUBTITLES_PART_FAILS: u32 = 300;
 
 pub(crate) fn routes() -> Router<Jellyfin> {
     // In two parts, each built in its own frame: Windows' main thread has

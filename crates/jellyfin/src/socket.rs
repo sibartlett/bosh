@@ -438,7 +438,7 @@ impl Socket {
             catalog::LibraryChanges::default()
         } else {
             let access = &self.limits.access;
-            match catalog.library_changes(access, library, since.change, since.at_ms, CHANGED_AT_MOST + 1).await {
+            match catalog.library_changes(access, library, since.change, since.at_ms, CHANGED_AT_MOST).await {
                 Ok(changes) => changes,
                 Err(err) => {
                     tracing::warn!("what changed in a library can't be told to a Jellyfin app: {err}");
@@ -450,15 +450,10 @@ impl Socket {
             self.told.insert(library, now);
         }
         let id = hex(library);
-        // More than are listed (one more was asked for): the library too,
-        // so apps read it again.
-        let catalog::LibraryChanges { added: mut new, updated: mut changed } = changes;
-        let more = new.len() + changed.len() > CHANGED_AT_MOST as usize;
-        if more && changed.pop().is_none() {
-            new.pop();
-        }
-        let added: Vec<String> = new.iter().map(|w| hex(*w)).collect();
-        let mut updated: Vec<String> = changed.iter().map(|w| hex(*w)).collect();
+        // More than are listed: the library too, so apps read it again.
+        let more = changes.more;
+        let added: Vec<String> = changes.added.iter().map(|w| hex(*w)).collect();
+        let mut updated: Vec<String> = changes.updated.iter().map(|w| hex(*w)).collect();
         if more || (added.is_empty() && updated.is_empty()) {
             updated.push(id.clone());
         }

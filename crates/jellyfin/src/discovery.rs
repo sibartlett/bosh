@@ -294,13 +294,15 @@ impl Jellyfin {
         // Finding the way back is limited of itself, so questions that get
         // no answer can't have it done without end.
         if !limits.may_look(self.inner.context.clock().elapsed()) {
-            tracing::debug!(%from, "a Jellyfin app looking for servers wasn't answered: too many questions");
+            tracing::debug!(%from, "a Jellyfin app looking for servers wasn't answered: too many ways back looked for");
             return;
         }
-        // Counted only once there's an answer: a question with none spends
-        // nothing of anyone's allowance.
+        // Counted for everyone only once there's an answer: a question with
+        // none spends its own address's allowance alone, so one address
+        // can't use up everyone's lookups.
         let Some(host) = host_for(options.http, from).await else {
             tracing::debug!(%from, "a Jellyfin app looking for servers wasn't answered: no address it can reach");
+            limits.spend_source(from.ip());
             return;
         };
         limits.spend(from.ip());
@@ -500,11 +502,17 @@ impl Limits {
         true
     }
 
-    /// Counts an answer to `source`, which [`Limits::may`] allowed.
-    fn spend(&mut self, source: IpAddr) {
+    /// Counts a question from `source` that got no answer: its own
+    /// allowance alone.
+    fn spend_source(&mut self, source: IpAddr) {
         if let Some(bucket) = self.sources.get_mut(&source) {
             bucket.tokens = bucket.tokens.saturating_sub(1000);
         }
+    }
+
+    /// Counts an answer to `source`, which [`Limits::may`] allowed.
+    fn spend(&mut self, source: IpAddr) {
+        self.spend_source(source);
         if let Some(all) = &mut self.all {
             all.tokens = all.tokens.saturating_sub(1000);
         }
@@ -610,9 +618,19 @@ mod tests {
         let mut limits = Limits::default();
         let one: IpAddr = "192.168.1.20".parse().unwrap();
         let start = Duration::from_secs(100);
-        // Asked often, with no address to answer with: never counted.
-        assert!((0..20).all(|_| limits.may(one, start)));
-        assert_eq!((0..10).filter(|_| limits.allow(one, start)).count(), 3, "its burst is whole");
+        // Asked often, with no address to answer with: its own allowance
+        // alone is counted, never everyone's.
+        let unanswered = (0..20)
+            .filter(|_| {
+                limits.may(one, start) && {
+                    limits.spend_source(one);
+                    true
+                }
+            })
+            .count();
+        assert_eq!(unanswered, 3);
+        let others = (0..20u8).filter(|n| limits.allow(IpAddr::V4(Ipv4Addr::new(10, 0, 0, *n)), start)).count();
+        assert_eq!(others, 10, "everyone's burst is whole");
         // Looking for the way back is limited of itself.
         assert_eq!((0..40).filter(|_| limits.may_look(start)).count(), 20);
         assert!(limits.may_look(start + Duration::from_millis(100)), "ten a second");

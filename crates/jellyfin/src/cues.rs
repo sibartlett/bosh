@@ -72,6 +72,9 @@ impl Writer {
     /// header), as written.
     pub(crate) fn write(&mut self, text: &str) -> String {
         if self.as_it_is() {
+            // A header once: one read again from the start (a part of
+            // several not read yet) brings it again.
+            let text = if self.begun { without_header(text) } else { text };
             self.begun = true;
             return text.to_owned();
         }
@@ -143,6 +146,18 @@ impl Writer {
             }
         }
         out
+    }
+}
+
+/// WebVTT without the header that starts it, if it does.
+fn without_header(text: &str) -> &str {
+    if !text.starts_with("WEBVTT") {
+        return text;
+    }
+    match (text.find("\n\n"), text.find("\r\n\r\n")) {
+        (Some(end), _) => &text[end + 2..],
+        (None, Some(end)) => &text[end + 4..],
+        (None, None) => "",
     }
 }
 
@@ -301,6 +316,11 @@ mod tests {
     #[test]
     fn webvtt_from_the_start_goes_as_it_is() {
         assert_eq!(all(Format::WebVtt, 0, false, &[VTT]), VTT);
+        // A header read again comes once.
+        assert_eq!(
+            all(Format::WebVtt, 0, false, &["WEBVTT\n\n", "WEBVTT\n\n", VTT]),
+            format!("WEBVTT\n\n{}", &VTT[8..])
+        );
         let kept = all(Format::WebVtt, 2600, true, &[VTT]);
         assert!(!kept.contains("Hello") && kept.contains("00:01:03.250 --> 01:00:04.000"), "times kept: {kept}");
     }

@@ -18,6 +18,8 @@ pub struct LibraryChanges {
     pub added: Vec<Uuid>,
     /// Changed, or with a copy that changed.
     pub updated: Vec<Uuid>,
+    /// Whether more changed than are listed.
+    pub more: bool,
 }
 
 impl Catalog {
@@ -202,7 +204,8 @@ impl Catalog {
     /// theirs), the latest first, `at_most` of them: those that first had a
     /// copy here at `added_since` (ms) or after are added (a show or a
     /// season: its first copy anywhere), the rest updated.
-    /// What left the library isn't kept, so isn't among them.
+    /// What left the library isn't kept, so isn't among them. `more` says
+    /// whether more changed.
     pub async fn library_changes(
         &self,
         access: &Access,
@@ -235,12 +238,15 @@ impl Catalog {
             since,
             added_since,
             rules,
-            at_most
+            // One more, to know whether there are more.
+            i64::from(at_most) + 1
         )
         .fetch_all(self.db.read())
         .await?;
         let mut changes = LibraryChanges::default();
-        for row in rows {
+        let listed = usize::try_from(at_most).unwrap_or(usize::MAX);
+        changes.more = rows.len() > listed;
+        for row in rows.into_iter().take(listed) {
             if row.added { changes.added.push(row.id) } else { changes.updated.push(row.id) }
         }
         Ok(changes)
