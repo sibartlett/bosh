@@ -535,6 +535,8 @@ const stepIndex=id=>Math.max(0,setupSteps.findIndex(x=>x.id===(id==='wrong'||id=
 // What setup remembers, so leaving and coming back resumes where it was.
 // The real server keeps this; the mockup keeps it in this tab.
 const setup={skipped:[],done:[],libraries:[],fromLink:false,place:null};
+// Bringing a Plex server over counts once its server is chosen, not when the offer is.
+const plexChosen=()=>setup.plex&&setup.done.includes('plex');
 try{Object.assign(setup,JSON.parse(sessionStorage.getItem('bosh-setup')||'{}'))}catch{}
 const saveSetup=()=>{try{sessionStorage.setItem('bosh-setup',JSON.stringify(setup))}catch{}};
 // Where the setup code is, one way of running Bosh at a time. The real
@@ -553,7 +555,7 @@ function renderSide(route){
  if(route.page!=='setup') return;
  // Phase 1c's "How to start" sits between Your server and Libraries; bringing
  // a Plex server over puts Your Plex server in Libraries' place.
- const plexPath=route.step==='plex'||(setup.plex&&route.step==='playback');
+ const plexPath=route.step==='plex'||(plexChosen()&&route.step==='playback');
  const list=plexPath?[...setupSteps.slice(0,3),{id:'start',name:'How to start'},{id:'plex',name:'Your Plex server',rail:'Plex server'},setupSteps[4]]
   :route.step==='start'?[...setupSteps.slice(0,3),{id:'start',name:'How to start'},...setupSteps.slice(3)]:setupSteps;
  const at=plexPath||route.step==='start'?list.findIndex(st=>st.id===route.step):stepIndex(route.step);
@@ -607,7 +609,7 @@ const countries=['Australia','Canada','France','Germany','Ireland','Netherlands'
 const stepActions=(main,stepId)=>`<div class="actions"><button class="button" id="step-button">${main}</button>${setupSteps[stepIndex(stepId)].later&&stepIndex(stepId)<setupSteps.length-1?`<button type="button" class="skip" data-skip="${stepId}">Skip for now</button>`:''}</div>`;
 // Shown on the step after one that was skipped, and when setup resumes.
 function setupNotice(route){
- if(setup.plex&&route.step==='playback'&&!route.extra) return `<div class="notice good" role="status">${icon('check')}<p>Bosh is looking through DS920 meanwhile. You'll choose what comes over at the end of setup.</p></div>`;
+ if(plexChosen()&&route.step==='playback'&&!route.extra) return `<div class="notice good" role="status">${icon('check')}<p>Bosh is looking through DS920 meanwhile. You'll choose what comes over at the end of setup.</p></div>`;
  if(route.extra==='resumed'){
   const left=setupSteps.slice(2).filter(st=>stepIndex(st.id)>=stepIndex(route.step)).map(st=>st.name.toLowerCase());
   return `<div class="notice good" role="status">${icon('check')}<p>Welcome back. Setup picks up where you left off, with ${left.join(' and ').replace(/ and (?=.* and )/g,', ')} still to go.</p></div>`;
@@ -711,7 +713,7 @@ const screens={
  ready(){
   const found=setup.libraries.length;
   const name=mock.named?esc(server.name):'Bosh';
-  if(setup.plex) return `<div class="panel arrival">
+  if(plexChosen()) return `<div class="panel arrival">
    <img class="arrival-mark" src="brand/icon.svg" width="88" height="88" alt="">
    <h1 tabindex="-1">${name} is ready</h1>
    <p class="lede">Bosh has looked through DS920: 7 libraries and 5 people. Next, check what comes over. Nothing is brought until you say so.</p>
@@ -1164,7 +1166,7 @@ screen.addEventListener('submit',e=>{
   setSigning(true,'Connecting…');later(()=>go('#setup/plex/server'),900);
  }
  if(form.id==='plex-server-form'){
-  if(!setup.done.includes('plex'))setup.done.push('plex');saveSetup();
+  setup.plex=true;if(!setup.done.includes('plex'))setup.done.push('plex');saveSetup();
   setSigning(true,'Looking through DS920…');later(()=>go('#setup/playback'),700);
  }
  if(form.id==='playback-form'){
@@ -1240,7 +1242,7 @@ screen.addEventListener('click',e=>{
  if(e.target.closest('[data-plex-signin]')){announce("Opening Plex's sign-in");go('#setup/plex/waiting');later(()=>{if(location.hash==='#setup/plex/waiting')go('#setup/plex/server');},1800);return;}
  if(e.target.closest('[data-plex-reopen]')){announce("Opened Plex's sign-in again");return;}
  const goto=e.target.closest('[data-go]');
- if(goto){if(goto.dataset.go==='#setup/libraries'&&parse().step==='plex'){setup.plex=false;saveSetup();}go(goto.dataset.go);return;}
+ if(goto){if(goto.dataset.go==='#setup/libraries'){setup.plex=false;setup.done=setup.done.filter(x=>x!=='plex');saveSetup();}go(goto.dataset.go);return;}
  const skip=e.target.closest('[data-skip]');
  if(skip){skipStep(skip.dataset.skip);return;}
  const stepBy=e.target.closest('[data-step-for]');
@@ -1304,7 +1306,7 @@ document.getElementById('mock-hardware').onchange=e=>{mock.hardware=e.target.che
 addEventListener('hashchange',()=>{
  const r=parse();
  // Starting setup over from the code forgets what this tab remembered.
- if(r.page==='setup'&&!r.step){setup.skipped=[];setup.done=[];setup.libraries=[];setup.place=null;setup.fromLink=false;delete setup.lastSkipped;saveSetup();}
+ if(r.page==='setup'&&!r.step){setup.skipped=[];setup.done=[];setup.libraries=[];setup.place=null;setup.fromLink=false;setup.plex=false;delete setup.lastSkipped;saveSetup();}
  render();
 });
 render();

@@ -282,16 +282,21 @@ The move turns it into a [smart rule](catalog.md#smart-rules):
 
 ## Progress and the report
 
-- **While it runs**, Home shows the move: which step it's on, how far it
-  has come, each library's scan (files found, then read, with time left
-  once the pace can be told), then the titles found in it, and the steps
-  checked off with what each brought. **Stop** keeps what came over.
-- **When it ends**, Home says how it went, and **See what came over** opens
-  the report for a week: per library, titles found and not found (listed);
-  per person, the profile, its limits and what couldn't be kept, watched
-  titles, resume points, ratings, plays and playlists; collections made,
-  smart ones translated, and those brought as ordinary collections, with
-  why; matches and edits brought; how long each step took.
+- **While it runs**, Settings → Moving in shows the move: which step it's
+  on, how far it has come, each new library's scan (files found, then
+  read, with time left once the pace can be told), the titles found, each
+  person's history as it's read, and the steps checked off with what each
+  brought. **Stop** keeps what came over. Home shows administrators one
+  line above the rows (the step, time left, and the way to Moving in),
+  and the administrator's indicator lists the move.
+- **When it ends**, Moving in says how it went, with each person's sum
+  and what didn't come over, and **See everything that came over** opens
+  the report for a week: per library, titles found and not found (listed,
+  with why and what to do); per person, the profile, its limits and what
+  couldn't be kept, watched titles, resume points, ratings, plays and
+  playlists; collections made, smart ones translated, and those brought
+  as ordinary collections, with why; matches and edits brought; recording
+  rules; how long each step took.
 - The move runs as Upkeep jobs in the server's queue
   ([overview.md](overview.md#work-and-the-scheduler)), listed in Activity →
   Tasks as one job that opens Moving in: after a restart it is kept, and

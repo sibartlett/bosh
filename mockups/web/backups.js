@@ -84,7 +84,7 @@
       </section>`;
   }
   window.boshAreas ||= {};
-  window.boshAreas.backups = { page };
+  window.boshAreas.backups = { page, restore: id => restoreDialog(B.backups.find(b => b.id === id)) };
 
   /* ---------- Back up now ---------- */
 

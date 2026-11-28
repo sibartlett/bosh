@@ -73,6 +73,7 @@
     off: {}, into: { 'p-docs': 'Movies' }, asked: {}, askErr: {},
     becomes: { alex: 'profile', robin: 'new', kids: 'here', nana: 'new' }, pins: { alex: 'checked' }, ownPin: false,
     bring: { history: true, collections: true, edits: true, rules: true },
+    catching: false, typed: {},
     flash: '',
   };
   try { Object.assign(M, JSON.parse(sessionStorage.getItem('bosh-moving') || '{}'), { flash: '' }); } catch {}
@@ -80,7 +81,9 @@
   // server chosen, and setup's sign-in counts as confirming administration.
   if (params.get('moving') === 'plan') { Object.assign(M, { state: 'planning', looked: true, forgot: false }); mock.confirmed = true; }
   if (params.get('moving') === 'running') { Object.assign(M, { state: 'running', scene: 'going', at: 4 }); mock.confirmed = true; }
+  if (params.has('moving')) { params.delete('moving'); history.replaceState(null, '', location.pathname + (params.size ? '?' + params : '') + location.hash); }
   const save = () => { try { const { flash, ...kept } = M; sessionStorage.setItem('bosh-moving', JSON.stringify(kept)); } catch {} };
+  const typed = id => esc(M.typed[id] || '');
 
   const at = '#settings/moving-in';
   const go = hash => { if (location.hash === hash) route(); else location.hash = hash; };
@@ -194,7 +197,7 @@
         <fieldset class="mv-servers"><legend class="adm-sr">Plex servers</legend>
         ${SERVERS.map(s => s.own ? `<label class="mv-server${s.away ? ' is-away' : ''}"><input type="radio" name="mv-server" value="${s.id}"${M.server === s.id ? ' checked' : ''}><span class="mv-server-text"><strong>${esc(s.name)}</strong><small>${esc(s.line)}</small>${s.away ? `<small class="mv-away">${svg('offline')}Not answering at the addresses plex.tv gave. Give its address below.</small>` : ''}</span><span class="pill ok">Yours</span></label>` : `<div class="mv-server is-off"><span class="mv-server-text"><strong>${esc(s.name)}</strong><small>${esc(s.line)}. Only its owner can bring it over.</small></span><span class="pill">Shared with you</span></div>`).join('')}
         </fieldset>
-        ${M.server === 'cabin' ? `<div class="field mv-by-address"><label for="mv-cabin">Cabin's address</label><input id="mv-cabin" class="mono" placeholder="10.0.4.12:32400" spellcheck="false" autocomplete="off"><p class="hint">Where this server can reach it, with its port.</p></div>` : ''}
+        ${M.server === 'cabin' ? `<div class="field mv-by-address"><label for="mv-cabin">Cabin's address</label><input id="mv-cabin" class="mono" placeholder="10.0.4.12:32400" spellcheck="false" autocomplete="off" value="${typed('mv-cabin')}"><p class="hint">Where this server can reach it, with its port.</p></div>` : ''}
         <div class="mv-foot"><a class="btn quiet" href="${at}">Cancel</a><button class="btn primary">Look through ${esc(SERVERS.find(s => s.id === M.server).name)}</button></div>
       </form>`;
   }
@@ -223,7 +226,7 @@
       const err = M.askErr[l.id];
       return `<p class="mv-dest">${svg('folder', 'mv-caution')}<span>Bosh couldn't find this folder here.</span></p>
         <form class="mv-ask" data-mv-ask="${l.id}" novalidate><div class="field"><label for="mv-ask-${l.id}">Plex sees <span class="mono">${esc(l.plex[0])}</span>. Where does this server see it?</label>
-        <div class="row"><input id="mv-ask-${l.id}" class="mono grow" placeholder="/volume1/media/…" spellcheck="false" autocomplete="off" aria-describedby="${err ? `mv-ask-${l.id}-error ` : ''}mv-ask-${l.id}-hint"${err ? ` aria-invalid="true" value="${esc(err)}"` : ''}><button class="btn secondary">Check</button></div>
+        <div class="row"><input id="mv-ask-${l.id}" class="mono grow" placeholder="/volume1/media/…" spellcheck="false" autocomplete="off" aria-describedby="${err ? `mv-ask-${l.id}-error ` : ''}mv-ask-${l.id}-hint"${err ? ` aria-invalid="true" value="${esc(err)}"` : ` value="${typed(`mv-ask-${l.id}`)}"`}><button class="btn secondary">Check</button></div>
         ${err ? `<p class="field-error" id="mv-ask-${l.id}-error" role="alert">${svg('alert')}None of Plex's files are in ${esc(err)}. Plex has files like <span class="mono">${esc(l.example.replace('/data/anime/', ''))}</span> in it: look for the folder that holds Frieren.</p>` : ''}
         <p class="hint" id="mv-ask-${l.id}-hint">Bosh checks it by Plex's own files, and works out any other folder from the same answer.</p></div></form>`;
     }
@@ -232,7 +235,7 @@
   function libsPage() {
     const found = LIBS.filter(l => l.fate === 'new').length, ask = LIBS.filter(l => fateOf(l) === 'ask').length, check = LIBS.filter(l => fateOf(l) === 'check').length;
     const pills = { here: '<span class="pill ok">Already here</span>', new: '<span class="pill ok">New</span>', check: '<span class="pill mv-look">Check this</span>', ask: '<span class="pill mv-look">Where is it?</span>', behind: '<span class="pill">Stays behind</span>' };
-    return `${A.areaHead('moving-in', { title: `What's on ${PLEX.name}`, back: [at, 'Moving in'] })}${stepper('libraries')}${forgotNotice()}
+    return `${A.areaHead('moving-in', { title: `What's on ${PLEX.name}`, back: [at, 'Moving in'] })}${stepper('libraries')}${flash()}${forgotNotice()}
       <p class="area-sub mv-lede">Plex and Bosh see the same files at different paths here (Plex <span class="mono">/data/media</span>, Bosh <span class="mono">/volume1/media</span>). Bosh found ${found === 1 ? 'one new folder' : `${found} new folders`} by Plex's own files${ask || check ? `; ${and([check ? `${check} ${check === 1 ? 'library needs' : 'libraries need'} a look` : '', ask ? `${ask} ${ask === 1 ? 'folder' : 'folders'} it couldn't find` : ''].filter(Boolean))}.` : '.'}</p>
       <ul class="mv-libs">${LIBS.map(l => {
         const fate = fateOf(l), off = !!M.off[l.id], behind = fate === 'behind';
@@ -252,7 +255,7 @@
     const kind = p.plex === 'owner' ? "You: the Plex account that owns the server" : p.plex === 'member' ? 'Plex Home member, with a Plex account of their own' : `Managed user${p.preset ? `, Plex's ${p.preset}` : ''}`;
     let becomes;
     if (p.plex === 'owner') becomes = `<p class="mv-becomes">${svg('mvPerson')}<span>Your profile, <strong>Simon</strong>, already here. Plex's picture comes with it where you have none.</span></p>
-      ${M.ownPin ? `<div class="field mv-pin-field"><label for="mv-own-pin">A PIN for your profile <span class="optional">(optional)</span></label><input id="mv-own-pin" class="mono" inputmode="numeric" maxlength="6" autocomplete="off" aria-describedby="mv-own-pin-hint"><p class="hint" id="mv-own-pin-hint">So the others can't switch to your profile. 4 to 6 digits.</p></div>` : `<button type="button" class="btn quiet mv-add-pin" data-mv-own-pin>${svg('lock')}Give your profile a PIN…</button>`}`;
+      ${M.ownPin ? `<div class="field mv-pin-field"><label for="mv-own-pin">A PIN for your profile <span class="optional">(optional)</span></label><input id="mv-own-pin" class="mono" inputmode="numeric" maxlength="6" autocomplete="off" aria-describedby="mv-own-pin-hint" value="${typed('mv-own-pin')}"><p class="hint" id="mv-own-pin-hint">So the others can't switch to your profile. 4 to 6 digits.</p></div>` : `<button type="button" class="btn quiet mv-add-pin" data-mv-own-pin>${svg('lock')}Give your profile a PIN…</button>`}`;
     else {
       const opts = [p.here ? ['here', `Into ${p.here}, already here`] : null, ['new', p.here ? 'A new profile' : 'A profile of yours'], p.plex === 'member' ? ['account', 'An account of their own'] : null, ['out', 'Leave out']].filter(Boolean);
       const val = b === 'profile' ? 'new' : b;
@@ -260,13 +263,13 @@
         ${val === 'account' ? `<p class="hint">Bosh makes ${esc(p.name)} an account with what they watched, and a link to choose a password. They sign in as themselves; nobody switches to them.</p>` : val === 'here' ? `<p class="hint">${esc(p.here)} keeps its own limits and gains Plex's history. Plex's limits are shown below for comparing.</p>` : ''}</div>`;
     }
     const limits = p.age ? `<ul class="mv-limits" aria-label="${esc(p.name)}'s limits"><li>${svg('lock')}Up to age ${p.age}, from Plex's ${p.preset}</li><li>${svg('folder')}Opens ${esc(p.libs)}, as Plex shared</li>${p.never ? `<li>${svg('mvTag')}Never shows what's labeled ${esc(p.never)}</li>` : ''}</ul>` : p.plex === 'owner' ? '' : `<ul class="mv-limits" aria-label="${esc(p.name)}'s limits"><li>${svg('check')}No limits on Plex, so none here</li></ul>`;
-    const pin = p.pin && p.plex !== 'owner' && !out ? `<div class="mv-pin-row">${M.pins[p.id] ? `<p class="mv-pin-ok">${svg('check')}<span>${esc(p.name)}'s Plex PIN, checked with Plex. It becomes the profile's PIN.</span><button type="button" class="link-btn" data-mv-pin-clear="${p.id}">Change</button></p>` : `<form class="mv-pin-form" data-mv-pin="${p.id}" novalidate><div class="field"><label for="mv-pin-${p.id}">${esc(p.name)}'s Plex PIN</label><div class="row"><input id="mv-pin-${p.id}" class="mono mv-pin-input" inputmode="numeric" maxlength="4" autocomplete="off" aria-describedby="mv-pin-${p.id}-hint"><button class="btn secondary">Check with Plex</button></div><p class="hint" id="mv-pin-${p.id}-hint">Plex asks for it before Bosh can read what ${esc(p.name)} watched. Ask them to type it, or leave them out.</p></div></form>`}</div>` : '';
+    const pin = p.pin && p.plex !== 'owner' && !out ? `<div class="mv-pin-row">${M.pins[p.id] ? `<p class="mv-pin-ok">${svg('check')}<span>${esc(p.name)}'s Plex PIN, checked with Plex. It becomes the profile's PIN.</span><button type="button" class="link-btn" data-mv-pin-clear="${p.id}">Change</button></p>` : `<form class="mv-pin-form" data-mv-pin="${p.id}" novalidate><div class="field"><label for="mv-pin-${p.id}">${esc(p.name)}'s Plex PIN</label><div class="row"><input id="mv-pin-${p.id}" class="mono mv-pin-input" inputmode="numeric" maxlength="4" autocomplete="off" aria-describedby="mv-pin-${p.id}-hint" value="${typed(`mv-pin-${p.id}`)}"><button class="btn secondary">Check with Plex</button></div><p class="hint" id="mv-pin-${p.id}-hint">Plex asks for it before Bosh can read what ${esc(p.name)} watched. Ask them to type it, or leave them out.</p></div></form>`}</div>` : '';
     return `<li class="mv-person${out ? ' is-off' : ''}${pinMissing && !out ? ' is-look' : ''}">
       <div class="mv-person-head">${avatar(p)}<div class="mv-person-title"><h3>${esc(p.name)}</h3><p>${kind}</p></div>${pinMissing && !out ? '<span class="pill mv-look">Needs a PIN</span>' : ''}</div>
       <div class="mv-person-body">${becomes}${out ? '' : limits}${pin}</div></li>`;
   }
   function peoplePage() {
-    return `${A.areaHead('moving-in', { title: `Who's on ${PLEX.name}`, back: [at, 'Moving in'] })}${stepper('people')}${forgotNotice()}
+    return `${A.areaHead('moving-in', { title: `Who's on ${PLEX.name}`, back: [at, 'Moving in'] })}${stepper('people')}${flash()}${forgotNotice()}
       <p class="area-sub mv-lede">Plex Home's people become profiles of your account, switched to from yours, with their pictures, PINs and limits. A limit Plex has that Bosh can't keep becomes the strictest one it can, and the report says which.</p>
       <ul class="mv-people">${PEOPLE.map(personRow).join('')}</ul>
       <p class="mv-friends">${svg('mvPerson')}<span><strong>${and(FRIENDS)}</strong>, friends this server is shared with, stay behind: nothing of theirs comes over. Invite them from <a href="#settings/users/invitations/new">Users</a> afterward, and they start fresh.</span></p>
@@ -282,7 +285,7 @@
   function bringPage() {
     const c = counts();
     const row = (id, icon, name, line) => `<li class="mv-part${M.bring[id] ? '' : ' is-off'}"><span class="mv-part-icon">${svg(icon)}</span><div class="mv-part-text"><label class="switch" for="mv-part-${id}"><input type="checkbox" role="switch" id="mv-part-${id}" data-mv-part="${id}"${M.bring[id] ? ' checked' : ''} aria-describedby="mv-part-${id}-line"><span class="track" aria-hidden="true"></span><span class="switch-label">${name}</span></label><p class="hint" id="mv-part-${id}-line">${line}</p></div></li>`;
-    return `${A.areaHead('moving-in', { title: 'What to bring', back: [at, 'Moving in'] })}${stepper('bring')}${forgotNotice()}
+    return `${A.areaHead('moving-in', { title: 'What to bring', back: [at, 'Moving in'] })}${stepper('bring')}${flash()}${forgotNotice()}
       <ul class="mv-parts">
         ${row('history', 'mvPlayed', 'Watch history', `${num(c.watched)} watched, ${num(c.resume)} resume points, ${num(c.ratings)} ratings and ${num(c.plays)} plays, for the ${c.people.length} people coming. A resume point goes to the copy it was on.`)}
         ${row('collections', 'mvStack', 'Collections and playlists', `31 collections, 6 of them smart, and ${c.playlists} playlists. Smart ones keep their rules where Bosh can; 1 can't, and comes as an ordinary collection of what it lists now.`)}
@@ -297,8 +300,13 @@
   function checkPage() {
     const c = counts(), libs = libsComing(), newLibs = libs.filter(l => fateOf(l) === 'new');
     const left = [...LIBS.filter(l => M.off[l.id] || fateOf(l) === 'ask').map(l => `${esc(l.name)}${fateOf(l) === 'ask' && !M.off[l.id] ? ": Bosh doesn't know where its folder is" : ', left out'}`), 'Photos: Bosh has no photos', ...PEOPLE.filter(p => !c.people.includes(p)).map(p => `${esc(p.name)}${M.becomes[p.id] === 'out' ? ', left out' : `: Plex asks for ${esc(p.name)}'s PIN`}`), `${and(FRIENDS)}: friends, not Home`];
-    const again = M.again;
-    const comes = again ? [
+    // Moving in again: after a finished move it catches up; after a stopped one it picks up.
+    const again = M.catching, pickUp = again && M.state === 'running';
+    const comes = pickUp ? [
+      ['mvPlayed', "Robin's and Kids' watch history, which hadn't come yet"],
+      ['mvStack', 'Then collections and playlists, matches and edits, labels and markers, and recording rules'],
+      ['mvTag', 'What came before the stop stays, and nothing comes twice'],
+    ] : again ? [
       ['mvPlayed', '38 plays and 6 newly watched since November 23, and 4 resume points further on'],
       ['mvStack', '1 new playlist (Alex: Rainy Sunday), and 3 titles added to Plex collections'],
       ['mvPen', '2 posters chosen in Plex since'],
@@ -312,19 +320,19 @@
       M.bring.rules ? ['mvRec', '12 recording rules'] : null,
     ].filter(Boolean);
     const time = newLibs.length ? `About 40 minutes, most of it reading ${and(newLibs.map(l => esc(l.name)))}'s files. What everyone watched in the libraries already here comes over in the first few minutes.` : 'About 15 minutes.';
-    return `${A.areaHead('moving-in', { title: again ? 'Catch up with Plex' : 'Check, then move in', back: [at, 'Moving in'] })}${again ? '' : stepper('check')}${forgotNotice()}
-      <p class="area-sub mv-lede">${again ? `What's new on ${esc(PLEX.name)} since you moved in on November 23. Your earlier choices hold.` : `What Bosh found on ${esc(PLEX.name)}, before anything is written.`}</p>
-      <section class="mv-sum" aria-labelledby="mv-comes-h"><h2 id="mv-comes-h">${again ? 'New since last time' : 'Comes over'}</h2>
+    return `${A.areaHead('moving-in', { title: pickUp ? 'Pick up the move' : again ? 'Catch up with Plex' : 'Check, then move in', back: [at, 'Moving in'] })}${again ? '' : stepper('check')}${flash()}${forgotNotice()}
+      <p class="area-sub mv-lede">${pickUp ? `It stopped at 3:36 PM, on watch history. Your choices hold.` : again ? `What's new on ${esc(PLEX.name)} since you moved in on November 23. Your earlier choices hold.` : `What Bosh found on ${esc(PLEX.name)}, before anything is written.`}</p>
+      <section class="mv-sum" aria-labelledby="mv-comes-h"><h2 id="mv-comes-h">${pickUp ? 'Still to come' : again ? 'New since last time' : 'Comes over'}</h2>
         <ul class="mv-sum-list">${comes.map(([i, t]) => `<li>${svg(i)}<span>${t}</span></li>`).join('')}</ul></section>
       ${again ? '' : `<section class="mv-sum" aria-labelledby="mv-stays-h"><h2 id="mv-stays-h">Stays behind</h2>
         <ul class="mv-sum-list quiet">${left.map(t => `<li>${svg('minus')}<span>${t}</span></li>`).join('')}</ul></section>`}
       <section class="mv-first" aria-labelledby="mv-first-h"><h2 id="mv-first-h" class="adm-sr">What happens</h2>
         <ul class="mv-sum-list">
-          <li>${svg('mvArchive')}<span><strong>Bosh backs up this server first</strong>, in a minute or so, so the move can be undone.</span></li>
+          ${pickUp ? '' : `<li>${svg('mvArchive')}<span><strong>Bosh backs up this server first</strong>, in a minute or so, so ${again ? 'this' : 'the move'} can be undone.</span></li>`}
           <li>${svg('shield')}<span><strong>Plex isn't changed.</strong> Bosh only reads it, and it keeps playing for everyone while the move runs.</span></li>
-          <li>${svg('clock')}<span>${again ? 'About 2 minutes.' : time} Closing this page doesn't stop it, and a restart doesn't lose it.</span></li>
+          <li>${svg('clock')}<span>${pickUp ? 'About 12 minutes.' : again ? 'About 2 minutes.' : time} Closing this page doesn't stop it, and a restart doesn't lose it.</span></li>
         </ul></section>
-      <div class="mv-foot">${again ? `<a class="btn quiet" href="${at}">Cancel</a>` : `<a class="btn quiet" href="${at}/plan/bring">${svg('left')}Back</a>`}<button type="button" class="btn primary" data-mv-start${M.forgot ? ' aria-disabled="true" aria-describedby="mv-start-why"' : ''}>${svg('mvMove')}${again ? 'Catch up now' : 'Move in now'}</button></div>
+      <div class="mv-foot">${again ? `<a class="btn quiet" href="${at}">Cancel</a>` : `<a class="btn quiet" href="${at}/plan/bring">${svg('left')}Back</a>`}<button type="button" class="btn primary" data-mv-start${M.forgot ? ' aria-disabled="true" aria-describedby="mv-start-why"' : ''}>${svg('mvMove')}${pickUp ? 'Pick up now' : again ? 'Catch up now' : 'Move in now'}</button></div>
       ${M.forgot ? '<p class="hint mv-start-why" id="mv-start-why">Sign in with Plex again first.</p>' : ''}`;
   }
 
@@ -396,9 +404,9 @@
         <ul class="mv-who-cards">${people.map(p => personSum(p, { short: true })).join('')}</ul></section>
       ${problems ? `<section class="pb-section" aria-labelledby="mv-left-h"><div class="pb-head"><h2 id="mv-left-h">What didn't come over</h2></div>
         <ul class="mv-sum-list mv-todo">
-          <li>${svg('film')}<span><strong>178 titles weren't found here</strong>, in 4 libraries: their files aren't in the folders Bosh reads, and Plex had no id for them. <a href="${at}/report#mv-r-libs">See which</a></span></li>
-          <li>${svg('mvStack')}<span><strong>Recently rated by me</strong> came as an ordinary collection: its rule asks when you rated a title, which Bosh doesn't keep. <a href="${at}/report#mv-r-cols">See it</a></span></li>
-          <li>${svg('mvRec')}<span><strong>2 recording rules wait</strong> for BBC One HD, which isn't in Live TV here. <a href="${at}/report#mv-r-rules">See them</a></span></li>
+          <li>${svg('film')}<span><strong>178 titles weren't found here</strong>, in 4 libraries: their files aren't in the folders Bosh reads, and Plex had no id for them. <a href="${at}/report" data-mv-jump-to="mv-r-libs">See which</a></span></li>
+          <li>${svg('mvStack')}<span><strong>Recently rated by me</strong> came as an ordinary collection: its rule asks when you rated a title, which Bosh doesn't keep. <a href="${at}/report" data-mv-jump-to="mv-r-cols">See it</a></span></li>
+          <li>${svg('mvRec')}<span><strong>2 recording rules wait</strong> for BBC One HD, which isn't in Live TV here. <a href="${at}/report" data-mv-jump-to="mv-r-rules">See them</a></span></li>
         </ul></section>` : ''}
       <section class="pb-section" aria-labelledby="mv-again-h"><div class="pb-head"><h2 id="mv-again-h">Still using Plex?</h2></div>
         <p class="area-sub">Moving in again brings what's new since: plays, ratings, resume points, new playlists and collections${problems ? ", and what didn't come this time" : ''}. Nothing comes twice and nothing here is taken away: a title watched here stays watched, a later resume point stays, and what you changed here stays.</p>
@@ -422,7 +430,7 @@
     const steps = [['Backing up', '1 min'], ['Profiles', 'under a minute'], ['Libraries', '18 min'], ["Finding Plex's titles", '4 min'], ['Watch history', '9 min'], ['Collections and playlists', '2 min'], ['Matches and edits', '6 min'], ['Labels, dates added and markers', '5 min'], ['Recording rules', 'under a minute']];
     return `${A.areaHead('moving-in', { title: 'What came over', back: [at, 'Moving in'] })}
       <p class="area-sub mv-lede">From ${esc(PLEX.name)}, November 23, 3:12 to 3:58 PM. Kept until November 30.</p>
-      <nav class="mv-jump" aria-label="On this page"><a href="#mv-r-people">People</a><a href="#mv-r-libs">Libraries</a><a href="#mv-r-cols">Collections and playlists</a><a href="#mv-r-edits">Matches and edits</a><a href="#mv-r-rules">Recording rules</a><a href="#mv-r-time">Time</a></nav>
+      <nav class="mv-jump" aria-label="On this page">${[['people', 'People'], ['libs', 'Libraries'], ['cols', 'Collections and playlists'], ['edits', 'Matches and edits'], ['rules', 'Recording rules'], ['time', 'Time']].map(([id, n]) => `<button type="button" class="link-btn" data-mv-jump="mv-r-${id}">${n}</button>`).join('')}</nav>
       <section class="pb-section mv-r" id="mv-r-people" aria-labelledby="mv-r-people-h"><h2 id="mv-r-people-h">People</h2>
         <ul class="mv-r-people">${people.map(p => {
           const lim = p.age ? `Up to age ${p.age}${p.never ? `, never ${p.never}` : ''}; opens ${p.libs}` : p.plex === 'owner' ? 'Administrator' : 'No limits';
@@ -439,7 +447,7 @@
       <section class="pb-section mv-r" id="mv-r-cols" aria-labelledby="mv-r-cols-h"><h2 id="mv-r-cols-h">Collections and playlists</h2>
         <ul class="mv-sum-list"><li>${svg('mvStack')}<span>25 collections, in Plex's order, with their labels</span></li>
         <li>${svg('check')}<span>5 smart collections, their rules translated and checked against what Plex lists. <em>Unwatched 4K</em> lists 3 fewer here: the 3 aren't found here.</span></li>
-        ${problems ? `<li class="is-look">${svg('alert', 'mv-caution')}<span><strong>Recently rated by me</strong> came as an ordinary collection of the 40 titles Plex lists in it now: its rule asks when you rated a title, which Bosh doesn't keep. <a href="#collections">Make it smart again</a> with another rule.</span></li>` : ''}
+        ${problems ? `<li class="is-look">${svg('alert', 'mv-caution')}<span><strong>Recently rated by me</strong> came as an ordinary collection of the 40 titles Plex lists in it now: its rule asks when you rated a title, which Bosh doesn't keep. <a href="#library/collections">Make it smart again</a> with another rule.</span></li>` : ''}
         <li>${svg('list')}<span>14 playlists, each its owner's; 2 smart ones as rules</span></li></ul></section>
       <section class="pb-section mv-r" id="mv-r-edits" aria-labelledby="mv-r-edits-h"><h2 id="mv-r-edits-h">Matches and edits</h2>
         <ul class="mv-sum-list"><li>${svg('match')}<span>23 titles matched to Plex's choice, as overrides you can clear on each title</span></li>
@@ -457,6 +465,7 @@
   function page(parts) {
     const [, , sub = '', sub2 = ''] = parts;
     if (sub === 'connect') return connectPage(sub2);
+    if (M.catching && sub === 'plan' && sub2 === 'check') return checkPage();
     if (M.state === 'running' && sub !== 'report') return progressPage();
     if (sub === 'server') return serverPage();
     if (sub === 'plan') {
@@ -475,19 +484,31 @@
     if (sub === 'report') return 'What came over';
     return 'Moving in';
   }
-  let timer = null;
+  // What a sign-in was for: a move waiting after a restart, choices kept
+  // through a restart, moving in again, or a first move.
+  function signedIn({ looked = true } = {}) {
+    const resume = M.resume; M.resume = false;
+    if (resume) { M.scene = 'going'; M.flash = 'Signed in with Plex again. The move goes on from where it was.'; save(); go(at); return; }
+    if (M.forgot) { M.forgot = false; M.flash = 'Signed in with Plex again. Your choices are kept.'; save(); go(`${at}/plan/check`); A.say(M.flash); return; }
+    if (M.catching) { save(); go(`${at}/plan/check`); return; }
+    M.state = 'planning'; M.server = 'ds920';
+    if (!looked) { M.looked = false; save(); go(`${at}/plan/libraries`); return; }
+    save(); go(`${at}/server`);
+  }
+  let timer = null, jumpTo = '';
   function mount(parts) {
-    clearTimeout(timer); M.flash = ''; save();
+    clearTimeout(timer); M.flash = '';
     const [, , sub, sub2] = parts;
+    // Leaving the sign-in or a catch-up's check by Cancel drops what it was for.
+    if (sub !== 'connect') M.resume = false;
+    if (M.catching && sub !== 'connect' && !(sub === 'plan' && sub2 === 'check')) M.catching = false;
+    save();
+    if (jumpTo && sub === 'report') { const el = document.getElementById(jumpTo); jumpTo = ''; el?.scrollIntoView(); el?.querySelector('h2')?.setAttribute('tabindex', '-1'); el?.querySelector('h2')?.focus({ preventScroll: true }); }
     // Plex's window answers after a moment (the mock's choice of how).
     if (sub === 'connect' && !sub2) timer = A.later(() => {
       if (!location.hash.startsWith(`${at}/connect`)) return;
       if (M.signin === 'refused' || M.signin === 'unreachable') { go(`${at}/connect/${M.signin}`); return; }
-      const resume = M.resume; M.resume = false;
-      if (resume) { M.scene = 'going'; M.flash = 'Signed in with Plex again. The move goes on from where it was.'; go(at); return; }
-      if (M.forgot) { M.forgot = false; M.flash = 'Signed in with Plex again. Your choices are kept.'; save(); go(`${at}/plan/check`); return; }
-      if (M.again) { M.state = 'planning'; M.looked = true; save(); go(`${at}/plan/check`); return; }
-      M.state = 'planning'; save(); go(`${at}/server`);
+      signedIn();
     }, 1800);
     if (sub === 'plan' && M.state !== 'never' && M.state !== 'running' && !M.looked) timer = A.later(() => {
       if (!location.hash.startsWith(`${at}/plan`)) return;
@@ -516,7 +537,11 @@
     const start = t.closest('[data-mv-start]');
     if (start && start.getAttribute('aria-disabled') !== 'true') {
       start.innerHTML = `${svg('busy', 'spin')}Starting…`; start.setAttribute('aria-disabled', 'true');
-      A.later(() => { Object.assign(M, { state: 'running', scene: 'going', at: 0 }); save(); go(at); A.say('Moving in has started. Bosh is backing up first.'); }, 700);
+      const pickUp = M.catching && M.state === 'running';
+      A.later(() => {
+        Object.assign(M, { state: 'running', scene: 'going', at: pickUp ? M.at : 0, again: M.catching && !pickUp, catching: false });
+        save(); go(at); A.say(pickUp ? 'The move goes on from where it stopped.' : 'Moving in has started. Bosh is backing up first.');
+      }, 700);
       return;
     }
     if (t.closest('[data-mv-stop]')) {
@@ -525,13 +550,13 @@
       return;
     }
     if (t.closest('[data-mv-trynow]')) { const b = t.closest('[data-mv-trynow]'); b.innerHTML = `${svg('busy', 'spin')}Asking Plex…`; b.setAttribute('aria-disabled', 'true'); A.later(() => { M.scene = 'going'; M.flash = 'Plex answered. The move goes on from where it was.'; save(); redraw('h1'); }, 900); return; }
-    if (t.closest('[data-mv-again]')) { M.again = true; save(); go(`${at}/connect`); return; }
-    if (t.closest('[data-mv-undo]')) {
-      A.askFirst({ title: 'Undo the move?', confirm: 'Restore the backup from 3:12 PM',
-        body: `<p>Bosh restores the backup it made just before moving in, on November 23 at 3:12 PM. <strong>Everything since is replaced</strong>: what came from Plex, and anything changed here since, including what anyone watched and any account made.</p><p>Plex isn't touched. Everyone is signed out while it restores, for about 3 minutes, and signs in again with the passwords they had then.</p>`,
-        onConfirm: () => { location.hash = '#settings/backups'; } });
-      return;
-    }
+    if (t.closest('[data-mv-again]')) { M.catching = true; save(); go(`${at}/connect`); return; }
+    // Undoing is restoring the backup made first, with the question every restore asks.
+    if (t.closest('[data-mv-undo]')) { go('#settings/backups'); window.boshAreas.backups?.restore('b-1123m'); return; }
+    const jump = t.closest('[data-mv-jump]');
+    if (jump) { const el = document.getElementById(jump.dataset.mvJump); el?.scrollIntoView(); const h = el?.querySelector('h2'); h?.setAttribute('tabindex', '-1'); h?.focus({ preventScroll: true }); return; }
+    const to = t.closest('[data-mv-jump-to]');
+    if (to) { jumpTo = to.dataset.mvJumpTo; return; }
     if (t.closest('[data-mv-copy]')) { A.say('Copied the list of 178 paths.'); t.closest('[data-mv-copy]').textContent = 'Copied'; return; }
   });
   view.addEventListener('change', e => {
@@ -542,6 +567,9 @@
     if (t.dataset.mvInto) { M.into[t.dataset.mvInto] = t.value; save(); return; }
     if (t.dataset.mvPart) { M.bring[t.dataset.mvPart] = t.checked; save(); redraw(`#mv-part-${t.dataset.mvPart}`); return; }
     if (t.name === 'mv-server') { M.server = t.value; save(); redraw(`input[value="${t.value}"]`); }
+  });
+  view.addEventListener('input', e => {
+    if (location.hash.startsWith(at) && /^mv-(ask|pin|own-pin|cabin)/.test(e.target.id)) M.typed[e.target.id] = e.target.value;
   });
   view.addEventListener('submit', e => {
     if (!location.hash.startsWith(at)) return;
@@ -555,7 +583,7 @@
       A.later(() => {
         if (M.signin === 'refused') { go(`${at}/connect/refused`); return; }
         if (M.signin === 'unreachable') { go(`${at}/connect/unreachable`); return; }
-        M.state = 'planning'; M.server = 'ds920'; M.looked = false; save(); go(`${at}/plan/libraries`);
+        signedIn({ looked: false });
       }, 900);
       return;
     }
@@ -611,7 +639,7 @@
         <h2 id="mv-home-h">Moving in from Plex</h2><p>${waiting ? "Waiting for Plex: it isn't answering. Bosh asks again every minute." : signin ? 'Bosh restarted and needs the Plex sign-in again to go on.' : `${RUN[M.at].name}, step ${M.at + 1} of ${RUN.length}. About 14 minutes left. Continue Watching fills in as each person's history arrives.`}</p>
         ${waiting || signin ? '' : `<progress max="${RUN.length}" value="${M.at + 0.5}" aria-label="Moving in: step ${M.at + 1} of ${RUN.length}"></progress>`}</div>
         <a class="mv-home-go" href="${at}">${signin ? 'Sign in with Plex' : 'See how it\'s going'}</a></section>`;
-    } else if (me && M.at <= 4) {
+    } else if (me && coming().includes(me) && M.at <= 4) {
       // Someone whose Plex history is on its way: what they'll see, in their words.
       html = `<section class="mv-home is-quiet" aria-label="From Plex"><span class="mv-home-chip">${svg('mvMove')}</span><div class="mv-home-text"><p><strong>What you watched on Plex is on its way.</strong> Continue Watching and your lists fill in over the next few minutes.</p></div></section>`;
     }
@@ -654,12 +682,13 @@
     if (!a) return;
     mock.confirmed = true;
     const v = a.dataset.mvMock;
+    M.catching = false; M.resume = false;
     if (v === 'planning') Object.assign(M, { state: 'planning', looked: true, forgot: false, again: false, signin: M.signin === 'none' ? 'works' : M.signin });
     if (v === 'looking') Object.assign(M, { state: 'planning', looked: false, forgot: false, again: false });
     if (v === 'forgot') Object.assign(M, { state: 'planning', looked: true, forgot: true, again: false });
     if (v === 'running') Object.assign(M, { state: 'running', scene: group.querySelector('#mv-mock-run').value, at: Number(group.querySelector('#mv-mock-at').value) });
     if (v.startsWith('done')) Object.assign(M, { state: 'done', done: v === 'done-clean' ? 'clean' : 'problems', again: v === 'done-again' });
-    if (v === 'again') Object.assign(M, { state: 'planning', looked: true, forgot: false, again: true });
+    if (v === 'again') Object.assign(M, { state: 'done', done: 'clean', looked: true, forgot: false, again: false, catching: true });
     save();
     if (location.hash === a.getAttribute('href')) { e.preventDefault(); route(); }
   });
