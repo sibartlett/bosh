@@ -856,10 +856,33 @@ enum NotHeld {
 /// before its session is held as it is and checked once it runs.
 const LIMITS_READ_AT_MOST: usize = 3;
 
-/// Lets a session started but not held go: its jobs end.
-async fn drop_unheld(session: Session) {
-    if let Stream::Hls { transcoder, jobs, .. } = &session.stream {
-        end_jobs(transcoder, jobs).await;
+/// Ends a started session's jobs when it's dropped before it's held: a
+/// play its limits refuse, or one whose caller went meanwhile. In a task
+/// of its own, as `discard`'s, so a caller gone doesn't leave them
+/// running.
+struct Unheld(Option<(Transcoder, Vec<String>)>);
+
+impl Unheld {
+    fn of(session: &Session) -> Self {
+        match &session.stream {
+            Stream::Hls { transcoder, jobs, .. } => Self(Some((transcoder.clone(), jobs.clone()))),
+            Stream::Files(_) => Self(None),
+        }
+    }
+
+    /// Held, or its jobs ended otherwise: nothing to do.
+    fn held(mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for Unheld {
+    fn drop(&mut self) {
+        if let Some((transcoder, jobs)) = self.0.take()
+            && let Ok(runtime) = tokio::runtime::Handle::try_current()
+        {
+            runtime.spawn(async move { end_jobs(&transcoder, &jobs).await });
+        }
     }
 }
 
@@ -1192,7 +1215,10 @@ impl Playback {
     /// [`State::limits_changed`], and they're read again; one made after
     /// finds the session running and ends it, as limits changed do. So no
     /// play slips through a change. One that may not play answers as a
-    /// work that isn't there.
+    /// work that isn't there. Limits that keep changing as it starts
+    /// ([`LIMITS_READ_AT_MOST`] times) are read once more, and the session
+    /// held as it is and checked again once it runs: only a change in that
+    /// last moment then ends the device's session for a play refused.
     async fn register_within_limits(
         &self,
         who: Who,
@@ -1201,45 +1227,45 @@ impl Playback {
         mut session: Session,
         from: &Option<(crate::queue::SourceRef, String)>,
     ) -> Result<Played, PlayError> {
-        for _ in 0..LIMITS_READ_AT_MOST {
+        // Until it's held, its jobs end if it's dropped.
+        let unheld = Unheld::of(&session);
+        let mut read = 0;
+        loop {
             let seen = self.state().limits_changed;
-            let access = match self.limits_now(who.profile).await {
-                Ok(access) => access,
-                Err(unread) => {
-                    drop_unheld(session).await;
-                    return Err(unread.refused());
-                }
-            };
+            // Unreadable, they refuse it; dropped, `unheld` ends its jobs.
+            let access = self.limits_now(who.profile).await.map_err(LimitsUnread::refused)?;
             // As the copy's work now: the work asked for may have been
             // merged into another meanwhile. A catalog that can't be read
             // leaves it to play, as for sessions already running.
             if let Some(access) = access {
                 match self.reaches(&access, work, session.copy).await {
                     Ok(true) => {}
-                    Ok(false) => {
-                        drop_unheld(session).await;
-                        return Err(PlayError::NotFound);
-                    }
+                    Ok(false) => return Err(PlayError::NotFound),
                     Err(err) => {
                         tracing::warn!(%work, "a session can't be checked against its limits: {err}");
                     }
                 }
             }
-            match self.register(who, request, session, from.clone(), Some(seen)).await {
-                Ok(played) => return Ok(played),
-                Err(NotHeld::Refused(err)) => return Err(err),
+            // Limits that keep changing as it starts: the last time, it's
+            // held as it is, then checked once it runs.
+            let last = read == LIMITS_READ_AT_MOST;
+            match self.register(who, request, session, from.clone(), (!last).then_some(seen)).await {
+                Ok(played) => {
+                    unheld.held();
+                    if last {
+                        self.still_allowed(who, work, &played).await?;
+                    }
+                    return Ok(played);
+                }
+                Err(NotHeld::Refused(err)) => {
+                    // Its jobs were ended.
+                    unheld.held();
+                    return Err(err);
+                }
                 Err(NotHeld::LimitsChanged(again)) => session = *again,
             }
+            read += 1;
         }
-        // Limits that keep changing as it starts: held as it is, then
-        // checked once it runs, ending it if they no longer let it play.
-        let played = match self.register(who, request, session, from.clone(), None).await {
-            Ok(played) => played,
-            Err(NotHeld::Refused(err)) => return Err(err),
-            Err(NotHeld::LimitsChanged(_)) => return Err(PlayError::NotFound),
-        };
-        self.still_allowed(who, work, &played).await?;
-        Ok(played)
     }
 
     /// Whether the session just started still plays within the profile's

@@ -2043,6 +2043,32 @@ async fn limits_changed_just_before_a_session_is_held_leave_the_devices_playing(
 }
 
 #[tokio::test]
+async fn a_stream_its_limits_refuse_before_its_held_has_its_jobs_ended() {
+    let fake = Fake::new(TOKEN);
+    let s = setup(Some(fake.clone())).await;
+    let limits = Arc::new(ChangingAsItStarts {
+        playback: std::sync::OnceLock::new(),
+        reads: std::sync::atomic::AtomicUsize::new(0),
+        before: 2,
+        then: catalog::Access::new(Some(Vec::new()), Vec::new()),
+    });
+    let _ = limits.playback.set(s.playback.clone());
+    s.playback.set_limits(limits.clone());
+    // A browser's stream, its job started, then refused as its limits are
+    // read again.
+    let refused = s.play(sam_on(PHONE), browser()).await;
+    assert!(matches!(refused, Err(PlayError::NotFound)), "{refused:?}");
+    assert!(!fake.jobs.lock().unwrap().is_empty(), "its stream was started");
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !fake.running.lock().unwrap().is_empty() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("its jobs end");
+}
+
+#[tokio::test]
 async fn limits_changed_just_before_a_session_is_held_that_still_let_it_play() {
     let (s, limits) = changing_as_it_starts(catalog::Access::everything()).await;
     let first = s.play(sam_on(TV), plays_it_all()).await.unwrap();
@@ -2079,21 +2105,37 @@ impl playback::LimitsNow for ChangingAlways {
 #[tokio::test]
 async fn limits_that_keep_changing_and_then_cant_be_read_refuse_the_play() {
     let s = setup(Some(Fake::new(TOKEN))).await;
-    // The first play reads them twice; the next once before it starts, and
-    // three times as they keep changing: held as it is, then checked.
+    // The first play reads them twice; the next once before it starts,
+    // three times as they keep changing, once more before it's held as it
+    // is, and then again once it runs.
     let limits = Arc::new(ChangingAlways {
         playback: std::sync::OnceLock::new(),
         reads: std::sync::atomic::AtomicUsize::new(0),
         from: 3,
-        until: 6,
+        until: 7,
     });
     let _ = limits.playback.set(s.playback.clone());
     s.playback.set_limits(limits.clone());
     s.play(sam_on(TV), plays_it_all()).await.unwrap();
     let refused = s.play(sam_on(PHONE), plays_it_all()).await;
     assert!(matches!(refused, Err(PlayError::Unavailable(Unplayable::LimitsUnreadable))), "{refused:?}");
-    assert_eq!(limits.reads.load(std::sync::atomic::Ordering::SeqCst), 7);
+    assert_eq!(limits.reads.load(std::sync::atomic::Ordering::SeqCst), 8);
     assert_eq!(s.playback.sessions(), 1, "the TV's alone: the phone's was ended");
+
+    // Unreadable before it's held: refused without holding it.
+    let limits = Arc::new(ChangingAlways {
+        playback: std::sync::OnceLock::new(),
+        reads: std::sync::atomic::AtomicUsize::new(0),
+        from: 0,
+        until: 1,
+    });
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let _ = limits.playback.set(s.playback.clone());
+    s.playback.set_limits(limits.clone());
+    let refused = s.play(sam_on(PHONE), plays_it_all()).await;
+    assert!(matches!(refused, Err(PlayError::Unavailable(Unplayable::LimitsUnreadable))), "{refused:?}");
+    assert_eq!(limits.reads.load(std::sync::atomic::Ordering::SeqCst), 2);
+    assert_eq!(s.playback.sessions(), 0);
 }
 
 #[tokio::test]

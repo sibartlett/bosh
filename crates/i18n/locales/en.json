@@ -435,6 +435,7 @@
       "streamsInUse": "the profile's or the server's streams are in use",
       "noConversion": "the profile plays files only as they are, and the device can't play this one as it is",
       "catalogUnreadable": "the catalog couldn't be read",
+      "limitsUnreadable": "the profile's limits couldn't be read",
       "noAnswer": "it didn't answer",
       "noPin": "it didn't show a PIN",
       "pairingUnfinished": "pairing didn't finish"

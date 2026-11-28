@@ -32,7 +32,7 @@
 //! and Jellyfin apps join as targets of their own (the `jellyfin` crate's),
 //! listed and controlled here like any other.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -100,6 +100,9 @@ const STILL_THERE_WITHIN: Duration = Duration::from_secs(2);
 const CODE_AT_MOST: usize = 32;
 /// Messages a client may send in a burst, and a second after.
 const BURST: f64 = 40.0;
+/// The client's messages kept while a `hello` asks whether its tab's
+/// socket is still there; past this, the socket closes.
+const HELD_AT_MOST: usize = 64;
 const PER_SECOND: f64 = 20.0;
 /// Messages refused for the pace before the socket is closed. Each refusal
 /// counts one, and `REFUSALS_FORGIVEN` a second are taken off with time, so
@@ -801,12 +804,20 @@ impl Remote {
             return;
         }
         // A `hello` asking whether its tab's socket is still there: the
-        // client's messages wait, in order, until it's known; the rest
-        // carries on.
+        // client's messages wait, in order, until it's known (`held`); the
+        // rest carries on, a close and pongs among it.
         let mut asking: Option<(Box<Asking>, Answered)> = None;
+        let mut held: VecDeque<Message> = VecDeque::new();
         loop {
             let me = self.player.as_ref().map(|(_, player)| player.clone());
-            let next = tokio::select! {
+            let waiting = if asking.is_none() { held.pop_front() } else { None };
+            let next = if let Some(message) = waiting {
+                match self.from_client(message, me.as_ref(), &commands, &mut answers).await {
+                    Some(next) => next,
+                    None => return,
+                }
+            } else {
+                tokio::select! {
                 answered = async {
                     match asking.as_mut() {
                         Some((_, answered)) => answered.await,
@@ -816,28 +827,28 @@ impl Remote {
                     // A live tab's: this is its copy, closed to come back as
                     // a tab of its own.
                     Some(_) if answered => Next::Close(CLOSE_REPLACED, "Another tab has this tab's id."),
-                    Some((pending, _)) => self.announce(pending.hello, pending.stable, true, &commands),
+                    // The socket it would replace may have gone meanwhile:
+                    // then it replaces none, and counts as a new player.
+                    Some((pending, _)) => {
+                        let replacing = self.state.targets.taken(pending.stable);
+                        self.announce(pending.hello, pending.stable, replacing, &commands)
+                    }
                     None => Next::Carry,
                 },
-                message = socket.recv(), if asking.is_none() => match message {
-                    Some(Ok(message)) => {
+                message = socket.recv() => match message {
+                    Some(Ok(message @ (Message::Text(_) | Message::Binary(_)))) if asking.is_some() => {
                         self.silent = 0;
-                        // Only a pong answers the ping that asks whether it's
-                        // still there: a message the page sent before it went
-                        // doesn't.
-                        if let Some(player) = me.as_ref().filter(|_| matches!(message, Message::Pong(_))) {
-                            player.heard.notify_waiters();
-                        }
-                        match message {
-                            Message::Text(text) => self.message(&text, &commands, &mut answers).await,
-                            Message::Binary(_) => self.paced(None).unwrap_or_else(|| {
-                                Next::say(RemoteOut::error(self.language, None, ErrorCode::BadRequest, "remote.notText"))
-                            }),
-                            Message::Close(_) => return,
-                            // Pings are answered by the socket itself.
-                            Message::Ping(_) | Message::Pong(_) => Next::Carry,
+                        if held.len() >= HELD_AT_MOST {
+                            Next::Close(CLOSE_POLICY, "Too many messages.")
+                        } else {
+                            held.push_back(message);
+                            Next::Carry
                         }
                     }
+                    Some(Ok(message)) => match self.from_client(message, me.as_ref(), &commands, &mut answers).await {
+                        Some(next) => next,
+                        None => return,
+                    },
                     None | Some(Err(_)) => return,
                 },
                 // A command its sender gave up waiting for isn't sent: the
@@ -883,6 +894,7 @@ impl Remote {
                 }
                 _ = check.tick() => self.checked(&mut socket).await,
                 () = async { let _ = stopping.wait_for(|&stop| stop).await; } => Next::Close(CLOSE_GOING_AWAY, "The server is stopping."),
+                }
             };
             for out in std::mem::take(&mut self.outbox) {
                 if !send(&mut socket, &out).await {
@@ -911,6 +923,31 @@ impl Remote {
                 }
             }
         }
+    }
+
+    /// What the client sent; `None` when it closed.
+    async fn from_client(
+        &mut self,
+        message: Message,
+        me: Option<&Arc<SocketPlayer>>,
+        commands: &mpsc::Sender<(u64, Command)>,
+        answers: &mut JoinSet<RemoteOut>,
+    ) -> Option<Next> {
+        self.silent = 0;
+        // Only a pong answers the ping that asks whether it's still there:
+        // a message the page sent before it went doesn't.
+        if let Some(player) = me.filter(|_| matches!(message, Message::Pong(_))) {
+            player.heard.notify_waiters();
+        }
+        Some(match message {
+            Message::Text(text) => self.message(&text, commands, answers).await,
+            Message::Binary(_) => self.paced(None).unwrap_or_else(|| {
+                Next::say(RemoteOut::error(self.language, None, ErrorCode::BadRequest, "remote.notText"))
+            }),
+            Message::Close(_) => return None,
+            // Pings are answered by the socket itself.
+            Message::Ping(_) | Message::Pong(_) => Next::Carry,
+        })
     }
 
     /// Every target this client sees, noted as shown.

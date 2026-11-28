@@ -155,7 +155,9 @@ there:
   change made before that last read is seen then, one made after it but
   before the session is held has it read them again, and one after finds
   the session to end. So none starts once on the old limits, and a play
-  they refuse leaves the device's session playing. Limits that can't be
+  they refuse leaves the device's session playing (unless they keep
+  changing as it starts: after three reads, it's held and checked once it
+  runs). Limits that can't be
   read refuse a play with its own reason (`limits_unreadable`), not as an
   error of the server's.
 - **Labels on works**: administrators add and remove a work's labels, and
