@@ -492,7 +492,8 @@
       "making": "making {{name}}, {{left}} to go",
       "paused": "{{name}} paused, {{left}} to go",
       "toGo": "{{left}} {{name}} to go, from {{from}}",
-      "toGoNow": "{{left}} {{name}} to go, in quiet hours now"
+      "toGoNow": "{{left}} {{name}} to go, in quiet hours now",
+      "toGoWaiting": "{{left}} {{name}} to go, waiting"
     },
     "hours": {
       "learned": "Quiet hours: <b>{{from}} to {{to}}</b>, learned from when things play. What's likely to be watched soon goes first, at any hour.",

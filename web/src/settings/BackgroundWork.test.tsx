@@ -188,7 +188,9 @@ test("failed files fold inside the row, with the reason, the transcoder's words 
   expect(screen.getByText("The file looks damaged: its video couldn't be read.")).toBeTruthy();
   expect(screen.getByText(`The transcoder said: ${file.said}`)).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: `Try again: ${file.path}` }));
-  expect(await screen.findByText(/^Tried again\. It's made as soon as nothing plays/)).toBeTruthy();
+  const note = await screen.findByText(/^Tried again\. It's made as soon as nothing plays/);
+  // Focus goes from the button, which leaves, to what the row says now.
+  await waitFor(() => expect(document.activeElement).toBe(note));
   // Its failure forgotten, there's nothing to try again.
   expect(screen.queryByRole("button", { name: `Try again: ${file.path}` })).toBeNull();
 });

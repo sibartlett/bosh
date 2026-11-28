@@ -103,9 +103,10 @@ export function SeekBar(props: {
   const down = (event: PointerEvent<HTMLDivElement>) => {
     // Focused by this press (not already): its focus shows no preview, seeking or not.
     pointed.current = document.activeElement !== event.currentTarget;
+    // Focused now, so its focus is this press's, whatever the browser does after.
+    event.currentTarget.focus({ preventScroll: true });
     if (!props.seekable || length <= 0) return;
     event.currentTarget.setPointerCapture?.(event.pointerId);
-    event.currentTarget.focus({ preventScroll: true });
     setFocused(false);
     const at = under(event.clientX);
     if (!at) return;
@@ -175,7 +176,7 @@ export function SeekBar(props: {
     const half = el.offsetWidth / 2;
     el.style.left = `${Math.max(half, Math.min(outer.clientWidth - half, left))}px`;
     // A preview newly drawn (the length just known) is placed too.
-  }, [left, pictured, length]);
+  }, [left, pictured, length, spot !== null]);
   return (
     <div className="p-seek" ref={box}>
       <span className="p-time">{clock(shown)}</span>

@@ -82,9 +82,11 @@ export function BackgroundSummary() {
         ? t("background.summary.making", { name, left })
         : busy.state === "paused"
           ? t("background.summary.paused", { name, left })
-          : background.data.quiet_hours.now && (!busy.waiting || busy.waiting === "queued" || busy.waiting === "quiet_hours")
-            ? t("background.summary.toGoNow", { name, left })
-            : t("background.summary.toGo", { name, left, from });
+          : !background.data.quiet_hours.now
+            ? t("background.summary.toGo", { name, left, from })
+            : !busy.waiting || busy.waiting === "queued" || busy.waiting === "quiet_hours"
+              ? t("background.summary.toGoNow", { name, left })
+              : t("background.summary.toGoWaiting", { name, left });
   }
   const jump = () => {
     const heading = document.getElementById("background-work");
@@ -468,6 +470,9 @@ function FailedFiles({ kind, trying, setTrying }: { kind: Kind; trying: Readonly
   const { t } = useTranslation("settings");
   const say = useSay();
   const [open, setOpen] = useState(false);
+  // The row whose Try again went, to take focus from it; and the rows' order as last drawn, kept.
+  const focusRow = useRef<string | null>(null);
+  const order = useRef<string[]>([]);
   // Looked for while a try is recent, open or not.
   const [now, setNow] = useState(() => Date.now());
   const looking = [...trying.values()].some((f) => now - f.at < TRY_LOOKED_FOR_MS);
@@ -476,10 +481,31 @@ function FailedFiles({ kind, trying, setTrying }: { kind: Kind; trying: Readonly
     const tick = setInterval(() => setNow(Date.now()), MAKING_EVERY);
     return () => clearInterval(tick);
   }, [looking]);
+  // While a try is out, it's read again: often at first, then as Settings
+  // reads the rest, as a try waits while anything plays.
   const failed = useQuery({
     ...failedQuery(kind.kind),
     enabled: open || trying.size > 0,
-    refetchInterval: looking ? MAKING_EVERY : false,
+    refetchInterval: looking ? MAKING_EVERY : trying.size > 0 ? RESTING_EVERY : false,
+  });
+  const answer = failed.data;
+  // And whenever the count of failures rises, a try may have failed again.
+  const { refetch } = failed;
+  const before = useRef(kind.failed);
+  useEffect(() => {
+    if (kind.failed > before.current && (open || trying.size > 0)) void refetch();
+    before.current = kind.failed;
+  }, [kind.failed, open, trying.size, refetch]);
+  // A try long past that isn't listed again is let go: likely made, and nothing says otherwise.
+  useEffect(() => {
+    if (!answer) return;
+    const gone = [...trying].filter(([file, f]) => now - f.at >= TRY_LOOKED_FOR_MS && !answer.items.some((i) => i.file === file));
+    if (gone.length === 0) return;
+    setTrying((was) => {
+      const still = new Map(was);
+      for (const [file] of gone) still.delete(file);
+      return still;
+    });
   });
   const retry = useMutation({
     mutationFn: (file: Failed) =>
@@ -487,12 +513,12 @@ function FailedFiles({ kind, trying, setTrying }: { kind: Kind; trying: Readonly
     onSuccess: (_none, file) => {
       const at = Date.now();
       setNow(at);
+      focusRow.current = file.file;
       setTrying((was) => new Map(was).set(file.file, { was: file, at }));
       say(t("background.failed.tryingSaid"));
     },
   });
   // A try listed again with a newer failure: its new reason shows in its row.
-  const answer = failed.data;
   useEffect(() => {
     if (!answer) return;
     const again = [...trying.keys()].filter((file) => {
@@ -509,6 +535,18 @@ function FailedFiles({ kind, trying, setTrying }: { kind: Kind; trying: Readonly
   }, [answer, trying, setTrying, say, t]);
   const items = answer?.items ?? [];
   const rows = [...items, ...[...trying.values()].map((f) => f.was)].filter((f, n, all) => all.findIndex((g) => g.file === f.file) === n);
+  const place = (file: string) => {
+    const n = order.current.indexOf(file);
+    return n === -1 ? Number.MAX_SAFE_INTEGER : n;
+  };
+  rows.sort((a, b) => place(a.file) - place(b.file));
+  useEffect(() => {
+    order.current = rows.map((f) => f.file);
+    if (focusRow.current) {
+      document.getElementById(`tried-${focusRow.current}`)?.focus();
+      focusRow.current = null;
+    }
+  });
   const left = Math.max(kind.failed, items.length);
   return (
     <details className="group mt-3 max-w-[640px]" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
@@ -530,7 +568,9 @@ function FailedFiles({ kind, trying, setTrying }: { kind: Kind; trying: Readonly
                 <p className="font-mono text-sm [overflow-wrap:anywhere]">{file.path}</p>
                 <div className="text-sm text-muted wide:col-start-1">
                   {isTrying ? (
-                    <p className="text-ink-soft">{t("background.failed.trying")}</p>
+                    <p id={`tried-${file.file}`} tabIndex={-1} className="text-ink-soft focus:outline-none focus-visible:outline-2">
+                      {t("background.failed.trying")}
+                    </p>
                   ) : (
                     <>
                       <p>{t(reasonWords(file.reason))}</p>
