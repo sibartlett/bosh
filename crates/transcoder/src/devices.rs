@@ -77,18 +77,26 @@ pub fn stamp() -> String {
         .and_then(|text| text.lines().next().map(str::to_owned))
         .unwrap_or_default();
     let present = |path: &str| if std::path::Path::new(path).exists() { "1" } else { "0" };
-    // 1 where it is there but this user may not open it (its group not
-    // joined), 0 where it isn't, else 2. Opened and closed at once, as
-    // FFmpeg opens them, with no buffers asked for.
+    // 2 where it opens, 1 where this user may not open it (its group not
+    // joined), e where it fails otherwise (its driver not loaded), 0 where
+    // it isn't there. Opened and closed at once, as FFmpeg opens them,
+    // with no buffers asked for.
     let opens = |path: &std::path::Path| match std::fs::OpenOptions::new().read(true).write(true).open(path) {
+        Ok(_) => "2",
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => "0",
         Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => "1",
-        _ => "2",
+        Err(_) => "e",
     };
     // The DMA heaps: the best of them, as MPP takes any it may open.
-    let heaps = std::fs::read_dir("/dev/dma_heap")
-        .map(|entries| entries.filter_map(Result::ok).map(|e| opens(&e.path())).max().unwrap_or("0"))
-        .unwrap_or("0");
+    let best = |a: &'static str, b: &'static str| {
+        let rank = |s: &str| ["0", "e", "1", "2"].iter().position(|r| *r == s);
+        if rank(b) > rank(a) { b } else { a }
+    };
+    let heaps = match std::fs::read_dir("/dev/dma_heap") {
+        Ok(entries) => entries.filter_map(Result::ok).map(|e| opens(&e.path())).fold("0", best),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => "0",
+        Err(_) => "1",
+    };
     format!(
         "{}|vaapi={}|nvidia={}:{nvidia}|dxg={}|rkmpp={}{}{heaps}",
         nodes.join(","),

@@ -124,9 +124,10 @@ converts on the processor.
   `compose.override.yaml`, or `--group-add`).
 - **Still on the processor?** `docker exec bosh ls -l /dev/mpp_service
   /dev/rga /dev/dma_heap` should list them all (missing on the host: not
-  Rockchip's kernel), each with a group `docker exec bosh id` lists; `docker exec bosh ls -l /dev/dri` should list `renderD128`
-  for Intel and AMD; `docker exec bosh nvidia-smi` should list NVIDIA's
-  GPU.
+  Rockchip's kernel), each readable and writable by Bosh's user: by its
+  group (`docker exec bosh id` lists them) or by everyone (`crw-rw-rw-`).
+  `docker exec bosh ls -l /dev/dri` should list `renderD128` for Intel
+  and AMD; `docker exec bosh nvidia-smi` should list NVIDIA's GPU.
 
 The ARM64 image's FFmpeg takes Rockchip's libraries, which makes it GPLv3
 ([LICENSING.md](../../LICENSING.md)); the x86-64 image's is GPLv2.
