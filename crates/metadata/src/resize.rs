@@ -61,8 +61,10 @@ pub const MAX_PIXELS: u64 = 24_000_000;
 const MAX_SIDE: u32 = 16_384;
 /// The most a decoder may allocate at once.
 const MAX_ALLOC: u64 = 192 << 20;
-/// Pictures resized at once: with [`MAX_PIXELS`], a few hundred MB at worst,
-/// and a few tens for a poster and a backdrop.
+/// Pictures resized at once: a few tens of MB each for a poster or a
+/// backdrop. At worst (a picture near [`MAX_PIXELS`], 16-bit, turned by its
+/// EXIF) the decoded picture and its copies can come to a few hundred MB
+/// each; only the decoded picture is held to [`MAX_ALLOC`].
 pub const AT_ONCE: usize = 2;
 /// The most bytes `cache/pictures/` holds.
 pub const CACHE_LIMIT: u64 = 1 << 30;
@@ -381,12 +383,17 @@ impl Resizer {
         // still being made, and what it made is kept for the next.
         let resizer = self.clone();
         let task_name = name.clone();
-        let started = Arc::new(AtomicBool::new(false));
-        let task_started = started.clone();
+        // Given up on while still waiting its turn (the request, and so
+        // `_waiting`, dropped), it's never made; once its turn comes, it's
+        // made and kept.
+        let (_waiting, given_up) = tokio::sync::oneshot::channel::<()>();
         let task = tokio::spawn(async move {
             let _making = making;
-            let turn = resizer.inner.permits.clone().acquire_owned().await.map_err(|e| e.to_string())?;
-            task_started.store(true, Ordering::Release);
+            let turn = tokio::select! {
+                biased;
+                turn = resizer.inner.permits.clone().acquire_owned() => turn.map_err(|e| e.to_string())?,
+                _ = given_up => return Err("given up on".to_owned()),
+            };
             let made = resizer
                 .run(move || {
                     let _turn = turn;
@@ -399,8 +406,6 @@ impl Resizer {
             resizer.keep(&task_name, &made.0).await;
             Ok::<_, String>(made)
         });
-        // Given up on while still waiting its turn, it's never made.
-        let _waiting = Waiting { task: task.abort_handle(), started };
         let made = task.await;
         match made {
             Ok(Ok((made, format))) => Ok(Some(Made { bytes: made, format: Some(format), variant: Some(name) })),
@@ -591,21 +596,6 @@ fn whole(bytes: &[u8]) -> bool {
         Some(Format::Jpeg) => bytes.ends_with(&[0xFF, 0xD9]),
         Some(Format::Png) => bytes.ends_with(IEND),
         _ => false,
-    }
-}
-
-/// A picture being made for a request: if the request is given up on
-/// before the picture's turn comes, it isn't made.
-struct Waiting {
-    task: tokio::task::AbortHandle,
-    started: Arc<AtomicBool>,
-}
-
-impl Drop for Waiting {
-    fn drop(&mut self) {
-        if !self.started.load(Ordering::Acquire) {
-            self.task.abort();
-        }
     }
 }
 
@@ -1035,12 +1025,13 @@ pub(crate) mod tests {
             resizer.bytes(poster, &ask(400)).await.unwrap();
             // Pruning runs beside the requests.
             tokio::task::yield_now().await;
-            for _ in 0..50 {
+            for _ in 0..1000 {
                 if !resizer.inner.pruning.load(Ordering::Acquire) {
                     break;
                 }
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
+            assert!(!resizer.inner.pruning.load(Ordering::Acquire), "cleaned");
         }
         let total: u64 = files().len() as u64;
         assert!((1..6).contains(&total), "some were removed: {total}");
