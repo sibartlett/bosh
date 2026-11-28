@@ -1115,6 +1115,20 @@ async fn swiftfin_filters_sorts_and_searches_a_library() {
         assert_eq!(names(&s.items(&token, &shows(filter)).await), expected, "{filter}");
     }
 
+    // Works named by `Ids` are kept by the filters only the catalog's query
+    // answers, as it keeps them.
+    let named = |filter: &str| format!("/Items?ids={},{}&sortBy=SortName&{filter}", hex(severance), hex(bluey));
+    for (filter, expected) in [
+        ("genres=Drama", &["Severance"][..]),
+        (&format!("genreIds={drama}"), &["Severance"]),
+        ("genres=Drama|Animation", &["Bluey", "Severance"]),
+        ("tags=Office", &["Severance"]),
+        ("genres=Western", &[]),
+        ("", &["Bluey", "Severance"]),
+    ] {
+        assert_eq!(names(&s.items(&token, &named(filter)).await), expected, "ids and {filter}");
+    }
+
     // Counts: a double file's second episode isn't one, and a count alone
     // (`Limit=0`) is the count.
     for limit in [0, 2] {

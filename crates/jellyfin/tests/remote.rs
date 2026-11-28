@@ -57,6 +57,7 @@ struct Server {
 async fn server() -> Server {
     let dir = tempfile::tempdir().unwrap();
     let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    let kept_db = db.clone();
     db.migrate().await.unwrap();
     let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
     let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(3)));
@@ -171,7 +172,7 @@ async fn server() -> Server {
         alex: String::new(),
         work,
         library: library.library.id,
-        db: db.clone(),
+        db: kept_db,
         limits: profile_limits,
     };
     server.alex = server.join("alex").await;
@@ -774,9 +775,35 @@ async fn an_app_hears_of_its_profiles_watch_state_and_its_libraries() {
     assert_eq!(data["ItemId"], s.id());
     assert_eq!(data["Played"], true);
 
+    // Nothing in it changed since the app connected: the library is.
+    let library = s.library.simple().to_string();
     s.jellyfin.library_changed(s.library);
     let changed = next_of(&mut moonfin, "LibraryChanged").await;
-    assert_eq!(changed["Data"]["CollectionFolders"], json!([s.library.simple().to_string()]));
+    assert_eq!(changed["Data"]["CollectionFolders"], json!([library]));
+    assert_eq!(changed["Data"]["ItemsUpdated"], json!([library]));
+    assert_eq!(changed["Data"]["ItemsAdded"], json!([]));
+
+    // A work that changed is named; one new to it is added.
+    for (added, list) in [(0_i64, "ItemsUpdated"), (i64::MAX, "ItemsAdded")] {
+        let mut tx = s.db.write().await.unwrap();
+        sqlx::query("UPDATE catalog_seq SET value = value + 1 WHERE id = 1").execute(&mut *tx).await.unwrap();
+        sqlx::query("UPDATE works SET seq = (SELECT value FROM catalog_seq), added = ?2 WHERE id = ?1")
+            .bind(s.work)
+            .bind(added)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        s.jellyfin.library_changed(s.library);
+        let changed = next_of(&mut moonfin, "LibraryChanged").await;
+        assert_eq!(changed["Data"][list], json!([s.id()]), "{changed}");
+        let folders = if list == "ItemsAdded" { json!([library]) } else { json!([]) };
+        assert_eq!(changed["Data"]["FoldersAddedTo"], folders);
+    }
+    // Told once: the next change of it names it no more.
+    s.jellyfin.library_changed(s.library);
+    let changed = next_of(&mut moonfin, "LibraryChanged").await;
+    assert_eq!(changed["Data"]["ItemsUpdated"], json!([library]), "{changed}");
 
     // Sam's watch state is never told to Alex's app.
     say(&mut alexs, json!({ "MessageType": "KeepAlive" })).await;

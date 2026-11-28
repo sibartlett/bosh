@@ -113,6 +113,9 @@ pub struct WorksQuery {
     pub name_from: Option<String>,
     /// Never these.
     pub except: Vec<Uuid>,
+    /// Only these, when it's some: works asked for by id, which the
+    /// filters then keep or leave out.
+    pub only: Option<Vec<Uuid>>,
     /// In its title, sort title or original title, in lower case; or each
     /// of its words starting a word of one of its names, as search finds
     /// them (any case, any accents).
@@ -187,6 +190,7 @@ impl Catalog {
         let audio = list_json(&query.audio_languages);
         let subtitles = list_json(&query.subtitle_languages);
         let except = (!query.except.is_empty()).then(|| as_json(&query.except));
+        let only = query.only.as_deref().map(as_json);
         // Each word of the search starting a word of a name, by FTS5.
         let words = query.search.as_deref().map(crate::search::fold).unwrap_or_default();
         let matching = (!words.is_empty())
@@ -297,6 +301,7 @@ impl Catalog {
                      AND (?14 IS NULL OR lower(w.sort_title) < ?14)
                      AND (?15 IS NULL OR lower(w.sort_title) >= ?15)
                      AND (?16 IS NULL OR w.id NOT IN (SELECT unhex(value) FROM json_each(?16)))
+                     AND (?25 IS NULL OR w.id IN (SELECT unhex(value) FROM json_each(?25)))
                      AND (?17 IS NULL OR instr(lower(w.title), ?17) > 0 OR instr(lower(w.sort_title), ?17) > 0
                           OR instr(lower(IFNULL(w.original_title, '')), ?17) > 0
                           OR w.id IN (SELECT sn.id FROM search_words f JOIN search_names sn ON sn.rowid = f.rowid
@@ -452,7 +457,8 @@ impl Catalog {
                 limit,
                 offset,
                 matching,
-                today
+                today,
+                only
             )
             .fetch_all(self.db.read())
         };

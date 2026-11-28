@@ -758,7 +758,7 @@ pub(crate) async fn named(jellyfin: &Jellyfin, caller: &Caller, ids: &[Uuid]) ->
 /// `IsSeries`, `ExcludeItemIds`), sorted by [`browse::sort_of`]'s sorts that
 /// apply to them, and paged by `StartIndex` and `Limit`; a filter the
 /// catalog's query alone answers (`Genres`, `PersonIds` and the like)
-/// keeps none of them.
+/// keeps those named by `Ids` it keeps, and none of the others.
 async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResult<Response> {
     if let Some(user) = q.get("userId") {
         check_user(&caller, user)?;
@@ -870,7 +870,15 @@ async fn gathered(
     if QUERY_ONLY.iter().any(|name| !q.list(name).is_empty())
         || ["IsKids", "IsNews", "IsSports"].iter().any(|name| q.flag(name) == Some(true))
     {
-        works.clear();
+        // Those named by `Ids` are kept as the catalog's query keeps them;
+        // others gathered here (seasons, missing episodes) have none of
+        // what it filters on.
+        if ids.is_empty() {
+            works.clear();
+        } else {
+            let kept = browse::named_kept(jellyfin, caller, q, ids).await?;
+            works.retain(|w| kept.contains(&w.id));
+        }
     }
     if let Some(movie) = q.flag("IsMovie") {
         works.retain(|w| (w.kind == "movie") == movie);
