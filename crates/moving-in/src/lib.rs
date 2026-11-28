@@ -368,7 +368,13 @@ impl MovingIn {
         };
         let tv = self.tv()?;
         let Some(token) = tv.check_pin(pin).await? else {
-            return Ok(SignInState { signed_in: false, account: None, server: None });
+            // Not allowed yet: a sign-in before still holds.
+            let session = self.session();
+            return Ok(SignInState {
+                signed_in: session.token.is_some(),
+                account: session.account.as_ref().map(|a| a.title.clone()).filter(|t| !t.is_empty()),
+                server: session.chosen.as_ref().map(|c| c.info.clone()),
+            });
         };
         let account = tv.with_tokens(self.inner.context.clone(), &[&token])?.account(&token).await?;
         let name = Some(account.title.clone()).filter(|t| !t.is_empty());
@@ -490,7 +496,10 @@ impl MovingIn {
         }
         let (resource, address, server) = match (id, address) {
             (Some(id), address) => {
-                let resource = resources.iter().find(|r| r.client_identifier == id).ok_or(MoveError::NotFound)?;
+                let resource = resources
+                    .iter()
+                    .find(|r| r.client_identifier == id)
+                    .ok_or_else(|| invalid("id", "movingIn.whichServer", None))?;
                 if !resource.owned {
                     return Err(MoveError::NotOwned);
                 }
@@ -672,18 +681,38 @@ impl MovingIn {
             }
         }
         let here_libraries = self.libraries_here().await?;
-        for library in &mut looked.plan.libraries {
-            let samples = &looked.samples;
-            find::classify(library, &here_libraries, samples);
-        }
         let mut session = self.session();
         if session.generation != generation {
             // Another server was chosen meanwhile, or the sign-in forgotten.
             return Err(invalid("plex_path", "movingIn.stillLooking", None));
         }
+        // Into the plan as it is now: another check may have answered
+        // meanwhile, and keeps its answer.
         if let Looking::Ready(current) = &mut session.looking {
-            **current = looked;
+            let current = current.as_mut();
+            set_folder(&mut current.plan, plex_path, path, checked as u32, sampled as u32, FolderHow::Answered);
+            for folder in &also {
+                let open = current
+                    .plan
+                    .libraries
+                    .iter()
+                    .any(|l| l.folders.iter().any(|f| f.plex_path == folder.plex_path && f.path.is_none()));
+                if open && let Some(found) = &folder.path {
+                    set_folder(
+                        &mut current.plan,
+                        &folder.plex_path,
+                        found,
+                        folder.checked,
+                        folder.sampled,
+                        FolderHow::Derived,
+                    );
+                }
+            }
+            for library in &mut current.plan.libraries {
+                find::classify(library, &here_libraries, &current.samples);
+            }
         }
+        drop(session);
         Ok(FolderCheck { found: true, checked: checked as u32, sampled: sampled as u32, example: None, also })
     }
 
@@ -719,9 +748,10 @@ impl MovingIn {
         if latest.as_ref().is_some_and(|r| r.state == store::RUNNING) {
             return Err(MoveError::Running);
         }
-        let (token, generation) = self.token()?;
         if request.again {
             let latest = latest.ok_or(MoveError::NotFound)?;
+            // Picking up needs no sign-in to start: a step that reads Plex
+            // waits for one.
             if latest.state == store::STOPPED {
                 // Picking up a stopped move: its backup still stands for it;
                 // one stopped before it had one makes it now.
@@ -737,6 +767,7 @@ impl MovingIn {
             }
             // A catch-up, with the last move's choices, at the server it
             // was read at.
+            self.token()?;
             let mut choices = latest.choices.clone();
             for person in &mut choices.people {
                 person.pin_hash = None;
@@ -754,6 +785,7 @@ impl MovingIn {
                 )
                 .await;
         }
+        let (token, generation) = self.token()?;
         let (chosen, looked) = {
             let session = self.session();
             let chosen = session.chosen.clone().ok_or(MoveError::NoServer)?;

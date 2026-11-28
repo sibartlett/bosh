@@ -612,6 +612,18 @@ impl MovingIn {
             let (titles, states) = match read {
                 Ok(read) => read,
                 Err(PlexError::Refused) => return Ok(Step::Wait(ASK_AGAIN, Some("sign_in"))),
+                // Gone from Plex since the plan, or an answer that can't be
+                // read: the library stays behind, saying so, and the rest
+                // comes.
+                Err(err @ (PlexError::NotFound | PlexError::Unreadable(_))) => {
+                    tracing::warn!("a Plex library can't be read while moving in, and stays behind: {err}");
+                    if let Some(l) = run.progress.libraries.iter_mut().find(|l| l.section == choice.section) {
+                        l.problem = Some("plex_unreadable".to_owned());
+                    }
+                    run.progress.sections_read.push(choice.section.clone());
+                    self.save(run).await?;
+                    continue;
+                }
                 Err(err) => {
                     tracing::info!("Plex can't be read while moving in, asked again in a minute: {err}");
                     return Ok(Step::Wait(ASK_AGAIN, Some("plex")));
@@ -871,7 +883,9 @@ impl MovingIn {
                 locations.extend(here.roots.iter().map(|(id, _)| id.to_string()));
             }
         }
-        let libraries: Vec<String> = libraries.iter().map(Uuid::to_string).collect();
+        // And the server-wide match, whose subject is none.
+        let libraries: Vec<String> =
+            libraries.iter().map(Uuid::to_string).chain(std::iter::once(String::new())).collect();
         if !jobs.queued(SCAN_LOCATION, &locations).await.map_err(failed)?.is_empty() {
             return Ok(true);
         }

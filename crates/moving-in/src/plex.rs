@@ -603,8 +603,11 @@ impl PlexServer {
         start: u32,
         size: u32,
     ) -> Result<(Vec<Item>, u32), PlexError> {
-        let page = self.page(token, section, kind, filter, start, size.min(PAGE)).await?;
-        let total = page.total_size.unwrap_or(start + page.metadata.len() as u32);
+        let size = size.min(PAGE);
+        let page = self.page(token, section, kind, filter, start, size).await?;
+        let got = page.metadata.len() as u32;
+        // Without a total, a full page means there may be more.
+        let total = page.total_size.unwrap_or(if got >= size { u32::MAX } else { start + got });
         Ok((page.metadata, total))
     }
 

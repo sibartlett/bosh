@@ -78,8 +78,10 @@ impl Accounts {
         name: &str,
         profile_name: &str,
     ) -> Result<Account, AccountsError> {
-        if let Ok(made) = self.account_row(id).await {
-            return Ok(made);
+        match self.account_row(id).await {
+            Ok(made) => return Ok(made),
+            Err(AccountsError::NotFound) => {}
+            Err(err) => return Err(err),
         }
         let name = check_name("name", name)?;
         let profile_name = check_name("profile_name", profile_name).unwrap_or_else(|_| name.clone());

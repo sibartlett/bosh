@@ -365,7 +365,11 @@ pub(crate) async fn find(mi: &MovingIn, generation: u64) -> Result<Looked, MoveE
         } else if !limits_read {
             limits_unread(user)
         } else {
-            limits_of(user, users.iter().find(|u| u.id == user.id), shares.get(&user.id))
+            match (users.iter().find(|u| u.id == user.id), shares.get(&user.id)) {
+                // Plex says nothing of what they may see: nothing opens.
+                (None, None) => limits_unread(user),
+                (filters, shares) => limits_of(user, filters, shares),
+            }
         };
         user_ids.insert(id.clone(), (user.uuid.clone(), user.username.clone().filter(|u| !u.is_empty())));
         people.push(PlanPerson {

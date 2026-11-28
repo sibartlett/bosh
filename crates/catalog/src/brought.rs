@@ -70,20 +70,6 @@ impl Catalog {
         Ok(row.map(|r| FoundWork { work: r.work, copy: Some(r.copy), duration: r.duration }))
     }
 
-    /// Whether a file at `path` in `location` has `size` bytes, as the
-    /// catalog knows it (a scan found it).
-    pub async fn has_file(&self, location: Uuid, path: &str, size: i64) -> Result<bool, CatalogError> {
-        Ok(sqlx::query_scalar!(
-            r#"SELECT EXISTS (SELECT 1 FROM files WHERE location_id = ?1 AND path = ?2 AND size = ?3)
-               AS "x!: bool""#,
-            location,
-            path,
-            size
-        )
-        .fetch_one(self.db.read())
-        .await?)
-    }
-
     /// The work of `kind` with `provider`'s id `value` (catalog.md#identity-and-ids),
     /// with its newest copy.
     pub async fn work_by_id(&self, kind: &str, provider: &str, value: &str) -> Result<Option<FoundWork>, CatalogError> {
@@ -164,6 +150,9 @@ impl Catalog {
             // A resume point on a work watched on Plex is a rewatch, played
             // after the watch: its mark is dated just before it.
             let rewatching = item.views > 0 && item.position.is_some();
+            // As a resume point is kept (played.rs): one on a work watched,
+            // here or on Plex, is a rewatch.
+            let rewatch = (item.views > 0 || watched_here) && item.position.is_some();
             let mut seq = None;
             if item.views > 0 {
                 counts.watched += 1;
@@ -236,7 +225,7 @@ impl Catalog {
                         position,
                         item.copy,
                         duration,
-                        rewatching,
+                        rewatch,
                         updated,
                         s
                     )
