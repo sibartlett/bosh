@@ -4,10 +4,10 @@
 // at once and redraws Bosh in it: the page itself is the preview. Only the
 // profile itself sees this, on its own page (accounts.md#appearance).
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
-import { workQuery, type Me, type WorkInfo } from "../api";
+import { api, workQuery, type Me, type WorkInfo } from "../api";
 import { duration } from "../format";
 import { homeQuery } from "../home";
 import { asError, Section, useSay } from "../settings/common";
@@ -22,6 +22,9 @@ import "./look.css";
 
 /** Its address: the user menu's Theme and fonts row opens it. */
 export const appearanceId = "appearance";
+
+/** How long an arrowed-to choice stands before it's sent. */
+export const SETTLE_MS = 600;
 
 export function AppearancePart({ profile }: { profile: Profile }) {
   const { t } = useTranslation(["account", "common"]);
@@ -44,15 +47,8 @@ export function AppearancePart({ profile }: { profile: Profile }) {
     showProfileLook(profile.id, drawn);
     client.setQueryData<Me>(meQuery.queryKey, (me) => (me && me.profile.id === profile.id ? { ...me, profile: { ...me.profile, appearance: drawn } } : me));
   };
-  const save = (what: Partial<Appearance>, said: string) => {
-    const next = { ...look, ...what };
-    if (next.theme === look.theme && next.fonts === look.fonts && next.size === look.size) return;
-    setSaved(false);
-    // Held first, so nothing draws the profile's older look over this one.
-    const release = holdLook(profile.id);
-    setChosen(next);
-    draw(next);
-    // Each change is sent in turn (the profile's scope); only the last one's end redraws and says so.
+  // Sends a choice: each in turn (the profile's scope); only the last one's end redraws and says so.
+  const send = (what: Partial<Appearance>, said: string, release: () => void) => {
     change
       .mutateAsync({ change: { appearance: what }, said })
       .then((answer) => {
@@ -72,6 +68,96 @@ export function AppearancePart({ profile }: { profile: Profile }) {
         if (savingFor(profile.id) === 0) setChosen(null);
       });
   };
+  // A choice arrowed to, drawn but not yet sent: arrowing through the
+  // choices sends only the one it settles on (#243). What each part says,
+  // by part, so a part chosen again says only its latest.
+  type Saying = Partial<Record<keyof Appearance, string>>;
+  const settling = useRef<{ what: Partial<Appearance>; said: Saying; release: () => void; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const arrowed = useRef(false);
+  const words = (said: Saying) => Object.values(said).join(" ");
+  const settle = () => {
+    const waiting = settling.current;
+    if (!waiting) return;
+    settling.current = null;
+    clearTimeout(waiting.timer);
+    send(waiting.what, words(waiting.said), waiting.release);
+  };
+  const stillMine = () => client.getQueryData<Me>(meQuery.queryKey)?.profile.id === profile.id;
+  // Leaving the page sends what was settling, rather than lose it; but
+  // only while this profile is still the one signed in (a switch or
+  // signing out drops it: the server would refuse it from anyone else).
+  const leave = () => {
+    const waiting = settling.current;
+    if (!waiting) return;
+    if (stillMine()) return settle();
+    settling.current = null;
+    clearTimeout(waiting.timer);
+    waiting.release();
+  };
+  const leaveRef = useRef(leave);
+  useEffect(() => {
+    leaveRef.current = leave;
+  });
+  useEffect(() => () => leaveRef.current(), []);
+  // The tab closed or reloaded: sent as the page goes, kept alive past it.
+  useEffect(() => {
+    const going = () => {
+      const waiting = settling.current;
+      if (!waiting) return;
+      if (!stillMine()) return leaveRef.current();
+      settling.current = null;
+      clearTimeout(waiting.timer);
+      void api.PATCH("/api/v1/profiles/{id}", { params: { path: { id: profile.id } }, body: { appearance: waiting.what }, keepalive: true });
+      waiting.release();
+    };
+    // Back from the back/forward cache: the server's look, asked again.
+    const back = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      if (savingFor(profile.id) === 0) setChosen(null);
+      void client.invalidateQueries({ queryKey: profileQuery(profile.id).queryKey });
+    };
+    globalThis.addEventListener("pagehide", going);
+    globalThis.addEventListener("pageshow", back);
+    return () => {
+      globalThis.removeEventListener("pagehide", going);
+      globalThis.removeEventListener("pageshow", back);
+    };
+  }, [profile.id]);
+  const save = (what: Partial<Appearance>, said: string) => {
+    const byArrow = arrowed.current;
+    arrowed.current = false;
+    const next = { ...look, ...what };
+    if (next.theme === look.theme && next.fonts === look.fonts && next.size === look.size) return;
+    setSaved(false);
+    // Held first, so nothing draws the profile's older look over this one.
+    const release = holdLook(profile.id);
+    setChosen(next);
+    draw(next);
+    // One still settling goes with this one, as a single change, and each part is said.
+    const waiting = settling.current;
+    if (waiting) {
+      settling.current = null;
+      clearTimeout(waiting.timer);
+      waiting.release();
+    }
+    const all = { ...waiting?.what, ...what };
+    const saying: Saying = { ...waiting?.said };
+    for (const key of Object.keys(what) as (keyof Appearance)[]) {
+      delete saying[key];
+      saying[key] = said;
+    }
+    if (!byArrow) return send(all, words(saying), release);
+    settling.current = { what: all, said: saying, release, timer: setTimeout(settle, SETTLE_MS) };
+  };
+  // Arrow keys move a radio group's choice as they go: those changes settle
+  // first. The change comes in the same task as its key, so the mark goes after.
+  const arrowing = (event: KeyboardEvent) => {
+    if (!event.key.startsWith("Arrow")) return;
+    arrowed.current = true;
+    setTimeout(() => {
+      arrowed.current = false;
+    });
+  };
   const name = (list: "palettes" | "fontSets", value: string) => t(`common:${list}.${value}` as "common:palettes.bosh");
   return (
     <Section id="account-look" title={t("look.title")} saved={saved && !change.isPending}>
@@ -81,7 +167,7 @@ export function AppearancePart({ profile }: { profile: Profile }) {
           <div className="look-choices">
             <fieldset className="look-set">
               <legend>{t("look.theme")}</legend>
-              <div className="look-themes">
+              <div className="look-themes" onKeyDown={arrowing}>
                 {palettes.map((palette) => (
                   <label key={palette} className="look-theme">
                     <input
@@ -123,7 +209,7 @@ export function AppearancePart({ profile }: { profile: Profile }) {
             </div>
             <fieldset className="look-set">
               <legend>{t("look.fonts")}</legend>
-              <div className="look-fonts">
+              <div className="look-fonts" onKeyDown={arrowing}>
                 {fontSets.map((fonts) => (
                   <label key={fonts} className="look-font">
                     <input

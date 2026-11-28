@@ -195,12 +195,22 @@ export function ResumeSetup({ me, starting, children }: { me: Me; starting: Reac
   const changing = useIsMutating({ mutationKey: progressKey }) > 0;
   // Asked again whenever setup is left for another page: it may have
   // finished in another browser since.
-  // Not asked again where it fails: the pages show, rather than wait.
+  // Not retried at once where it fails: the pages show, rather than wait.
+  // It's asked again at the next page instead, until it answers, so one
+  // failure doesn't keep setup from resuming for the rest of the visit
+  // (#223).
   const progress = useQuery({ ...setupProgressQuery, enabled: owner && !changing, staleTime: 0, retry: false });
   const { refetch } = progress;
   useEffect(() => {
     if (owner && !inSetup && !changing) void refetch({ cancelRefetch: false });
   }, [owner, inSetup, changing, refetch]);
+  const failed = useRef(false);
+  useEffect(() => {
+    failed.current = progress.isError;
+  });
+  useEffect(() => {
+    if (failed.current && owner && !inSetup && !changing) void refetch({ cancelRefetch: false });
+  }, [pathname, owner, inSetup, changing, refetch]);
   const kept = progress.isFetching || changing ? undefined : progress.data;
   const resume = owner && kept !== undefined && !kept.finished && !finishingLater() && !inSetup;
   // Not known yet, the first time: starting, rather than a page setup may

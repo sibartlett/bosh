@@ -18,7 +18,7 @@ import { SearchPage } from "./search";
 import { ResumeSetup } from "./setup/progress";
 import { Shell } from "./shell";
 import { useTvFocus } from "./shell/tv";
-import { useProfileLook } from "./shell/look";
+import { useBeforeProfile, useProfileLook } from "./shell/look";
 import { endedState, meQuery, setupQuery, signedOut } from "./signin/session";
 import { ChoosePasswordPage } from "./signin/ChoosePassword";
 import { SignInPage } from "./signin/SignInPage";
@@ -95,8 +95,8 @@ function Pages() {
       {/* Quick Connect's address with the code filled in: kept through signing in. */}
       <Route path="/quick-connect/:code?" element={<QuickConnectLink />} />
       {/* Who's watching?, and a profile's PIN: signed in, before the shell. */}
-      <Route path="/profiles" element={<SignedIn>{() => <WhoIsWatchingPage />}</SignedIn>} />
-      <Route path="/profiles/:id" element={<SignedIn>{() => <ProfilePinPage />}</SignedIn>} />
+      <Route path="/profiles" element={<SignedIn beforeProfile>{() => <WhoIsWatchingPage />}</SignedIn>} />
+      <Route path="/profiles/:id" element={<SignedIn beforeProfile>{() => <ProfilePinPage />}</SignedIn>} />
       <Route
         path="/play/:work"
         element={<SignedIn>{() => <PlayerRoute />}</SignedIn>}
@@ -228,8 +228,12 @@ function WithMe({ children }: { children: (me: Me) => ReactNode }) {
   return children(useOutletContext<Me>());
 }
 
-/** Its children once someone is signed in; else setup or sign-in. */
-function SignedIn({ children }: { children: (me: Me) => ReactNode }) {
+/**
+ * Its children once someone is signed in; else setup or sign-in.
+ * `beforeProfile`: a page where a profile is chosen ("Who's watching?"),
+ * Bosh's own look from the start, while it waits too (#243).
+ */
+function SignedIn({ children, beforeProfile = false }: { children: (me: Me) => ReactNode; beforeProfile?: boolean }) {
   const setup = useQuery(setupQuery);
   const me = useQuery({ ...meQuery, enabled: setup.data?.needed === false });
   // Their profile's language, before anything of theirs is drawn; once
@@ -238,6 +242,7 @@ function SignedIn({ children }: { children: (me: Me) => ReactNode }) {
   const shown = useLanguage(me.data ? languageOf(me.data) : undefined);
   // Their theme, fonts and text size, over the last profile's that the
   // theme script drew from this browser (shell/look.ts).
+  useBeforeProfile(beforeProfile);
   useProfileLook(me.data?.profile.id, me.data?.profile.appearance);
   const drawn = useRef<string | null>(null);
   if (shown && me.data) drawn.current = me.data.profile.id;

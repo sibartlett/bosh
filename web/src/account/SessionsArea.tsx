@@ -16,7 +16,9 @@ export function SessionsArea() {
   const client = useQueryClient();
   const say = useSay();
   const sessions = useQuery(sessionsQuery);
-  const [done, setDone] = useState<string | null>(null);
+  // Whether everywhere else was signed out: worded as it's drawn, so a new
+  // language words it again (#206).
+  const [done, setDone] = useState(false);
   const [asking, setAsking] = useState(false);
   const list = useRef<HTMLUListElement>(null);
   const end = useMutation({
@@ -46,7 +48,7 @@ export function SessionsArea() {
       // Jellyfin apps and app passwords went too.
       void client.invalidateQueries({ queryKey: appsQuery.queryKey });
       setAsking(false);
-      setDone(t("sessions.everywhereSaid"));
+      setDone(true);
     },
   });
   const all = sessions.data ?? [];
@@ -61,7 +63,7 @@ export function SessionsArea() {
       <AccountHead title={t("areas.sessions.name")} line={t("sessions.line")} />
       {/* Always in the page, so what fills them is heard; out of the flow while empty. */}
       <div role="status" className="empty:absolute">
-        {done && <Notice tone="good" live={false} title={done} className="max-w-[44rem]" />}
+        {done && <Notice tone="good" live={false} title={t("sessions.everywhereSaid")} className="max-w-[44rem]" />}
       </div>
       <div className="has-[>div:empty]:absolute">
         <Stale error={sessions.data ? sessions.error : null} retry={() => void sessions.refetch()} className="max-w-[44rem]" />

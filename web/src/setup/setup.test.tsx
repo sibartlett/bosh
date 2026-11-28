@@ -529,6 +529,26 @@ test("coming back to Bosh resumes setup where it was, naming what's left", async
   expect(within(screen.getByRole("navigation", { name: "Setup" })).getByRole("link", { name: /Done: Server/ })).toBeTruthy();
 });
 
+test("a progress check that fails once is asked again at the next page, and setup resumes (#223)", async () => {
+  let fails = 1;
+  midway(
+    { at: "libraries", done: ["server"] },
+    {
+      "GET /api/v1/server/setup": () =>
+        fails-- > 0
+          ? { status: 500, body: { code: "internal", message: "Something went wrong." } }
+          : { status: 200, body: { at: "libraries", done: ["server"], skipped: [], finished: false, docker: false } },
+    },
+  );
+  const user = userEvent.setup();
+  start("/");
+  // The pages show, rather than wait.
+  expect(await screen.findByRole("heading", { name: "Nothing to watch yet" })).toBeTruthy();
+  await user.click(screen.getByRole("link", { name: "Settings" }));
+  expect(await screen.findByRole("heading", { name: "Add a library" })).toBeTruthy();
+  expect(at.current).toBe("/setup/libraries");
+});
+
 test("Finish setup later goes Home and stays there for the visit", async () => {
   midway({ at: "libraries" });
   const user = userEvent.setup();

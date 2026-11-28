@@ -4,7 +4,7 @@
 // bar with Home and the library switcher. The same on every page; the page
 // goes in `main`. The shell holds the event stream for the pages in it.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type FocusEvent, type PointerEvent, type ReactNode, type TransitionEvent } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type PointerEvent, type ReactNode, type TransitionEvent } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Link, NavLink, useLocation, useMatch } from "react-router";
@@ -220,6 +220,14 @@ function Sidebar(props: { libraries: Library[]; admin: boolean; collapsed: boole
   // Libraries sharing an icon carry their initials while collapsed.
   const shared = (library: Library) => libraries.filter((other) => kindIcon(other.kind) === kindIcon(library.kind)).length > 1;
   const { rail, toggle, tip, handlers } = useRailTips(collapsed && !tv, moving);
+  // Opening, the logo is drawn at the size it ends at (sidebar.css), so
+  // it's told the room a classic scrollbar takes (Windows), which the
+  // column's width alone doesn't say (#292).
+  useLayoutEffect(() => {
+    const el = rail.current;
+    if (!el || !moving || collapsed) return;
+    el.style.setProperty("--rail-scrollbar", `${Math.max(0, el.offsetWidth - el.clientWidth)}px`);
+  }, [rail, moving, collapsed]);
   return (
     <aside
       ref={rail}

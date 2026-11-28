@@ -141,11 +141,12 @@ function ShortLimits({ profile }: { profile: string }) {
   if (!limits.data || !ratings.data) return null;
   // What applies: its own limits within its main profile's.
   const within = limits.data.within?.limits;
-  const own = within ? clampTo(limits.data.limits, within, ratings.data.items) : limits.data.limits;
+  const now = limits.data.month;
+  const own = within ? clampTo(limits.data.limits, within, ratings.data.items, now) : limits.data.limits;
   // A deleted library's id counts for nothing.
   const known = libraries.data?.items.map((l) => l.id);
   const count = own.libraries?.filter((l) => !known || known.includes(l)).length ?? 0;
-  const age = ageOf(own.age, ratings.data.items);
+  const age = ageOf(own.age, ratings.data.items, now);
   const parts = [
     own.libraries === null ? t("short.everyLibrary") : t("short.libraries", { count }),
     age === null ? t("short.anyRating") : own.age?.how === "rating" ? t("short.upTo", { limit: own.age.rating }) : own.age?.how === "birthday" ? t("short.growing", { age }) : t("short.upTo", { limit: String(age) }),

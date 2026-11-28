@@ -65,10 +65,12 @@ export const ratingsQuery = {
   staleTime: Infinity,
 };
 
-/** The month now, as the server counts it: UTC's (accounts.md#age-limits). */
-export function thisMonth(now = new Date()): { year: number; month: number } {
-  return { year: now.getUTCFullYear(), month: now.getUTCMonth() + 1 };
-}
+/**
+ * A month of a year, January being 1. This month, as the server counts it
+ * (in its time zone, accounts.md#age-limits), comes with the limits:
+ * their `month`.
+ */
+export type Month = { year: number; month: number };
 
 /** The age a rating is for, if the table knows it. */
 export function ratingAge(systems: readonly RatingSystem[], country: string, rating: string): number | null {
@@ -78,13 +80,13 @@ export function ratingAge(systems: readonly RatingSystem[], country: string, rat
 }
 
 /** A birthday's age in `now`: going up on the first of the month, none from 21 on. */
-export function birthdayAge(month: number, year: number, now = thisMonth()): number | null {
+export function birthdayAge(month: number, year: number, now: Month): number | null {
   const age = Math.max(0, now.year - year - (now.month < month ? 1 : 0));
   return age < AGE_AT_MOST ? age : null;
 }
 
 /** The age a limit holds a profile to, or null for none. A rating the table doesn't know holds to all ages, as the server reads it. */
-export function ageOf(age: AgeLimit | null | undefined, systems: readonly RatingSystem[], now = thisMonth()): number | null {
+export function ageOf(age: AgeLimit | null | undefined, systems: readonly RatingSystem[], now: Month): number | null {
   if (!age) return null;
   switch (age.how) {
     case "age":
@@ -97,7 +99,7 @@ export function ageOf(age: AgeLimit | null | undefined, systems: readonly Rating
 }
 
 /** When a birthday's limit next goes up: the first of the birth month, and to what (none once it ends). */
-export function nextBirthday(month: number, year: number, now = thisMonth()): { at: Date; to: number | null } | null {
+export function nextBirthday(month: number, year: number, now: Month): { at: Date; to: number | null } | null {
   const age = birthdayAge(month, year, now);
   if (age === null) return null;
   const nextYear = now.month < month ? now.year : now.year + 1;
@@ -187,7 +189,7 @@ export function noLimits(): Limits {
  * values in storage; a main profile's next change narrows them all, since
  * the server refuses the change otherwise.
  */
-export function clampTo(own: Limits, top: Limits, systems: readonly RatingSystem[], now = thisMonth()): Limits {
+export function clampTo(own: Limits, top: Limits, systems: readonly RatingSystem[], now: Month): Limits {
   const out: Limits = { ...own, live_tv: { ...own.live_tv } };
   if (top.libraries) {
     // Only ever narrower: none in common stays none, never all of the main profile's.

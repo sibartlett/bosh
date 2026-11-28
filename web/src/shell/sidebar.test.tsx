@@ -1,6 +1,8 @@
 // Collapsing the sidebar to its icons (DESIGN.md#the-shell, "Collapsing the sidebar").
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { me, serve, start, type Handler } from "../testing";
 import { forgetShellShown } from "./Shell";
@@ -84,6 +86,24 @@ test("the control collapses the sidebar to its icons and opens it again, kept in
   await user.click(within(sidebar).getByRole("button", { name: "Expand sidebar" }));
   expect(collapsed()).toBe(false);
   expect(localStorage.getItem("bosh-sidebar")).toBe("expanded");
+});
+
+test("opening, the logo is told a classic scrollbar's room, so it ends at the size it moved at (#292)", async () => {
+  media.reduce = false;
+  localStorage.setItem("bosh-sidebar", "collapsed");
+  signedIn();
+  const user = userEvent.setup();
+  start();
+  const sidebar = await screen.findByRole("complementary", { name: "Sidebar" });
+  // A 170px column with a 17px scrollbar, as on Windows.
+  vi.spyOn(sidebar, "offsetWidth", "get").mockReturnValue(170);
+  vi.spyOn(sidebar, "clientWidth", "get").mockReturnValue(153);
+  await user.click(within(sidebar).getByRole("button", { name: "Expand sidebar" }));
+  expect(shell().dataset.railMoving).toBe("");
+  expect(sidebar.style.getPropertyValue("--rail-scrollbar")).toBe("17px");
+  // The open column's width, less the padding and that room, holds the logo as it moves.
+  const css = readFileSync(fileURLToPath(import.meta.url).replace(/sidebar\.test\.tsx$/, "sidebar.css"), "utf8");
+  expect(css).toMatch(/\[data-rail-moving\] \.rail-head \.brand-logo \{\s*max-width: calc\(var\(--rail-width\) - 48px - var\(--rail-scrollbar, 0px\)\);/);
 });
 
 test("libraries sharing an icon carry their initials", async () => {

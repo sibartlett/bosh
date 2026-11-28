@@ -118,6 +118,8 @@ export function showProfileLook(profile: string, look: Appearance) {
 /** Signed out: the next page load starts at Bosh's own, not the last profile's. */
 export function dropLook() {
   current = boshLook;
+  // No one signed in: a save let go later draws and keeps nothing.
+  signedIn = undefined;
   try {
     localStorage.removeItem(key);
   } catch {
@@ -125,16 +127,17 @@ export function dropLook() {
   }
 }
 
-/** A page before a profile is chosen: Bosh's own while it shows, whatever was drawn before. */
-export function useBeforeProfile() {
+/** A page before a profile is chosen: Bosh's own while it shows (and `on`), whatever was drawn before. */
+export function useBeforeProfile(on = true) {
   useLayoutEffect(() => {
+    if (!on) return;
     before += 1;
     paint();
     return () => {
       before -= 1;
       paint();
     };
-  }, []);
+  }, [on]);
 }
 
 /** Forgets the kept look, as a fresh browser would: for tests. */

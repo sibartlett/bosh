@@ -171,9 +171,10 @@ impl AwayQuality {
 }
 
 /// A month: the year, and 1 to 12.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, ToSchema)]
 pub struct Month {
     pub year: i64,
+    #[schema(minimum = 1, maximum = 12)]
     pub month: u8,
 }
 

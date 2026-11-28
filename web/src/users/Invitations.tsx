@@ -23,8 +23,8 @@ import {
   ratingFor,
   ratingsQuery,
   startingCountry,
-  thisMonth,
   useServerCountry,
+  type Month,
   type RatingSystem,
   type ShowMode,
 } from "../limits/data";
@@ -34,6 +34,11 @@ import { librariesQuery } from "../shell/Shell";
 import { Badge, Button, buttonClass, cx, Field, Icon, Notice, NumberStepper, Problem, Skeleton, Switch } from "../ui";
 import { accountsQuery, invitationsQuery, isOwner, mayManage, nameOf, ownerName, type Invitation, type InvitationLimits } from "./data";
 import { AddProfileDialog, UsersTabs } from "./parts";
+
+/** The month an invitation's birthday is read against: UTC, as the server checks invitations (#343). */
+function invitationMonth(now = new Date()): Month {
+  return { year: now.getUTCFullYear(), month: now.getUTCMonth() + 1 };
+}
 
 const back = (label: string) => ({ to: "/settings/users/invitations", label });
 
@@ -52,7 +57,7 @@ function ageText(limits: InvitationLimits): string {
   if (age.kind === "age") return tText("users:invitations.upToAge", { age: age.age });
   if (age.kind === "birthday") {
     const born = date(Date.UTC(age.year, age.month - 1, 1), { month: "long", year: "numeric", timeZone: "UTC" });
-    const now = birthdayAge(age.month, age.year);
+    const now = birthdayAge(age.month, age.year, invitationMonth());
     return now === null ? tText("users:invitations.bornNoLimit", { born, most: AGE_AT_MOST }) : tText("users:invitations.bornUpTo", { born, age: now });
   }
   return tText("users:invitations.upToRating", { rating: age.rating, country: countryName(age.country) });
@@ -287,8 +292,8 @@ function Form(props: { me: Me; systems: RatingSystem[]; labels: string[]; librar
     ) ?? "",
     age: 12,
     // Twelve years ago this month, as a profile's birthday starts.
-    month: thisMonth().month,
-    year: thisMonth().year - 12,
+    month: invitationMonth().month,
+    year: invitationMonth().year - 12,
     hidden: [],
     shown: [],
     show: "as_well",
@@ -532,6 +537,7 @@ function InviteAge(props: { draft: Draft; systems: RatingSystem[]; error?: strin
           means={t("new.birthdayMeans")}
           above={() => false}
           main={null}
+          now={invitationMonth()}
           onChange={(value, words) => {
             if (value.how !== "birthday") return;
             props.onChange({ month: value.month, year: value.year });

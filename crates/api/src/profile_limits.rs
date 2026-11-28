@@ -138,6 +138,9 @@ pub(crate) struct ProfileLimitsInfo {
     /// when they cap it.
     #[serde(skip_serializing_if = "Option::is_none")]
     within: Option<MainLimits>,
+    /// This month as limits read it, in the server's time zone: a
+    /// birthday's age goes up as it begins (accounts.md#age-limits).
+    month: limits::Month,
 }
 
 /// The limits a profile's own stay within.
@@ -175,6 +178,7 @@ async fn limits_info(state: &AppState, viewer: &Viewer, asking: &Asking) -> Resu
         rating_unknown: rating_unknown(&limits),
         limits,
         within,
+        month: state.seer.limits().now(),
     })
 }
 

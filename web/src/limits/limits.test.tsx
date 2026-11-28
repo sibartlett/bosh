@@ -89,6 +89,15 @@ test("an age limit comes down to an age, however it's set", () => {
   expect(ratingFor(systems[0], 0)).toBe("U");
 });
 
+test("a birthday's age goes up as its month begins in the server's time zone, as the server says it (#223)", async () => {
+  // Still February in the browser (and in UTC); March already where the server is.
+  vi.setSystemTime(new Date("2027-02-28T10:00:00Z"));
+  signedIn(limitsServer(KIDS, { age: { how: "birthday", month: 3, year: 2017 } }, { month: { year: 2027, month: 3 } }).routes);
+  start(kidsPage);
+  expect(await screen.findByText("Kids is held to age 10.")).toBeTruthy();
+  expect(screen.getByText("11 on March 1, 2028, and the limit ends at 21.")).toBeTruthy();
+});
+
 test("the labels' summary leaves idle labels out", () => {
   expect(labelsLine({ hidden: [], shown: [], show: "as_well" }, true)).toBeNull();
   expect(labelsLine({ hidden: ["Scary"], shown: ["Family Night"], show: "as_well" }, true)).toBe("Hides 1 label · Shows 1 past the age limit");
