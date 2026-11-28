@@ -128,15 +128,30 @@ pub(crate) struct CollectionList {
 /// it's renamed.
 pub(crate) fn title_of(collection: &Collection, language: Lang) -> String {
     match &collection.builtin {
-        Some(builtin) if !collection.renamed => language.t(&format!("builtIn.{builtin}")),
+        Some(builtin) if !collection.renamed => {
+            built_in_key(builtin).map_or_else(|| collection.title.clone(), |k| language.t(k))
+        }
         _ => collection.title.clone(),
     }
+}
+
+/// A built-in collection's or category's name, as a key.
+fn built_in_key(builtin: &str) -> Option<&'static str> {
+    Some(match builtin {
+        "recently_added" => "builtIn.recently_added",
+        "recently_released" => "builtIn.recently_released",
+        "top_rated" => "builtIn.top_rated",
+        "top_unwatched" => "builtIn.top_unwatched",
+        "highlights" => "builtIn.highlights",
+        "box_sets" => "builtIn.box_sets",
+        _ => return None,
+    })
 }
 
 fn category_info(category: catalog::Category, language: Lang) -> CategoryInfo {
     let title = match (&category.title, &category.builtin) {
         (Some(title), _) => title.clone(),
-        (None, Some(builtin)) => language.t(&format!("builtIn.{builtin}")),
+        (None, Some(builtin)) => built_in_key(builtin).map(|k| language.t(k)).unwrap_or_default(),
         (None, None) => String::new(),
     };
     CategoryInfo { id: category.id, title, builtin: category.builtin }

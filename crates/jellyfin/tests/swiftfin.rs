@@ -1708,3 +1708,77 @@ async fn swiftfin_favorites_are_my_list_and_likes_are_ratings() {
     let hidden = s.send(Method::POST, &format!("/UserFavoriteItems/{}", hex(severance)), None, Some(&token)).await;
     assert_eq!(hidden.status(), StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn collections_and_playlists_are_box_sets_and_playlists() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let (severance, bluey) = (work(&s.db, "show", "Severance").await, work(&s.db, "show", "Bluey").await);
+    let episode = work(&s.db, "episode", "Half Loop").await;
+    let views = s.items(&token, &format!("/UserViews?userId={user}")).await;
+    assert!(!names(&views).contains(&"Collections"), "the built-in ones aren't box sets");
+    assert!(!names(&views).contains(&"Playlists"), "no playlists yet");
+
+    // A collection made as Jellyfin makes one: by an administrator's token.
+    let uri = format!("/Collections?name=Favourites&ids={},{}", hex(bluey), hex(severance));
+    let made = s.send(Method::POST, &uri, None, Some(&token)).await;
+    assert_eq!(made.status(), StatusCode::OK);
+    let made = json(made).await;
+    let collection = made["Id"].as_str().unwrap().to_owned();
+    let views = s.items(&token, &format!("/UserViews?userId={user}")).await;
+    let view = views.iter().find(|v| v["Name"] == "Collections").unwrap();
+    assert_eq!(view["CollectionType"], "boxsets");
+    let sets = s.items(&token, &format!("/Items?ParentId={}", view["Id"].as_str().unwrap())).await;
+    assert_eq!(names(&sets), ["Favourites"]);
+    assert_eq!(sets[0]["Type"], "BoxSet");
+    assert_eq!(sets[0]["ChildCount"], 2);
+    let found = s.items(&token, "/Items?includeItemTypes=BoxSet&recursive=true&searchTerm=fav").await;
+    assert_eq!(names(&found), ["Favourites"]);
+    let inside = s.items(&token, &format!("/Items?ParentId={collection}")).await;
+    assert_eq!(names(&inside), ["Bluey", "Severance"]);
+    let taken = s
+        .send(Method::DELETE, &format!("/Collections/{collection}/Items?ids={}", hex(bluey)), None, Some(&token))
+        .await;
+    assert_eq!(taken.status(), StatusCode::NO_CONTENT);
+    assert_eq!(names(&s.items(&token, &format!("/Items?ParentId={collection}")).await), ["Severance"]);
+    let opened = s.get(&token, &format!("/Users/{user}/Items/{collection}")).await;
+    check_item(&opened);
+    assert_eq!(opened["Type"], "BoxSet");
+    let kept: String = sqlx::query_scalar("SELECT kept_by_name FROM collections WHERE kept_by IS NOT NULL")
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    assert_eq!(kept, "Swiftfin tvOS", "kept by the token, named as its app is");
+
+    // A playlist, from a body as Swiftfin sends it.
+    let body = json!({ "Name": "Weekend", "Ids": [hex(episode), hex(bluey)], "UserId": user, "MediaType": "Video" });
+    let made = s.send(Method::POST, "/Playlists", Some(body), Some(&token)).await;
+    assert_eq!(made.status(), StatusCode::OK);
+    let playlist = json(made).await["Id"].as_str().unwrap().to_owned();
+    let views = s.items(&token, &format!("/UserViews?userId={user}")).await;
+    let view = views.iter().find(|v| v["Name"] == "Playlists").unwrap();
+    assert_eq!(view["CollectionType"], "playlists");
+    let lists = s.items(&token, &format!("/Items?ParentId={}", view["Id"].as_str().unwrap())).await;
+    assert_eq!(lists[0]["Type"], "Playlist");
+    let entries = s.items(&token, &format!("/Playlists/{playlist}/Items?userId={user}")).await;
+    assert_eq!(names(&entries), ["Half Loop", "Bluey"]);
+    let last = entries[1]["PlaylistItemId"].as_str().unwrap().to_owned();
+    let moved = s.send(Method::POST, &format!("/Playlists/{playlist}/Items/{last}/Move/0"), None, Some(&token)).await;
+    assert_eq!(moved.status(), StatusCode::NO_CONTENT);
+    let entries = s.items(&token, &format!("/Playlists/{playlist}/Items")).await;
+    assert_eq!(names(&entries), ["Bluey", "Half Loop"]);
+    let added =
+        s.send(Method::POST, &format!("/Playlists/{playlist}/Items?ids={}", hex(severance)), None, Some(&token)).await;
+    assert_eq!(added.status(), StatusCode::NO_CONTENT);
+    let dto = s.get(&token, &format!("/Playlists/{playlist}")).await;
+    assert_eq!(dto["ItemIds"].as_array().unwrap().len(), 3);
+    assert_eq!(dto["OpenAccess"], false);
+    let removed =
+        s.send(Method::DELETE, &format!("/Playlists/{playlist}/Items?entryIds={last}"), None, Some(&token)).await;
+    assert_eq!(removed.status(), StatusCode::NO_CONTENT);
+    let entries = s.items(&token, &format!("/Items?ParentId={playlist}")).await;
+    assert_eq!(names(&entries), ["Half Loop", "Severance"]);
+    let shared =
+        s.send(Method::POST, &format!("/Playlists/{playlist}"), Some(json!({ "IsPublic": true })), Some(&token)).await;
+    assert_eq!(shared.status(), StatusCode::BAD_REQUEST);
+}

@@ -387,11 +387,11 @@ show or season are listed from the show, as [Shows](#shows) says.
   first five of the cast, genres, years near), in one query.
 - **Search** by `IncludeItemTypes`, as Swiftfin searches each type:
   movies, shows, episodes, and (for profiles that watch Live TV) channels
-  and programs. `BoxSet` answers none.
+  and programs; `BoxSet` and `Playlist` find collections and the
+  profile's playlists by name.
 - **Not yet**: extras and trailers (`SpecialFeatures`, `LocalTrailers`,
-  `RemoteTrailers`) and collections (`BoxSet`) answer none, since the
-  catalog has none yet; `IsKids` and the like wait for the catalog to
-  know them.
+  `RemoteTrailers`) answer none, since the catalog has none yet; `IsKids`
+  and the like wait for the catalog to know them.
 - **`/Localization/Cultures`**: the languages with a two-letter code,
   named in English, with their three-letter codes.
 
@@ -951,6 +951,26 @@ As Pley does it:
   edited.
 - Collections are a library's, made and changed only with a `manage`
   token.
+- Built: a **Collections** view (`CollectionFolder`, `CollectionType`
+  `boxsets`) holding each collection the profile sees as a `BoxSet`, its
+  built-in ones (Recently Added and the rest) apart, and a **Playlists**
+  view (`ManualPlaylistsFolder`, `CollectionType` `playlists`) holding the
+  profile's playlists as `Playlist`s, each view listed only where it has
+  something. `/Items?ParentId=` a view, a box set or a playlist lists it
+  (a box set in its order, a playlist's entries with their
+  `PlaylistItemId`), as does `IncludeItemTypes=BoxSet` or `Playlist`
+  alone; a box set's or playlist's `Primary` picture is its first work's
+  poster. `POST /Collections?name&ids&parentId`, and `POST` and `DELETE
+  /Collections/{id}/Items?ids`, answer as Jellyfin does (`{"Id"}`, then
+  `204`); until tokens have scopes (phase 1c) they take an
+  administrator's profile's token, and a collection made here is kept by
+  that token, named as its app is
+  ([catalog.md](catalog.md#collections-and-playlists)). `POST
+  /Playlists` (query or `CreatePlaylistDto` body), `GET` and `POST
+  /Playlists/{id}` (`PlaylistDto`, `UpdatePlaylistDto`), `GET`, `POST`
+  (`ids`, `position`) and `DELETE` (`entryIds`) `/Playlists/{id}/Items`,
+  `POST /Playlists/{id}/Items/{entry}/Move/{index}`, and
+  `/Playlists/{id}/Users` (nobody else) are answered too.
 - Metadata and pictures are edited only with a `manage` token, each edit
   saved as an `owner` value, so refreshes keep it
   ([catalog.md](catalog.md#metadata)). Fields the catalog doesn't keep

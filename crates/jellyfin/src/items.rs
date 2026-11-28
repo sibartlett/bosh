@@ -352,6 +352,10 @@ impl Folder<'_> {
 }
 
 impl Item {
+    pub(crate) fn name(&self) -> &str {
+        &self.name
+    }
+
     /// The item's id, as apps are given it.
     pub(crate) fn hex_id(&self) -> &str {
         &self.id

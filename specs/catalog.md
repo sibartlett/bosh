@@ -609,6 +609,30 @@ Kept per profile, on works, never on copies or files:
   Plex) is shown to administrators only; others read a collection's
   name, summary and works, and, for a rule about the person looking,
   that it's made for whoever is looking.
+- **Kept by a tool**: a collection made through the Jellyfin-compatible
+  API remembers the token that made it and the token's name; it stays
+  editable, and the editor says the tool puts it back at its next run.
+- **Box sets** are kept per movie with its metadata (TMDB's
+  `belongs_to_collection`), and each movie library holds a collection of
+  each box set its movies are in, in release order, in the Box sets
+  category, brought up to date as metadata is written and after each
+  match. Turning "Make collections from TMDB" off removes them; one an
+  administrator deletes is made again at the next match while it's on.
+- Built: the tables (`collections`, `collection_categories`,
+  `collection_works`, `playlists`, `playlist_entries`, `work_box_sets`),
+  in backups as every table is; a removed profile's playlists go with
+  it. Routes: `/api/v1/libraries/{id}/collections`,
+  `/api/v1/collections/{id}` (and `/works`, `/works/{work}`,
+  `/works/{work}/position`), `/api/v1/libraries/{id}/collection-categories`,
+  `/api/v1/collection-categories/{id}`, `/api/v1/works/{id}/collections`,
+  `/api/v1/playlists` (and `/{id}`, `/{id}/entries`,
+  `/{id}/entries/{entry}`, `/{id}/entries/{entry}/position`),
+  `/api/v1/works/{id}/playlists`, and
+  `POST /api/v1/playback/{session}/queue/playlist`, which saves Up next
+  as a playlist ("Up next, Friday") and leaves the queue as it is. A
+  whole show in a playlist is one entry, playing on from the profile's
+  next episode. Playing a collection or a playlist, or queueing one,
+  takes its id as the queue's source.
 
 
 ### Smart rules
@@ -637,7 +661,7 @@ listed, so its works follow the library:
 - **Labels** in a rule are for those who see labels: administrators and
   an account's main profile ([accounts.md](accounts.md#limits)). Saving
   a playlist rule with a label condition from any other profile answers
-  `400` naming the field, and the builder doesn't offer it.
+  `422` naming the condition, and the builder doesn't offer it.
 - **Checking** names what's wrong, so the editor can draw it on the
   condition: a field or operator the kind doesn't have, a value missing,
   a person or tag not found (with the nearest names this server has: "No
@@ -647,6 +671,20 @@ listed, so its works follow the library:
   profile asking, or for another profile an administrator names (as
   What … sees does, [accounts.md](accounts.md#limits)), with the first
   works.
+- **The format**, version 1: `{"version": 1, "kind": "movie", "match":
+  {"all": [...]}, "sort": {"by": "added", "descending": true}, "limit":
+  20}`, where `match` is a group, `{"all": [...]}` or `{"any": [...]}`,
+  holding conditions `{"field", "op", "values": [...], "unit"}` and
+  groups. A refused rule answers `422` with `details.condition` (the
+  condition's place, its index in each group from the outermost),
+  `details.part` (`field`, `op`, `values`, `unit`, `kind`, `sort`,
+  `limit`) and `details.suggestion` (the nearest name, where there's one).
+- Built: rules of movies, shows and episodes (`catalog::rules`), with
+  every field above but the viewer's "rated" as a number (`my_rating`:
+  is, at least, at most, between, set, not set); each condition is found
+  on its own and the groups join them, then the listings' query sorts,
+  limits and applies the profile's limits. Seasons, artists, albums and
+  tracks wait for their listings. `POST /api/v1/rules/count` counts.
 
 
 ## Home and rows
@@ -683,7 +721,10 @@ like any other (and can make again):
 | Top Unwatched | Top Rated, unwatched by the viewer | Nowhere, until moved |
 
 Music and audiobook libraries have Recently Added only. Built-in names
-are in each profile's language until an administrator renames them.
+are in each profile's language until an administrator renames them. Built
+for movie and show libraries: each library's are made once (at its
+making, or at the server's start for libraries from before), and one
+deleted stays deleted until New collection makes it again.
 
 ### Pinned rows
 
@@ -697,6 +738,13 @@ are in each profile's language until an administrator renames them.
   ([People's data](#peoples-data)).
 - A row shows its first 30 works the viewer may see, and opens the whole
   collection.
+- Built: `GET` and `PUT /api/v1/rows/home` and
+  `/api/v1/libraries/{id}/rows` (administrators; `PUT` sends every
+  collection to be a row, in order), and `GET /api/v1/libraries/{id}/home`.
+  Collections of one name on Home follow each other in their rows'
+  order, each work once (they're not yet merged by a shared sort). A
+  library of a kind without built-in collections (music and the rest,
+  until they have them) keeps its Recently Added row on Home.
 
 ### Next up
 

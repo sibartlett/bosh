@@ -240,7 +240,6 @@
       "noSuchCategory": "That isn't one of the library's categories.",
       "tooManyCategories": "The library has as many categories as it can.",
       "categoryThere": "The library has a category with that name already.",
-      "kept": "{{name}} keeps this collection, and puts it back at its next run.",
       "notKept": "The change couldn't be kept.",
       "notAChange": "The body isn't a change to a collection.",
       "notWorks": "Send the works as a list of ids.",
@@ -257,7 +256,6 @@
       "smart": "A smart playlist's works come from its rule.",
       "notPlayable": "A playlist holds movies, shows, episodes, tracks and books.",
       "notAChange": "The body isn't a change to a playlist.",
-      "notKept": "The change couldn't be kept.",
       "nothingQueued": "Up next is empty."
     }
   },
@@ -388,7 +386,8 @@
     "notALike": "Say whether it's liked, with Likes true or false.",
     "collections": "Collections",
     "playlists": "Playlists",
-    "collectionLibrary": "Say which library the collection is in, or give it a work from one."
+    "collectionLibrary": "Say which library the collection is in, or give it a work from one.",
+    "playlistsOwn": "A playlist is its profile's alone: it can't be shared."
   },
   "remote": {
     "notThere": "That player isn't there any more.",

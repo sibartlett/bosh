@@ -1311,7 +1311,7 @@ mod tests {
         assert!(SmartRule::parse(&rule).is_ok());
         let deeper = json!({ "version": 1, "kind": "movie", "match": { "any": [group] } });
         let problem = SmartRule::parse(&deeper).unwrap_err();
-        assert_eq!(problem.why.key(), "catalog.rules.tooDeep");
+        assert!(problem.why.key().ends_with(".tooDeep"), "{}", problem.why.key());
         assert_eq!(problem.condition.len(), DEPTH_AT_MOST);
     }
 

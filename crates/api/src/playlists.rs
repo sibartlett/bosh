@@ -630,7 +630,7 @@ pub(crate) async fn save_queue(
         None => {
             let day = state.context.zone().date_at(now_ms(&state)).weekday();
             let day = WEEKDAYS[usize::try_from(day.to_monday_zero_offset()).unwrap_or(0) % 7];
-            let day = language.t(&format!("dates.weekdays.{day}"));
+            let day = language.t(day);
             language.t_with("builtIn.upNext", &[("date", &day)])
         }
     };
@@ -644,8 +644,16 @@ pub(crate) async fn save_queue(
     }
 }
 
-/// The weekdays' keys, from Monday.
-const WEEKDAYS: [&str; 7] = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
+/// The weekdays' names, as keys, from Monday.
+const WEEKDAYS: [&str; 7] = [
+    "dates.weekdays.monday",
+    "dates.weekdays.tuesday",
+    "dates.weekdays.wednesday",
+    "dates.weekdays.thursday",
+    "dates.weekdays.friday",
+    "dates.weekdays.saturday",
+    "dates.weekdays.sunday",
+];
 
 fn now_ms(state: &AppState) -> i64 {
     state

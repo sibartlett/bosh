@@ -42,7 +42,7 @@ pub(crate) fn routes() -> Router<Jellyfin> {
         .route("/playlists/{id}/items", get(playlist_items).post(add_to_playlist).delete(remove_from_playlist))
         .route("/playlists/{id}/items/{entry}/move/{index}", post(move_in_playlist))
         .route("/playlists/{id}/users", get(playlist_users))
-        .route("/playlists/{id}/users/{user}", get(playlist_user).post(share).delete(share))
+        .route("/playlists/{id}/users/{user}", get(playlist_user).post(share).delete(unshare))
 }
 
 /// The box sets the caller sees: the collections of the libraries it sees,
@@ -220,6 +220,9 @@ pub(crate) async fn items(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfResu
         }
         if asked.iter().any(|t| t == "playlist") {
             items.extend(playlist_items_of(jellyfin, caller).await?);
+        }
+        if let Some(term) = q.get("SearchTerm").map(str::to_lowercase) {
+            items.retain(|i| i.name().to_lowercase().contains(&term));
         }
         return Ok(Some(paged(items, q).into_response()));
     }
@@ -429,6 +432,9 @@ async fn create_playlist(
     if let Some(user) = q.get("userId").or_else(|| body.str("UserId")) {
         check_user(&caller, user)?;
     }
+    if shares(&body) {
+        return Err(JfError::BadRequest("jellyfin.playlistsOwn"));
+    }
     let name = q.get("name").or_else(|| body.str("Name")).unwrap_or_default().to_owned();
     let works = listed_ids(&q, &body);
     let made = jellyfin
@@ -470,7 +476,7 @@ async fn get_playlist(
 }
 
 /// `POST /Playlists/{id}` (`UpdatePlaylistDto`): its name, and with `Ids`
-/// its works, all of them in that order. Sharing is left as it is: a
+/// its works, all of them in that order. Sharing it answers `400`: a
 /// playlist is its profile's alone.
 async fn update_playlist(
     State(jellyfin): State<Jellyfin>,
@@ -479,6 +485,9 @@ async fn update_playlist(
     body: Body,
 ) -> JfResult<StatusCode> {
     let playlist = own(&jellyfin, &caller, &id).await?;
+    if shares(&body) {
+        return Err(JfError::BadRequest("jellyfin.playlistsOwn"));
+    }
     let catalog = &jellyfin.inner.catalog;
     let access = &caller.limits.access;
     if let Some(name) = body.str("Name") {
@@ -589,12 +598,29 @@ async fn playlist_user(
 }
 
 /// Sharing a playlist with another user: playlists are their profile's
-/// alone, so it's refused.
+/// alone, so it's refused with `400`.
 async fn share(
     State(jellyfin): State<Jellyfin>,
     caller: Caller,
     Path((id, _user)): Path<(String, String)>,
 ) -> JfResult<StatusCode> {
     own(&jellyfin, &caller, &id).await?;
-    Err(JfError::Forbidden)
+    Err(JfError::BadRequest("jellyfin.playlistsOwn"))
+}
+
+/// Taking another user off a playlist: nobody else is on it.
+async fn unshare(
+    State(jellyfin): State<Jellyfin>,
+    caller: Caller,
+    Path((id, _user)): Path<(String, String)>,
+) -> JfResult<StatusCode> {
+    own(&jellyfin, &caller, &id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Whether a create or an update asks to share the playlist, which is
+/// refused: a playlist is its profile's alone.
+fn shares(body: &Body) -> bool {
+    body.flag("IsPublic") == Some(true)
+        || matches!(body.get("Users"), Some(serde_json::Value::Array(users)) if !users.is_empty())
 }
