@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT pp.bytes, pp.updated FROM profile_pictures pp JOIN profiles p ON p.id = pp.profile_id\n             WHERE pp.profile_id = ?1 AND (?2 IS NULL OR p.account_id = ?2)",
+  "describe": {
+    "columns": [
+      {
+        "name": "bytes",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "profile_pictures",
+            "name": "bytes"
+          }
+        }
+      },
+      {
+        "name": "updated",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "profile_pictures",
+            "name": "updated"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "5cefec77865df865985834e6528f82f64f39bb96b5b3f49268d34e64d5b63ce5"
+}

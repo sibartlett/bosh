@@ -17,10 +17,12 @@
 //! server's own port, in front of the server's API and web client
 //! ([`Jellyfin::in_front_of`]), for the paths only Jellyfin's API has.
 
+mod browse;
 mod client;
 pub mod discovery;
 mod ids;
 mod items;
+mod languages;
 mod live_tv;
 mod play;
 mod profile;
@@ -177,6 +179,8 @@ struct Inner {
     /// Held while a timer or series timer is made, so two taps at once
     /// make one rule.
     making_rules: tokio::sync::Mutex<()>,
+    /// Each token's shuffle, for paging a random order.
+    seeds: Mutex<browse::Seeds>,
 }
 
 impl Jellyfin {
@@ -218,6 +222,7 @@ impl Jellyfin {
                 live: Mutex::default(),
                 recordings: OnceLock::new(),
                 making_rules: tokio::sync::Mutex::new(()),
+                seeds: Mutex::default(),
             }),
         }
     }
@@ -290,6 +295,7 @@ impl Jellyfin {
             .merge(users::routes())
             .merge(quick_connect::routes())
             .merge(items::routes())
+            .merge(browse::routes())
             .merge(shows::routes())
             .merge(live_tv::routes())
             .merge(play::routes())
@@ -411,6 +417,8 @@ pub(crate) enum JfError {
     NotFound,
     /// Why, as a key of the server's catalogs (`crates/i18n/locales`).
     BadRequest(&'static str),
+    /// Bad, saying why with words to fill in.
+    BadRequestWhy(Text),
     /// Too many attempts: try again after this many seconds.
     TooMany(u64),
     Unavailable(Text),
@@ -433,6 +441,7 @@ impl IntoResponse for JfError {
             Self::ForbiddenWhy(why) => (StatusCode::FORBIDDEN, Some(Text::new(why))),
             Self::NotFound => (StatusCode::NOT_FOUND, None),
             Self::BadRequest(why) => (StatusCode::BAD_REQUEST, Some(Text::new(why))),
+            Self::BadRequestWhy(why) => (StatusCode::BAD_REQUEST, Some(why)),
             Self::TooMany(_) => (StatusCode::TOO_MANY_REQUESTS, Some(Text::new("jellyfin.tooManyAttempts"))),
             Self::Unavailable(why) => (StatusCode::SERVICE_UNAVAILABLE, Some(why)),
             Self::Internal => (StatusCode::INTERNAL_SERVER_ERROR, None),

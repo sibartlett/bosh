@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE jellyfin_tokens SET app_password_id = NULL WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "8c6bad6121ba870b70afbda57d4e4d24343bfcb2730d700f7fbfb1f1ed13bfe3"
+}

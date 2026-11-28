@@ -281,6 +281,7 @@
     "bodyTooLarge": "The body is too large.",
     "notJson": "The body must be JSON.",
     "busy": "The server is busy. Try again in a moment.",
+    "mainProfileOnly": "Only the account's main profile changes its password.",
     "notPlayable": "No copy of this plays now.",
     "noVideoConversion": "This server doesn't convert video, and no copy plays as it is.",
     "noConversion": "This profile plays only files as they are, and no copy plays as it is.",

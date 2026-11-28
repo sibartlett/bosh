@@ -818,6 +818,7 @@ async fn channels(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfR
         kinds: kinds(&asked),
         offset,
         limit: asked.limit(live::APP_CHANNELS_AT_MOST),
+        search: None,
     };
     let live = tuning.live();
     let page = live.app_channels(&seeing, &query).await.map_err(failed)?;
@@ -835,6 +836,56 @@ async fn channels(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfR
         .map(|c| {
             let on = now.remove(&c.id).map(|p| program_item(&jellyfin, &p, &extras));
             channel_item(&jellyfin, c, on)
+        })
+        .collect();
+    let total = usize::try_from(page.total).unwrap_or(0);
+    Ok(Json(QueryResult::new(items, total, usize::try_from(offset).unwrap_or(0))))
+}
+
+/// Channels, or programs on now or later, whose name has `term` (in lower
+/// case) in it, a page at a time, for `/Items`' search: none for a profile
+/// that doesn't watch Live TV.
+pub(crate) async fn search(
+    jellyfin: &Jellyfin,
+    caller: &Caller,
+    programs: bool,
+    term: String,
+    offset: u32,
+    limit: u32,
+) -> JfResult<Json<QueryResult<LiveItem>>> {
+    let (Some(tuning), Some(seeing)) = (jellyfin.tuning(), seeing(caller)) else {
+        return Ok(Json(QueryResult::new(Vec::new(), 0, 0)));
+    };
+    if programs {
+        let query = ProgramQuery {
+            channels: guide_channels(tuning, &seeing, &Asked { q: &Q::default(), body: None }).await?,
+            aired: Some(false),
+            offset,
+            limit: limit.clamp(1, live::APP_PROGRAMS_AT_MOST),
+            search: Some(term),
+            ..ProgramQuery::default()
+        };
+        return answer_programs(jellyfin, caller, tuning, &seeing, &query).await;
+    }
+    let query = AppChannelQuery {
+        chosen_only: chosen_only(tuning).await?,
+        offset,
+        limit: limit.clamp(1, live::APP_CHANNELS_AT_MOST),
+        search: Some(term),
+        ..AppChannelQuery::default()
+    };
+    let live = tuning.live();
+    let page = live.app_channels(&seeing, &query).await.map_err(failed)?;
+    let ids: Vec<Uuid> = page.items.iter().map(|c| c.id).collect();
+    let mut now = live.programs_at(&ids, now_ms(jellyfin)).await.map_err(failed)?;
+    let on_now: Vec<&AppProgram> = now.values().collect();
+    let extras = extras(jellyfin, caller, &on_now).await?;
+    let items: Vec<LiveItem> = page
+        .items
+        .iter()
+        .map(|c| {
+            let on = now.remove(&c.id).map(|p| program_item(jellyfin, &p, &extras));
+            channel_item(jellyfin, c, on)
         })
         .collect();
     let total = usize::try_from(page.total).unwrap_or(0);
@@ -1025,6 +1076,7 @@ async fn programs_of(jellyfin: &Jellyfin, caller: &Caller, asked: &Asked<'_>) ->
         uncounted: asked.flag("EnableTotalRecordCount") == Some(false),
         offset,
         limit: asked.limit(live::APP_PROGRAMS_AT_MOST),
+        search: None,
     };
     answer_programs(jellyfin, caller, tuning, &seeing, &query).await
 }

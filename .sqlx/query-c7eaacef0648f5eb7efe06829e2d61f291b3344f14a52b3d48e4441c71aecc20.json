@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM jellyfin_tokens WHERE account_id = ?1 AND (?2 IS NULL OR id != ?2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "c7eaacef0648f5eb7efe06829e2d61f291b3344f14a52b3d48e4441c71aecc20"
+}

@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "WITH found AS (\n                 SELECT w.id, w.root_id, w.kind, w.year,\n                        COALESCE(w.content_rating, (SELECT s.content_rating FROM works s WHERE s.id = w.root_id)) AS rating\n                 FROM works w\n                 WHERE w.kind IN (SELECT value FROM json_each(?1)) AND w.kind IN ('movie', 'show', 'episode')\n                   AND (w.kind <> 'episode' OR EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id\n                                                       AND c.part_of IS NULL))\n                   AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id\n                               AND (w.kind <> 'episode' OR v.copies > 0)\n                               AND (?3 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?3)))\n                               AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2))))\n                   AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (\n    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'\n                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))\n    AND ((json_extract(r.value, '$.only') = 0\n          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')\n               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))\n         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'\n                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))\n               )\n               SELECT DISTINCT t.kind AS \"what!: String\", t.value AS \"value!: String\" FROM found\n               JOIN work_tags t ON t.work_id IN (found.id, found.root_id) AND t.kind IN ('genre', 'label')\n               UNION SELECT 'year', CAST(year AS TEXT) FROM found WHERE year IS NOT NULL\n               UNION SELECT 'rating', rating FROM found WHERE rating IS NOT NULL\n               UNION SELECT ft.kind, lower(ft.language) FROM found\n               JOIN copies c ON c.work_id = found.id JOIN copy_parts p ON p.copy_id = c.id\n               JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id\n               JOIN file_tracks ft ON ft.file_id = f.id\n               WHERE ft.kind IN ('audio', 'subtitle') AND ft.language IS NOT NULL AND ft.language <> ''\n                 AND (?3 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?3)))\n                 AND (?2 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?2)))\n               UNION SELECT ft.kind, lower(ft.language) FROM found\n               JOIN works cw ON cw.root_id = found.id AND cw.kind = 'episode' AND found.kind = 'show'\n               JOIN copies c ON c.work_id = cw.id JOIN copy_parts p ON p.copy_id = c.id\n               JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id\n               JOIN file_tracks ft ON ft.file_id = f.id\n               WHERE ft.kind IN ('audio', 'subtitle') AND ft.language IS NOT NULL AND ft.language <> ''\n                 AND (?3 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?3)))\n                 AND (?2 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?2)))\n               ORDER BY 1, 2",
+  "describe": {
+    "columns": [
+      {
+        "name": "what!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "work_tags",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "value!: String",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "work_tags",
+            "name": "value"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "8641b4d35baecb338c1222f1aa91c49ef1d02882cbb93ef61c61553f0d59f025"
+}

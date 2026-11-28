@@ -18,7 +18,7 @@ use serde::Serialize;
 
 use crate::client::{Body, Q};
 use crate::ids::{hex, parse};
-use crate::{Caller, Client, Jellyfin, JfError, JfResult, PRODUCT, SERVER_NAME, VERSION};
+use crate::{Caller, Client, Jellyfin, JfError, JfResult, MaybeCaller, PRODUCT, SERVER_NAME, VERSION};
 
 pub(crate) fn routes() -> Router<Jellyfin> {
     Router::new()
@@ -30,7 +30,7 @@ pub(crate) fn routes() -> Router<Jellyfin> {
         .route("/branding/css", get(css))
         .route("/branding/css.css", get(css))
         .route("/plugins", get(none))
-        .route("/localization/cultures", get(none))
+        .route("/localization/cultures", get(crate::languages::cultures))
         .route("/users/authenticatebyname", post(authenticate))
         .route("/users/public", get(public_users))
         .route("/users/me", get(me))
@@ -38,6 +38,17 @@ pub(crate) fn routes() -> Router<Jellyfin> {
         .route("/users/{id}", get(user))
         .route("/sessions/logout", post(logout))
         .route("/displaypreferences/{id}", get(display_preferences).post(accepted))
+        .merge(own_routes())
+}
+
+/// The user's password and picture, in a builder of their own so no one
+/// builder grows too large for a small stack.
+fn own_routes() -> Router<Jellyfin> {
+    Router::new()
+        .route("/users/password", post(change_password))
+        .route("/users/{id}/password", post(change_password_of))
+        .route("/userimage", get(user_image))
+        .route("/users/{id}/images/primary", get(user_image_of))
 }
 
 /// A time as Jellyfin writes them: ISO 8601 in UTC, seven digits of
@@ -199,6 +210,10 @@ pub(crate) struct UserDto {
     enable_auto_login: bool,
     last_login_date: String,
     last_activity_date: String,
+    /// The profile's picture's keyed tag ([`crate::ids::Keys::picture_tag`]);
+    /// none without one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    primary_image_tag: Option<String>,
     configuration: UserConfiguration,
     policy: UserPolicy,
 }
@@ -273,6 +288,7 @@ fn user_dto(jellyfin: &Jellyfin, me: &Me, (live, record): (bool, bool)) -> UserD
         enable_auto_login: false,
         last_login_date: now.clone(),
         last_activity_date: now,
+        primary_image_tag: me.picture.map(|updated| hex(jellyfin.inner.keys.picture_tag(me.profile, updated))),
         configuration: UserConfiguration {
             play_default_audio_track: true,
             display_missing_episodes: false,
@@ -503,6 +519,143 @@ async fn logout(State(jellyfin): State<Jellyfin>, Caller { token, .. }: Caller) 
     // No longer a target now; its socket closes at its next check.
     jellyfin.forget_app(token.id);
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// `POST /Users/Password?userId= {"CurrentPw", "NewPw"}`: changes the
+/// password, from the account's main profile, with the current one
+/// ([`accounts::Accounts::jellyfin_change_password`]). A profile is a
+/// Jellyfin user and the password is its account's, so another profile is
+/// refused. Everything else signed in to the account ends; this token
+/// stays.
+async fn change_password(
+    State(jellyfin): State<Jellyfin>,
+    caller: Caller,
+    Peer(peer): Peer,
+    q: Q,
+    headers: HeaderMap,
+    body: Body,
+) -> JfResult<StatusCode> {
+    if let Some(user) = q.get("userId")
+        && parse(user) != Some(caller.token.profile)
+    {
+        return Err(JfError::NotFound);
+    }
+    password_changed(&jellyfin, &caller, peer, &headers, &body).await
+}
+
+/// `POST /Users/{id}/Password`, as older apps send it.
+async fn change_password_of(
+    State(jellyfin): State<Jellyfin>,
+    caller: Caller,
+    Peer(peer): Peer,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    body: Body,
+) -> JfResult<StatusCode> {
+    if parse(&id) != Some(caller.token.profile) {
+        return Err(JfError::NotFound);
+    }
+    password_changed(&jellyfin, &caller, peer, &headers, &body).await
+}
+
+async fn password_changed(
+    jellyfin: &Jellyfin,
+    caller: &Caller,
+    peer: Option<IpAddr>,
+    headers: &HeaderMap,
+    body: &Body,
+) -> JfResult<StatusCode> {
+    if !is_json(headers) {
+        return Err(JfError::BadRequest("jellyfin.notJson"));
+    }
+    // Resetting someone's password is an administrator's, in the web client.
+    if body.get("ResetPassword").and_then(serde_json::Value::as_bool) == Some(true) {
+        return Err(JfError::Forbidden);
+    }
+    let current = body.str("CurrentPw").or(body.str("CurrentPassword")).unwrap_or_default();
+    let new = body.str("NewPw").unwrap_or_default();
+    let user_agent = headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or_default().to_owned();
+    let device = Device { user_agent, address: peer };
+    match jellyfin.inner.accounts.jellyfin_change_password(&caller.token, current, new, &device).await {
+        Ok(()) => Ok(StatusCode::NO_CONTENT),
+        Err(AccountsError::Forbidden(Forbid::MainProfileOnly)) => {
+            Err(JfError::ForbiddenWhy("jellyfin.mainProfileOnly"))
+        }
+        Err(AccountsError::WrongPassword | AccountsError::WrongNameOrPassword) => Err(JfError::Forbidden),
+        Err(AccountsError::Invalid { why: accounts::Refused::Password(weak), .. }) => {
+            Err(JfError::BadRequestWhy(weak_words(weak)))
+        }
+        Err(AccountsError::TooManyAttempts { retry_after }) => Err(JfError::TooMany(retry_after.as_secs())),
+        Err(AccountsError::Hash(_)) => Err(JfError::Unavailable("jellyfin.busy".into())),
+        Err(err) => Err(err.into()),
+    }
+}
+
+/// Why a new password can't be used, in the web client's words.
+fn weak_words(weak: accounts::WeakPassword) -> i18n::Text {
+    match weak {
+        accounts::WeakPassword::TooShort => {
+            i18n::Text::new("auth.passwordTooShort").with("least", accounts::PASSWORD_AT_LEAST)
+        }
+        accounts::WeakPassword::TooLong => {
+            i18n::Text::new("auth.passwordTooLong").with("most", accounts::PASSWORD_AT_MOST)
+        }
+        accounts::WeakPassword::IsTheName => i18n::Text::new("auth.passwordIsTheName"),
+        accounts::WeakPassword::Common => i18n::Text::new("auth.passwordCommon"),
+    }
+}
+
+/// `/UserImage?userId=&tag=`: a profile's picture. With a token, any of
+/// its account's profiles'. Apps' image loaders send no token (Swiftfin's
+/// doesn't), so without one it loads with its tag, which is keyed and only
+/// ever given to the account's tokens ([`crate::ids::Keys::picture_tag`]),
+/// and is none other's.
+async fn user_image(State(jellyfin): State<Jellyfin>, MaybeCaller(caller): MaybeCaller, q: Q) -> JfResult<Response> {
+    let profile = match (q.get("userId"), &caller) {
+        (Some(id), _) => parse(id),
+        (None, Some(caller)) => Some(caller.token.profile),
+        (None, None) => None,
+    };
+    picture_of(&jellyfin, caller.as_ref(), profile.ok_or(JfError::NotFound)?, q.get("tag")).await
+}
+
+/// `/Users/{id}/Images/Primary`, as older apps ask.
+async fn user_image_of(
+    State(jellyfin): State<Jellyfin>,
+    MaybeCaller(caller): MaybeCaller,
+    Path(id): Path<String>,
+    q: Q,
+) -> JfResult<Response> {
+    picture_of(&jellyfin, caller.as_ref(), parse(&id).ok_or(JfError::NotFound)?, q.get("tag")).await
+}
+
+async fn picture_of(
+    jellyfin: &Jellyfin,
+    caller: Option<&Caller>,
+    profile: uuid::Uuid,
+    tag: Option<&str>,
+) -> JfResult<Response> {
+    let accounts = &jellyfin.inner.accounts;
+    let picture = accounts.jellyfin_picture(None, profile).await?.ok_or(JfError::NotFound)?;
+    let expected = hex(jellyfin.inner.keys.picture_tag(profile, picture.updated));
+    let tagged = tag.is_some_and(|tag| crate::ids::same(tag, &expected));
+    // Without its tag, only to a token of its account.
+    let mine = match caller {
+        Some(caller) if !tagged => accounts.jellyfin_picture(Some(caller.token.account), profile).await?.is_some(),
+        _ => false,
+    };
+    if !tagged && !mine {
+        return Err(JfError::NotFound);
+    }
+    Ok((
+        [
+            (header::CONTENT_TYPE, picture.content_type.to_owned()),
+            (header::CACHE_CONTROL, "private, max-age=86400".to_owned()),
+            (header::ETAG, format!("\"{expected}\"")),
+        ],
+        picture.bytes,
+    )
+        .into_response())
 }
 
 /// What apps tell the server of themselves and their layouts, which it

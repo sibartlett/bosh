@@ -37,7 +37,7 @@ use uuid::Uuid;
 
 pub use jellyfin::{AppDevice, JELLYFIN_IDLE, JELLYFIN_TOKENS_AT_MOST, JellyfinSignedIn, JellyfinToken, TokenViewer};
 use limits::{Lockout, Window};
-pub use passwords::{HashError, Passwords, WeakPassword, check_password};
+pub use passwords::{HashError, PASSWORD_AT_LEAST, PASSWORD_AT_MOST, Passwords, WeakPassword, check_password};
 pub use profile_limits::{
     AGE_AT_MOST, AgeLimit, InvitationLimits, LABEL_AT_MOST, LABELS_AT_MOST, LimitsFuture, NoLimits, ProfileLimitsSink,
     ShowMode,

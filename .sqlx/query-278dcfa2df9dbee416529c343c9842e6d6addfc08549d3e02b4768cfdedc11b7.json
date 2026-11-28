@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "WITH source AS (SELECT id, kind, year FROM works WHERE id = ?1),\n               near AS (\n                 SELECT b.work_id AS id FROM collection_works a JOIN collection_works b ON b.collection_id = a.collection_id\n                 WHERE a.work_id = ?1\n                 UNION SELECT b.work_id FROM credits a JOIN credits b ON b.person_id = a.person_id AND b.role = a.role\n                 WHERE a.work_id = ?1 AND (a.role IN ('director', 'creator') OR (a.role = 'cast' AND a.position < 5))\n                 UNION SELECT b.work_id FROM work_tags a JOIN work_tags b ON b.kind = a.kind AND b.value = a.value\n                 WHERE a.work_id = ?1 AND a.kind = 'genre'\n               ),\n               scored AS (\n                 SELECT w.id, w.kind, w.title, w.sort_title, w.year,\n                        4 * (SELECT COUNT(*) FROM collection_works a JOIN collection_works b\n                               ON b.collection_id = a.collection_id WHERE a.work_id = ?1 AND b.work_id = w.id)\n                        + 3 * (SELECT COUNT(*) FROM credits a JOIN credits b ON b.person_id = a.person_id AND b.role = a.role\n                               WHERE a.work_id = ?1 AND b.work_id = w.id AND a.role IN ('director', 'creator'))\n                        + 2 * (SELECT COUNT(*) FROM credits a JOIN credits b ON b.person_id = a.person_id AND b.role = a.role\n                               WHERE a.work_id = ?1 AND b.work_id = w.id AND a.role = 'cast'\n                                 AND a.position < 5 AND b.position < 5)\n                        + (SELECT COUNT(*) FROM work_tags a JOIN work_tags b ON b.kind = a.kind AND b.value = a.value\n                           WHERE a.work_id = ?1 AND a.kind = 'genre' AND b.work_id = w.id)\n                        + IFNULL(abs(w.year - (SELECT year FROM source)) <= 3, 0) AS score\n                 FROM near JOIN works w ON w.id = near.id\n                 WHERE w.id <> ?1 AND w.kind = (SELECT kind FROM source)\n                   AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id\n                               AND v.library_id IN (SELECT library_id FROM library_works WHERE work_id = ?1)\n                               AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2))))\n                   AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (\n    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'\n                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))\n    AND ((json_extract(r.value, '$.only') = 0\n          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')\n               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))\n         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'\n                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))\n               )\n               SELECT id AS \"id!: Uuid\", kind AS \"kind!: String\", title AS \"title!: String\",\n                      sort_title AS \"sort_title!: String\", year\n               FROM scored WHERE score > 0 ORDER BY score DESC, sort_title, id LIMIT ?4",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "kind!: String",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "title!: String",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "sort_title!: String",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "sort_title"
+          }
+        }
+      },
+      {
+        "name": "year",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "year"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "278dcfa2df9dbee416529c343c9842e6d6addfc08549d3e02b4768cfdedc11b7"
+}
