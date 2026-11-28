@@ -96,10 +96,13 @@ function Record(props: {
     wasShown.current = shown;
   }, [props.open, asking]);
   // A question about a recording that's stopped recording (it ended, or was stopped elsewhere) goes.
-  const stillRecording = !!stopping && mark?.id === stopping.id && mark.state === "recording";
+  const stillRecording = !!stopping && recording.recordingNow(stopping.id);
   useEffect(() => {
-    if (stopping && !stillRecording && !recording.unrecord.isPending) setStopping(null);
-  }, [stopping, stillRecording, recording.unrecord.isPending]);
+    if (stopping && !stillRecording && !recording.unrecord.isPending) {
+      recording.unrecord.reset();
+      setStopping(null);
+    }
+  }, [stopping, stillRecording, recording.unrecord]);
   const close = () => props.onOpen(false);
   return (
     <span className="lv-recwrap">

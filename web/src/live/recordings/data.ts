@@ -115,7 +115,14 @@ export async function unrecord(recording: Recording, known: Rule | undefined): P
   const oneOff = !!rule && (rule.kind === "program" || rule.kind === "movie");
   // The rule first: dropping it leaves a recording under way alone, so a
   // failure after it leaves a mark with no rule, which trying again stops.
-  if (oneOff) await call(api.DELETE("/api/v1/live/rules/{id}", { params: { path: { id: rule!.id } } }));
+  // Gone already (an earlier try got this far) is as good as dropped.
+  if (oneOff) {
+    try {
+      await call(api.DELETE("/api/v1/live/rules/{id}", { params: { path: { id: rule!.id } } }));
+    } catch (error) {
+      if (!(error instanceof Failure && error.status === 404)) throw error;
+    }
+  }
   if (recording.state === "recording" || !oneOff) await call(api.DELETE("/api/v1/live/recordings/{id}", { params: { path: { id: recording.id } } }));
 }
 
