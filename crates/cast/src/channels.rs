@@ -381,7 +381,11 @@ impl Casting {
             HashSet::new()
         } else if streams - moving < limit.streams {
             // As many as it takes to be within the limit, no more.
-            same_channel.into_iter().filter(|s| counted(s)).take(streams + 1 - limit.streams).collect()
+            same_channel
+                .into_iter()
+                .filter(|s| counted(s) && live.contains(s))
+                .take(streams + 1 - limit.streams)
+                .collect()
         } else {
             return Err(CastError::Failed("casting.failed.streamsInUse").into());
         };

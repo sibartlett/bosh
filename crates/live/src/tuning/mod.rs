@@ -702,14 +702,7 @@ impl Tuning {
     /// the device before watching, so it ends nothing over the limit.
     /// Watching checks again.
     pub fn fits(&self, profile: Uuid, device: Uuid, most: usize) -> Result<(), TuneError> {
-        let mut holding = self.streams_of(profile, device);
-        if let Some(plays) = self.0.plays.get() {
-            holding.extend(plays.streams_of(profile, device));
-        }
-        if holding.len() >= most {
-            return Err(TuneError::StreamsLimit(holding));
-        }
-        Ok(())
+        self.0.fits(&self.0.state(), profile, device, None, most)
     }
 
     /// Ends the sessions of channels their profiles may no longer watch:
@@ -1393,9 +1386,22 @@ impl Inner {
     /// Whether one more session of `watch`'s fits its profile's `most`
     /// streams, its plays read now.
     fn check_streams(&self, state: &State, watch: &Watch, most: usize) -> Result<(), TuneError> {
-        let mut holding = self.streams_of(state, watch.viewer.profile, watch.device, watch.replaces);
+        self.fits(state, watch.viewer.profile, watch.device, watch.replaces, most)
+    }
+
+    /// Whether one more session of `profile`'s on `device`, taking the
+    /// place of `replaces`, fits its `most` streams, its plays read now.
+    fn fits(
+        &self,
+        state: &State,
+        profile: Uuid,
+        device: Uuid,
+        replaces: Option<Uuid>,
+        most: usize,
+    ) -> Result<(), TuneError> {
+        let mut holding = self.streams_of(state, profile, device, replaces);
         if let Some(plays) = self.plays.get() {
-            holding.extend(plays.streams_of(watch.viewer.profile, watch.device));
+            holding.extend(plays.streams_of(profile, device));
         }
         if holding.len() >= most {
             return Err(TuneError::StreamsLimit(holding));
