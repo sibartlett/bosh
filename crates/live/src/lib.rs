@@ -129,6 +129,10 @@ struct Inner {
     recordings_default: std::sync::OnceLock<std::path::PathBuf>,
     /// Raised by every guide refresh, so the schedule is worked out again.
     guides_read: std::sync::atomic::AtomicU64,
+    /// The channels shown, held for a while ([`apps::ShownChannels`]).
+    shown: apps::ShownChannels,
+    /// Logos that couldn't be fetched lately ([`logos::Failed`]).
+    logos_failed: logos::Failed,
 }
 
 impl Live {
@@ -154,6 +158,8 @@ impl Live {
             catalog: std::sync::OnceLock::new(),
             recordings_default: std::sync::OnceLock::new(),
             guides_read: std::sync::atomic::AtomicU64::new(0),
+            shown: apps::ShownChannels::default(),
+            logos_failed: logos::Failed::default(),
         }))
     }
 

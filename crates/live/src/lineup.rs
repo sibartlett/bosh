@@ -287,6 +287,8 @@ impl Live {
         {
             self.add_header_guide(id, guide).await;
         }
+        // A refresh is how a provider fixed is tried again: its logos too.
+        self.0.logos_failed.forget();
         self.rebuild().await?;
         Ok(Refreshed { feeds: channels, groups: source_groups.len(), large: first && large, first })
     }

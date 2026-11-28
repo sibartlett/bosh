@@ -13,7 +13,9 @@
 //! As everywhere else, hidden channels and groups, and groups the
 //! profile's limits keep from it, are never read.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -115,14 +117,16 @@ const SPORTS_PATTERNS: &[&str] = &[
 ];
 
 impl Kind {
-    /// The kind of a group named `name`, by its words.
-    pub fn of_group(name: &str) -> Option<Self> {
+    /// The kinds of a group named `name`, by its words: every kind that
+    /// matches ("Kids Movies" is Kids and Movies), none for most groups.
+    pub fn of_group(name: &str) -> Vec<Self> {
         let lower = name.to_lowercase();
         let words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
         GROUP_WORDS
             .iter()
-            .find(|(_, stems)| words.iter().any(|w| stems.iter().any(|s| w.starts_with(s))))
+            .filter(|(_, stems)| words.iter().any(|w| stems.iter().any(|s| w.starts_with(s))))
             .map(|(kind, _)| *kind)
+            .collect()
     }
 
     fn patterns(self) -> &'static [&'static str] {
@@ -140,6 +144,48 @@ impl Kind {
             let c = c.to_lowercase();
             self.patterns().iter().any(|p| c.contains(p.trim_matches('%')))
         })
+    }
+}
+
+/// How long the channels shown are held before they're read again, though
+/// a rebuild of the channels forgets them at once.
+const SHOWN_HELD_FOR_MS: i64 = 60_000;
+
+/// The ids of the channels shown, as last read, and when; forgotten by
+/// each rebuild of the channels (the only change to which are shown), and
+/// read again after [`SHOWN_HELD_FOR_MS`] in any case.
+#[derive(Default)]
+pub(crate) struct ShownChannels {
+    /// When they were read (ms since 1970), and their ids.
+    held: Mutex<Option<(i64, Arc<HashSet<Uuid>>)>>,
+    /// Raised by each rebuild, so a read begun before one isn't kept.
+    generation: AtomicU64,
+    /// One read at a time: those asking meanwhile wait for it.
+    reading: tokio::sync::Mutex<()>,
+}
+
+impl ShownChannels {
+    fn fresh(&self, now: i64) -> Option<Arc<HashSet<Uuid>>> {
+        let held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        held.as_ref()
+            .filter(|(at, _)| (*at..at.saturating_add(SHOWN_HELD_FOR_MS)).contains(&now))
+            .map(|(_, ids)| Arc::clone(ids))
+    }
+
+    /// Keeps `ids`, read when the generation was `read`, unless a rebuild
+    /// came since.
+    fn keep(&self, read: u64, ids: Arc<HashSet<Uuid>>, now: i64) {
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.generation.load(Ordering::SeqCst) == read {
+            *held = Some((now, ids));
+        }
+    }
+
+    /// Forgets the channels held: they've just been rebuilt.
+    pub(crate) fn forget(&self) {
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        *held = None;
     }
 }
 
@@ -264,6 +310,35 @@ pub struct ProgramQuery {
     pub search: Option<String>,
 }
 
+/// The windows of start a guide page is read within, narrowest first, the
+/// last the query's own: a query by start with no near end to it (as
+/// Swiftfin's Programs tab asks, with none) is read for the next hours
+/// first, then days, then all, so a page filled early doesn't sort the
+/// whole guide of 500 channels. A page in the channels' order, a search
+/// (its few matches seldom fill a page), and programs on now or over
+/// (which start before now) are read at once.
+fn start_windows(query: &ProgramQuery, now: i64) -> Vec<Option<i64>> {
+    const SPANS_MS: [i64; 2] = [6 * 3_600_000, 2 * 86_400_000];
+    let mut windows = Vec::with_capacity(SPANS_MS.len() + 1);
+    let started = query.airing == Some(true) || query.aired == Some(true);
+    if !query.by_channel && !started && query.search.is_none() {
+        let from = query.min_start.map_or(now, |m| m.max(now));
+        // Those ending by then start before it.
+        let max = match (query.max_start, query.max_end) {
+            (Some(start), Some(end)) => Some(start.min(end)),
+            (start, end) => start.or(end),
+        };
+        for span in SPANS_MS {
+            let bound = from.saturating_add(span);
+            if max.is_none_or(|max| bound < max) {
+                windows.push(Some(bound));
+            }
+        }
+    }
+    windows.push(query.max_start);
+    windows
+}
+
 /// Ids as SQLite's `hex()` writes them, as JSON, for `json_each`.
 fn hex_json(ids: &[Uuid]) -> String {
     let hex: Vec<String> = ids.iter().map(|g| g.simple().to_string().to_uppercase()).collect();
@@ -286,7 +361,7 @@ impl Live {
             .await?;
         Ok(rows
             .into_iter()
-            .filter(|g| Kind::of_group(&g.name).is_some_and(|k| kinds.contains(&k)))
+            .filter(|g| Kind::of_group(&g.name).iter().any(|k| kinds.contains(k)))
             .map(|g| g.id)
             .collect())
     }
@@ -392,12 +467,27 @@ impl Live {
     }
 
     /// Whether `id` is a channel shown, seen by a profile or not.
+    /// Held in memory ([`ShownChannels`]), so asking costs a read only
+    /// now and then: the Jellyfin-compatible API asks of every film's
+    /// picture and play.
     pub async fn is_channel(&self, id: Uuid) -> Result<bool, LiveError> {
-        let found =
-            sqlx::query_scalar!(r#"SELECT 1 AS "one!: i64" FROM live_channels WHERE id = ?1 AND shown = 1"#, id)
-                .fetch_optional(self.0.db.read())
-                .await?;
-        Ok(found.is_some())
+        let shown = &self.0.shown;
+        let now = self.now();
+        if let Some(ids) = shown.fresh(now) {
+            return Ok(ids.contains(&id));
+        }
+        let _one = shown.reading.lock().await;
+        let now = self.now();
+        if let Some(ids) = shown.fresh(now) {
+            return Ok(ids.contains(&id));
+        }
+        let read = shown.generation.load(Ordering::SeqCst);
+        let rows = sqlx::query_scalar!(r#"SELECT id AS "id!: Uuid" FROM live_channels WHERE shown = 1"#)
+            .fetch_all(self.0.db.read())
+            .await?;
+        let ids: Arc<HashSet<Uuid>> = Arc::new(rows.into_iter().collect());
+        shown.keep(read, Arc::clone(&ids), now);
+        Ok(ids.contains(&id))
     }
 
     /// The program on each of `channels` at `at` (ms since 1970), by
@@ -470,8 +560,11 @@ impl Live {
         let by_channel = query.by_channel;
         let limit = i64_of(query.limit.clamp(1, APP_PROGRAMS_AT_MOST));
         let offset = i64_of(query.offset);
-        let rows = sqlx::query!(
-            r#"SELECT c.id AS "channel: Uuid", c.name AS channel_name, c.number AS channel_number,
+        let windows = start_windows(query, now);
+        let mut rows = Vec::new();
+        for (at, max_start) in windows.iter().copied().enumerate() {
+            rows = sqlx::query!(
+                r#"SELECT c.id AS "channel: Uuid", c.name AS channel_name, c.number AS channel_number,
                       c.logo_url AS "channel_logo?: String",
                       p.start, p.stop, p.title, p.subtitle, p.description, p.categories, p.season, p.episode,
                       p.year, p.new, p.live, p.rating, p.series_id, p.episode_id, p.work_id AS "work: Uuid"
@@ -499,31 +592,37 @@ impl Live {
                  AND (?22 IS NULL OR instr(lower(p.title), ?22) > 0)
                ORDER BY CASE WHEN ?19 = 1 THEN j.key ELSE 0 END, p.start, j.key
                LIMIT ?20 OFFSET ?21"#,
-            ids,
-            groups,
-            query.min_start,
-            query.max_start,
-            query.min_end,
-            query.max_end,
-            airing,
-            now,
-            aired,
-            kinds.movie,
-            movies,
-            kinds.news,
-            news,
-            kinds.kids,
-            kids,
-            kinds.sports,
-            sports,
-            kinds.series,
-            by_channel,
-            limit,
-            offset,
-            query.search
-        )
-        .fetch_all(self.0.db.read())
-        .await?;
+                ids,
+                groups,
+                query.min_start,
+                max_start,
+                query.min_end,
+                query.max_end,
+                airing,
+                now,
+                aired,
+                kinds.movie,
+                movies,
+                kinds.news,
+                news,
+                kinds.kids,
+                kids,
+                kinds.sports,
+                sports,
+                kinds.series,
+                by_channel,
+                limit,
+                offset,
+                query.search
+            )
+            .fetch_all(self.0.db.read())
+            .await?;
+            // A full page within a window is the page: what starts later
+            // comes after it.
+            if i64::try_from(rows.len()).unwrap_or(i64::MAX) >= limit || at + 1 == windows.len() {
+                break;
+            }
+        }
         let total = if query.uncounted {
             None
         } else {
@@ -713,17 +812,47 @@ mod tests {
 
     #[test]
     fn a_groups_kind_is_read_from_its_name() {
-        assert_eq!(Kind::of_group("Sport"), Some(Kind::Sports));
-        assert_eq!(Kind::of_group("Sports HD"), Some(Kind::Sports));
-        assert_eq!(Kind::of_group("NFL Game Pass"), Some(Kind::Sports));
-        assert_eq!(Kind::of_group("News"), Some(Kind::News));
-        assert_eq!(Kind::of_group("Kids"), Some(Kind::Kids));
-        assert_eq!(Kind::of_group("Children's"), Some(Kind::Kids));
-        assert_eq!(Kind::of_group("Movies"), Some(Kind::Movies));
-        assert_eq!(Kind::of_group("Films 4K"), Some(Kind::Movies));
-        assert_eq!(Kind::of_group("Entertainment"), None);
-        assert_eq!(Kind::of_group("Documentaries"), None);
-        assert_eq!(Kind::of_group(""), None);
+        assert_eq!(Kind::of_group("Sport"), [Kind::Sports]);
+        assert_eq!(Kind::of_group("Sports HD"), [Kind::Sports]);
+        assert_eq!(Kind::of_group("NFL Game Pass"), [Kind::Sports]);
+        assert_eq!(Kind::of_group("News"), [Kind::News]);
+        assert_eq!(Kind::of_group("Kids"), [Kind::Kids]);
+        assert_eq!(Kind::of_group("Children's"), [Kind::Kids]);
+        assert_eq!(Kind::of_group("Movies"), [Kind::Movies]);
+        assert_eq!(Kind::of_group("Films 4K"), [Kind::Movies]);
+        assert!(Kind::of_group("Entertainment").is_empty());
+        assert!(Kind::of_group("Documentaries").is_empty());
+        assert!(Kind::of_group("").is_empty());
+        // Every kind a group's name has.
+        assert_eq!(Kind::of_group("Kids Movies"), [Kind::Kids, Kind::Movies]);
+        assert_eq!(Kind::of_group("Sports News"), [Kind::Sports, Kind::News]);
+    }
+
+    #[test]
+    fn a_guide_page_by_start_is_read_in_widening_windows() {
+        const HOUR: i64 = 3_600_000;
+        let now = 1_000 * HOUR;
+        let query = ProgramQuery::default();
+        assert_eq!(start_windows(&query, now), [Some(now + 6 * HOUR), Some(now + 48 * HOUR), None]);
+        // From where it asks to start, if later.
+        let later = ProgramQuery { min_start: Some(now + HOUR), ..ProgramQuery::default() };
+        assert_eq!(start_windows(&later, now), [Some(now + 7 * HOUR), Some(now + 49 * HOUR), None]);
+        // Within its own end.
+        let ending = ProgramQuery { max_start: Some(now + 12 * HOUR), ..ProgramQuery::default() };
+        assert_eq!(start_windows(&ending, now), [Some(now + 6 * HOUR), Some(now + 12 * HOUR)]);
+        let near = ProgramQuery { max_start: Some(now + HOUR), ..ProgramQuery::default() };
+        assert_eq!(start_windows(&near, now), [Some(now + HOUR)]);
+        let ended = ProgramQuery { max_end: Some(now + 12 * HOUR), ..ProgramQuery::default() };
+        assert_eq!(start_windows(&ended, now), [Some(now + 6 * HOUR), None]);
+        // In the channels' order, searched, on now or over: at once.
+        let by_channel = ProgramQuery { by_channel: true, ..ProgramQuery::default() };
+        assert_eq!(start_windows(&by_channel, now), [None]);
+        let searched = ProgramQuery { search: Some("news".into()), ..ProgramQuery::default() };
+        assert_eq!(start_windows(&searched, now), [None]);
+        let airing = ProgramQuery { airing: Some(true), ..ProgramQuery::default() };
+        assert_eq!(start_windows(&airing, now), [None]);
+        let aired = ProgramQuery { aired: Some(true), ..ProgramQuery::default() };
+        assert_eq!(start_windows(&aired, now), [None]);
     }
 
     #[test]

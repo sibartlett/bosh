@@ -326,3 +326,85 @@ async fn a_lineup_that_comes_back_empty_keeps_its_channels_offline() {
     assert!(channels.items.iter().all(|c| !c.offline), "back");
     assert_eq!(setup.channel("Dave").await.id, before.id, "the same channel");
 }
+
+#[tokio::test]
+async fn a_channel_hidden_or_added_is_known_at_once() {
+    let setup = setup().await;
+    setup.serve("a", &[("Dave", Some("dave.uk"), "Entertainment")]);
+    let a = setup.add("a").await;
+    setup.live.refresh(a).await.unwrap();
+    let dave = setup.channel("Dave").await.id;
+    assert!(setup.live.is_channel(dave).await.unwrap());
+    assert!(!setup.live.is_channel(Uuid::from_u128(7)).await.unwrap());
+
+    // Held in memory, but forgotten by each change to the channels.
+    setup.live.bulk(&[dave], Some(true), None).await.unwrap();
+    assert!(!setup.live.is_channel(dave).await.unwrap(), "hidden");
+    setup.serve("a", &[("Dave", Some("dave.uk"), "Entertainment"), ("Yesterday", None, "Entertainment")]);
+    setup.live.refresh(a).await.unwrap();
+    let yesterday = setup.channel("Yesterday").await.id;
+    assert!(setup.live.is_channel(yesterday).await.unwrap(), "added");
+}
+
+/// A provider's address, and requests for each path: its playlist's logos
+/// are `/missing.png` (none) and `/text.png` (not a picture).
+#[derive(Clone)]
+struct Counted {
+    base: String,
+    hits: Arc<Mutex<std::collections::HashMap<String, usize>>>,
+}
+
+async fn counted(State(counted): State<Counted>, Path(name): Path<String>) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    *counted.hits.lock().unwrap().entry(name.clone()).or_default() += 1;
+    let base = &counted.base;
+    match name.as_str() {
+        "list.m3u" => format!(
+            "#EXTM3U\n#EXTINF:-1 tvg-logo=\"{base}/missing.png\" group-title=\"News\",News 24\n{base}/s/1.ts\n\
+             #EXTINF:-1 tvg-logo=\"{base}/text.png\" group-title=\"News\",News 25\n{base}/s/2.ts\n"
+        )
+        .into_response(),
+        "text.png" => "not a picture".into_response(),
+        _ => axum::http::StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+#[tokio::test]
+async fn a_logo_that_cant_be_fetched_isnt_asked_for_again_at_once() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let served = Counted { base: base.clone(), hits: Arc::default() };
+    let app = Router::new().route("/{name}", get(counted)).with_state(served.clone());
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let mut registry = Registry::new();
+    registry.register(Arc::new(live_m3u::M3u)).unwrap();
+    let connections = Connections::new(
+        Context::system(),
+        db.clone(),
+        registry,
+        SecretKey::derive(&[3; 32]),
+        dir.path().join("cache"),
+    );
+    let blobs = metadata::Blobs::new(dir.path().join("blobs"));
+    let live = Live::with(Context::system(), db, connections.clone(), Some(blobs), Vec::new());
+    let m3u = connections.registry().get("m3u").unwrap().clone();
+    let settings = serde_json::json!({ "address": format!("{base}/list.m3u") });
+    let info = connections.store().create(m3u.as_ref(), "a", &[Role::LiveProvider], settings).await.unwrap();
+    connections.open(info.id).await.unwrap();
+    live.adopt().await.unwrap();
+    live.refresh(info.id).await.unwrap();
+    let page = live.channels_for(&everyone(), &Filter::default(), None, 10).await.unwrap();
+    assert_eq!(page.items.len(), 2);
+
+    for channel in &page.items {
+        for _ in 0..3 {
+            assert!(live.logo(channel.id).await.unwrap().is_none());
+        }
+    }
+    let hits = served.hits.lock().unwrap();
+    assert_eq!(hits.get("missing.png"), Some(&1), "a 404 is remembered");
+    assert_eq!(hits.get("text.png"), Some(&1), "so is what isn't a picture");
+}
