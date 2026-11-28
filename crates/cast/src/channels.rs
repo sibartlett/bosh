@@ -37,6 +37,9 @@ const ASK_EVERY: Duration = Duration::from_secs(5);
 pub const FETCHES_WITHIN: Duration = Duration::from_secs(45);
 /// Commands waiting for a cast's follower at most.
 const COMMANDS_AT_MOST: usize = 16;
+/// How often a cast whose media ended looks whether a newer one starting
+/// on its device has played or failed.
+const SETTLE_EVERY: Duration = Duration::from_millis(250);
 
 /// The channel a cast plays, as the device menu and the API name it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -259,15 +262,18 @@ impl Casting {
             .unwrap_or(Err(ChannelError::Cast(CastError::Failed("casting.failed.stopped"))))
     }
 
-    /// The channel cast playing on the device of `key` for `profile`: its
-    /// session and channel.
-    /// Whether a newer cast than `cast_id` starts or plays on the device.
-    fn newer_on(&self, key: &str, cast_id: u64) -> bool {
-        let state = self.state();
-        state.pending.get(key).is_some_and(|(id, _)| *id != cast_id)
-            || state.playing.get(key).is_some_and(|(id, _)| *id != cast_id)
+    /// Whether a newer cast than `cast_id` is starting on the device.
+    fn newer_starting(&self, key: &str, cast_id: u64) -> bool {
+        self.state().pending.get(key).is_some_and(|(id, _)| *id != cast_id)
     }
 
+    /// Whether a newer cast than `cast_id` plays on the device.
+    fn newer_playing(&self, key: &str, cast_id: u64) -> bool {
+        self.state().playing.get(key).is_some_and(|(id, _)| *id != cast_id)
+    }
+
+    /// The channel cast playing on the device of `key` for `profile`: its
+    /// session and channel.
     pub(crate) fn channel_on(&self, key: &str, profile: Uuid) -> Option<(Uuid, OnChannel)> {
         let state = self.state();
         state.sessions.iter().find_map(|(session, live)| {
@@ -332,25 +338,24 @@ impl Casting {
         // viewer, unless the caller's own moves here.
         let replaces = cast.replaces.or_else(|| self.channel_on(&key, caster.profile).map(|(session, _)| session));
         // The profile's streams: its live sessions and its plays, but the
-        // ones this one takes the place of: the session it replaces, the
-        // same channel cast elsewhere (moving between devices, the other
-        // stops once this plays), and a film cast to this device.
+        // ones this one takes the place of: the session it replaces and a
+        // film cast to this device. Over the limit, the same channel cast
+        // to another device counts as moving here: it stops once this plays.
         let (same_channel, on_device): (HashSet<Uuid>, HashSet<Uuid>) = {
             let state = self.state();
             let mine = state.sessions.iter().filter(|(_, live)| live.caster.profile == caster.profile);
             (
                 mine.clone()
-                    .filter(|(_, live)| live.channel.as_ref().is_some_and(|c| c.id == row.id))
+                    .filter(|(_, live)| {
+                        live.device.key() != key && live.channel.as_ref().is_some_and(|c| c.id == row.id)
+                    })
                     .map(|(s, _)| *s)
                     .collect(),
                 mine.filter(|(_, live)| live.device.key() == key).map(|(s, _)| *s).collect(),
             )
         };
-        let streams = tuning
-            .sessions_of(caster.profile)
-            .into_iter()
-            .filter(|s| Some(*s) != replaces && !same_channel.contains(s) && !on_device.contains(s))
-            .count()
+        let counted = |s: &Uuid| Some(*s) != replaces && !on_device.contains(s);
+        let streams = tuning.sessions_of(caster.profile).iter().filter(|s| counted(s)).count()
             + self
                 .inner
                 .playback
@@ -358,9 +363,15 @@ impl Casting {
                 .iter()
                 .filter(|p| p.profile == caster.profile && !on_device.contains(&p.id))
                 .count();
-        if streams >= limit.streams {
+        let moving =
+            tuning.sessions_of(caster.profile).iter().filter(|s| counted(s) && same_channel.contains(s)).count();
+        let moved_from = if streams < limit.streams {
+            HashSet::new()
+        } else if streams - moving < limit.streams {
+            same_channel
+        } else {
             return Err(CastError::Failed("casting.failed.streamsInUse").into());
-        }
+        };
         let client = Client {
             kind: match device.protocol {
                 Protocol::Cast => ClientKind::Cast,
@@ -533,6 +544,14 @@ impl Casting {
         if let Some(old) = replaces {
             tuning.replaced(caster.profile, old);
         }
+        if !moved_from.is_empty() {
+            let state = self.state();
+            for session in &moved_from {
+                if let Some(live) = state.sessions.get(session) {
+                    live.stop.cancel();
+                }
+            }
+        }
         tracing::info!("a channel is cast to a device ({:?})", device.protocol);
         let following = ChannelFollowing {
             casting: self.clone(),
@@ -668,13 +687,25 @@ impl ChannelFollowing {
                         }
                         menu::changed(&state, &device.key());
                     }
-                    // A newer cast to the device ended this one's media: it
-                    // takes the device.
-                    Some(Event::Ended(_)) | None if casting.newer_on(&device.key(), cast_id) => break Over::Superseded,
                     // Turned off, another app took its screen, or it gave
                     // up: left, not stopped, as what took it may share its
-                    // app.
-                    Some(Event::Ended(_)) | None => break Over::Gone,
+                    // app. A newer cast starting there ends this one's media
+                    // as it loads: once it plays, it takes the device; should
+                    // it not, this one was lost.
+                    Some(Event::Ended(_)) | None => {
+                        let key = device.key();
+                        let settled = async {
+                            while casting.newer_starting(&key, cast_id) {
+                                tokio::time::sleep(SETTLE_EVERY).await;
+                            }
+                        };
+                        tokio::select! {
+                            biased;
+                            () = superseded.cancelled() => break Over::Superseded,
+                            () = settled => {}
+                        }
+                        break if casting.newer_playing(&key, cast_id) { Over::Superseded } else { Over::Gone };
+                    }
                 },
                 command = commands.recv(), if commanded => match command {
                     Some(Control::Volume(percent)) => { player.set_volume(percent.min(100)).await; }

@@ -126,7 +126,8 @@ pub struct Watch {
     /// changing channel, or a channel moving to a device. Its connection
     /// counts as free when only it holds it, and it goes on until the
     /// caller ends it with [`Tuning::replaced`], once this one plays. Where
-    /// its connection had to be let go for this one, it can't go on.
+    /// its connection had to be let go for this one, it ends as this one
+    /// starts: it can't go on.
     pub replaces: Option<Uuid>,
 }
 
@@ -1307,7 +1308,18 @@ impl Inner {
         let chosen = order.iter().copied().find(|i| free(&feeds[*i]));
         if let Some(index) = chosen {
             if let Some((Decision::LetGo(at), in_use)) = decisions.get(&feeds[index].provider) {
-                self.halt(&in_use[*at].0).await;
+                let halted = &in_use[*at].0;
+                self.halt(halted).await;
+                // The session this replaces can't go on without its
+                // connection: it ends now, whether or not this one starts.
+                if let Some(old) = watch.and_then(|w| w.replaces) {
+                    let on_it = self.state().sessions.get(&old).is_some_and(|s| {
+                        s.tuner.id == halted.id && watch.is_some_and(|w| s.viewer.profile == w.viewer.profile)
+                    });
+                    if on_it {
+                        self.end(old, EndReason::Replaced);
+                    }
+                }
             }
             return self.start(channel, feeds, index).await;
         }

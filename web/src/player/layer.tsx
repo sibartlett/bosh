@@ -33,9 +33,9 @@ export function PlayerRoute() {
 /**
  * Where a channel opened at its address plays (DESIGN.md#live-tv,
  * "Casting a channel"): on the device `?on=` names (just this time), here
- * with `?here`, on the device already playing it for this profile (its
- * remote opens), here when it plays here already (the small player's
- * Open), else where Play goes. A TV's browser never casts.
+ * with `?here`, here when it plays here already (the small player's Open),
+ * on the device already playing it for this profile (its remote opens),
+ * else where Play goes. A TV's browser never casts.
  */
 export function whereToWatch(channel: string, search: URLSearchParams, watching: Watching | null): string | null {
   if (!casts()) return null;

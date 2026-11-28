@@ -278,15 +278,24 @@ async fn a_session_replaced_gives_way_only_to_its_own_profile_and_only_when_told
     assert!(matches!(s.tuning.watch(asking).await, Err(TuneError::NoConnectionFree(_))));
     assert!(s.tuning.stream(&held.key, None).is_ok(), "Sam's goes on");
 
-    // Sam's own changes channel: the new one starts, and the old one goes
-    // only once its caller says the new one plays.
+    // Sam's own changes channel on its one connection: let go for the new
+    // one, the old one can't go on, and ends as the new one starts.
     let mut changing = watch(&sam, films, 2);
     changing.replaces = Some(held.session);
     let new = s.tuning.watch(changing).await.unwrap();
     assert_eq!(new.channel.name, "Films");
-    assert!(s.tuning.sessions_of(sam.profile).contains(&held.session));
-    s.tuning.replaced(sam.profile, held.session);
     assert!(matches!(s.tuning.stream(&held.key, None), Err(Gone::Ended(EndReason::Replaced))));
+
+    // With a connection free, the old one goes only once its caller says
+    // the new one plays.
+    s.limit(p, 2, 0).await;
+    let mut back = watch(&sam, news, 3);
+    back.replaces = Some(new.session);
+    let newer = s.tuning.watch(back).await.unwrap();
+    assert_eq!(newer.channel.name, "News");
+    assert!(s.tuning.sessions_of(sam.profile).contains(&new.session));
+    s.tuning.replaced(sam.profile, new.session);
+    assert!(matches!(s.tuning.stream(&new.key, None), Err(Gone::Ended(EndReason::Replaced))));
 }
 
 #[tokio::test]

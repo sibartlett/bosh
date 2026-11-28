@@ -559,3 +559,27 @@ async fn a_cast_keeps_to_the_profiles_live_tv_access_groups_and_limits() {
     next(&mut sent, "LOAD").await;
     assert_eq!(s.tuning.sessions_of(ALEX.profile).len(), 1);
 }
+
+#[tokio::test]
+async fn at_its_streams_limit_a_channel_cast_to_another_device_moves_there() {
+    let s = setup().await;
+    s.provider("Antenna", &["Seven", "Nine"], 2).await;
+    let (seven, nine) = (s.channel("Seven").await, s.channel("Nine").await);
+    let (kitchen, mut kitchen_sent, _k) = s.device().await;
+    let (den, mut den_sent, _d) = s.device().await;
+    s.rules.0.lock().unwrap().insert(ALEX.profile, LiveLimit { streams: 1, ..LiveLimit::none() });
+    s.cast(&alex(), &kitchen, seven).await.unwrap();
+    next(&mut kitchen_sent, "LOAD").await;
+
+    // Another channel is another stream: refused.
+    assert!(matches!(
+        s.cast(&alex(), &den, nine).await,
+        Err(ChannelError::Cast(CastError::Failed("casting.failed.streamsInUse")))
+    ));
+    // The same one moves: it plays on the den, and the kitchen stops.
+    s.cast(&alex(), &den, seven).await.unwrap();
+    next(&mut den_sent, "LOAD").await;
+    next(&mut kitchen_sent, "STOP").await;
+    s.casts_become(1).await;
+    assert_eq!(s.tuning.sessions_of(ALEX.profile).len(), 1);
+}
