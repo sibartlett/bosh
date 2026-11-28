@@ -304,27 +304,30 @@ impl GuideIndex {
     }
 
     /// The first guide, in order, with programs for a channel whose feeds
-    /// point to `keys` or are named `names`, or whose tuners' channels
-    /// (`tuned`) are its stations; and that guide's channel. A tuner's own
-    /// guide (one of `tuners`) is matched only to its own channels: another
-    /// market's tuner has the same numbers.
+    /// point to `keys` or are named `names` (each with its feed's
+    /// provider), or whose tuners' channels (`tuned`) are its stations; and
+    /// that guide's channel. A tuner's own guide (one of `tuners`) is
+    /// matched only to its own feeds: another market's tuner has the same
+    /// numbers and names.
     pub fn choose(
         &self,
-        keys: &[String],
-        names: &[String],
+        keys: &[(Uuid, String)],
+        names: &[(Uuid, String)],
         tuned: &[Tuned<'_>],
         tuners: &HashSet<Uuid>,
     ) -> Option<(Uuid, String)> {
         for guide in &self.order {
+            let fits = |provider: &Uuid| !tuners.contains(guide) || provider == guide;
             let found = keys
                 .iter()
-                .find_map(|k| self.by_id.get(guide)?.get(k).cloned())
-                .or_else(|| names.iter().find_map(|n| self.named(guide, &match_key(n))))
+                .filter(|(p, _)| fits(p))
+                .find_map(|(_, k)| self.by_id.get(guide)?.get(k).cloned())
+                .or_else(|| names.iter().filter(|(p, _)| fits(p)).find_map(|(_, n)| self.named(guide, &match_key(n))))
                 .or_else(|| {
                     let stations = self.stations.get(guide)?;
                     tuned
                         .iter()
-                        .filter(|t| !tuners.contains(guide) || t.provider == *guide)
+                        .filter(|t| fits(&t.provider))
                         .find_map(|t| Some(match_channel(stations, t.number, t.name)?.0.id.0.clone()))
                 });
             if let Some(channel) = found
@@ -343,6 +346,14 @@ impl Live {
         let _one = self.0.building.lock().await;
         let index = GuideIndex::load(self).await?;
         let db = self.0.db.read();
+        // The tuners, feeds read or not: one's own guide is no guide for
+        // another's channels.
+        let tuners: HashSet<Uuid> =
+            sqlx::query_scalar!(r#"SELECT connection_id AS "id: Uuid" FROM live_providers WHERE tuner = 1"#)
+                .fetch_all(db)
+                .await?
+                .into_iter()
+                .collect();
         let rows = sqlx::query!(
             r#"SELECT f.provider AS "provider: Uuid", f.feed_id, f.name, f.number, f.source_group, f.logo,
                       f.guide_id, f.quality, f.pinned, f.channel_id AS "channel: Uuid", f.missing_since,
@@ -355,8 +366,6 @@ impl Live {
         )
         .fetch_all(db)
         .await?;
-        // The tuners: one's own guide is no guide for another's channels.
-        let tuners: HashSet<Uuid> = rows.iter().filter(|r| r.tuner != 0).map(|r| r.provider).collect();
         let (present, missing): (Vec<_>, Vec<_>) = rows.into_iter().partition(|r| r.missing_since.is_none());
         // An id no guide has merges feeds only while no provider gives it to
         // many differently named channels: a placeholder ("(no tvg-id)") on
@@ -454,15 +463,12 @@ impl Live {
             let name = before.and_then(|b| b.set_name.clone()).unwrap_or_else(|| first.name.clone());
             let logo = counted.iter().find_map(|m| m.logo.clone().map(|l| (m.provider, l)));
             let quality = counted.iter().filter_map(|m| m.quality.as_deref()).max_by_key(|q| quality_rank(q));
-            // A tuner's guide id is its number, which another market's tuner
-            // has too: tuners' channels go by their stations instead.
-            let keys: Vec<String> = counted
+            let keys: Vec<(Uuid, String)> = counted
                 .iter()
-                .filter(|m| m.tuner == 0)
-                .filter_map(|m| m.guide_id.as_deref().map(loose_id))
-                .filter(|k| !k.is_empty())
+                .filter_map(|m| Some((m.provider, m.guide_id.as_deref().map(loose_id)?)))
+                .filter(|(_, k)| !k.is_empty())
                 .collect();
-            let names: Vec<String> = counted.iter().map(|m| m.name.clone()).collect();
+            let names: Vec<(Uuid, String)> = counted.iter().map(|m| (m.provider, m.name.clone())).collect();
             let tuned: Vec<Tuned<'_>> = counted
                 .iter()
                 .filter(|m| m.tuner != 0)
@@ -794,7 +800,7 @@ mod tests {
         };
         let index = GuideIndex {
             order: vec![guide],
-            by_id: HashMap::new(),
+            by_id: [(guide, [("19651".to_owned(), "19651".to_owned())].into_iter().collect())].into_iter().collect(),
             by_name: HashMap::new(),
             by_other_name: HashMap::new(),
             with_programs: [(guide, "19651".to_owned()), (guide, "11299".to_owned())].into_iter().collect(),
@@ -809,7 +815,11 @@ mod tests {
         assert_eq!(index.choose(&[], &[], &by_number, &none), Some((guide, "19651".to_owned())), "by number");
         let by_call_sign = [tuned(other, None, "WTTW-HD")];
         assert_eq!(index.choose(&[], &[], &by_call_sign, &none), Some((guide, "11299".to_owned())), "by call sign");
-        assert_eq!(index.choose(&[], &["WLS".to_owned()], &[], &none), None, "not a tuner's: never by station");
+        assert_eq!(
+            index.choose(&[], &[(other, "WLS".to_owned())], &[], &none),
+            None,
+            "not a tuner's: never by station"
+        );
 
         // The guide is a tuner's own: another market's tuner, with the same
         // number, never takes it; its own channels do.
@@ -818,6 +828,9 @@ mod tests {
         assert_eq!(index.choose(&[], &[], &kabc, &tuners), None, "another market's 7.1");
         let wls = [tuned(guide, Some("7.1"), "WLS-DT")];
         assert_eq!(index.choose(&[], &[], &wls, &tuners), Some((guide, "19651".to_owned())), "its own");
+        let by_id = [(other, "19651".to_owned())];
+        assert_eq!(index.choose(&by_id, &[], &[], &tuners), None, "nor by id");
+        assert_eq!(index.choose(&by_id, &[], &[], &none), Some((guide, "19651".to_owned())), "another guide by id");
     }
 
     #[test]
@@ -838,7 +851,8 @@ mod tests {
         };
         assert_eq!(index.key_of(None, "BBC1", &|_| false), Some(loose_id("bbc1.uk")), "a feed named by another name");
         let none = HashSet::new();
-        assert_eq!(index.choose(&[], &["BBC 1 HD".to_owned()], &[], &none), Some((guide, "bbc1.uk".to_owned())));
+        let named = [(Uuid::from_u128(1), "BBC 1 HD".to_owned())];
+        assert_eq!(index.choose(&[], &named, &[], &none), Some((guide, "bbc1.uk".to_owned())));
         assert_eq!(index.key_of(None, "BBC One", &|_| false), Some(loose_id("bbc1.uk")), "and by its name");
     }
 

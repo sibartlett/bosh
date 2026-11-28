@@ -444,18 +444,27 @@ impl Live {
         .fetch_optional(self.0.db.read())
         .await?
         .flatten();
-        if !self.0.connections.store().delete(id).await? {
+        if !self.discard_connection(id).await? {
             return Err(LiveError::NotFound("provider"));
+        }
+        if let Some(header) = header
+            && let Err(err) = self.discard_connection(header).await
+        {
+            tracing::warn!(provider = %id, "a removed provider's playlist guide can't be removed: {err}");
+        }
+        self.rebuild().await
+    }
+
+    /// Removes connection `id` (a provider's or a guide's, with its Live TV
+    /// rows): gone from the store first, so no open that starts after can
+    /// find it, then closed and its cache taken away. Whether it was there.
+    pub async fn discard_connection(&self, id: Uuid) -> Result<bool, LiveError> {
+        if !self.0.connections.store().delete(id).await? {
+            return Ok(false);
         }
         self.0.connections.close(id).await;
         self.0.connections.remove_cache(id).await;
-        if let Some(header) = header
-            && matches!(self.0.connections.store().delete(header).await, Ok(true))
-        {
-            self.0.connections.close(header).await;
-            self.0.connections.remove_cache(header).await;
-        }
-        self.rebuild().await
+        Ok(true)
     }
 }
 

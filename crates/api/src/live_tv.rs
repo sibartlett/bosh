@@ -225,16 +225,10 @@ pub(crate) async fn add_provider(
     };
     if let Err(err) = set_up.await {
         tracing::error!(provider = %info.id, "a new provider can't be set up, and is removed: {err}");
-        // Its connection goes first, as one that doesn't open does: it has
-        // no lineup or playlist guide yet.
-        match state.connections.store().delete(info.id).await {
-            Ok(_) => {
-                state.connections.close(info.id).await;
-                state.connections.remove_cache(info.id).await;
-            }
-            Err(removed) => {
-                tracing::error!(provider = %info.id, "a provider that wasn't set up can't be removed: {removed}");
-            }
+        // Its connection goes before anything else can fail, as one that
+        // doesn't open does: it has no lineup or playlist guide yet.
+        if let Err(removed) = live.discard_connection(info.id).await {
+            tracing::error!(provider = %info.id, "a provider that wasn't set up can't be removed: {removed}");
         }
         return failed(err);
     }

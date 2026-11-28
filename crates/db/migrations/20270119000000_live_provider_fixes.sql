@@ -15,9 +15,10 @@ ALTER TABLE live_guides ADD COLUMN failures INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE live_guides ADD COLUMN failed INTEGER;
 
 -- The guide a playlist names that didn't open: how many times in a row,
--- when it was last tried, and which address (its SHA-256, as hex: an
--- address can hold credentials). It's tried again later each time; a
--- playlist that names another is tried at once.
+-- when it was last tried, and which address (the SHA-256, as hex, of its
+-- scheme, host, port and path: never its credentials or query). It's
+-- tried again later each time; a playlist that names another is tried at
+-- once.
 ALTER TABLE live_providers ADD COLUMN header_guide_failures INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE live_providers ADD COLUMN header_guide_tried INTEGER;
 ALTER TABLE live_providers ADD COLUMN header_guide_tried_address TEXT;

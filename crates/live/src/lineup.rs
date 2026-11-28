@@ -401,9 +401,8 @@ impl Live {
         // One that doesn't open, or can't be kept on the provider, goes
         // again: nothing would point to it.
         let forget = || async {
-            if matches!(self.0.connections.store().delete(info.id).await, Ok(true)) {
-                self.0.connections.close(info.id).await;
-                self.0.connections.remove_cache(info.id).await;
+            if let Err(err) = self.discard_connection(info.id).await {
+                tracing::warn!(%provider, "a playlist's guide that's left can't be removed: {err}");
             }
         };
         if let Err(err) = self.0.connections.open(info.id).await {
@@ -436,11 +435,20 @@ impl Live {
     }
 }
 
-/// A playlist's guide address as it's kept to tell it from another: its
-/// SHA-256, as hex, never the address (it can hold credentials).
+/// A playlist's guide address as it's kept to tell it from another: the
+/// SHA-256, as hex, of its scheme, host, port and path, never its user,
+/// password or query (where credentials and tokens that change each time
+/// go).
 fn address_key(address: &url::Url) -> String {
     use sha2::Digest as _;
-    sha2::Sha256::digest(address.as_str().as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+    let kept = format!(
+        "{}://{}:{}{}",
+        address.scheme(),
+        address.host_str().unwrap_or_default(),
+        address.port_or_known_default().unwrap_or_default(),
+        address.path()
+    );
+    sha2::Sha256::digest(kept.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn state_name(state: SubscriptionState) -> &'static str {

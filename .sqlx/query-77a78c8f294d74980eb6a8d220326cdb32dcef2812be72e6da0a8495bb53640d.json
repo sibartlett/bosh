@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT connection_id AS \"id: Uuid\" FROM live_providers WHERE tuner = 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_providers",
+            "name": "connection_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "77a78c8f294d74980eb6a8d220326cdb32dcef2812be72e6da0a8495bb53640d"
+}

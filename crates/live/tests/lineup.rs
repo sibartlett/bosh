@@ -46,7 +46,11 @@ async fn setup() -> Setup {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let lists = Lists::default();
-    let app = Router::new().route("/guide.xml", get(no_guide)).route("/{name}", get(list)).with_state(lists.clone());
+    let app = Router::new()
+        .route("/guide.xml", get(no_guide))
+        .route("/moved/guide.xml", get(no_guide))
+        .route("/{name}", get(list))
+        .with_state(lists.clone());
     tokio::spawn(async move { axum::serve(listener, app).await });
     let dir = tempfile::tempdir().unwrap();
     let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
@@ -442,6 +446,7 @@ async fn a_shared_group_left_out_of_a_large_choice_hides_only_that_providers_fee
             ("Small Sport", Some("small-sport"), "Sport"),
             ("Sky Main", Some("sky.uk"), "Sport"),
             ("Small News", None, "News"),
+            ("Small Sports", None, "Sports"),
         ],
     );
     // Large: more than 100 groups, Sport among them.
@@ -449,6 +454,7 @@ async fn a_shared_group_left_out_of_a_large_choice_hides_only_that_providers_fee
     names.push(("Big Sport".into(), "Sport".into()));
     let mut entries: Vec<Entry> = names.iter().map(|(n, g)| (n.as_str(), None, g.as_str())).collect();
     entries.insert(0, ("Sky Sports Main Event", Some("sky.uk"), "Sport"));
+    entries.push(("Big Sports", None, "Sports"));
     setup.serve("big", &entries);
     let small = setup.add("small").await;
     setup.live.refresh(small).await.unwrap();
@@ -483,6 +489,13 @@ async fn a_shared_group_left_out_of_a_large_choice_hides_only_that_providers_fee
     assert!(!shown.contains(&"Big Sport".to_owned()));
     assert!(!shown.contains(&"Big News".to_owned()), "chosen by no one: {shown:?}");
     assert!(shown.contains(&"Small News".to_owned()));
+
+    // Merged by hand, a group keeps what the large provider chose in it.
+    let groups = setup.live.groups().await.unwrap();
+    let sports = groups.iter().find(|g| g.name == "Sports").unwrap().id;
+    setup.live.merge_groups(&[sport, sports]).await.unwrap();
+    let shown = setup.names(&everyone(), &Filter::default()).await;
+    assert!(shown.contains(&"Small Sports".to_owned()) && !shown.contains(&"Big Sports".to_owned()), "{shown:?}");
 
     // A channel moved to another group by hand is shown.
     let moved = setup.channel("Big Sport").await;
@@ -540,13 +553,19 @@ async fn a_playlists_guide_that_doesnt_open_is_tried_again_later_each_time() {
     assert!(third > again);
     assert!(setup.live.guides().await.unwrap().is_empty(), "none that didn't open is kept");
 
-    // A playlist that names another guide has it tried at once.
-    setup.serve_text(
-        "a",
-        format!("#EXTM3U url-tvg=\"{base}/guide.xml?v=2\"\n#EXTINF:-1 tvg-id=\"dave\" group-title=\"E\",Dave\n{base}/s/dave.ts\n"),
-    );
+    // Another token in its query is the same guide, and waits; a playlist
+    // that names another guide has it tried at once.
+    let naming = |guide: &str| {
+        format!(
+            "#EXTM3U url-tvg=\"{base}/{guide}\"\n#EXTINF:-1 tvg-id=\"dave\" group-title=\"E\",Dave\n{base}/s/dave.ts\n"
+        )
+    };
+    setup.serve_text("a", naming("guide.xml?token=2"));
     setup.live.refresh(a).await.unwrap();
-    assert!(setup.guide_asked() > third, "another address");
+    assert_eq!(setup.guide_asked(), third, "the same guide");
+    setup.serve_text("a", naming("moved/guide.xml"));
+    setup.live.refresh(a).await.unwrap();
+    assert!(setup.guide_asked() > third, "another guide");
 }
 
 #[tokio::test]
