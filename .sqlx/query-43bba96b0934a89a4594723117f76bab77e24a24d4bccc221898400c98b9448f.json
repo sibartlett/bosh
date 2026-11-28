@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (SELECT 1 FROM works w JOIN match_close_calls c ON c.work_id = w.id\n               WHERE w.id = ?1 AND w.revision = ?2 AND w.origin = 'provider' AND c.revisit = 1\n                 AND NOT EXISTS (SELECT 1 FROM copies p WHERE p.work_id = w.id AND p.work_by_owner = 1))\n           AS \"x!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "x!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "43bba96b0934a89a4594723117f76bab77e24a24d4bccc221898400c98b9448f"
+}

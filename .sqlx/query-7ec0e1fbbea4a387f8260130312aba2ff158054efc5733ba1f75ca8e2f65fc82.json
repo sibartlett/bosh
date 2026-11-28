@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT chosen, runners_up FROM match_close_calls WHERE work_id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "chosen",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "match_close_calls",
+            "name": "chosen"
+          }
+        }
+      },
+      {
+        "name": "runners_up",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "match_close_calls",
+            "name": "runners_up"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "7ec0e1fbbea4a387f8260130312aba2ff158054efc5733ba1f75ca8e2f65fc82"
+}

@@ -96,8 +96,12 @@ pub struct MatchCandidate {
     /// Its runtime in minutes, where it was asked for.
     pub runtime: Option<i64>,
     /// Whether that runtime is near the copy's duration, where both were
-    /// known when it was decided: one that isn't was ruled out by it.
+    /// known when it was decided.
     pub runtime_agrees: Option<bool>,
+    /// The copy's runtime ruled it out, whatever else it has (its votes):
+    /// its runtime isn't near, and another's is or it was taken by its
+    /// title alone.
+    pub ruled_out: bool,
 }
 
 /// How long a work's copies are, as far as the probe has read them.
@@ -175,6 +179,9 @@ impl MatchCandidate {
         if let Some(agrees) = self.runtime_agrees {
             entry.insert("runtime_agrees".into(), agrees.into());
         }
+        if self.ruled_out {
+            entry.insert("ruled_out".into(), true.into());
+        }
         Value::Object(entry)
     }
 
@@ -212,6 +219,7 @@ impl MatchCandidate {
             votes: entry.get("votes").and_then(Value::as_i64),
             runtime: entry.get("runtime").and_then(Value::as_i64),
             runtime_agrees: entry.get("runtime_agrees").and_then(Value::as_bool),
+            ruled_out: entry.get("ruled_out").and_then(Value::as_bool).unwrap_or(false),
         })
     }
 }

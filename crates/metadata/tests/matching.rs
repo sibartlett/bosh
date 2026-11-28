@@ -341,7 +341,11 @@ async fn a_close_call_settled_by_votes_is_decided_again_once_the_runtime_comes()
         ("runtime", "1136496", Some(true))
     );
     let ruled_out = call.runners_up.iter().find(|c| c.id == "1022796").unwrap();
-    assert_eq!((ruled_out.runtime, ruled_out.runtime_agrees), (Some(95), Some(false)), "ruled out by its runtime");
+    assert_eq!(
+        (ruled_out.runtime, ruled_out.runtime_agrees, ruled_out.ruled_out),
+        (Some(95), Some(false), true),
+        "ruled out by its runtime"
+    );
 
     // Decided once: not again.
     let asked = s.fake.requests();

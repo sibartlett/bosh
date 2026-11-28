@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT w.id AS \"id!: Uuid\", w.revision, c.asked_title AS \"title!: String\", c.asked_year, c.provider,\n                      c.chosen\n               FROM match_close_calls c JOIN works w ON w.id = c.work_id\n               JOIN library_works lw ON lw.work_id = w.id AND lw.library_id = ?1\n               WHERE c.revisit = 1 AND c.asked_title IS NOT NULL AND w.kind = 'movie' AND w.origin = 'provider'\n                 AND (?2 IS NULL OR w.id > ?2)\n                 AND EXISTS (SELECT 1 FROM copies p WHERE p.work_id = w.id AND p.duration IS NOT NULL)\n               ORDER BY w.id LIMIT ?3",
+  "query": "SELECT w.id AS \"id!: Uuid\", w.revision, c.asked_title AS \"title!: String\", c.asked_year, c.provider,\n                      c.chosen\n               FROM match_close_calls c JOIN works w ON w.id = c.work_id\n               JOIN library_works lw ON lw.work_id = w.id AND lw.library_id = ?1\n               WHERE c.revisit = 1 AND c.asked_title IS NOT NULL AND w.kind = 'movie' AND w.origin = 'provider'\n                 AND (?2 IS NULL OR w.id > ?2)\n                 AND EXISTS (SELECT 1 FROM copies p WHERE p.work_id = w.id AND p.duration IS NOT NULL)\n                 AND NOT EXISTS (SELECT 1 FROM copies p WHERE p.work_id = w.id AND p.work_by_owner = 1)\n               ORDER BY w.id LIMIT ?3",
   "describe": {
     "columns": [
       {
@@ -82,5 +82,5 @@
       false
     ]
   },
-  "hash": "3b443f17bc87896db73e92675b86678729a440d31f8890a84fc7169135aa48ad"
+  "hash": "211ab81333fe2a0173f129d3d5466af710616a2069f0b935d41ea2c501b91788"
 }

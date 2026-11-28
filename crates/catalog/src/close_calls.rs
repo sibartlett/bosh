@@ -331,6 +331,7 @@ async fn kept(tx: &mut Transaction<'static, Sqlite>, work: Uuid, known: &[MatchC
         if let Some(now) = known.iter().find(|k| k.id == candidate.id && k.runtime.is_some()) {
             candidate.runtime = now.runtime;
             candidate.runtime_agrees = now.runtime_agrees;
+            candidate.ruled_out = now.ruled_out;
         }
         candidate
     };

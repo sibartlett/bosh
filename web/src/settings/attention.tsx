@@ -266,7 +266,7 @@ function settledHow(item: CloseCall): string {
   // Taken by its title alone, every year two or more off scores the same: those as far off as it went on.
   // One the runtime ruled out never got as far as the votes.
   const alike = others.filter(
-    (other) => other.score === chosen.score && (other.years_off ?? 0) === (chosen.years_off ?? 0) && !ruledOut(item, other),
+    (other) => other.score === chosen.score && (other.years_off ?? 0) === (chosen.years_off ?? 0) && other.ruled_out !== true,
   );
   const shown = count(alike.length);
   switch (item.settled) {
@@ -343,15 +343,10 @@ function CloseCalls() {
   );
 }
 
-/** Whether the copy's runtime ruled the candidate out: its runtime is off, and another's agreed (when none agreed, none was ruled out). */
-function ruledOut(item: CloseCall, candidate: Candidate): boolean {
-  return candidate.runtime_agrees === false && [item.chosen, ...item.runners_up].some((other) => other.runtime_agrees === true);
-}
-
 /** What tells a runner-up apart, by what settled the close call: its votes or runtime. */
 function runnerUpFact(item: CloseCall, candidate: Candidate): string | null {
   // Its runtime set it apart, whatever settled the rest.
-  if ((item.settled === "runtime" || ruledOut(item, candidate)) && candidate.runtime != null) {
+  if ((item.settled === "runtime" || candidate.ruled_out === true) && candidate.runtime != null) {
     return translate("settings:attention.close.runtime", { minutes: candidate.runtime });
   }
   if ((item.settled === "votes" || item.settled === "popularity" || item.settled === "order") && candidate.votes != null) {

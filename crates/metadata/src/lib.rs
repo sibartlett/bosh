@@ -50,7 +50,7 @@ use context::Context;
 use futures_util::{StreamExt, stream};
 use integrations::{Connections, Health, Role, StoreError};
 use jobs::{BoxFuture, Claim, Class, Done, Handler, JobCx, JobError, Schedule};
-use metadata_api::{MetadataProvider, Movie, MovieSearch, ProviderError, provider_of};
+use metadata_api::{MetadataProvider, Movie, MovieCandidate, MovieSearch, ProviderError, provider_of};
 use uuid::Uuid;
 
 pub use crate::artwork::{FETCH, FetchError, Fetched, Fetcher, keep_picture, picture_client};
@@ -133,9 +133,9 @@ pub struct Matched {
     pub held: usize,
     /// Works matched before that took their credits.
     pub credited: usize,
-    /// Close calls decided again now their copy's runtime is known, and
-    /// changed by it: the same movie confirmed, or another matched instead
-    /// (counted in `matched` too).
+    /// Close calls decided again now their copy's runtime is known: the
+    /// same movie confirmed, kept with what was learned of the runtimes, or
+    /// another matched instead (counted in `matched` too).
     pub revisited: usize,
     /// There's no open TMDB connection: nothing was asked.
     pub no_provider: bool,
@@ -419,9 +419,10 @@ impl Matcher {
                     Ok(Outcome::Found(movie, close)) if same(&movie) => {
                         self.catalog.close_call_rechecked(work, revision, Rechecked::Confirmed(close.as_ref())).await?
                     }
-                    // Another, singled out by the copy's runtime: as matching
-                    // would have taken it with the runtime known.
-                    Ok(Outcome::Found(movie, Some(close))) if close.settled == score::Settled::Runtime.name() => {
+                    // Another, singled out by the copy's runtime, or taken
+                    // over the one matched as the runtime ruled that out: as
+                    // matching would have taken it with the runtime known.
+                    Ok(Outcome::Found(movie, Some(close))) if by_runtime(&close, chosen) => {
                         let found =
                             Metadata { language: Some(library_language.to_owned()), ..metadata(&movie, country) };
                         let asked = (call.title.as_str(), call.year);
@@ -430,29 +431,26 @@ impl Matcher {
                         if written == Written::Matched {
                             matched.matched += 1;
                         }
-                        written == Written::Matched
+                        written != Written::Stale
                     }
-                    // Another, but not by the runtime (the provider's votes
+                    // Another, but not for the runtime (the provider's votes
                     // or order moved meanwhile): that's no reason to change
                     // it. What's learned of the runtimes is kept.
                     Ok(Outcome::Found(_, close)) => {
                         let known: Vec<MatchCandidate> = close
                             .map(|close| std::iter::once(close.chosen).chain(close.runners_up).collect())
                             .unwrap_or_default();
-                        self.catalog.close_call_rechecked(work, revision, Rechecked::Kept(&known)).await?;
-                        false
+                        self.catalog.close_call_rechecked(work, revision, Rechecked::Kept(&known)).await?
                     }
                     // Still waiting for the probe: at the next run.
                     Ok(Outcome::Later) => false,
                     // None can be taken now (the runtime rules them all
                     // out, say): it stays, for the owner, with what's learned.
                     Ok(Outcome::Waiting(known)) => {
-                        self.catalog.close_call_rechecked(work, revision, Rechecked::Kept(&known)).await?;
-                        false
+                        self.catalog.close_call_rechecked(work, revision, Rechecked::Kept(&known)).await?
                     }
                     Ok(Outcome::Unreadable) => {
-                        self.catalog.close_call_rechecked(work, revision, Rechecked::Kept(&[])).await?;
-                        false
+                        self.catalog.close_call_rechecked(work, revision, Rechecked::Kept(&[])).await?
                     }
                     Err(err) => {
                         failed = failed.or(Some(err));
@@ -644,6 +642,14 @@ fn waits_for_probe(lengths: &CopyLengths, now: i64) -> bool {
         && lengths.probing_since.is_some_and(|since| since <= now && now.saturating_sub(since) < wait)
 }
 
+/// Whether deciding a close call again with the copy's runtime took
+/// another movie for the runtime: settled by it, or over `chosen`, the one
+/// matched, which the runtime ruled out.
+fn by_runtime(close: &CloseCall, chosen: Option<&str>) -> bool {
+    close.settled == score::Settled::Runtime.name()
+        || close.runners_up.iter().any(|c| Some(c.id.as_str()) == chosen && c.ruled_out)
+}
+
 /// What a search found.
 enum Searched {
     /// The provider's id of the one to take; the close call it was, if it
@@ -709,15 +715,18 @@ async fn search(
     }
     let runtime = |id: &str| known.get(id).and_then(|movie| movie.runtime);
     let copy = score::Known { durations: &durations };
-    // Kept with its runtime, and whether that ruled it out.
-    let kept = |s: &score::Scored<'_>| {
-        let minutes = runtime(&s.candidate.id);
-        MatchCandidate {
-            runtime_agrees: minutes
-                .filter(|_| !durations.is_empty())
-                .map(|minutes| durations.iter().any(|ms| score::runtime_near(*ms, minutes))),
-            ..candidate_with(s, minutes)
-        }
+    let agrees = |c: &MovieCandidate| {
+        runtime(&c.id)
+            .filter(|_| !durations.is_empty())
+            .map(|minutes| durations.iter().any(|ms| score::runtime_near(*ms, minutes)))
+    };
+    let ruling = score::RuledOut::of(&work.title, year, &candidates, &|c| agrees(c));
+    // Kept with its runtime, whether it agrees, and whether that ruled it
+    // out.
+    let kept = |s: &score::Scored<'_>| MatchCandidate {
+        runtime_agrees: agrees(s.candidate),
+        ruled_out: ruling.rules_out(agrees(s.candidate)),
+        ..candidate_with(s, runtime(&s.candidate.id))
     };
     let found = match score::decide(&work.title, year, &candidates, copy, &runtime) {
         Decision::Take(found) => (found.id.clone(), None),
@@ -746,6 +755,7 @@ fn candidate_with(scored: &score::Scored<'_>, runtime: Option<u32>) -> MatchCand
         votes: Some(i64::from(scored.candidate.votes)),
         runtime: runtime.map(i64::from),
         runtime_agrees: None,
+        ruled_out: false,
         id: scored.candidate.id.clone(),
         title: scored.candidate.title.clone(),
         year: scored.candidate.year.map(i64::from),
@@ -879,6 +889,26 @@ impl Handler for Matcher {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn candidate(id: &str, ruled_out: bool) -> MatchCandidate {
+        MatchCandidate { id: id.into(), ruled_out, ..MatchCandidate::default() }
+    }
+
+    #[test]
+    fn a_close_call_decided_again_takes_another_only_for_the_runtime() {
+        let call = |settled: &str, runners_up: Vec<MatchCandidate>| CloseCall {
+            settled: settled.into(),
+            chosen: candidate("new", false),
+            runners_up,
+            revisit: false,
+        };
+        assert!(by_runtime(&call("runtime", vec![candidate("old", false)]), Some("old")));
+        // The one matched was ruled out by the runtime; another won by votes.
+        assert!(by_runtime(&call("votes", vec![candidate("old", true)]), Some("old")));
+        // The votes moved, and the runtime said nothing of the one matched.
+        assert!(!by_runtime(&call("votes", vec![candidate("old", false)]), Some("old")));
+        assert!(!by_runtime(&call("popularity", vec![candidate("other", true)]), Some("old")));
+    }
 
     #[test]
     fn the_provider_is_asked_in_the_librarys_language_and_country() {

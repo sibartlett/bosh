@@ -123,7 +123,7 @@ impl Catalog {
     }
 
     /// Puts back every watched date ahead of the clock by up to a day
-    /// ([`AHEAD_AT_MOST_MS`], as Undo's), at start: one written before a
+    /// ([`AHEAD_AT_MOST_MS`], as far as Undo takes one), at start: one written before a
     /// clock was put back (a mark, a play that finished, an older Undo),
     /// which would hold new plays out of Continue Watching until the clock
     /// caught up. Further ahead is left: a clock that's wrong at start (a
@@ -171,15 +171,12 @@ impl Catalog {
             .await?;
         }
         tx.commit().await?;
-        if ahead.is_empty()
-            && let Some(far) = sqlx::query_scalar!(
-                r#"SELECT COUNT(*) AS "n!: i64" FROM work_states WHERE last_watched > ?1"#,
-                furthest
-            )
-            .fetch_one(self.db.read())
-            .await
-            .ok()
-            .filter(|n| *n > 0)
+        if let Some(far) =
+            sqlx::query_scalar!(r#"SELECT COUNT(*) AS "n!: i64" FROM work_states WHERE last_watched > ?1"#, furthest)
+                .fetch_one(self.db.read())
+                .await
+                .ok()
+                .filter(|n| *n > 0)
         {
             tracing::warn!(
                 marks = far,

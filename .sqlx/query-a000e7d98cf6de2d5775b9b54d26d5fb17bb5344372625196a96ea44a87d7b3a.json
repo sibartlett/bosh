@@ -1,10 +1,10 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT EXISTS (SELECT 1 FROM copies WHERE work_id = ?1 AND duration IS NOT NULL) AS \"x!: bool\"",
+  "query": "SELECT COUNT(*) AS \"n!: i64\" FROM work_states WHERE last_watched > ?1",
   "describe": {
     "columns": [
       {
-        "name": "x!: bool",
+        "name": "n!: i64",
         "ordinal": 0,
         "type_info": "Integer",
         "origin": "Expression"
@@ -17,5 +17,5 @@
       false
     ]
   },
-  "hash": "0aca8abbcdae49f9d8bb3b5430b8ba9fd14e951f2faaf84a347647d3d0fdf902"
+  "hash": "a000e7d98cf6de2d5775b9b54d26d5fb17bb5344372625196a96ea44a87d7b3a"
 }

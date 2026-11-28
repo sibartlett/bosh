@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT profile_id AS \"profile!: Uuid\", work_id AS \"work!: Uuid\", last_watched AS \"at!: i64\"\n               FROM work_states WHERE last_watched > ?1",
+  "query": "SELECT profile_id AS \"profile!: Uuid\", work_id AS \"work!: Uuid\", last_watched AS \"at!: i64\"\n               FROM work_states WHERE last_watched > ?1 AND last_watched <= ?2",
   "describe": {
     "columns": [
       {
@@ -38,7 +38,7 @@
       }
     ],
     "parameters": {
-      "Right": 1
+      "Right": 2
     },
     "nullable": [
       false,
@@ -46,5 +46,5 @@
       true
     ]
   },
-  "hash": "d5af8211a68bc9d5dfca5cd5086bda1f3bd60dc33df794ddf5bb28774da14d9b"
+  "hash": "4f14053ddb9ec83838dad1ff330b17ba49b4c99c93b2e0908483d1c6f9ad5784"
 }
