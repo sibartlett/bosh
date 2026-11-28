@@ -40,7 +40,7 @@ use db::{Db, DbError};
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
-pub use file::{Checked, FileError, Info, Opens, Upload};
+pub use file::{Checked, Damage, FileError, Info, Opens, Upload};
 pub use keys::{KeyPair, Passphrase, WrongPassphrase};
 
 /// The data folder's own backups folder.
@@ -187,7 +187,7 @@ pub enum BackupError {
     #[error(transparent)]
     Db(#[from] DbError),
     #[error("the uploads to back up can't be listed: {0}")]
-    Uploads(String),
+    Uploads(#[source] UploadsError),
 }
 
 impl BackupError {
@@ -201,7 +201,7 @@ impl BackupError {
             Self::NoFolder(folder) => reason("no_folder").with("folder", folder.display()),
             Self::Folder(folder, err) => reason("folder_unusable").with("folder", folder.display()).with("said", err),
             Self::NoKeys => reason("no_keys"),
-            Self::Uploads(said) => reason("uploads").with("said", said),
+            Self::Uploads(err) => reason("uploads").with("said", innermost(err.as_ref())),
             // Copying the database into the backups folder failed on the
             // folder's side (a full disk, a folder it can't write to, a
             // name SQLite can't take): the folder's trouble, not the
@@ -212,14 +212,25 @@ impl BackupError {
                 reason("cant_write").with("path", path.display()).with("said", err)
             }
             Self::Db(err) | Self::File(FileError::Db(err)) => reason("database").with("said", innermost(err)),
-            Self::File(FileError::Damaged(said)) => reason("check_failed").with("said", said),
+            // The backup just written failed its check: why, as a
+            // damaged backup's `problem` code, with what SQLite said.
+            Self::File(FileError::Damaged(damage)) => {
+                let checked = reason("check_failed").with("problem", damage.code());
+                match damage.said() {
+                    Some(said) => checked.with("said", said),
+                    None => checked,
+                }
+            }
             // Another run holds this backup's lock.
             Self::File(FileError::Write(_, err)) if err.kind() == io::ErrorKind::WouldBlock => reason("busy"),
-            Self::File(FileError::Write(path, err)) => {
+            Self::File(FileError::Write(path, err) | FileError::Finishing(path, _, err)) => {
                 reason("cant_write").with("path", path.display()).with("said", err)
             }
+            Self::File(FileError::ReadUpload(path, err)) => {
+                reason("upload_unreadable").with("path", path.display()).with("said", err)
+            }
             Self::File(FileError::Sql(path, err)) => {
-                reason("cant_write").with("path", path.display()).with("said", err)
+                reason("cant_write").with("path", path.display()).with("said", innermost(err))
             }
             // Not met making a backup: said as it is.
             Self::Invalid(_) | Self::File(FileError::Newer { .. }) => reason("other").with("said", self),
@@ -242,19 +253,12 @@ fn writing_failed(err: &sqlx::Error) -> bool {
     }
 }
 
-/// What the system or the database itself said, under what the server
-/// wrapped it in.
-fn innermost(err: &(dyn std::error::Error + 'static)) -> String {
-    let mut inner = err;
-    while let Some(source) = inner.source() {
-        inner = source;
-    }
-    inner.to_string()
-}
+use file::innermost;
 
 /// Why a backup failed, as the client words it: a stable code (`no_folder`,
-/// `folder_unusable`, `cant_write`, `check_failed`, `database`, `uploads`,
-/// `no_keys`, `busy`, `other`), and what goes in its words by name.
+/// `folder_unusable`, `cant_write`, `upload_unreadable`, `check_failed`,
+/// `database`, `uploads`, `no_keys`, `busy`, `other`), and what goes in its
+/// words by name.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Reason {
     pub code: String,
@@ -262,11 +266,11 @@ pub struct Reason {
 }
 
 impl Reason {
-    fn new(code: &str) -> Self {
+    pub(crate) fn new(code: &str) -> Self {
         Self { code: code.to_owned(), values: BTreeMap::new() }
     }
 
-    fn with(mut self, name: &str, value: impl std::fmt::Display) -> Self {
+    pub(crate) fn with(mut self, name: &str, value: impl std::fmt::Display) -> Self {
         self.values.insert(name.to_owned(), value.to_string());
         self
     }
@@ -300,7 +304,9 @@ impl From<sqlx::Error> for BackupError {
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 /// Lists the uploads to put in a backup: each part that keeps people's
 /// uploads says which are its.
-pub type UploadsFn = Arc<dyn Fn() -> BoxFuture<'static, Result<Vec<Upload>, String>> + Send + Sync>;
+pub type UploadsFn = Arc<dyn Fn() -> BoxFuture<'static, Result<Vec<Upload>, UploadsError>> + Send + Sync>;
+/// Why the uploads couldn't be listed: what the part that keeps them said.
+pub type UploadsError = Box<dyn std::error::Error + Send + Sync>;
 
 /// The settings.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -344,8 +350,23 @@ pub struct Listed {
     pub name: String,
     pub size: u64,
     /// What it says of itself; `Err` with why when it can't be read.
-    pub info: Result<Info, String>,
+    pub info: Result<Info, Problem>,
     pub kept_as: KeptAs,
+}
+
+/// Why a backup in the folder can't be read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Problem {
+    /// In English, for logs and tools.
+    pub error: String,
+    /// As a code the client words: see [`FileError::problem`].
+    pub reason: Reason,
+}
+
+impl From<&FileError> for Problem {
+    fn from(err: &FileError) -> Self {
+        Self { error: err.to_string(), reason: err.problem() }
+    }
 }
 
 impl Listed {
@@ -412,7 +433,7 @@ struct Inner {
 /// A file's size and time when it was read, and what it said.
 /// A backup's size and time when it was read, what it said, and whether
 /// it was checked (a quick check, and a schema this version opens).
-type Seen = (u64, Option<SystemTime>, Result<Info, String>, bool);
+type Seen = (u64, Option<SystemTime>, Result<Info, Problem>, bool);
 
 fn ms(t: SystemTime) -> i64 {
     i64::try_from(t.duration_since(UNIX_EPOCH).unwrap_or_default().as_millis()).unwrap_or(i64::MAX)
@@ -871,7 +892,7 @@ impl Backups {
         let folder = self.folder().await?;
         let settings = self.settings().await?;
         let mut listed = self.read_folder(&folder, false).await;
-        plan_rotation(&mut listed, settings.keep_daily, settings.keep_weekly, None);
+        plan_rotation(&mut listed, settings.keep_daily, settings.keep_weekly, None, &self.inner.context.zone());
         Ok(listed)
     }
 
@@ -911,7 +932,7 @@ impl Backups {
                     } else {
                         file::read(&entry.path()).await
                     }
-                    .map_err(|err| err.to_string());
+                    .map_err(|err| Problem::from(&err));
                     let mut seen = self.inner.seen.lock().unwrap_or_else(PoisonError::into_inner);
                     seen.insert(name.clone(), (size, modified, info.clone(), checked));
                     info
@@ -930,7 +951,8 @@ impl Backups {
     async fn rotate(&self, folder: &Path, made: &str) -> Result<Vec<PathBuf>, BackupError> {
         let settings = self.settings().await?;
         let mut listed = self.read_folder(folder, true).await;
-        let gone = plan_rotation(&mut listed, settings.keep_daily, settings.keep_weekly, Some(made));
+        let zone = self.inner.context.zone();
+        let gone = plan_rotation(&mut listed, settings.keep_daily, settings.keep_weekly, Some(made), &zone);
         let mut busy = Vec::new();
         for name in gone {
             let path = folder.join(&name);
@@ -1023,7 +1045,15 @@ pub fn next_daily(now: i64, daily_at: u32, zone: &Zone) -> i64 {
 /// `newest`, the backup just made, counts as the newest whatever the
 /// others' times say, so it's always kept; without it (the list), the
 /// newest by its time that says what it is counts.
-pub fn plan_rotation(listed: &mut [Listed], keep_daily: u32, keep_weekly: u32, newest: Option<&str>) -> Vec<String> {
+///
+/// Days and weeks (from Monday) are the server's time zone's, `zone`'s.
+pub fn plan_rotation(
+    listed: &mut [Listed],
+    keep_daily: u32,
+    keep_weekly: u32,
+    newest: Option<&str>,
+    zone: &Zone,
+) -> Vec<String> {
     let is_newest = |l: &Listed| newest == Some(l.name.as_str());
     listed.sort_by(|a, b| {
         is_newest(b).cmp(&is_newest(a)).then_with(|| b.made().cmp(&a.made())).then_with(|| b.name.cmp(&a.name))
@@ -1065,8 +1095,9 @@ pub fn plan_rotation(listed: &mut [Listed], keep_daily: u32, keep_weekly: u32, n
             }
         };
     }
-    // Each day's backup: its newest daily one, or else its newest.
-    let day_of = |l: &Listed| l.made().div_euclid(DAY_MS);
+    // Each day's backup: its newest daily one, or else its newest, by the
+    // server's days.
+    let day_of = |l: &Listed| zone.day_at(l.made());
     let mut chosen: HashMap<i64, usize> = HashMap::new();
     for &index in &ordinary {
         let entry = &listed[index];
@@ -1141,6 +1172,38 @@ mod tests {
         assert_eq!(BackupError::Busy.reason(), Reason::new("busy"));
     }
 
+    #[test]
+    fn what_was_said_is_the_systems_words_alone() {
+        let partial = PathBuf::from("/mnt/b/x.partial");
+        // A step of putting the backup in place: the step isn't in `said`.
+        let full = io::Error::new(io::ErrorKind::StorageFull, "No space left on device");
+        let saving = BackupError::File(FileError::Finishing(partial.clone(), "saving it", full));
+        assert!(saving.to_string().contains("saving it: No space"), "the English keeps the step: {saving}");
+        let reason = saving.reason();
+        assert_eq!((reason.code.as_str(), reason.values["said"].as_str()), ("cant_write", "No space left on device"));
+
+        // An upload that can't be read is said as one, at its path.
+        let upload = PathBuf::from("/data/blobs/ab/abc");
+        let denied = io::Error::new(io::ErrorKind::PermissionDenied, "Permission denied");
+        let reason = BackupError::File(FileError::ReadUpload(upload.clone(), denied)).reason();
+        assert_eq!(reason.code, "upload_unreadable");
+        assert_eq!(reason.values["path"], upload.display().to_string());
+        assert_eq!(reason.values["said"], "Permission denied");
+
+        // The check failing: why as a damaged backup's code, and what SQLite
+        // said only where it said something.
+        let reason = BackupError::File(FileError::Damaged(Damage::NotBosh)).reason();
+        assert_eq!(reason, Reason::new("check_failed").with("problem", "not_bosh"));
+        let reason = BackupError::File(FileError::Damaged(Damage::Inconsistent("row 3 missing".into()))).reason();
+        assert_eq!(reason, Reason::new("check_failed").with("problem", "inconsistent").with("said", "row 3 missing"));
+
+        // The uploads' list: what the catalog said at its root, not the
+        // server's wrapping around it.
+        let wrapped = DbError::Sql(sqlx::Error::Io(io::Error::other("disk I/O error")));
+        let reason = BackupError::Uploads(Box::new(wrapped)).reason();
+        assert_eq!((reason.code.as_str(), reason.values["said"].as_str()), ("uploads", "disk I/O error"));
+    }
+
     fn info(kind: Kind, made: i64) -> Info {
         Info {
             version: Some("0.0.0".into()),
@@ -1197,7 +1260,7 @@ mod tests {
         let mut all: Vec<Listed> =
             (0..7).map(|n| listed(&format!("bosh-m{n}.backup"), Kind::Manual, start - n * HOUR)).collect();
         all.extend((1..8).map(|n| listed(&format!("bosh-d{n}.backup"), Kind::Daily, start - n * DAY_MS)));
-        let gone = plan_rotation(&mut all, 7, 0, None);
+        let gone = plan_rotation(&mut all, 7, 0, None, &Zone::utc());
         all.retain(|l| !gone.contains(&l.name));
         let kept: Vec<(&str, KeptAs)> = all.iter().map(|l| (l.name.as_str(), l.kept_as)).collect();
         assert_eq!(
@@ -1223,7 +1286,7 @@ mod tests {
         // Seven days of daily backups, and Back up now later today.
         let mut all: Vec<Listed> = (0..7).map(daily).collect();
         all.push(listed("bosh-m1.backup", Kind::Manual, today + 10 * HOUR));
-        let gone = plan_rotation(&mut all, 7, 0, Some("bosh-m1.backup"));
+        let gone = plan_rotation(&mut all, 7, 0, Some("bosh-m1.backup"), &Zone::utc());
         assert!(gone.is_empty(), "the oldest daily one stays: {gone:?}");
         let kept_as = |all: &[Listed], name: &str| all.iter().find(|l| l.name == name).unwrap().kept_as;
         assert_eq!(kept_as(&all, "bosh-m1.backup"), KeptAs::UntilNextBackup);
@@ -1232,21 +1295,21 @@ mod tests {
         // Back up now again: the one before is rotated, and today's daily
         // one keeps its place.
         all.push(listed("bosh-m2.backup", Kind::Manual, today + 11 * HOUR));
-        let gone = plan_rotation(&mut all, 7, 0, Some("bosh-m2.backup"));
+        let gone = plan_rotation(&mut all, 7, 0, Some("bosh-m2.backup"), &Zone::utc());
         assert_eq!(gone, ["bosh-m1.backup"]);
         all.retain(|l| !gone.contains(&l.name));
 
         // Tomorrow's daily backup: the asked-for one goes.
         all.push(listed("bosh-d-1.backup", Kind::Daily, today + 27 * HOUR));
-        let gone = plan_rotation(&mut all, 7, 0, Some("bosh-d-1.backup"));
+        let gone = plan_rotation(&mut all, 7, 0, Some("bosh-d-1.backup"), &Zone::utc());
         assert_eq!(gone, ["bosh-m2.backup", "bosh-d6.backup"]);
 
         // Back up now before the day's daily backup: that daily one, when
         // it's made, takes the day.
         let mut all = vec![daily(1), listed("bosh-early.backup", Kind::Manual, today + HOUR)];
-        assert!(plan_rotation(&mut all, 7, 0, Some("bosh-early.backup")).is_empty());
+        assert!(plan_rotation(&mut all, 7, 0, Some("bosh-early.backup"), &Zone::utc()).is_empty());
         all.push(daily(0));
-        assert_eq!(plan_rotation(&mut all, 7, 0, Some("bosh-d0.backup")), ["bosh-early.backup"]);
+        assert_eq!(plan_rotation(&mut all, 7, 0, Some("bosh-d0.backup"), &Zone::utc()), ["bosh-early.backup"]);
 
         // The list: a damaged file newer than Back up now's doesn't take
         // its place apart.
@@ -1255,10 +1318,10 @@ mod tests {
         all.push(Listed {
             name: "bosh-2099-01-01-0000.backup".into(),
             size: 1,
-            info: Err("damaged".into()),
+            info: Err(Problem::from(&FileError::Damaged(Damage::NotBosh))),
             kept_as: KeptAs::LeftAlone,
         });
-        let gone = plan_rotation(&mut all, 7, 0, None);
+        let gone = plan_rotation(&mut all, 7, 0, None, &Zone::utc());
         assert!(gone.is_empty(), "{gone:?}");
         assert_eq!(all[0].name, "bosh-2099-01-01-0000.backup", "newest by time");
         assert_eq!(kept_as(&all, "bosh-now.backup"), KeptAs::UntilNextBackup);
@@ -1266,7 +1329,7 @@ mod tests {
         // On a day with no daily one, the asked-for one is the day's.
         let mut all = vec![daily(2), listed("bosh-only.backup", Kind::Manual, today - DAY_MS)];
         all.push(daily(0));
-        assert!(plan_rotation(&mut all, 7, 0, Some("bosh-d0.backup")).is_empty());
+        assert!(plan_rotation(&mut all, 7, 0, Some("bosh-d0.backup"), &Zone::utc()).is_empty());
         assert_eq!(kept_as(&all, "bosh-only.backup"), KeptAs::Daily);
     }
 
@@ -1277,10 +1340,10 @@ mod tests {
             listed("bosh-x.backup", Kind::Daily, at),
             listed("bosh-x-before-restore.backup", Kind::BeforeRestore, at),
         ];
-        let gone = plan_rotation(&mut all, 1, 0, Some("bosh-x.backup"));
+        let gone = plan_rotation(&mut all, 1, 0, Some("bosh-x.backup"), &Zone::utc());
         assert!(gone.is_empty(), "the before-restore one has a place of its own");
         all.push(listed("bosh-y.backup", Kind::Daily, at));
-        let gone = plan_rotation(&mut all, 1, 0, Some("bosh-x.backup"));
+        let gone = plan_rotation(&mut all, 1, 0, Some("bosh-x.backup"), &Zone::utc());
         assert_eq!(gone, ["bosh-y.backup"], "the one just made is the day's, whatever the names say");
     }
 
@@ -1292,7 +1355,7 @@ mod tests {
             listed("bosh-restore2.backup", Kind::BeforeRestore, at),
             listed("bosh-restore1.backup", Kind::BeforeRestore, at - DAY_MS),
         ];
-        let gone = plan_rotation(&mut all, 1, 0, Some("bosh-daily.backup"));
+        let gone = plan_rotation(&mut all, 1, 0, Some("bosh-daily.backup"), &Zone::utc());
         assert_eq!(gone, ["bosh-restore1.backup"], "an older one is an ordinary backup of its day");
         assert_eq!(all.iter().find(|l| l.name == "bosh-restore2.backup").unwrap().kept_as, KeptAs::UntilNextRestore);
     }
@@ -1307,10 +1370,10 @@ mod tests {
         all.push(Listed {
             name: "bosh-bad.backup".into(),
             size: 1,
-            info: Err("damaged".into()),
+            info: Err(Problem::from(&FileError::Damaged(Damage::NotBosh))),
             kept_as: KeptAs::Daily,
         });
-        let gone = plan_rotation(&mut all, 7, 4, None);
+        let gone = plan_rotation(&mut all, 7, 4, None, &Zone::utc());
         all.retain(|l| !gone.contains(&l.name));
         let kept = |kept_as| all.iter().filter(|l| l.kept_as == kept_as).map(|l| l.name.clone()).collect::<Vec<_>>();
         assert_eq!(kept(KeptAs::Daily), (0..7).map(|n| format!("bosh-d{n:02}.backup")).collect::<Vec<_>>());
@@ -1328,5 +1391,35 @@ mod tests {
             .map(|l| (l.made().div_euclid(DAY_MS) + 3).div_euclid(7))
             .collect();
         assert_eq!(weeks.len(), 4);
+    }
+
+    #[test]
+    fn days_and_weeks_are_the_servers_not_utcs() {
+        let tokyo = Zone::named("Asia/Tokyo").unwrap();
+        // 20_031 days after 1970 is a Monday. Sunday 23:30 UTC and Monday
+        // 00:30 UTC are two days in UTC, and Monday 08:30 and 09:30, one
+        // day, in Tokyo.
+        let monday = 20_031 * DAY_MS;
+        let late = monday - 30 * 60 * 1000;
+        let mut all = vec![
+            listed("bosh-a.backup", Kind::Daily, monday + 30 * 60 * 1000),
+            listed("bosh-b.backup", Kind::Daily, late),
+        ];
+        let gone = plan_rotation(&mut all, 7, 0, None, &Zone::utc());
+        assert!(gone.is_empty(), "two days in UTC: {gone:?}");
+        let gone = plan_rotation(&mut all, 7, 0, None, &tokyo);
+        assert_eq!(gone, ["bosh-b.backup"], "one day in Tokyo: the newer is the day's");
+
+        // Weeks from Monday: Sunday 23:30 UTC is in Saturday's week in UTC,
+        // and in the next one, Monday's, in Tokyo.
+        let mut all = vec![
+            listed("bosh-today.backup", Kind::Daily, monday + 2 * DAY_MS),
+            listed("bosh-late.backup", Kind::Daily, late),
+            listed("bosh-saturday.backup", Kind::Daily, monday - 36 * HOUR),
+        ];
+        let gone = plan_rotation(&mut all, 1, 4, None, &Zone::utc());
+        assert_eq!(gone, ["bosh-saturday.backup"], "Saturday and Sunday night are one week in UTC");
+        let gone = plan_rotation(&mut all, 1, 4, None, &tokyo);
+        assert!(gone.is_empty(), "Sunday night UTC is Monday's week in Tokyo: {gone:?}");
     }
 }

@@ -66,9 +66,19 @@ pub(crate) struct BackupEntry {
     size: u64,
     /// `checked`, or `damaged` when it can't be read.
     health: &'static str,
-    /// Why it's damaged.
+    /// Why it's damaged, in English with what SQLite said in it, for logs
+    /// and tools: clients word `problem_reason`.
     #[serde(skip_serializing_if = "Option::is_none")]
     problem: Option<String>,
+    /// Why it's damaged, as a code the client words: `unreadable`,
+    /// `inconsistent`, `not_bosh`, `undescribed` or `newer`. More may come.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    problem_reason: Option<String>,
+    /// What goes in the problem's words, by name: `said`, what SQLite or
+    /// the system said, as it said it, or `version`, the newer version
+    /// that made it.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    problem_values: BTreeMap<String, String>,
     /// Whether it holds the server's keys.
     keys: bool,
     /// The version of Bosh that made it.
@@ -382,6 +392,10 @@ async fn page(state: &AppState, backups: &Backups) -> Result<BackupsPage, Backup
                     0,
                 ),
             };
+            let (problem, problem_reason, problem_values) = match problem {
+                Some(p) => (Some(p.error), Some(p.reason.code), p.reason.values),
+                None => (None, None, BTreeMap::new()),
+            };
             BackupEntry {
                 id: l.name,
                 made: rfc3339(made),
@@ -390,6 +404,8 @@ async fn page(state: &AppState, backups: &Backups) -> Result<BackupsPage, Backup
                 size: l.size,
                 health,
                 problem,
+                problem_reason,
+                problem_values,
                 keys,
                 version,
                 uploads_left_out: left_out,
@@ -585,9 +601,16 @@ pub(crate) fn facts(checked: &Checked) -> BackupFacts {
 
 fn restore_failed(err: RestoreError) -> Response {
     match err {
-        RestoreError::File(FileError::Damaged(why)) => ApiError::new(ErrorCode::BackupDamaged, "serverBackups.damaged")
-            .with_details(serde_json::json!({ "problem": why }))
-            .into_response(),
+        RestoreError::File(FileError::Damaged(why)) => {
+            let reason = FileError::Damaged(why.clone()).problem();
+            ApiError::new(ErrorCode::BackupDamaged, "serverBackups.damaged")
+                .with_details(serde_json::json!({
+                    "problem": why.to_string(),
+                    "reason": reason.code,
+                    "reason_values": reason.values,
+                }))
+                .into_response()
+        }
         RestoreError::File(FileError::Newer { version }) => ApiError::new(
             ErrorCode::BackupNewer,
             match version.as_deref() {

@@ -206,7 +206,7 @@ async fn server() -> Server {
         Some(blobs),
         limits::Seer::new(profile_limits.clone(), Arc::new(accounts)),
         &[5; 32],
-        i18n::ServerLanguage::default(),
+        i18n::ServerLanguage::new(),
     )
     .with_live(tuning.clone());
     tokio::spawn(jellyfin.clone().tell_live_endings(tuning.endings()));

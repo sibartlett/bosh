@@ -50,7 +50,7 @@ fn uploads(catalog: catalog::Catalog) -> backups::UploadsFn {
     Arc::new(move || {
         let catalog = catalog.clone();
         Box::pin(async move {
-            let hashes = catalog.uploaded_pictures().await.map_err(|e| e.to_string())?;
+            let hashes = catalog.uploaded_pictures().await?;
             Ok(hashes.iter().filter_map(|h| Upload::blob(h)).collect())
         })
     })

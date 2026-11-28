@@ -5,7 +5,6 @@ import { forgetShellShown } from "../shell/Shell";
 import { serve, start, type Handler } from "../testing";
 import { ageOf, birthdayAge, nextBirthday, ratingFor } from "./data";
 import { forgetLabelsOpened, labelsLine } from "./Labels";
-import { withDates } from "./SeesPanel";
 import { limitsServer, ratings } from "./testing";
 
 const ACCOUNT = "a0000000-0000-4000-8000-000000000001";
@@ -274,11 +273,18 @@ test("an administrator's profile has no limits to set", async () => {
   expect(screen.queryByRole("heading", { name: "Libraries" })).toBeNull();
 });
 
-test("What … sees words an age line's dates as the editor does (#200)", () => {
-  expect(withDates("Works for 9 and under, going up to 10 on 2027-04-01. The limit ends at 21.")).toBe(
-    "Works for 9 and under, going up to 10 on April 1, 2027. The limit ends at 21.",
-  );
-  // Not a date: left as it was.
-  expect(withDates("Until 2027-02-30.")).toBe("Until 2027-02-30.");
-  expect(withDates("Until 2027-13-01.")).toBe("Until 2027-13-01.");
+test("What … sees shows an age line as the server words it, dates and all (#200)", async () => {
+  vi.useRealTimers();
+  const server = limitsServer(KIDS, { age: { how: "birthday", month: 4, year: 2017 } });
+  const said = "Works for 9 and under, going up to 10 on April 1, 2027. The limit ends at 21.";
+  signedIn({
+    ...server.routes,
+    [`GET /api/v1/profiles/${KIDS}/sees`]: () => ({
+      status: 200,
+      body: { profile: KIDS, name: "Kids", works: 96, of: 1570, lines: [{ kind: "age", text: said }] },
+    }),
+  });
+  start(kidsPage);
+  const panel = await screen.findByRole("complementary", { name: "What Kids sees" });
+  expect(await within(panel).findByText(said)).toBeTruthy();
 });

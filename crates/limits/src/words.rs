@@ -117,13 +117,36 @@ fn age_words(age: Option<&AgeLimit>, now: Month) -> Text {
             (Some(age), Some((on, Some(next)))) => Text::new("limits.sees.upToBirthday")
                 .with("age", age)
                 .with("next", next)
-                .with("date", format!("{:04}-{:02}-01", on.year, on.month)),
-            (Some(age), Some((on, None))) => Text::new("limits.sees.birthdayEnds")
-                .with("age", age)
-                .with("date", format!("{:04}-{:02}-01", on.year, on.month)),
+                .with_words("date", first_of(on)),
+            (Some(age), Some((on, None))) => {
+                Text::new("limits.sees.birthdayEnds").with("age", age).with_words("date", first_of(on))
+            }
             _ => Text::new("limits.sees.birthdayEnded"),
         },
     }
+}
+
+/// The months' names, January first.
+const MONTHS: [&str; 12] = [
+    "dates.months.january",
+    "dates.months.february",
+    "dates.months.march",
+    "dates.months.april",
+    "dates.months.may",
+    "dates.months.june",
+    "dates.months.july",
+    "dates.months.august",
+    "dates.months.september",
+    "dates.months.october",
+    "dates.months.november",
+    "dates.months.december",
+];
+
+/// The first of `on`, as the request's language writes a date ("April 1,
+/// 2027"), as the limits editor writes it.
+fn first_of(on: Month) -> Text {
+    let month = MONTHS[usize::from(on.month.clamp(1, 12)) - 1];
+    Text::new("dates.firstOf").with_words("month", Text::new(month)).with("year", on.year)
 }
 
 /// Whether a profile named `name`, with `own` limits within `ceiling` (its

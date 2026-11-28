@@ -610,5 +610,22 @@
       "recordingsFolder": "The recordings folder is a full path.",
       "recordingsFolderUnwritable": "The recordings folder can't be made or written to."
     }
+  },
+  "dates": {
+    "firstOf": "{{month}} 1, {{year}}",
+    "months": {
+      "january": "January",
+      "february": "February",
+      "march": "March",
+      "april": "April",
+      "may": "May",
+      "june": "June",
+      "july": "July",
+      "august": "August",
+      "september": "September",
+      "october": "October",
+      "november": "November",
+      "december": "December"
+    }
   }
 }

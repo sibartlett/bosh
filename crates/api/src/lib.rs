@@ -317,7 +317,7 @@ impl Api {
             backups: OnceLock::new(),
             restart: OnceLock::new(),
             receiving: tokio::sync::Mutex::new(()),
-            server_language: i18n::ServerLanguage::default(),
+            server_language: i18n::ServerLanguage::new(),
             stopping: watch::Sender::new(false),
             stop_called: AtomicBool::new(false),
             openapi: openapi_json(),

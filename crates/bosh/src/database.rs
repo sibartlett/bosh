@@ -27,7 +27,7 @@ pub fn uploads(catalog: Catalog) -> UploadsFn {
     Arc::new(move || {
         let catalog = catalog.clone();
         Box::pin(async move {
-            let hashes = catalog.uploaded_pictures().await.map_err(|err| err.to_string())?;
+            let hashes = catalog.uploaded_pictures().await?;
             Ok(hashes.iter().filter_map(|hash| Upload::blob(hash)).collect())
         })
     })

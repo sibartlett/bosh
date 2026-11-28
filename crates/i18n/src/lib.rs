@@ -108,7 +108,16 @@ pub fn server_language(setting: &str) -> &'static str {
 /// The server's language as the catalogs have it, once read: shared by the
 /// API and the Jellyfin-compatible API, and forgotten when Settings →
 /// Server changes it. Cheap to clone.
-#[derive(Clone, Default)]
+///
+/// There's one per server, made by [`ServerLanguage::new`] and handed out
+/// by clones: a second would keep a language the first forgot. It has no
+/// `Default`, so none is made in passing (by a derived `Default` of what
+/// holds one):
+///
+/// ```compile_fail
+/// let _ = i18n::ServerLanguage::default();
+/// ```
+#[derive(Clone)]
 pub struct ServerLanguage(Arc<Mutex<Cached>>);
 
 #[derive(Default)]
@@ -126,6 +135,14 @@ pub struct Reading {
 }
 
 impl ServerLanguage {
+    /// The server's one: the API makes it (`api::Api::new`) and hands it
+    /// out (`Api::server_language`). Anything else that needs it is given
+    /// that one, never one of its own.
+    #[allow(clippy::new_without_default, reason = "no Default, so none is made in passing")]
+    pub fn new() -> Self {
+        Self(Arc::new(Mutex::new(Cached::default())))
+    }
+
     /// The language, if it's been read since it last changed; else what
     /// to give [`ServerLanguage::read`] once the setting is read.
     pub fn get(&self) -> Result<&'static str, Reading> {
@@ -352,7 +369,7 @@ mod tests {
 
     #[test]
     fn a_language_read_as_it_changed_is_not_kept() {
-        let cache = ServerLanguage::default();
+        let cache = ServerLanguage::new();
         let Err(reading) = cache.get() else { panic!("nothing is read yet") };
         assert_eq!(cache.read(reading, "en-US"), "en");
         assert_eq!(cache.get().ok(), Some("en"));

@@ -573,7 +573,8 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   `seconds`; [integrations.md](integrations.md#health)), why a file
   couldn't be probed (`cause`: [scanning.md](scanning.md#errors)), why a
   backup failed (`failures[].reason` and `reason_values`, the
-  `backups_changed` event's alike: [ops.md](ops.md#backups)). They're
+  `backups_changed` event's alike) and why a backup can't be read
+  (`backups[].problem_reason` and `problem_values`: [ops.md](ops.md#backups)). They're
   stored as codes too, so each person reads them in their own language
   whenever they're shown, and a client that doesn't know a code yet falls back to the
   words beside it (an error's `message`, a failure's `error`, which keeps

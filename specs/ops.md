@@ -188,7 +188,7 @@ Two places, each for its own kind of setting:
 - **Daily**, at a time set in Settings → Backups (03:00 by default), in
   the [server's time zone](#the-servers-time-zone) (a time the clocks skip
   is taken as they go forward; one they repeat, the first time; the
-  rotation's days are UTC's): a job looks every hour, the
+  rotation's days and weeks are that zone's too): a job looks every hour, the
   first a minute after start, and backs up when that time has passed since
   the last good daily backup, so one missed while the server was off is
   made then. An asked-for backup never stands in for it. The database is copied with SQLite's `VACUUM INTO`
@@ -290,8 +290,13 @@ Two places, each for its own kind of setting:
   two days without a good one shows in the top bar's indicator for
   administrators ([web.md](web.md#shape)). Built so far: each backup made
   or tried is recorded (the newest 50), the failures since the last good
-  one are listed with why (a code the client words, with the folder and
-  what the system said put in as they are: [api.md](api.md#languages)), a failure is logged as an error, and
+  one are listed with why (a code the client words, with the folder or
+  path and what the system said put in as they are, `upload_unreadable`
+  for an upload that couldn't be read: [api.md](api.md#languages)); a
+  backup in the list that can't be read says why the same way
+  (`problem_reason`: `unreadable`, `inconsistent`, `not_bosh`,
+  `undescribed`, `newer`, with `said` or `version`), and so does a backup
+  refused as damaged (`details.reason`); a failure is logged as an error, and
   administrators get `backups_changed` on the event stream; health and
   notifications take them up when they're built.
 

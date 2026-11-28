@@ -16772,7 +16772,24 @@
               "string",
               "null"
             ],
-            "description": "Why it's damaged."
+            "description": "Why it's damaged, in English with what SQLite said in it, for logs\nand tools: clients word `problem_reason`."
+          },
+          "problem_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it's damaged, as a code the client words: `unreadable`,\n`inconsistent`, `not_bosh`, `undescribed` or `newer`. More may come."
+          },
+          "problem_values": {
+            "type": "object",
+            "description": "What goes in the problem's words, by name: `said`, what SQLite or\nthe system said, as it said it, or `version`, the newer version\nthat made it.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
           },
           "size": {
             "type": "integer",
