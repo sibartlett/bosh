@@ -81,10 +81,11 @@ pub enum FileError {
 
 /// Why a file isn't a backup this version can read: a stable code
 /// (`unreadable`, `inconsistent`, `not_bosh`, `undescribed`) and what
-/// SQLite said, as it said it, where it said anything.
+/// SQLite or the system said, as it said it, where it said anything.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Damage {
-    /// SQLite couldn't open or read it.
+    /// SQLite couldn't open or read it: what SQLite, the system or sqlx
+    /// said.
     Unreadable(String),
     /// The integrity check found it inconsistent: its first findings.
     Inconsistent(String),
@@ -96,13 +97,13 @@ pub enum Damage {
 
 impl Damage {
     /// SQLite's or the system's own words, under what sqlx wrapped them
-    /// in; a value sqlx couldn't decode as sqlx says it, which names the
-    /// column.
+    /// in; sqlx's own trouble (a value it couldn't decode, which names the
+    /// column) as sqlx says it.
     fn from_sql(err: &sqlx::Error) -> Self {
         match err {
             sqlx::Error::Database(db) => Self::Unreadable(db.message().to_owned()),
-            sqlx::Error::ColumnDecode { .. } | sqlx::Error::Decode(_) => Self::Unreadable(err.to_string()),
-            err => Self::Unreadable(innermost(err)),
+            sqlx::Error::Io(io) => Self::Unreadable(io.to_string()),
+            err => Self::Unreadable(err.to_string()),
         }
     }
 
@@ -115,7 +116,7 @@ impl Damage {
         }
     }
 
-    /// What SQLite said, as it said it.
+    /// What SQLite, the system or sqlx said, as it said it.
     pub fn said(&self) -> Option<&str> {
         match self {
             Self::Unreadable(said) | Self::Inconsistent(said) => Some(said),
