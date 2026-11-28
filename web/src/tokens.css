@@ -116,11 +116,16 @@
   --color-caution: light-dark(#7a4f0e, #e8c07a);
   --color-caution-soft: light-dark(#f2e6cc, #33291a);
 
+  /* Recording: the dot and the word on a program being or to be recorded,
+     red as on every remote. Never a fill, a problem or a button. */
+  --color-record: light-dark(#c4122f, #ff6f7d);
+
   /* On artwork and the hero. These stay the same in both modes and every
      theme, because what's behind them is a picture. */
   --color-letterbox: #000000;   /* around the picture in the player: black on every screen */
   --color-on-night: #ffffff;    /* text on night, on artwork and on primary */
   --color-danger-on-night: #ff9d86; /* problems in the player, which is dark in both themes */
+  --color-record-on-night: #ff6f7d; /* the recording dot over the picture */
   --color-sub-yellow: #ffe066;     /* the yellow subtitle color a person can choose */
 
   /* Type. A font set (the profile's, at the end of this file) changes the

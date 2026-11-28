@@ -9,7 +9,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call } from "../api";
 import { count, size, when } from "../format";
-import { AreaHead, AskFirst, asError, fieldError, Section, useFlash, useSay } from "../settings/common";
+import { AreaHead, AskFirst, asError, fieldError, Section, useEdited, useFlash, useSay } from "../settings/common";
 import { connectionsQuery } from "../settings/tmdb";
 import { Badge, Button, buttonClass, cx, Dialog, EmptyState, Field, Icon, LaterBox, Notice, NumberStepper, Problem, Skeleton } from "../ui";
 import {
@@ -26,6 +26,8 @@ import {
   day,
   type Connection,
   type Fact,
+  type LiveSettings,
+  type SettingsChange,
   type Provider,
 } from "./data";
 import { Facts, Grip, kindIcon, LiveTabs, MoveButtons, Pill, useReorder } from "./parts";
@@ -131,7 +133,6 @@ export function ProvidersPage() {
           <h2 id="live-later-h" className="font-display text-subheading">
             {t("providers.later.title")}
           </h2>
-          <LaterBox width="max-w-[44rem]">{t("providers.later.watching")}</LaterBox>
           <LaterBox width="max-w-[44rem]">{t("providers.later.sharing")}</LaterBox>
         </section>
       )}
@@ -498,7 +499,11 @@ function EditProvider({ provider: p, connection, onClose, onRemoved }: { provide
   );
 }
 
-/** Watching and recording: the pause buffer each channel playing keeps, and what it costs on disk. */
+/**
+ * Watching and recording: the pause buffer each channel playing keeps (and
+ * what it costs on disk), which channels Jellyfin's apps list, and the
+ * folder recordings are written to.
+ */
 function PauseBuffer() {
   const { t } = useTranslation("live");
   const client = useQueryClient();
@@ -508,15 +513,24 @@ function PauseBuffer() {
   const [revision, setRevision] = useState(0);
   const save = useMutation({
     scope: { id: "live-buffer" },
-    mutationFn: (minutes: number) => call(api.PUT("/api/v1/live/settings", { body: { buffer_minutes: minutes } })),
-    onSuccess: (answer) => {
+    mutationFn: (change: { body: SettingsChange; said: (answer: LiveSettings) => string }) => call(api.PUT("/api/v1/live/settings", { body: change.body })),
+    onSuccess: (answer, change) => {
       client.setQueryData(liveSettingsQuery.queryKey, answer);
       setSaved(true);
-      say(t("providers.bufferSaid", { count: answer.buffer_minutes }));
+      say(change.said(answer));
     },
     onError: () => setRevision((n) => n + 1),
   });
   const minutes = settings.data?.buffer_minutes;
+  const apps = settings.data?.jellyfin_channels;
+  const [folder, setFolder] = useEdited(settings.data?.recordings_folder ?? "", save.isPending ? save.variables.body.recordings_folder ?? undefined : undefined);
+  const folderError = fieldError(save.error, "recordings_folder");
+  const saveFolder = (event: FormEvent) => {
+    event.preventDefault();
+    const text = folder.trim();
+    setSaved(false);
+    save.mutate({ body: { recordings_folder: text }, said: (answer) => t("providers.folderSaid", { folder: answer.recordings_folder }) });
+  };
   return (
     <Section id="live-buffer" title={t("providers.watching")} saved={saved}>
       {settings.error && <Problem error={settings.error} retry={() => void settings.refetch()} />}
@@ -530,11 +544,61 @@ function PauseBuffer() {
           hint={t("providers.bufferHint", { size: size(minutes * BUFFER_MB_A_MINUTE * 1_000_000) })}
           onChange={(n) => {
             setSaved(false);
-            save.mutate(n);
+            save.mutate({ body: { buffer_minutes: n }, said: (answer) => t("providers.bufferSaid", { count: answer.buffer_minutes }) });
           }}
         />
       )}
-      {save.error != null && <Problem error={asError(save.error)} />}
+      {apps !== undefined && (
+        <fieldset className="flex flex-col gap-3" aria-describedby="live-apps-hint">
+          <legend className="mb-2 text-sm font-semibold text-ink-soft">{t("providers.apps.label")}</legend>
+          {(
+            [
+              ["all", t("providers.apps.all")],
+              ["favorites_and_pins", t("providers.apps.favorites")],
+            ] as const
+          ).map(([value, label]) => (
+            <label key={value} className="flex min-h-11 cursor-pointer items-center gap-3">
+              <input
+                type="radio"
+                name="live-apps"
+                value={value}
+                className="size-5 accent-primary"
+                checked={apps === value}
+                onChange={() => {
+                  setSaved(false);
+                  save.mutate({ body: { jellyfin_channels: value }, said: () => (value === "all" ? t("providers.apps.allSaid") : t("providers.apps.favoritesSaid")) });
+                }}
+              />
+              <span className="text-md text-ink">{label}</span>
+            </label>
+          ))}
+          <p id="live-apps-hint" className="text-sm text-muted">
+            {t("providers.apps.hint")}
+          </p>
+        </fieldset>
+      )}
+      {settings.data && (
+        <form className="flex flex-wrap items-start gap-3" onSubmit={saveFolder} noValidate>
+          <Field label={t("providers.folderLabel")} error={folderError} hint={t("providers.folderHint")} className="min-w-[16rem] flex-1">
+            {(control) => (
+              <input
+                {...control}
+                className={cx(control.className, "font-mono")}
+                value={folder}
+                spellCheck={false}
+                autoCapitalize="off"
+                autoComplete="off"
+                placeholder={t("providers.folderDefault")}
+                onChange={(event) => setFolder(event.target.value)}
+              />
+            )}
+          </Field>
+          <Button type="submit" kind="secondary" className="mt-7" busy={save.isPending && save.variables.body.recordings_folder !== undefined && t("providers.folderSaving")}>
+            {t("providers.folderSave")}
+          </Button>
+        </form>
+      )}
+      {save.error != null && !folderError && <Problem error={asError(save.error)} />}
     </Section>
   );
 }

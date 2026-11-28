@@ -1,0 +1,183 @@
+// What recordings ask the server (specs/live.md, "As built: recordings"):
+// the rules, the schedule with its conflicts, the recordings that ended,
+// and the words they share with the guide, the program's detail and the
+// player. A member sees only its own profile's; administrators see
+// everyone's, with whose each is (Settings → Users' accounts).
+import { useQuery } from "@tanstack/react-query";
+import { api, call } from "../../api";
+import { locale, t } from "../../i18n";
+import type { components } from "../../schema";
+import { accountsQuery } from "../../users/data";
+import { programLine, timeOfDay } from "../player/data";
+import type { ProgramView } from "../watch";
+
+export type Rule = components["schemas"]["Rule"];
+export type RuleKind = components["schemas"]["RuleKind"];
+export type Keep = components["schemas"]["Keep"];
+export type Priority = components["schemas"]["Priority"];
+export type NewRule = components["schemas"]["NewRule"];
+export type RuleChange = components["schemas"]["RuleChange"];
+export type Recording = components["schemas"]["RecordingView"];
+export type Conflict = components["schemas"]["ConflictView"];
+
+/** Every recordings query starts with this key: events ask them all again. */
+export const recordingsKey = ["live", "recordings"] as const;
+
+/** The rules the profile sees; a `403` is a profile that doesn't record. */
+export const rulesQuery = {
+  queryKey: [...recordingsKey, "rules"],
+  queryFn: () => call(api.GET("/api/v1/live/rules")),
+  retry: false,
+  staleTime: 30_000,
+};
+
+/** What will record, what records now and what's in conflict: the next 15 days. */
+export const scheduleQuery = {
+  queryKey: [...recordingsKey, "schedule"],
+  queryFn: () => call(api.GET("/api/v1/live/schedule")),
+  retry: false,
+  staleTime: 30_000,
+  // Recordings start and end with nothing else changing: a minute keeps "now" true.
+  refetchInterval: 60_000,
+};
+
+/** The recordings that ended (recorded, missed and failed), the latest first. */
+export const recordedQuery = {
+  queryKey: [...recordingsKey, "recorded"],
+  queryFn: () => call(api.GET("/api/v1/live/recordings")),
+  retry: false,
+  staleTime: 30_000,
+};
+
+/**
+ * Whether the profile records: its limits' `live_tv.record` (or an
+ * administrator), as the server answers for the rules. `undefined` while
+ * it's asked.
+ */
+export function useRecords(enabled = true): boolean | undefined {
+  const rules = useQuery({ ...rulesQuery, enabled });
+  if (!enabled) return false;
+  if (rules.data) return true;
+  // Refused (`403`), or the rules unreadable: no Recordings tab and no Record.
+  if (rules.error) return false;
+  return undefined;
+}
+
+/** Profiles' names by id, for an administrator: whose a rule or recording is. */
+export function useNames(admin: boolean): ReadonlyMap<string, string> {
+  const accounts = useQuery({ ...accountsQuery, enabled: admin, staleTime: 5 * 60_000 });
+  const names = new Map<string, string>();
+  for (const account of accounts.data ?? []) for (const profile of account.profiles) names.set(profile.id, profile.name);
+  return names;
+}
+
+/** Where an airing is in the schedule: its channel and the program's start. */
+export function airingKey(channel: string, start: number): string {
+  return `${channel}@${start}`;
+}
+
+/**
+ * What the profile has on the schedule, by airing: the guide's marks and
+ * the program's detail. Only its own: an administrator's schedule has
+ * everyone's, which Recordings lists with whose they are.
+ */
+export function marksOf(schedule: readonly Recording[] | undefined, profile: string): ReadonlyMap<string, Recording> {
+  const marks = new Map<string, Recording>();
+  for (const r of schedule ?? []) {
+    if (r.profile !== profile) continue;
+    const key = airingKey(r.channel, r.program_start);
+    if (!marks.has(key) || r.state === "recording") marks.set(key, r);
+  }
+  return marks;
+}
+
+/** A movie, as the server judges one from the guide: its categories. */
+export function isMovie(program: Pick<ProgramView, "categories">): boolean {
+  return program.categories.some((c) => ["movie", "movies", "film", "feature film"].includes(c.toLowerCase()));
+}
+
+/** A day as the schedule names it: "Today", "Tomorrow", "Thursday" or "Thursday, December 4". */
+export function dayName(ms: number, now = Date.now()): string {
+  const day = startOfDay(ms);
+  const today = startOfDay(now);
+  const days = Math.round((day - today) / 86_400_000);
+  if (days === 0) return t("live:rec.today");
+  if (days === 1) return t("live:rec.tomorrow");
+  if (days === -1) return t("live:rec.yesterday");
+  const options: Intl.DateTimeFormatOptions = days > 1 && days < 7 ? { weekday: "long" } : { weekday: "long", month: "long", day: "numeric" };
+  return new Date(ms).toLocaleDateString(locale(), options);
+}
+
+function startOfDay(ms: number): number {
+  const d = new Date(ms);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+
+/** "tonight at 9:00 PM", "today at 2:00 PM", "Thursday at 9:00 PM". */
+export function whenWords(ms: number, now = Date.now()): string {
+  const days = Math.round((startOfDay(ms) - startOfDay(now)) / 86_400_000);
+  const time = timeOfDay(ms);
+  if (days === 0) return new Date(ms).getHours() >= 17 ? t("live:rec.tonightAt", { time }) : t("live:rec.todayAt", { time });
+  return t("live:rec.dayAt", { day: dayName(ms, now), time });
+}
+
+/** The words beside a recording's mark: "Recording now, until 9:05 PM", or "Records tonight at 9:00 PM". */
+export function markWords(r: Recording, now = Date.now()): string {
+  if (r.state === "recording") return t("live:rec.now", { time: timeOfDay(r.stop) });
+  if (r.state === "conflict") return t("live:rec.willMiss");
+  return t("live:rec.records", { when: whenWords(r.start, now) });
+}
+
+/** Why a recording is in conflict, missed or failed, in words. */
+export function reasonWords(reason: string | null | undefined): string {
+  switch (reason) {
+    case "conflict":
+    case "no_feed":
+    case "not_started":
+    case "no_connection":
+    case "offline":
+    case "channel_gone":
+    case "folder":
+    case "no_data":
+    case "import":
+    case "stopped":
+      return t(`live:rec.reason.${reason}`);
+    default:
+      return t("live:rec.reason.other");
+  }
+}
+
+/** A rule's kind in words: "Every episode", "New episodes", "One program", "The movie, at any airing". */
+export function kindWords(kind: RuleKind): string {
+  return t(`live:rec.kind.${kind}`);
+}
+
+/** How a rule keeps what it records. */
+export function keepWords(rule: Pick<Rule, "keep" | "keep_latest">): string {
+  if (rule.keep === "latest") return t("live:rec.keep.latest", { count: rule.keep_latest ?? 1 });
+  return t(`live:rec.keep.${rule.keep}`);
+}
+
+/** A priority in words. */
+export function priorityWords(priority: Priority): string {
+  return t(`live:rec.priority.${priority}`);
+}
+
+/** Padding in words: "On time", or "1 min early, 5 late". */
+export function paddingWords(rule: Pick<Rule, "padding_before" | "padding_after">): string {
+  if (!rule.padding_before && !rule.padding_after) return t("live:rec.onTime");
+  return t("live:rec.padding", { before: Math.round(rule.padding_before / 60), after: Math.round(rule.padding_after / 60) });
+}
+
+/** The next priority up, for a conflict's fix; none past the highest. */
+export function raised(priority: Priority): Priority | null {
+  const order: Priority[] = ["lowest", "low", "normal", "high", "highest"];
+  const i = order.indexOf(priority);
+  return i >= 0 && i < order.length - 1 ? order[i + 1]! : null;
+}
+
+/** A recording's line: "S5 E4 · Missiles", or its year. */
+export function recordingLine(r: Pick<Recording, "season" | "episode" | "subtitle" | "year">): string | null {
+  return programLine(r) ?? (r.year ? String(r.year) : null);
+}

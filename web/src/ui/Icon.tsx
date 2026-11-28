@@ -79,6 +79,12 @@ const paths = {
   pushpin: "M9 3.5h6l-.8 6.2 3.3 3.3H6.5l3.3-3.3z M12 13v7.5",
   // A guide: a grid of rows and a column.
   guide: "M3.5 5h17v14h-17z M3.5 9.5h17 M9 9.5V19",
+  // Live TV's Record: a ring, as on a remote's red button (the colour is the mark's, not the icon's).
+  record: "M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z",
+  // A series: one card in front of another.
+  series: "M4 7h11v11H4z M8 4h12v12",
+  // A rule's priority, raised.
+  priority: "M12 4v16 M6 10l6-6 6 6",
   merge: "M6 4v5a5 5 0 0 0 5 5h7 M15 11l3 3-3 3 M6 20v-4",
   split: "M6 4v16 M6 12h6a6 6 0 0 0 6-6V4 M15 7l3-3 3 3",
   // Kept apart: a cross between two ends.

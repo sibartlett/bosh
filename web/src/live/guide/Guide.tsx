@@ -15,6 +15,8 @@ import { count } from "../../format";
 import { Icon } from "../../ui";
 import { ChannelLogo, RegionTag } from "../parts";
 import { programLine, timeOfDay } from "../player/data";
+import { airingKey, markWords, type Recording } from "../recordings/data";
+import { RecordDot } from "../recordings/Mark";
 import type { ChannelView, ProgramView } from "../watch";
 import {
   BLOCK,
@@ -68,6 +70,8 @@ export function Guide(props: {
   noneLine: (section: Section) => string;
   label: string;
   admin: boolean;
+  /** The profile's recordings, by airing: the recording mark. */
+  marks: ReadonlyMap<string, Recording>;
 }) {
   const { t } = useTranslation("live");
   const navigate = useNavigate();
@@ -430,6 +434,7 @@ export function Guide(props: {
                   stop={stop?.startsWith(`${item.row}:`) ? stop : null}
                   star={data ? (props.stars.get(data.channel.id) ?? data.channel.favorite) : false}
                   admin={props.admin}
+                  marks={props.marks}
                   onStar={onStar}
                   onProgram={onProgram}
                   onWatch={watch}
@@ -458,6 +463,7 @@ const Row = memo(function Row(props: {
   stop: string | null;
   star: boolean;
   admin: boolean;
+  marks: ReadonlyMap<string, Recording>;
   onStar: (channel: ChannelView, on: boolean) => void;
   onProgram: (channel: ChannelView, program: ProgramView) => void;
   onWatch: (channel: ChannelView) => void;
@@ -532,12 +538,14 @@ const Row = memo(function Row(props: {
           if (on) words.push(t("guide.onNow", { count: left }));
           if (p.new) words.push(t("guide.new"));
           if (p.live) words.push(t("guide.live"));
+          const mark = past ? undefined : props.marks.get(airingKey(channel.id, p.start));
+          if (mark) words.push(markWords(mark));
           return (
             <button
               key={p.start}
               type="button"
               role="gridcell"
-              className={["lv-cell", on && "is-now", past && "is-past"].filter(Boolean).join(" ")}
+              className={["lv-cell", on && "is-now", past && "is-past", mark?.state === "conflict" && "is-clash"].filter(Boolean).join(" ")}
               style={{ left: x, width: w }}
               data-x={x}
               data-w={w}
@@ -548,7 +556,10 @@ const Row = memo(function Row(props: {
               onClick={() => props.onProgram(channel, p)}
             >
               <span className="lv-cell-text">
-                <strong>{p.title}</strong>
+                <strong>
+                  {mark && mark.state !== "conflict" && <RecordDot now={mark.state === "recording"} />}
+                  {p.title}
+                </strong>
                 <small>
                   {on ? t("guide.left", { count: left }) : timeOfDay(p.start)}
                   {line && w > 120 ? ` · ${line}` : ""}

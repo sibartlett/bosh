@@ -137,6 +137,11 @@ function Pages() {
           path="/live"
           element={<WithMe>{(me) => <Live me={me} />}</WithMe>}
         />
+        {/* Recordings: coming up, recorded and the rules, for a profile that records. */}
+        <Route
+          path="/live/recordings/*"
+          element={<WithMe>{(me) => <Live me={me} />}</WithMe>}
+        />
         <Route
           path="/settings/*"
           element={

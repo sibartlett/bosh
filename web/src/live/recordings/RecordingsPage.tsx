@@ -1,0 +1,537 @@
+// Recordings (DESIGN.md#live-tv, "Recordings"): a Live TV tab for a
+// profile that records, with three sub-tabs and their counts. Coming up
+// (by day, conflicts first: what will be missed, why, and the ways to fix
+// it), Recorded (what ended: recorded, missed or failed, with Delete), and
+// Rules. A member sees only its own; another's recording is "another
+// recording" in a conflict. Administrators see everyone's, with whose.
+// The event stream's `recording_changed` and `schedule_changed` ask it
+// all again (shell/events.tsx).
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState, type CSSProperties, type ReactNode } from "react";
+import type { TFunction } from "i18next";
+import { useTranslation } from "react-i18next";
+import { Link } from "react-router";
+import { api, call } from "../../api";
+import { count, size } from "../../format";
+import { AskFirst, asError } from "../../settings/common";
+import { buttonClass, EmptyState, Icon, Problem, Skeleton, Spinner } from "../../ui";
+import { ChannelLogo } from "../logo";
+import { timeOfDay, timeSpan } from "../player/data";
+import {
+  dayName,
+  keepWords,
+  kindWords,
+  paddingWords,
+  priorityWords,
+  raised,
+  reasonWords,
+  recordedQuery,
+  recordingLine,
+  recordingsKey,
+  rulesQuery,
+  scheduleQuery,
+  useNames,
+  whenWords,
+  type Recording,
+  type Rule,
+} from "./data";
+import { RecordMark } from "./Mark";
+import { RuleDialog, type RuleOpening } from "./RuleDialog";
+
+export type RecordingsTab = "coming" | "recorded" | "rules";
+
+export function RecordingsPage(props: { tab: RecordingsTab; profile: string; admin: boolean }) {
+  const { t } = useTranslation("live");
+  const schedule = useQuery(scheduleQuery);
+  const recorded = useQuery(recordedQuery);
+  const rules = useQuery(rulesQuery);
+  const names = useNames(props.admin);
+  const [said, setSaid] = useState("");
+  const [done, setDone] = useState<string | null>(null);
+  const [rule, setRule] = useState<RuleOpening | null>(null);
+  const rulesById = new Map((rules.data?.items ?? []).map((r) => [r.id, r]));
+  // Channels' names by id, from what's listed: rules keep only the id.
+  const channels = new Map<string, string>();
+  for (const r of [...(schedule.data?.items ?? []), ...(recorded.data?.items ?? [])]) channels.set(r.channel, r.channel_name);
+  const whose = (profile: string) => (profile === props.profile ? null : (names.get(profile) ?? t("rec.someone")));
+  const context = { profile: props.profile, admin: props.admin, rulesById, whose, onSaid: setSaid, onRule: (r: Rule) => setRule({ kind: "edit", rule: r, channel: r.channel ? { name: channels.get(r.channel) ?? "" } : null }) };
+
+  const tabs: [RecordingsTab, string, string, number | undefined][] = [
+    ["coming", "/live/recordings", t("rec.tabs.coming"), schedule.data?.items.length],
+    ["recorded", "/live/recordings/recorded", t("rec.tabs.recorded"), recorded.data?.items.length],
+    ["rules", "/live/recordings/rules", t("rec.tabs.rules"), rules.data?.items.length],
+  ];
+  let body: ReactNode;
+  if (props.tab === "rules") body = <Rules query={rules} context={context} channels={channels} schedule={schedule.data?.items ?? []} />;
+  else if (props.tab === "recorded") body = <Recorded query={recorded} context={context} />;
+  else body = <ComingUp query={schedule} context={context} done={done} onDone={setDone} />;
+  return (
+    <>
+      <nav className="section-links lv-subtabs" aria-label={t("rec.tabsLabel")}>
+        {tabs.map(([key, to, label, n]) => (
+          <Link key={key} to={to} aria-current={props.tab === key ? "page" : undefined}>
+            {label}
+            {n !== undefined && <small>{count(n)}</small>}
+          </Link>
+        ))}
+      </nav>
+      {body}
+      <p className="lv-guide-foot">{props.admin ? t("rec.footAdmin") : t("rec.footMember")}</p>
+      <p className="sr-only" role="status">
+        {said}
+      </p>
+      {rule && (
+        <RuleDialog
+          opening={rule}
+          me={{ profile: props.profile, admin: props.admin }}
+          names={names}
+          onClose={() => setRule(null)}
+          onDone={(words) => {
+            setRule(null);
+            setSaid(words);
+            setDone(words);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+interface Context {
+  profile: string;
+  admin: boolean;
+  rulesById: ReadonlyMap<string, Rule>;
+  /** Whose a profile's is, in words; null for the profile's own. */
+  whose: (profile: string) => string | null;
+  onSaid: (words: string) => void;
+  onRule: (rule: Rule) => void;
+}
+
+type ListQuery = { data?: { items: Recording[] }; error: Error | null; isPending: boolean; refetch: () => unknown };
+
+function Loading({ query }: { query: ListQuery }) {
+  if (query.error) return <Problem error={query.error} retry={() => void query.refetch()} />;
+  return (
+    <div className="flex flex-col gap-3">
+      <Skeleton className="h-16 w-full" />
+      <Skeleton className="h-16 w-full" />
+      <Skeleton className="h-16 w-full" />
+    </div>
+  );
+}
+
+/** By day of start, in order. */
+function byDay(items: readonly Recording[]): [number, Recording[]][] {
+  const days = new Map<number, Recording[]>();
+  for (const r of items) {
+    const d = new Date(r.start);
+    d.setHours(0, 0, 0, 0);
+    const key = d.getTime();
+    days.set(key, [...(days.get(key) ?? []), r]);
+  }
+  return [...days];
+}
+
+// ---- Coming up ----
+
+function ComingUp(props: { query: ListQuery; context: Context; done: string | null; onDone: (words: string | null) => void }) {
+  const { t } = useTranslation("live");
+  const { query, context } = props;
+  if (!query.data) return <Loading query={query} />;
+  const items = query.data.items;
+  const clashes = items.filter((r) => r.state === "conflict");
+  if (items.length === 0)
+    return (
+      <>
+        {props.done && <Done words={props.done} />}
+        <EmptyState
+          level={2}
+          icon="record"
+          title={t("rec.noneComing")}
+          action={
+            <Link className={buttonClass("secondary")} to="/live">
+              {t("rec.toGuide")}
+            </Link>
+          }
+        >
+          {t("rec.noneComingLine")}
+        </EmptyState>
+      </>
+    );
+  return (
+    <>
+      {props.done && <Done words={props.done} />}
+      {clashes.map((c) => (
+        <ClashCard key={c.id} missed={c} schedule={items} context={context} onDone={props.onDone} />
+      ))}
+      {byDay(items).map(([day, list]) => (
+        <section key={day} className="lv-sday" aria-labelledby={`lv-sd-${day}`}>
+          <h2 id={`lv-sd-${day}`}>{dayName(day)}</h2>
+          <ul className="lv-slist">
+            {list.map((r) => (
+              <ScheduledRow key={r.id} recording={r} context={context} />
+            ))}
+          </ul>
+        </section>
+      ))}
+    </>
+  );
+}
+
+function Done({ words }: { words: string }) {
+  return (
+    <p className="lv-notice good" role="status" tabIndex={-1}>
+      <Icon name="check" className="lv-icon" />
+      <span>{words}</span>
+    </p>
+  );
+}
+
+/** A rule's words in a row: "Priya's rule", or "Series rule". */
+function ruleWords(r: Recording, context: Context, t: TFunction<"live">): string | null {
+  const owner = context.whose(r.profile);
+  if (owner) return t("rec.theirRule", { name: owner });
+  const rule = r.rule ? context.rulesById.get(r.rule) : undefined;
+  if (rule && (rule.kind === "series" || rule.kind === "new")) return t("rec.seriesRule");
+  return null;
+}
+
+function ScheduledRow({ recording: r, context }: { recording: Recording; context: Context }) {
+  const { t } = useTranslation("live");
+  const client = useQueryClient();
+  const [asking, setAsking] = useState(false);
+  const rule = r.rule ? context.rulesById.get(r.rule) : undefined;
+  const oneOff = rule && (rule.kind === "program" || rule.kind === "movie");
+  const drop = useMutation({
+    mutationFn: async () => {
+      // A one-off's rule goes with it; a series' rule skips this airing.
+      if (oneOff) await call(api.DELETE("/api/v1/live/rules/{id}", { params: { path: { id: rule.id } } }));
+      else await call(api.DELETE("/api/v1/live/recordings/{id}", { params: { path: { id: r.id } } }));
+    },
+    onSuccess: async () => {
+      setAsking(false);
+      context.onSaid(r.state === "recording" ? t("rec.stopped", { title: r.title }) : t("rec.unrecorded", { title: r.title }));
+      await client.invalidateQueries({ queryKey: recordingsKey });
+    },
+  });
+  const now = r.state === "recording";
+  const missed = r.state === "conflict";
+  const line = recordingLine(r);
+  let state: ReactNode;
+  if (now) state = <RecordMark now>{t("rec.recordingNow")}</RecordMark>;
+  else if (missed)
+    state = (
+      <span className="lv-will-miss">
+        <Icon name="alert" className="lv-icon" />
+        {t("rec.willMiss")}
+      </span>
+    );
+  else if (r.moved_from != null)
+    state = (
+      <>
+        <RecordMark now={false}>{t("rec.scheduled")}</RecordMark>
+        <span className="lv-moved">{t("rec.movedFrom", { when: whenWords(r.moved_from) })}</span>
+      </>
+    );
+  else state = <RecordMark now={false}>{t("rec.scheduled")}</RecordMark>;
+  return (
+    <li className={["lv-srow", now && "is-now", missed && "is-missed"].filter(Boolean).join(" ")}>
+      <span className="lv-stime">
+        <strong>{timeOfDay(r.start)}</strong>
+        <small>{t("rec.until", { time: timeOfDay(r.stop) })}</small>
+      </span>
+      <span className="lv-sart">
+        <ChannelLogo id={r.channel} name={r.channel_name} logo className="lv-logo" />
+      </span>
+      <span className="lv-swhat">
+        <strong>{r.title}</strong>
+        <small>{[line, r.channel_name, ruleWords(r, context, t)].filter(Boolean).join(" · ")}</small>
+      </span>
+      <span className="lv-sstate">{state}</span>
+      <span className="lv-srow-acts">
+        <button type="button" className="lv-btn quiet" disabled={drop.isPending} onClick={() => (now ? setAsking(true) : drop.mutate())}>
+          {drop.isPending && !now && <Spinner />}
+          {now ? t("rec.stop") : rule && !oneOff ? t("program.skip") : t("program.dontRecord")}
+          <span className="sr-only">: {r.title}</span>
+        </button>
+      </span>
+      {drop.error != null && !asking && (
+        <span className="col-span-full">
+          <Problem error={asError(drop.error)} />
+        </span>
+      )}
+      {asking && (
+        <AskFirst title={t("rec.stopTitle", { title: r.title })} confirm={t("rec.stopYes")} busy={drop.isPending && t("rec.stopping")} error={drop.error} onConfirm={() => drop.mutate()} onCancel={() => setAsking(false)}>
+          <p>{t("rec.stopLine")}</p>
+        </AskFirst>
+      )}
+    </li>
+  );
+}
+
+/** A conflict: which recordings need more connections than there are, which will be missed and why, and its fixes. */
+function ClashCard(props: { missed: Recording; schedule: readonly Recording[]; context: Context; onDone: (words: string | null) => void }) {
+  const { t } = useTranslation("live");
+  const client = useQueryClient();
+  const { missed, context } = props;
+  const byId = new Map(props.schedule.map((r) => [r.id, r]));
+  const rule = missed.rule ? context.rulesById.get(missed.rule) : undefined;
+  const higher = rule ? raised(rule.priority) : null;
+  const raise = useMutation({
+    mutationFn: () => call(api.PATCH("/api/v1/live/rules/{id}", { params: { path: { id: rule!.id } }, body: { priority: higher } })),
+    onSuccess: async (changed) => {
+      const words = t("rec.raisedSaid", { title: changed.title, priority: priorityWords(changed.priority).toLowerCase() });
+      context.onSaid(words);
+      props.onDone(words);
+      await client.invalidateQueries({ queryKey: recordingsKey });
+    },
+  });
+  // What it lost to: each one's own entry where the profile sees it.
+  const rows = [
+    { key: missed.id, out: true, title: missed.title, channel: missed.channel_name, at: missed as Recording | undefined, profile: missed.profile as string | null },
+    ...missed.conflicts.map((c, i) => {
+      const own = c.recording ? byId.get(c.recording) : undefined;
+      return { key: c.recording ?? `other-${i}`, out: false, title: c.title ?? null, channel: c.channel_name ?? null, at: own, profile: own?.profile ?? (c.yours ? context.profile : null) };
+    }),
+  ];
+  const known = rows.flatMap((r) => (r.at ? [r.at] : []));
+  const from = Math.min(...known.map((r) => r.start));
+  const to = Math.max(...known.map((r) => r.stop));
+  const span = Math.max(1, to - from);
+  const who = (profile: string | null) => {
+    if (profile === null) return t("rec.anotherProfiles");
+    const owner = context.whose(profile);
+    return owner ? t("rec.theirs", { name: owner }) : t("rec.yours");
+  };
+  const reason = reasonWords(missed.reason);
+  return (
+    <section className="lv-clash" aria-labelledby={`lv-clash-${missed.id}`}>
+      <div className="lv-clash-head">
+        <Icon name="alert" className="lv-icon" />
+        <div>
+          <h2 id={`lv-clash-${missed.id}`}>{t("rec.clashTitle", { when: whenWords(missed.start), title: missed.title, count: rows.length })}</h2>
+          <p>
+            {reason} {t("rec.clashLine", { title: missed.title })}
+          </p>
+        </div>
+      </div>
+      <ol className="lv-clash-list">
+        {rows.map((row) => (
+          <li key={row.key} className={row.out ? "is-out" : undefined}>
+            <span className="lv-clash-bar" aria-hidden="true" style={row.at ? ({ "--a": (row.at.start - from) / span, "--b": (row.at.stop - from) / span } as CSSProperties) : undefined}>
+              {row.at && <i />}
+            </span>
+            <span>
+              <strong>{row.title ?? t("rec.another")}</strong>
+              <small>
+                {[row.at ? timeSpan(row.at.start, row.at.stop) : null, row.channel, row.at?.rule && context.rulesById.get(row.at.rule) ? t("rec.whoseRulePriority", { whose: who(row.profile), priority: priorityWords(context.rulesById.get(row.at.rule)!.priority).toLowerCase() }) : t("rec.whoseRecording", { whose: who(row.profile) })]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </small>
+            </span>
+            {row.out ? <span className="lv-will-miss">{t("rec.willMiss")}</span> : <span className="lv-sched">{t("rec.records")}</span>}
+          </li>
+        ))}
+      </ol>
+      {rule ? (
+        <div className="lv-clash-fixes">
+          <p className="lv-clash-label">{t("rec.fixes")}</p>
+          {higher && (
+            <button type="button" className="lv-fix" disabled={raise.isPending} onClick={() => raise.mutate()}>
+              <strong>{t("rec.raise", { title: rule.title })}</strong>
+              <small>{t("rec.raiseLine", { priority: priorityWords(higher).toLowerCase() })}</small>
+            </button>
+          )}
+          <button type="button" className="lv-fix" onClick={() => context.onRule(rule)}>
+            <strong>{t("rec.changeRule")}</strong>
+            <small>{t("rec.changeRuleLine")}</small>
+          </button>
+          {context.admin ? (
+            <Link className="lv-fix" to="/settings/live-tv">
+              <strong>{t("rec.addConnection")}</strong>
+              <small>{t("rec.addConnectionLine")}</small>
+            </Link>
+          ) : (
+            <p className="lv-fix" role="note">
+              <strong>{t("rec.askConnection")}</strong>
+              <small>{t("rec.askConnectionLine")}</small>
+            </p>
+          )}
+          {raise.error != null && (
+            <span className="col-span-full">
+              <Problem error={asError(raise.error)} />
+            </span>
+          )}
+        </div>
+      ) : (
+        <p className="lv-clash-label">{t("rec.notYours")}</p>
+      )}
+    </section>
+  );
+}
+
+// ---- Recorded ----
+
+function Recorded({ query, context }: { query: ListQuery; context: Context }) {
+  const { t } = useTranslation("live");
+  if (!query.data) return <Loading query={query} />;
+  const items = query.data.items;
+  if (items.length === 0)
+    return (
+      <EmptyState level={2} icon="record" title={t("rec.noneRecorded")}>
+        {t("rec.noneRecordedLine")}
+      </EmptyState>
+    );
+  return (
+    <>
+      {byDay(items).map(([day, list]) => (
+        <section key={day} className="lv-sday" aria-labelledby={`lv-rd-${day}`}>
+          <h2 id={`lv-rd-${day}`}>{dayName(day)}</h2>
+          <ul className="lv-slist">
+            {list.map((r) => (
+              <RecordedRow key={r.id} recording={r} context={context} />
+            ))}
+          </ul>
+        </section>
+      ))}
+    </>
+  );
+}
+
+function RecordedRow({ recording: r, context }: { recording: Recording; context: Context }) {
+  const { t } = useTranslation("live");
+  const client = useQueryClient();
+  const [asking, setAsking] = useState(false);
+  const remove = useMutation({
+    mutationFn: () => call(api.DELETE("/api/v1/live/recordings/{id}", { params: { path: { id: r.id } } })),
+    onSuccess: async () => {
+      setAsking(false);
+      context.onSaid(t("rec.deleted", { title: r.title }));
+      await client.invalidateQueries({ queryKey: recordingsKey });
+    },
+  });
+  const line = recordingLine(r);
+  const owner = context.whose(r.profile);
+  let state: ReactNode;
+  if (r.state === "recorded")
+    state = (
+      <>
+        <span className="lv-done">
+          <Icon name="check" className="lv-icon" />
+          {r.incomplete ? t("rec.recordedPart") : t("rec.recorded")}
+        </span>
+        {r.size != null && <small>{size(r.size)}</small>}
+      </>
+    );
+  else
+    state = (
+      <>
+        <span className="lv-failed">
+          <Icon name="alert" className="lv-icon" />
+          {r.state === "missed" ? t("rec.missed") : t("rec.failed")}
+        </span>
+        <small>{reasonWords(r.reason)}</small>
+      </>
+    );
+  const title = <strong>{r.title}</strong>;
+  return (
+    <li className={r.state === "recorded" ? "lv-srow" : "lv-srow is-missed"}>
+      <span className="lv-stime">
+        <strong>{timeOfDay(r.start)}</strong>
+        <small>{t("rec.until", { time: timeOfDay(r.stop) })}</small>
+      </span>
+      <span className="lv-sart">
+        <ChannelLogo id={r.channel} name={r.channel_name} logo className="lv-logo" />
+      </span>
+      <span className="lv-swhat">
+        {r.state === "recorded" && r.work ? <Link to={`/works/${r.work}`}>{title}</Link> : title}
+        <small>{[line, r.channel_name, owner ? t("rec.theirs", { name: owner }) : null].filter(Boolean).join(" · ")}</small>
+      </span>
+      <span className="lv-sstate">{state}</span>
+      <span className="lv-srow-acts">
+        <button type="button" className="lv-btn quiet" onClick={() => setAsking(true)}>
+          {t("rec.delete")}
+          <span className="sr-only">: {r.title}</span>
+        </button>
+      </span>
+      {asking && (
+        <AskFirst
+          title={t("rec.deleteTitle", { title: r.title })}
+          confirm={t("rec.deleteYes")}
+          busy={remove.isPending && t("rec.deleting")}
+          error={remove.error}
+          onConfirm={() => remove.mutate()}
+          onCancel={() => setAsking(false)}
+        >
+          <p>{r.state === "recorded" ? t("rec.deleteLine") : t("rec.deleteMissedLine")}</p>
+        </AskFirst>
+      )}
+    </li>
+  );
+}
+
+// ---- Rules ----
+
+function Rules(props: { query: { data?: { items: Rule[] }; error: Error | null; isPending: boolean; refetch: () => unknown }; context: Context; channels: ReadonlyMap<string, string>; schedule: readonly Recording[] }) {
+  const { t } = useTranslation("live");
+  const { query, context } = props;
+  if (query.error) return <Problem error={query.error} retry={() => void query.refetch()} />;
+  if (!query.data) return <Loading query={{ ...query, data: undefined }} />;
+  const items = query.data.items;
+  if (items.length === 0)
+    return (
+      <EmptyState
+        level={2}
+        icon="series"
+        title={t("rec.noRules")}
+        action={
+          <Link className={buttonClass("secondary")} to="/live">
+            {t("rec.toGuide")}
+          </Link>
+        }
+      >
+        {t("rec.noRulesLine")}
+      </EmptyState>
+    );
+  const recordingNow = new Set(props.schedule.filter((r) => r.state === "recording" && r.rule).map((r) => r.rule!));
+  return (
+    <>
+      <ul className="lv-rules">
+        {items.map((rule) => {
+          const owner = context.whose(rule.profile);
+          const channel = rule.channel ? (props.channels.get(rule.channel) ?? t("rule.oneChannel")) : t("rule.anyChannel");
+          return (
+            <li key={rule.id}>
+              <button type="button" className="lv-rmain" onClick={() => context.onRule(rule)}>
+                <span className="lv-swhat">
+                  <strong>{rule.title}</strong>
+                  <small>{[kindWords(rule.kind), channel].join(" · ")}</small>
+                  <small>{[paddingWords(rule), keepWords(rule), owner ? t("rec.theirs", { name: owner }) : null].filter(Boolean).join(" · ")}</small>
+                </span>
+                <span className={`lv-rpri pri-${rule.priority}`}>
+                  {rule.priority !== "normal" && <Icon name="priority" className="lv-icon" />}
+                  {priorityWords(rule.priority)}
+                </span>
+                <span className="lv-rnext">
+                  {recordingNow.has(rule.id) ? (
+                    <>
+                      <small>{t("rec.nowLabel")}</small>
+                      <RecordMark now>{t("rec.recordingNow")}</RecordMark>
+                    </>
+                  ) : (
+                    <>
+                      <small>{t("rec.next")}</small>
+                      {rule.next != null ? t("rec.nextAt", { day: dayName(rule.next), time: timeOfDay(rule.next) }) : t("rec.notInGuide")}
+                    </>
+                  )}
+                </span>
+                <Icon name="right" className="lv-go" />
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="lv-guide-foot">{t("rec.rulesFoot")}</p>
+    </>
+  );
+}

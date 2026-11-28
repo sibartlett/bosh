@@ -5,7 +5,7 @@ import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { PIcon } from "../../player/icons";
 
-const KEYS = ["toggle", "seek", "live", "channel", "guide", "volume", "fullScreen", "mute", "leave"] as const;
+const KEYS = ["toggle", "seek", "live", "channel", "guide", "record", "volume", "fullScreen", "mute", "leave"] as const;
 
 export function LiveHelp({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation(["live", "player"]);

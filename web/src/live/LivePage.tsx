@@ -3,11 +3,13 @@
 // administrators' Start here groups until the profile pins one) for a
 // lineup of many groups, else every channel. With no provider,
 // administrators get "Set up Live TV" and others are told it isn't set up
-// yet; a profile Live TV is off for is told so.
+// yet; a profile Live TV is off for is told so. Recordings is a tab
+// beside the guide for a profile that records (`/live/recordings`, with
+// `/recorded` and `/rules`).
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, Navigate, useNavigate } from "react-router";
+import { Link, Navigate, useLocation, useNavigate } from "react-router";
 import { api, call, Failure, type Me } from "../api";
 import { count } from "../format";
 import { locale } from "../i18n";
@@ -20,14 +22,30 @@ import { ProgramDialog } from "./guide/ProgramDialog";
 import { dayWindow, DAYS, firstView, PINS_AT_MOST, isMany, JUMP_AFTER_MS, layout, pinsOf, placeIn, sameView, sectionsOf, startQuery, type Groups, type Names, type Section, type Start, type View } from "./guide/views";
 import { RegionTag } from "./parts";
 import { NoProvider } from "./Providers";
+import { marksOf, scheduleQuery, useNames, useRecords } from "./recordings/data";
+import { RecordingsPage, type RecordingsTab } from "./recordings/RecordingsPage";
+import { RuleDialog, type RuleOpening } from "./recordings/RuleDialog";
 import type { ChannelView, ProgramView } from "./watch";
+import "../work.css";
 import "./guide/guide.css";
+import "./recordings/recordings.css";
+
+type Tab = "guide" | RecordingsTab;
+
+function tabOf(pathname: string): Tab {
+  if (pathname.startsWith("/live/recordings/rules")) return "rules";
+  if (pathname.startsWith("/live/recordings/recorded")) return "recorded";
+  if (pathname.startsWith("/live/recordings")) return "coming";
+  return "guide";
+}
 
 export default function LivePage({ me }: { me: Me }) {
   const { t } = useTranslation("live");
   const admin = isAdmin(me);
   const groups = useQuery({ ...myGroupsQuery, retry: false });
   const status = groups.error instanceof Failure ? groups.error.status : null;
+  const tab = tabOf(useLocation().pathname);
+  const records = useRecords(groups.isSuccess);
   if (groups.isPending) return <Skeleton className="h-64 w-full max-w-[44rem]" />;
   if (status === 403) {
     return (
@@ -64,10 +82,37 @@ export default function LivePage({ me }: { me: Me }) {
       </EmptyState>
     );
   }
-  return <GuidePage groups={groups.data} admin={admin} />;
+  if (tab !== "guide" && records === false) return <Navigate to="/live" replace />;
+  return (
+    <div className="lv-page">
+      <div className="library-head lv-head">
+        <div className="library-name">
+          <Icon name="antenna" />
+          <h1>{t("area")}</h1>
+        </div>
+        {records && (
+          <nav className="section-links" aria-label={t("area")}>
+            <Link to="/live" aria-current={tab === "guide" ? "page" : undefined}>
+              {t("liveTabs.guide")}
+            </Link>
+            <Link to="/live/recordings" aria-current={tab !== "guide" ? "page" : undefined}>
+              {t("liveTabs.recordings")}
+            </Link>
+          </nav>
+        )}
+      </div>
+      {tab === "guide" ? (
+        <GuidePage groups={groups.data} admin={admin} profile={me.profile.id} records={records === true} />
+      ) : records ? (
+        <RecordingsPage tab={tab} profile={me.profile.id} admin={admin} />
+      ) : (
+        <Skeleton className="h-64 w-full max-w-[44rem]" />
+      )}
+    </div>
+  );
 }
 
-function GuidePage({ groups, admin }: { groups: Groups; admin: boolean }) {
+function GuidePage({ groups, admin, profile, records }: { groups: Groups; admin: boolean; profile: string; records: boolean }) {
   const { t } = useTranslation("live");
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -83,6 +128,11 @@ function GuidePage({ groups, admin }: { groups: Groups; admin: boolean }) {
   }, [findText]);
   const [picker, setPicker] = useState(false);
   const [program, setProgram] = useState<{ channel: ChannelView; program: ProgramView } | null>(null);
+  const [rule, setRule] = useState<RuleOpening | null>(null);
+  const people = useNames(admin);
+  // The profile's own recordings, marked in the guide.
+  const schedule = useQuery({ ...scheduleQuery, enabled: records });
+  const marks = useMemo(() => marksOf(schedule.data?.items, profile), [schedule.data, profile]);
   const [goTo, setGoTo] = useState<{ row: number; n: number } | null>(null);
   // Stars changed here, until the guide is read again.
   const [stars, setStars] = useState<ReadonlyMap<string, boolean>>(new Map());
@@ -300,13 +350,7 @@ function GuidePage({ groups, admin }: { groups: Groups; admin: boolean }) {
     section.kind === "favorites" ? t("guide.noneFavorites") : section.kind === "recent" ? t("guide.noneRecent") : section.kind === "found" ? t("guide.noneFound") : t("guide.noneYet");
 
   return (
-    <div className="lv-page">
-      <div className="library-head lv-head">
-        <div className="library-name">
-          <Icon name="antenna" />
-          <h1>{t("area")}</h1>
-        </div>
-      </div>
+    <>
       <div className="lv-controls">
         <div className="lv-bar">
           <div className="lv-day" role="group" aria-label={t("guide.day")}>
@@ -381,6 +425,7 @@ function GuidePage({ groups, admin }: { groups: Groups; admin: boolean }) {
             noneLine={noneLine}
             label={t("guide.label", { day: `${dayName}, ${dayLine}` })}
             admin={admin}
+            marks={marks}
           />
           {typed && (
             <p className="lv-jump" role="status">
@@ -410,14 +455,33 @@ function GuidePage({ groups, admin }: { groups: Groups; admin: boolean }) {
         <ProgramDialog
           channel={program.channel}
           program={program.program}
+          profile={profile}
+          records={records}
           onWatch={() => {
             const c = program.channel;
             setProgram(null);
             navigate(`/live/watch/${c.id}`, { state: { name: c.name, number: c.number, logo: c.logo, group: c.group } });
           }}
+          onRule={(rule, kind) => {
+            const { channel, program: p } = program;
+            setProgram(null);
+            setRule(rule ? { kind: "edit", rule, channel } : { kind: "new", channel, program: p, record: kind });
+          }}
           onClose={() => setProgram(null)}
         />
       )}
-    </div>
+      {rule && (
+        <RuleDialog
+          opening={rule}
+          me={{ profile, admin }}
+          names={people}
+          onClose={() => setRule(null)}
+          onDone={(words) => {
+            setRule(null);
+            setSaid(words);
+          }}
+        />
+      )}
+    </>
   );
 }

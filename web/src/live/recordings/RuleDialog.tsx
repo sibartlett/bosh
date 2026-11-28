@@ -1,0 +1,338 @@
+// A recording rule (DESIGN.md#live-tv, "A recording rule"), a dialog: what
+// it records in a box; Record as a segmented choice (This episode or The
+// series; This airing or The movie, at any airing, for a film); for a
+// series, Episodes (every one, or new only) and Channel; Start early and
+// End late; Keep (all, the latest n, until watched); Priority; the library
+// it goes into. The foot stays in view: Stop recording… (asking in place),
+// Cancel and Save. A rule made can't change its kind, so an open rule
+// says its kind rather than offering it.
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { api, call } from "../../api";
+import { asError } from "../../settings/common";
+import { librariesQuery } from "../../shell";
+import { Icon, Problem, Spinner } from "../../ui";
+import { ChannelLogo } from "../logo";
+import { programLine } from "../player/data";
+import { channelLabel, type ChannelView, type ProgramView } from "../watch";
+import { isMovie, kindWords, recordingsKey, whenWords, type Keep, type Priority, type Rule, type RuleKind } from "./data";
+
+/** Padding offered, in minutes. */
+const PADS = [0, 1, 2, 5, 10, 15, 30, 60];
+/** How many the latest keeps, offered. */
+const LATEST = [1, 2, 3, 5, 10, 20];
+const PRIORITIES: Priority[] = ["low", "normal", "high"];
+
+export type RuleOpening =
+  | { kind: "new"; channel: ChannelView; program: ProgramView; record: RuleKind }
+  | { kind: "edit"; rule: Rule; channel?: { name: string; number?: string | null } | null };
+
+export function RuleDialog(props: {
+  opening: RuleOpening;
+  /** The profile signed in, and whether it's an administrator's. */
+  me: { profile: string; admin: boolean };
+  /** Profiles' names, for an administrator opening another's rule. */
+  names: ReadonlyMap<string, string>;
+  onClose: () => void;
+  /** Done: what to say, and the rule made or changed (none once stopped). */
+  onDone: (words: string, rule: Rule | null) => void;
+}) {
+  const { t } = useTranslation("live");
+  const client = useQueryClient();
+  const id = useId();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const { opening } = props;
+  const isNew = opening.kind === "new";
+  const program = isNew ? opening.program : null;
+  const rule = isNew ? null : opening.rule;
+  const movie = isNew ? isMovie(opening.program) : rule!.kind === "movie" || undefined;
+  const libraries = useQuery(librariesQuery);
+  const [kind, setKind] = useState<RuleKind>(isNew ? opening.record : rule!.kind);
+  const [onlyHere, setOnlyHere] = useState(isNew ? false : rule!.channel != null);
+  const [before, setBefore] = useState(Math.round((rule?.padding_before ?? 0) / 60));
+  const [after, setAfter] = useState(Math.round((rule?.padding_after ?? 0) / 60));
+  const [keep, setKeep] = useState<Keep>(rule?.keep ?? "all");
+  const [latest, setLatest] = useState(rule?.keep_latest ?? 5);
+  const [priority, setPriority] = useState<Priority>(rule?.priority ?? "normal");
+  const [library, setLibrary] = useState<string>(rule?.library ?? "");
+  const [stopping, setStopping] = useState(false);
+  const series = kind === "series" || kind === "new";
+  // The libraries it can go into: a movies library for a movie, a shows library for anything else.
+  const choices = (libraries.data?.items ?? []).filter((l) => (movie === undefined ? l.kind === "movies" || l.kind === "shows" : movie ? l.kind === "movies" : l.kind === "shows"));
+  useEffect(() => {
+    if (!library && choices[0]) setLibrary(choices[0].id);
+  }, [choices[0]?.id]);
+
+  useEffect(() => {
+    const element = dialog.current;
+    if (!element) return;
+    if (typeof element.showModal === "function") element.showModal();
+    else element.setAttribute("open", "");
+    // Opening, focus goes to the chosen kind (else the first choice).
+    const first = element.querySelector<HTMLElement>("input[name$='-kind']:checked") ?? element.querySelector<HTMLElement>("input, select, button.lv-btn");
+    first?.focus({ preventScroll: true });
+    return () => {
+      if (typeof element.close === "function" && element.open) element.close();
+    };
+  }, []);
+
+  const owner = rule && rule.profile !== props.me.profile ? (props.names.get(rule.profile) ?? t("rec.someone")) : null;
+  const save = useMutation({
+    mutationFn: async (): Promise<Rule> => {
+      const keepLatest = keep === "latest" ? latest : null;
+      if (opening.kind === "new") {
+        return call(
+          api.POST("/api/v1/live/rules", {
+            body: {
+              kind,
+              channel: opening.channel.id,
+              start: opening.program.start,
+              library,
+              only_this_channel: series ? onlyHere : true,
+              padding_before: before * 60,
+              padding_after: after * 60,
+              keep,
+              keep_latest: keepLatest,
+              priority,
+            },
+          }),
+        );
+      }
+      return call(
+        api.PATCH("/api/v1/live/rules/{id}", {
+          params: { path: { id: opening.rule.id } },
+          body: {
+            library: library || null,
+            ...(series ? { only_this_channel: onlyHere } : {}),
+            padding_before: before * 60,
+            padding_after: after * 60,
+            keep,
+            keep_latest: keepLatest,
+            priority,
+          },
+        }),
+      );
+    },
+    onSuccess: async (made) => {
+      await client.invalidateQueries({ queryKey: recordingsKey });
+      props.onDone(isNew ? (series ? t("rule.madeSeries", { title: made.title }) : t("rule.made", { title: made.title })) : t("rule.saved", { title: made.title }), made);
+    },
+  });
+  const stop = useMutation({
+    mutationFn: () => call(api.DELETE("/api/v1/live/rules/{id}", { params: { path: { id: rule!.id } } })),
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: recordingsKey });
+      props.onDone(t("rule.stopped", { title: rule!.title }), null);
+    },
+  });
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!library || save.isPending) return;
+    save.mutate();
+  };
+
+  // ---- What it records ----
+  const title = program?.title ?? rule?.title ?? "";
+  const channelName = isNew ? channelLabel(opening.channel) : opening.channel ? channelLabel(opening.channel) : null;
+  const whatLine = isNew
+    ? [programLine(opening.program), t("rule.onAt", { when: whenWords(opening.program.start), channel: channelName })].filter(Boolean).join(" · ")
+    : [kindWords(rule!.kind), rule!.channel ? (channelName ? t("rule.onlyOn", { channel: channelName }) : t("rule.oneChannel")) : t("rule.anyChannel")].join(" · ");
+  const kinds: [RuleKind, string][] = movie ? [["program", t("rule.kinds.airing")], ["movie", t("rule.kinds.movie")]] : [["program", t("rule.kinds.episode")], ["series", t("rule.kinds.series")]];
+  const pad = (n: number) => (n === 0 ? t("rule.onTime") : t("rule.minutes", { count: n }));
+  const padChoices = (value: number) => (PADS.includes(value) ? PADS : [...PADS, value].sort((a, b) => a - b));
+  const priorities = PRIORITIES.includes(priority) ? PRIORITIES : [...PRIORITIES, priority];
+  const order: Priority[] = ["lowest", "low", "normal", "high", "highest"];
+  priorities.sort((a, b) => order.indexOf(a) - order.indexOf(b));
+
+  const segment = (name: string, legend: string, values: [string, string][], value: string, onChange: (v: string) => void, hint?: ReactNode) => (
+    <fieldset className="lv-seg">
+      <legend>{legend}</legend>
+      <div className="lv-seg-track">
+        {values.map(([v, label]) => (
+          <label key={v}>
+            <input type="radio" name={`${id}-${name}`} value={v} checked={value === v} onChange={() => onChange(v)} />
+            <span>{label}</span>
+          </label>
+        ))}
+      </div>
+      {hint && <p className="lv-hint">{hint}</p>}
+    </fieldset>
+  );
+
+  return (
+    <dialog
+      ref={dialog}
+      className="lv-dialog"
+      aria-labelledby={`${id}-title`}
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!save.isPending && !stop.isPending) props.onClose();
+      }}
+      onClick={(event) => {
+        if (event.target === dialog.current && !save.isPending && !stop.isPending) props.onClose();
+      }}
+    >
+      <form className="lv-rule" onSubmit={submit} noValidate>
+        <div className="lv-rule-head">
+          <h2 id={`${id}-title`}>{isNew ? t("rule.titleNew") : t("rule.title")}</h2>
+          <button type="button" className="lv-dlg-x on-paper" aria-label={t("program.close")} onClick={props.onClose}>
+            <Icon name="close" className="lv-icon" />
+          </button>
+        </div>
+        <p className="lv-rule-what">
+          {isNew && <ChannelLogo id={opening.channel.id} name={opening.channel.name} logo={opening.channel.logo} offline={opening.channel.offline} className="lv-logo" />}
+          <span>
+            <strong>{title}</strong>
+            <small>{whatLine}</small>
+          </span>
+        </p>
+        {owner && (
+          <p className="lv-rule-owner">
+            <Icon name="lock" className="lv-icon" />
+            {t("rule.owner", { name: owner })}
+          </p>
+        )}
+        {isNew && segment("kind", t("rule.record"), kinds, kind === "new" ? "series" : kind, (v) => setKind(v as RuleKind))}
+        {series && (
+          <div className="lv-rule-series">
+            {isNew && (
+              <fieldset className="lv-choice">
+                <legend>{t("rule.episodes")}</legend>
+                <label>
+                  <input type="radio" name={`${id}-eps`} checked={kind === "series"} onChange={() => setKind("series")} />
+                  <span>
+                    {t("rule.every")}
+                    <small>{t("rule.everyLine")}</small>
+                  </span>
+                </label>
+                <label>
+                  <input type="radio" name={`${id}-eps`} checked={kind === "new"} onChange={() => setKind("new")} />
+                  <span>
+                    {t("rule.newOnly")}
+                    <small>{t("rule.newOnlyLine")}</small>
+                  </span>
+                </label>
+              </fieldset>
+            )}
+            <fieldset className="lv-choice">
+                <legend>{t("rule.channel")}</legend>
+                <label>
+                  <input type="radio" name={`${id}-ch`} checked={!onlyHere} onChange={() => setOnlyHere(false)} />
+                  <span>{t("rule.anyChannelLong")}</span>
+                </label>
+                <label>
+                  <input type="radio" name={`${id}-ch`} checked={onlyHere} onChange={() => setOnlyHere(true)} />
+                  <span>{channelName ? t("rule.onlyOn", { channel: channelName }) : t("rule.onlyFirst")}</span>
+                </label>
+              </fieldset>
+          </div>
+        )}
+        <div className="lv-pads">
+          <label className="lv-field">
+            <span>{t("rule.before")}</span>
+            <select value={before} onChange={(event) => setBefore(Number(event.target.value))}>
+              {padChoices(before).map((n) => (
+                <option key={n} value={n}>
+                  {pad(n)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="lv-field">
+            <span>{t("rule.after")}</span>
+            <select value={after} onChange={(event) => setAfter(Number(event.target.value))}>
+              {padChoices(after).map((n) => (
+                <option key={n} value={n}>
+                  {pad(n)}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <fieldset className="lv-choice">
+          <legend>{t("rule.keep")}</legend>
+          <label>
+            <input type="radio" name={`${id}-keep`} checked={keep === "all"} onChange={() => setKeep("all")} />
+            <span>{t("rule.keepAll")}</span>
+          </label>
+          <label className="lv-keep-n">
+            <input type="radio" name={`${id}-keep`} checked={keep === "latest"} onChange={() => setKeep("latest")} />
+            <span>
+              {t("rule.keepLatest")}{" "}
+              <select
+                aria-label={t("rule.keepHowMany")}
+                value={latest}
+                onChange={(event) => {
+                  setLatest(Number(event.target.value));
+                  setKeep("latest");
+                }}
+              >
+                {(LATEST.includes(latest) ? LATEST : [...LATEST, latest].sort((a, b) => a - b)).map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            </span>
+          </label>
+          <label>
+            <input type="radio" name={`${id}-keep`} checked={keep === "watched"} onChange={() => setKeep("watched")} />
+            <span>
+              {owner ? t("rule.keepWatchedBy", { name: owner }) : t("rule.keepWatched")}
+              <small>{t("rule.keepWatchedLine")}</small>
+            </span>
+          </label>
+        </fieldset>
+        {segment(
+          "pri",
+          t("rule.priority"),
+          priorities.map((p) => [p, t(`rec.priority.${p}`)]),
+          priority,
+          (v) => setPriority(v as Priority),
+          t("rule.priorityHint"),
+        )}
+        <label className="lv-field">
+          <span>{t("rule.library")}</span>
+          {libraries.isPending ? (
+            <Spinner />
+          ) : choices.length === 0 ? (
+            <small className="lv-rule-none">{movie ? t("rule.noMovies") : t("rule.noShows")}</small>
+          ) : (
+            <select value={library} onChange={(event) => setLibrary(event.target.value)}>
+              {choices.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.name}
+                </option>
+              ))}
+            </select>
+          )}
+          <small className="lv-hint">{t("rule.libraryHint")}</small>
+        </label>
+        {save.error != null && <Problem error={asError(save.error)} />}
+        {stop.error != null && <Problem error={asError(stop.error)} />}
+        <div className="lv-rule-foot">
+          {!isNew &&
+            (stopping ? (
+              <button type="button" className="lv-btn danger lv-rule-stop" disabled={stop.isPending} onClick={() => stop.mutate()}>
+                {stop.isPending ? <Spinner /> : null}
+                {t("rule.stopYes")}
+              </button>
+            ) : (
+              <button type="button" className="lv-btn danger lv-rule-stop" onClick={() => setStopping(true)}>
+                {rule!.kind === "series" || rule!.kind === "new" ? t("rule.stopSeries") : t("rule.stop")}
+              </button>
+            ))}
+          <span className="lv-grow" />
+          <button type="button" className="lv-btn quiet" onClick={props.onClose} disabled={save.isPending}>
+            {t("cancel")}
+          </button>
+          <button type="submit" className="lv-btn primary" disabled={!library || save.isPending}>
+            {save.isPending ? <Spinner /> : null}
+            {isNew ? (series ? t("rule.recordSeries") : t("rule.recordOne")) : t("rule.save")}
+          </button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
