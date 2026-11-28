@@ -1263,7 +1263,8 @@
       "watchOn": "Watch {{channel}} on {{device}}",
       "changeFailed": "{{to}} didn't start on {{device}}",
       "changeFailedLine": "{{name}} stopped on {{device}}: its connection went to {{to}}, which didn't start, so the device was stopped.",
-      "anotherChannel": "The next channel"
+      "anotherChannel": "another channel",
+      "changeFailedUnnamed": "The new channel didn't start on {{device}}"
     },
     "failed": "{{device}} couldn't play {{name}}",
     "failedUnnamed": "{{device}} couldn't play this channel",

@@ -272,10 +272,10 @@ impl Casting {
         self.state().pending.get(key).is_some_and(|(id, _)| *id != cast_id)
     }
 
-    /// The channel the cast of `session` is changing to on its device, while
-    /// it is.
-    fn changing_to(&self, session: Uuid) -> Option<String> {
-        self.state().changing.get(&session).cloned()
+    /// The channel the cast of `session` is changing to on its device, and
+    /// once it's over, whether it plays.
+    fn changing_to(&self, session: Uuid) -> Option<(String, Option<bool>)> {
+        self.state().changing.get(&session).map(|c| (c.to.clone(), c.played))
     }
 
     /// Whether a newer cast than `cast_id` plays on the device.
@@ -415,7 +415,7 @@ impl Casting {
         };
         // The device's own channel cast changing channel waits, should its
         // media or viewer end meanwhile, to see whether this one plays.
-        let _changing = Changing::mark(self, replaces, &key, caster.profile, &channel.name);
+        let mut changing = Changing::mark(self, replaces, &key, caster.profile, &channel.name);
         let watching = match tuning.watch(watch).await {
             Ok(watching) => watching,
             Err(TuneError::NoConnectionFree(busy)) => return Err(ChannelError::NoConnectionFree { channel, busy }),
@@ -578,6 +578,7 @@ impl Casting {
             cast_id,
         };
         tokio::spawn(following.follow(player, events, receiver, ours, stop));
+        changing.played();
         Ok(ChannelStarted { session, device, channel })
     }
 
@@ -612,31 +613,57 @@ impl Casting {
 /// meanwhile.
 struct Changing {
     casting: Casting,
-    session: Option<Uuid>,
+    /// The session changing, and this change's id.
+    marked: Option<(Uuid, u64)>,
+    played: bool,
+}
+
+/// A channel cast's change of channel on its device.
+pub(crate) struct Change {
+    id: u64,
+    to: String,
+    /// Once the change is over, whether it plays.
+    played: Option<bool>,
 }
 
 impl Changing {
     /// Marks `replaces` changing to `to`, when it's `profile`'s channel cast
     /// on the device of `key`.
     fn mark(casting: &Casting, replaces: Option<Uuid>, key: &str, profile: Uuid, to: &str) -> Self {
-        let session = replaces.filter(|old| {
+        let marked = replaces.and_then(|old| {
             let mut state = casting.state();
-            let on_device = state.sessions.get(old).is_some_and(|live| {
+            let on_device = state.sessions.get(&old).is_some_and(|live| {
                 live.channel.is_some() && live.device.key() == key && live.caster.profile == profile
             });
-            if on_device {
-                state.changing.insert(*old, to.to_owned());
+            if !on_device {
+                return None;
             }
-            on_device
+            state.next_cast += 1;
+            let id = state.next_cast;
+            state.changing.insert(old, Change { id, to: to.to_owned(), played: None });
+            Some((old, id))
         });
-        Changing { casting: casting.clone(), session }
+        Changing { casting: casting.clone(), marked, played: false }
+    }
+
+    /// The change plays.
+    fn played(&mut self) {
+        self.played = true;
     }
 }
 
 impl Drop for Changing {
+    /// Says how the change came out, unless a later one marked the cast
+    /// meanwhile: kept until the cast's follower reads it.
     fn drop(&mut self) {
-        if let Some(old) = self.session {
-            self.casting.state().changing.remove(&old);
+        if let Some((old, id)) = self.marked {
+            let mut state = self.casting.state();
+            let following = state.sessions.contains_key(&old);
+            match state.changing.get_mut(&old) {
+                Some(change) if change.id == id && following => change.played = Some(self.played),
+                Some(change) if change.id == id => drop(state.changing.remove(&old)),
+                _ => {}
+            }
         }
     }
 }
@@ -710,18 +737,30 @@ async fn settle(
     waiting: &mut Waiting<'_>,
     mut ended: bool,
 ) -> Settled {
-    let mut to = casting.changing_to(f.session);
+    let mut to = None;
     let mut settle = tokio::time::interval(SETTLE_EVERY);
     loop {
-        let changing = casting.changing_to(f.session);
-        if changing.is_some() {
-            to = changing;
-        } else if !casting.newer_starting(&f.key, f.cast_id) {
-            return if casting.newer_playing(&f.key, f.cast_id) {
-                Settled::Newer
-            } else {
-                Settled::Failed { to, ended }
-            };
+        match casting.changing_to(f.session) {
+            // Its change is over: read once.
+            Some((changing, Some(played))) => {
+                casting.state().changing.remove(&f.session);
+                to = Some(changing);
+                if played {
+                    return Settled::Newer;
+                }
+                if !casting.newer_starting(&f.key, f.cast_id) {
+                    return Settled::Failed { to, ended };
+                }
+            }
+            Some((changing, None)) => to = Some(changing),
+            None if !casting.newer_starting(&f.key, f.cast_id) => {
+                return if casting.newer_playing(&f.key, f.cast_id) {
+                    Settled::Newer
+                } else {
+                    Settled::Failed { to, ended }
+                };
+            }
+            None => {}
         }
         tokio::select! {
             biased;
@@ -789,6 +828,11 @@ impl ChannelFollowing {
                     {
                         let mut waiting = Waiting { endings: &mut endings, commands: &mut commands, commanded: &mut commanded };
                         break match settle(&casting, &tuning, &following, &superseded, &stop, &mut waiting, true).await {
+                            // Its media is on the device still: stopped, it's stopped there.
+                            Settled::Over(Over::Stopped) => {
+                                player.stop().await;
+                                Over::Stopped
+                            }
                             Settled::Over(over) => over,
                             Settled::Ended(gone) => ended_why(gone),
                             Settled::Newer => Over::Superseded,
@@ -847,8 +891,10 @@ impl ChannelFollowing {
                                 over => over,
                             },
                             Settled::Newer => Over::Superseded,
-                            Settled::Failed { to: Some(to), ended } => Over::Left(StopReason::ChangeFailed { to }, ended),
-                            Settled::Failed { to: None, ended } => Over::Left(StopReason::Lost, ended),
+                            // Its connection went to a change that didn't start.
+                            Settled::Failed { to: Some(to), ended: true } => Over::Left(StopReason::ChangeFailed { to }, true),
+                            // It kept its connection: the device dropped it.
+                            Settled::Failed { ended, .. } => Over::Left(StopReason::Lost, ended),
                         };
                     }
                 },
@@ -901,6 +947,7 @@ impl ChannelFollowing {
         {
             let mut state = casting.state();
             state.sessions.remove(&session);
+            state.changing.remove(&session);
             let key = device.key();
             if state.playing.get(&key).is_some_and(|(id, _)| *id == cast_id) {
                 state.playing.remove(&key);

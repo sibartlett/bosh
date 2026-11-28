@@ -349,8 +349,8 @@ pub(crate) struct State {
     /// The casts playing, by their session.
     sessions: HashMap<Uuid, casts::Live>,
     /// Channel casts changing channel on their device, by their session:
-    /// the channel they change to, until the change plays or fails.
-    changing: HashMap<Uuid, String>,
+    /// the change, until the cast's follower has read how it came out.
+    changing: HashMap<Uuid, channels::Change>,
     /// What AirPlay casts' subtitled playlists are made of, by their
     /// stream's key, while they start and play.
     subtitled: HashMap<String, casts::Subbed>,

@@ -727,7 +727,11 @@ function StoppedCard(props: {
     case "change_failed": {
       const to = stopped.changed_to ?? t("cast.stopped.anotherChannel");
       return (
-        <Card icon="offline" title={t("cast.stopped.changeFailed", { to, device })} pill={props.pill}>
+        <Card
+          icon="offline"
+          title={stopped.changed_to ? t("cast.stopped.changeFailed", { to, device }) : t("cast.stopped.changeFailedUnnamed", { device })}
+          pill={props.pill}
+        >
           <p>{t("cast.stopped.changeFailedLine", { name, device, to })}</p>
           <div className="p-card-actions">
             <button type="button" className="p-action p-first" onClick={props.onAgain}>

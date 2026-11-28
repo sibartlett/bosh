@@ -1278,7 +1278,7 @@
     LP.ch = c.id; LP.cast = to; LP.state = ''; LP.panel = ''; LP.paused = false; LP.behind = 0; LP.failedOver = false; LP.smallHolds = false;
     clearInterval(LP.timer);
     if (!S.recent.includes(c.id)) S.recent = [c.id, ...S.recent].slice(0, 6);
-    if (['cast-taken-over', 'cast-taken-back', 'cast-offline', 'cast-lost'].includes(sample)) {
+    if (['cast-taken-over', 'cast-taken-back', 'cast-offline', 'cast-lost', 'cast-change-failed'].includes(sample)) {
       LP.changing = false; LP.state = sample;
       casts.set(to, { title: ['live:' + c.id, `${chLabel(c)} · Live`], spec: 'live:' + c.id, paused: false, live: c.id, stopped: stopWhy(c, sample) });
       updateDevices();
@@ -1297,7 +1297,7 @@
   // Only the viewer, or an administrator, takes over; when Simon (an administrator) is the viewer, it was Simon on another device.
   function takerSelf() { return mock.profile.id === 'simon'; }
   function stopWhy(c, s) {
-    return { 'cast-taken-over': takerSelf() ? 'You took over its connection on the Living Room TV' : 'Simon took over its connection', 'cast-taken-back': 'The channel’s provider needed the connection', 'cast-offline': `${c.name} went off air`, 'cast-lost': 'Bosh lost touch with it' }[s];
+    return { 'cast-taken-over': takerSelf() ? 'You took over its connection on the Living Room TV' : 'Simon took over its connection', 'cast-taken-back': 'The channel’s provider needed the connection', 'cast-offline': `${c.name} went off air`, 'cast-lost': 'Bosh lost touch with it', 'cast-change-failed': 'Nine didn’t start, and it couldn’t go back' }[s];
   }
   function drawRemote() {
     const c = chById(LP.ch), p = onNow(c), n = p && nextOf(c, p), i = LP.cast, d = esc(devName(i));
@@ -1377,6 +1377,7 @@
     const d = esc(devName(LP.cast));
     if (s === 'cast-taken-over') return `<div class="p-card" role="alert">${icon('swap', 'lv-card-icon')}<h3>${takerSelf() ? 'You took over the connection on the Living Room TV' : 'Simon took over the connection'}</h3><p>Seven stopped on ${d}, because ${takerSelf() ? 'you' : 'Simon'} took its connection for Cinema Classics. Northwind IPTV plays only 2 channels at once; channels from your HDHomeRun still play.</p><div class="p-card-actions"><a class="p-action" href="#live/watch/seven/on-${LP.cast}">${icon('cast')}Watch 7.1 Seven on ${d}</a><a class="p-quiet" href="#live">The guide</a></div></div>`;
     if (s === 'cast-taken-back') return `<div class="p-card" role="alert">${icon('swap', 'lv-card-icon')}<h3>The channel’s provider needed the connection</h3><p>${d} stopped. ${esc(c.name)} came from a server that shares its channels with this one, and it needed the connection for its own home. No other feed of ${esc(c.name)} is free.</p><div class="p-card-actions"><button class="p-action" data-lv-p="pick">${icon('guide')}Choose another channel</button><a class="p-quiet" href="#live">The guide</a></div></div>`;
+    if (s === 'cast-change-failed') return `<div class="p-card" role="alert">${icon('offline', 'lv-card-icon')}<h3>Nine didn’t start on ${d}</h3><p>${esc(c.name)} stopped on ${d}: its connection went to Nine, which didn’t start, so the device was stopped.</p><div class="p-card-actions"><a class="p-action" href="#live/watch/${c.id}/on-${LP.cast}">${icon('cast')}Watch ${esc(chLabel(c))} on ${d}</a><a class="p-quiet" href="#live">The guide</a></div></div>`;
     if (s === 'cast-offline') return `<div class="p-card" role="alert">${icon('offline', 'lv-card-icon')}<h3>${esc(c.name)} went off air</h3><p>${d} stopped, as none of ${esc(c.name)}’s feeds is playing. Bosh tries them again in the background, and it’s back in the guide when one plays.</p><div class="p-card-actions"><button class="p-action" data-lv-p="ch-up">${icon('chUp')}Next channel on ${d}</button><a class="p-quiet" href="#live">The guide</a></div></div>`;
     return `<div class="p-card" role="alert">${icon('cast', 'lv-card-icon')}<h3>${d} stopped playing</h3><p>Bosh lost touch with it: it may have been turned off, or another app took over its screen. ${esc(c.name)} is still on.</p><div class="p-card-actions"><button class="p-action" data-lv-p="recast">${icon('cast')}Play on ${d} again</button><button class="p-quiet" data-lv-p="here">Watch here</button><a class="p-quiet" href="#live">The guide</a></div></div>`;
   }
@@ -1782,6 +1783,7 @@
     <a href="#live/watch/world/on-1/state-cast-taken-back">Stopped: taken back</a>
     <a href="#live/watch/racing/on-1/state-cast-offline">Stopped: the channel went off air</a>
     <a href="#live/watch/seven/on-1/state-cast-lost">Stopped: Kitchen TV lost</a>
+    <a href="#live/watch/seven/on-1/state-cast-change-failed">Stopped: a change of channel that didn’t start</a>
     <hr>
     <fieldset class="mock-radios"><legend>A large lineup (Globe IPTV: 25,312 channels in 2,048 groups)</legend>
       <label><input type="radio" name="mock-live-big" value="off"> Off</label>
