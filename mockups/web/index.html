@@ -743,22 +743,26 @@ window.addEventListener('resize',positionDevicePicker);
 document.addEventListener('scroll',positionDevicePicker,true);
 function updateDevices(){
  const symbols={TV:'M3 7h18v13H3z M8 2l4 5 4-5', Computer:'M4 4h16v12H4z M4 16l-2 4h20l-2-4'};
- const playing=i=>casts.has(i)?` · ${casts.get(i).paused?'Paused':'Playing'} ${escapeText(casts.get(i).title[1])}`:'';
+ const playing=i=>!casts.has(i)?'':casts.get(i).stopped?' · Stopped':` · ${casts.get(i).paused?'Paused':'Playing'} ${escapeText(casts.get(i).title[1])}`;
  // Where Play sends things: This browser first, as in Play's ▾. A toggle: the chosen one again goes back to here.
  list.innerHTML=`<button data-device="here" aria-pressed="${selectedDevice===null}"><svg role="img" aria-label="Computer" viewBox="0 0 24 24"><path d="${symbols.Computer}"/></svg><span>This browser<small>Plays here</small></span></button>`+
   devices.map(([name,kind,type],i)=>`<button data-device="${i}" aria-pressed="${selectedDevice===i}"><svg role="img" aria-label="${type}" viewBox="0 0 24 24"><path d="${symbols[type]}"/></svg><span>${name}<small>${kind}${playing(i)}</small></span></button>`).join('');
  // What's playing on each device, each with its own controls.
- remote.innerHTML=casts.size?`<p class="menu-head">Now playing</p>`+[...casts].map(([i,c])=>`<div class="cast-now"><p><strong>${escapeText(devices[i][0])}</strong><small>${c.paused?'Paused':'Playing'} · ${escapeText(c.title[1])}</small></p><button data-transport="${i}" aria-label="${c.paused?'Resume':'Pause'} on ${escapeText(devices[i][0])}" title="${c.paused?'Resume':'Pause'}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${c.paused?'M8 5.5v13l10.5-6.5z':'M8.5 5.5v13M15.5 5.5v13'}"/></svg></button><button data-stop="${i}" aria-label="Stop ${escapeText(c.title[1])} on ${escapeText(devices[i][0])}" title="Stop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7z"/></svg></button>${window.queueCastLine?.(i)||''}</div>`).join(''):'';
+ remote.innerHTML=casts.size?`<p class="menu-head">Now playing</p>`+[...casts].map(([i,c])=>c.live?(window.liveCastRow?.(i,c)||''):`<div class="cast-now"><p><strong>${escapeText(devices[i][0])}</strong><small>${c.paused?'Paused':'Playing'} · ${escapeText(c.title[1])}</small></p><button data-transport="${i}" aria-label="${c.paused?'Resume':'Pause'} on ${escapeText(devices[i][0])}" title="${c.paused?'Resume':'Pause'}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${c.paused?'M8 5.5v13l10.5-6.5z':'M8.5 5.5v13M15.5 5.5v13'}"/></svg></button><button data-stop="${i}" aria-label="Stop ${escapeText(c.title[1])} on ${escapeText(devices[i][0])}" title="Stop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7z"/></svg></button>${window.queueCastLine?.(i)||''}</div>`).join(''):'';
  const trigger=document.querySelector('.device-trigger');
  // While Play goes to a device, the button says which (its name beside the icon on a desk).
  const goesTo=selectedDevice===null?'':devices[selectedDevice][0];
  trigger.classList.toggle('connected',selectedDevice!==null);
- trigger.classList.toggle('casting',casts.size>0);
+ // A cast that stopped stays listed (with why) until dismissed, but isn't playing.
+ const playingCount=[...casts.values()].filter(c=>!c.stopped).length;
+ trigger.classList.toggle('casting',playingCount>0);
  trigger.querySelector('.device-name').textContent=goesTo;
- trigger.setAttribute('aria-label','Casting and remote control'+(goesTo?`, Play goes to ${goesTo}`:'')+(casts.size?`, ${casts.size} playing`:''));
+ trigger.setAttribute('aria-label','Casting and remote control'+(goesTo?`, Play goes to ${goesTo}`:'')+(playingCount?`, ${playingCount} playing`:''));
  trigger.title='Casting and remote control'+(goesTo?` · Play goes to ${goesTo}`:'');
  positionDevicePicker();
  if(whereReady)paintWhere();
+ // Live TV's remote and the guide's marks follow what casts (live.js).
+ window.liveCastsChanged?.();
 }
 devicePicker.onclick=e=>{
  const button=e.target.closest('button');if(!button)return;
@@ -1195,7 +1199,7 @@ function paintWhere(){
  const where=view.querySelector('.play-where'), menu=document.getElementById('play-where');
  if(!where||!menu)return;
  const verb=where.dataset.verb, symbols={TV:'M3 7h18v13H3z M8 2l4 5 4-5',Computer:'M4 4h16v12H4z M4 16l-2 4h20l-2-4'};
- const playing=i=>casts.has(i)?` · ${casts.get(i).paused?'Paused':'Playing'} ${escapeText(casts.get(i).title[1])}`:'';
+ const playing=i=>!casts.has(i)?'':casts.get(i).stopped?' · Stopped':` · ${casts.get(i).paused?'Paused':'Playing'} ${escapeText(casts.get(i).title[1])}`;
  const startSpec=/\/resume$/.test(where.dataset.spec)?where.dataset.spec.replace(/\/resume$/,'/start'):'';
  // All of it is just this time: from the start, or somewhere else; Change, at its foot, is for good.
  menu.innerHTML=`<p class="menu-head">Just this time</p>${startSpec?`<button type="button" data-where-start="${startSpec}">${icon('restart')}<span>From the start<small>${on?`On ${escapeText(on)}`:'Here'}</small></span></button>`:''}

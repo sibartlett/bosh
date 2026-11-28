@@ -578,7 +578,7 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   button is `tint-soft` with its icon in `primary-strong` and, from
   900px, the device's name beside it ("Kitchen TV"); its name says so to
   screen readers ("Casting and remote control, Play goes to Kitchen
-  TV"). The cast icon carries an `accent` dot while anything casts. On a TV's browser there's no ▾ and no cast
+  TV"). The cast icon carries an `accent` dot while anything casts. A Live TV channel in Now playing has its logo, Live, channel up and down and Stop, and Open the remote where a film's queue line goes ([Live TV → Casting a channel](#live-tv)). On a TV's browser there's no ▾ and no cast
   menu. More holds Mark as watched or unwatched (for a show, Mark all as
   watched or unwatched: its aired episodes here at once) and, for a show, Follow or Stop following (a bell,
   "An alert when new episodes arrive"), said under the actions with
@@ -1445,7 +1445,7 @@ enter an id, or Mark as your own.
 `index.html#live` (the guide), `#live/day-2`, `#live/channels`,
 `#live/program/<id>`, `#live/recordings`, `#live/recordings/recorded`,
 `#live/recordings/rules`,
-`#live/rule/<id>`, `#live/watch/<channel>`; scripts `live.js` and
+`#live/rule/<id>`, `#live/watch/<channel>` (with `/here` or `/on-<device>` for just this time); scripts `live.js` and
 `live.css`. Designed ahead of phase 3. The mock's **Live TV (phase 3)**
 group has every state below, No providers yet, the guide running out, and
 See it as Kids, Robin or Simon. Channels are fictional, with drawn logos.
@@ -1729,6 +1729,129 @@ the arrows move through the guide as on a keyboard (tv.js takes over at
 its edges, to the toolbar and the sidebar); the player's guide band
 reaches 70% with 72px rows. Groups is the same picker, with 56px rows,
 and a remote's number keys jump as a keyboard's do.
+
+**Casting a channel** ([casting.md](specs/casting.md#live-tv)). The server
+casts a channel as it casts a film: the device's viewer is the profile's,
+joining a tuner or taking a free connection, never taking one over, and
+the device plays from live with no pause or seek. The mock's **Live TV
+(phase 3)** group has each state below, under "Casting a channel"
+(Kitchen TV is Google Cast, the Living Room Apple TV AirPlay).
+
+- **Watch goes where Play goes.** While Play and Resume go to a device,
+  every Watch says so and casts there: the program dialog's ("Watch on
+  Kitchen TV" with the cast icon), the guide's channel cells and the
+  channel grid's cards (their names: "Watch 7.1 Seven on Kitchen TV"),
+  and the player's guide band. The dialog's Watch is split as a work's
+  Play is: its ▾ holds **Just this time**, Watch here ("This browser,
+  with pause and rewind") and Watch on each device (its kind and what
+  plays on it), then "Play and Resume go to **Kitchen TV**" with
+  **Change**, which closes the dialog and opens Casting on the chosen
+  device. A channel already playing on a device for this profile opens
+  its remote instead: the dialog's button is "Open Kitchen TV's remote".
+- **The live player's cast button**, in the top bar between the title and
+  Keyboard shortcuts: "Watch on another device". It opens the player's
+  panel (a sheet on phones), "Watch Seven on": This browser first, then
+  each device as a toggle with its kind and what plays there, the chosen
+  one checked. Its hint says what the device can't do, once, before the
+  choice: "It plays from live there. Pause and rewind stay in this
+  browser.", or, behind live, "It plays from live there, so the 1:24
+  you're behind is skipped." Choosing a device **moves** the channel, as
+  the top bar's Casting does: this browser's viewer ends as the device's
+  starts, joining the same tuner (no connection of its own), and the
+  device becomes where Play goes. Choosing a device in the top bar's
+  Casting while a channel plays here does the same.
+- **The player becomes the device's remote** (`#live/watch/seven/on-1`):
+  - the picture stands back (the still blurred and dimmed; the browser
+    plays nothing) and the middle says where: the cast icon in `spring`,
+    "Playing on", the device's name in the display face, its kind;
+  - the top keeps the channel's logo, the program and its line; the cast
+    button is `spring`, with the device's name beside it from 900px
+    ("Playing on Kitchen TV: choose where it plays"); Stop is a square
+    ("Stop Seven on Kitchen TV", "frees the connection");
+  - **where the pause buffer's bar was**, one line: the Live pill, "Kitchen
+    TV plays from live, with no pause or rewind.", and **Watch here to
+    pause**, the light button, which moves the channel back here, from
+    live, with its buffer. That line is the whole of the honesty: no
+    grayed-out pause, no ±10 s, no buffer bar, nothing else to explain.
+    For the account's own players (a Bosh player), "Pause and rewind on
+    Simon's Mac Studio itself." and no button;
+  - under it the program's start and end around its progress, and Next;
+  - the controls: channel up and down ("Channel up on Kitchen TV: 13.1
+    Public 13"), then, on Google Cast devices only, the device's volume
+    (mute and the slider, "Kitchen TV's volume"); AirPlay keeps volume to
+    itself, so the remote has none. At the right Record and the guide. No
+    subtitles or full screen: they're the device's;
+  - keys: Page Up and Page Down change the device's channel, G the guide
+    (a channel chosen there plays on the device: the band marks the
+    channel **On Kitchen TV**), R record, M mute where there's volume.
+    Space, K, J, L and E say why they do nothing ("Kitchen TV plays from
+    live, with no pause or rewind. To pause, choose Watch here."), and
+    the shortcuts list says so in a line under its keys.
+- **Changing channel** is the server's: up is the next in the profile's
+  channel order, wrapping at the ends, as on a remote. The middle says
+  "Starting 13.1 Public 13 on" with the spinner while the device starts
+  it, then "Playing on" again, said to screen readers ("Public 13 is
+  playing on Kitchen TV."). The old viewer ends as the new one starts.
+- **The small player as the remote.** Leaving it shrinks to the small
+  player as watching here does: the picture shows the cast icon and the
+  device's name, the bar the program and "7.1 Seven · on Kitchen TV" with
+  the cast icon in `accent`, then Open the remote and Stop. No play or
+  pause, no Back to live. One thing plays here at a time, and nothing
+  does now: a film started here takes the small player's corner, and the
+  cast plays on in Casting's Now playing; casting while a film's small
+  player is up keeps it, and leaving the remote then closes it.
+- **The guide while a channel casts**: the channel's cell names the
+  device under its name ("Kitchen TV" with the cast icon, `accent`, where
+  "Offline" would go), what's on carries the cast icon before its title,
+  and their names say "playing on Kitchen TV: open its remote". The
+  channel grid's card has an "On Kitchen TV" pill on its picture.
+- **Casting's Now playing**, for a channel: the channel's logo, the
+  device, "● Live · 7.1 Seven" (the `primary` dot in place of Pause,
+  which a channel has none of), the program with its time left and a thin
+  progress bar, then **Channel up**, **Channel down** and **Stop** as the
+  round 36px buttons; under them, where a film's queue line goes, **Open
+  the remote** with what's next ("Next: Slow Horses, 9:00 PM") and a
+  chevron. No queue: a channel has none.
+- **No connection free when casting.** A channel the device can't start
+  opens the remote with the player's card, headed by a pill "For Kitchen
+  TV": the same rows, Take over where the rules allow, and the note
+  "Taking over plays Cinema Classics on Kitchen TV, stops Alex's picture,
+  and tells them why." (a member: "Kitchen TV keeps playing what it
+  was."). One Take over does both of the spec's steps: it takes the
+  connection from this browser's player and casts again. First focus is
+  Choose another channel, as ever; a channel chosen there plays on the
+  device. From Casting's channel up and down, the row says it in a
+  `caution-soft` note instead and the device stays: "No connection free
+  for Cinema Classics, so Kitchen TV stays on Cinema One." with **Who's
+  using them**, which opens that card.
+- **Stopped, and why.** A cast that stops opens its remote with a card
+  (a small remote opens to say it), headed "Was on Kitchen TV", its first
+  focus its way on:
+  - **taken over**: "Simon took over the connection", "Kitchen TV
+    stopped. Simon is watching Cinema Classics…", Watch 7.1 Seven on
+    Kitchen TV and The guide;
+  - **taken back**: "The channel's provider needed the connection", no
+    one at the source named, Choose another channel and The guide;
+  - **off air**: "Racing Live went off air", Next channel on Kitchen TV
+    and The guide;
+  - **the device lost** (turned off, another app took its screen, nothing
+    fetched for 45 seconds): "Kitchen TV stopped playing", "Bosh lost
+    touch with it…", Play on Kitchen TV again, Watch here and The guide.
+
+  Casting's Now playing keeps the row, "Stopped · Simon took over its
+  connection" in `caution`, with a Dismiss ×, until it's dismissed or the
+  device plays again; the cast icon's dot goes, as nothing plays.
+- **Phones**: the player's panel and Casting are sheets from the bottom;
+  the dialog's ▾ opens as a sheet; on the remote the honesty line wraps
+  under the Live pill and Watch here to pause, and the device's name
+  leaves the cast button (it's in the middle already).
+- **A TV's browser** has no casting: no cast button in the player, no ▾
+  on Watch, and Watch always plays there.
+- **Said to screen readers**: moving ("Seven is starting on Kitchen TV.
+  This player is its remote now."), playing, changing channel, stopping
+  ("Stopped Seven on Kitchen TV."), and a card's reason, as an alert.
+  Focus after moving stays on the cast button, which now names the
+  device; after Watch here, on play and pause.
 
 **Sharing Live TV with paired servers** comes with phase 2: a later-note
 at the foot of Settings → Live TV's Providers says where (which groups a

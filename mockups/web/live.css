@@ -653,3 +653,86 @@ body.has-mini .lv-guide :is(.lv-cell,.lv-chan-link){scroll-margin-bottom:300px}
 @media(max-width:680px){
  .lv-srow .lv-srow-acts{grid-column:2}
 }
+
+/* ---------- Casting a channel ---------- */
+
+/* The player's cast button; on the remote, the device's name beside it from 900px. */
+.lv-player .lv-castbtn.is-on{color:var(--color-spring)}
+.lv-player .lv-castbtn span{display:none}
+@media(min-width:900px){.lv-player .lv-castbtn.is-on{display:inline-flex;align-items:center;width:auto;gap:8px;padding:0 14px 0 10px;border-radius:var(--radius-full);background:color-mix(in srgb,var(--color-spring) 16%,transparent)}.lv-player .lv-castbtn.is-on span{display:inline;font:600 var(--text-sm)/1 var(--font-sans)}}
+/* Its panel: This browser, then each device; the one it plays on checked. */
+.lv-castpanel .p-hint{padding:4px 10px 10px}
+.lv-castpanel .p-row>span{flex:1;min-width:0;display:grid}
+.lv-castpanel .p-row small{color:var(--color-on-night-soft);font-weight:400;font-size:var(--text-sm)}
+.lv-castpanel .p-row[aria-pressed=true]{background:color-mix(in srgb,var(--color-on-night) 7%,transparent)}
+.lv-castcheck{color:var(--color-spring)}
+
+/* The remote: the picture stands back, and the device it plays on takes the middle. */
+.player.lv-player.is-remote .p-frame>img{filter:blur(18px) saturate(.7) brightness(.45);transform:scale(1.08)}
+.player.lv-player.is-remote .p-frame .lv-plate{opacity:.25}
+.player.lv-player.is-remote:not(.is-paused) .p-center>*{opacity:1;pointer-events:auto}
+.lv-castframe-mark{display:none}
+.lv-onair{flex-direction:column;gap:0;text-align:center;color:var(--color-on-night)}
+.lv-onair-box{display:grid;justify-items:center;gap:4px;padding:0 var(--space-gutter)}
+.lv-onair-icon{width:48px!important;height:48px!important;margin-bottom:8px;color:var(--color-spring);stroke-width:1.5}
+.lv-onair-spin{margin:0 0 12px!important}
+.lv-onair-kicker{font:500 var(--text-sm)/1.3 var(--font-sans);color:var(--color-on-night-soft)}
+.lv-onair-device{font:var(--font-display-weight) var(--text-heading)/var(--text-heading--line-height) var(--font-display);letter-spacing:calc(-.02em * var(--font-display-tracking));overflow-wrap:anywhere}
+.lv-onair-kind{font-size:var(--text-sm);color:var(--color-on-night-soft)}
+/* Where the pause buffer's bar was: Live, what the device can't do, and the way to it. */
+.lv-castbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;min-height:44px}
+.lv-castnote{flex:1;min-width:12em;font-size:var(--text-sm);color:var(--color-on-night-soft)}
+.lv-castnote-btn .lv-icon{width:14px;height:14px}
+.lv-castvol input{accent-color:var(--color-spring)}
+/* A card for a cast says which device, above its heading. */
+.lv-card-for{display:inline-flex!important;align-items:center;gap:8px;margin:0 0 6px!important;padding:4px 12px;border-radius:var(--radius-full);background:color-mix(in srgb,var(--color-on-night) 10%,transparent);font:600 var(--text-xs)/1.4 var(--font-sans);color:var(--color-on-night)}
+.lv-card-for .lv-icon{width:14px;height:14px;color:var(--color-spring)}
+/* The small player as the remote: the picture shows where it plays. */
+.player.lv-player.is-remote.mini .lv-castframe-mark{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font:600 var(--text-sm)/1.2 var(--font-sans);color:var(--color-on-night)}
+.player.lv-player.is-remote.mini .lv-castframe-mark .lv-icon{width:28px;height:28px;color:var(--color-spring)}
+.lv-mini-bar .lv-mini-cast{width:14px;height:14px;color:var(--color-accent)}
+.lv-mini-bar .p-mini-open small>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* The guide: the channel playing on a device names it; what's on carries the mark. */
+.lv-oncast{display:inline-flex;align-items:center;gap:4px;font:600 var(--text-xs)/1.2 var(--font-sans);color:var(--color-accent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lv-oncast .lv-icon{width:13px;height:13px;stroke-width:2}
+.lv-cell-cast{width:14px;height:14px;margin-right:5px;vertical-align:-2px;color:var(--color-accent);stroke-width:2}
+.lv-card-cast{position:absolute;inset:auto auto 8px 8px;display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:var(--radius-full);background:color-mix(in srgb,var(--color-night) 82%,transparent);font:600 var(--text-xs)/1.4 var(--font-sans);color:var(--color-on-night)}
+.lv-card-cast .lv-icon{width:14px;height:14px;color:var(--color-spring)}
+
+/* The program dialog's Watch, split as a work's Play is: its ▾ a hairline apart. */
+.lv-split{display:inline-flex}
+.lv-split>.lv-btn:first-child{border-start-end-radius:0;border-end-end-radius:0}
+.lv-split-more{padding-inline:10px!important;border-start-start-radius:0!important;border-end-start-radius:0!important;box-shadow:inset 1px 0 0 color-mix(in srgb,currentColor 26%,transparent)}
+.lv-where{min-width:300px;max-width:min(360px,calc(100vw - 24px))}
+.lv-where a{display:flex;align-items:center;gap:12px;color:var(--color-ink);text-decoration:none}
+.lv-where a>span{display:grid}.lv-where a small{color:var(--color-muted)}
+
+/* The cast menu's Now playing, for a channel. */
+#remote .lv-cast-now{flex-wrap:wrap;gap:6px 6px}
+#remote .lv-cast-now>.lv-logo{width:40px;height:30px;margin-right:4px}
+.lv-cast-live{display:inline-flex;align-items:center;gap:5px;font-weight:600;color:var(--color-primary-strong)}
+.lv-cast-live i{width:7px;height:7px;border-radius:var(--radius-full);background:var(--color-primary)}
+.lv-cast-prog{display:block;height:3px;margin-top:6px;border-radius:var(--radius-full);background:var(--color-well);overflow:hidden}
+.lv-cast-prog i{display:block;height:100%;background:var(--color-accent)}
+#remote .lv-cast-now svg.lv-icon{width:18px;height:18px;stroke-width:1.9}
+#remote .lv-cast-now .cast-next svg.lv-icon{width:16px;height:16px}
+#remote .lv-cast-now .lv-cast-go{color:var(--color-muted)}
+.lv-cast-note{flex-basis:100%;margin:2px 0 0;padding:8px 10px;border-radius:var(--radius-sm);background:var(--color-caution-soft);font-size:var(--text-sm);color:var(--color-ink)}
+.lv-cast-note a{color:var(--color-primary-strong);font-weight:600}
+#remote .lv-cast-now.is-stopped small{color:var(--color-caution)}
+
+@media(max-width:680px){
+ .lv-castbar{gap:8px}
+ .lv-castnote{flex-basis:100%;order:3;min-width:0}
+ .lv-onair-icon{width:40px!important;height:40px!important}
+ .lv-split{flex:1 1 auto}.lv-split>.lv-btn:first-child{flex:1}
+ .lv-where{position:fixed;inset:auto 0 0!important;width:auto;max-width:none;border-radius:var(--radius-lg) var(--radius-lg) 0 0}
+}
+/* Two lines: what plays, full width; then Open the remote with the buttons at its end. */
+#remote .lv-cast-now>p{flex:1 1 calc(100% - 56px)}
+#remote .lv-cast-now .lv-cast-remote{flex:1 1 0;width:auto;margin:0}
+/* The panel says what it's for on a desk too (the record panel's rows say it themselves); Done stays the phone's. */
+.lv-castpanel .p-sheet-head{display:flex;align-items:center;justify-content:space-between;padding:4px 4px 0}
+.lv-castpanel .p-sheet-head h3{font:600 var(--text-base)/1.3 var(--font-sans)}
+@media(min-width:681px){.lv-castpanel .p-done{display:none}}
