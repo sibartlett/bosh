@@ -683,7 +683,8 @@ async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
         // a search, what only works have.
         let asked: Vec<String> = q.list("IncludeItemTypes").iter().map(|t| t.to_ascii_lowercase()).collect();
         let excluded: Vec<String> = q.list("ExcludeItemTypes").iter().map(|t| t.to_ascii_lowercase()).collect();
-        let filtered = WORKS_ONLY.iter().any(|name| q.get(name).is_some())
+        // A flag asked false (`IsHd=false`) a channel meets.
+        let filtered = WORKS_ONLY.iter().any(|name| q.get(name).is_some_and(|v| !v.eq_ignore_ascii_case("false")))
             || q.flag("IsMissing") == Some(true)
             || q.list("MediaTypes").iter().any(|t| !t.eq_ignore_ascii_case("video"));
         let live_asked = !filtered

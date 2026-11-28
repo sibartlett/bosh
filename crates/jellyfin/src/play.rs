@@ -70,10 +70,11 @@ const BITRATE_TEST_UNSAID: u64 = 102_400;
 const BITRATE_CHUNK: usize = 64 * 1024;
 /// The most subtitle text sent to an app, and how many reads in a row,
 /// every [`SUBTITLES_EVERY`] while the transcoder reads a track out, may
-/// bring nothing new before the rest is given up: apps load a subtitle
-/// file once.
+/// bring nothing new before the rest is given up, and how many in all:
+/// apps load a subtitle file once.
 const SUBTITLES_AT_MOST: usize = 16 * 1024 * 1024;
 const SUBTITLES_WAITED: u32 = 600;
+const SUBTITLES_READS: u32 = 3600;
 const SUBTITLES_EVERY: Duration = Duration::from_secs(1);
 
 pub(crate) fn routes() -> Router<Jellyfin> {
@@ -1166,7 +1167,8 @@ async fn subtitles_from(
 /// sent and the rest follow as they're read (until
 /// [`SUBTITLES_WAITED`] reads bring none): apps load the file once. A
 /// copy of several parts has its parts' joined, each read out at once, so
-/// they're sent once all are read.
+/// the cues of a later part come before an earlier one's yet to be read:
+/// those read are sent, and no more.
 async fn subtitle_file(
     jellyfin: &Jellyfin,
     caller: MaybeCaller,
@@ -1204,30 +1206,29 @@ async fn subtitle_file(
         return Ok(response);
     }
     let first = read_at_most(body, SUBTITLES_AT_MOST).await?;
-    if complete {
+    if !complete && play.joined {
+        tracing::warn!("a play's subtitles of several parts weren't all read yet: those read were sent");
+    }
+    if complete || play.joined {
         headers.insert(header::CONTENT_LENGTH, HeaderValue::from(first.len()));
         *response.body_mut() = HttpBody::from(first);
         return Ok(response);
     }
-    let joined = play.joined;
-    let first = if joined { Vec::new() } else { first };
-    let rest = Reading { playback, key: play.key, joined, read: first.clone(), sent: first.len(), idle: 0 };
+    let rest = Reading { playback, key: play.key, sent: first.clone(), idle: 0, reads: 0 };
     let body = futures_util::stream::once(std::future::ready(Ok::<Bytes, io::Error>(Bytes::from(first))))
         .chain(futures_util::stream::unfold(Some(rest), read_on));
     *response.body_mut() = HttpBody::from_stream(body);
     Ok(response)
 }
 
-/// Subtitles being read out: the text last read, and how much of it was
-/// sent (none of a joined track's, till all of it is read).
+/// Subtitles being read out, as sent so far.
 struct Reading {
     playback: playback::Playback,
     key: String,
-    joined: bool,
-    read: Vec<u8>,
-    sent: usize,
-    /// Reads in a row that brought nothing new.
+    sent: Vec<u8>,
+    /// Reads in a row that brought nothing new, and reads in all.
     idle: u32,
+    reads: u32,
 }
 
 /// The cues read since those sent, once there are some; `None` once
@@ -1235,10 +1236,14 @@ struct Reading {
 async fn read_on(reading: Option<Reading>) -> Option<(Result<Bytes, io::Error>, Option<Reading>)> {
     let mut reading = reading?;
     loop {
-        if reading.idle >= SUBTITLES_WAITED || reading.read.len() >= SUBTITLES_AT_MOST {
-            tracing::warn!("a play's subtitles weren't all read in time: those read were sent");
-            return reading.joined.then(|| (Ok(Bytes::from(std::mem::take(&mut reading.read))), None));
+        if reading.sent.len() >= SUBTITLES_AT_MOST {
+            return None;
         }
+        if reading.idle >= SUBTITLES_WAITED || reading.reads >= SUBTITLES_READS {
+            tracing::warn!("a play's subtitles weren't all read in time: those read were sent");
+            return None;
+        }
+        reading.reads += 1;
         tokio::time::sleep(SUBTITLES_EVERY).await;
         let (complete, body) = match reading.playback.stream(&reading.key, playback::SUBTITLES_FILE).await {
             Ok(StreamAnswer::Subtitles { complete, body, .. }) => (complete, body),
@@ -1246,22 +1251,14 @@ async fn read_on(reading: Option<Reading>) -> Option<(Result<Bytes, io::Error>, 
             _ => return None,
         };
         let text = read_at_most(body, SUBTITLES_AT_MOST).await.ok()?;
-        reading.idle = if text.len() > reading.read.len() { 0 } else { reading.idle + 1 };
-        if reading.joined {
-            reading.read = text;
-            if complete {
-                return Some((Ok(Bytes::from(std::mem::take(&mut reading.read))), None));
-            }
-            continue;
-        }
         // Read again from the start: what's new follows what was sent.
-        let Some(new) = text.strip_prefix(&reading.read[..reading.sent]) else {
+        let Some(new) = text.strip_prefix(reading.sent.as_slice()) else {
             tracing::warn!("a play's subtitles were read differently: those read first were sent");
             return None;
         };
         let new = Bytes::copy_from_slice(new);
-        reading.sent = text.len();
-        reading.read = text;
+        reading.idle = if new.is_empty() { reading.idle + 1 } else { 0 };
+        reading.sent = text;
         if complete {
             return Some((Ok(new), None));
         }
@@ -1285,7 +1282,7 @@ async fn read_at_most(
         let room = at_most.saturating_sub(read.len());
         read.extend_from_slice(&chunk[..chunk.len().min(room)]);
         if read.len() >= at_most {
-            tracing::warn!("a play's subtitles are longer than {at_most} bytes: those before were sent");
+            tracing::warn!("a play's subtitles are longer than {at_most} bytes: the rest aren't sent");
             break;
         }
     }
