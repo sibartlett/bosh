@@ -503,6 +503,26 @@ Against the Synology unless the results say otherwise.
   versions.
 - Covers: [jellyfin.md: Live TV](jellyfin.md#live-tv).
 
+**CLI-10 · Subtitles and playing from the guide in Swiftfin**
+- Set up: Swiftfin on the Apple TV and an iPhone, its maximum bitrate left
+  on Auto; an episode in MKV with an English SubRip track and PGS, and a
+  French `.fr.srt` beside it; a movie in MP4 that plays as it is; Live TV
+  with a guide.
+- Do: with Swiftfin's mpv player (the default), play the episode and
+  choose each subtitle track in turn, then Off, seek far ahead with the
+  English track on. Switch Swiftfin to AVPlayer (Settings → Video Player)
+  and choose the English track on the movie. Then open the guide, choose
+  a program on now, and play it.
+- Pass: each title starts at once, no error after the bitrate test. With
+  mpv, the French file shows within a few seconds, the English and PGS
+  tracks from the file; choosing another track, or Off, takes no more than
+  a moment's restart. With AVPlayer the English text is drawn into a
+  converted stream. Skip Intro doesn't show (no markers yet). The program
+  plays its channel live. Note Swiftfin's version and each player's
+  delivery (the stream's details in Swiftfin's info panel).
+- Covers: [jellyfin.md: playing](jellyfin.md#playing),
+  [jellyfin.md: Live TV](jellyfin.md#live-tv).
+
 ## Other systems
 
 **FRE-1 · FreeBSD isn't watched** (only when someone builds it there; it

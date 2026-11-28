@@ -330,8 +330,7 @@ same limits as the server's own API: an episode is seen where its show is.
   no profile (players built on mpv or ExoPlayer) is taken to play files as
   they are.
 - `MaxStreamingBitrate`, `MaxHeight` and `MaxWidth`, `StartTimeTicks`,
-  `AudioStreamIndex` and `SubtitleStreamIndex` with `SubtitleMethod=Encode`
-  apply. `AllowVideoStreamCopy=false` and `AllowAudioStreamCopy=false`,
+  `AudioStreamIndex` and `SubtitleStreamIndex` apply. `AllowVideoStreamCopy=false` and `AllowAudioStreamCopy=false`,
   which apps send when they retry after an error, are honored and written
   into the `TranscodingUrl`, where jellyfin-web looks for them.
 - What plays as it is gets `SupportsDirectPlay`; the rest gets a
@@ -344,8 +343,38 @@ same limits as the server's own API: an episode is seen where its show is.
 - Files play with ranges at `/Videos/{id}/stream`, `/Audio/{id}/stream` and
   `/Audio/{id}/universal`; `/Items/{id}/Download` hands over a file as it
   is, where the profile's limits allow downloads
-  ([playback.md](playback.md#downloads)). Text subtitles are served as
-  WebVTT or SubRip at their `DeliveryUrl`.
+  ([playback.md](playback.md#downloads)).
+- **Subtitles** are the session's ([playback.md](playback.md#subtitles)):
+  the track `SubtitleStreamIndex` names (`-1`, none; left out, the
+  server's choice, given back as `DefaultSubtitleStreamIndex`) shows as
+  playback decides for the profile's `SubtitleProfiles`. Each track's
+  `DeliveryMethod` says how it comes: the one that shows `Embed` (from the
+  file played as it is), `External` (beside the stream, as WebVTT at its
+  `DeliveryUrl`, `/Videos/{id}/{mediaSourceId}/Subtitles/{index}/0/Stream.vtt`,
+  which the media source's id opens without a token; while the transcoder
+  reads a track out, the cues read so far come first and the rest follow
+  in the same answer, as apps load the file once; a copy of several
+  parts, whose joined track a part read later would break into, sends
+  those read so far) or
+  `Encode` (drawn in); the others `Embed` where the player shows them from
+  the file it plays, else `Encode`, so the app asks `PlaybackInfo` again
+  with the track, as every app does for subtitles drawn in, where the
+  transcoder could send them beside the stream or draw them in for the
+  profile's limits, or `Drop` where nothing could show them. A profile's `Embed` formats are what it
+  shows from the file, and `External` WebVTT says it takes text beside the
+  stream. `Hls` (subtitles named in the stream's playlist, AVPlayer's) isn't
+  offered: the server's streams name none, so text chosen there is drawn
+  in. Subtitle files beside a video are tracks of its media source
+  (`IsExternal`), numbered as playback numbers them. An app that sends no
+  profile is taken to show every format from the file, and WebVTT beside
+  it.
+- **`/Playback/BitrateTest?size=`**, which Swiftfin times before each play
+  with its bitrate on Auto, sends that many bytes (102,400 unasked, as
+  Jellyfin does, and at most 10 MB, its largest test, which
+  `Content-Length` says), with a token.
+- **`/MediaSegments/{id}`** gives a work's intro and credits markers as
+  `Intro` and `Outro`. The catalog keeps no markers yet, so the list is
+  empty, which apps take as nothing to skip.
 - **Copies on another server**: the app talks only to this server. Its
   stream is relayed, or, where the app follows redirects on a stream
   request, redirected to the source server's grant
@@ -425,7 +454,13 @@ queries (`crates/live/src/apps.rs`):
 - Live TV is a `livetv` view, and the user's `EnableLiveTvAccess`, where
   the profile may watch Live TV (its limits). Where it
   can't, the view, the channels and the guide are empty, and a channel by
-  id is not found. Channels and programs open as items (`/Items/{id}`).
+  id is not found. Channels and programs open as items (`/Items/{id}`),
+  and are found by `/Items?Ids=` (with `IncludeItemTypes` `TvChannel` or
+  `Program`, or none), as `/LiveTv/Channels` and `/LiveTv/Programs` give
+  them, under the same access and groups: Swiftfin plays a program by
+  finding its channel so. A channel opened as an item has its media
+  source (as `PlaybackInfo` gives it before it's opened, with
+  `Fields=MediaSources` by `Ids` too), which Swiftfin plays it from.
 - A channel's logo is its `Primary` picture, loaded without a token as
   apps load pictures. Its tag is keyed from the logo's address, never
   the address itself.
@@ -921,12 +956,18 @@ them.
   (`crates/jellyfin/tests/swiftfin.rs`): a library to a show, its seasons
   and a season's episodes, pictures, playing an episode, Continue
   Watching, Next up, marking played, Latest grouped by show, and a
-  limited profile kept from a show its limits hide;
+  limited profile kept from a show its limits hide; and its player's: the
+  bitrate test, `PlaybackInfo` with each of its players' profiles and a
+  subtitle track (a file's own shown from the file, a file beside it and a
+  file's own text beside the stream, read at its `DeliveryUrl`, and text
+  drawn in for AVPlayer), its reports, and `/MediaSegments`;
 - Swiftfin's and Jellyfin Web's Live TV calls, replayed in CI
   (`crates/jellyfin/tests/live_tv.rs`) over a local M3U playlist, its
   XMLTV guide and MPEG-TS feeds: the view and access, channels paged with
   logos and what's on, the guide by body and by query, recommended,
-  playing through `PlaybackInfo` and `/LiveStreams/Open`, stopping (the
+  playing through `PlaybackInfo` and `/LiveStreams/Open`, a program played
+  as Swiftfin plays it (its channel found by `Ids`, opened, and played
+  through `PlaybackInfo` as Swiftfin posts it), stopping (the
   connection freed), zapping, no connection free, taken over, a limited
   profile's groups, the channels setting, and 25,000 channels paged;
 - their recording calls, replayed in CI
