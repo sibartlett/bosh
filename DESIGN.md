@@ -2347,9 +2347,10 @@ What the mockup uses, and the rules for the client:
   birthday's month, a few weeks early at most, and the editor says so
   where the birthday is set. Only the month and year are kept.
 - **Invitations' limits**: an invitation carries the role (Member, or
-  Administrator when the owner makes it), libraries, a fixed age limit (a
-  rating or an age) and labels. That's enough; a birthday is set once
-  they've joined.
+  Administrator when the owner makes it), libraries, an age limit (a
+  rating, an age, or a birthday it grows with, #199) and labels. The list
+  writes a birthday as its month and year and the age it comes to now
+  ("Born March 2017: up to age 9 now").
 - **Home** stays an account's setting, not a profile's: on the account's
   page and, for all accounts at once, on Sign-in and home.
 - **The restore's notice** says how many people are watching, never who.

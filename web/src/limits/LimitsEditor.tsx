@@ -9,7 +9,7 @@ import { useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call, Failure, type Library } from "../api";
 import { Segmented } from "../account/parts";
-import { date } from "../format";
+import { count, date } from "../format";
 import { aboutFields, asError, Choose, Section, useSay } from "../settings/common";
 import { librariesQuery } from "../shell/Shell";
 import { cx, Icon, LaterBox, Notice, NumberStepper, PhasePill, Problem, Skeleton, Switch } from "../ui";
@@ -26,6 +26,7 @@ import {
   limitsQuery,
   nextBirthday,
   qualityRank,
+  ratingChoice,
   ratingFor,
   ratingsQuery,
   startingCountry,
@@ -36,6 +37,7 @@ import {
   type Limits,
   type LimitsInfo,
   type RatingSystem,
+  useServerCountry,
 } from "./data";
 import { Labels } from "./Labels";
 import { LivePart } from "../live/LiveLimits";
@@ -339,7 +341,7 @@ function LibrariesPart(props: {
                   />
                   <span className={cx("flex flex-col", !ok && "opacity-60")}>
                     <span className="text-md text-ink">{library.name}</span>
-                    {/* The mock's count of works waits on the server (a follow-up); its kind would only repeat the name. */}
+                    {library.works != null && <small className="text-sm text-muted">{worksIn(t, library.kind, library.works)}</small>}
                     {!ok && <small className="text-sm text-muted">{t("libraries.notMain", { main: props.main })}</small>}
                   </span>
                 </label>
@@ -368,6 +370,7 @@ function AgePart(props: {
   const { t } = useTranslation(["limits", "common"]);
   const { limits, systems, topAge, name } = props;
   const now = thisMonth();
+  const server = useServerCountry();
   const age = ageOf(limits.age, systems, now);
   const how: AgeHow = limits.age?.how ?? "none";
   const most = topAge ?? AGE_AT_MOST;
@@ -378,7 +381,7 @@ function AgePart(props: {
     if (next === "none") return set(null);
     if (next === "age") return set({ how: "age", age: base });
     if (next === "rating") {
-      const country = startingCountry(systems, limits.age?.how === "rating" ? limits.age.country : null);
+      const country = startingCountry(systems, limits.age?.how === "rating" ? limits.age.country : null, server);
       const system = systems.find((s) => s.country === country);
       return set({ how: "rating", country, rating: ratingFor(system, base) ?? "" });
     }
@@ -510,7 +513,7 @@ function RatingSelect(props: { system: RatingSystem | undefined; value: string; 
           return (
             <option key={r.rating} value={r.rating} disabled={past}>
               {[
-                r.age === 0 ? t("age.ratingAll", { rating: r.rating }) : t("age.ratingAge", { rating: r.rating, age: r.age }),
+                ratingChoice(r),
                 past && props.main ? t("age.aboveMain", { main: props.main }) : "",
               ]
                 .filter(Boolean)
@@ -523,9 +526,11 @@ function RatingSelect(props: { system: RatingSystem | undefined; value: string; 
   );
 }
 
-function BirthdayPick(props: {
+/** A birthday's month and year; `means` says what it does, where there's no name to say it with. */
+export function BirthdayPick(props: {
   value: Extract<AgeLimit, { how: "birthday" }>;
   name: string;
+  means?: string;
   above: (age: number) => boolean;
   main: string | null;
   onChange: (value: AgeLimit, words?: string) => void;
@@ -544,7 +549,7 @@ function BirthdayPick(props: {
   }));
   return (
     <>
-      <p className="text-sm text-muted">{t("age.birthdayMeans", { name: props.name })}</p>
+      <p className="text-sm text-muted">{props.means ?? t("age.birthdayMeans", { name: props.name })}</p>
       <div className="flex flex-wrap gap-4">
         <Choose
           label={t("age.month")}
@@ -606,6 +611,7 @@ function YearSelect(props: { years: number[]; value: number; disabledYear: (y: n
 function Held(props: { age: number | null; limit: AgeLimit; name: string; systems: RatingSystem[] }) {
   const { t } = useTranslation(["limits", "common"]);
   const { age, limit, name } = props;
+  const server = useServerCountry();
   let more = "";
   if (limit.how === "birthday") {
     const next = nextBirthday(limit.month, limit.year);
@@ -614,7 +620,7 @@ function Held(props: { age: number | null; limit: AgeLimit; name: string; system
   } else if (limit.how === "rating") {
     more = t("age.heldRating", { rating: limit.rating });
   } else if (age !== null) {
-    const country = startingCountry(props.systems);
+    const country = startingCountry(props.systems, null, server);
     const rating = ratingFor(
       props.systems.find((s) => s.country === country),
       age,
@@ -779,4 +785,10 @@ function FieldProblem({ error }: { error?: string }) {
       {error}
     </p>
   );
+}
+
+/** "214 movies", "12 shows", "40 artists": a library's works, as its kind counts them. */
+function worksIn(t: ReturnType<typeof useTranslation<"limits">>["t"], kind: string, n: number): string {
+  const known = ["movies", "shows", "music", "audiobooks", "podcasts", "videos"].includes(kind);
+  return t(known ? `libraries.works.${kind as "movies"}` : "libraries.works.other", { count: n, shown: count(n) });
 }

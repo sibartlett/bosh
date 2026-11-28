@@ -4,8 +4,9 @@
 // past the main profile's. Only administrators and an account's main
 // profile ever reach these: a child's profile never reads labels, limits
 // or a birthday.
-import { api, call } from "../api";
-import { locale } from "../i18n";
+import { useQueryClient } from "@tanstack/react-query";
+import { api, call, type Me } from "../api";
+import { locale, t } from "../i18n";
 import type { components } from "../schema";
 
 export type Limits = components["schemas"]["Limits"];
@@ -119,10 +120,11 @@ export function countryName(code: string): string {
   }
 }
 
-/** The country whose ratings a new limit starts in: the one given, else the browser's, else the US. */
-export function startingCountry(systems: readonly RatingSystem[], prefer?: string | null): string {
+/** The country whose ratings a new limit starts in: the one given, else the server's, else the browser's, else the US. */
+export function startingCountry(systems: readonly RatingSystem[], prefer?: string | null, server?: string | null): string {
   const has = (code: string | null | undefined) => code && systems.some((s) => s.country === code);
   if (has(prefer)) return prefer as string;
+  if (has(server)) return server as string;
   let region: string | undefined;
   try {
     region = new Intl.Locale(locale()).maximize().region;
@@ -212,4 +214,15 @@ export function clampTo(own: Limits, top: Limits, systems: readonly RatingSystem
   out.live_tv.watch = own.live_tv.watch && top.live_tv.watch;
   out.live_tv.record = own.live_tv.record && top.live_tv.record;
   return out;
+}
+
+/** The server's country (Settings → Server), where a rating's country starts: from who's signed in, already asked. */
+export function useServerCountry(): string | null {
+  return useQueryClient().getQueryData<Me>(["me"])?.server?.country ?? null;
+}
+
+/** A rating as a choice: "12A: Suitable for 12 and over", in the server's words; "12A: 12 and over" where it gives none. */
+export function ratingChoice(rating: RatingSystem["ratings"][number]): string {
+  if (rating.meaning) return t("limits:age.ratingMeaning", { rating: rating.rating, meaning: rating.meaning });
+  return rating.age === 0 ? t("limits:age.ratingAll", { rating: rating.rating }) : t("limits:age.ratingAge", { rating: rating.rating, age: rating.age });
 }

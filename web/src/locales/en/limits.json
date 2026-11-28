@@ -19,7 +19,23 @@
     "everyLine": "And new ones as they're added",
     "some": "Only these",
     "notMain": "Not one of {{main}}'s libraries",
-    "keepOne": "Keep at least one library. To stop someone watching, disable their account."
+    "keepOne": "Keep at least one library. To stop someone watching, disable their account.",
+    "works": {
+      "movies_one": "{{shown}} movie",
+      "movies_other": "{{shown}} movies",
+      "shows_one": "{{shown}} show",
+      "shows_other": "{{shown}} shows",
+      "music_one": "{{shown}} artist",
+      "music_other": "{{shown}} artists",
+      "audiobooks_one": "{{shown}} audiobook",
+      "audiobooks_other": "{{shown}} audiobooks",
+      "podcasts_one": "{{shown}} podcast",
+      "podcasts_other": "{{shown}} podcasts",
+      "videos_one": "{{shown}} video",
+      "videos_other": "{{shown}} videos",
+      "other_one": "{{shown}} title",
+      "other_other": "{{shown}} titles"
+    }
   },
   "age": {
     "title": "Age limit",
@@ -36,6 +52,7 @@
     "upTo": "Up to",
     "ratingAll": "{{rating}}: all ages",
     "ratingAge": "{{rating}}: {{age}} and over",
+    "ratingMeaning": "{{rating}}: {{meaning}}",
     "aboveMain": "(above {{main}})",
     "ageMeans": "For anyone who doesn't think in ratings. Each country's rating is read as the age it stands for.",
     "ageLabel": "Age",

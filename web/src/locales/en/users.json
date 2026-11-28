@@ -57,6 +57,7 @@
     "profiles_other": "{{count}} profiles",
     "seen": "Seen {{when}}",
     "neverSeen": "Not signed in yet",
+    "watching": "Watching now",
     "disabledSince": "Disabled {{when}}",
     "addProfile": "Add a profile to {{name}}'s account"
   },
@@ -273,6 +274,8 @@
     "hidesNamed": "Hides {{labels}}",
     "showsNamed": "Shows {{labels}} past the age limit",
     "upToRating": "Up to {{rating}} ({{country}})",
+    "bornUpTo": "Born {{born}}: up to age {{age}} now",
+    "bornNoLimit": "Born {{born}}: no age limit now, past {{most}}",
     "states": {
       "waiting": "Waiting",
       "used": "Used",
@@ -310,7 +313,7 @@
     "onlyThese": "Only these",
     "oneLibrary": "Choose at least one library.",
     "age": "Age limit",
-    "birthdayLater": "A birthday that grows the limit can be set once they've joined.",
+    "birthdayMeans": "The limit grows up with them: it goes up a year on the first of the month they were born in, so up to a few weeks early, and stops at 21. Only the month and year are kept, never the day.",
     "homeHint": "Can cast to the TVs and speakers on the home network.",
     "expires": "Works until",
     "expiresHint": "Or until it's used once, whichever comes first.",

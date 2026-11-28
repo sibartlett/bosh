@@ -4236,7 +4236,7 @@
             }
           },
           "409": {
-            "description": "`invitation_gone`: it was used",
+            "description": "`invitation_gone` (`gone`: `used`): it was used, which the message says in words for the administrator",
             "content": {
               "application/json": {
                 "schema": {
