@@ -260,8 +260,10 @@ const SENDING_AT_MOST: usize = 50;
 pub(crate) struct ActivitySending {
     /// The busiest 50 at most.
     items: Vec<SendingTo>,
-    /// How many clients, and how fast in all, in kbps: past the items too.
+    /// How many lines, past the items too (the shared line, of clients
+    /// past the most counted apart, is one).
     clients: usize,
+    /// How fast in all, in kbps: past the items too.
     kbps: u64,
 }
 

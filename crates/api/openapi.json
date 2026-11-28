@@ -15770,7 +15770,7 @@
         "properties": {
           "clients": {
             "type": "integer",
-            "description": "How many clients, and how fast in all, in kbps: past the items too.",
+            "description": "How many lines, past the items too (the shared line, of clients\npast the most counted apart, is one).",
             "minimum": 0
           },
           "items": {
@@ -15783,6 +15783,7 @@
           "kbps": {
             "type": "integer",
             "format": "int64",
+            "description": "How fast in all, in kbps: past the items too.",
             "minimum": 0
           }
         }

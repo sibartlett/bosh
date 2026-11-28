@@ -53,8 +53,9 @@ function megabytes(value: number): string {
 /** An amount sent in the unit that suits it, as memory's are said: a
  * quiet hour beside a busy one isn't 0.0 GB. */
 function sent(bytes: number): string {
-  if (bytes >= 1e9) return gigabytes(round(bytes / 1e9));
-  if (bytes >= 1e6) return megabytes(round(bytes / 1e6));
+  // Rounded first, so 999.6 MB is 1 GB, not 1,000 MB.
+  if (round(bytes / 1e6) >= 1000) return gigabytes(round(bytes / 1e9));
+  if (round(bytes / 1e3) >= 1000) return megabytes(round(bytes / 1e6));
   return size(bytes);
 }
 
@@ -184,8 +185,9 @@ function Charts({ data, range, disks, disksError }: { data: DashboardData; range
   const sentMost = Math.max(0, ...sentTotals);
   const inGb = sentMost >= 1e9;
   const unit = inGb ? 1e9 : 1e6;
-  // The axis's whole steps in one unit; each amount in its own.
-  const sentFormat = (v: number) => (Number.isInteger(v) ? (inGb ? gigabytes : megabytes)(v) : sent(v * unit));
+  // The axis in one unit; each amount in its own.
+  const sentTick = inGb ? gigabytes : megabytes;
+  const sentFormat = (v: number) => sent(v * unit);
   const sentBusiest = sentTotals.indexOf(sentMost);
   const sentAll = sentTotals.reduce((sum, v) => sum + v, 0);
   const awayAll = sentAway.reduce<number>((sum, v) => sum + (v ?? 0), 0);
@@ -300,6 +302,7 @@ function Charts({ data, range, disks, disksError }: { data: DashboardData; range
           ]}
           max={Math.max(1, sentMost / unit)}
           format={sentFormat}
+          tick={sentTick}
           spoken={t("dashboard.network.spoken", { range: spokenRange })}
         />
         <SendingNow />

@@ -294,6 +294,10 @@ test("the network says what was sent at home and away, and who Bosh is sending t
   expect(within(network).getAllByRole("row")).toHaveLength(25);
   // A quiet hour beside the busy one keeps its own unit, not 0.0 GB.
   expect(within(network).getAllByText(/^40\sMB$/).length).toBeGreaterThan(0);
+  // The axis keeps one unit.
+  const ticks = [...network.querySelectorAll("line.grid + text.tick")].map((tick) => tick.textContent ?? "");
+  expect(ticks.length).toBeGreaterThan(1);
+  for (const tick of ticks) expect(tick).toMatch(/\sGB$/);
 
   const now = screen.getByRole("region", { name: "Sending now" });
   await waitFor(() => expect(now.textContent).toMatch(/To 9 clients, 14\.5\sMbps in all, over the last 10 seconds\./));
