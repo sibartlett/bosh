@@ -65,6 +65,7 @@ impl Live {
     async fn refresh_inner(&self, id: Uuid) -> Result<Refreshed, LiveError> {
         let known = sqlx::query!(
             r#"SELECT refreshed, large, choosing, header_guide_offered, header_guide_failures, header_guide_tried,
+                      header_guide_tried_address,
                       (SELECT COUNT(*) FROM live_feeds f WHERE f.provider = ?1 AND f.missing_since IS NULL)
                           AS "had!: i64"
                FROM live_providers WHERE connection_id = ?1"#,
@@ -178,8 +179,28 @@ impl Live {
                     .await?
                 }
             };
+            // A large provider chosen from that starts listing a group
+            // another provider's is shown in has it left out, as a new group
+            // of its own comes in hidden: the administrators chose what it
+            // brings in. One of its own in that group already decides.
+            let mut left_out = 0_i64;
             let group = match found {
-                Some(group) => group,
+                Some(group) => {
+                    if large && !choosing {
+                        let decided = sqlx::query_scalar!(
+                            r#"SELECT (g.hidden = 1 OR EXISTS (SELECT 1 FROM live_group_sources s
+                                   WHERE s.provider = ?1 AND s.group_id = g.id AND s.left_out = 0)) AS "d!: bool"
+                               FROM live_groups g WHERE g.id = ?2"#,
+                            id,
+                            group
+                        )
+                        .fetch_optional(&mut *tx)
+                        .await?
+                        .unwrap_or(true);
+                        left_out = i64::from(!decided);
+                    }
+                    group
+                }
                 None if usize::try_from(groups_kept).unwrap_or(usize::MAX) >= GROUPS_AT_MOST => {
                     kept_groups.insert(source.clone(), false);
                     continue;
@@ -205,11 +226,13 @@ impl Live {
                 }
             };
             sqlx::query!(
-                "INSERT INTO live_group_sources (provider, source_name, group_id, position) VALUES (?1, ?2, ?3, ?4)",
+                "INSERT INTO live_group_sources (provider, source_name, group_id, position, left_out)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
                 id,
                 source,
                 group,
-                position
+                position,
+                left_out
             )
             .execute(&mut *tx)
             .await?;
@@ -299,9 +322,10 @@ impl Live {
 
         if let Some(guide) = lineup.guide
             && known.header_guide_offered == 0
-            && known.header_guide_tried.is_none_or(|tried| {
-                tried + backoff(known.header_guide_failures, HEADER_GUIDE_AGAIN, HEADER_GUIDE_AGAIN_AT_MOST) <= now
-            })
+            && (known.header_guide_tried_address.as_deref() != Some(address_key(&guide).as_str())
+                || known.header_guide_tried.is_none_or(|tried| {
+                    tried + backoff(known.header_guide_failures, HEADER_GUIDE_AGAIN, HEADER_GUIDE_AGAIN_AT_MOST) <= now
+                }))
         {
             self.add_header_guide(id, guide).await;
         }
@@ -317,16 +341,21 @@ impl Live {
     /// ([`HEADER_GUIDE_AGAIN`] doubled, up to [`HEADER_GUIDE_AGAIN_AT_MOST`]),
     /// and one an administrator removes stays gone.
     async fn add_header_guide(&self, provider: Uuid, guide: url::Url) {
+        let address = address_key(&guide);
         if !self.add_header_guide_inner(provider, guide).await {
             let now = self.now();
             let counted = async {
                 let mut tx = self.0.db.write().await?;
+                // Counted for this address; another starts again at one.
                 sqlx::query!(
-                    "UPDATE live_providers SET header_guide_failures = header_guide_failures + 1,
-                         header_guide_tried = ?2
+                    "UPDATE live_providers SET
+                         header_guide_failures = CASE WHEN header_guide_tried_address IS ?3
+                             THEN header_guide_failures + 1 ELSE 1 END,
+                         header_guide_tried = ?2, header_guide_tried_address = ?3
                      WHERE connection_id = ?1",
                     provider,
-                    now
+                    now,
+                    address
                 )
                 .execute(&mut *tx)
                 .await?;
@@ -405,6 +434,13 @@ impl Live {
         }
         true
     }
+}
+
+/// A playlist's guide address as it's kept to tell it from another: its
+/// SHA-256, as hex, never the address (it can hold credentials).
+fn address_key(address: &url::Url) -> String {
+    use sha2::Digest as _;
+    sha2::Sha256::digest(address.as_str().as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn state_name(state: SubscriptionState) -> &'static str {

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT refreshed, large, choosing, header_guide_offered, header_guide_failures, header_guide_tried,\n                      (SELECT COUNT(*) FROM live_feeds f WHERE f.provider = ?1 AND f.missing_since IS NULL)\n                          AS \"had!: i64\"\n               FROM live_providers WHERE connection_id = ?1",
+  "query": "SELECT refreshed, large, choosing, header_guide_offered, header_guide_failures, header_guide_tried,\n                      header_guide_tried_address,\n                      (SELECT COUNT(*) FROM live_feeds f WHERE f.provider = ?1 AND f.missing_since IS NULL)\n                          AS \"had!: i64\"\n               FROM live_providers WHERE connection_id = ?1",
   "describe": {
     "columns": [
       {
@@ -70,8 +70,19 @@
         }
       },
       {
-        "name": "had!: i64",
+        "name": "header_guide_tried_address",
         "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_providers",
+            "name": "header_guide_tried_address"
+          }
+        }
+      },
+      {
+        "name": "had!: i64",
+        "ordinal": 7,
         "type_info": "Integer",
         "origin": "Expression"
       }
@@ -86,8 +97,9 @@
       false,
       false,
       true,
+      true,
       false
     ]
   },
-  "hash": "e82fc5c6b6a5ed83b438edd51a66f2dd0738809e3d7b129ca9a3d432a881a282"
+  "hash": "c08d0ac648899cd95df13cd0a77b863b1bef15e093bf1e12bca1bb2b85cc918b"
 }

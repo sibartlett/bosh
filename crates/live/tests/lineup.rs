@@ -436,11 +436,19 @@ async fn a_logo_that_cant_be_fetched_isnt_asked_for_again_at_once() {
 #[tokio::test]
 async fn a_shared_group_left_out_of_a_large_choice_hides_only_that_providers_feeds() {
     let setup = setup().await;
-    setup.serve("small", &[("Small Sport", Some("small-sport"), "Sport")]);
+    setup.serve(
+        "small",
+        &[
+            ("Small Sport", Some("small-sport"), "Sport"),
+            ("Sky Main", Some("sky.uk"), "Sport"),
+            ("Small News", None, "News"),
+        ],
+    );
     // Large: more than 100 groups, Sport among them.
     let mut names: Vec<(String, String)> = (0..120).map(|g| (format!("Channel {g}"), format!("Group {g}"))).collect();
     names.push(("Big Sport".into(), "Sport".into()));
-    let entries: Vec<Entry> = names.iter().map(|(n, g)| (n.as_str(), None, g.as_str())).collect();
+    let mut entries: Vec<Entry> = names.iter().map(|(n, g)| (n.as_str(), None, g.as_str())).collect();
+    entries.insert(0, ("Sky Sports Main Event", Some("sky.uk"), "Sport"));
     setup.serve("big", &entries);
     let small = setup.add("small").await;
     setup.live.refresh(small).await.unwrap();
@@ -452,18 +460,36 @@ async fn a_shared_group_left_out_of_a_large_choice_hides_only_that_providers_fee
     let sport = groups.iter().find(|g| g.name == "Sport").unwrap().id;
     let first = groups.iter().find(|g| g.name == "Group 0").unwrap().id;
     setup.live.choose(big, &[first]).await.unwrap();
+    setup.live.order_providers(&[big, small]).await.unwrap();
 
     let shown = setup.names(&everyone(), &Filter::default()).await;
     assert!(shown.contains(&"Small Sport".to_owned()), "the other provider's stays: {shown:?}");
     assert!(!shown.contains(&"Big Sport".to_owned()), "left out of the choice: {shown:?}");
     assert!(shown.contains(&"Channel 0".to_owned()));
+    // A channel both list takes nothing from the feed left out: its name
+    // is the other provider's, though the large one comes first.
+    assert!(shown.contains(&"Sky Main".to_owned()), "{shown:?}");
+    assert!(!shown.contains(&"Sky Sports Main Event".to_owned()));
     let choice = setup.live.choice(big, None).await.unwrap();
     let chosen = choice.iter().flat_map(|r| r.groups.iter()).find(|g| g.id == sport).unwrap().chosen;
     assert!(!chosen, "the choice says so");
 
-    // A refresh keeps it left out.
+    // A refresh keeps it left out; a group the other provider has that it
+    // starts listing comes in left out too.
+    entries.push(("Big News", None, "News"));
+    setup.serve("big", &entries);
     setup.live.refresh(big).await.unwrap();
-    assert!(!setup.names(&everyone(), &Filter::default()).await.contains(&"Big Sport".to_owned()));
+    let shown = setup.names(&everyone(), &Filter::default()).await;
+    assert!(!shown.contains(&"Big Sport".to_owned()));
+    assert!(!shown.contains(&"Big News".to_owned()), "chosen by no one: {shown:?}");
+    assert!(shown.contains(&"Small News".to_owned()));
+
+    // A channel moved to another group by hand is shown.
+    let moved = setup.channel("Big Sport").await;
+    let first_group = setup.live.groups().await.unwrap().into_iter().find(|g| g.name == "Group 0").unwrap().id;
+    let change = live::ChannelChange { group: Some(first_group), ..Default::default() };
+    setup.live.change_channel(moved.id, change).await.unwrap();
+    assert!(setup.names(&everyone(), &Filter::default()).await.contains(&"Big Sport".to_owned()));
 
     // Shown by hand, it's shown for every provider.
     let change = live::GroupChange { hidden: Some(false), ..Default::default() };
@@ -510,8 +536,17 @@ async fn a_playlists_guide_that_doesnt_open_is_tried_again_later_each_time() {
     assert_eq!(setup.guide_asked(), again, "then after 12");
     setup.clock.advance(Duration::from_secs(6 * 3600));
     setup.live.refresh(a).await.unwrap();
-    assert!(setup.guide_asked() > again);
+    let third = setup.guide_asked();
+    assert!(third > again);
     assert!(setup.live.guides().await.unwrap().is_empty(), "none that didn't open is kept");
+
+    // A playlist that names another guide has it tried at once.
+    setup.serve_text(
+        "a",
+        format!("#EXTM3U url-tvg=\"{base}/guide.xml?v=2\"\n#EXTINF:-1 tvg-id=\"dave\" group-title=\"E\",Dave\n{base}/s/dave.ts\n"),
+    );
+    setup.live.refresh(a).await.unwrap();
+    assert!(setup.guide_asked() > third, "another address");
 }
 
 #[tokio::test]

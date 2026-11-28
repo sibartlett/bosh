@@ -24,6 +24,7 @@ metadata.workspace = true
 playback.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 sources-api.workspace = true
 sources-local.workspace = true
 sqlx.workspace = true

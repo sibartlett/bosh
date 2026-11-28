@@ -31,7 +31,7 @@ use std::sync::Arc;
 use context::Context;
 use db::Db;
 use integrations::{Connections, Role};
-use live_api::Discover;
+use live_api::{Discover, provider_of};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -202,6 +202,18 @@ impl Live {
                 .await?;
                 if done.rows_affected() > 0 {
                     adopted.push(id);
+                    // A tuner as soon as it's taken up, as its capabilities
+                    // say, not only from its first lineup read.
+                    let tuner = self
+                        .0
+                        .connections
+                        .get(id)
+                        .and_then(|c| provider_of(c.as_ref()).map(|p| p.capabilities().tuner))
+                        .unwrap_or(false);
+                    let tuner = i64::from(tuner);
+                    sqlx::query!("UPDATE live_providers SET tuner = ?2 WHERE connection_id = ?1", id, tuner)
+                        .execute(&mut *tx)
+                        .await?;
                 }
             }
             if info.roles.contains(&Role::GuideSource) {

@@ -15,9 +15,12 @@ ALTER TABLE live_guides ADD COLUMN failures INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE live_guides ADD COLUMN failed INTEGER;
 
 -- The guide a playlist names that didn't open: how many times in a row,
--- and when it was last tried. It's tried again later each time.
+-- when it was last tried, and which address (its SHA-256, as hex: an
+-- address can hold credentials). It's tried again later each time; a
+-- playlist that names another is tried at once.
 ALTER TABLE live_providers ADD COLUMN header_guide_failures INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE live_providers ADD COLUMN header_guide_tried INTEGER;
+ALTER TABLE live_providers ADD COLUMN header_guide_tried_address TEXT;
 
 -- A guide channel's other names (an XMLTV channel's other display names),
 -- as match keys, JSON: they match feeds by name too.

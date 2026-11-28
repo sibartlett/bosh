@@ -745,7 +745,8 @@ impl Live {
         }
         let mut tx = self.0.db.write().await?;
         for id in others {
-            sqlx::query!("UPDATE live_group_sources SET group_id = ?2 WHERE group_id = ?1", id, into)
+            // Merged by hand: what the group it's merged into shows applies.
+            sqlx::query!("UPDATE live_group_sources SET group_id = ?2, left_out = 0 WHERE group_id = ?1", id, into)
                 .execute(&mut *tx)
                 .await?;
             sqlx::query!("UPDATE live_channels SET set_group = ?2 WHERE set_group = ?1", id, into)
