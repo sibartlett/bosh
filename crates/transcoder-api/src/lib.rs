@@ -576,10 +576,10 @@ pub struct EncoderInfo {
     /// mapping and runs faster at the same picture quality.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub low_power: bool,
-    /// The largest frame it encodes, width by height (either way round),
-    /// where its start-up test found it stops short of what jobs make:
-    /// Rockchip's encoders on RK3568 stop at 1080p. `None`: as large as
-    /// jobs make (#306).
+    /// The largest frame it encodes, width by height, where its start-up
+    /// test found it stops short of what jobs make: Rockchip's encoders on
+    /// RK3568 stop at 1080p. Tested in landscape only, so a portrait frame
+    /// fits only within it too. `None`: as large as jobs make (#306).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_size: Option<(u32, u32)>,
 }
@@ -587,9 +587,7 @@ pub struct EncoderInfo {
 impl EncoderInfo {
     /// Whether it encodes `width`×`height` frames ([`EncoderInfo::max_size`]).
     pub fn fits(&self, width: i64, height: i64) -> bool {
-        let Some((max_w, max_h)) = self.max_size else { return true };
-        let (long, short) = (width.max(height), width.min(height));
-        long <= i64::from(max_w.max(max_h)) && short <= i64::from(max_w.min(max_h))
+        self.max_size.is_none_or(|(max_w, max_h)| width <= i64::from(max_w) && height <= i64::from(max_h))
     }
 }
 
@@ -1926,15 +1924,16 @@ mod tests {
         assert_eq!(serde_json::from_str::<HwAccel>(r#""none""#).unwrap(), HwAccel::None);
     }
 
-    /// An encoder's largest size, either way round; none said, any size.
+    /// An encoder's largest size, as it was tested; none said, any size.
     #[test]
     fn encoders_fit_frames_up_to_their_largest_size() {
         let json = r#"{"name":"h264_rkmpp","codec":"h264","hardware":true,"accel":"rkmpp","max_size":[1920,1080]}"#;
         let rk3568: EncoderInfo = serde_json::from_str(json).unwrap();
         assert_eq!(rk3568.max_size, Some((1920, 1080)));
         assert_eq!(serde_json::to_string(&rk3568).unwrap(), json);
-        assert!(rk3568.fits(1920, 1080) && rk3568.fits(1080, 1920) && rk3568.fits(1280, 720));
+        assert!(rk3568.fits(1920, 1080) && rk3568.fits(1080, 1080) && rk3568.fits(1280, 720));
         assert!(!rk3568.fits(3840, 2160) && !rk3568.fits(2048, 1080) && !rk3568.fits(1920, 1200));
+        assert!(!rk3568.fits(1080, 1920), "portrait wasn't tested");
         let rk3588 = EncoderInfo { max_size: None, ..rk3568 };
         assert!(rk3588.fits(7680, 4320));
         assert!(!serde_json::to_string(&rk3588).unwrap().contains("max_size"), "older servers read it as before");

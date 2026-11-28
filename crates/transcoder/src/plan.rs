@@ -864,7 +864,10 @@ impl Plan {
                     };
                     // Larger than the hardware encoder makes (Rockchip's on
                     // RK3568, past 1080p): the software encoder, rather than
-                    // fail on the GPU twice first (#306).
+                    // fail on the GPU twice first (#306). Rockchip's decoder
+                    // still brings it frames, as it does a software encoder
+                    // standing in.
+                    let mut too_large = None;
                     if !encoder.fits(width, height)
                         && let Some(software) = ff.software_encoder_for(vreq.codec, encoder.main10 && hdr.is_some())
                     {
@@ -873,7 +876,7 @@ impl Plan {
                             "{} encodes up to {w}×{h}: encoding {width}×{height} with {}",
                             encoder.name, software.name
                         ));
-                        encoder = software.clone();
+                        too_large = Some(std::mem::replace(&mut encoder, software.clone()));
                     }
                     let range = src.dynamic_range();
                     // Profile 7's full enhancement layer, which FFmpeg as
@@ -1015,8 +1018,8 @@ impl Plan {
                     // Nor Dolby Vision or HDR10+ that libplacebo or OpenCL
                     // tone maps by their metadata, which FFmpeg's own
                     // decoder brings, as for Quick Sync.
-                    let rkmpp_decodes = encoder.accel == HwAccel::Rkmpp
-                        && encoder.hardware
+                    let on_rkmpp = |e: &EncoderInfo| e.accel == HwAccel::Rkmpp && e.hardware;
+                    let rkmpp_decodes = (on_rkmpp(&encoder) || too_large.as_ref().is_some_and(on_rkmpp))
                         && !deinterlace
                         && !turned
                         && rga
@@ -3284,17 +3287,20 @@ mod tests {
     /// rather than fail twice first (#306).
     #[test]
     fn outputs_larger_than_the_hardware_encoder_makes_are_encoded_in_software() {
-        let rk3568 =
-            EncoderInfo { name: "h264_rkmpp".into(), accel: HwAccel::Rkmpp, max_size: Some((1920, 1080)), ..nvenc() };
-        let ff = ffmpeg_with(vec![rk3568, x264()], vec![]);
-        let mut uhd = media(DynamicRange::Sdr, None);
-        let video = uhd.streams.iter_mut().find(|s| s.kind == StreamKind::Video).unwrap();
-        (video.width, video.height) = (Some(3840), Some(2160));
+        let mut ff = rockchip(&["hevc"], &[]);
+        ff.caps.encoders[0].max_size = Some((1920, 1080));
+        let uhd = media(DynamicRange::Sdr, None);
+        assert_eq!(uhd.video().map(|v| (v.width, v.height)), Some((Some(3840), Some(2160))));
         let mut req = request();
-        req.video = Some(VideoRequest { max_width: None, max_height: None, ..req.video.unwrap() });
+        req.video.as_mut().unwrap().max_height = None;
         let plan = Plan::build(&req, &uhd, &ff, None).unwrap();
-        assert_eq!(plan.encoder().unwrap().name, "libx264");
+        let v = plan.video.as_ref().unwrap();
+        assert_eq!((v.width, v.height, v.encoder.as_ref().unwrap().name.as_str()), (3840, 2160, "libx264"));
         assert!(plan.warnings.iter().any(|w| w.contains("h264_rkmpp encodes up to 1920×1080")), "{:?}", plan.warnings);
+        // MPP still decodes, RGA bringing its frames to x264.
+        assert_eq!((v.pipeline, v.hw_decode.as_deref()), (Pipeline::Software, Some("rkmpp")));
+        let args = args_string(&plan, 0, 2);
+        assert!(args.contains(RKMPP_DECODE_ARGS) && args.contains("hwdownload"), "{args}");
         // Made 1080p: Rockchip's.
         req.video.as_mut().unwrap().max_height = Some(1080);
         let plan = Plan::build(&req, &uhd, &ff, None).unwrap();

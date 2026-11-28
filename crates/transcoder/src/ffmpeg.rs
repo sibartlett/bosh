@@ -307,10 +307,16 @@ const RKMPP_SIZES: [(u32, u32); 2] = [(3840, 2160), (1920, 1080)];
 /// 4K: from [`RKMPP_SIZES`], else the small test's (#306). A job's output
 /// larger than that is encoded in software, rather than fail on the GPU
 /// twice first.
+/// Each size is tried twice before it's given up: the capabilities are
+/// kept until FFmpeg or the devices change, and a test failing once (MPP
+/// short of memory at boot, the other tests running alongside) would
+/// leave large output to the CPU until then.
 async fn rkmpp_max_size(ffmpeg: &Path, name: &str) -> Option<(u32, u32)> {
     for (i, size) in RKMPP_SIZES.into_iter().enumerate() {
-        if test_encoder_at(ffmpeg, name, HwAccel::Rkmpp, false, false, size).await {
-            return (i > 0).then_some(size);
+        for _ in 0..2 {
+            if test_encoder_at(ffmpeg, name, HwAccel::Rkmpp, false, false, size).await {
+                return (i > 0).then_some(size);
+            }
         }
     }
     Some((320, 240))
@@ -1461,6 +1467,24 @@ mod tests {
         assert_eq!(rkmpp_max_size(&rk3568, "h264_rkmpp").await, Some((1920, 1080)));
         let small = ffmpeg_failing(dir.path(), "*s=3840x2160*|*s=1920x1080*");
         assert_eq!(rkmpp_max_size(&small, "h264_rkmpp").await, Some((320, 240)));
+    }
+
+    /// A size's test failing once, as MPP short of memory at boot may, is
+    /// tried again before the size is given up.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn rockchip_size_tests_failing_once_are_tried_again() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = crate::testing::tempdir();
+        let (path, mark) = (dir.path().join("ffmpeg-once"), dir.path().join("failed"));
+        let script = format!(
+            "#!/bin/sh\ncase \"$*\" in\n  *s=3840x2160*) [ -e '{0}' ] || {{ touch '{0}'; exit 1; }} ;;\nesac\nexit 0\n",
+            mark.display()
+        );
+        std::fs::write(&path, script).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(rkmpp_max_size(&path, "hevc_rkmpp").await, None, "4K, at the second try");
+        assert!(mark.exists());
     }
 
     #[test]

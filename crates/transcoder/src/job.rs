@@ -462,17 +462,37 @@ impl EncoderChoice {
     }
 }
 
-/// Whether FFmpeg's last lines say its decoder failed: a decoding error,
-/// the decoder that wouldn't open, the hardware decoder (`-hwaccel`) that
-/// wouldn't set up, or MPP's frame saying it couldn't decode one
-/// (`errinfo`). FFmpeg 7.1 and later name the decoder's own messages
-/// `[dec:…]`. A read error, a timeout or a crash says none of these.
-fn decoder_failed(lines: &[String]) -> bool {
-    const SAID: [&str; 4] = ["decod", "[dec:", "hwaccel", "errinfo"];
+/// Whether FFmpeg's last lines say decoding the video failed, the video
+/// being input stream `video` (`#0:video`): a message of the video's
+/// decoder (`[dec:hevc_rkmpp @ …]`, FFmpeg 7.0 and later) or of its input
+/// stream about decoding (`[vist#0:0/hevc @ …] … decoder …`), FFmpeg 6's
+/// `Error while decoding stream #0:0`, or MPP's frame saying it couldn't
+/// decode one (`errinfo`). Not the sound's or subtitles' decoder, a read
+/// error naming a file, a timeout, nor `-hwaccel` giving up, after which
+/// FFmpeg decodes in software itself.
+fn decoder_failed(lines: &[String], video: Option<i64>) -> bool {
+    let older = video.map(|i| format!("error while decoding stream #0:{i}:"));
     lines.iter().any(|line| {
         let line = line.to_ascii_lowercase();
-        SAID.iter().any(|said| line.contains(said))
+        let own = line.contains("[dec:") && line.contains("_rkmpp @");
+        let stream = line.contains("[vist#") && line.contains("decod");
+        let mpp = line.contains("_rkmpp @") && line.contains("errinfo");
+        own || stream || mpp || older.as_ref().is_some_and(|older| line.contains(older))
     })
+}
+
+/// Whether a process ended by a signal it wasn't sent: a crash.
+fn crashed(status: &std::io::Result<ExitStatus>) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        status.as_ref().is_ok_and(|s| s.signal().is_some())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = status;
+        false
+    }
 }
 
 /// Whether `plan` encodes its video on Rockchip's encoder, which leaves
@@ -680,6 +700,9 @@ struct Runtime {
     /// ([`Plan::decodes_on_rkmpp`]), which has no software fallback, failed
     /// before its first segment: the CPU decodes the video from then on.
     rkmpp_decode_failed: bool,
+    /// [`Runtime::rkmpp_decode_failed`] was a guess: FFmpeg crashed, saying
+    /// nothing. Undone when the hardware encoder fails next.
+    rkmpp_decode_guessed: bool,
     failures: HashMap<u32, u32>,
     /// The automatic preset of the running process (index in
     /// [`adaptive::LADDER`]), and when it started or moved.
@@ -993,9 +1016,10 @@ impl JobManager {
         let mut plan = build(&media)?;
         // Media info from before probes read the pixels' shape, which
         // Rockchip's encoder leaves out of its stream and Bosh writes in:
-        // read for a job that encodes there (its lower renditions encode as
-        // it does), not one copied or encoded in software (#306).
-        if encodes_on_rkmpp(&plan, &self.ff.caps) {
+        // read for a job it encodes, or a lower rendition of one (which
+        // may fit its encoder where the job's own size doesn't), not one
+        // copied or encoded in software (#306).
+        if self.needs_pixel_shape(&req, &media, &plan) {
             let probing = Instant::now();
             let said = self.prober.with_sample_aspect(&input, &media, true).await;
             probed += probing.elapsed();
@@ -1159,6 +1183,15 @@ impl JobManager {
     /// The lower renditions of `req` ([`JobRequest::variants`]) that make a
     /// difference: each no bigger and with fewer bits than the one above it,
     /// and laid out as `top`, so a player moves between them at any segment.
+    /// Whether the job `plan` was made for, or one of its lower
+    /// renditions, encodes on Rockchip's encoder, which leaves the pixels'
+    /// shape out ([`encodes_on_rkmpp`]): a lower one may fit its encoder
+    /// where the job's own size doesn't ([`EncoderInfo::max_size`]).
+    fn needs_pixel_shape(&self, req: &JobRequest, media: &MediaInfo, plan: &Plan) -> bool {
+        let on_rkmpp = |plan: &Plan| encodes_on_rkmpp(plan, &self.ff.caps);
+        on_rkmpp(plan) || self.variant_plans(req, media, plan).iter().any(|(_, p)| on_rkmpp(p))
+    }
+
     fn variant_plans(&self, req: &JobRequest, media: &MediaInfo, top: &Plan) -> Vec<(JobRequest, Plan)> {
         let mut made: Vec<(JobRequest, Plan)> = Vec::new();
         if top.video.as_ref().is_none_or(|v| v.copy) {
@@ -2979,16 +3012,21 @@ impl Job {
                 // is the encoder's (below).
                 tracing::warn!(job = %self.id, "Quick Sync's decoder failed: FFmpeg's decoder takes the video");
                 rt.qsv_decode_failed = true;
-            } else if made_nothing && !rt.rkmpp_decode_failed && self.plan.decodes_on_rkmpp() && decoder_failed(&lines)
+            } else if made_nothing
+                && !rt.rkmpp_decode_failed
+                && self.plan.decodes_on_rkmpp()
+                && (decoder_failed(&lines, self.plan.video.as_ref().map(|v| v.stream_index)) || crashed(&status))
             {
                 // So is Rockchip's decoder, which has none either, when
-                // FFmpeg says it was decoding that failed: the CPU decodes
-                // for the next process, which the job says as it says
-                // another GPU's decoder failing. Not for any other failure,
-                // a slow share's, which would leave the CPU decoding 4K
-                // HEVC for the rest of the job (#306). A second failure is
-                // the encoder's.
+                // FFmpeg says it was decoding the video that failed, or
+                // crashed (MPP's library, as likely as anything): the CPU
+                // decodes for the next process, which the job says as it
+                // says another GPU's decoder failing. Not for any other
+                // failure, a slow share's, which would leave the CPU
+                // decoding 4K HEVC for the rest of the job (#306). A second
+                // failure is the encoder's.
                 tracing::warn!(job = %self.id, "Rockchip's decoder failed: decoding on the CPU");
+                rt.rkmpp_decode_guessed = !decoder_failed(&lines, self.plan.video.as_ref().map(|v| v.stream_index));
                 rt.rkmpp_decode_failed = true;
                 rt.decoded_in_software = true;
                 if !rt.warnings.iter().any(|w| w == GPU_DECODING_FAILED) {
@@ -3001,12 +3039,14 @@ impl Job {
                 // better at the next try.
                 if made_nothing && process.is_some_and(|p| p.hardware) {
                     rt.hardware_failed = true;
-                    // Rockchip's encoder failing with the CPU decoding too
-                    // (a size its encoder doesn't make): the first failure
-                    // was the encoder's as well, not its decoder's, which
-                    // brings the software encoder its frames again.
-                    if rt.rkmpp_decode_failed {
+                    // Rockchip's encoder failing with the CPU decoding too,
+                    // after a crash that said nothing was taken for the
+                    // decoder's: that was the encoder's as well, and the
+                    // decoder brings the software encoder its frames again.
+                    // Not when FFmpeg said it was the decoder.
+                    if rt.rkmpp_decode_failed && rt.rkmpp_decode_guessed {
                         rt.rkmpp_decode_failed = false;
+                        rt.rkmpp_decode_guessed = false;
                         rt.decoded_in_software = false;
                         rt.warnings.retain(|w| w != GPU_DECODING_FAILED);
                     }
@@ -5705,8 +5745,8 @@ mod tests {
         let started = |job: &Job| {
             job.runtime.lock().process = Some(ProcessStatus { start_segment: 1, hardware: true, ..Default::default() });
         };
-        // A failure that isn't the decoder's (a share slow to answer, a
-        // crash that says nothing) leaves it decoding (#306).
+        // A failure that isn't the decoder's (a share slow to answer, an
+        // exit that says nothing) leaves it decoding (#306).
         for lines in [&["[in#0 @ 0x5590] Error during demuxing: Input/output error"][..], &[]] {
             said(lines);
             started(&job);
@@ -5734,23 +5774,48 @@ mod tests {
         let shown = status.video.unwrap();
         assert_eq!((shown.decoder.as_deref(), shown.pipeline.as_deref()), (Some("cpu"), Some("hybrid")));
 
-        // Failing again with the CPU decoding: the encoder's, the first
-        // failure too. The software encoder standing in gets MPP's frames.
+        // Failing again with the CPU decoding: the encoder's. The decoder
+        // stays off: FFmpeg said it failed.
+        said(&[]);
         started(&job);
         job.on_exit(0, 2, 1, Ok(exit(1)), false, None, &tail, &metrics);
         {
             let rt = job.runtime.lock();
-            assert!(rt.hardware_failed && !rt.rkmpp_decode_failed && !rt.decoded_in_software);
+            assert!(rt.hardware_failed && rt.rkmpp_decode_failed && rt.decoded_in_software);
             assert_eq!(rt.failures.get(&1), Some(&1));
         }
-        assert!(job.status().warnings.is_empty());
+
+        // A crash that says nothing is taken for the decoder's, once; the
+        // encoder failing next was the first failure's cause too, and the
+        // decoder brings the software encoder its frames again.
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::ExitStatusExt;
+            *job.runtime.lock() = Runtime::default();
+            // SIGSEGV, 11 on every Unix.
+            started(&job);
+            job.on_exit(0, 2, 1, Ok(ExitStatus::from_raw(11)), false, None, &tail, &metrics);
+            {
+                let rt = job.runtime.lock();
+                assert!(rt.rkmpp_decode_failed && rt.decoded_in_software && !rt.hardware_failed);
+                assert_eq!(rt.failures.get(&1), None);
+            }
+            started(&job);
+            job.on_exit(0, 2, 1, Ok(exit(1)), false, None, &tail, &metrics);
+            {
+                let rt = job.runtime.lock();
+                assert!(rt.hardware_failed && !rt.rkmpp_decode_failed && !rt.decoded_in_software);
+                assert_eq!(rt.failures.get(&1), Some(&1));
+            }
+            assert!(job.status().warnings.is_empty());
+        }
     }
 
     /// The pixels' shape is read again only for a job Rockchip's encoder
     /// encodes, where FFmpeg writes it in: not one copied, encoded in
     /// software, or in a codec without the filter (#306).
-    #[test]
-    fn only_jobs_rockchip_encodes_need_the_pixels_shape() {
+    #[tokio::test]
+    async fn only_jobs_rockchip_encodes_need_the_pixels_shape() {
         use transcoder_api::{Capabilities, HwAccel, StreamKind, VideoMode, VideoRequest};
         let encoder = |name: &str, codec: VideoCodec, accel: HwAccel| EncoderInfo {
             name: name.into(),
@@ -5806,23 +5871,51 @@ mod tests {
         let copied = Plan::build(&req, &avc, &ff, Some(&[0, 4_000])).unwrap();
         assert!(copied.video.as_ref().is_some_and(|v| v.copy));
         assert!(!encodes_on_rkmpp(&copied, &ff.caps), "copied");
+
+        // Too large for RK3568's encoder, its lower rendition not.
+        let dir = crate::testing::tempdir();
+        let mut small = ff.caps.clone();
+        small.encoders[0].max_size = Some((640, 480));
+        let jobs = manager_with(dir.path(), Ffmpeg { caps: small, ..ff });
+        let req = JobRequest {
+            input: "/media/dvd.mkv".into(),
+            video: Some(VideoRequest { codec: VideoCodec::H264, max_bitrate_kbps: Some(3000), ..Default::default() }),
+            variants: vec![transcoder_api::VariantRequest {
+                max_width: Some(480),
+                max_height: Some(384),
+                max_bitrate_kbps: Some(1000),
+            }],
+            ..Default::default()
+        };
+        let top = Plan::build(&req, &media, &jobs.ff, None).unwrap();
+        assert_eq!(top.encoder().unwrap().name, "libx264");
+        assert!(!encodes_on_rkmpp(&top, &jobs.ff.caps));
+        assert!(jobs.needs_pixel_shape(&req, &media, &top), "its lower rendition encodes there");
+        let alone = JobRequest { variants: Vec::new(), ..req };
+        assert!(!jobs.needs_pixel_shape(&alone, &media, &top));
     }
 
     /// What FFmpeg says when its decoder fails, and when something else
     /// does.
     #[test]
     fn decoder_failures_are_told_from_others() {
-        let said = |line: &str| decoder_failed(&[line.to_owned()]);
+        let said = |line: &str| decoder_failed(&[line.to_owned()], Some(0));
         assert!(said("[vist#0:0/hevc @ 0x1] [dec:hevc_rkmpp @ 0x2] Decoding error: Invalid data found"));
+        assert!(said("[dec:hevc_rkmpp @ 0x2] Failed to init MPP context: -1"));
         assert!(said("Error while decoding stream #0:0: Invalid data found when processing input"));
         assert!(said("[hevc_rkmpp @ 0x2] Received a 'errinfo' frame"));
-        assert!(said("Failed setup for format drm_prime: hwaccel initialisation returned error."));
         assert!(said("[vist#0:0/hevc @ 0x1] Error while opening decoder for input stream #0:0"));
+        // The sound's, or another stream's.
+        assert!(!said("[aist#0:1/truehd @ 0x1] [dec:truehd @ 0x2] Decoding error: Invalid data found"));
+        assert!(!said("Error while decoding stream #0:1: Invalid data found when processing input"));
+        assert!(!said("Error while decoding stream #0:10: Invalid data found when processing input"));
+        // Something else.
         assert!(!said("[in#0 @ 0x1] Error during demuxing: Input/output error"));
-        assert!(!said("file:/media/movie.mkv: Connection timed out"));
+        assert!(!said("file:/media/Decoding Annie Parker (2013).mkv: Connection timed out"));
         assert!(!said("[h264_rkmpp @ 0x3] Failed to init MPP context: -1"));
         assert!(!said("[vost#0:0/h264_rkmpp @ 0x4] Error while opening encoder"));
-        assert!(!decoder_failed(&[]));
+        assert!(!said("Failed setup for format drm_prime: hwaccel initialisation returned error."));
+        assert!(!decoder_failed(&[], Some(0)));
     }
 
     /// Quick Sync's own decoder has no software fallback: a process whose

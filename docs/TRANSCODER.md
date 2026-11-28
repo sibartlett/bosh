@@ -206,7 +206,7 @@ before using what it names:
 | Field | Meaning |
 |---|---|
 | `ffmpeg_available`, `ffprobe_available`, `ffmpeg_path`, `ffprobe_path`, `ffmpeg_version` | the binaries found |
-| `encoders` | video encoders that passed a test encode, best first; `main10` on HEVC ones that passed in 10 bits too; `max_size` (`[width, height]`, either way round) on those that stop short of 4K ([Rockchip](#rockchip)) |
+| `encoders` | video encoders that passed a test encode, best first; `main10` on HEVC ones that passed in 10 bits too; `max_size` (`[width, height]`, tested in landscape) on those that stop short of 4K ([Rockchip](#rockchip)) |
 | `hwaccels` | decoding hwaccels `ffmpeg -hwaccels` reports |
 | `tonemappers` | working tone mappers, best first: `libplacebo`, `opencl`, `zscale` |
 | `dolby_vision` | Dolby Vision profile 5 renders with correct colors (needs libplacebo) |
@@ -922,8 +922,8 @@ the start-up test.
 - **Encoding.** `h264_rkmpp` and `hevc_rkmpp`, 8-bit only (kept HDR goes to
   x265), with `-flags:v +low_delay` so forced keyframes land on segment
   boundaries. Tested at start-up into MPEG-TS and fMP4, then at 3840×2160
-  and 1920×1080: the largest that passes, when 4K doesn't, is the
-  encoder's `max_size` (RK3568's stop at 1080p). Larger output, a job's
+  and 1920×1080, each twice before it's given up: the largest that passes,
+  when 4K doesn't, is the encoder's `max_size` (RK3568's stop at 1080p). Larger output, a job's
   or a live channel's, goes to the software encoder.
 - **Zero-copy.** SDR without burned-in subtitles stays on the chip:
   `-init_hw_device rkmpp=rk -hwaccel rkmpp -hwaccel_device rk
@@ -941,15 +941,16 @@ the start-up test.
 - **Pixel shape.** MPP writes no sample aspect ratio, so `h264_metadata` or
   `hevc_metadata` writes the source's (`MediaStream.sample_aspect_ratio`).
   Video under 1920 pixels wide whose media info says none (probed before
-  probes read it) is probed again, for a job MPP encodes where the
-  output codec's metadata filter passed its start-up test (not one copied
-  or encoded in software); `probe_version` stays 1, so the server's stored
+  probes read it) is probed again, for a job MPP encodes (or a lower
+  rendition of one) where the output codec's metadata filter passed its
+  start-up test (not one copied or encoded in software); `probe_version` stays 1, so the server's stored
   probes aren't all read again for it.
 - **Failures.** An MPP decoder failing before the first segment, FFmpeg
-  saying it was decoding that failed (a decoding error, the decoder or
-  `-hwaccel` not setting up, MPP's `errinfo` frame), hands decoding to the
-  CPU, not counted against the segment. Another failure (a read error, a
-  share slow to answer) leaves MPP decoding. A conversion failing before
+  saying it was decoding the video that failed (its decoder's or input
+  stream's messages, MPP's `errinfo` frame) or crashing, hands decoding to
+  the CPU, not counted against the segment. Another failure (a read
+  error, a share slow to answer) leaves MPP decoding, counted as on other
+  GPUs. The hardware encoder failing next undoes it only after a crash. A conversion failing before
   its first frame retries once on the CPU.
 - A transcoder with Rockchip MPP needs a server that knows it: update the
   server first. Servers from this one on read an `accel` they don't know
