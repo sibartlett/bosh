@@ -125,6 +125,7 @@ const rowName = c => c.builtIn && c.id.endsWith('recently-added') && !c.renamed 
 // Where the rule depends on who's looking (the viewer's own data).
 const viewerFields = new Set(['watch', 'plays', 'lastWatched', 'myRating', 'myList']);
 const usesViewer = node => node.items ? node.items.some(usesViewer) : viewerFields.has(node.field);
+const withoutViewer = g => ({ ...g, items: g.items.filter(n => n.items || !viewerFields.has(n.field)).map(n => n.items ? withoutViewer(n) : n) });
 const viewerRule = c => c.kind === 'smart' && usesViewer(c.rule.where);
 
 /* ---------- Playlists: the profile's own ---------- */
@@ -386,11 +387,11 @@ function collectionView(c) {
   const sortChoices = [c.kind === 'smart' ? ['rule', 'The rule’s order'] : [c.sort, sorts[c.sort]], ...Object.entries(sorts).filter(([k]) => k !== c.sort && k !== 'custom')];
   let body;
   if (!ids.length && c.kind !== 'smart') {
-    body = emptyState('collection', `Nothing in ${c.name} yet`, mock.admin ? 'To add a film, choose Add to a collection in More on its page, or on its card.' : 'Its films aren’t here yet.', mock.admin ? `<a href="#${c.library}/library">Browse ${esc(libOf(c).name)}</a>` : '');
+    body = emptyState('collection', `Nothing in ${c.name} yet`, 'To add a film, choose Add to a collection in More on its page, or on its card.', `<a href="#${c.library}/library">Browse ${esc(libOf(c).name)}</a>`); // only administrators reach an empty one
   } else if (!ids.length) {
     body = viewerRule(c) && couldHold(c)
       ? emptyState('check', `You’ve watched everything in ${c.name}`, limited ? 'It fills again as new films arrive.' : 'It fills again as new films arrive, or as you forget the old ones.', `<a href="#${c.library}">Browse ${esc(libOf(c).name)}</a>`)
-      : emptyState('rule', 'Nothing matches this rule yet', 'It fills by itself as films that match arrive. Or loosen the rule.', `<a href="#collection/${c.id}/edit">Edit the rule</a>`);
+      : emptyState('rule', 'Nothing matches this rule yet', `It fills by itself as films that match arrive.${mock.admin ? ' Or loosen the rule.' : ''}`, mock.admin ? `<a href="#collection/${c.id}/edit">Edit the rule</a>` : '');
   } else if (editingOrder === c.id && c.kind === 'manual' && mock.admin) {
     body = `<div class="adm cl-order-head"><p>Drag a film, or use its arrows. Changes save as you go, and everyone sees the new order.</p><button type="button" class="btn primary" data-cl-order-done>Done</button></div>${orderList(c.items.filter(seen).map(id => entryInfo(id)), { removable: true })}`;
   } else {
@@ -418,7 +419,7 @@ extraPages.collection = {
     }
     const c = byId(id);
     // Nothing in it this profile may see: as if it didn't exist (limits never show).
-    if (!c || (!allOf(c).length && !mock.admin && !viewerRule(c))) return nothingHere();
+    if (!c || (!allOf(c).length && !mock.admin && !(viewerRule(c) && couldHold(c)))) return nothingHere();
     if (clState === 'loading') { view.innerHTML = skeletonPage(); return; }
     view.innerHTML = outOfDate() + collectionView(c);
   },
@@ -547,7 +548,7 @@ function drawPlaylist(p) {
     ${p.kind === 'manual' ? `<button type="button" data-pl-tosmart>${ic('rule')}<span>Make it update itself<small>A rule picks what’s in it, in place of the titles you chose</small></span></button>` : ''}
     <hr><button type="button" data-pl-delete class="cl-danger">${ic('trash')}<span>Delete the playlist<small>Not what’s in it</small></span></button></div>`;
   const rule = p.kind === 'smart' ? `<div class="cl-source">${ic('rule')}<div class="cl-source-body"><span class="cl-source-name">Updates itself</span>${ruleHtml(p.rule)}</div></div>` : '';
-  const actions = items.length ? `<div class="cl-actions"><a class="action cl-play" href="${infos[0].play}${p.kind === 'manual' && infos[0].kind === 'film' ? `/pl-${p.id}` : ''}">${ic('play')}Play</a>${items.length > 1 ? `<a class="sheet-secondary cl-shuffle" href="${infos[Math.min(2, infos.length - 1)].play}">${ic('shuffle')}Shuffle</a>` : ''}${more}</div>` : `<div class="cl-actions">${more}</div>`;
+  const actions = items.length ? `<div class="cl-actions"><a class="action cl-play" href="${infos[0].play}${p.kind === 'manual' && infos.every(i => i.kind === 'film') ? `/pl-${p.id}` : ''}">${ic('play')}Play</a>${items.length > 1 ? `<a class="sheet-secondary cl-shuffle" href="${infos[Math.min(2, infos.length - 1)].play}">${ic('shuffle')}Shuffle</a>` : ''}${more}</div>` : `<div class="cl-actions">${more}</div>`;
   const body = !items.length
     ? (p.kind === 'smart'
       ? emptyState('rule', 'Nothing matches right now', 'It fills by itself as titles that match its rule arrive, or as you watch what it leaves out.', `<a href="#playlists/${p.id}/edit">Edit the rule</a>`)
@@ -638,14 +639,14 @@ function editor({ what, item, library, parts }) {
     };
     if (flagged(parts, 'check')) { // the server's check, failed: a name it can't find
       draft.rule.where.items.push(C('director', 'is', ['Chris Nolan']));
-      draft.errors.server = String(draft.rule.where.items.length - 1);
-      draft.errors[draft.errors.server] = `No director named “Chris Nolan” is in ${lib?.name || 'your libraries'}.`;
+      serverCheck(draft, lib?.name || 'your libraries');
     }
   }
   drawEditor({ what, item, lib, isNew });
 }
 function drawEditor({ what, item, lib, isNew }) {
   const d = draft;
+  if (d.errors.server) serverCheck(d, lib?.name || 'your libraries');
   const label = what === 'collection' ? 'collection' : 'playlist';
   const tmdb = item?.kind === 'tmdb';
   const title = isNew ? `New ${label}${lib && what === 'collection' ? ` in ${esc(lib.name)}` : ''}` : `Edit ${esc(item.name)}`;
@@ -675,7 +676,7 @@ function drawEditor({ what, item, lib, isNew }) {
   const builder = d.smart ? `<section class="cl-rule" aria-labelledby="cl-rule-h"><h2 id="cl-rule-h">The rule</h2>
       <details class="cl-rule-sum"><summary><b>${count.length}</b> ${count.length === 1 ? listWord : listWord + 's'}${waiting.length ? ' so far' : ''} <span>· the rule in words</span></summary><div class="cl-words">${ruleHtml(d.rule)}</div>${waitNote}</details>
       <div class="row cl-rule-top"><div class="field"><label for="cl-list">It lists</label><select id="cl-list" data-d="list">${Object.entries(LISTS).filter(([k]) => what === 'playlist' || (lib?.id === 'shows' ? k !== 'movies' : k === 'movies')).map(([k, [l]]) => `<option value="${k}"${k === d.rule.list ? ' selected' : ''}>${l}</option>`).join('')}</select></div></div>
-      ${d.errors.server ? `<div class="notice problem" role="alert">${A.svg('alert')}<div><p><strong>Bosh couldn’t save the rule.</strong> No director named “Chris Nolan” is in ${esc(lib?.name || 'your libraries')}: <a href="#c-${d.errors.server}-f" data-cl-goto="c-${d.errors.server}-f">Director, condition ${Number(d.errors.server) + 1}</a>.</p><button type="button" class="btn secondary" data-cl-fix>Use Christopher Nolan</button></div></div>` : ''}
+      ${d.errors.server ? `<div class="notice problem" role="alert">${A.svg('alert')}<div><p><strong>Bosh couldn’t save the rule.</strong> No director named “Chris Nolan” is in ${esc(lib?.name || 'your libraries')}: <a href="#c-${d.errors.server}-f" data-cl-goto="c-${d.errors.server}-f">Director, condition ${d.errors.server.split('.').map(n => Number(n) + 1).join('.')}</a>.</p><button type="button" class="btn secondary" data-cl-fix>Use Christopher Nolan</button></div></div>` : ''}
       ${group(d.rule.where, [], 0)}
       <div class="row cl-rule-foot"><div class="field grow"><label for="cl-sort">In order of</label><select id="cl-sort" data-d="sort">${SORTS.filter(s => s[0] !== 'custom').map(([k, l]) => `<option value="${k}"${k === d.rule.sort ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
         <div class="cl-limit"><label class="switch"><input type="checkbox" data-d="limitOn"${d.rule.limit ? ' checked' : ''}><span class="track"></span>Only the first</label>${d.rule.limit ? `<div class="field cl-limit-n"><label class="adm-sr" for="cl-limit">How many</label><input id="cl-limit" type="number" inputmode="numeric" min="1" max="1000" data-d="limit" value="${d.rule.limit}"><span>${listWord}s</span></div>` : ''}</div></div>
@@ -713,7 +714,7 @@ function condRow(c, path) {
   let value = '';
   if (type === 'tag' || type === 'person') {
     const chosen = c.value || [];
-    const list = opts || (type === 'person' ? ['Christopher Nolan', 'Matt Damon', 'Anne Hathaway', 'Zendaya'] : [...new Set(visible().map(x => x.name))]);
+    const list = opts || (type === 'person' ? ['Christopher Nolan', 'Matt Damon', 'Anne Hathaway', 'Zendaya'] : [...new Set(visible().filter(x => x.id !== location.hash.split('/')[1]).map(x => `${x.name} (${libOf(x).name})`))]);
     value = `<div class="cl-tags${err ? ' bad' : ''}">${chosen.map(v => `<span class="cl-tag">${esc(v)}<button type="button" data-tag-remove="${esc(v)}" data-at="${at}" aria-label="Remove ${esc(v)}">${ic('close', 'cl-icon tiny')}</button></span>`).join('')}
       <input list="${id}-l" data-c="tag" data-at="${at}" placeholder="${chosen.length ? 'or…' : type === 'person' ? 'A name' : 'Choose'}" aria-label="${esc(label)}${chosen.length ? ', add another' : ''}"${err ? ` aria-invalid="true" aria-describedby="${id}-err"` : ''}><datalist id="${id}-l">${list.filter(x => !chosen.includes(x)).map(x => `<option value="${esc(x)}">`).join('')}</datalist></div>`;
   } else if (type === 'choice' || type === 'watch') {
@@ -738,7 +739,19 @@ function condRow(c, path) {
     ${err ? `<p class="field-error" id="${id}-err">${A.svg('alert')}${esc(err)}</p>` : ''}</div>`;
 }
 // Errors are kept by a row's place, so a change to the rule's shape clears them (Save checks again).
-const clearRowErrors = () => { for (const k of Object.keys(draft.errors)) if (/^\d/.test(k) || k === 'server') delete draft.errors[k]; };
+const clearRowErrors = () => { for (const k of Object.keys(draft.errors)) if (/^\d/.test(k)) delete draft.errors[k]; };
+// The server's check, in the mockup: a director it can't find ("Chris Nolan"),
+// wherever that condition now is. Run on opening /check, on each draw while
+// its notice shows, and on Save.
+function serverCheck(d, libName) {
+  let found = null;
+  const walk = (g, path) => g.items.forEach((n, i) => { if (found) return; const p = [...path, i]; if (n.items) return walk(n, p); if (n.field === 'director' && (n.value || []).includes('Chris Nolan')) found = p.join('.'); });
+  walk(d.rule.where, []);
+  if (d.errors.server && d.errors.server !== found) delete d.errors[d.errors.server];
+  d.errors.server = found || false;
+  if (found) d.errors[found] = `No director named “Chris Nolan” is in ${libName}.`;
+  return Boolean(found);
+}
 const nodeAt = at => at === '' ? draft.rule.where : at.split('.').reduce((n, i) => n.items[Number(i)], draft.rule.where);
 const parentOf = at => { const p = at.split('.'); const i = Number(p.pop()); return [nodeAt(p.join('.')), i]; };
 const redrawEditor = (focus) => {
@@ -764,7 +777,7 @@ document.addEventListener('click', e => {
   if (tr) { const c = nodeAt(tr.dataset.at); c.value = c.value.filter(v => v !== tr.dataset.tagRemove); redrawEditor(`[data-c="tag"][data-at="${tr.dataset.at}"]`); return; }
   const go = t.closest('[data-cl-goto]');
   if (go) { e.preventDefault(); const el = document.getElementById(go.dataset.clGoto); el?.scrollIntoView({ block: 'center' }); el?.focus(); return; }
-  if (t.closest('[data-cl-fix]')) { const c = draft.errors.server && nodeAt(draft.errors.server); delete draft.errors[draft.errors.server]; draft.errors.server = false; if (c?.field === 'director') c.value = ['Christopher Nolan']; redrawEditor('.cl-rule h2'); say('Christopher Nolan it is.'); }
+  if (t.closest('[data-cl-fix]')) { const c = draft.errors.server && nodeAt(draft.errors.server); if (c?.field === 'director') c.value = c.value.map(v => v === 'Chris Nolan' ? 'Christopher Nolan' : v); redrawEditor('.cl-rule h2'); say(draft.errors.server ? 'That didn’t change it.' : 'Christopher Nolan it is.'); }
 });
 document.addEventListener('change', e => {
   const t = e.target; if (!t.closest?.('.cl-editor')) return;
@@ -804,6 +817,8 @@ document.addEventListener('submit', e => {
   if (!d.name.trim()) d.errors.name = true;
   // Conditions with nothing chosen are named on their row.
   if (d.smart) incomplete(d.rule.where).forEach(x => { d.errors[x.at] = x.msg; });
+  if (d.smart) serverCheck(d, (accessibleLibraries.find(l => l.id === (location.hash.split('/')[1] === 'new' ? location.hash.split('/')[2] : byId(location.hash.split('/')[1])?.library)) || {}).name || 'your libraries');
+  if (!d.errors.server) delete d.errors.server;
   if (d.category === '__new') { if (d.newCatName.trim()) d.category = d.newCatName.trim().slice(0, 50); else d.errors.newCat = true; }
   if (Object.keys(d.errors).length) {
     redrawEditor();
@@ -816,13 +831,14 @@ document.addEventListener('submit', e => {
   if (what === 'collection') {
     let c = id === 'new' ? null : byId(id);
     if (!c) { c = { id: 'c-' + Date.now().toString(36), library: location.hash.split('/')[2] || 'library', items: [], sort: 'custom', kind: 'manual' }; collections.push(c); }
-    if (c.builtIn && name !== c.name) c.renamed = true;
+    if (c.builtIn) c.renamed = name !== 'Recently Added';
     Object.assign(c, { name, category: d.category, summary: d.summary.trim() });
     if (c.kind !== 'tmdb') {
       // A smart one made by hand keeps what its rule found, in that order.
-      if (!d.smart && c.kind === 'smart') { c.items = allOf(c); c.sort = 'custom'; delete c.pick; delete c.pickAll; }
+      // Not the administrator's own result: what it holds before any viewer's part.
+      if (!d.smart && c.kind === 'smart') { c.items = (c.pickAll ? c.pickAll().filter(seen) : allOf(c)).slice(0, c.rule.limit || undefined); c.sort = 'custom'; delete c.pick; delete c.pickAll; }
       c.kind = d.smart ? 'smart' : 'manual';
-      if (d.smart) { c.rule = d.rule; const r2 = JSON.parse(JSON.stringify(d.rule)); c.pick = () => evaluate(r2, me.id); }
+      if (d.smart) { c.rule = d.rule; const r2 = JSON.parse(JSON.stringify(d.rule)); c.pick = () => evaluate(r2, me.id); const r3 = { ...r2, where: withoutViewer(r2.where), limit: 0 }; c.pickAll = () => evaluate(r3, me.id); }
     }
     for (const [k, on] of [['home', d.home], [c.library, d.libHome]]) { rows[k] ||= []; const has = rows[k].includes(c.id); if (on && !has) rows[k].push(c.id); if (!on && has) rows[k] = rows[k].filter(x => x !== c.id); }
     draft = null; location.hash = `#collection/${c.id}`;
