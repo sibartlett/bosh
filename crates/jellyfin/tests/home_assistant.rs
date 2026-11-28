@@ -433,7 +433,8 @@ async fn sessions_playing(s: &Server, token: &str, web: &str) -> Value {
     let mut sessions = Value::Null;
     for _ in 0..250 {
         sessions = s.get(token, "/Sessions").await;
-        if sessions.as_array().unwrap().iter().any(|s| s["Id"] == web && s.get("NowPlayingItem").is_some()) {
+        if sessions.as_array().unwrap().iter().any(|s| s["Id"] == web && s["PlayState"].get("PositionTicks").is_some())
+        {
             return sessions;
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
@@ -663,7 +664,7 @@ async fn another_account_in_home_assistant_sees_none_of_the_first() {
 }
 
 #[tokio::test]
-async fn a_title_its_profile_doesnt_see_is_listed_playing_by_name_alone() {
+async fn a_title_its_profile_doesnt_see_is_listed_playing_no_item() {
     let s = server().await;
     let (token, user, _) = s.sign_in("sam").await;
     // Sam's a member here, under an age limit of 12: the movie, unrated,
@@ -678,12 +679,11 @@ async fn a_title_its_profile_doesnt_see_is_listed_playing_by_name_alone() {
     let (_player, web) = playing(&s).await;
     let sessions = sessions_playing(&s, &token, &web).await;
     let session = sessions.as_array().unwrap().iter().find(|s| s["Id"] == web.as_str()).unwrap();
-    let playing = &session["NowPlayingItem"];
-    assert_eq!(playing["Name"], "Heat");
-    assert_eq!(playing["ImageTags"], json!({}), "there, empty: {playing}");
-    assert_eq!(playing["BackdropImageTags"], json!([]));
-    assert!(playing.get("ProductionYear").is_none());
-    assert_eq!(artwork_url(&token, playing), None, "no picture");
+    // Playing, but neither the work's id nor its title is listed.
+    assert!(session.get("NowPlayingItem").is_none(), "{session}");
+    assert_eq!(session["PlayState"]["PositionTicks"], 610_000_000_i64);
+    let work = s.work.simple().to_string();
+    assert!(!sessions.to_string().contains(&work), "{sessions}");
     let image = format!("/Items/{}/Images/Primary?MaxWidth=500&format=jpg&ApiKey={token}", s.work.simple());
     assert_eq!(s.send(Method::GET, &image, None, &[]).await.status(), StatusCode::NOT_FOUND);
 }

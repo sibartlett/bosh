@@ -23,7 +23,7 @@
 //! through [`targets::Targets::send`], by the same rules as the server's
 //! own remote control.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
@@ -1052,6 +1052,9 @@ pub(crate) struct SessionInfo {
 #[derive(Serialize, Debug)]
 #[serde(rename_all = "PascalCase")]
 struct QueueItem {
+    /// The entry's work, to leave out one the profile doesn't see.
+    #[serde(skip)]
+    work: Uuid,
     id: String,
     playlist_item_id: String,
 }
@@ -1136,7 +1139,7 @@ struct NowPlayingItem {
 }
 
 impl NowPlayingItem {
-    /// With what's shown of its work, when the caller's profile sees it.
+    /// With what's shown of its work, which the caller's profile sees.
     fn show(&mut self, shown: &HashMap<Uuid, Shown>) {
         let Some(shown) = shown.get(&self.work) else { return };
         self.production_year = shown.year;
@@ -1181,13 +1184,14 @@ struct ShownEpisode {
 }
 
 /// What the session list shows of `works`, which play: only of those
-/// `access` sees, as their items would; another's are listed by title
-/// alone, as they are when what's shown can't be read.
+/// `access` sees, as their items would. Another's are left out, as every
+/// one is when what's shown can't be read: a work isn't listed unless it's
+/// known to be seen.
 async fn shown_of(jellyfin: &Jellyfin, access: &catalog::Access, works: Vec<Uuid>) -> HashMap<Uuid, Shown> {
     match try_shown_of(jellyfin, access, works).await {
         Ok(shown) => shown,
         Err(err) => {
-            tracing::warn!("the sessions' pictures can't be read, so they're listed by title alone: {err}");
+            tracing::warn!("what the sessions play can't be read, so they're listed playing no item: {err}");
             HashMap::new()
         }
     }
@@ -1378,10 +1382,37 @@ pub(crate) async fn session_list(
     }
     let playing = sessions.iter().filter_map(|s| s.now_playing_item.as_ref().map(|item| item.work)).collect();
     let shown = shown_of(jellyfin, access, playing).await;
-    for item in sessions.iter_mut().filter_map(|s| s.now_playing_item.as_mut()) {
-        item.show(&shown);
+    let queued: Vec<Uuid> = sessions.iter().flat_map(|s| s.now_playing_queue.iter().map(|q| q.work)).collect();
+    let queued = match jellyfin.inner.catalog.sees_all(access, &queued).await {
+        Ok(seen) => seen,
+        Err(err) => {
+            tracing::warn!("what the sessions' queues hold can't be read, so they're listed empty: {err}");
+            HashSet::new()
+        }
+    };
+    for session in &mut sessions {
+        hide_unseen(session, &shown, &queued);
     }
     Ok(sessions)
+}
+
+/// A session as the caller's profile may see it: what plays, with what's
+/// shown of it, when the profile sees it; otherwise playing no item, so
+/// the id of a work its limits hide is never listed (nor its pictures,
+/// which load by that id). Its queue keeps only the entries the profile
+/// sees. `shown` holds only the playing works the profile sees, `queued`
+/// only the queued ones.
+fn hide_unseen(session: &mut SessionInfo, shown: &HashMap<Uuid, Shown>, queued: &HashSet<Uuid>) {
+    match session.now_playing_item.as_mut() {
+        Some(item) if shown.contains_key(&item.work) => item.show(shown),
+        Some(_) => session.now_playing_item = None,
+        None => {}
+    }
+    session.now_playing_queue.retain(|entry| queued.contains(&entry.work));
+    let listed = |id: &String| session.now_playing_queue.iter().any(|entry| &entry.playlist_item_id == id);
+    if session.play_state.playlist_item_id.as_ref().is_some_and(|id| !listed(id)) {
+        session.play_state.playlist_item_id = None;
+    }
 }
 
 /// What a session's listing says beside its target.
@@ -1476,7 +1507,7 @@ fn session_info(jellyfin: &Jellyfin, listed: targets::Listed, app: Option<&AppTa
             .queue
             .1
             .iter()
-            .map(|(entry, work)| QueueItem { id: hex(*work), playlist_item_id: hex(*entry) })
+            .map(|(entry, work)| QueueItem { work: *work, id: hex(*work), playlist_item_id: hex(*entry) })
             .collect(),
         has_custom_device_name: false,
         server_id: jellyfin.server_id(),

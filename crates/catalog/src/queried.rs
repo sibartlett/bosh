@@ -194,6 +194,8 @@ impl Catalog {
         let random = query.sort == WorksSort::Random;
         let sort = query.sort.code();
         let descending = query.descending;
+        // A show's episodes aired by today, for its watch state.
+        let today = crate::now_ms(&self.context) / 1000;
         let (offset, limit) = if random {
             (0, i64::from(QUERIED_AT_MOST))
         } else {
@@ -253,6 +255,16 @@ impl Catalog {
                                      JOIN locations l ON l.id = f.location_id JOIN file_tracks ft ON ft.file_id = f.id
                                      WHERE cw.root_id = w.id AND cw.kind = 'episode' AND ft.kind = 'audio'
                                        AND lower(ft.language) IN (SELECT value FROM json_each(?11))
+                                       AND -- The episode, as `w` here for the rules' text, hiding the outer `w`.
+    EXISTS (SELECT 1 FROM works w WHERE w.id = cw.id
+    AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))
                                        AND (?3 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?3)))
                                        AND (?2 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?2))))))
                      AND (?12 IS NULL
@@ -269,6 +281,16 @@ impl Catalog {
                                      JOIN locations l ON l.id = f.location_id JOIN file_tracks ft ON ft.file_id = f.id
                                      WHERE cw.root_id = w.id AND cw.kind = 'episode' AND ft.kind = 'subtitle'
                                        AND lower(ft.language) IN (SELECT value FROM json_each(?12))
+                                       AND -- The episode, as `w` here for the rules' text, hiding the outer `w`.
+    EXISTS (SELECT 1 FROM works w WHERE w.id = cw.id
+    AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))
                                        AND (?3 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?3)))
                                        AND (?2 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?2))))))
                      AND (?13 IS NULL OR substr(lower(w.sort_title), 1, length(?13)) = ?13)
@@ -307,15 +329,30 @@ impl Catalog {
                             WHERE pr.profile_id = ?18 AND (e.id = w.id OR (w.kind = 'show' AND e.root_id = w.id)))), 0)
                        WHEN 'watched' THEN CASE WHEN w.kind = 'show' THEN (
                            -- A show is watched when every episode here is, specials apart unless
-                           -- they're all it has here.
-                           SELECT CASE WHEN SUM(x.numbered) > 0 THEN SUM(x.numbered) = SUM(x.numbered * x.seen)
-                                       ELSE COUNT(*) > 0 AND COUNT(*) = SUM(x.seen) END
-                           FROM (SELECT IFNULL(es."index", 0) <> 0 AS numbered, IFNULL(st.watched, 0) AS seen
+                           -- they're all it has here; as show_counts counts them, so it agrees with
+                           -- the Played badge: aired, not hidden, with a file of its own.
+                           SELECT IFNULL(CASE WHEN SUM(x.numbered) > 0
+                                              THEN SUM(x.numbered * x.own) > 0
+                                                   AND SUM(x.numbered * x.own * x.seen) = SUM(x.numbered * x.own)
+                                              ELSE SUM(x.own) > 0 AND SUM(x.own * x.seen) = SUM(x.own) END, 0)
+                           FROM (SELECT IFNULL(es."index", 0) > 0 AS numbered, IFNULL(st.watched, 0) AS seen,
+                                        EXISTS (SELECT 1 FROM copies c WHERE c.work_id = e.id AND c.part_of IS NULL) AS own
                                  FROM works e JOIN works es ON es.id = e.parent_id
                                  LEFT JOIN work_states st ON st.work_id = e.id AND st.profile_id = ?18
                                  WHERE e.root_id = w.id AND e.kind = 'episode'
+                                   AND (e.date IS NULL OR e.date <= date(?24, 'unixepoch'))
                                    AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = e.id AND v.copies > 0
-                                     AND (?3 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?3))))) x)
+                                     AND (?3 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?3))))
+                                   AND -- The episode, as `w` here for the rules' text, hiding the outer `w`.
+    EXISTS (SELECT 1 FROM works w WHERE w.id = e.id
+    AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))) x)
                          ELSE (SELECT IFNULL(MAX(st.watched), 0) FROM work_states st
                                WHERE st.profile_id = ?18 AND st.work_id = w.id) END
                        WHEN 'age' THEN COALESCE(w.min_age, -1)
@@ -354,15 +391,30 @@ impl Catalog {
                             WHERE pr.profile_id = ?18 AND (e.id = w.id OR (w.kind = 'show' AND e.root_id = w.id)))), 0)
                        WHEN 'watched' THEN CASE WHEN w.kind = 'show' THEN (
                            -- A show is watched when every episode here is, specials apart unless
-                           -- they're all it has here.
-                           SELECT CASE WHEN SUM(x.numbered) > 0 THEN SUM(x.numbered) = SUM(x.numbered * x.seen)
-                                       ELSE COUNT(*) > 0 AND COUNT(*) = SUM(x.seen) END
-                           FROM (SELECT IFNULL(es."index", 0) <> 0 AS numbered, IFNULL(st.watched, 0) AS seen
+                           -- they're all it has here; as show_counts counts them, so it agrees with
+                           -- the Played badge: aired, not hidden, with a file of its own.
+                           SELECT IFNULL(CASE WHEN SUM(x.numbered) > 0
+                                              THEN SUM(x.numbered * x.own) > 0
+                                                   AND SUM(x.numbered * x.own * x.seen) = SUM(x.numbered * x.own)
+                                              ELSE SUM(x.own) > 0 AND SUM(x.own * x.seen) = SUM(x.own) END, 0)
+                           FROM (SELECT IFNULL(es."index", 0) > 0 AS numbered, IFNULL(st.watched, 0) AS seen,
+                                        EXISTS (SELECT 1 FROM copies c WHERE c.work_id = e.id AND c.part_of IS NULL) AS own
                                  FROM works e JOIN works es ON es.id = e.parent_id
                                  LEFT JOIN work_states st ON st.work_id = e.id AND st.profile_id = ?18
                                  WHERE e.root_id = w.id AND e.kind = 'episode'
+                                   AND (e.date IS NULL OR e.date <= date(?24, 'unixepoch'))
                                    AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = e.id AND v.copies > 0
-                                     AND (?3 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?3))))) x)
+                                     AND (?3 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?3))))
+                                   AND -- The episode, as `w` here for the rules' text, hiding the outer `w`.
+    EXISTS (SELECT 1 FROM works w WHERE w.id = e.id
+    AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))) x)
                          ELSE (SELECT IFNULL(MAX(st.watched), 0) FROM work_states st
                                WHERE st.profile_id = ?18 AND st.work_id = w.id) END
                        WHEN 'age' THEN COALESCE(w.min_age, -1)
@@ -399,7 +451,8 @@ impl Catalog {
                 descending,
                 limit,
                 offset,
-                matching
+                matching,
+                today
             )
             .fetch_all(self.db.read())
         };
@@ -475,6 +528,16 @@ impl Catalog {
                JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id
                JOIN file_tracks ft ON ft.file_id = f.id
                WHERE ft.kind IN ('audio', 'subtitle') AND ft.language IS NOT NULL AND ft.language <> ''
+                 AND -- The episode, as `w` here for the rules' text, hiding the outer `w`.
+    EXISTS (SELECT 1 FROM works w WHERE w.id = cw.id
+    AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))
                  AND (?3 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?3)))
                  AND (?2 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?2)))
                ORDER BY 1, 2"#,

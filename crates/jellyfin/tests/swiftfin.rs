@@ -1365,3 +1365,95 @@ async fn what_swiftfin_is_sent_counts_for_its_profile_and_device() {
     // The session's profile and device, with no token: the app's line.
     assert_eq!(traffic.clients(&HashMap::new()).get(&app), Some(&105), "{profile}");
 }
+
+/// Makes Sam a member under `limits`.
+async fn limit(s: &Server, user: &str, limits: limits::Limits) {
+    let profile = Uuid::parse_str(user).unwrap();
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE profiles SET role = 3 WHERE id = ?1").bind(profile).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    s.limits.set(profile, limits).await.unwrap();
+}
+
+fn hiding(label: &str) -> limits::Limits {
+    limits::Limits { hidden: vec![label.to_owned()], ..limits::Limits::default() }
+}
+
+#[tokio::test]
+async fn a_show_is_played_sorted_and_filtered_by_the_episodes_its_profile_sees() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let library = hex(s.library);
+    let severance = work(&s.db, "show", "Severance").await;
+    // Severance's first episode, labelled to be hidden, with the only
+    // Italian subtitle; the rest of its first season here, watched.
+    let first = work(&s.db, "episode", "Good News About Hell").await;
+    run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Gore')", first).await;
+    run(
+        &s.db,
+        "INSERT INTO file_tracks (file_id, stream, kind, codec, language)
+         SELECT cp.file_id, 9, 'subtitle', 'subrip', 'ita' FROM copy_parts cp JOIN copies c ON c.id = cp.copy_id
+         WHERE c.work_id = ?1",
+        first,
+    )
+    .await;
+    for title in ["Half Loop", "In Perpetuity", "The You You Are"] {
+        let episode = work(&s.db, "episode", title).await;
+        s.send(Method::POST, &format!("/UserPlayedItems/{}", hex(episode)), None, Some(&token)).await;
+    }
+    limit(&s, &user, hiding("Gore")).await;
+
+    // Played, as its badge says, so it sorts as played.
+    let opened = s.get(&token, &format!("/Users/{user}/Items/{}", hex(severance))).await;
+    assert_eq!(opened["UserData"]["Played"], true, "{opened}");
+    let shows = |sort: &str| {
+        format!("/Items?includeItemTypes=Series&recursive=true&parentId={library}&sortBy=IsPlayed&sortOrder={sort}")
+    };
+    assert_eq!(names(&s.items(&token, &shows("Descending")).await), ["Severance", "Bluey"]);
+    assert_eq!(names(&s.items(&token, &shows("Ascending")).await), ["Bluey", "Severance"]);
+    // Its seasons, sorted here, by their episodes too: the first played.
+    let seasons =
+        s.items(&token, &format!("/Items?parentId={}&sortBy=IsPlayed&sortOrder=Descending", hex(severance))).await;
+    assert_eq!(seasons[0]["IndexNumber"], 1, "{seasons:?}");
+    assert_eq!(seasons[0]["UserData"]["Played"], true, "{seasons:?}");
+
+    // The hidden episode's subtitle language neither finds the show nor
+    // is offered.
+    let uri = format!("/Items?includeItemTypes=Series&recursive=true&parentId={library}&subtitleLanguages=ita");
+    assert!(s.items(&token, &uri).await.is_empty());
+    let uri = format!("/Items/Filters2?userId={user}&parentId={library}&includeItemTypes=Series&isRecursive=true");
+    let filters = s.get(&token, &uri).await;
+    let subtitles: Vec<&str> =
+        filters["SubtitleLanguages"].as_array().unwrap().iter().map(|l| l["Value"].as_str().unwrap()).collect();
+    assert!(!subtitles.contains(&"ita"), "{subtitles:?}");
+}
+
+#[tokio::test]
+async fn shows_are_ordered_by_what_was_done_on_episodes_the_profile_sees() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let (severance, bluey) = (work(&s.db, "show", "Severance").await, work(&s.db, "show", "Bluey").await);
+    let first = work(&s.db, "episode", "Good News About Hell").await;
+    let fourth = work(&s.db, "episode", "The You You Are").await;
+    let xylophone = work(&s.db, "episode", "Magic Xylophone").await;
+    run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Gore')", fourth).await;
+    // Severance begun, then Bluey played part way, then the episode the
+    // profile won't see played part way, last of all.
+    s.send(Method::POST, &format!("/UserPlayedItems/{}", hex(first)), None, Some(&token)).await;
+    s.clock.advance(Duration::from_secs(60));
+    s.play(&token, &user, xylophone, 330_000).await;
+    s.clock.advance(Duration::from_secs(60));
+    s.play(&token, &user, fourth, 330_000).await;
+
+    let catalog = catalog::Catalog::new(Context::new(s.clock.clone(), Arc::new(SeededRandom::new(1))), s.db.clone());
+    // The access a member's limit hiding the label gives (a test of its
+    // own holds the limits to their rules).
+    let access = catalog::Access::new(None, vec![catalog::Rule { hidden: vec!["Gore".into()], ..Default::default() }]);
+    let profile = Uuid::parse_str(&user).unwrap();
+    let watching: Vec<Uuid> =
+        catalog.shows_watching(&access, profile, 10).await.unwrap().into_iter().map(|(show, _)| show).collect();
+    assert_eq!(watching, [bluey, severance]);
+    // Continue Watching reads Bluey first, so a single card is Bluey's.
+    let cards = catalog.continue_watching(&access, profile, 1).await.unwrap();
+    assert_eq!(cards.iter().map(|c| c.work).collect::<Vec<_>>(), [xylophone]);
+}

@@ -424,7 +424,18 @@ impl Catalog {
                    UNION ALL SELECT work_id, updated FROM progress WHERE profile_id = ?1) x
                JOIN works e ON e.id = x.work_id AND e.kind = 'episode'
                JOIN works w ON w.id = e.root_id
-               WHERE COALESCE((SELECT h.hidden FROM work_states h WHERE h.profile_id = ?1 AND h.work_id = w.id), 0) = 0
+               WHERE -- Only what it did on episodes it sees, as Next up reads them.
+                 -- The episode, as `w` here for the rules' text, hiding the outer `w`.
+    EXISTS (SELECT 1 FROM works w WHERE w.id = e.id
+    AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))
+                 AND COALESCE((SELECT h.hidden FROM work_states h WHERE h.profile_id = ?1 AND h.work_id = w.id), 0) = 0
                  AND (?3 IS NULL OR EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
                                             AND v.library_id IN (SELECT unhex(value) FROM json_each(?3))))
                  AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
