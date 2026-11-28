@@ -28,7 +28,7 @@ sqlx.workspace = true
 # (ops.md#metrics): its processor and memory parts only.
 sysinfo = { version = "0.40.4", default-features = false, features = ["system"] }
 thiserror.workspace = true
-tokio = { workspace = true, features = ["io-util", "macros", "process", "sync", "time"] }
+tokio = { workspace = true, features = ["io-util", "macros", "process", "rt", "sync", "time"] }
 tracing.workspace = true
 transcoder-api.workspace = true
 uuid.workspace = true

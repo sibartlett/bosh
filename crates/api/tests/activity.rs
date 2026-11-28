@@ -25,6 +25,7 @@ struct Server {
     api: Api,
     accounts: Accounts,
     machine: playback::Machine,
+    clock: Arc<ManualClock>,
 }
 
 async fn server() -> Server {
@@ -32,7 +33,7 @@ async fn server() -> Server {
     let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
     db.migrate().await.unwrap();
     let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
-    let context = Context::new(clock, Arc::new(SeededRandom::new(7)));
+    let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(7)));
     let accounts = Accounts::new(context.clone(), db.clone());
     let mut registry = integrations::Registry::new();
     registry.register(Arc::new(sources_local::Local)).unwrap();
@@ -64,7 +65,7 @@ async fn server() -> Server {
     )
     .with_playback(playback)
     .with_machine(machine.clone());
-    Server { _dir: dir, db, api, accounts, machine }
+    Server { _dir: dir, db, api, accounts, machine, clock }
 }
 
 async fn send(s: &Server, method: Method, uri: &str, cookie: Option<&str>, body: Option<Value>) -> Response {
@@ -252,4 +253,82 @@ async fn the_servers_numbers_are_the_same_for_every_administrator() {
     }
     let (status, _) = call(&s, Method::GET, "/api/v1/activity/dashboard?range=1y", Some(&sam), None).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+/// A request from `address`, as the server's listener gives it, read to
+/// its end.
+async fn from(s: &Server, address: &str, uri: &str, cookie: Option<&str>) -> StatusCode {
+    let mut request =
+        Request::builder().uri(uri).header(header::USER_AGENT, "Mozilla/5.0 (Windows NT 10.0) Firefox/140.0");
+    if let Some(cookie) = cookie {
+        request = request.header(header::COOKIE, cookie);
+    }
+    let mut request = request.body(Body::empty()).unwrap();
+    let peer: std::net::SocketAddr = format!("{address}:50000").parse().unwrap();
+    request.extensions_mut().insert(axum::extract::ConnectInfo(peer));
+    let response = s.api.router().oneshot(request).await.unwrap();
+    let status = response.status();
+    let _ = response.into_body().collect().await.unwrap();
+    status
+}
+
+#[tokio::test]
+async fn who_bosh_sends_to_is_counted_by_profile_and_shown_as_activity_shows_profiles() {
+    let s = server().await;
+    let (sam, sam_profile) = owner(&s).await;
+    let (jordan, jordan_profile) = join(&s, &sam, "Jordan", "administrator").await;
+    let (priya, _) = join(&s, &sam, "Priya", "member").await;
+    s.machine.tally();
+    assert_eq!(from(&s, "192.168.1.20", "/api/v1/me", Some(&sam)).await, StatusCode::OK);
+    // No sign-in at Sam's address: Sam's.
+    assert_eq!(from(&s, "192.168.1.20", "/api/v1/server", None).await, StatusCode::OK);
+    assert_eq!(from(&s, "203.0.113.9", "/api/v1/me", Some(&jordan)).await, StatusCode::OK);
+    // No sign-in, nowhere anyone is.
+    assert_eq!(from(&s, "198.51.100.7", "/api/v1/server", None).await, StatusCode::OK);
+    s.clock.advance(std::time::Duration::from_secs(10));
+    s.machine.tally();
+
+    let (status, sending) = call(&s, Method::GET, "/api/v1/activity/sending", Some(&sam), None).await;
+    assert_eq!(status, StatusCode::OK, "{sending}");
+    let items = sending["items"].as_array().unwrap();
+    assert_eq!(items.len(), 3, "{sending}");
+    let line = |profile: Uuid| items.iter().find(|i| i["profile"]["id"] == json!(profile)).unwrap();
+    let sam_line = line(sam_profile);
+    assert_eq!(sam_line["profile"]["name"], "Sam");
+    assert_eq!((sam_line["address"].as_str(), sam_line["home"].as_bool()), (Some("192.168.1.20"), Some(true)));
+    assert_eq!(sam_line["device"]["kind"], "browser");
+    assert!(sam_line["device"]["user_agent"].as_str().unwrap().contains("Firefox"), "{sam_line}");
+    assert_eq!(line(jordan_profile)["home"], false);
+    let stranger = items.iter().find(|i| i["profile"].is_null()).unwrap();
+    assert_eq!((stranger["address"].as_str(), stranger["device"].is_null()), (Some("198.51.100.7"), true));
+    // The answers' bytes, over 10 seconds, in kbps: none rounds to nothing.
+    assert!(items.iter().all(|i| i["kbps"].as_u64().is_some_and(|k| k > 0)), "{sending}");
+    let kbps: u64 = items.iter().map(|i| i["kbps"].as_u64().unwrap()).sum();
+    assert_eq!((sending["clients"].as_u64(), sending["kbps"].as_u64()), (Some(3), Some(kbps)), "{sending}");
+
+    // Jordan sees members' and their own, never the owner's.
+    let (_, for_jordan) = call(&s, Method::GET, "/api/v1/activity/sending", Some(&jordan), None).await;
+    let theirs = for_jordan["items"].as_array().unwrap();
+    assert_eq!(theirs.len(), 2, "{for_jordan}");
+    assert!(theirs.iter().all(|i| i["profile"]["id"] != json!(sam_profile)));
+    let (status, _) = call(&s, Method::GET, "/api/v1/activity/sending", Some(&priya), None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn the_dashboard_adds_up_what_was_sent_at_home_and_away() {
+    let s = server().await;
+    let (sam, _) = owner(&s).await;
+    let sample =
+        |at, sent_home, sent_away| playback::Sample { at, sent_home, sent_away, ..playback::Sample::default() };
+    // Two samples in one minute, kept once the next minute's first comes.
+    s.machine.record(sample(NOW_MS - 3 * 60_000, 4_000_000, 1_000)).await;
+    s.machine.record(sample(NOW_MS - 3 * 60_000 + 10_000, 6_000_000, 2_000)).await;
+    s.machine.record(sample(NOW_MS - 60_000, 1, 1)).await;
+    let (status, dashboard) = call(&s, Method::GET, "/api/v1/activity/dashboard?range=24h", Some(&sam), None).await;
+    assert_eq!(status, StatusCode::OK, "{dashboard}");
+    let buckets = dashboard["buckets"].as_array().unwrap();
+    let sum = |field: &str| buckets.iter().filter_map(|b| b[field].as_i64()).sum::<i64>();
+    assert_eq!((sum("sent_home"), sum("sent_away")), (10_000_000, 3_000));
+    assert!(buckets[0].get("sent_home").is_none(), "an hour with no minutes says nothing");
 }

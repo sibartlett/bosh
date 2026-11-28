@@ -520,6 +520,15 @@ each; Home shows administrators any that are unhealthy.
   waiting; Live TV connections by provider; budgets used by connection;
   pairings' feed lag; the database's size and the slowest queries' count;
   backups' age; free space.
+- **What Bosh sends**: every answer's body, the Jellyfin-compatible API's
+  too, counted as it goes out (not its headers or what TCP adds), for the
+  profile and device its sign-in names (the web client's session, a
+  Jellyfin app's token, a session's stream by its key) or else its
+  address, and at home or away by that address. The server keeps each
+  minute's bytes, at home and away, with its other numbers, and tallies
+  who it's sending to every 10 seconds; up to 512 clients are counted
+  apart (those with no sign-in, 256 at most, so they can't crowd out the
+  signed in), the rest together.
 - **The computer and Bosh**: the processor's use (all of it, as a share
   of every core) and memory (used, available and the total) of the
   computer, and of Bosh: the server's process, and the transcoder and the

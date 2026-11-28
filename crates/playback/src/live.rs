@@ -41,7 +41,7 @@ impl Client {
 }
 
 /// What kind of client plays.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ClientKind {
     /// Bosh's web client.
     #[default]

@@ -2112,6 +2112,11 @@ impl Playback {
             if session.ended.is_some() {
                 return Err(StreamError::Gone);
             }
+            // Streams take no sign-in: what's sent counts for the session's
+            // profile and device (Activity's network).
+            crate::traffic::name(session.profile, || {
+                session.shown.ready.then(|| crate::traffic::Device::from(&session.shown.client))
+            });
             (session.stream.clone(), session.subtitles, session.parts.clone(), Cut(session.cut.subscribe()))
         };
         if file == SUBTITLES_FILE {

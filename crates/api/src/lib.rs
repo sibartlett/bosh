@@ -515,10 +515,13 @@ impl Api {
         let router = layers::around(router, self.state.clone())
             .layer(DefaultBodyLimit::max(BODY_LIMIT))
             .with_state(self.state.clone());
-        match self.state.front.get() {
+        let router = match self.state.front.get() {
             Some(front) => front(router),
             None => router,
-        }
+        };
+        // Around everything, the Jellyfin-compatible API's too: what each
+        // answer sends, and to whom, for Activity.
+        layers::counted(router, self.state.clone())
     }
 
     /// Serves the API on `listener` until [`Api::stop`]; requests already
@@ -759,6 +762,7 @@ fn activity_numbers_and_history() -> OpenApiRouter<AppState> {
 fn activity() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(activity::sessions))
+        .routes(routes!(activity::sending))
         .routes(routes!(activity::stop))
         .routes(routes!(tasks::list))
         .routes(routes!(tasks::pause))

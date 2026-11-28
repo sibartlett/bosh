@@ -69,6 +69,31 @@
       "spoken": "Memory in use, this computer and Bosh, {{range, lowercase}}",
       "inAll": "{{total}} in all"
     },
+    "network": {
+      "title": "The network",
+      "busiestHour": "Busiest at <b>{{when}}</b>: <b>{{amount}}</b> sent. <b>{{share}}</b> of everything sent went away from home.",
+      "busiestDay": "Busiest on <b>{{when}}</b>: <b>{{amount}}</b> sent. <b>{{share}}</b> of everything sent went away from home.",
+      "none": "Nothing was sent in this time.",
+      "home": "At home",
+      "away": "Away from home",
+      "spoken": "What Bosh sent, at home and away from home, {{range, lowercase}}",
+      "sinceHour": "Counting began at <b>{{when}}</b>.",
+      "sinceDay": "Counting began on <b>{{when}}</b>."
+    },
+    "sending": {
+      "title": "Sending now",
+      "line_one": "To <b>{{count, number}}</b> client, <b>{{rate}}</b>, over the last 10 seconds.",
+      "line_other": "To <b>{{count, number}}</b> clients, <b>{{rate}}</b> in all, over the last 10 seconds.",
+      "none": "Bosh isn't sending anything right now.",
+      "unread": "Bosh couldn't read who it's sending to. It tries again every 10 seconds.",
+      "others": "Others",
+      "othersLine": "More clients than Bosh counts apart, together",
+      "away": "Away from home",
+      "home": "At home",
+      "more_one": "And {{count, number}} more, slower.",
+      "more_other": "And {{count, number}} more, slower.",
+      "stale": "As of <b>{{time}}</b>: Bosh couldn't read who it's sending to since. It tries again every 10 seconds."
+    },
     "processor": {
       "title": "The processor",
       "averaged": "Bosh averaged <b>{{bosh}}</b>; the whole computer <b>{{computer}}</b>.",
@@ -95,7 +120,6 @@
     },
     "later": {
       "title": "Later phases",
-      "network": "<b>The network</b>: what was sent, at home and away, and what was relayed, in a later version.",
       "liveTv": "<b>Live TV connections, by provider</b>, with Live TV in phase 3: each provider's connections in use against its limit, over time.",
       "paired": "<b>Paired servers</b>, with pairing in phases 2 and 4: what each one's viewers use here, what this server uses of theirs, and what was relayed."
     }

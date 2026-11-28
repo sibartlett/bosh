@@ -64,6 +64,15 @@ async fn find(accounts: &Accounts, token: &str) -> Result<Option<SessionViewer>,
     accounts.session(token).await
 }
 
+/// Counts what the request is sent for the profile its session opened, in
+/// the browser its user agent names (Activity's network).
+fn count_for(viewer: &SessionViewer, headers: &HeaderMap) {
+    playback::traffic::name(viewer.profile, || {
+        let agent = headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok());
+        Some(playback::traffic::Device::browser(agent))
+    });
+}
+
 /// Finds who a request is from by its session cookie.
 pub struct SessionAuth(Accounts);
 
@@ -107,7 +116,10 @@ impl Auth for SessionAuth {
         Box::pin(async move {
             let token = session_token(headers)?;
             match find(&self.0, token).await {
-                Ok(Some(s)) => Some(Viewer { account: s.account, profile: s.profile, admin: s.role.is_admin() }),
+                Ok(Some(s)) => {
+                    count_for(&s, headers);
+                    Some(Viewer { account: s.account, profile: s.profile, admin: s.role.is_admin() })
+                }
                 Ok(None) => None,
                 Err(err) => {
                     tracing::error!("can't read a session: {err}");
@@ -534,7 +546,10 @@ pub(crate) async fn session(state: &AppState, headers: &HeaderMap) -> Result<Ses
         return Err(Box::new(ApiError::unauthorized().into_response()));
     };
     match find(&state.accounts, token).await {
-        Ok(Some(viewer)) => Ok(viewer),
+        Ok(Some(viewer)) => {
+            count_for(&viewer, headers);
+            Ok(viewer)
+        }
         Ok(None) => Err(Box::new(ApiError::unauthorized().into_response())),
         Err(err) => Err(Box::new(error(err))),
     }

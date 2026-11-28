@@ -38,6 +38,8 @@ export type ChartProps = {
   limit?: { value: number; label: string };
   /** A value as the axis, the tip and the table write it. */
   format: (value: number) => string;
+  /** The axis's own, where its steps keep one unit and the values don't. */
+  tick?: (value: number) => string;
   /** The plot's name for screen readers. */
   spoken: string;
   legend?: boolean;
@@ -177,7 +179,9 @@ export function ChartCard(props: ChartProps) {
   const all = [...(props.stacks ?? []), ...(props.area ? [props.area] : []), ...(props.line ? [props.line] : [])];
   const tipRows = (i: number) => {
     const rows = all.map((s) => ({ name: s.name, key: s.key, value: s.values[i] }));
-    const total = props.stacks && props.stacks.length > 1 ? props.stacks.reduce((sum, s) => sum + (s.values[i] ?? 0), 0) : null;
+    // No total where no stack has a value: not 0, which would read as nothing.
+    const known = props.stacks && props.stacks.length > 1 && props.stacks.some((s) => s.values[i] != null);
+    const total = known ? (props.stacks ?? []).reduce((sum, s) => sum + (s.values[i] ?? 0), 0) : null;
     return { rows, total };
   };
   const tipText = (i: number) => {
@@ -242,7 +246,7 @@ export function ChartCard(props: ChartProps) {
             <g key={tick}>
               <line className="grid" x1={pad.left} x2={w - pad.right} y1={y(tick).toFixed(1)} y2={y(tick).toFixed(1)} />
               <text className="tick" x={pad.left - 6} y={(y(tick) + 3.5).toFixed(1)} textAnchor="end">
-                {props.format(tick)}
+                {(props.tick ?? props.format)(tick)}
               </text>
             </g>
           ))}

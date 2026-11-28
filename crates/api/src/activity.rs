@@ -252,6 +252,104 @@ pub(crate) async fn sessions(State(state): State<AppState>, headers: HeaderMap) 
     Json(ActivitySessions { items, totals }).into_response()
 }
 
+/// The most clients [`sending`] lists, the busiest first.
+const SENDING_AT_MOST: usize = 50;
+
+/// Who Bosh is sending to now, the busiest first.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ActivitySending {
+    /// The busiest 50 at most.
+    items: Vec<SendingTo>,
+    /// How many lines, past the items too (the shared line, of clients
+    /// past the most counted apart, is one).
+    clients: usize,
+    /// How fast in all, in kbps: past the items too.
+    kbps: u64,
+}
+
+/// A client Bosh is sending to, and how fast.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct SendingTo {
+    /// The profile its sign-in named; null for what came with none (the
+    /// web client's files, a sign-in page), which counts for the profile
+    /// signed in at its address when there is one.
+    profile: Option<ActivityProfile>,
+    /// Its device, when its sign-in named one.
+    device: Option<ActivityDevice>,
+    /// Where it is; null for the clients past the most counted apart,
+    /// which share one line.
+    address: Option<String>,
+    /// Whether it's on the home network; null for the shared line, which
+    /// can be both.
+    home: Option<bool>,
+    /// What it's sent now, in kbps: over the last 10 seconds.
+    kbps: u64,
+}
+
+/// Who Bosh is sending to now (web.md#activity), the busiest first, 50 at
+/// most: each profile and device, or address with no sign-in, and how fast
+/// over the last 10 seconds. What's counted is every answer's body, the
+/// Jellyfin-compatible API's too. The caller sees the profiles Activity
+/// shows them, and the clients with no sign-in.
+#[utoipa::path(
+    get,
+    path = "/activity/sending",
+    operation_id = "list_activity_sending",
+    tag = "activity",
+    responses(
+        (status = 200, description = "Who Bosh is sending to", body = ActivitySending),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator, or administration needs confirming", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn sending(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let viewer = match session(&state, &headers).await {
+        Ok(viewer) => viewer,
+        Err(response) => return *response,
+    };
+    let profiles = match state.accounts.activity_profiles(&viewer).await {
+        Ok(profiles) => by_id(profiles),
+        Err(err) => return error(err),
+    };
+    let sending = state.machine.get().map(playback::Machine::sending).unwrap_or_default();
+    let all: Vec<SendingTo> = sending
+        .into_iter()
+        .filter_map(|s| {
+            let profile = match s.client.profile {
+                Some(id) => Some(profile_view(profiles.get(&id)?)),
+                None => None,
+            };
+            Some(SendingTo {
+                profile,
+                home: s.client.address.is_some().then(|| s.client.home()),
+                device: s.client.device.map(|d| ActivityDevice {
+                    kind: device_kind(d.kind),
+                    name: Some(d.name).filter(|n| !n.is_empty()),
+                    app: d.app,
+                    user_agent: d.user_agent,
+                    cast_by: None,
+                }),
+                address: s.client.address.map(|a| a.to_canonical().to_string()),
+                // Up: a client sent anything is never at 0.
+                kbps: s.rate.saturating_mul(8).div_ceil(1000),
+            })
+        })
+        .collect();
+    let (clients, kbps) = (all.len(), all.iter().map(|s| s.kbps).sum());
+    let items = all.into_iter().take(SENDING_AT_MOST).collect();
+    Json(ActivitySending { items, clients, kbps }).into_response()
+}
+
+fn device_kind(kind: ClientKind) -> DeviceKind {
+    match kind {
+        ClientKind::Browser => DeviceKind::Browser,
+        ClientKind::Jellyfin => DeviceKind::Jellyfin,
+        ClientKind::Cast => DeviceKind::Cast,
+        ClientKind::AirPlay => DeviceKind::Airplay,
+    }
+}
+
 fn by_id(profiles: Vec<Profile>) -> HashMap<Uuid, Profile> {
     profiles.into_iter().map(|p| (p.id, p)).collect()
 }
@@ -345,12 +443,7 @@ fn live_view(s: LiveSession, profiles: &HashMap<Uuid, Profile>) -> ActivitySessi
         id: s.id,
         profile,
         device: ActivityDevice {
-            kind: match client.kind {
-                ClientKind::Browser => DeviceKind::Browser,
-                ClientKind::Jellyfin => DeviceKind::Jellyfin,
-                ClientKind::Cast => DeviceKind::Cast,
-                ClientKind::AirPlay => DeviceKind::Airplay,
-            },
+            kind: device_kind(client.kind),
             name: Some(client.device).filter(|d| !d.is_empty()),
             app: client.app,
             user_agent: client.user_agent,
@@ -413,12 +506,7 @@ fn view(
         id: s.id,
         profile,
         device: ActivityDevice {
-            kind: match client.kind {
-                ClientKind::Browser => DeviceKind::Browser,
-                ClientKind::Jellyfin => DeviceKind::Jellyfin,
-                ClientKind::Cast => DeviceKind::Cast,
-                ClientKind::AirPlay => DeviceKind::Airplay,
-            },
+            kind: device_kind(client.kind),
             name: Some(client.device).filter(|d| !d.is_empty()),
             app: client.app,
             user_agent: client.user_agent,

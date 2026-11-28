@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT minute, cpu_computer, cpu_bosh, memory_used, memory_total, memory_bosh, streams, video, hardware\n               FROM server_minutes WHERE minute >= ?1 AND minute <= ?2 ORDER BY minute",
+  "query": "SELECT minute, cpu_computer, cpu_bosh, memory_used, memory_total, memory_bosh, streams, video, hardware,\n                      sent_home, sent_away\n               FROM server_minutes WHERE minute >= ?1 AND minute <= ?2 ORDER BY minute",
   "describe": {
     "columns": [
       {
@@ -101,6 +101,28 @@
             "name": "hardware"
           }
         }
+      },
+      {
+        "name": "sent_home",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "server_minutes",
+            "name": "sent_home"
+          }
+        }
+      },
+      {
+        "name": "sent_away",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "server_minutes",
+            "name": "sent_away"
+          }
+        }
       }
     ],
     "parameters": {
@@ -115,8 +137,10 @@
       false,
       false,
       false,
-      false
+      false,
+      true,
+      true
     ]
   },
-  "hash": "2f2d6dbb2972814c12772bc0d8f5484043d303072048b5a402481b004e681363"
+  "hash": "738e5883ee258353cb43d1cb2b26c9884d02316674a60f339cda7d923e067208"
 }

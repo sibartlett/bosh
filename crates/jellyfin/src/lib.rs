@@ -502,6 +502,8 @@ impl FromRequestParts<Jellyfin> for Caller {
         let token = request_token(parts, &client).ok_or(JfError::Unauthorized)?;
         let token = jellyfin.inner.accounts.jellyfin_token(&token).await?.ok_or(JfError::Unauthorized)?;
         let limits = jellyfin.limits_of(&token).await?;
+        // What's sent counts for its profile and app (Activity's network).
+        playback::traffic::name(token.profile, || Some(playback::traffic::Device::from(&jellyfin.client_of(token.id))));
         Ok(Self { token, limits })
     }
 }

@@ -124,6 +124,12 @@ span.live.is-stale:before{background:var(--color-faint);box-shadow:none;animatio
 .meters .is-low .m-fig{color:var(--color-caution);font-weight:600}
 .meters .m-warn{grid-column:1/-1;display:flex;gap:6px;align-items:flex-start;font-size:var(--text-xs);color:var(--color-caution)}
 .meters .m-warn .adm-icon{width:14px;height:14px;margin-top:1px}
+/* Sending now: a line of who under each name (DESIGN.md#sending-now). */
+.send-meters{gap:12px;margin-top:12px}
+.send-meters li{gap:2px 12px}
+.send-meters .m-name{color:var(--color-ink);font-weight:600}
+.send-meters .m-sub{grid-column:1/-1;min-width:0;font-size:var(--text-xs);color:var(--color-muted);text-wrap:pretty;overflow-wrap:anywhere}
+.send-meters .m-bar{margin-top:4px}
 
 /* ---------- Tasks ---------- */
 .tasks-sec{margin-bottom:var(--space-section)}

@@ -1250,7 +1250,7 @@
         "tags": [
           "activity"
         ],
-        "summary": "The dashboard over the last 24 hours (by hour) or 7 or 30 days (by day),\nin the server's time zone: sessions by how they play (for hours, the\nmost at once; for days, the plays started), the video conversions at\nonce against the limit and the share the hardware made, and the\nprocessor and memory, the computer's and Bosh's. Everyone's: the\nnumbers are the whole server's.",
+        "summary": "The dashboard over the last 24 hours (by hour) or 7 or 30 days (by day),\nin the server's time zone: sessions by how they play (for hours, the\nmost at once; for days, the plays started), the video conversions at\nonce against the limit and the share the hardware made, what Bosh sent\nat home and away, and the processor and memory, the computer's and\nBosh's. Everyone's: the numbers are the whole server's.",
         "operationId": "get_activity_dashboard",
         "parameters": [
           {
@@ -1408,6 +1408,48 @@
           },
           "503": {
             "description": "The server has no playback",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/activity/sending": {
+      "get": {
+        "tags": [
+          "activity"
+        ],
+        "summary": "Who Bosh is sending to now (web.md#activity), the busiest first, 50 at\nmost: each profile and device, or address with no sign-in, and how fast\nover the last 10 seconds. What's counted is every answer's body, the\nJellyfin-compatible API's too. The caller sees the profiles Activity\nshows them, and the clients with no sign-in.",
+        "operationId": "list_activity_sending",
+        "responses": {
+          "200": {
+            "description": "Who Bosh is sending to",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivitySending"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
             "content": {
               "application/json": {
                 "schema": {
@@ -15717,6 +15759,35 @@
           }
         }
       },
+      "ActivitySending": {
+        "type": "object",
+        "description": "Who Bosh is sending to now, the busiest first.",
+        "required": [
+          "items",
+          "clients",
+          "kbps"
+        ],
+        "properties": {
+          "clients": {
+            "type": "integer",
+            "description": "How many lines, past the items too (the shared line, of clients\npast the most counted apart, is one).",
+            "minimum": 0
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SendingTo"
+            },
+            "description": "The busiest 50 at most."
+          },
+          "kbps": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How fast in all, in kbps: past the items too.",
+            "minimum": 0
+          }
+        }
+      },
       "ActivitySession": {
         "type": "object",
         "description": "A play session, as Activity's card shows it.",
@@ -17022,6 +17093,21 @@
           },
           "plays": {
             "$ref": "#/components/schemas/ByMethodView"
+          },
+          "sent_away": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "sent_home": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Bytes Bosh sent its clients in it, at home and away from home; none\nbefore they were counted."
           },
           "start": {
             "type": "string",
@@ -25883,6 +25969,57 @@
           "ts",
           "fmp4"
         ]
+      },
+      "SendingTo": {
+        "type": "object",
+        "description": "A client Bosh is sending to, and how fast.",
+        "required": [
+          "kbps"
+        ],
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where it is; null for the clients past the most counted apart,\nwhich share one line."
+          },
+          "device": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ActivityDevice",
+                "description": "Its device, when its sign-in named one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "home": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether it's on the home network; null for the shared line, which\ncan be both."
+          },
+          "kbps": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What it's sent now, in kbps: over the last 10 seconds.",
+            "minimum": 0
+          },
+          "profile": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ActivityProfile",
+                "description": "The profile its sign-in named; null for what came with none (the\nweb client's files, a sign-in page), which counts for the profile\nsigned in at its address when there is one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
       },
       "ServerInfo": {
         "type": "object",
