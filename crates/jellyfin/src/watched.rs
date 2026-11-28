@@ -70,7 +70,7 @@ async fn user_unplayed(
 
 /// Marks the work and answers its watch state as apps read it. Once the
 /// mark is kept it's answered, even if its place can't be read back.
-async fn mark(jellyfin: &Jellyfin, caller: &Caller, id: &str, mark: Mark) -> JfResult<Json<UserData>> {
+pub(crate) async fn mark(jellyfin: &Jellyfin, caller: &Caller, id: &str, mark: Mark) -> JfResult<Json<UserData>> {
     let work = parse(id).ok_or(JfError::NotFound)?;
     let catalog = &jellyfin.inner.catalog;
     let profile = caller.token.profile;
@@ -139,5 +139,10 @@ async fn mark_episodes(
     let items: Vec<&shows::Episode> = tree.episodes.iter().filter(|e| marked.contains_key(&e.row.id)).collect();
     let here = i64::try_from(items.len()).unwrap_or(i64::MAX);
     let watched = i64::try_from(items.iter().filter(|e| marked[&e.row.id]).count()).unwrap_or(i64::MAX);
-    Ok(Json(folder_data(&hex(work), here, watched)))
+    // Kept already: answered even if its own marks can't be read back.
+    let own = catalog.people_data(profile, &[work]).await.unwrap_or_else(|err| {
+        tracing::warn!("a show's My List and rating can't be read back for a Jellyfin app: {err}");
+        HashMap::new()
+    });
+    Ok(Json(folder_data(&hex(work), here, watched).with_own(own.get(&work))))
 }

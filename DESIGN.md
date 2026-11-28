@@ -391,7 +391,8 @@ and balance; numbers that change in place (times, counts) are tabular.
   the recent ones when it's sent or one of its results is opened.
 - **Bottom bar**, to 680px: the sidebar becomes a fixed bar at the foot
   (Home with the app icon, and the library switcher), above the safe area;
-  Settings moves into the user menu.
+  the switcher's menu lists My List first, then the libraries, and the
+  switcher reads "My List" on its page. Settings moves into the user menu.
 - **Content** (`main`): at most 1480px, `space-gutter` padding.
 - **Settings**: a side list of its areas beside the area, in four groups
   named in small muted sentence case (no uppercase): Media (Libraries,

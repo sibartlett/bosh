@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT work_id AS \"work!: Uuid\", watched AS \"watched!: bool\", times_watched, last_watched,\n                      hidden AS \"hidden!: bool\"\n               FROM work_states WHERE profile_id = ?1 AND work_id IN (SELECT unhex(value) FROM json_each(?2))",
+  "query": "SELECT work_id AS \"work!: Uuid\", watched AS \"watched!: bool\", times_watched, last_watched,\n                      hidden AS \"hidden!: bool\", listed, rating\n               FROM work_states WHERE profile_id = ?1 AND work_id IN (SELECT unhex(value) FROM json_each(?2))",
   "describe": {
     "columns": [
       {
@@ -57,6 +57,28 @@
             "name": "hidden"
           }
         }
+      },
+      {
+        "name": "listed",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "work_states",
+            "name": "listed"
+          }
+        }
+      },
+      {
+        "name": "rating",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "work_states",
+            "name": "rating"
+          }
+        }
       }
     ],
     "parameters": {
@@ -67,8 +89,10 @@
       false,
       false,
       true,
-      false
+      false,
+      true,
+      true
     ]
   },
-  "hash": "1e06d9e11b05804d6b7377344a1caecf68582927fea565a9ea786a894e8b4871"
+  "hash": "2ad4b10599fbe0bf5d25eb05ca80b1438233bba2f8bfd61c9646abb238341854"
 }

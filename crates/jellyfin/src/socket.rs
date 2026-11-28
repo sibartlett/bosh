@@ -383,18 +383,26 @@ impl Socket {
             if !catalog.sees(&self.limits.access, work).await? {
                 return Ok(None);
             }
+            // A show or a season as an item of it carries, played by its
+            // episodes (rare: a favorite or a rating); the rest cheaply, as
+            // marking a show sends one change for each episode.
+            if matches!(catalog.work_kind(work).await?.as_deref(), Some("show" | "season")) {
+                let caller = crate::Caller { token: self.token.clone(), limits: self.limits.clone() };
+                return crate::items::item_user_data(&self.jellyfin, &caller, work).await.map(Some);
+            }
             let data = catalog.people_data(profile, &[work]).await?;
             let duration = catalog.durations(&[work]).await?.get(&work).copied();
-            Ok::<_, catalog::CatalogError>(Some(crate::items::user_data(&hex(work), data.get(&work), duration)))
+            Ok(Some(crate::items::user_data(&hex(work), data.get(&work), duration)))
         };
-        match read.await {
+        let read: Result<Option<crate::items::UserData>, JfError> = read.await;
+        match read {
             Ok(Some(data)) => {
                 let data = json!({ "UserId": hex(profile), "UserDataList": [data] });
                 Next::Say(socket_message(&self.jellyfin.inner, "UserDataChanged", Some(data)))
             }
-            Ok(None) => Next::Carry,
+            Ok(None) | Err(JfError::NotFound) => Next::Carry,
             Err(err) => {
-                tracing::warn!("a change to watch state can't be told to a Jellyfin app: {err}");
+                tracing::warn!("a change to watch state can't be told to a Jellyfin app: {err:?}");
                 Next::Carry
             }
         }

@@ -5,6 +5,7 @@
 // in another tab or a Jellyfin app (the event stream's `work_changed`).
 import type { QueryClient } from "@tanstack/react-query";
 import { api, call } from "./api";
+import { myListKey } from "./myList/myList";
 import type { components } from "./schema";
 
 export type WatchedChange = components["schemas"]["WatchedChange"];
@@ -19,9 +20,14 @@ export function hideFromContinue(work: string, hidden: boolean): Promise<HiddenS
   return call(api.PUT("/api/v1/works/{id}/hidden", { params: { path: { id: work } }, body: { hidden } }));
 }
 
-/** The lists that show a work's badge and place: libraries', search, people's pages. */
+/** The lists that show a work's badge and place: libraries', search, people's pages, My List. */
 function refreshLists(client: QueryClient): Promise<unknown> {
-  return Promise.all([client.invalidateQueries({ queryKey: ["works"] }), client.invalidateQueries({ queryKey: ["search"] }), client.invalidateQueries({ queryKey: ["person"] })]);
+  return Promise.all([
+    client.invalidateQueries({ queryKey: ["works"] }),
+    client.invalidateQueries({ queryKey: ["search"] }),
+    client.invalidateQueries({ queryKey: ["person"] }),
+    client.invalidateQueries({ queryKey: myListKey }),
+  ]);
 }
 
 /**

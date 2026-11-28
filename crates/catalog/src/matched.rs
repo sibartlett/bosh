@@ -814,6 +814,29 @@ pub(crate) async fn merge(
         )
         .fetch_one(&mut **tx)
         .await?;
+        // Where `into` has its own row, `from`'s marks carry to it: watched,
+        // its plays added, the latest watched, its place in My List (the
+        // earlier), and its rating, tracks, edition and following where
+        // `into` has none.
+        sqlx::query!(
+            "UPDATE work_states AS i
+             SET watched = MAX(i.watched, f.watched),
+                 times_watched = i.times_watched + f.times_watched,
+                 last_watched = COALESCE(MAX(i.last_watched, f.last_watched), i.last_watched, f.last_watched),
+                 listed = COALESCE(MIN(i.listed, f.listed), i.listed, f.listed),
+                 rated = CASE WHEN i.rating IS NULL THEN f.rated ELSE i.rated END,
+                 rating = IFNULL(i.rating, f.rating),
+                 tracks = IFNULL(i.tracks, f.tracks),
+                 edition_key = IFNULL(i.edition_key, f.edition_key),
+                 following = IFNULL(i.following, f.following)
+             FROM work_states AS f
+             WHERE i.work_id = ?2 AND i.profile_id = ?3 AND f.work_id = ?1 AND f.profile_id = ?3",
+            from,
+            into,
+            profile
+        )
+        .execute(&mut **tx)
+        .await?;
         sqlx::query!(
             "UPDATE OR IGNORE work_states SET work_id = ?2, seq = ?4 WHERE work_id = ?1 AND profile_id = ?3",
             from,
@@ -1220,4 +1243,59 @@ pub(crate) async fn apply(
     }
     sqlx::query!("DELETE FROM match_attempts WHERE work_id = ?1", work).execute(&mut **tx).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    #[tokio::test]
+    async fn a_merge_keeps_the_marks_of_the_work_merged_away() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+        db.migrate().await.unwrap();
+        let (sam, from, into) = (Uuid::from_u128(1), Uuid::from_u128(20), Uuid::from_u128(30));
+        let mut tx = db.write().await.unwrap();
+        for work in [from, into] {
+            sqlx::query(
+                "INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, seq)
+                 VALUES (?1, 'movie', ?1, 'en', 'A title', 'title', 'provider', 0)",
+            )
+            .bind(work)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        }
+        // Watched twice, in My List and rated on the one merged away;
+        // watched once and in My List, later, on the other.
+        sqlx::query(
+            "INSERT INTO work_states (profile_id, work_id, watched, times_watched, last_watched, listed, rating, rated, seq)
+             VALUES (?1, ?2, 1, 2, 90, 100, 8, 101, 0)",
+        )
+        .bind(sam)
+        .bind(from)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO work_states (profile_id, work_id, watched, times_watched, listed, seq) VALUES (?1, ?2, 1, 1, 150, 0)")
+            .bind(sam)
+            .bind(into)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        merge(&mut tx, from, into, 1, 200).await.unwrap();
+        tx.commit().await.unwrap();
+        let kept: (Option<i64>, Option<i64>, Option<i64>, bool, i64, Option<i64>) = sqlx::query_as(
+            "SELECT listed, rating, rated, watched, times_watched, last_watched FROM work_states
+             WHERE profile_id = ?1 AND work_id = ?2",
+        )
+        .bind(sam)
+        .bind(into)
+        .fetch_one(db.read())
+        .await
+        .unwrap();
+        assert_eq!(kept, (Some(100), Some(8), Some(101), true, 3, Some(90)), "plays add up");
+    }
 }

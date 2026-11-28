@@ -1,0 +1,45 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.kind, w.parent_id IS NOT NULL AS \"has_parent!: bool\",\n                      (SELECT s.listed FROM work_states s WHERE s.profile_id = ?2 AND s.work_id = w.id) AS listed\n               FROM works w WHERE w.id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "kind",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "has_parent!: bool",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "listed",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "work_states",
+            "name": "listed"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "c1eb0bbc71340208d2a702c778af4a8247fd2b77a64e9c9faaf0546a4d66559e"
+}

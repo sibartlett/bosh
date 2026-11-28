@@ -23,6 +23,10 @@ pub enum DataField {
     Watched,
     Progress,
     Hidden,
+    /// In My List or not.
+    Listed,
+    /// The profile's own rating.
+    Rating,
 }
 
 impl DataField {
@@ -32,6 +36,8 @@ impl DataField {
             Self::Watched => "watched",
             Self::Progress => "progress",
             Self::Hidden => "hidden",
+            Self::Listed => "my_list",
+            Self::Rating => "rating",
         }
     }
 }

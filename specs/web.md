@@ -84,8 +84,12 @@ seasons and episode rows; Filters (watch status, genre, availability)
 in film and show libraries; the playback
 queue in the player and the cast menu; [Live TV](#live-tv)'s guide,
 player, small player and recordings, and Settings → Live TV;
-[Activity](#activity)'s Now playing, Tasks, Dashboard and History; and
-the sidebar collapsing to its icons.
+[Activity](#activity)'s Now playing, Tasks, Dashboard and History;
+the sidebar collapsing to its icons; and My List (its page, Home's shelf,
+the sidebar's entry and a work's My List button) and the profile's
+rating (the star among a work's actions and its five stars). A show
+added to My List isn't followed yet: following comes with
+[automation.md](automation.md#following).
 Not yet: the sign-in page's
 backdrop (the server has no address for art before signing in, so it's
 plain `night`), and the server saying why a session ended (the page
@@ -94,7 +98,7 @@ Docker server with nothing mounted told apart (the Libraries step's note
 shows whenever the server runs in Docker), and the transcoder's address
 in its error; the event stream's
 other live updates (matching's and fetching's changes to works after a
-scan among them: they show on the next refresh); My List, ratings,
+scan among them: they show on the next refresh);
 collections, playlists; "Starring" and the best
 match's works under People in search; candidates' posters (the page's
 policy loads pictures only from the server); uploading artwork;

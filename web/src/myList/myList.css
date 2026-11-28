@@ -1,0 +1,100 @@
+/* My List and the profile's rating among a work's quiet actions, and the
+   rating's five stars (DESIGN.md#hero-and-banner; the mockup's index.html,
+   .rate-chip to .rate-value). */
+
+.list-button[aria-pressed="true"] .icon {
+  color: var(--color-primary-strong);
+}
+
+/* The rating: one star and its number, or an outlined star and Rate. */
+.rate-chip {
+  font-variant-numeric: tabular-nums;
+}
+.rate-chip b {
+  font-weight: 500;
+  color: var(--color-ink);
+}
+.rate-chip.is-rated .icon {
+  fill: var(--color-primary);
+  stroke: var(--color-primary);
+}
+
+/* Its menu: the stars, the value in words, and Clear rating. */
+.rate-menu {
+  min-width: 260px;
+}
+@media (min-width: 681px) {
+  .rate-menu {
+    width: auto;
+  }
+}
+.my-stars {
+  display: flex;
+  align-items: center;
+  margin: 0 0 2px;
+  padding: 0 4px;
+  border-radius: var(--radius-sm);
+  color: var(--color-primary-soft);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.my-stars:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 1px;
+}
+/* 32px drawn in 44px targets; 40px in 56px on phones. */
+.star {
+  --d: 32px;
+  --p: 6px;
+  position: relative;
+  display: block;
+  box-sizing: content-box;
+  width: var(--d);
+  height: var(--d);
+  padding: var(--p);
+}
+.star .icon {
+  display: block;
+  width: var(--d);
+  height: var(--d);
+  stroke-width: 1.4;
+}
+.star-fill {
+  position: absolute;
+  top: var(--p);
+  bottom: var(--p);
+  inset-inline-start: var(--p);
+  display: flex;
+  width: calc(var(--f) / 100 * var(--d));
+  overflow: hidden;
+}
+.star-fill .icon {
+  flex: none;
+}
+.star-fill .icon {
+  fill: var(--color-primary);
+  stroke: var(--color-primary);
+}
+/* Hovering shows what a click gives, in the softer green. */
+.my-stars.is-hover .star-fill .icon {
+  fill: var(--color-primary-soft);
+  stroke: var(--color-primary-soft);
+}
+.rate-value {
+  margin: 0;
+  padding: 2px 10px 6px;
+  font-size: var(--text-sm);
+  color: var(--color-ink-soft);
+}
+@media (max-width: 680px) {
+  .rate-menu .my-stars {
+    justify-content: center;
+  }
+  .rate-menu .star {
+    --d: 40px;
+    --p: 8px;
+  }
+  .rate-menu .rate-value {
+    text-align: center;
+  }
+}

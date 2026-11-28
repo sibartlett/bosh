@@ -108,7 +108,7 @@ pub enum EventType {
     ScanFinished,
     /// The profile's own data on a work changed (sent to that profile
     /// alone): its `work` id, which `fields` (`watched`, `progress`,
-    /// `hidden`), and `profile_seq`, the profile's number for the change
+    /// `hidden`, `my_list`, `rating`), and `profile_seq`, the profile's number for the change
     /// (catalog.md#changes). Home's Continue Watching may have changed
     /// with it.
     WorkChanged,

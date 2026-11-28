@@ -1619,3 +1619,92 @@ async fn swiftfin_reads_seek_previews_once_made_and_fetches_their_sheets() {
     }
     assert_eq!(s.send(Method::GET, &sheet, None, None).await.status(), StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+async fn swiftfin_favorites_are_my_list_and_likes_are_ratings() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let severance = work(&s.db, "show", "Severance").await;
+    let first = season(&s.db, severance, 1).await;
+    let episode = work(&s.db, "episode", "Half Loop").await;
+    let favorites = "/Items?filters=IsFavorite&includeItemTypes=Movie,Series&recursive=true";
+    assert!(s.items(&token, favorites).await.is_empty());
+
+    // A show favorited is in My List; answered with its user data.
+    let favorited = s.send(Method::POST, &format!("/UserFavoriteItems/{}", hex(severance)), None, Some(&token)).await;
+    assert_eq!(favorited.status(), StatusCode::OK);
+    let data = json(favorited).await;
+    shapes::check("UserItemDataDto", &data);
+    assert_eq!(data["IsFavorite"], true, "{data}");
+    assert_eq!(names(&s.items(&token, favorites).await), ["Severance"]);
+    let profile = Uuid::parse_str(&user).unwrap();
+    let listed: Option<i64> =
+        sqlx::query_scalar("SELECT listed FROM work_states WHERE profile_id = ?1 AND work_id = ?2")
+            .bind(profile)
+            .bind(severance)
+            .fetch_one(s.db.read())
+            .await
+            .unwrap();
+    assert!(listed.is_some(), "in the web client's My List too");
+    let opened = s.get(&token, &format!("/Users/{user}/Items/{}", hex(severance))).await;
+    assert_eq!(opened["UserData"]["IsFavorite"], true);
+
+    // A season isn't in My List: left as it is, and said so.
+    let uri = format!("/Users/{user}/FavoriteItems/{}", hex(first));
+    let data = json(s.send(Method::POST, &uri, None, Some(&token)).await).await;
+    assert_eq!(data["IsFavorite"], false, "{data}");
+
+    // A like is a rating of 10, a dislike 2; deleting clears it.
+    let liked =
+        s.send(Method::POST, &format!("/UserItems/{}/Rating?likes=true", hex(episode)), None, Some(&token)).await;
+    let data = json(liked).await;
+    shapes::check("UserItemDataDto", &data);
+    assert_eq!((data["Likes"].clone(), data["Rating"].clone()), (json!(true), json!(10.0)), "{data}");
+    let uri = format!("/Users/{user}/Items/{}/Rating?Likes=false", hex(episode));
+    let data = json(s.send(Method::POST, &uri, None, Some(&token)).await).await;
+    assert_eq!((data["Likes"].clone(), data["Rating"].clone()), (json!(false), json!(2.0)), "{data}");
+    let cleared = s.send(Method::DELETE, &format!("/UserItems/{}/Rating", hex(episode)), None, Some(&token)).await;
+    let data = json(cleared).await;
+    assert!(data.get("Likes").is_none() && data.get("Rating").is_none(), "{data}");
+    let unsaid = s.send(Method::POST, &format!("/UserItems/{}/Rating", hex(episode)), None, Some(&token)).await;
+    assert_eq!(unsaid.status(), StatusCode::BAD_REQUEST);
+
+    // UserData sets what it names, keys in any case and values as text.
+    let uri = format!("/UserItems/{}/UserData", hex(episode));
+    let body = json!({ "isfavorite": "true", "Played": "True", "Rating": "8" });
+    let data = json(s.send(Method::POST, &uri, Some(body), Some(&token)).await).await;
+    shapes::check("UserItemDataDto", &data);
+    assert_eq!(data["IsFavorite"], false, "an episode isn't in My List: {data}");
+    assert_eq!(
+        (data["Played"].clone(), data["Likes"].clone(), data["Rating"].clone()),
+        (json!(true), json!(true), json!(8.0))
+    );
+    assert!(watched(&s.db, episode).await);
+    let read = s.get(&token, &format!("/Users/{user}/Items/{}/UserData", hex(episode))).await;
+    assert_eq!(read, data);
+
+    // Liked, and in My List or liked, as the filters and sort read them.
+    let liked = "/Items?filters=Likes&includeItemTypes=Episode&recursive=true";
+    assert_eq!(names(&s.items(&token, liked).await), ["Half Loop"]);
+    let either = "/Items?filters=IsFavoriteOrLikes&includeItemTypes=Series,Episode&recursive=true";
+    let mut found = s.items(&token, either).await;
+    found.sort_by_key(|i| i["Name"].as_str().unwrap().to_owned());
+    assert_eq!(names(&found), ["Half Loop", "Severance"]);
+    let not = "/Items?isFavorite=false&includeItemTypes=Series&recursive=true";
+    assert_eq!(names(&s.items(&token, not).await), ["Bluey"]);
+    let sorted = "/Items?includeItemTypes=Series&recursive=true&sortBy=IsFavoriteOrLiked&sortOrder=Descending";
+    assert_eq!(names(&s.items(&token, sorted).await)[0], "Severance");
+
+    // Taken out of My List.
+    let gone = s.send(Method::DELETE, &format!("/UserFavoriteItems/{}", hex(severance)), None, Some(&token)).await;
+    assert_eq!(json(gone).await["IsFavorite"], false);
+    assert!(s.items(&token, favorites).await.is_empty());
+
+    // A work the profile's limits hide is found by none of them.
+    s.send(Method::POST, &format!("/UserFavoriteItems/{}", hex(severance)), None, Some(&token)).await;
+    run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Gore')", severance).await;
+    limit(&s, &user, hiding("Gore")).await;
+    assert!(s.items(&token, favorites).await.is_empty());
+    let hidden = s.send(Method::POST, &format!("/UserFavoriteItems/{}", hex(severance)), None, Some(&token)).await;
+    assert_eq!(hidden.status(), StatusCode::NOT_FOUND);
+}

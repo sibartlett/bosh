@@ -229,6 +229,11 @@ impl Body {
         self.get(name).and_then(|v| v.as_i64().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())))
     }
 
+    /// A number with a fraction, sent as one or as text.
+    pub(crate) fn number_f64(&self, name: &str) -> Option<f64> {
+        self.get(name).and_then(|v| v.as_f64().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())))
+    }
+
     /// A boolean, sent as one or as text (`"True"`).
     pub(crate) fn flag(&self, name: &str) -> Option<bool> {
         self.get(name).and_then(|v| v.as_bool().or_else(|| v.as_str().map(|s| s.eq_ignore_ascii_case("true"))))

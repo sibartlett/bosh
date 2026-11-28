@@ -5,6 +5,8 @@ import { cx } from "./cx";
 
 const paths = {
   home: "M4 10.5 12 4l8 6.5V20h-5v-6h-6v6H4z",
+  // My List: a bookmark.
+  myList: "M7 4h10v16l-5-4-5 4z",
   // Away from home: a map pin.
   pin: "M12 20.5s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z M12 11.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
   movie: "M3 5h18v14H3z M7 5v14 M17 5v14 M3 9h4 M3 15h4 M17 9h4 M17 15h4",
