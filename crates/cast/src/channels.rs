@@ -368,7 +368,8 @@ impl Casting {
         let moved_from = if streams < limit.streams {
             HashSet::new()
         } else if streams - moving < limit.streams {
-            same_channel
+            // As many as it takes to be within the limit, no more.
+            same_channel.into_iter().filter(|s| counted(s)).take(streams + 1 - limit.streams).collect()
         } else {
             return Err(CastError::Failed("casting.failed.streamsInUse").into());
         };
@@ -614,8 +615,10 @@ enum Over {
     /// It stopped by itself, its caster told why; its viewer had ended, or
     /// is ended.
     Why(StopReason, bool),
-    /// The device ended it: it's left as it is, its caster told it's lost.
-    Gone,
+    /// The device ended its media: it's left as it is, as what ended it
+    /// may share its app, and its caster told why; its viewer had ended,
+    /// or is ended.
+    Left(StopReason, bool),
 }
 
 impl ChannelFollowing {
@@ -694,17 +697,40 @@ impl ChannelFollowing {
                     // it not, this one was lost.
                     Some(Event::Ended(_)) | None => {
                         let key = device.key();
-                        let settled = async {
-                            while casting.newer_starting(&key, cast_id) {
-                                tokio::time::sleep(SETTLE_EVERY).await;
+                        // Its viewer kept, and a stop or its ending heard, meanwhile.
+                        let mut settle = tokio::time::interval(SETTLE_EVERY);
+                        let waited = loop {
+                            if !casting.newer_starting(&key, cast_id) {
+                                break None;
+                            }
+                            tokio::select! {
+                                biased;
+                                () = superseded.cancelled() => break Some(Over::Superseded),
+                                () = stop.cancelled() => break Some(Over::Stopped),
+                                ending = endings.recv() => match ending {
+                                    Ok(ending) if ending.session == session => break Some(ended_why(Gone::Ended(ending.reason))),
+                                    Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+                                    Err(broadcast::error::RecvError::Closed) => break Some(Over::Why(StopReason::Lost, false)),
+                                },
+                                command = commands.recv(), if commanded => match command {
+                                    Some(Control::Stop) => break Some(Over::Stopped),
+                                    Some(_) => {}
+                                    None => commanded = false,
+                                },
+                                _ = settle.tick() => {
+                                    if let Err(gone) = tuning.keep(caster.profile, session, None) {
+                                        break Some(ended_why(gone));
+                                    }
+                                }
                             }
                         };
-                        tokio::select! {
-                            biased;
-                            () = superseded.cancelled() => break Over::Superseded,
-                            () = settled => {}
-                        }
-                        break if casting.newer_playing(&key, cast_id) { Over::Superseded } else { Over::Gone };
+                        break match waited {
+                            // Its media has ended: the device is left, not stopped.
+                            Some(Over::Why(reason, ended)) => Over::Left(reason, ended),
+                            Some(over) => over,
+                            None if casting.newer_playing(&key, cast_id) => Over::Superseded,
+                            None => Over::Left(StopReason::Lost, false),
+                        };
                     }
                 },
                 command = commands.recv(), if commanded => match command {
@@ -738,10 +764,12 @@ impl ChannelFollowing {
                 let _ = tuning.leave(caster.profile, session, true);
                 None
             }
-            Over::Gone => {
+            Over::Left(reason, ended) => {
                 player.leave();
-                let _ = tuning.leave(caster.profile, session, true);
-                Some(StopReason::Lost)
+                if !ended {
+                    let _ = tuning.leave(caster.profile, session, true);
+                }
+                Some(reason)
             }
             Over::Why(reason, ended) => {
                 player.stop().await;
