@@ -206,18 +206,14 @@ function Library({ id, me }: { id: string; me: Me }) {
   const noun = (n: number) => (library?.kind === "shows" ? t("shows", { count: n, shown: count(n) }) : t("titles", { count: n, shown: count(n) }));
   return (
     <div className="library">
-      <div className="library-head">
-        <div className="library-name">
-          <Icon name={kindIcon(library?.kind ?? "")} />
-          <h1>{library?.name ?? " "}</h1>
-        </div>
+      <LibraryHead library={library}>
         {/* Only films are read for now. */}
         {isAdmin(me) && library?.kind === "movies" && (
           <Button icon="refresh" onClick={() => scan.mutate()} busy={scan.isPending && t("askingForScan")}>
             {t("scanNow")}
           </Button>
         )}
-      </div>
+      </LibraryHead>
       <Stale
         className="mb-4"
         error={works.isRefetchError ? works.error : scanning && head.isError ? head.error : null}

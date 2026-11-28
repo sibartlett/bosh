@@ -123,7 +123,8 @@ export function PosterCard({ work, arriving = false, menu = true }: { work: Work
     </Link>
   );
   // The ⋯ beside its caption, but for a card just found, which has no page to act on yet.
-  if (!menu || arriving) return card();
+  // Films, shows and episodes have a ⋯; other kinds' actions come with them.
+  if (!menu || arriving || !["movie", "show", "episode"].includes(work.kind)) return card();
   return (
     <CardWithMenu work={work} label={work.title}>
       {card}

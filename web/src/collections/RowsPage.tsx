@@ -52,23 +52,30 @@ function Rows({ place, library }: { place: Place; library?: string }) {
   const libraryName = (c: Collection) => libraries.data?.items.find((l) => l.id === c.library)?.name ?? "";
   const libraryKind = (c: Collection) => libraries.data?.items.find((l) => l.id === c.library)?.kind;
 
-  const save = async (next: Collection[], focus?: string, words?: string) => {
+  // Each change shows at once and is sent in turn: one at a time, in
+  // order, the newest answer kept; one refused reads the rows again.
+  const sending = useRef<Promise<unknown>>(Promise.resolve());
+  const latest = useRef(0);
+  const save = (next: Collection[], focus?: string, words?: string) => {
+    const ticket = ++latest.current;
     setStatus("saving");
     setFailed(null);
-    const before = order;
     client.setQueryData(rowsQuery(place, library).queryKey, { items: next });
-    try {
-      const answer = await putRows(place, library, next.map((c) => c.id));
-      client.setQueryData(rowsQuery(place, library).queryKey, answer);
-      void refreshCollections(client);
-      setStatus("saved");
-      if (words) say(words);
-      if (focus) requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(focus)?.focus());
-    } catch (error) {
-      client.setQueryData(rowsQuery(place, library).queryKey, { items: before });
-      setStatus(null);
-      setFailed((error as Error).message);
-    }
+    if (focus) requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(focus)?.focus());
+    if (words) say(words);
+    sending.current = sending.current.then(async () => {
+      try {
+        const answer = await putRows(place, library, next.map((c) => c.id));
+        if (ticket !== latest.current) return;
+        client.setQueryData(rowsQuery(place, library).queryKey, answer);
+        void refreshCollections(client);
+        setStatus("saved");
+      } catch (error) {
+        setStatus(null);
+        setFailed((error as Error).message);
+        void client.invalidateQueries({ queryKey: rowsQuery(place, library).queryKey });
+      }
+    });
   };
   const move = (at: number, by: number) => {
     const to = at + by;
@@ -77,12 +84,12 @@ function Rows({ place, library }: { place: Place; library?: string }) {
     const [row] = next.splice(at, 1);
     if (!row) return;
     next.splice(to, 0, row);
-    void save(next, `[data-row="${row.id}"] [data-o="${by < 0 ? "up" : "down"}"]`, t("ordered.moved", { at: count(to + 1), of: count(next.length) }));
+    save(next, `[data-row="${row.id}"] [data-o="${by < 0 ? "up" : "down"}"]`, t("ordered.moved", { at: count(to + 1), of: count(next.length) }));
   };
   const takeOff = (at: number) => {
     const next = order.filter((_, i) => i !== at);
     const after = next[at] ?? next[at - 1];
-    void save(next, after ? `[data-row="${after.id}"] [data-o="up"]` : undefined);
+    save(next, after ? `[data-row="${after.id}"] [data-o="up"]` : undefined);
   };
 
   const title = place === "home" ? t("rows.homeTitle") : t("rows.libraryTitle", { name: libraryInfo?.name ?? "" });
@@ -179,7 +186,7 @@ function Rows({ place, library }: { place: Place; library?: string }) {
               onChange={(event) => {
                 const picked = rest.find((c) => c.id === event.target.value);
                 setAdding("");
-                if (picked) void save([...order, picked], `[data-row="${picked.id}"] [data-o="up"]`);
+                if (picked) save([...order, picked], `[data-row="${picked.id}"] [data-o="up"]`);
               }}
             >
               <option value="">{rest.length ? t("rows.addChoose") : t("rows.nothingToAdd")}</option>

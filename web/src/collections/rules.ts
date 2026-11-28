@@ -394,9 +394,10 @@ function valuesWords(condition: Condition, spec: FieldSpec | undefined, names: (
 export function conditionWords(condition: Condition, names: (id: string) => string | undefined = () => undefined): string {
   const spec = fieldSpec(condition.field);
   const value = valuesWords(condition, spec, names);
-  const first = String(condition.values[0] ?? "");
   // About the person looking: as the viewer, never "watch state".
-  if (condition.field === "watch_state" && has(`rules.viewer.watch_state.${condition.op}_${first}`)) return say(`rules.viewer.watch_state.${condition.op}_${first}`);
+  // Several states: each said as the viewer, "or" for is and "and" for is not.
+  const states = condition.values.map((v) => `rules.viewer.watch_state.${condition.op}_${String(v)}`);
+  if (condition.field === "watch_state" && states.length > 0 && states.every(has)) return states.map((key) => say(key)).join(say(condition.op === "is_not" ? "rules.joinAnd" : "rules.joinOr"));
   if (condition.field === "in_my_list") return say(condition.values[0] === false ? "rules.viewer.notInMyList" : "rules.viewer.inMyList");
   if (condition.field === "hdr") return say(condition.values[0] === false ? "rules.notHdr" : "rules.hdr");
   if (condition.field === "my_rating" && (condition.op === "set" || condition.op === "not_set")) return say(`rules.viewer.my_rating_${condition.op}`);

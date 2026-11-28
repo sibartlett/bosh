@@ -353,6 +353,9 @@ export function PlayerPage(props: {
           const rest = opened?.then;
           if (rest?.length && !thenAdded.current) {
             thenAdded.current = true;
+            // Gone from this page's history entry too, so a reload or Back then Forward doesn't add them again.
+            const entry = window.history.state as { usr?: Record<string, unknown> } | null;
+            if (entry?.usr?.then) window.history.replaceState({ ...entry, usr: { ...entry.usr, then: undefined } }, "");
             void queueChange.add(decided.session, rest.slice(0, 100), "last").then(
               () => void client.invalidateQueries({ queryKey: ["queue", decided.session] }),
               () => undefined,

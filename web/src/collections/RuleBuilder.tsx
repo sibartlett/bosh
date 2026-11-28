@@ -236,7 +236,7 @@ function ValueEditor(props: { id: string; condition: Condition; context: Builder
     );
   }
   const wanted = valuesWanted(spec, condition.op);
-  const single = (at: number, input: "number" | "date" | "stars" | "flag" | "decade") => {
+  const single = (at: number, input: "number" | "date" | "stars" | "flag" | "text") => {
     const value = values[at];
     const change = (next: Value | undefined) => {
       if (wanted === 2) {
@@ -264,6 +264,9 @@ function ValueEditor(props: { id: string; condition: Condition; context: Builder
           ))}
         </select>
       );
+    // "Title contains …": words, kept as they're typed.
+    if (input === "text")
+      return <input type="text" aria-label={name} {...aria} value={typeof value === "string" ? value : value === undefined ? "" : String(value)} onChange={(event) => change(event.target.value === "" ? undefined : event.target.value)} />;
     if (input === "date")
       return <input type="date" aria-label={name} {...aria} value={typeof value === "string" ? value : ""} onChange={(event) => change(event.target.value || undefined)} />;
     return (
@@ -280,7 +283,8 @@ function ValueEditor(props: { id: string; condition: Condition; context: Builder
   };
   const unitWord = spec.values === "minutes" ? t("builder.minutesUnit") : spec.values === "rating" ? t("builder.ratingUnit") : null;
   if (wanted !== "many") {
-    const input = spec.values === "date" ? "date" : spec.values === "stars" ? "stars" : spec.values === "flag" ? "flag" : "number";
+    const input =
+      spec.values === "date" ? "date" : spec.values === "stars" ? "stars" : spec.values === "flag" ? "flag" : spec.values === "text" || spec.values === "tag" || spec.values === "person" ? "text" : "number";
     return (
       <span className="cl-pair">
         {single(0, input)}

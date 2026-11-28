@@ -49,7 +49,7 @@ export function PlaylistPicker(props: {
     try {
       if (to) {
         const answer = await change.addEntries(playlist.id, [props.work]);
-        setSaid(t("picker.added", { name: playlist.title, number: count(answer.items.length) }));
+        setSaid(t("picker.added", { name: playlist.title, number: count(playlist.count + answer.items.length) }));
       } else {
         const entries = await client.fetchQuery({ ...entriesQuery(playlist.id), staleTime: 0 });
         const entry = [...entries.items].reverse().find((e) => e.work.id === props.work);

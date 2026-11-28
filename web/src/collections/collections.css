@@ -321,7 +321,7 @@
 .card .entry{display:block}
 .card-more .icon{width:20px;height:20px;stroke-width:2.4}
 .card-float{width:max-content}
-.card-float .card-menu{position:static;top:auto;left:auto}
+@media(min-width:681px){.card-float .card-menu{position:static;top:auto;left:auto}}
 .card-note{margin:0;padding:0 10px;font-size:var(--text-sm);color:var(--color-ink-soft)}
 .card-note:empty{display:none}
 .card-note .link-button{margin-left:6px}

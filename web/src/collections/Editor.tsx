@@ -30,6 +30,7 @@ import {
   playlistQuery,
   refreshCollections,
   refreshPlaylists,
+  rowsQuery,
   seesLabels,
   type Collection,
   type Playlist,
@@ -106,6 +107,10 @@ function Editor(props: { me: Me; target: Target; collection?: Collection; playli
   useSetCurrentLibrary(target.kind === "collection" ? target.library : null);
   const list = useQuery({ ...libraryCollectionsQuery(target.kind === "collection" ? target.library : ""), enabled: target.kind === "collection" });
   const existing = props.collection ?? props.playlist;
+  // How many rows each place has, for "Row 2 of 6".
+  const pinnable = target.kind === "collection" && !!target.id;
+  const homeRows = useQuery({ ...rowsQuery("home"), enabled: pinnable });
+  const libraryRows = useQuery({ ...rowsQuery("library", target.kind === "collection" ? target.library : ""), enabled: pinnable });
   const existingRule = props.collection?.made?.rule ?? props.playlist?.rule;
   const boxSet = props.collection?.made?.kind === "box_set";
   const kinds = kindsFor(target, library?.kind);
@@ -206,6 +211,8 @@ function Editor(props: { me: Me; target: Target; collection?: Collection; playli
         if (category === "new") {
           const made = await change.newCategory(target.library, newCategory.trim());
           categoryId = made.id;
+          // In the select at once, should the save go no further.
+          await client.invalidateQueries({ queryKey: libraryCollectionsQuery(target.library).queryKey });
           setCategory(made.id);
           setNewCategory("");
         }
@@ -530,14 +537,14 @@ function Editor(props: { me: Me; target: Target; collection?: Collection; playli
               <input type="checkbox" checked={onHome} onChange={(event) => setOnHome(event.target.checked)} />
               <span>
                 {t("more.home")}
-                <small>{props.collection?.made?.home_row ? t("more.rowOf", { row: count(props.collection.made.home_row), of: count(props.collection.made.home_row) }) : t("editor.goesLast")}</small>
+                <small>{props.collection?.made?.home_row ? t("more.rowOf", { row: count(props.collection.made.home_row), of: count(homeRows.data?.items.length ?? props.collection.made.home_row) }) : t("editor.goesLast")}</small>
               </span>
             </label>
             <label>
               <input type="checkbox" checked={onLibrary} onChange={(event) => setOnLibrary(event.target.checked)} />
               <span>
                 {t("more.libraryHome", { name: library?.name ?? "" })}
-                <small>{props.collection?.made?.library_row ? t("more.rowOf", { row: count(props.collection.made.library_row), of: count(props.collection.made.library_row) }) : t("editor.goesLast")}</small>
+                <small>{props.collection?.made?.library_row ? t("more.rowOf", { row: count(props.collection.made.library_row), of: count(libraryRows.data?.items.length ?? props.collection.made.library_row) }) : t("editor.goesLast")}</small>
               </span>
             </label>
           </fieldset>

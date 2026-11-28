@@ -24,6 +24,11 @@ export function shuffled<T>(items: readonly T[], random: () => number = Math.ran
   return out;
 }
 
+/** What Up next takes of a list: its films and episodes (a whole show waits for Play, which plays it on). */
+function queueable(works: WorkInfo[]): string[] {
+  return works.filter((w) => w.available && (w.kind === "movie" || w.kind === "episode")).map((w) => w.id);
+}
+
 /** Plays a list from a place in it, or shuffled; says false when there's nothing it can play. */
 export function usePlayList() {
   const navigate = useNavigate();
@@ -41,13 +46,16 @@ export function usePlayList() {
   const open = (id: string, state: Opened) => void navigate(`/play/${id}`, { state });
   return {
     /** Plays from the title at `at`, the source's queue carrying on after it. */
-    async play(source: Source, works: WorkInfo[], at = 0): Promise<boolean> {
+    async play(source: Source, works: WorkInfo[], at = 0, ownOrder = true): Promise<boolean> {
       for (let i = at; i < works.length; i++) {
         const work = works[i];
         if (!work) continue;
         const plays = await step(work);
         if (!plays) continue;
-        open(plays.id, { title: plays.title, resume: true, from: { kind: source.kind, id: source.id, at: i } });
+        // In its own order the server carries on through the source; in
+        // another (a page sorted by title), the rest go in Up next as shown.
+        if (ownOrder) open(plays.id, { title: plays.title, resume: true, from: { kind: source.kind, id: source.id, at: i } });
+        else open(plays.id, { title: plays.title, resume: true, then: queueable(works.slice(i + 1)) });
         return true;
       }
       return false;
@@ -60,9 +68,7 @@ export function usePlayList() {
         if (!work) continue;
         const plays = await step(work);
         if (!plays) continue;
-        // Up next takes films and episodes (a whole show waits for Play, which plays it on).
-        const then = order.slice(i + 1).filter((w) => w.available && (w.kind === "movie" || w.kind === "episode")).map((w) => w.id);
-        open(plays.id, { title: plays.title, start_ms: 0, then });
+        open(plays.id, { title: plays.title, start_ms: 0, then: queueable(order.slice(i + 1)) });
         return true;
       }
       return false;

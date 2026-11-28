@@ -77,6 +77,10 @@ function Collection_({ id, me }: { id: string; me: Me }) {
     enabled: !!collection,
   });
   const player = usePlayList();
+  // Ordering shows every work, so each can be moved.
+  useEffect(() => {
+    if (ordering && works.hasNextPage && !works.isFetchingNextPage) void works.fetchNextPage();
+  }, [ordering, works.hasNextPage, works.isFetchingNextPage]);
   // On a TV, Play has focus first (DESIGN.md#states).
   const playRef = useRef<HTMLButtonElement>(null);
   const shown = !!collection && !!works.data;
@@ -109,10 +113,26 @@ function Collection_({ id, me }: { id: string; me: Me }) {
   const rule = made === "smart" && collection.made?.rule ? readRule(collection.made.rule) : null;
   const sorts = COLLECTION_SORTS;
   const playAt = async (at: number, list = items) => {
-    if (!(await player.play({ kind: "collection", id }, list, at))) setNote({ text: t("page.nothingToPlay") });
+    if (!(await player.play({ kind: "collection", id }, list, at, sort === "custom" || sort === collection.sort))) setNote({ text: t("page.nothingToPlay") });
   };
   const shuffle = async () => {
     if (!(await player.shuffle(items))) setNote({ text: t("page.nothingToPlay") });
+  };
+  // Change the order moves works in the collection's own order: one a tool
+  // keeps sorted (by title, say) is put in its own order first.
+  const startOrdering = async () => {
+    if (collection.sort !== "custom") {
+      try {
+        const answer = await change.collection(id, { sort: "custom" });
+        client.setQueryData(collectionQuery(id).queryKey, answer);
+        await client.invalidateQueries({ queryKey: ["collection-works", id] });
+      } catch (error) {
+        setNote({ text: (error as Error).message });
+        return;
+      }
+    }
+    setSort("custom");
+    setOrdering(true);
   };
   const empty = works.data && items.length === 0;
   const name = collection.title;
@@ -163,10 +183,7 @@ function Collection_({ id, me }: { id: string; me: Me }) {
                 collection={collection}
                 libraryName={library?.name ?? ""}
                 ordering={ordering}
-                onOrder={() => {
-                  setSort("custom");
-                  setOrdering(true);
-                }}
+                onOrder={() => void startOrdering()}
                 onNote={setNote}
                 onDeleted={() => void navigate(library ? `/libraries/${library.id}/collections` : "/", { replace: true, state: { flash: t("page.deleted", { name }) } })}
               />

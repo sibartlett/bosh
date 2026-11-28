@@ -346,7 +346,7 @@ test("a poster's ⋯ opens its menu by keyboard, and adds to a playlist from the
     "GET /api/v1/works/w1/playlists": () => ({ status: 200, body: { playlists: held } }),
     "POST /api/v1/playlists/p1/entries": () => {
       held = ["p1"];
-      return { status: 200, body: { items: Array.from({ length: 6 }, (_, n) => ({ id: `e${n}`, work: card(`x${n}`, "X") })) } };
+      return { status: 200, body: { items: [{ id: "e6", work: card("w1", "Tenet") }] } };
     },
   });
   const user = userEvent.setup();
