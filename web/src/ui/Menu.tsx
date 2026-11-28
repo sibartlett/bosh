@@ -102,7 +102,7 @@ export function Menu(props: {
         // A popover by its trigger, kept inside the window…
         "wide:absolute wide:max-h-[calc(100dvh-80px)] wide:min-w-56 wide:overflow-y-auto wide:rounded-lg",
         // …and a sheet from the bottom on phones, over a dimmed page.
-        "max-wide:fixed max-wide:inset-x-0 max-wide:bottom-0 max-wide:max-h-[85dvh] max-wide:overflow-y-auto max-wide:rounded-t-lg max-wide:pb-[max(8px,env(safe-area-inset-bottom))] max-wide:shadow-[0_0_0_100vmax_color-mix(in_srgb,var(--color-night)_45%,transparent)]",
+        "max-wide:fixed max-wide:inset-x-0 max-wide:bottom-0 max-wide:z-40 max-wide:max-h-[85dvh] max-wide:overflow-y-auto max-wide:rounded-t-lg max-wide:pb-[max(8px,env(safe-area-inset-bottom))] max-wide:shadow-[0_0_0_100vmax_color-mix(in_srgb,var(--color-night)_45%,transparent)]",
         props.className,
       )}
     >

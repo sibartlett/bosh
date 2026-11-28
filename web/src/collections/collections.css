@@ -69,7 +69,7 @@
 /* ---- Reordering a list: a playlist, a collection by hand ---- */
 .ord{list-style:none;margin:0;padding:0;max-width:900px}
 .ord-row{position:relative;display:grid;grid-template-columns:20px 28px minmax(0,1fr) auto;align-items:center;gap:8px;min-height:72px;padding:6px 6px 6px 0;border-bottom:1px solid var(--color-line);border-radius:var(--radius-sm)}
-.ord.fixed .ord-row{grid-template-columns:28px minmax(0,1fr)}
+.ord.numbered .ord-row{grid-template-columns:28px minmax(0,1fr)}
 .ord-grip{display:grid;place-items:center;color:var(--color-faint);cursor:grab}
 .ord-grip .cl-icon{width:20px;height:20px;stroke-width:2.6}
 .ord-n{font:500 var(--text-sm) var(--font-sans);color:var(--color-muted);text-align:end;font-variant-numeric:tabular-nums}
@@ -132,7 +132,7 @@
 .cl-ed-main .seg{margin:0}
 .cl-kind-hint{margin:-12px 0 0}
 .cl-editor select,.cl-cond input,.cl-cond select,.cl-tags{min-height:44px;margin:0;padding:8px 12px;border:1px solid var(--color-line-control);border-radius:var(--radius-sm);background-color:var(--color-raised);color:var(--color-ink);font:400 var(--text-base)/1.4 var(--font-sans)}
-.cl-editor select{appearance:none;padding-right:36px;background-image:linear-gradient(45deg,transparent 50%,var(--color-ink-soft) 50%),linear-gradient(135deg,var(--color-ink-soft) 50%,transparent 50%);background-position:calc(100% - 18px) 52%,calc(100% - 13px) 52%;background-size:5px 5px;background-repeat:no-repeat}
+.cl-editor select{appearance:none;padding-right:36px;background-image:linear-gradient(45deg,transparent 50%,var(--color-ink-soft) 50%),linear-gradient(135deg,var(--color-ink-soft) 50%,transparent 50%);background-position:calc(100% - 19px) 50%,calc(100% - 13px) 50%;background-size:6px 6px;background-repeat:no-repeat}
 .cl-cond :is(input,select){width:100%;min-width:0}
 .cl-editor :is(select,input):hover{border-color:var(--color-ink-soft)}
 .cl-editor :is(select,input,textarea):focus-visible{outline:3px solid var(--color-focus);outline-offset:1px}
@@ -196,7 +196,8 @@
   .has-preview .cl-ed-count{display:block}
 }
 @media(max-width:680px){
-  .cl-ed-foot{bottom:calc(64px + env(safe-area-inset-bottom))}
+  /* Under the bottom bar, its paper reaching down behind it so nothing shows between. */
+  .cl-ed-foot{padding-bottom:calc(84px + env(safe-area-inset-bottom))}
   .cl-cond{grid-template-columns:minmax(0,1fr) 44px}
   .cl-cond .cl-x{width:44px;height:44px;margin-top:0}
   .cl-group.depth-1,.cl-group.depth-2,.cl-group.depth-3{padding:8px 8px 4px}
@@ -214,7 +215,7 @@
 .rows-lock{display:grid;place-items:center;width:40px;height:40px;flex:none;border-radius:var(--radius-sm);background:var(--color-well);color:var(--color-ink-soft)}
 .rows-text{display:grid;gap:2px;min-width:0;flex:1}
 .rows-text strong{font-weight:500;overflow-wrap:anywhere}.rows-text small{font-size:var(--text-sm);color:var(--color-muted)}
-.rows-row.fixed strong{color:var(--color-ink-soft)}
+
 .rows-ctl{display:flex;align-items:center;gap:2px;flex:none}
 .rows-add select{width:100%}
 
@@ -295,7 +296,7 @@
 }
 /* All or Any keeps its natural width, so "of these" stays on its line. */
 .cl-match .cl-seg{flex:0 0 auto;width:auto}
-.rows-add select{appearance:none;min-height:44px;padding:8px 36px 8px 12px;background-image:linear-gradient(45deg,transparent 50%,var(--color-ink-soft) 50%),linear-gradient(135deg,var(--color-ink-soft) 50%,transparent 50%);background-position:calc(100% - 18px) 52%,calc(100% - 13px) 52%;background-size:5px 5px;background-repeat:no-repeat}
+.rows-add select{appearance:none;min-height:44px;padding:8px 36px 8px 12px;background-image:linear-gradient(45deg,transparent 50%,var(--color-ink-soft) 50%),linear-gradient(135deg,var(--color-ink-soft) 50%,transparent 50%);background-position:calc(100% - 19px) 50%,calc(100% - 13px) 50%;background-size:6px 6px;background-repeat:no-repeat}
 .cl-newcat{margin-top:-4px}
 @media(max-width:680px){
   /* A condition in two lines: field and comparison side by side, then the value. */
@@ -350,7 +351,7 @@
 .cl-page .link-button,.cl-note .link-button{padding:6px 2px;margin-left:4px}
 .cl-sort{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 16px;font-size:var(--text-sm);color:var(--color-muted)}
 .cl-sort label{display:flex;align-items:center;gap:8px;color:var(--color-ink-soft)}
-.cl-sort select,.cl-editor select,.rows-add select,.cl-as select{appearance:none;min-height:40px;padding:6px 36px 6px 12px;border:1px solid var(--color-line-control);border-radius:var(--radius-sm);background-color:var(--color-raised);color:var(--color-ink);font:400 var(--text-base) var(--font-sans);background-image:linear-gradient(45deg,transparent 50%,var(--color-ink-soft) 50%),linear-gradient(135deg,var(--color-ink-soft) 50%,transparent 50%);background-position:calc(100% - 18px) 52%,calc(100% - 13px) 52%;background-size:5px 5px;background-repeat:no-repeat}
+.cl-sort select,.cl-editor select,.rows-add select,.cl-as select{appearance:none;min-height:40px;padding:6px 36px 6px 12px;border:1px solid var(--color-line-control);border-radius:var(--radius-sm);background-color:var(--color-raised);color:var(--color-ink);font:400 var(--text-base) var(--font-sans);background-image:linear-gradient(45deg,transparent 50%,var(--color-ink-soft) 50%),linear-gradient(135deg,var(--color-ink-soft) 50%,transparent 50%);background-position:calc(100% - 19px) 50%,calc(100% - 13px) 50%;background-size:6px 6px;background-repeat:no-repeat}
 .cl-sort select:focus-visible,.rows-add select:focus-visible,.cl-as select:focus-visible{outline:3px solid var(--color-focus);outline-offset:1px}
 @media(pointer:coarse){.cl-sort select,.rows-add select{min-height:44px}}
 .cl-actions .cl-play{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 22px;border:0;border-radius:var(--radius-full);background:var(--color-primary);color:var(--color-on-night);font:600 var(--text-base) var(--font-sans);cursor:pointer}
@@ -447,9 +448,6 @@
 .rows-list+.rows-list{border-top:0}
 .rows-art{width:40px;flex:none}
 .rows-art .cover{width:40px}
-.rows-off{min-height:36px;padding:0 12px;border:1px solid var(--color-line-control);border-radius:var(--radius-full);background:transparent;color:var(--color-ink);font:600 var(--text-sm) var(--font-sans);cursor:pointer}
-.rows-off:hover{background:var(--color-well)}
-.rows-off:focus-visible{outline:3px solid var(--color-focus);outline-offset:1px}
 .rows-none{margin:0;padding:16px 0;border-bottom:1px solid var(--color-line);color:var(--color-muted)}
 .rows-add{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:6px 12px;margin-top:20px}
 .rows-add label{grid-column:1/-1;font-weight:600}
@@ -457,4 +455,4 @@
 .rows-bone{height:68px;margin-bottom:2px}
 .q-add-pl{margin-inline-start:auto}
 .library-sections{margin-top:8px}
-@media(max-width:680px){.rows-ctl{gap:0}.rows-off{padding:0 10px}}
+@media(max-width:680px){.rows-ctl{gap:0}}

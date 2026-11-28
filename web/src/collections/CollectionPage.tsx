@@ -6,7 +6,7 @@
 // each person reads one line, "Made for whoever is looking". Change the
 // order turns the grid into the ordered list.
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
 import { Failure, type Me, type WorkInfo } from "../api";
@@ -30,7 +30,7 @@ import {
 } from "./data";
 import { CollectionCover, worksWord } from "./covers";
 import { OrderedList } from "./OrderedList";
-import { usePlayList } from "./playing";
+import { onTv, usePlayList } from "./playing";
 import { readRule, ruleWords } from "./rules";
 import { useSay } from "./say";
 import "./collections.css";
@@ -77,6 +77,12 @@ function Collection_({ id, me }: { id: string; me: Me }) {
     enabled: !!collection,
   });
   const player = usePlayList();
+  // On a TV, Play has focus first (DESIGN.md#states).
+  const playRef = useRef<HTMLButtonElement>(null);
+  const shown = !!collection && !!works.data;
+  useEffect(() => {
+    if (shown && onTv()) playRef.current?.focus();
+  }, [shown]);
   const items = works.data?.pages.flatMap((p) => p.items) ?? [];
   const total = works.data?.pages[0]?.total;
   const loadedAll = total !== undefined && items.length >= total;
@@ -145,14 +151,14 @@ function Collection_({ id, me }: { id: string; me: Me }) {
             )
           )}
           <div className="cl-actions">
-            <button type="button" className="cl-play" aria-disabled={items.length === 0 || undefined} onClick={() => items.length > 0 && void playAt(0)}>
+            <button ref={playRef} type="button" className="cl-play" aria-disabled={items.length === 0 || undefined} onClick={() => items.length > 0 && void playAt(0)}>
               <PlayMark />
               {t("page.play")}
             </button>
             <Button kind="quiet" icon="shuffle" disabled={items.length < 2} onClick={() => void shuffle()}>
               {t("page.shuffle")}
             </Button>
-            {admin && (
+            {admin && !onTv() && (
               <CollectionMore
                 collection={collection}
                 libraryName={library?.name ?? ""}

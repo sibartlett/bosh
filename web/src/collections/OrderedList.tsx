@@ -17,7 +17,6 @@ import { count } from "../format";
 import { episodeOf } from "../shows/cards";
 import { episodeCode, episodePath } from "../shows/episodes";
 import { Icon, kindIcon } from "../ui";
-import { kindWord } from "./rules";
 
 export interface Row {
   /** What Move and Remove name: an entry's id, or a work's. */
@@ -35,7 +34,7 @@ function lineOf(work: WorkInfo, t: (key: "ordered.seasons", options: { count: nu
   const episode = episodeOf(work);
   if (episode) return [episode.show_title, episode.season != null ? episodeCode(episode.season, episode.number) : null].filter(Boolean).join(" · ");
   if (work.kind === "show") return [work.year, work.seasons ? t("ordered.seasons", { count: work.seasons, shown: count(work.seasons) }) : null].filter((p) => p != null).join(" · ");
-  return [work.year, kindWord(work.kind)].filter((p) => p != null).join(" · ");
+  return work.year != null ? String(work.year) : "";
 }
 
 /** Where a row's title goes: its page, an episode's row on its show's. */
@@ -147,7 +146,7 @@ export function OrderedList(props: {
   const ordered = drag ? drag.order.map((key) => rows.find((r) => r.key === key)).filter((r): r is Row => !!r) : rows;
 
   return (
-    <ol ref={root} className={props.fixed ? "ord fixed" : "ord"} aria-label={props.label} onDragOver={(event) => drag && event.preventDefault()} onDrop={drop}>
+    <ol ref={root} className={props.fixed ? "ord numbered" : "ord"} aria-label={props.label} onDragOver={(event) => drag && event.preventDefault()} onDrop={drop}>
       {ordered.map((row, index) => {
         // An episode is named with its show and number, as its line shows them.
         const name = episodeOf(row.work) ? `${row.work.title}, ${lineOf(row.work, t)}` : row.work.title;

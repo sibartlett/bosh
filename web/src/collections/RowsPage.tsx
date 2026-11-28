@@ -119,7 +119,7 @@ function Rows({ place, library }: { place: Place; library?: string }) {
         <>
           <ul className="rows-list">
             {locked.map((name) => (
-              <li key={name} className="rows-row fixed">
+              <li key={name} className="rows-row is-locked">
                 <span className="rows-lock" aria-hidden="true">
                   <Icon name="lock" />
                 </span>
@@ -162,7 +162,7 @@ function Rows({ place, library }: { place: Place; library?: string }) {
                     >
                       <Icon name="down" />
                     </button>
-                    <button type="button" className="rows-off" aria-label={t("rows.takeOff", { name: row.title })} onClick={() => takeOff(at)}>
+                    <button type="button" className="rows-take" aria-label={t("rows.takeOff", { name: row.title })} onClick={() => takeOff(at)}>
                       {t("rows.takeOffShort")}
                     </button>
                   </span>

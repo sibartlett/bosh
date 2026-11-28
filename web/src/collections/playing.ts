@@ -69,3 +69,8 @@ export function usePlayList() {
     },
   };
 }
+
+/** Whether this is a TV's browser (shell/tv.ts): Play takes focus first, and nothing is edited there. */
+export function onTv(): boolean {
+  return typeof document !== "undefined" && document.documentElement.classList.contains("tv");
+}

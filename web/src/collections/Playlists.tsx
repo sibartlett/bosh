@@ -7,7 +7,7 @@
 // list, films, episodes and shows mixed. A smart playlist's entries are
 // numbered rows without Move or Remove, its rule in words above them.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
 import { Failure, type Me } from "../api";
@@ -17,7 +17,7 @@ import { Button, buttonClass, Dialog, EmptyState, Icon, Menu, Problem, Skeleton,
 import { PlaylistCover, titlesCount } from "./covers";
 import { change, entriesQuery, playlistQuery, playlistsQuery, refreshPlaylists, type Playlist } from "./data";
 import { OrderedList } from "./OrderedList";
-import { usePlayList } from "./playing";
+import { onTv, usePlayList } from "./playing";
 import { readRule, ruleWords } from "./rules";
 import { useSay } from "./say";
 import "./collections.css";
@@ -107,6 +107,12 @@ function Playlist_({ id }: { id: string; me: Me }) {
   const info = useQuery(playlistQuery(id));
   const entries = useQuery(entriesQuery(id));
   const player = usePlayList();
+  // On a TV, Play has focus first, and the playlist isn't changed there (DESIGN.md#states).
+  const playRef = useRef<HTMLButtonElement>(null);
+  const shown = !!info.data && !!entries.data;
+  useEffect(() => {
+    if (shown && onTv()) playRef.current?.focus();
+  }, [shown]);
   const { say, live } = useSay();
   const [note, setNote] = useState<{ text: string; undo?: () => void } | null>(null);
   if (info.error instanceof Failure && info.error.status === 404) return <NothingHere />;
@@ -168,7 +174,7 @@ function Playlist_({ id }: { id: string; me: Me }) {
             </div>
           )}
           <div className="cl-actions">
-            <button type="button" className="cl-play" aria-disabled={works.length === 0 || undefined} onClick={() => works.length > 0 && void playAt(0)}>
+            <button ref={playRef} type="button" className="cl-play" aria-disabled={works.length === 0 || undefined} onClick={() => works.length > 0 && void playAt(0)}>
               <PlayMark />
               {t("page.play")}
             </button>
@@ -180,10 +186,10 @@ function Playlist_({ id }: { id: string; me: Me }) {
             >
               {t("page.shuffle")}
             </Button>
-            <PlaylistMore
+            {!onTv() && <PlaylistMore
               playlist={playlist}
               onDeleted={() => void navigate("/playlists", { replace: true, state: { flash: t("playlist.deleted", { name }) } })}
-            />
+            />}
           </div>
           <p className="cl-note" role="status">
             {note?.text}
@@ -211,7 +217,7 @@ function Playlist_({ id }: { id: string; me: Me }) {
         <OrderedList
           label={t("playlist.listLabel", { name })}
           rows={rows}
-          fixed={playlist.smart}
+          fixed={playlist.smart || onTv()}
           say={say}
           onPlay={(at) => void playAt(at)}
           onMove={async (key, to) => {
