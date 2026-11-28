@@ -95,12 +95,14 @@ pub enum Damage {
 }
 
 impl Damage {
-    /// SQLite's own words for an error it gave, under what sqlx wrapped
-    /// them in; sqlx's own (a column it couldn't decode) as sqlx says them.
+    /// SQLite's or the system's own words, under what sqlx wrapped them
+    /// in; a value sqlx couldn't decode as sqlx says it, which names the
+    /// column.
     fn from_sql(err: &sqlx::Error) -> Self {
         match err {
             sqlx::Error::Database(db) => Self::Unreadable(db.message().to_owned()),
-            err => Self::Unreadable(err.to_string()),
+            sqlx::Error::ColumnDecode { .. } | sqlx::Error::Decode(_) => Self::Unreadable(err.to_string()),
+            err => Self::Unreadable(innermost(err)),
         }
     }
 
