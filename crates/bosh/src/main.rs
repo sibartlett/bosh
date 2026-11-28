@@ -476,6 +476,13 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         let (stop_watching, watching_stopping) = tokio::sync::watch::channel(false);
         let mut watching = tokio::spawn(watcher.run(jobs.clone(), watching_stopping));
         tokio::spawn(send_health_changes(connections.health().changes(), api.hub().clone()));
+        // Before the saved connections open: one opening late wakes the
+        // refreshes waiting for a provider.
+        tokio::spawn(metadata::refresh::hurry_when_a_provider_opens(
+            connections.health().changes(),
+            connections.clone(),
+            jobs.clone(),
+        ));
         tokio::spawn(send_scan_changes(scan_changes, api.hub().clone(), jellyfin.clone()));
         tokio::spawn(send_people_changes(people_changes, api.hub().clone()));
         tokio::spawn(send_works_changes(works_changes, api.hub().clone(), jellyfin.clone()));

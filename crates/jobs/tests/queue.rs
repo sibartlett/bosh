@@ -70,7 +70,12 @@ impl Handler for Scripted {
                 job.queue("test.step", next, Class::New).await.map_err(|err| JobError::retry(err.to_string()))?;
             }
             if job.subject.starts_with("later") {
+                job.checkpoint(b"mark").await?;
                 return Ok(Done::After(Duration::from_secs(60)));
+            }
+            if job.subject.starts_with("keep") {
+                job.checkpoint(b"mark").await?;
+                return Ok(Done::Held(Duration::from_secs(60)));
             }
             Ok(Done::Finished)
         })
@@ -509,6 +514,67 @@ async fn jobs_of_a_kind_waiting_for_later_are_hurried() {
     until("it ran again, before its wait", async || s.handler.log().len() == 4).await;
     let job = jobs.list(1).await.unwrap().remove(0);
     assert_eq!(job.class, Class::Upkeep, "its class stays");
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn a_job_hurried_while_it_runs_doesnt_wait_out_the_wait_it_ends_with() {
+    let s = setup().await;
+    s.handler.holding.lock().unwrap().push("later".into());
+    let jobs = s.jobs();
+    let running = Running::start(&jobs);
+    jobs.queue("test.step", "later", Class::New, false).await.unwrap();
+    until("it started", async || s.handler.log().contains(&"start later".to_owned())).await;
+    // What it waits for came while it ran, perhaps after it looked.
+    assert_eq!(jobs.hurry("test.step", None).await.unwrap(), 0, "none was waiting");
+    s.handler.holding.lock().unwrap().clear();
+    until("it ran again, before its wait", async || {
+        s.handler.log().iter().filter(|line| *line == "done later").count() == 2
+    })
+    .await;
+    // Hurried once: the second run's wait holds.
+    until("it waits", async || jobs.list(1).await.unwrap().first().is_some_and(|j| !j.running)).await;
+    let job = jobs.list(1).await.unwrap().remove(0);
+    assert!(job.not_before > 0, "{job:?}");
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn a_job_hurried_while_it_runs_and_finishes_isnt_run_again() {
+    let s = setup().await;
+    s.handler.holding.lock().unwrap().push("x".into());
+    let jobs = s.jobs();
+    let running = Running::start(&jobs);
+    jobs.queue("test.step", "x", Class::New, false).await.unwrap();
+    until("it started", async || s.handler.log().contains(&"start x".to_owned())).await;
+    jobs.hurry("test.step", None).await.unwrap();
+    s.handler.holding.lock().unwrap().clear();
+    until("it went", async || jobs.list(1).await.unwrap().is_empty()).await;
+    assert_eq!(s.handler.log(), ["start x", "done x"]);
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn a_held_job_goes_on_from_its_checkpoint_and_one_done_for_now_doesnt() {
+    let s = setup().await;
+    let jobs = s.jobs();
+    let running = Running::start(&jobs);
+    jobs.queue("test.step", "keep", Class::New, false).await.unwrap();
+    jobs.queue("test.step", "later", Class::New, false).await.unwrap();
+    until("both ran, and wait", async || {
+        let log = s.handler.log();
+        log.contains(&"done keep".to_owned())
+            && log.contains(&"done later".to_owned())
+            && jobs.list(2).await.unwrap().iter().all(|j| !j.running)
+    })
+    .await;
+    let waiting = jobs.list(2).await.unwrap();
+    assert!(waiting.iter().all(|j| j.class == Class::Upkeep && j.not_before > 0), "{waiting:?}");
+    assert_eq!(jobs.hurry("test.step", None).await.unwrap(), 2);
+    until("both ran again", async || s.handler.log().len() == 8).await;
+    let checkpoints = s.handler.checkpoints.lock().unwrap().clone();
+    assert_eq!(checkpoints.get("keep"), Some(&Some(b"mark".to_vec())), "held: it goes on");
+    assert_eq!(checkpoints.get("later"), Some(&None), "done for now: it starts again");
     running.stop().await;
 }
 

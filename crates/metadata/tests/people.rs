@@ -1114,7 +1114,77 @@ async fn a_refresh_with_no_provider_saved_says_so() {
     let refresher = metadata::Refresher::new(s.catalog.clone(), s.connections.clone());
     let mut refreshed = metadata::Refreshed::default();
     refresher.refresh_library(s.library, None, || false, &mut refreshed).await.unwrap();
-    assert!(refreshed.no_provider && !refreshed.provider_closed, "{refreshed:?}");
+    assert!(refreshed.no_provider, "{refreshed:?}");
+}
+
+#[tokio::test]
+async fn a_refresh_waiting_for_a_provider_is_woken_when_a_saved_one_opens_and_keeps_its_checkpoint() {
+    let s = setup().await;
+    let heat = s.add(1, "Heat", 1995).await;
+    s.run().await;
+    let connection = s.connections.store().list().await.unwrap()[0].id;
+    s.connections.close(connection).await;
+    let change = catalog::LibraryChange { name: None, language: Some(Some("fr".into())), country: None };
+    s.catalog.change_library(s.library, change).await.unwrap().unwrap();
+
+    let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
+    let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(9)));
+    let jobs = jobs::Jobs::builder(context, s.db.clone())
+        .handler(metadata::Refresher::new(s.catalog.clone(), s.connections.clone()))
+        .build();
+    let hurrying = tokio::spawn(metadata::refresh::hurry_when_a_provider_opens(
+        s.connections.health().changes(),
+        s.connections.clone(),
+        jobs.clone(),
+    ));
+    // A run that stopped halfway, in another language: where it got to.
+    metadata::refresh::queue(&jobs, s.library).await.unwrap();
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE jobs SET checkpoint = x'00' WHERE kind = ?1")
+        .bind(metadata::REFRESH)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let runner = jobs.clone();
+    let running = tokio::spawn(async move { runner.run().await.unwrap() });
+    let waiting = async || {
+        jobs.list(10)
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|j| j.kind == metadata::REFRESH)
+            .is_some_and(|j| !j.running && j.not_before > 0)
+    };
+    for _ in 0..500 {
+        if waiting().await {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert!(waiting().await, "it waits for a provider");
+    let checkpoint: Option<Vec<u8>> = sqlx::query_scalar("SELECT checkpoint FROM jobs WHERE kind = ?1")
+        .bind(metadata::REFRESH)
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    assert_eq!(checkpoint, Some(vec![0]), "where it got to is kept");
+
+    // Opened by the health check's retry, say: nothing queues it again.
+    s.connections.open(connection).await.unwrap();
+    let title = async || -> String {
+        sqlx::query_scalar("SELECT title FROM works WHERE id = ?1").bind(heat).fetch_one(s.db.read()).await.unwrap()
+    };
+    for _ in 0..500 {
+        if title().await == "Heat, la traque" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert_eq!(title().await, "Heat, la traque", "the provider opening wakes it");
+    jobs.stop();
+    tokio::time::timeout(std::time::Duration::from_secs(15), running).await.unwrap().unwrap();
+    hurrying.abort();
 }
 
 #[tokio::test]
@@ -1154,25 +1224,17 @@ async fn a_refresh_without_a_provider_waits_until_one_is_added() {
     until_parked_after(0).await;
     let first = parked().await.unwrap();
 
-    // Saved but not open: looked for again within the hour.
-    let refresher = metadata::Refresher::new(s.catalog.clone(), s.connections.clone());
-    let mut refreshed = metadata::Refreshed::default();
-    refresher.refresh_library(s.library, None, || false, &mut refreshed).await.unwrap();
-    assert!(refreshed.no_provider && refreshed.provider_closed, "saved, but not open: {refreshed:?}");
-    clock.advance(metadata::refresh::PROVIDER_CLOSED_WAIT - std::time::Duration::from_secs(1));
+    // Saved but not open: it waits as long as with none saved, as the
+    // connection opening wakes it.
+    clock.advance(std::time::Duration::from_secs(60 * 60));
     jobs.wake();
     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    assert_eq!(parked().await, Some(first), "not before the hour");
-    clock.advance(std::time::Duration::from_secs(1));
-    jobs.wake();
-    until_parked_after(first).await;
+    assert_eq!(parked().await, Some(first), "not after the hour");
 
     // The library's language changing again wakes it at once.
-    let second = parked().await.unwrap();
     clock.advance(std::time::Duration::from_secs(1));
     metadata::refresh::queue(&jobs, s.library).await.unwrap();
-    until_parked_after(second).await;
-
+    until_parked_after(first).await;
     s.connections.open(connection).await.unwrap();
     metadata::queue_all(&jobs, jobs::Class::Waiting).await.unwrap();
     let title = async || -> String {

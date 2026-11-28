@@ -447,18 +447,6 @@ pub async fn provider(connections: &Connections) -> Result<Option<Arc<dyn Metada
     Ok(offline)
 }
 
-/// Whether a TMDB connection is saved as a metadata provider, open or
-/// not: one that isn't open yet (the server starting, or it couldn't open
-/// and is tried again) will be.
-pub async fn provider_saved(connections: &Connections) -> Result<bool, StoreError> {
-    Ok(connections
-        .store()
-        .list()
-        .await?
-        .iter()
-        .any(|info| info.integration == "tmdb" && info.roles.contains(&Role::MetadataProvider)))
-}
-
 /// The language a provider is asked in, as TMDB takes it: the library's
 /// language and region, with its country where the tag names no region
 /// (`en` and `US` as `en-US`, `zh-Hant` and `TW` as `zh-TW`).

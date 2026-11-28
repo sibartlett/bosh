@@ -12,17 +12,16 @@
 //! (overview.md#work-and-the-scheduler): it gives way to anyone waiting,
 //! and goes on from where it stopped. A work also in a library of
 //! another language or country is left as it is, as its text is one row
-//! for both. Without a provider to ask, the run waits until one is added
-//! or changed ([`crate::queue_all`] hurries it), or a week as a backstop;
-//! an hour when one is saved but not open yet (the server starting, or it
-//! couldn't open and is tried again), as nothing hurries it then.
-//! Not yet: refreshing on a schedule, or when asked.
+//! for both. Without a provider to ask, the run waits, keeping where it
+//! got to, until one is added or changed ([`crate::queue_all`] hurries
+//! it) or one saved opens ([`hurry_when_a_provider_opens`]), or a week as
+//! a backstop. Not yet: refreshing on a schedule, or when asked.
 
 use std::sync::Arc;
 
 use catalog::{Catalog, CatalogError, MatchedWork, Metadata, Written};
 use futures_util::{StreamExt, stream};
-use integrations::{Connections, StoreError};
+use integrations::{Connections, Health, HealthChange, Role, StoreError};
 use jobs::{BoxFuture, Claim, Class, Done, Handler, JobCx, JobError};
 use metadata_api::{MetadataProvider, Movie, ProviderError};
 use uuid::Uuid;
@@ -35,10 +34,9 @@ pub const REFRESH: &str = "metadata.refresh";
 /// Works read from the catalog at a time.
 const BATCH: u32 = 32;
 /// How long a run that found no provider to ask waits to try again, if
-/// adding one doesn't wake it first ([`crate::queue_all`]).
+/// adding one ([`crate::queue_all`]) or one opening
+/// ([`hurry_when_a_provider_opens`]) doesn't wake it first.
 pub const NO_PROVIDER_WAIT: std::time::Duration = std::time::Duration::from_secs(7 * 24 * 60 * 60);
-/// How long a run waits when a provider is saved but isn't open yet.
-pub const PROVIDER_CLOSED_WAIT: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 /// Works asked of the provider at once; its budget holds the rest.
 const AT_ONCE: usize = 8;
 
@@ -72,8 +70,6 @@ pub struct Refreshed {
     pub asked_in: String,
     /// There's no open TMDB connection: nothing was asked.
     pub no_provider: bool,
-    /// Of those, one is saved, but isn't open yet.
-    pub provider_closed: bool,
     /// It stopped early, as asked.
     pub stopped: bool,
 }
@@ -140,12 +136,6 @@ impl Refresher {
         }
         let Some(provider) = crate::provider(&self.connections).await? else {
             refreshed.no_provider = true;
-            // Unknown, it's taken as none: a wait, not a failure, which
-            // adding one wakes.
-            refreshed.provider_closed = crate::provider_saved(&self.connections).await.unwrap_or_else(|err| {
-                tracing::warn!("the saved connections can't be read: {err}");
-                false
-            });
             return Ok(());
         };
         let provider = provider.as_ref();
@@ -265,6 +255,41 @@ pub async fn queue(jobs: &jobs::Jobs, library: Uuid) -> Result<(), db::DbError> 
     Ok(())
 }
 
+/// Hurries the refreshes waiting for a provider ([`NO_PROVIDER_WAIT`])
+/// each time a TMDB connection comes online, from `changes` (the health
+/// board's, taken before the saved connections open): one saved that
+/// opens late (the server starting, or it couldn't open and the health
+/// check tried it again) wakes them. Returns when `changes` closes.
+pub async fn hurry_when_a_provider_opens(
+    mut changes: tokio::sync::broadcast::Receiver<HealthChange>,
+    connections: Connections,
+    jobs: jobs::Jobs,
+) {
+    use tokio::sync::broadcast::error::RecvError;
+    loop {
+        let online = match changes.recv().await {
+            Ok(HealthChange { connection, health: Some(Health::Online | Health::Degraded { .. }) }) => {
+                match connections.store().get(connection).await {
+                    Ok(Some(info)) => info.integration == "tmdb" && info.roles.contains(&Role::MetadataProvider),
+                    Ok(None) => false,
+                    // Unknown, it's taken as one: a hurry costs a look.
+                    Err(err) => {
+                        tracing::warn!(%connection, "the connection can't be read: {err}");
+                        true
+                    }
+                }
+            }
+            Ok(_) => false,
+            // Changes missed: one may have opened.
+            Err(RecvError::Lagged(_)) => true,
+            Err(RecvError::Closed) => return,
+        };
+        if online && let Err(err) = jobs.hurry(REFRESH, None).await {
+            tracing::warn!("refreshes waiting for a provider can't be hurried: {err}");
+        }
+    }
+}
+
 impl Handler for Refresher {
     fn kind(&self) -> &'static str {
         REFRESH
@@ -310,10 +335,10 @@ impl Handler for Refresher {
             }
             if refreshed.no_provider {
                 // The language changed all the same: once there's a
-                // provider, the works follow it. Adding one wakes this;
-                // one opening that was saved already doesn't.
-                let wait = if refreshed.provider_closed { PROVIDER_CLOSED_WAIT } else { NO_PROVIDER_WAIT };
-                return Ok(Done::After(wait));
+                // provider, the works follow it, going on from where a run
+                // that stopped got to. Adding one wakes this, as does one
+                // saved opening.
+                return Ok(Done::Held(NO_PROVIDER_WAIT));
             }
             Ok(Done::Finished)
         })

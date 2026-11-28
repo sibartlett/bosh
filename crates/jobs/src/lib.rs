@@ -128,6 +128,10 @@ pub enum Done {
     /// upkeep (no one waits for it now): a scan that found files still
     /// being written.
     After(Duration),
+    /// It can't go on for now, as what it needs isn't there (a provider
+    /// to ask), and goes on from its checkpoint after this long, as
+    /// upkeep: [`Done::After`], keeping the checkpoint.
+    Held(Duration),
 }
 
 /// A job failed.
@@ -370,10 +374,12 @@ impl Jobs {
     }
 
     /// Lets every job of `kind` (for `subject`, if given) waiting out its
-    /// [`Done::After`] run without that wait, as when what it waited for
-    /// has come. One waiting out a failure keeps its wait, its class
-    /// stays, and one running isn't run again (queue it for that). Returns
-    /// how many there were.
+    /// [`Done::After`] or [`Done::Held`] run without that wait, as when
+    /// what it waited for has come. One waiting out a failure keeps its
+    /// wait, and its class stays. One running isn't run again if its run
+    /// finishes (queue it for that), but if the run ends waiting, it runs
+    /// again at once: it may have looked before what it waits for came.
+    /// Returns how many were waiting.
     pub async fn hurry(&self, kind: &str, subject: Option<&str>) -> Result<u64, DbError> {
         let hurried = store::hurry(&self.inner.db, kind, subject).await?;
         self.inner.wake.notify_one();
@@ -812,7 +818,8 @@ impl Jobs {
         let written = match &ended.result {
             Ok(Done::Finished) => store::finished(db, ended.id, now).await,
             Ok(Done::Stopped) => store::stopped(db, ended.id).await,
-            Ok(Done::After(delay)) => store::after(db, ended.id, now.saturating_add(ms(*delay)), now).await,
+            Ok(Done::After(delay)) => store::after(db, ended.id, now.saturating_add(ms(*delay)), now, false).await,
+            Ok(Done::Held(delay)) => store::after(db, ended.id, now.saturating_add(ms(*delay)), now, true).await,
             Err(err) => {
                 let attempts = ended.attempts.saturating_add(1);
                 if err.retry && attempts < ATTEMPTS {
