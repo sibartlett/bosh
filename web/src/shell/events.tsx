@@ -153,10 +153,11 @@ export function Events({ profile, children }: { profile: string; children: React
         case "works_changed":
           // Their titles, pictures and credits, wherever they show, and
           // what's left waiting for a match: of every library when it
-          // names none (pictures fetched); and each library's count of works.
+          // names none (pictures fetched); and, for a library named, each
+          // library's count of works (pictures change no count).
           void client.invalidateQueries({ queryKey: ["home"] });
-          void client.invalidateQueries({ queryKey: ["libraries"], exact: true });
           if (typeof library === "string") {
+            void client.invalidateQueries({ queryKey: ["libraries"], exact: true });
             void client.invalidateQueries({ queryKey: ["works", library], exact: true });
             void client.invalidateQueries({ queryKey: ["works", library, "filtered"] });
             void client.invalidateQueries({ queryKey: ["scan", library] });

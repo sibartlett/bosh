@@ -192,7 +192,7 @@ export function AskFirst(props: {
               </Button>
             )}
             <Button kind="secondary" onClick={close} disabled={Boolean(props.busy)} ref={cancel}>
-              {t("settings:cancel")}
+              {props.over ? t("settings:closeDialog") : t("settings:cancel")}
             </Button>
           </>
         }

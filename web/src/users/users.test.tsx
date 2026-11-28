@@ -494,6 +494,7 @@ test("withdrawing an invitation used meanwhile says so for the administrator, an
   expect(await screen.findByText("No invitation is waiting.")).toBeTruthy();
   // Nothing's left to withdraw: only the way out.
   expect(within(dialog).queryByRole("button", { name: "Withdraw it" })).toBeNull();
+  expect(within(dialog).getByRole("button", { name: "Close" })).toBeTruthy();
 });
 
 test("the copy line is worded as it's drawn, so a new language words it again (#206)", async () => {

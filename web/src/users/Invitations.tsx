@@ -195,7 +195,8 @@ function Withdraw({ invitation, onClose }: { invitation: Invitation; onClose: ()
       confirm={t("invitations.askConfirm")}
       busy={withdraw.isPending && t("invitations.withdrawing")}
       error={withdraw.error}
-      over={withdraw.error instanceof Failure && withdraw.error.reason === "invitation_gone"}
+      // Used meanwhile, or gone: trying again can't withdraw it.
+      over={withdraw.error instanceof Failure && (withdraw.error.reason === "invitation_gone" || withdraw.error.status === 404)}
       onConfirm={() => withdraw.mutate()}
       onCancel={() => {
         withdraw.reset();
@@ -523,11 +524,12 @@ function InviteAge(props: { draft: Draft; systems: RatingSystem[]; error?: strin
           means={t("new.birthdayMeans")}
           above={() => false}
           main={null}
-          onChange={(value, words) => {
+          onChange={(value) => {
             if (value.how !== "birthday") return;
             props.onChange({ month: value.month, year: value.year });
             // A month still to come this year moves the year back: said, as nothing's saved yet.
-            if (words) say(t("new.yearMoved", { year: value.year, month: date(Date.UTC(2000, value.month - 1, 1), { month: "long", timeZone: "UTC" }) }));
+            const now = thisMonth();
+            if (draft.year === now.year && value.year === now.year - 1 && value.month > now.month) say(t("new.yearMoved", { year: value.year, month: date(Date.UTC(2000, value.month - 1, 1), { month: "long", timeZone: "UTC" }) }));
           }}
         />
       )}
