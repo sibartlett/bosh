@@ -43,7 +43,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, UNIX_EPOCH};
 
 use catalog::{
-    Catalog, CatalogError, CloseCall, CopyLengths, MatchCandidate, Metadata, NewArtwork, NewCredit, Unmatched, Written,
+    Catalog, CatalogError, CloseCall, CopyLengths, MatchCandidate, Metadata, NewArtwork, NewCredit, Rechecked,
+    Unmatched, Written,
 };
 use context::Context;
 use futures_util::{StreamExt, stream};
@@ -132,6 +133,11 @@ pub struct Matched {
     pub held: usize,
     /// Works matched before that took their credits.
     pub credited: usize,
+    /// Close calls decided again now their copy's runtime is known: the
+    /// same movie confirmed, kept with what was learned of the runtimes
+    /// (none could be taken, or another was but not for the runtime), or
+    /// another matched instead (counted in `matched` too).
+    pub revisited: usize,
     /// There's no open TMDB connection: nothing was asked.
     pub no_provider: bool,
     /// It stopped early, as asked.
@@ -143,7 +149,7 @@ pub struct Matched {
 impl Matched {
     /// Works it changed, in any way.
     fn changes(&self) -> usize {
-        self.matched + self.merged + self.waiting + self.credited
+        self.matched + self.merged + self.waiting + self.credited + self.revisited
     }
 }
 
@@ -351,7 +357,118 @@ impl Matcher {
                 return Err(err);
             }
         }
+        self.revisit_in(provider, library, &detail.language, country, stop, matched).await?;
         self.credit_in(provider, library, stop, matched).await
+    }
+
+    /// Decides again the close calls in `library` settled without the
+    /// copy's runtime while the probe was yet to read its files, now it
+    /// has (scanning.md#needs-a-match), as they'd have been decided with
+    /// it: the same movie stays (a sure match now, or a close call still),
+    /// and another is matched instead, as matching would have.
+    async fn revisit_in(
+        &self,
+        provider: &dyn MetadataProvider,
+        library: Uuid,
+        library_language: &str,
+        country: &str,
+        stop: &impl Fn() -> bool,
+        matched: &mut Matched,
+    ) -> Result<(), MatchError> {
+        let own = provider.provider();
+        let language = provider_language(library_language, country);
+        let mut after = None;
+        loop {
+            if stop() {
+                matched.stopped = true;
+                return Ok(());
+            }
+            let calls = self.catalog.close_calls_to_revisit(library, after, BATCH).await?;
+            let Some(last) = calls.last() else {
+                return Ok(());
+            };
+            after = Some(last.work);
+            let (calls, language, catalog, now) = (&calls, language.as_str(), &self.catalog, self.now_ms());
+            let outcomes: Vec<(usize, Result<Outcome, MatchError>)> = stream::iter(0..calls.len())
+                .map(|n| async move {
+                    let Some(call) = calls.get(n).filter(|call| call.provider == own && call.chosen.is_some()) else {
+                        return (n, Ok(Outcome::Unreadable));
+                    };
+                    // Searched for as it was, its ids from the provider
+                    // aside: what its files' names say.
+                    let work = Unmatched {
+                        id: call.work,
+                        kind: "movie".to_owned(),
+                        title: call.title.clone(),
+                        year: call.year,
+                        ids: Vec::new(),
+                        revision: call.revision,
+                        added: 0,
+                    };
+                    (n, identify(provider, catalog, &work, language, now).await)
+                })
+                .buffer_unordered(AT_ONCE)
+                .collect()
+                .await;
+            let mut failed = None;
+            for (n, outcome) in outcomes {
+                let Some(call) = calls.get(n) else { continue };
+                let chosen = call.chosen.as_deref();
+                let same = |movie: &Movie| movie.ids.iter().any(|(p, id)| *p == own && Some(id.as_str()) == chosen);
+                let (work, revision) = (call.work, call.revision);
+                let written = match outcome {
+                    Ok(Outcome::Found(movie, close)) if same(&movie) => {
+                        self.catalog.close_call_rechecked(work, revision, Rechecked::Confirmed(close.as_ref())).await?
+                    }
+                    // Another, singled out by the copy's runtime, or taken
+                    // over the one matched as the runtime ruled that out: as
+                    // matching would have taken it with the runtime known.
+                    Ok(Outcome::Found(movie, Some(close))) if by_runtime(&close, chosen) => {
+                        let found =
+                            Metadata { language: Some(library_language.to_owned()), ..metadata(&movie, country) };
+                        let asked = (call.title.as_str(), call.year);
+                        let written =
+                            self.catalog.rematch_close_call(work, revision, own, &found, &close, asked).await?;
+                        if written == Written::Matched {
+                            matched.matched += 1;
+                        }
+                        written != Written::Stale
+                    }
+                    // Another, but not for the runtime (the provider's votes
+                    // or order moved meanwhile): that's no reason to change
+                    // it. What's learned of the runtimes is kept.
+                    Ok(Outcome::Found(_, close)) => {
+                        let known: Vec<MatchCandidate> = close
+                            .map(|close| std::iter::once(close.chosen).chain(close.runners_up).collect())
+                            .unwrap_or_default();
+                        self.catalog.close_call_rechecked(work, revision, Rechecked::Kept(&known)).await?
+                    }
+                    // Still waiting for the probe: at the next run.
+                    Ok(Outcome::Later) => false,
+                    // None can be taken now (the runtime rules them all
+                    // out, say): it stays, for the owner, with what's learned.
+                    Ok(Outcome::Waiting(known)) => {
+                        self.catalog.close_call_rechecked(work, revision, Rechecked::Kept(&known)).await?
+                    }
+                    // Not decided again (another provider's, or an answer
+                    // that can't be read): it stays, and isn't counted.
+                    Ok(Outcome::Unreadable) => {
+                        self.catalog.close_call_rechecked(work, revision, Rechecked::Kept(&[])).await?;
+                        false
+                    }
+                    Err(err) => {
+                        failed = failed.or(Some(err));
+                        false
+                    }
+                };
+                if written {
+                    matched.revisited += 1;
+                }
+            }
+            if let Some(err) = failed {
+                return Err(err);
+            }
+        }
     }
 
     /// Asks again for the movies in `library` matched before credits and
@@ -447,18 +564,6 @@ pub async fn provider(connections: &Connections) -> Result<Option<Arc<dyn Metada
     Ok(offline)
 }
 
-/// Whether a TMDB connection is saved as a metadata provider, open or
-/// not: one that isn't open yet (the server starting, or it couldn't open
-/// and is tried again) will be.
-pub async fn provider_saved(connections: &Connections) -> Result<bool, StoreError> {
-    Ok(connections
-        .store()
-        .list()
-        .await?
-        .iter()
-        .any(|info| info.integration == "tmdb" && info.roles.contains(&Role::MetadataProvider)))
-}
-
 /// The language a provider is asked in, as TMDB takes it: the library's
 /// language and region, with its country where the tag names no region
 /// (`en` and `US` as `en-US`, `zh-Hant` and `TW` as `zh-TW`).
@@ -541,6 +646,14 @@ fn waits_for_probe(lengths: &CopyLengths, now: i64) -> bool {
         && lengths.probing_since.is_some_and(|since| since <= now && now.saturating_sub(since) < wait)
 }
 
+/// Whether deciding a close call again with the copy's runtime took
+/// another movie for the runtime: settled by it, or over `chosen`, the one
+/// matched, which the runtime ruled out.
+fn by_runtime(close: &CloseCall, chosen: Option<&str>) -> bool {
+    close.settled == score::Settled::Runtime.name()
+        || close.runners_up.iter().any(|c| Some(c.id.as_str()) == chosen && c.ruled_out)
+}
+
 /// What a search found.
 enum Searched {
     /// The provider's id of the one to take; the close call it was, if it
@@ -606,26 +719,34 @@ async fn search(
     }
     let runtime = |id: &str| known.get(id).and_then(|movie| movie.runtime);
     let copy = score::Known { durations: &durations };
+    let agrees = |c: &MovieCandidate| {
+        runtime(&c.id)
+            .filter(|_| !durations.is_empty())
+            .map(|minutes| durations.iter().any(|ms| score::runtime_near(*ms, minutes)))
+    };
+    let ruling = score::RuledOut::of(&work.title, year, &candidates, &|c| agrees(c));
+    // Kept with its runtime, whether it agrees, and whether that ruled it
+    // out.
+    let kept = |s: &score::Scored<'_>| MatchCandidate {
+        runtime_agrees: agrees(s.candidate),
+        ruled_out: ruling.rules_out(agrees(s.candidate)),
+        ..candidate_with(s, runtime(&s.candidate.id))
+    };
     let found = match score::decide(&work.title, year, &candidates, copy, &runtime) {
         Decision::Take(found) => (found.id.clone(), None),
         Decision::Close(found, call) => {
-            let runtimes = |c: &MovieCandidate| runtime(&c.id);
             let close = CloseCall {
                 settled: call.settled.name().to_owned(),
-                chosen: candidate_with(&score::explained(&work.title, year, found), runtimes(found)),
-                runners_up: call
-                    .runners_up
-                    .iter()
-                    .take(CANDIDATES_KEPT)
-                    .map(|s| candidate_with(s, runtimes(s.candidate)))
-                    .collect(),
+                chosen: kept(&score::explained(&work.title, year, found)),
+                runners_up: call.runners_up.iter().take(CANDIDATES_KEPT).map(kept).collect(),
+                // Settled without the runtime, as the probe was yet to
+                // read it: decided again once it has.
+                revisit: durations.is_empty() && call.settled.without_runtime(),
             };
             (found.id.clone(), Some(Box::new(close)))
         }
         Decision::Unsure(scored) => {
-            return Ok(Searched::Waiting(
-                scored.iter().take(CANDIDATES_KEPT).map(|s| candidate_with(s, runtime(&s.candidate.id))).collect(),
-            ));
+            return Ok(Searched::Waiting(scored.iter().take(CANDIDATES_KEPT).map(kept).collect()));
         }
     };
     Ok(Searched::Found { id: found.0, close: found.1, known })
@@ -637,6 +758,8 @@ fn candidate_with(scored: &score::Scored<'_>, runtime: Option<u32>) -> MatchCand
     MatchCandidate {
         votes: Some(i64::from(scored.candidate.votes)),
         runtime: runtime.map(i64::from),
+        runtime_agrees: None,
+        ruled_out: false,
         id: scored.candidate.id.clone(),
         title: scored.candidate.title.clone(),
         year: scored.candidate.year.map(i64::from),
@@ -737,7 +860,7 @@ impl Handler for Matcher {
                 Ok(matched) => matched,
                 Err(err) => return Err(JobError::retry(err.to_string())),
             };
-            if matched.matched + matched.merged + matched.waiting + matched.credited > 0 {
+            if matched.changes() > 0 {
                 tracing::info!(
                     subject = job.subject,
                     matched = matched.matched,
@@ -746,6 +869,7 @@ impl Handler for Matcher {
                     stale = matched.stale,
                     held = matched.held,
                     credited = matched.credited,
+                    revisited = matched.revisited,
                     "works were matched"
                 );
             }
@@ -769,6 +893,26 @@ impl Handler for Matcher {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn candidate(id: &str, ruled_out: bool) -> MatchCandidate {
+        MatchCandidate { id: id.into(), ruled_out, ..MatchCandidate::default() }
+    }
+
+    #[test]
+    fn a_close_call_decided_again_takes_another_only_for_the_runtime() {
+        let call = |settled: &str, runners_up: Vec<MatchCandidate>| CloseCall {
+            settled: settled.into(),
+            chosen: candidate("new", false),
+            runners_up,
+            revisit: false,
+        };
+        assert!(by_runtime(&call("runtime", vec![candidate("old", false)]), Some("old")));
+        // The one matched was ruled out by the runtime; another won by votes.
+        assert!(by_runtime(&call("votes", vec![candidate("old", true)]), Some("old")));
+        // The votes moved, and the runtime said nothing of the one matched.
+        assert!(!by_runtime(&call("votes", vec![candidate("old", false)]), Some("old")));
+        assert!(!by_runtime(&call("popularity", vec![candidate("other", true)]), Some("old")));
+    }
 
     #[test]
     fn the_provider_is_asked_in_the_librarys_language_and_country() {

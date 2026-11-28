@@ -220,6 +220,26 @@ test("one taken by its title alone says how far off its year is", async () => {
   expect(said({ settled: "votes", chosen, runners_up: [off("a", 300, 2), off("b", 5000, 10)] })).toContain("900, against 300.");
 });
 
+test("a candidate the runtime ruled out isn't what the votes were against", async () => {
+  const { settledText } = await import("./attention");
+  const ruledOut = { ...wish.runners_up[0], id: "77", votes: 9000, runtime: 40, runtime_agrees: false, ruled_out: true };
+  const item = { ...wish, chosen: { ...wish.chosen, runtime: 92, runtime_agrees: true }, runners_up: [ruledOut, wish.runners_up[1]] };
+  expect(settledText(item as typeof wish)).toBe("It has the most votes on TMDB: 2,400, against 1.");
+  signedIn({ "GET /api/v1/libraries/close-calls": () => waiting([item]) });
+  start("/settings/libraries/match");
+  const others = await screen.findByRole("list", { name: "The others that came close to Wish (2023)" });
+  // Set apart by its runtime, not its votes.
+  expect(within(others).getAllByRole("listitem")[0]?.textContent).toContain("40 min");
+  expect(within(others).getAllByRole("listitem")[0]?.textContent).not.toContain("9,000");
+  // When no runtime agreed, none was ruled out: the votes went on among them all.
+  const noneNear = {
+    ...item,
+    chosen: { ...item.chosen, runtime_agrees: false },
+    runners_up: [{ ...ruledOut, votes: 1000, ruled_out: undefined }],
+  };
+  expect(settledText(noneNear as typeof wish)).toBe("It has the most votes on TMDB: 2,400, against 1,000.");
+});
+
 test("saying a close call is right takes it off, said where it was", async () => {
   let kept = false;
   const sent = signedIn({

@@ -1,0 +1,86 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.id AS \"id!: Uuid\", w.revision, c.asked_title AS \"title!: String\", c.asked_year, c.provider,\n                      c.chosen\n               FROM match_close_calls c JOIN works w ON w.id = c.work_id\n               JOIN library_works lw ON lw.work_id = w.id AND lw.library_id = ?1\n               WHERE c.revisit = 1 AND c.asked_title IS NOT NULL AND w.kind = 'movie' AND w.origin = 'provider'\n                 AND (?2 IS NULL OR w.id > ?2)\n                 AND EXISTS (SELECT 1 FROM copies p WHERE p.work_id = w.id AND p.duration IS NOT NULL)\n                 AND NOT EXISTS (SELECT 1 FROM copies p WHERE p.work_id = w.id AND p.work_by_owner = 1)\n               ORDER BY w.id LIMIT ?3",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "revision",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "revision"
+          }
+        }
+      },
+      {
+        "name": "title!: String",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "match_close_calls",
+            "name": "asked_title"
+          }
+        }
+      },
+      {
+        "name": "asked_year",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "match_close_calls",
+            "name": "asked_year"
+          }
+        }
+      },
+      {
+        "name": "provider",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "match_close_calls",
+            "name": "provider"
+          }
+        }
+      },
+      {
+        "name": "chosen",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "match_close_calls",
+            "name": "chosen"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      true,
+      false,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "211ab81333fe2a0173f129d3d5466af710616a2069f0b935d41ea2c501b91788"
+}

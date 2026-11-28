@@ -325,6 +325,13 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         if let Err(err) = catalog.key_editions().await {
             tracing::error!("copies' editions can't be keyed again: {err}");
         }
+        // Watched dates ahead of the clock, from before it was put back:
+        // they'd hold new plays out of Continue Watching until it caught up.
+        match catalog.date_no_mark_ahead().await {
+            Ok(0) => {}
+            Ok(marks) => tracing::info!(marks, "watched dates ahead of the clock were put back as now"),
+            Err(err) => tracing::error!("watched dates ahead of the clock can't be put back: {err}"),
+        }
         // What each profile may see and play (accounts.md#limits): the
         // Jellyfin-compatible API and casting ask it as the server's API
         // does.
@@ -476,6 +483,13 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         let (stop_watching, watching_stopping) = tokio::sync::watch::channel(false);
         let mut watching = tokio::spawn(watcher.run(jobs.clone(), watching_stopping));
         tokio::spawn(send_health_changes(connections.health().changes(), api.hub().clone()));
+        // Before the saved connections open: one opening late wakes the
+        // refreshes waiting for a provider.
+        tokio::spawn(metadata::refresh::hurry_when_a_provider_opens(
+            connections.health().changes(),
+            connections.clone(),
+            jobs.clone(),
+        ));
         tokio::spawn(send_scan_changes(scan_changes, api.hub().clone(), jellyfin.clone()));
         tokio::spawn(send_people_changes(people_changes, api.hub().clone()));
         tokio::spawn(send_works_changes(works_changes, api.hub().clone(), jellyfin.clone()));

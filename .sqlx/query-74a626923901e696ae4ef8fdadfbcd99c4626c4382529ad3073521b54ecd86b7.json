@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE progress SET updated = CASE WHEN updated <= ?4 THEN ?3 ELSE ?5 END, seq = ?6\n                 WHERE profile_id = ?1 AND work_id = ?2 AND updated > ?3 AND updated <= ?7",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "74a626923901e696ae4ef8fdadfbcd99c4626c4382529ad3073521b54ecd86b7"
+}

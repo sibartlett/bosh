@@ -146,6 +146,14 @@ pub enum Settled {
 }
 
 impl Settled {
+    /// Whether it's settled without the copy's runtime by what the runtime
+    /// comes before: votes, popularity, the provider's order, or, taken by
+    /// the title alone, the year. Known, the runtime could have settled it
+    /// otherwise.
+    pub fn without_runtime(self) -> bool {
+        matches!(self, Self::Year | Self::Votes | Self::Popularity | Self::Order)
+    }
+
     /// Its name in the catalog and the API: `score`, `title`, `runtime`,
     /// `year`, `votes`, `popularity` or `order`.
     pub fn name(self) -> &'static str {
@@ -293,6 +301,36 @@ fn runtime_agrees(candidate: &MovieCandidate, copy: Known<'_>, runtime: &dyn Fn(
         return None;
     }
     runtime(&candidate.id).map(|minutes| copy.durations.iter().any(|ms| runtime_near(*ms, minutes)))
+}
+
+/// Whether a candidate whose runtime disagrees with the copy's was ruled
+/// out by it, as [`decide`] goes: among those that scored best, only when
+/// another's runtime agrees (when none does, they all go on to the
+/// votes); taken by the title alone ([`by_title`]), always. `agrees` is
+/// asked of every candidate, so it should know the runtimes of those
+/// [`tied`] gives alone, as matching asks for no others.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RuledOut(bool);
+
+impl RuledOut {
+    /// For a work titled `title`, of `year`, among `candidates`; `agrees`
+    /// says whether a candidate's runtime is near the copy's, where both
+    /// are known.
+    pub fn of(
+        title: &str,
+        year: Option<i32>,
+        candidates: &[MovieCandidate],
+        agrees: &dyn Fn(&MovieCandidate) -> Option<bool>,
+    ) -> Self {
+        let best = scored(title, year, candidates).first().map_or(i64::MIN, |s| s.score);
+        let by_title = year.is_some() && best < TAKE_AT;
+        Self(by_title || candidates.iter().any(|c| agrees(c) == Some(true)))
+    }
+
+    /// Whether a candidate whose runtime `agrees` so was ruled out.
+    pub fn rules_out(self, agrees: Option<bool>) -> bool {
+        self.0 && agrees == Some(false)
+    }
 }
 
 /// With a year, when none of `scored` can be taken by its score: one with
@@ -771,5 +809,21 @@ mod tests {
         let mut amelie = movie("194", "Amélie", Some(2001));
         amelie.original_title = Some("Le Fabuleux Destin d'Amélie Poulain".into());
         assert_eq!(taken(&decide("Le Fabuleux Destin d'Amelie Poulain", Some(2001), &[amelie])), Some("194"));
+    }
+
+    #[test]
+    fn a_runtime_off_rules_a_candidate_out_only_where_decide_would() {
+        let wish = [rated("1", "Wish", Some(2023), 2400, 4.0), rated("2", "Wish", Some(2023), 3, 5.0)];
+        let agrees_with = |near: &'static str| move |c: &MovieCandidate| Some(c.id == near);
+        // Tied at the top: off is ruled out when another agrees, not when
+        // none does.
+        assert!(RuledOut::of("Wish", Some(2023), &wish, &agrees_with("2")).rules_out(Some(false)));
+        let none = RuledOut::of("Wish", Some(2023), &wish, &|_| Some(false));
+        assert!(!none.rules_out(Some(false)));
+        // Taken by its title alone: off is always ruled out; unknown never.
+        let beast = [rated("1", "Beast", Some(2024), 900, 9.0), rated("2", "Beast", Some(2016), 50, 1.0)];
+        let by_title = RuledOut::of("Beast", Some(2026), &beast, &|_| Some(false));
+        assert!(by_title.rules_out(Some(false)));
+        assert!(!by_title.rules_out(None));
     }
 }

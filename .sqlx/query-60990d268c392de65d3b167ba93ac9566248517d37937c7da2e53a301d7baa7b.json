@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT w.id AS \"id!: Uuid\", w.title, w.year, lw.library_id AS \"library!: Uuid\", l.name AS library_name,\n                      c.decided, c.provider, c.settled, c.chosen, c.runners_up\n               FROM match_close_calls c JOIN works w ON w.id = c.work_id\n               JOIN library_works lw ON lw.work_id = w.id JOIN libraries l ON l.id = lw.library_id\n               WHERE w.origin = 'provider' AND (?1 IS NULL OR lw.library_id = ?1)\n               ORDER BY c.decided DESC, w.id DESC, l.name, l.id",
+  "query": "SELECT w.id AS \"id!: Uuid\", w.title, w.year, lw.library_id AS \"library!: Uuid\", l.name AS library_name,\n                      c.decided, c.provider, c.settled, c.chosen, c.runners_up, c.revisit AS \"revisit: bool\"\n               FROM match_close_calls c JOIN works w ON w.id = c.work_id\n               JOIN library_works lw ON lw.work_id = w.id JOIN libraries l ON l.id = lw.library_id\n               WHERE w.origin = 'provider' AND (?1 IS NULL OR lw.library_id = ?1)\n               ORDER BY c.decided DESC, w.id DESC, l.name, l.id",
   "describe": {
     "columns": [
       {
@@ -112,6 +112,17 @@
             "name": "runners_up"
           }
         }
+      },
+      {
+        "name": "revisit: bool",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "match_close_calls",
+            "name": "revisit"
+          }
+        }
       }
     ],
     "parameters": {
@@ -127,8 +138,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "70436d17888148f341e394f0dea23201dd113069d3f23ac8614571881c7640d7"
+  "hash": "60990d268c392de65d3b167ba93ac9566248517d37937c7da2e53a301d7baa7b"
 }

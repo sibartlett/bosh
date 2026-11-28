@@ -98,6 +98,14 @@ pub(crate) struct CandidateInfo {
     /// Its runtime in minutes, where matching asked for it.
     #[serde(skip_serializing_if = "Option::is_none")]
     runtime: Option<u32>,
+    /// Whether that runtime is near the copy's, where both were known when
+    /// matching decided.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    runtime_agrees: Option<bool>,
+    /// The copy's runtime ruled it out, whatever else it has (its votes,
+    /// say): what set it apart was its runtime. Omitted when it didn't.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    ruled_out: bool,
 }
 
 /// Why a candidate scored as it did.
@@ -138,6 +146,8 @@ impl CandidateInfo {
             reasons,
             votes: None,
             runtime: None,
+            runtime_agrees: None,
+            ruled_out: false,
         }
     }
 
@@ -170,6 +180,8 @@ impl CandidateInfo {
             score: u8::try_from(c.score.clamp(0, 100)).unwrap_or(0),
             votes: c.votes.and_then(|v| u32::try_from(v).ok()),
             runtime: c.runtime.and_then(|r| u32::try_from(r).ok()),
+            runtime_agrees: c.runtime_agrees,
+            ruled_out: c.ruled_out,
         }
     }
 }

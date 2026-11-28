@@ -570,6 +570,10 @@ Live TV's guides and recordings, moving in, backups and clean-up.
   a day: 13 tries, about two and a half days in all), then recorded on their subject (a file with problems, a
   connection unhealthy) and dropped from the queue. One failing job never
   stops the others.
+- **Waiting for what's needed.** A job that can't go on yet (no provider
+  to ask) runs again after a long wait, keeping its checkpoint, and is
+  woken when what it waits for comes; woken while it runs, it doesn't
+  wait out the wait its run ends with, as it may have looked too soon.
 - **Restarts**: a running job starts again from its last checkpoint;
   jobs are written so running one twice does no harm.
 - **Results are checked before they're written.** A job that worked

@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT profile_id AS \"profile!: Uuid\", work_id AS \"work!: Uuid\", last_watched AS \"at!: i64\"\n               FROM work_states WHERE last_watched > ?1 AND last_watched <= ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "profile!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "work_states",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "name": "work!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "work_states",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "at!: i64",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "work_states",
+            "name": "last_watched"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "4f14053ddb9ec83838dad1ff330b17ba49b4c99c93b2e0908483d1c6f9ad5784"
+}

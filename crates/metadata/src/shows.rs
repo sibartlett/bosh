@@ -298,6 +298,7 @@ async fn search(
                 settled: call.settled.name().to_owned(),
                 chosen: candidate_with(&score::explained(&work.title, year, found), None),
                 runners_up: call.runners_up.iter().take(CANDIDATES_KEPT).map(|s| candidate_with(s, None)).collect(),
+                revisit: false,
             };
             Ok((found.id.clone(), Some(close)))
         }

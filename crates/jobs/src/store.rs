@@ -196,8 +196,9 @@ pub(crate) async fn mark_running(db: &Db, ids: &[Uuid]) -> Result<Vec<Uuid>, DbE
     let mut tx = db.write().await?;
     let mut marked = Vec::with_capacity(ids.len());
     for id in ids {
-        let done =
-            sqlx::query!("UPDATE jobs SET running = 1 WHERE id = ?1 AND running = 0", id).execute(&mut *tx).await?;
+        let done = sqlx::query!("UPDATE jobs SET running = 1, hurried = 0 WHERE id = ?1 AND running = 0", id)
+            .execute(&mut *tx)
+            .await?;
         if done.rows_affected() > 0 {
             marked.push(*id);
         }
@@ -225,18 +226,20 @@ pub(crate) async fn finished(db: &Db, id: Uuid, now: i64) -> Result<(), DbError>
 }
 
 /// A job finished for now, to run again at `not_before`; at once if it was
-/// queued again while it ran.
-pub(crate) async fn after(db: &Db, id: Uuid, not_before: i64, now: i64) -> Result<(), DbError> {
+/// queued again, or hurried, while it ran. Its checkpoint goes, unless
+/// `keep_checkpoint` ([`Done::Held`](crate::Done::Held)).
+pub(crate) async fn after(db: &Db, id: Uuid, not_before: i64, now: i64, keep_checkpoint: bool) -> Result<(), DbError> {
     let mut tx = db.write().await?;
     sqlx::query!(
-        "UPDATE jobs SET running = 0, not_before = CASE WHEN again = 1 THEN 0 ELSE ?2 END,
+        "UPDATE jobs SET running = 0, not_before = CASE WHEN again = 1 OR hurried = 1 THEN 0 ELSE ?2 END,
              class = CASE WHEN again = 1 THEN class ELSE max(class, 4) END,
-             soon = CASE WHEN again = 1 THEN soon ELSE 0 END, again = 0, attempts = 0,
-             last_error = NULL, checkpoint = NULL, queued = ?3, class_since = ?3
+             soon = CASE WHEN again = 1 THEN soon ELSE 0 END, again = 0, hurried = 0, attempts = 0,
+             last_error = NULL, checkpoint = CASE WHEN ?4 THEN checkpoint END, queued = ?3, class_since = ?3
          WHERE id = ?1",
         id,
         not_before,
         now,
+        keep_checkpoint,
     )
     .execute(&mut *tx)
     .await?;
@@ -302,12 +305,20 @@ pub(crate) async fn run_now(db: &Db, id: Uuid, now: i64) -> Result<bool, DbError
 
 /// Lets every job of `kind` (for `subject`, if given) waiting out its
 /// [`Done::After`](crate::Done::After) run at once; one waiting out a
-/// failure keeps its wait. Returns how many there were.
+/// failure keeps its wait. One running is marked, so the wait its run ends
+/// with is let go too. Returns how many waiting there were.
 pub(crate) async fn hurry(db: &Db, kind: &str, subject: Option<&str>) -> Result<u64, DbError> {
     let mut tx = db.write().await?;
     let done = sqlx::query!(
         "UPDATE jobs SET not_before = 0
          WHERE kind = ?1 AND (?2 IS NULL OR subject = ?2) AND running = 0 AND not_before > 0 AND attempts = 0",
+        kind,
+        subject
+    )
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query!(
+        "UPDATE jobs SET hurried = 1 WHERE kind = ?1 AND (?2 IS NULL OR subject = ?2) AND running = 1",
         kind,
         subject
     )

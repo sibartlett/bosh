@@ -17265,6 +17265,10 @@
             },
             "description": "Why it scored as it did, signal by signal."
           },
+          "ruled_out": {
+            "type": "boolean",
+            "description": "The copy's runtime ruled it out, whatever else it has (its votes,\nsay): what set it apart was its runtime. Omitted when it didn't."
+          },
           "runtime": {
             "type": [
               "integer",
@@ -17273,6 +17277,13 @@
             "format": "int32",
             "description": "Its runtime in minutes, where matching asked for it.",
             "minimum": 0
+          },
+          "runtime_agrees": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether that runtime is near the copy's, where both were known when\nmatching decided."
           },
           "same_title": {
             "type": "boolean",
