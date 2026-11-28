@@ -822,8 +822,8 @@ opens a title ([overview.md](overview.md#work-and-the-scheduler)):
   and to, on the server's clock. One choice for the whole server.
 - **Make them now**: an administrator can start a kind's backlog at once,
   for every library that has it, rather than in quiet hours. It still
-  waits while anything plays and for a minute after, and keeps to one file
-  per disk, so it bothers no one watching; it ends when the backlog does,
+  waits while anything plays and for a minute after, and keeps to the
+  files at once each disk allows (above), so it bothers no one watching; it ends when the backlog does,
   when it's stopped (Back to quiet hours), or at a restart. Running one
   job now is Activity → Tasks' Run now
   ([overview.md](overview.md#work-and-the-scheduler)).
@@ -853,7 +853,8 @@ opens a title ([overview.md](overview.md#work-and-the-scheduler)):
 
 - **What's made**: for each video file, a thumbnail every 2 to 10
   seconds (the length divided by 360, kept to that range, in whole
-  seconds: about 360 for a film, more often for a short one), 320 pixels
+  seconds: about 360 for an hour or less, more often for a short one, and
+  one every 10 seconds past an hour, 720 for two hours), 320 pixels
   wide with the height from the picture's shape (rounded to even, the
   pixels' aspect applied), 10 by 10 to a JPEG sheet at FFmpeg's quality 7,
   HDR and Dolby Vision tone-mapped as playback's picture is. The
@@ -881,8 +882,9 @@ opens a title ([overview.md](overview.md#work-and-the-scheduler)):
   administrator removes them for a library with seek previews off.
 - **Given** to the web player in the play answer
   ([playback.md](playback.md#progress-and-markers)), to Jellyfin's apps
-  as `Trickplay` ([jellyfin.md](jellyfin.md#trickplay)), and to Plex's
-  apps as a BIF index ([plex.md](plex.md#seek-previews)).
+  as `Trickplay` ([jellyfin.md](jellyfin.md#trickplay)); the
+  Plex-compatible API, which is for tools, offers none
+  ([plex.md](plex.md#not-offered)).
 
 ## Progress
 

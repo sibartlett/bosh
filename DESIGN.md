@@ -1541,7 +1541,7 @@ cards, as Activity's tasks are.
 
 - **The head**: "Background work" at `subheading`, a line on what it is
   ("…made from whole files when it bothers no one: never while something
-  plays, and one file at a time from each disk"), then **Quiet hours** on
+  plays, and one file at a time from each hard disk"), then **Quiet hours** on
   a line with a clock: "2:00 AM to 6:00 AM, learned from when things
   play. What's likely to be watched soon goes first, at any hour.", with
   **Change** (quiet, `aria-expanded`). Change opens radio rows in place:
@@ -1564,7 +1564,8 @@ cards, as Activity's tasks are.
   counts episodes.
 - **Found from the top**: the Libraries tab's head carries one `ink-soft`
   line under its tabs, "Background work: 1,204 seek previews to go, from
-  2:00 AM." with **See Background work** (a link-styled button that
+  2:00 AM." (naming the first kind that has work left, or "all up to
+  date" when none has) with **See Background work** (a link-styled button that
   scrolls to the section and moves focus to its heading), since the
   section sits under every library card.
 - **States**, each in words, never color alone:
@@ -1587,7 +1588,7 @@ cards, as Activity's tasks are.
     pausing belongs to Tasks, so it's undone there.
   - *Made now, as asked*: "Making them now, as you asked: …", and under
     it "Until all 6,378 are done. It still waits while anything plays,
-    and takes one file at a time from each disk." **Back to quiet
+    and takes one file at a time from each hard disk." **Back to quiet
     hours** (quiet) replaces Make them now, and focus moves to it.
   - *Done*: a `primary` check, "Up to date. New videos get them in quiet
     hours, or at once when someone opens them." The full bar in

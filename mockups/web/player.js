@@ -741,7 +741,7 @@ function sampleState(s) {
   // time and chapter alone, no picture and no empty box).
   if (s === 'seeking' || s === 'seeking-unmade') {
     P.noPreviews = s === 'seeking-unmade'; play(at); P.playing = false; sync();
-    setTimeout(() => { const r = $('.p-bar').getBoundingClientRect(); const tv = document.documentElement.classList.contains('tv'); previewAt(r.left + r.width * (tv ? P.time / P.item.duration : 0.42)); if (tv) $('.p-bar').classList.remove('hovering'); }, 60);
+    setTimeout(() => { const r = $('.p-bar').getBoundingClientRect(); const tv = document.documentElement.classList.contains('tv'); previewAt(r.left + r.width * (tv ? P.time / P.item.duration : 0.42)); if (!tv) $('.p-bar').classList.add('hovering'); }, 60);
     return;
   }
   if (s === 'idle') { play(at); P.idle = true; sync(); return; }
@@ -871,8 +871,8 @@ function previewAt(clientX) {
   const chName = chapterAt(t).name;
   pv.querySelector('small').textContent = /^Chapter \d+$/.test(chName) ? '' : chName;
   pv.querySelector('small').hidden = /^Chapter \d+$/.test(chName);
-  // A hairline on the bar where the pointer is, when it isn't the thumb.
-  bar.style.setProperty('--hover', `${f * 100}%`); bar.classList.add('hovering');
+  // Where the pointer is on the bar (set by pointermove alone: the thumb needs no mark).
+  bar.style.setProperty('--hover', `${f * 100}%`);
   pv.querySelector('.p-preview-art').hidden = Boolean(P.noPreviews);
   const previewImg = pv.querySelector('img');
   if (previewImg) previewImg.style.objectPosition = `${Math.round(f * 100)}% 50%`;
@@ -882,7 +882,7 @@ function previewAt(clientX) {
   pv.style.left = Math.min(seekBox.width / zoom - w / 2, Math.max(w / 2, (clientX - seekBox.left) / zoom)) + 'px';
   return t;
 }
-root.addEventListener('pointermove', e => { const bar = e.target.closest?.('.p-bar'); if (bar && !P.mini) previewAt(e.clientX); });
+root.addEventListener('pointermove', e => { const bar = e.target.closest?.('.p-bar'); if (bar && !P.mini) { previewAt(e.clientX); bar.classList.toggle('hovering', !bar.classList.contains('dragging')); } });
 root.addEventListener('pointerleave', e => { if (e.target === root) { const pv = $('.p-preview'); if (pv && !$('.p-bar.dragging')) pv.hidden = true; } }, true);
 root.addEventListener('pointerout', e => { if (e.target.closest?.('.p-bar') && !e.relatedTarget?.closest?.('.p-bar') && !$('.p-bar.dragging')) { $('.p-preview').hidden = true; $('.p-bar').classList.remove('hovering'); } });
 root.addEventListener('pointerdown', e => {
@@ -891,7 +891,7 @@ root.addEventListener('pointerdown', e => {
   bar.setPointerCapture(e.pointerId); bar.classList.add('dragging'); bar.focus({ preventScroll: true });
   P.time = previewAt(e.clientX); sync();
   const move = ev => { P.time = previewAt(ev.clientX); sync(); };
-  const up = ev => { bar.classList.remove('dragging'); bar.removeEventListener('pointermove', move); bar.removeEventListener('pointerup', up); bar.removeEventListener('pointercancel', up); seek(previewAt(ev.clientX)); $('.p-preview').hidden = true; poke(); };
+  const up = ev => { bar.classList.remove('dragging', 'hovering'); bar.removeEventListener('pointermove', move); bar.removeEventListener('pointerup', up); bar.removeEventListener('pointercancel', up); seek(previewAt(ev.clientX)); $('.p-preview').hidden = true; poke(); };
   bar.addEventListener('pointermove', move); bar.addEventListener('pointerup', up); bar.addEventListener('pointercancel', up);
 });
 root.addEventListener('focusin', e => { if (e.target.matches?.('.p-bar')) { const r = e.target.getBoundingClientRect(); previewAt(r.left + r.width * P.time / P.item.duration); } });

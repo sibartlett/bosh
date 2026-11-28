@@ -374,6 +374,10 @@
     { id: 'f2', path: '/volume1/media/TV/Silo/Season 2/Silo.S02E07.mkv', why: 'The video stops 31 minutes in, though the file says it runs 52: it may not have finished copying.', said: 'Error while decoding stream #0:0: Invalid data found when processing input' },
     { id: 'f3', path: '/volume1/media/Movies/Shrek (2001)/Shrek.avi', why: 'Its video is in an old format the transcoder can\'t read (DivX 3).', said: 'Decoder (codec msmpeg4v3) not found for input stream #0:0' },
   ];
+  // Quiet hours as they stand: learned, or the administrator's own.
+  // A time keeps its AM or PM on its line.
+  const qFrom = () => (S.bg.hours === 'learned' ? '2:00 AM' : S.bg.from).replace(' ', '\u00a0');
+  const qTo = () => (S.bg.hours === 'learned' ? '6:00 AM' : S.bg.to).replace(' ', '\u00a0');
   const libName = id => libs.find(l => l.id === id)?.name || id;
   const listNames = names => names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
 
@@ -388,13 +392,13 @@
     if (kind.id === 'previews') {
       const scene = B.scene;
       if (scene === 'never') return { state: 'never', done: 0, total: 6378, size: '', offFor, eta: 'about 9 nights' };
-      if (scene === 'running') return { state: 'running', done: 5174, total: 6378, size: '18.4 GB', offFor, eta: 'about 2 nights', doing: 'Home Alone 2: Lost In New York (1992), 38 %', why: 'In quiet hours, until 6:00 AM' };
+      if (scene === 'running') return { state: 'running', done: 5174, total: 6378, size: '18.4 GB', offFor, eta: 'about 2 nights', doing: 'Home Alone 2: Lost In New York (1992), 38 %', why: `In quiet hours, until ${qTo()}` };
       if (scene === 'opened') return { state: 'running', done: 5174, total: 6378, size: '18.4 GB', offFor, doing: 'Tenet (2020), the 1080p copy, 62 %', why: 'Someone opened it, so it goes first, whatever the hour' };
       if (scene === 'busy') return { state: 'waiting', done: 5174, total: 6378, size: '18.4 GB', offFor, icon: 'pause', playing: true, eta: 'about 2 nights', wait: 'Waiting while the processors are busy with another program' };
       if (scene === 'done') return { state: 'done', done: 6378, total: 6378, size: '22.6 GB', offFor };
       if (scene === 'failed') return { state: 'done', done: 6375, total: 6378, size: '22.6 GB', offFor, failed: BG_FAILED.filter(f => !B.retried[f.id]) };
-      if (scene === 'quiet') return { state: 'waiting', done: 5174, total: 6378, size: '18.4 GB', offFor, icon: 'clock', wait: 'Waiting for quiet hours, from 2:00 AM', eta: 'about 2 nights' };
-      return { state: 'waiting', done: 5174, total: 6378, size: '18.4 GB', offFor, icon: 'pause', playing: true, wait: 'Waiting while something plays, and for a minute after. Quiet hours start at 2:00 AM.', eta: 'about 2 nights' };
+      if (scene === 'quiet') return { state: 'waiting', done: 5174, total: 6378, size: '18.4 GB', offFor, icon: 'clock', wait: `Waiting for quiet hours, from ${qFrom()}`, eta: 'about 2 nights' };
+      return { state: 'waiting', done: 5174, total: 6378, size: '18.4 GB', offFor, icon: 'pause', playing: true, wait: `Waiting while something plays, and for a minute after. Quiet hours start at ${qFrom()}.`, eta: 'about 2 nights' };
     }
     if (kind.id === 'markers') return { state: 'paused', done: 3402, total: 4810, size: '210 MB', offFor, wait: 'Paused in Activity by Simon today at 7:12 PM' };
     if (kind.id === 'chapters') return { state: 'waiting', done: 1488, total: 1702, size: '96 MB', offFor, icon: 'clock', after: true, wait: 'Waiting for the seek previews it\'s cut from' };
@@ -409,12 +413,12 @@
     if (st.state === 'off') {
       now = `<p class="bg-now">${svg('minus')}<span>Off in every library. Turn it on in a library's Edit page.</span></p>`;
     } else if (st.state === 'never') {
-      now = `<p class="bg-now">${svg('clock')}<span>Not made yet. Starts at 2:00 AM, in quiet hours, with what's likely to be watched soon.</span></p>`;
+      now = `<p class="bg-now">${svg('clock')}<span>Not made yet. Starts at ${qFrom()}, in quiet hours, with what's likely to be watched soon.</span></p>`;
       action = `<button type="button" class="btn secondary" data-bg-now="${kind.id}">Make ${st.made || 'them'} now</button>`;
     } else if (st.state === 'running') {
       now = `<p class="bg-now">${svg('busy', 'spin')}<span>Making ${kind.made} for ${esc(st.doing)}<small>${esc(st.why)}</small></span></p>`;
     } else if (st.state === 'asked') {
-      now = `<p class="bg-now">${svg('busy', 'spin')}<span>Making ${kind.made} now, as you asked: ${esc(st.doing)}<small>Until all ${num(st.total)} are done. It still waits while anything plays, and takes one file at a time from each disk.</small></span></p>`;
+      now = `<p class="bg-now">${svg('busy', 'spin')}<span>Making ${kind.made} now, as you asked: ${esc(st.doing)}<small>Until all ${num(st.total)} are done. It still waits while anything plays, and takes one file at a time from each hard disk.</small></span></p>`;
       action = `<button type="button" class="btn quiet" data-bg-quiet="${kind.id}">Back to quiet hours</button>`;
     } else if (st.state === 'waiting' || st.state === 'paused') {
       now = `<p class="bg-now">${svg(st.state === 'paused' ? 'pause' : st.icon)}<span>${esc(st.wait)}${st.state === 'paused' ? `<small><a href="#activity/tasks">Resume it in Activity → Tasks</a></small>` : ''}</span></p>`;
@@ -441,7 +445,7 @@
 
   function bgHours() {
     const B = S.bg;
-    const shown = B.hours === 'learned' ? `<strong>2:00 AM to 6:00 AM</strong>, learned from when things play` : `<strong>${B.from} to ${B.to}</strong>, as you set them`;
+    const shown = B.hours === 'learned' ? `<strong>${qFrom()} to ${qTo()}</strong>, learned from when things play` : `<strong>${B.from} to ${B.to}</strong>, as you set them`;
     const times = Array.from({ length: 24 }, (_, h) => `${h % 12 || 12}:00 ${h < 12 ? 'AM' : 'PM'}`);
     const sel = (id, v) => `<select id="${id}">${times.map(t => `<option${t === v ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
     return `<div class="bg-hours">
@@ -457,13 +461,21 @@
 
   // One line at the top of the Libraries tab, so the section at its foot is found.
   function bgSummary() {
-    const st = bgState(BG_KINDS[0]);
-    if (st.state === 'off') return '';
-    const left = st.total - st.done;
-    const what = st.state === 'done' ? (st.failed?.length ? `seek previews up to date, but for ${st.failed.length} files` : 'up to date')
-      : st.state === 'running' || st.state === 'asked' ? `making seek previews, ${num(left)} to go`
-      : `${num(left)} seek previews to go, from 2:00 AM`;
-    return `<p class="bg-summary">${svg(st.state === 'done' ? 'check' : 'clock')}<span>Background work: ${what}.</span> <button type="button" class="link-btn" data-bg-jump>See Background work</button></p>`;
+    const kinds = S.bg.first ? BG_KINDS.slice(0, 1) : BG_KINDS;
+    const states = kinds.map(k => [k, bgState(k)]).filter(([, st]) => st.state !== 'off');
+    if (!states.length) return '<p class="bg-summary" hidden></p>';
+    const busy = states.find(([, st]) => st.state !== 'done');
+    let what;
+    if (!busy) {
+      const failed = states.reduce((n, [, st]) => n + (st.failed?.length || 0), 0);
+      what = failed ? `all up to date, but for ${failed} files that couldn't be made` : 'all up to date';
+    } else {
+      const [k, st] = busy, left = num(st.total - st.done), name = k.name.toLowerCase();
+      what = st.state === 'running' || st.state === 'asked' ? `making ${name}, ${left} to go`
+        : st.state === 'paused' ? `${name} paused, ${left} to go`
+        : `${left} ${name} to go, from ${qFrom()}`;
+    }
+    return `<p class="bg-summary">${svg(busy ? 'clock' : 'check')}<span>Background work: ${what}.</span> <button type="button" class="link-btn" data-bg-jump>See Background work</button></p>`;
   }
 
   function bgSection() {
@@ -471,7 +483,7 @@
     const kinds = B.first ? BG_KINDS.slice(0, 1) : BG_KINDS;
     return `<section class="bg-work" aria-labelledby="bg-h">
       <h2 id="bg-h">Background work</h2>
-      <p class="area-sub">${B.first ? 'Seek previews, made' : 'Seek previews, markers, chapter pictures and subtitles, made'} from whole files when it bothers no one: never while something plays, and one file at a time from each disk.</p>
+      <p class="area-sub">${B.first ? 'Seek previews, made' : 'Seek previews, markers, chapter pictures and subtitles, made'} from whole files when it bothers no one: never while something plays, and one file at a time from each hard disk.</p>
       ${bgHours()}
       <ul class="bg-list">${kinds.map(bgRow).join('')}</ul>
       ${B.first ? `<div class="later-note">${svg('clock')}<p>Intro and credits markers, chapter pictures and subtitle extraction come in later updates, each in its own row here.</p></div>` : ''}
@@ -511,6 +523,8 @@
   function bgRefresh() {
     const sec = view.querySelector('.bg-work');
     if (sec) sec.outerHTML = bgSection();
+    const top = view.querySelector('.bg-summary');
+    if (top) top.outerHTML = bgSummary();
     const own = view.querySelector('.bg-lib');
     const lib = own && libs.find(l => l.id === location.hash.split('/')[2]);
     if (own && lib) own.outerHTML = bgLibrary(lib);
@@ -1219,7 +1233,7 @@
     if (bgQuiet) {
       const k = bgQuiet.dataset.bgQuiet; delete S.bg.now[k]; bgRefresh();
       view.querySelector(`[data-bg-now="${k}"]`)?.focus();
-      say('Back to quiet hours. The rest is made from 2:00 AM.'); return;
+      say(`Back to quiet hours. The rest is made from ${qFrom()}.`); return;
     }
     if (t.closest('[data-bg-hours]')) {
       S.bg.hoursOpen = !S.bg.hoursOpen; bgRefresh();
@@ -1228,7 +1242,7 @@
     const bgRetry = t.closest('[data-bg-retry]');
     if (bgRetry) {
       const li = bgRetry.closest('li'); bgRetry.setAttribute('aria-disabled', 'true'); bgRetry.textContent = 'Trying again…';
-      later(() => { S.bg.retried[bgRetry.dataset.bgRetry] = true; li.querySelector('.bg-why').textContent = 'Made. It shows in the seek bar from its next play.'; bgRetry.remove(); say('Seek previews made for that file.'); }, 1200);
+      later(() => { S.bg.retried[bgRetry.dataset.bgRetry] = true; li.querySelector('.bg-why').textContent = 'Made. It shows in the seek bar from its next play.'; bgRetry.remove(); const top = view.querySelector('.bg-summary'); if (top) top.outerHTML = bgSummary(); say('Seek previews made for that file.'); }, 1200);
       return;
     }
     const bgRemove = t.closest('[data-bg-remove]');
@@ -1355,7 +1369,7 @@
     if (t.id?.startsWith('bg-') && t.closest('.bg-lib')) {
       const k = t.id.slice(3), lib = libs.find(l => l.id === location.hash.split('/')[2]);
       const off = S.bg.off[k];
-      if (t.checked) { const i = off.indexOf(lib.id); if (i > -1) off.splice(i, 1); } else off.push(lib.id);
+      if (t.checked) { const i = off.indexOf(lib.id); if (i > -1) off.splice(i, 1); delete S.bg.removed[`${lib.id}-${k}`]; } else off.push(lib.id);
       S.pb.saved.bglib = true; bgRefresh(); view.querySelector('#' + t.id)?.focus();
       say(`Saved. ${BG_KINDS.find(x => x.id === k).name} ${t.checked ? 'on' : 'off'} for ${lib.name}.`); return;
     }

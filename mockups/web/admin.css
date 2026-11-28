@@ -183,8 +183,9 @@ header.area-head{display:block;width:auto;height:auto;margin:0 0 24px}
 .bg-failed summary::-webkit-details-marker{display:none}
 .bg-failed summary>.adm-icon:first-child{color:var(--color-caution)}
 .bg-said{display:block;margin-top:2px;font-family:var(--font-mono);font-size:var(--text-xs);color:var(--color-muted)}
-.bg-summary{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;margin:12px 0 0;font-size:var(--text-sm);color:var(--color-ink-soft)}
-.bg-summary .adm-icon{width:16px;height:16px;color:var(--color-muted)}
+.bg-summary{position:relative;margin:16px 0 4px;padding-left:26px;font-size:var(--text-sm);line-height:1.5;color:var(--color-ink-soft)}
+.bg-summary .adm-icon{position:absolute;left:0;top:2px;width:16px;height:16px;color:var(--color-muted)}
+.bg-summary .link-btn{margin-left:6px}
 .adm .link-btn{padding:0;border:0;background:none;color:var(--color-primary-strong);font:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer;min-height:24px}
 .bg-failed summary .chev{width:16px;height:16px;color:var(--color-ink-soft)}
 .bg-failed-line{margin:2px 0 8px 30px;font-size:var(--text-sm);color:var(--color-muted)}

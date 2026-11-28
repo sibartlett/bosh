@@ -494,7 +494,7 @@ apps choose from the widths an item lists, so one is enough.
   "Trickplay": {
     "6f0c…": {
       "320": { "Width": 320, "Height": 134, "TileWidth": 10, "TileHeight": 10,
-               "ThumbnailCount": 720, "Interval": 10000, "Bandwidth": 61440 }
+               "ThumbnailCount": 720, "Interval": 10000, "Bandwidth": 3800 }
     }
   }
   ```
@@ -502,7 +502,8 @@ apps choose from the widths an item lists, so one is enough.
   `Width` and `Height` are one thumbnail's pixels, `TileWidth` and
   `TileHeight` the columns and rows of a sheet, `Interval` the
   milliseconds between thumbnails, and `Bandwidth` the bits a second the
-  largest sheet takes over the time it covers, as Jellyfin works it out.
+  largest sheet takes over the time it covers, as Jellyfin works it out
+  (a 475 KB sheet over 1,000 seconds is 3,800).
   A media source whose previews aren't made is left out, and an item
   with none made has no `Trickplay` (not an empty object), which apps
   take as nothing to show.
@@ -512,8 +513,10 @@ apps choose from the widths an item lists, so one is enough.
   `#EXT-X-TARGETDURATION:` the number of sheets (Jellyfin's own quirk,
   kept), `#EXT-X-VERSION:7`, `#EXT-X-MEDIA-SEQUENCE:1`,
   `#EXT-X-PLAYLIST-TYPE:VOD`, `#EXT-X-IMAGES-ONLY`; then for each sheet
-  `#EXTINF:` the seconds it covers (`Interval` × 100, the last only its
-  thumbnails'), `#EXT-X-TILES:RESOLUTION=320x134,LAYOUT=10x10,DURATION=10`
+  `#EXTINF:` the seconds it covers (`Interval` ÷ 1,000 × `TileWidth` ×
+  `TileHeight`, the last sheet only its own thumbnails'),
+  `#EXT-X-TILES:RESOLUTION={Width}x{Height},LAYOUT={TileWidth}x{TileHeight},DURATION={Interval ÷ 1,000}`
+  (`RESOLUTION=320x134,LAYOUT=10x10,DURATION=10` in the example)
   and its address, relative, as
   `{n}.jpg?MediaSourceId={id}&ApiKey={token}`; then `#EXT-X-ENDLIST`.
   Jellyfin puts the caller's token there; this server does too, so a
