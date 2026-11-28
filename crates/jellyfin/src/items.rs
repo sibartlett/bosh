@@ -164,11 +164,19 @@ pub(crate) const DISLIKE: i64 = 2;
 /// The least rating read as a like.
 pub(crate) const LIKED_FROM: i64 = 7;
 
-impl Item {
-    /// The profile's watch state on it, where it has one.
-    pub(crate) fn user_data(&self) -> Option<&UserData> {
-        self.user_data.as_ref()
+impl UserData {
+    /// Whether apps read it as played: a show or a season by its episodes.
+    pub(crate) fn played(&self) -> bool {
+        self.played
     }
+}
+
+/// `work`'s user data as an item of it carries: a show's and a season's
+/// played by their episodes, with the profile's My List and rating.
+pub(crate) async fn item_user_data(jellyfin: &Jellyfin, caller: &Caller, work: Uuid) -> JfResult<UserData> {
+    let found = named(jellyfin, caller, &[work]).await?;
+    let item = build(jellyfin, caller, found, Fields::default()).await?.into_iter().next().ok_or(JfError::NotFound)?;
+    item.user_data.ok_or(JfError::NotFound)
 }
 
 /// An item as Jellyfin lists it. Fields without a value are left out.
@@ -1086,7 +1094,7 @@ pub(crate) enum Listing {
 }
 
 /// What `Filters` (`IsResumable`, `IsPlayed`, `IsUnplayed`, `IsFavorite`,
-/// `Likes`), `IsPlayed`, `IsResumable` and `IsFavorite` keep, by the
+/// `Likes`, `Dislikes`, `IsFavoriteOrLikes`), `IsPlayed`, `IsResumable` and `IsFavorite` keep, by the
 /// profile's watch state.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Traits {
@@ -1096,6 +1104,8 @@ pub(crate) struct Traits {
     favorite: Option<bool>,
     /// Rated as a like.
     likes: bool,
+    /// Rated, but not as a like.
+    dislikes: bool,
     /// In My List or rated as a like.
     favorite_or_likes: bool,
 }
@@ -1118,13 +1128,19 @@ impl Traits {
             resumable: has("isresumable") || q.flag("IsResumable") == Some(true),
             favorite: if has("isfavorite") { Some(true) } else { q.flag("IsFavorite") },
             likes: has("likes"),
+            dislikes: has("dislikes"),
             favorite_or_likes: has("isfavoriteorlikes"),
         }
     }
 
     /// Whether they keep anything out.
     pub(crate) fn any(self) -> bool {
-        self.played.is_some() || self.resumable || self.favorite.is_some() || self.likes || self.favorite_or_likes
+        self.played.is_some()
+            || self.resumable
+            || self.favorite.is_some()
+            || self.likes
+            || self.dislikes
+            || self.favorite_or_likes
     }
 
     /// Keeps the works they keep.
@@ -1136,12 +1152,16 @@ impl Traits {
         let ids: Vec<Uuid> = works.iter().map(|w| w.id).collect();
         let data = catalog.people_data(caller.token.profile, &ids).await?;
         let listed = |w: &Listed| data.get(&w.id).is_some_and(|d| d.listed.is_some());
-        let liked = |w: &Listed| data.get(&w.id).and_then(|d| d.rating).is_some_and(|r| r >= LIKED_FROM);
+        let rating = |w: &Listed| data.get(&w.id).and_then(|d| d.rating);
+        let liked = |w: &Listed| rating(w).is_some_and(|r| r >= LIKED_FROM);
         if let Some(favorite) = self.favorite {
             works.retain(|w| listed(w) == favorite);
         }
         if self.likes {
             works.retain(|w| liked(w));
+        }
+        if self.dislikes {
+            works.retain(|w| rating(w).is_some_and(|r| r < LIKED_FROM));
         }
         if self.favorite_or_likes {
             works.retain(|w| listed(w) || liked(w));

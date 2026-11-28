@@ -19,11 +19,10 @@ use axum::Router;
 use axum::extract::{Path, State};
 use axum::routing::post;
 use catalog::{CatalogError, Mark, RATING_LEAST, RATING_MOST};
-use uuid::Uuid;
 
 use crate::client::{Body, Q};
 use crate::ids::parse;
-use crate::items::{DISLIKE, Fields, LIKE, UserData, build, check_user, named};
+use crate::items::{DISLIKE, LIKE, UserData, check_user, item_user_data};
 use crate::{Caller, Jellyfin, JfError, JfResult};
 
 pub(crate) fn routes() -> Router<Jellyfin> {
@@ -136,9 +135,11 @@ async fn user_unrate(
 }
 
 /// What a `UserData` body changes: `IsFavorite`, `Played`, and the rating
-/// by `Rating` (1 to 10, rounded) or else `Likes`. Other keys are left.
+/// by `Rating` (1 to 10, rounded; below a half star, none) or else
+/// `Likes`. Other keys are left.
 fn body_change(body: &Body) -> Change {
     let rating = match body.number_f64("Rating") {
+        Some(r) if r.is_finite() && r < 0.5 => Some(None),
         Some(r) if r.is_finite() => {
             let r = r.round().clamp(RATING_LEAST as f64, RATING_MOST as f64) as i64;
             Some(Some(r))
@@ -197,6 +198,12 @@ async fn change(jellyfin: &Jellyfin, caller: &Caller, id: &str, change: Change) 
     if !catalog.sees(&caller.limits.access, work).await? {
         return Err(JfError::NotFound);
     }
+    // A body sent back whole carries `Played` as it was: only a change
+    // marks, so a show's watched episodes aren't unmarked by a favorite.
+    let played = match change.played {
+        Some(played) if item_user_data(jellyfin, caller, work).await?.played() != played => Some(played),
+        _ => None,
+    };
     if let Some(favorite) = change.favorite {
         match catalog.set_listed(profile, work, favorite).await {
             Ok(Some(_)) => {}
@@ -209,20 +216,13 @@ async fn change(jellyfin: &Jellyfin, caller: &Caller, id: &str, change: Change) 
     if let Some(rating) = change.rating {
         catalog.set_rating(profile, work, rating).await?.ok_or(JfError::NotFound)?;
     }
-    if let Some(played) = change.played {
+    if let Some(played) = played {
         // As `/UserPlayedItems` marks it: a show's or a season's episodes,
         // a double episode's halves together.
         let mark = if played { Mark::Watched } else { Mark::Unwatched };
         let _marked = crate::watched::mark(jellyfin, caller, id, mark).await?;
     }
-    answer(jellyfin, caller, work).await
-}
-
-/// The work's user data, as an item of it carries.
-async fn answer(jellyfin: &Jellyfin, caller: &Caller, work: Uuid) -> JfResult<Json<UserData>> {
-    let found = named(jellyfin, caller, &[work]).await?;
-    let item = build(jellyfin, caller, found, Fields::default()).await?.into_iter().next().ok_or(JfError::NotFound)?;
-    item.user_data().cloned().map(Json).ok_or(JfError::NotFound)
+    item_user_data(jellyfin, caller, work).await.map(Json)
 }
 
 #[cfg(test)]
@@ -237,6 +237,8 @@ mod tests {
         assert_eq!(body_change(&rated).rating, Some(Some(7)), "a rating over a like");
         let high = Body(serde_json::json!({ "Rating": 40 }));
         assert_eq!(body_change(&high).rating, Some(Some(RATING_MOST)));
+        let none = Body(serde_json::json!({ "Rating": 0, "Likes": true }));
+        assert_eq!(body_change(&none).rating, Some(None), "0 is no rating");
         assert_eq!(body_change(&Body(serde_json::json!({}))), Change::default());
     }
 }

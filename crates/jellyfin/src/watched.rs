@@ -139,5 +139,6 @@ async fn mark_episodes(
     let items: Vec<&shows::Episode> = tree.episodes.iter().filter(|e| marked.contains_key(&e.row.id)).collect();
     let here = i64::try_from(items.len()).unwrap_or(i64::MAX);
     let watched = i64::try_from(items.iter().filter(|e| marked[&e.row.id]).count()).unwrap_or(i64::MAX);
-    Ok(Json(folder_data(&hex(work), here, watched)))
+    let own = catalog.people_data(profile, &[work]).await?;
+    Ok(Json(folder_data(&hex(work), here, watched).with_own(own.get(&work))))
 }

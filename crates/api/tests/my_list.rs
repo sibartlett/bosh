@@ -303,4 +303,15 @@ async fn unsigned_or_unreadable_changes_are_refused() {
     let missing = format!("/api/v1/works/{}/my-list", Uuid::from_u128(99));
     let response = s.send("sam", Method::PUT, &missing, Some(json!({ "listed": true }))).await;
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    // A body that names no rating clears nothing.
+    let rating = format!("/api/v1/works/{heat}/rating");
+    assert_eq!(s.send("sam", Method::PUT, &rating, Some(json!({ "rating": 8 }))).await.status(), StatusCode::OK);
+    for body in [json!({}), json!({ "ratng": null })] {
+        let response = s.send("sam", Method::PUT, &rating, Some(body)).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+    let response = s.send("sam", Method::GET, &format!("/api/v1/works/{heat}"), None).await;
+    assert_eq!(json(response).await["rating"], 8);
+    let response = s.send("sam", Method::GET, "/api/v1/my-list?limit=500", None).await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 }

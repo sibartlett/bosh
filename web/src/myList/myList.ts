@@ -18,6 +18,14 @@ export const PAGE = 60;
 
 export const myListKey = ["my-list"] as const;
 
+/** The kinds never at the top of their tree, which My List doesn't hold. */
+const PARTS = new Set(["season", "episode", "album", "track", "podcast_episode", "extra"]);
+
+/** Whether a work of `kind` can go in My List (the server says for sure). */
+export function listable(kind: string): boolean {
+  return !PARTS.has(kind);
+}
+
 export function myListPage(after: string) {
   return call(api.GET("/api/v1/my-list", { params: { query: { limit: PAGE, ...(after ? { after } : {}) } } }));
 }
@@ -44,7 +52,10 @@ export function refreshList(client: QueryClient, work: string): Promise<unknown>
   ]);
 }
 
-/** What shows a work's rating: its page and the lists whose cards carry it. */
+/**
+ * What shows a work's rating: its page. Cards carry it too, but none shows
+ * it yet, so lists aren't asked for again.
+ */
 export function refreshRating(client: QueryClient, work: string): Promise<unknown> {
   return client.invalidateQueries({ queryKey: ["work", work] });
 }

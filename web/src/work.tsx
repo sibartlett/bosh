@@ -29,6 +29,7 @@ import { markWatched, refreshWatchState, type WatchedChange, type WatchedState }
 import { episodePath } from "./shows/episodes";
 import { ShowPage } from "./shows/ShowPage";
 import { ListButton, RatingButton } from "./myList/actions";
+import { listable } from "./myList/myList";
 import "./work.css";
 
 type Credit = components["schemas"]["CreditInfo"];
@@ -157,7 +158,7 @@ function Loaded({ work }: { work: WorkDetail }) {
           <div className="sheet-actions">
             <PlayButton work={work.id} title={work.title} resume={work.resume} available={work.available} choice={choice} />
             {work.resume && <FromTheStart work={work.id} title={work.title} label={t("fromStartOf", { title: work.title })} available={work.available} choice={choice} />}
-            <ListButton work={work} onProblem={(title) => setFlash({ tone: "problem", title })} />
+            {listable(work.kind) && <ListButton work={work} onProblem={(title) => setFlash({ tone: "problem", title })} />}
             <RatingButton work={work} onProblem={(title) => setFlash({ tone: "problem", title })} />
             <MoreMenu work={work} admin={admin} onDone={setFlash} onMarked={setNote} />
             {work.copies.length > 0 && (

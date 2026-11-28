@@ -34,8 +34,8 @@ pub struct MyListPage {
     /// Where the next page starts, if there's one: the last work's time
     /// added and id.
     pub next: Option<(i64, Uuid)>,
-    /// Every work in it the profile sees.
-    pub total: i64,
+    /// Every work in it the profile sees; none when not asked.
+    pub total: Option<i64>,
 }
 
 /// Whether a work of `kind` with `parent` goes in My List: a work at the
@@ -142,13 +142,15 @@ impl Catalog {
 
     /// A page of `profile`'s My List that `access` sees, the latest added
     /// first, after `after` (a page's `next`), with how many there are in
-    /// all. A work the profile may not see is never listed or counted.
+    /// all when `counted`. A work the profile may not see is never listed
+    /// or counted.
     pub async fn my_list(
         &self,
         access: &Access,
         profile: Uuid,
         after: Option<(i64, Uuid)>,
         limit: u32,
+        counted: bool,
     ) -> Result<MyListPage, CatalogError> {
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
         let (after_at, after_id) = after.map_or((None, None), |(at, id)| (Some(at), Some(id)));
@@ -183,8 +185,12 @@ impl Catalog {
         )
         .fetch_all(&mut *read)
         .await?;
-        let total = sqlx::query_scalar!(
-            r#"SELECT COUNT(*) AS "n!: i64" FROM work_states s JOIN works w ON w.id = s.work_id
+        let total = if !counted {
+            None
+        } else {
+            Some(
+                sqlx::query_scalar!(
+                    r#"SELECT COUNT(*) AS "n!: i64" FROM work_states s JOIN works w ON w.id = s.work_id
                WHERE s.profile_id = ?1 AND s.listed IS NOT NULL
                  AND (?2 IS NULL OR EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
                                             AND v.library_id IN (SELECT unhex(value) FROM json_each(?2))))
@@ -196,12 +202,14 @@ impl Catalog {
                OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
                     AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))"#,
-            profile,
-            libraries,
-            rules
-        )
-        .fetch_one(&mut *read)
-        .await?;
+                    profile,
+                    libraries,
+                    rules
+                )
+                .fetch_one(&mut *read)
+                .await?,
+            )
+        };
         drop(read);
         let more = rows.len() > usize::try_from(limit).unwrap_or(usize::MAX);
         let mut items = Vec::with_capacity(rows.len());

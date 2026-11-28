@@ -18,7 +18,11 @@ export function ListButton({ work, onProblem }: { work: WorkDetail; onProblem: (
   const listed = work.in_my_list;
   const change = useMutation({
     mutationFn: (to: boolean) => setListed(work.id, to),
-    onMutate: (to) => patchWork(client, work.id, { in_my_list: to }),
+    onMutate: async (to) => {
+      // A read on its way would put back what was there.
+      await client.cancelQueries({ queryKey: ["work", work.id] });
+      patchWork(client, work.id, { in_my_list: to });
+    },
     onSuccess: (state) => patchWork(client, work.id, { in_my_list: state.listed }),
     onError: (error, to) => {
       patchWork(client, work.id, { in_my_list: !to });
@@ -32,7 +36,8 @@ export function ListButton({ work, onProblem }: { work: WorkDetail; onProblem: (
       className="sheet-secondary list-button"
       aria-pressed={listed}
       title={listed ? t("removeFrom", { title: work.title }) : t("addTo", { title: work.title })}
-      onClick={() => change.mutate(!listed)}
+      // One change at a time, so the last pressed is the one kept.
+      onClick={() => !change.isPending && change.mutate(!listed)}
     >
       <Icon name={listed ? "check" : "plus"} />
       {listed ? t("inList") : t("add")}
@@ -64,6 +69,9 @@ function pointAt(star: HTMLElement, index: number, x: number): number {
 function useWriter(work: string, onProblem: (message: string) => void) {
   const client = useQueryClient();
   const busy = useRef(false);
+  // The latest chosen while writes are on their way, which a read of the
+  // work in the meantime mustn't step back from.
+  const chosen = useRef<number | null | undefined>(undefined);
   const waiting = useRef<{ rating: number | null } | null>(null);
   const latest = useRef(onProblem);
   latest.current = onProblem;
@@ -76,15 +84,23 @@ function useWriter(work: string, onProblem: (message: string) => void) {
     }
     const next = waiting.current;
     waiting.current = null;
-    if (next) return send(next.rating);
+    if (next) {
+      patchWork(client, work, { rating: next.rating });
+      return send(next.rating);
+    }
     busy.current = false;
+    chosen.current = undefined;
     void refreshRating(client, work);
   };
-  return (rating: number | null) => {
+  const write = (rating: number | null) => {
+    chosen.current = rating;
     patchWork(client, work, { rating });
     if (busy.current) waiting.current = { rating };
     else void send(rating);
   };
+  /** The rating last chosen, while it's being written; else none. */
+  const pending = () => chosen.current;
+  return { write, pending };
 }
 
 /** The profile's own rating of a work, and its menu of five stars. */
@@ -94,9 +110,10 @@ export function RatingButton({ work, onProblem }: { work: WorkDetail; onProblem:
   const trigger = useRef<HTMLButtonElement>(null);
   const stars = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<number | null>(null);
-  const rating = work.rating ?? 0;
-  const write = useWriter(work.id, onProblem);
-  const rate = (to: number) => write(to > 0 ? to : null);
+  const writer = useWriter(work.id, onProblem);
+  const pending = writer.pending();
+  const rating = (pending === undefined ? work.rating : pending) ?? 0;
+  const rate = (to: number) => writer.write(to > 0 ? to : null);
   const close = () => {
     setOpen(false);
     setHover(null);
@@ -121,6 +138,7 @@ export function RatingButton({ work, onProblem }: { work: WorkDetail; onProblem:
     else if (/^[1-5]$/.test(event.key)) to = Number(event.key) * 2;
     if (to === null) return;
     event.preventDefault();
+    setHover(null);
     if (to !== rating) rate(to);
   };
   const hovered = (event: PointerEvent<HTMLDivElement>) => {
@@ -153,7 +171,12 @@ export function RatingButton({ work, onProblem }: { work: WorkDetail; onProblem:
         <Icon name="star" />
         {rating ? <b>{starShort(rating)}</b> : t("rating.rate")}
       </button>
-      <Menu label={t("rating.for", { title: work.title })} title={t("rating.name")} open={open} onClose={() => setOpen(false)} trigger={trigger} className="more-menu rate-menu">
+      <Menu label={t("rating.for", { title: work.title })} title={t("rating.name")} open={open}
+        onClose={() => {
+          setOpen(false);
+          setHover(null);
+        }}
+        trigger={trigger} className="more-menu rate-menu">
         <p className="menu-head">{t("rating.name")}</p>
         <div
           ref={stars}

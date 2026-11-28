@@ -87,8 +87,16 @@ pub(crate) async fn set_listed(
 /// The profile's rating of a work.
 #[derive(Deserialize, ToSchema)]
 pub(crate) struct RatingChange {
-    /// 1 to 10: a half star is one point, five stars ten. Null clears it.
-    rating: Option<i64>,
+    /// 1 to 10: a half star is one point, five stars ten. Null clears it;
+    /// it must be there, so a body that names no rating clears nothing.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<i64>, required = true)]
+    rating: Option<Option<i64>>,
+}
+
+/// A field that's there, null or not, as `Some`; one left out stays `None`.
+fn present<'de, D: serde::Deserializer<'de>>(field: D) -> Result<Option<Option<i64>>, D::Error> {
+    Option::<i64>::deserialize(field).map(Some)
 }
 
 /// The profile's rating of a work, after a change.
@@ -129,14 +137,14 @@ pub(crate) async fn rate(
     let Ok(Path(work)) = id else {
         return ApiError::not_found().into_response();
     };
-    let Ok(Json(request)) = request else {
+    let Some(rating) = request.ok().and_then(|Json(request)| request.rating) else {
         return ApiError::new(ErrorCode::BadRequest, "myList.notARating").into_response();
     };
     if let Err(response) = crate::profile_limits::seen(&state, &viewer, work).await {
         return *response;
     }
-    match state.catalog.set_rating(viewer.profile, work, request.rating).await {
-        Ok(Some(was)) => Json(RatingState { rating: request.rating, was_rating: was }).into_response(),
+    match state.catalog.set_rating(viewer.profile, work, rating).await {
+        Ok(Some(was)) => Json(RatingState { rating, was_rating: was }).into_response(),
         Ok(None) => ApiError::not_found().into_response(),
         Err(err) => failed(&err),
     }
@@ -188,12 +196,13 @@ pub(crate) async fn list(
         return ApiError::unauthorized().into_response();
     };
     let bad = || ApiError::new(ErrorCode::BadRequest, "myList.badAfter").into_response();
+    let bad_limit = || ApiError::new(ErrorCode::BadRequest, "myList.badLimit").into_response();
     let Ok(Query(query)) = query else {
-        return bad();
+        return bad_limit();
     };
     let limit = query.limit.unwrap_or(PAGE);
     if !(1..=PAGE_AT_MOST).contains(&limit) {
-        return bad();
+        return bad_limit();
     }
     let after = match query.after.as_deref().map(read_after) {
         Some(Some(after)) => Some(after),
@@ -204,13 +213,17 @@ pub(crate) async fn list(
         Ok(effective) => effective,
         Err(response) => return *response,
     };
-    let page = match state.catalog.my_list(&effective.access, viewer.profile, after, limit).await {
+    let page = match state.catalog.my_list(&effective.access, viewer.profile, after, limit, true).await {
         Ok(page) => page,
         Err(err) => return internal(&err),
     };
     match cards(&state, viewer.profile, &effective.access, page.items, false).await {
-        Ok(items) => Json(MyList { items, next: page.next.map(|(at, id)| write_after(at, id)), total: page.total })
-            .into_response(),
+        Ok(items) => Json(MyList {
+            items,
+            next: page.next.map(|(at, id)| write_after(at, id)),
+            total: page.total.unwrap_or_default(),
+        })
+        .into_response(),
         Err(err) => internal(&err),
     }
 }

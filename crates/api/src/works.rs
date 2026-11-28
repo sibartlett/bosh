@@ -147,7 +147,7 @@ async fn rows(
             items,
         });
     }
-    let listed = state.catalog.my_list(access, profile, None, MY_LIST_ON_HOME).await?;
+    let listed = state.catalog.my_list(access, profile, None, MY_LIST_ON_HOME, false).await?;
     let items = cards(state, profile, access, listed.items, false).await?;
     if !items.is_empty() {
         rows.push(HomeRow { kind: RowKind::MyList, title: language.t("rows.myList"), library: None, items });

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE work_states AS i\n             SET listed = COALESCE(MIN(i.listed, f.listed), i.listed, f.listed),\n                 rated = CASE WHEN i.rating IS NULL THEN f.rated ELSE i.rated END,\n                 rating = IFNULL(i.rating, f.rating)\n             FROM work_states AS f\n             WHERE i.work_id = ?2 AND i.profile_id = ?3 AND f.work_id = ?1 AND f.profile_id = ?3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "c1705c7cd3ebdb2cf8babbbf31d81c3508fb2b2af3423ea52501df6e059b3eb3"
+}

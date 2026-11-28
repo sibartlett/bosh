@@ -774,7 +774,8 @@ As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
 - Reports (`/Sessions/Playing`, `/Progress`, `/Stopped`, `/Ping`) keep the
   place and the watched state, and show as sessions in the web client.
 - `POST /UserItems/{id}/UserData` sets `Played`, `IsFavorite` and the
-  rating (`Rating`, 1 to 10, else `Likes`) where they differ, with keys
+  rating (`Rating`, 1 to 10, below a half star none, else `Likes`) where
+  they differ (a show's `Played` by its episodes), with keys
   in any case and numbers as text, as sync tools send them; `GET` reads
   it. Not yet: `PlaybackPositionTicks`.
 - `/UserPlayedItems`, `/UserFavoriteItems`, `/UserItems/{id}/Rating`
@@ -782,7 +783,8 @@ As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
   `/Users/{id}/…` forms.
 - **Favorites are My List**, which holds works at the top of their tree:
   a movie or a show is put in and taken out, and listed by `IsFavorite`,
-  `Filters=IsFavorite` and `IsFavoriteOrLikes`. A season or an episode
+  `Filters=IsFavorite` and `IsFavoriteOrLikes`; `Likes` and `Dislikes`
+  list by the rating. A season or an episode
   favorited is left as it is and answered as not a favorite, so the app
   shows what's kept; its like or rating is kept, as for any kind.
 

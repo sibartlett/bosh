@@ -379,22 +379,23 @@ impl Socket {
     async fn user_data(&self, work: Uuid) -> Next {
         let catalog = &self.jellyfin.inner.catalog;
         let profile = self.token.profile;
+        let caller = crate::Caller { token: self.token.clone(), limits: self.limits.clone() };
         let read = async {
             if !catalog.sees(&self.limits.access, work).await? {
                 return Ok(None);
             }
-            let data = catalog.people_data(profile, &[work]).await?;
-            let duration = catalog.durations(&[work]).await?.get(&work).copied();
-            Ok::<_, catalog::CatalogError>(Some(crate::items::user_data(&hex(work), data.get(&work), duration)))
+            // As an item of it carries: a show's and a season's played by
+            // their episodes, with My List and the rating.
+            crate::items::item_user_data(&self.jellyfin, &caller, work).await.map(Some)
         };
         match read.await {
             Ok(Some(data)) => {
                 let data = json!({ "UserId": hex(profile), "UserDataList": [data] });
                 Next::Say(socket_message(&self.jellyfin.inner, "UserDataChanged", Some(data)))
             }
-            Ok(None) => Next::Carry,
+            Ok(None) | Err(JfError::NotFound) => Next::Carry,
             Err(err) => {
-                tracing::warn!("a change to watch state can't be told to a Jellyfin app: {err}");
+                tracing::warn!("a change to watch state can't be told to a Jellyfin app: {err:?}");
                 Next::Carry
             }
         }

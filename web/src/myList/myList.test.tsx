@@ -74,6 +74,13 @@ test("My List on a film's page puts it in the list and takes it out", async () =
   expect(listed).toBe(false);
 });
 
+test("an episode's page can be rated but has no My List", async () => {
+  signedIn({ "GET /api/v1/works/w1": () => ({ status: 200, body: { ...tenet, kind: "episode" } }) });
+  start("/works/w1");
+  expect(await screen.findByRole("button", { name: "Your rating: Not rated" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "My List" })).toBeNull();
+});
+
 test("a failed change to My List puts the button back and says why", async () => {
   signedIn({
     "GET /api/v1/works/w1": () => ({ status: 200, body: tenet }),
