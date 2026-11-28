@@ -4287,6 +4287,16 @@
               }
             }
           },
+          "400": {
+            "description": "The query isn't one: a `class` that isn't a class",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Not signed in",
             "content": {

@@ -301,6 +301,7 @@ async fn watching(state: &AppState, headers: &HeaderMap) -> Result<HashMap<Uuid,
     params(JobsQuery),
     responses(
         (status = 200, description = "The queue", body = JobsAnswer),
+        (status = 400, description = "The query isn't one: a `class` that isn't a class", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator, or administration needs confirming", body = ApiError),
     ),

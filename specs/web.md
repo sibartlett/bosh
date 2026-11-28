@@ -1169,7 +1169,9 @@ confirmed web-client session:
   newest first, 50 at a time, with the filters' choices.
 - `GET /api/v1/jobs`: running, waiting by class and kind with counts and
   reasons, retrying, and coming up; `GET /api/v1/jobs?kind=` lists a kind's
-  jobs in order. `POST /api/v1/jobs/kinds/{kind}/pause` and `/resume`;
+  jobs in order, and with `&class=` only those waiting in that class (a
+  kind may wait in two, each its own row; a class that isn't one is a
+  400). `POST /api/v1/jobs/kinds/{kind}/pause` and `/resume`;
   `POST /api/v1/jobs/{id}/run-now`; `DELETE /api/v1/jobs/{id}`.
 
 ## When things go wrong

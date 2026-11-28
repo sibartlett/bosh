@@ -277,15 +277,11 @@ function Loaded({ work, show, season, episode }: { work: WorkDetail; show: ShowD
             <>
               <dt>{t("side.folder")}</dt>
               <dd className="side-path">
-                {/* Long paths break after their slashes. */}
-                {folder.split("/").map((part, i, all) => (
+                {/* Long paths break after their separators. */}
+                {folder.split(/(?<=[\\/])/).map((part, i) => (
                   <span key={i}>
                     {part}
-                    {i < all.length - 1 && (
-                      <>
-                        /<wbr />
-                      </>
-                    )}
+                    <wbr />
                   </span>
                 ))}
               </dd>

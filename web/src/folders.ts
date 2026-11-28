@@ -51,9 +51,9 @@ const SEASON_FOLDER = /^(?:(?:season|series|staffel|saison|temporada|stagione)[ 
  * A show's folder, from one of its files' whole paths: the first folder
  * in the file's location, unless that's a season's (the location is the
  * show), as the scanner names it. Without the locations, the file's
- * folder, out of a season's.
+ * folder, out of a season's; none for a bare file name.
  */
-export function showFolder(path: string, folders: readonly Folder[]): string {
+export function showFolder(path: string, folders: readonly Folder[]): string | null {
   const sep = path.includes("/") ? "/" : "\\";
   const folder = folderOf(path, folders);
   if (folder) {
@@ -62,7 +62,13 @@ export function showFolder(path: string, folders: readonly Folder[]): string {
     // A file straight in the location, or in a season's folder there: the location is the show.
     return first && rest.length > 0 && !SEASON_FOLDER.test(first.trim()) ? `${root}${sep}${first}` : root || sep;
   }
+  // Without the locations: the file's folder, cut at the deepest season's
+  // folder in it (`Season 1/Extras/` too).
   const dirs = path.split(/[\\/]/).slice(0, -1);
-  if (dirs.length > 1 && SEASON_FOLDER.test((dirs.at(-1) ?? "").trim())) dirs.pop();
-  return dirs.join(sep) || sep;
+  let season = -1;
+  dirs.forEach((dir, i) => {
+    if (i > 0 && SEASON_FOLDER.test(dir.trim())) season = i;
+  });
+  const kept = season > 0 ? dirs.slice(0, season) : dirs;
+  return kept.length > 0 ? kept.join(sep) || sep : null;
 }

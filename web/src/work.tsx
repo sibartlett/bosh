@@ -242,7 +242,8 @@ export function Unmatched({ work, waiting }: { work: WorkDetail; waiting: boolea
       </Notice>
     );
   }
-  // A show's notice ends in one sentence, linked (DESIGN.md#a-show-waiting-for-its-match).
+  // A show's notice ends in one sentence, linked (DESIGN.md#a-shows-seasons-and-episodes,
+  // "A show waiting for its match"; the mockup's #show/nm-severance).
   if (work.kind === "show") {
     return (
       <Notice tone="trouble" icon="match" live={false} title={t("unmatched.notMatched")} className="page-flash">

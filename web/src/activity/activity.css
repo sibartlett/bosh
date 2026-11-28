@@ -74,8 +74,9 @@
 .hist time{color:var(--color-muted);font-variant-numeric:tabular-nums}
 .hist-thumb{display:block;width:52px;aspect-ratio:16/9;border-radius:6px;background:var(--color-forest);object-fit:cover}
 .hist-what{display:grid;min-width:0}
-.hist-what strong{font:600 var(--text-base)/1.35 var(--font-sans);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.hist-title{color:inherit;text-decoration:none}.hist-title:hover{text-decoration:underline;text-underline-offset:2px}
+.hist-what strong{font:600 var(--text-base)/1.35 var(--font-sans);min-width:0}
+/* The link cuts itself short, so its focus ring isn't clipped. */
+.hist-title{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:inherit;text-decoration:none}.hist-title:hover{text-decoration:underline;text-underline-offset:2px}
 .hist-what small{font-size:var(--text-xs);color:var(--color-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hist-who{display:flex;align-items:center;gap:8px;min-width:0}
 .hist-who>span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

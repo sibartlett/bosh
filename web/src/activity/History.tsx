@@ -10,7 +10,6 @@ import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router";
 import { date, duration } from "../format";
-import { episodePath } from "../shows/episodes";
 import { Face } from "../signin/Face";
 import { Button, controlClass, EmptyState, Field, Problem, Skeleton } from "../ui";
 import { historyQuery, type HistoryFilter, type HistoryPage, type Play } from "./data";
@@ -180,9 +179,9 @@ function Row({ play }: { play: Play }) {
       <time dateTime={play.started}>{date(new Date(play.started), { hour: "numeric", minute: "2-digit" })}</time>
       {work.picture ? <img className="hist-thumb" src={work.picture.address} alt="" loading="lazy" /> : <span className="hist-thumb" aria-hidden="true" />}
       <span className="hist-what">
-        {/* The work's page; an episode's, its row on its show's page. */}
+        {/* The work's page; an episode's opens its row on its show's page, in the show's order. */}
         <strong>
-          <Link className="hist-title" to={episode && work.show ? episodePath(work.show.id, work.season ?? 0, work.episode) : `/works/${work.id}`}>
+          <Link className="hist-title" to={`/works/${work.id}`}>
             {title}
           </Link>
         </strong>
