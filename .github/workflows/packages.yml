@@ -32,7 +32,8 @@ permissions:
 
 concurrency:
   # A new push to a pull request replaces its running checks. Runs by hand
-  # on one branch wait for each other rather than race to publish.
+  # on one branch never overlap, so two can't race to publish; a newer one
+  # replaces one still waiting to start.
   group: packages-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 

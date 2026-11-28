@@ -24,6 +24,12 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  # As in server.yml: pull requests' superseded runs are canceled, no
+  # other run is.
+  group: audit-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 # Actions are pinned to commits.
 jobs:
   rust:

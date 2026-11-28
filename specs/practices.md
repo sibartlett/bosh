@@ -225,10 +225,13 @@ Checked by hand, in two tiers:
   only on the release workflow, never reachable from a pull request's
   build.
 - **When checks run**: on pull requests and on pushes to `main`, each
-  workflow for the paths it covers, macOS included. A new push to a pull
-  request cancels its running checks; runs on `main` are never canceled.
-  Pull requests from forks run with `pull_request` (never
-  `pull_request_target`), a read-only token and no secrets.
+  workflow for the paths it covers, macOS included; the Packages workflow
+  is the exception, on pull requests and by hand only (below). A new push
+  to a pull request cancels its running checks; runs on pushes to `main`
+  are never canceled. A branch is brought up to date with `main` before
+  it merges when `main` has moved since its checks ran. Pull requests
+  from forks run with `pull_request` (never `pull_request_target`), a
+  read-only token and no secrets.
 - **Until the release workflow** (phase 1d): the Packages workflow builds
   the archives, the Synology package and the Docker images on pull
   requests that change the packaging (`deploy/`, `scripts/build.sh`,
@@ -251,8 +254,8 @@ transcoder and the web app it embeds:
 
 - **0.x until version 1**: phase 1d's release is the first public one, 0.1;
   step 1e's pieces and phases 2 to 4 follow as 0.x releases, and version 1
-  of the plan is 1.0.0. Steps 0 to 1c are tagged builds in a private
-  repository. While it's 0.x, a minor version can change anything, and the
+  of the plan is 1.0.0. Steps 0 to 1c are tagged builds, not
+  released. While it's 0.x, a minor version can change anything, and the
   release notes say what.
 - **Separate from the protocols**: `/api/v1`, `bosh/federation/1`
   and the transcoder protocol keep their own versions; paired servers and

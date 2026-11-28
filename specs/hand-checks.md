@@ -7,7 +7,7 @@ package, shows, Activity, Live TV, and the Jellyfin API's first slice,
 shows, Live TV, discovery and players. None has been run yet: [Waiting](#waiting) lists
 them.
 
-CI builds and tests on Linux and Windows, and on macOS when run by hand
+CI builds and tests on Linux, Windows and macOS
 ([practices.md](practices.md#ci)), but its runners have none
 of what real machines have: a Synology's inotify limit and `@eaDir`
 folders, shares that send no events, a disk unplugged, a slow SD card, an
@@ -304,8 +304,8 @@ A Raspberry Pi 4 on its SD card, with media on a USB disk.
 
 ## Mac
 
-The archive on a Mac on Apple silicon. CI's macOS runs are by hand, so
-these matter more than the Linux ones.
+The archive on a Mac on Apple silicon. CI tests on macOS, but on a
+runner with none of a Mac's own folders, disks or sleep.
 
 **MAC-1 · Watching with FSEvents**
 - Set up: a library on the Mac's APFS disk.

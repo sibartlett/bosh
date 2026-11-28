@@ -103,9 +103,10 @@ Built ahead of its phase:
   and as a remote (#114), and a TV layout driven by the remote (#190).
 - **The words** of the server and the web client in catalogs, ready for
   other languages, still English only (#119, #140, #202, #203).
-- **The repository public** (planned for 1d), with CI on every pull
-  request and push to `main` that changes what a workflow covers, macOS
-  included ([practices.md](specs/practices.md#ci)).
+- **The repository public** (planned for 1d), with CI on pull requests
+  and pushes to `main`, macOS included; the packages are still built on
+  pull requests that change them and by hand
+  ([practices.md](specs/practices.md#ci)).
 - **App passwords** and Account → Apps and devices (#242; planned for
   1d), and Home Assistant's calls to the Jellyfin-compatible API tested in
   CI (#240; its check is 1e's).
@@ -164,8 +165,7 @@ Plex-compatible API for tools such as Kometa. Music and audiobooks come
 after version 1, in phase 5. The phases can overlap once phase 1c is
 done.
 
-Steps 0 to 1c are tagged builds, used privately, in a private
-repository. Phase 1d's 0.x release is the first public one; 1e and phases 2 to 4 follow as 0.x releases
+Steps 0 to 1c are tagged builds, used privately, not released. Phase 1d's 0.x release is the first public one; 1e and phases 2 to 4 follow as 0.x releases
 ([practices.md](specs/practices.md#versions)).
 
 Version 1 has wanted works (for Live TV's recordings) and the calendar,
