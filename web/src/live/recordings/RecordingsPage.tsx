@@ -7,12 +7,13 @@
 // The event stream's `recording_changed` and `schedule_changed` ask it
 // all again (shell/events.tsx).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call } from "../../api";
 import { count, size } from "../../format";
+import { usePlay } from "../../play";
 import { AskFirst, asError } from "../../settings/common";
 import { buttonClass, EmptyState, Icon, Problem, Skeleton, Spinner } from "../../ui";
 import { ChannelLogo } from "../logo";
@@ -48,7 +49,7 @@ export function RecordingsPage(props: { tab: RecordingsTab; profile: string; adm
   const rules = useQuery(rulesQuery);
   const names = useNames(props.admin);
   const [said, setSaid] = useState("");
-  const [done, setDone] = useState<string | null>(null);
+  const [done, setDone] = useState<DoneNote | null>(null);
   // What was just done shows on the tab it was done on, until another tab's opened.
   const [doneOn, setDoneOn] = useState(props.tab);
   if (doneOn !== props.tab) {
@@ -61,7 +62,7 @@ export function RecordingsPage(props: { tab: RecordingsTab; profile: string; adm
   const channels = new Map<string, string>();
   for (const r of [...(schedule.data?.items ?? []), ...(recorded.data?.items ?? [])]) channels.set(r.channel, r.channel_name);
   const whose = (profile: string) => (profile === props.profile ? null : (names.get(profile) ?? t("rec.someone")));
-  const context = { profile: props.profile, admin: props.admin, rulesById, whose, onSaid: setSaid, onRule: (r: Rule) => setRule({ kind: "edit", rule: r, channel: r.channel ? { name: channels.get(r.channel) ?? "" } : null }) };
+  const context = { profile: props.profile, admin: props.admin, rulesById, whose, onSaid: setSaid, onDone: setDone, onRule: (r: Rule) => setRule({ kind: "edit", rule: r, channel: r.channel ? { name: channels.get(r.channel) ?? "" } : null }) };
 
   const tabs: [RecordingsTab, string, string, number | undefined][] = [
     ["coming", "/live/recordings", t("rec.tabs.coming"), schedule.data?.items.length],
@@ -71,7 +72,7 @@ export function RecordingsPage(props: { tab: RecordingsTab; profile: string; adm
   let body: ReactNode;
   if (props.tab === "rules") body = <Rules query={rules} context={context} channels={channels} schedule={schedule.data?.items ?? []} />;
   else if (props.tab === "recorded") body = <Recorded query={recorded} context={context} />;
-  else body = <ComingUp query={schedule} context={context} done={done} onDone={setDone} />;
+  else body = <ComingUp query={schedule} context={context} done={done} />;
   return (
     <>
       <nav className="section-links lv-subtabs" aria-label={t("rec.tabsLabel")}>
@@ -96,7 +97,7 @@ export function RecordingsPage(props: { tab: RecordingsTab; profile: string; adm
           onDone={(words) => {
             setRule(null);
             setSaid(words);
-            setDone(words);
+            setDone({ words });
           }}
         />
       )}
@@ -111,7 +112,15 @@ interface Context {
   /** Whose a profile's is, in words; null for the profile's own. */
   whose: (profile: string) => string | null;
   onSaid: (words: string) => void;
+  /** What was just done, said at the top of Coming up, with Undo where it's simple. */
+  onDone: (done: DoneNote | null) => void;
   onRule: (rule: Rule) => void;
+}
+
+/** What was just done, and how to take it back, where that's simple. */
+interface DoneNote {
+  words: string;
+  undo?: { run: () => Promise<unknown>; said: string };
 }
 
 type ListQuery = { data?: { items: Recording[] }; error: Error | null; isPending: boolean; refetch: () => unknown };
@@ -141,16 +150,26 @@ function byDay(items: readonly Recording[]): [number, Recording[]][] {
 
 // ---- Coming up ----
 
-function ComingUp(props: { query: ListQuery; context: Context; done: string | null; onDone: (words: string | null) => void }) {
+function ComingUp(props: { query: ListQuery; context: Context; done: DoneNote | null }) {
   const { t } = useTranslation("live");
   const { query, context } = props;
+  // The conflict opened on a phone (where each is one row until opened), and
+  // the one to show when its airing's "See above" is pressed.
+  const [opened, setOpened] = useState<string | null>(null);
+  const [shown, setShown] = useState<{ id: string } | null>(null);
+  useEffect(() => {
+    if (!shown) return;
+    const card = document.getElementById(`lv-clash-card-${shown.id}`);
+    card?.scrollIntoView?.({ block: "start", behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    card?.focus({ preventScroll: true });
+  }, [shown]);
   if (!query.data) return <Loading query={query} />;
   const items = query.data.items;
   const clashes = items.filter((r) => r.state === "conflict");
   if (items.length === 0)
     return (
       <>
-        {props.done && <Done words={props.done} />}
+        {props.done && <Done done={props.done} />}
         <EmptyState
           level={2}
           icon="record"
@@ -167,16 +186,24 @@ function ComingUp(props: { query: ListQuery; context: Context; done: string | nu
     );
   return (
     <>
-      {props.done && <Done words={props.done} />}
+      {props.done && <Done done={props.done} />}
       {clashes.map((c) => (
-        <ClashCard key={c.id} missed={c} schedule={items} context={context} onDone={props.onDone} />
+        <ClashCard key={c.id} missed={c} schedule={items} context={context} open={opened === c.id} onOpen={(open) => setOpened(open ? c.id : null)} />
       ))}
       {byDay(items).map(([day, list]) => (
         <section key={day} className="lv-sday" aria-labelledby={`lv-sd-${day}`}>
           <h2 id={`lv-sd-${day}`}>{dayName(day)}</h2>
           <ul className="lv-slist">
             {list.map((r) => (
-              <ScheduledRow key={r.id} recording={r} context={context} />
+              <ScheduledRow
+                key={r.id}
+                recording={r}
+                context={context}
+                onSeeClash={() => {
+                  setOpened(r.id);
+                  setShown({ id: r.id });
+                }}
+              />
             ))}
           </ul>
         </section>
@@ -185,12 +212,35 @@ function ComingUp(props: { query: ListQuery; context: Context; done: string | nu
   );
 }
 
-function Done({ words }: { words: string }) {
+function Done({ done }: { done: DoneNote }) {
+  const { t } = useTranslation("live");
+  const client = useQueryClient();
+  const undo = useMutation({
+    mutationFn: () => done.undo!.run(),
+    onSettled: () => client.invalidateQueries({ queryKey: recordingsKey }),
+  });
+  // A new note is a new chance to undo.
+  const [of, setOf] = useState(done);
+  if (of !== done) {
+    setOf(done);
+    undo.reset();
+  }
   return (
-    <p className="lv-notice good" role="status" tabIndex={-1}>
+    <div className="lv-notice good lv-done-note" role="status">
       <Icon name="check" className="lv-icon" />
-      <span>{words}</span>
-    </p>
+      <span className="lv-grow">{undo.isSuccess ? done.undo!.said : done.words}</span>
+      {done.undo && !undo.isSuccess && (
+        <button type="button" className="lv-btn quiet" disabled={undo.isPending} onClick={() => undo.mutate()}>
+          {undo.isPending && <Spinner />}
+          {t("rec.undo")}
+        </button>
+      )}
+      {undo.error != null && (
+        <span className="lv-done-problem">
+          <Problem error={asError(undo.error)} />
+        </span>
+      )}
+    </div>
   );
 }
 
@@ -203,7 +253,7 @@ function ruleWords(r: Recording, context: Context, t: TFunction<"live">): string
   return null;
 }
 
-function ScheduledRow({ recording: r, context }: { recording: Recording; context: Context }) {
+function ScheduledRow({ recording: r, context, onSeeClash }: { recording: Recording; context: Context; onSeeClash: () => void }) {
   const { t } = useTranslation("live");
   const client = useQueryClient();
   const [asking, setAsking] = useState(false);
@@ -213,7 +263,35 @@ function ScheduledRow({ recording: r, context }: { recording: Recording; context
     mutationFn: () => unrecord(r, rule),
     onSuccess: async () => {
       setAsking(false);
-      context.onSaid(r.state === "recording" ? t("rec.stopped", { title: r.title }) : t("rec.unrecorded", { title: r.title }));
+      const words = r.state === "recording" ? t("rec.stopped", { title: r.title }) : t("rec.unrecorded", { title: r.title });
+      context.onSaid(words);
+      // A one-off of the profile's own, not yet under way, comes back by making its rule again.
+      if (oneOff && r.state !== "recording" && rule.profile === context.profile) {
+        const was = rule;
+        context.onDone({
+          words,
+          undo: {
+            said: t("rec.undoneRecord", { title: r.title }),
+            run: () =>
+              call(
+                api.POST("/api/v1/live/rules", {
+                  body: {
+                    kind: was.kind,
+                    channel: r.channel,
+                    start: r.program_start,
+                    library: was.library,
+                    only_this_channel: was.channel != null,
+                    padding_before: was.padding_before,
+                    padding_after: was.padding_after,
+                    keep: was.keep,
+                    keep_latest: was.keep_latest,
+                    priority: was.priority,
+                  },
+                }),
+              ),
+          },
+        });
+      } else context.onDone({ words });
       await client.invalidateQueries({ queryKey: recordingsKey });
     },
   });
@@ -227,6 +305,11 @@ function ScheduledRow({ recording: r, context }: { recording: Recording; context
       <span className="lv-will-miss">
         <Icon name="alert" className="lv-icon" />
         {t("rec.willMiss")}
+        {" · "}
+        <button type="button" className="lv-see-above" onClick={onSeeClash}>
+          {t("rec.seeAbove")}
+          <span className="sr-only">: {t("rec.seeAboveWhy", { title: r.title })}</span>
+        </button>
       </span>
     );
   else if (r.moved_from != null)
@@ -273,7 +356,7 @@ function ScheduledRow({ recording: r, context }: { recording: Recording; context
 }
 
 /** A conflict: which recordings need more connections than there are, which will be missed and why, and its fixes. */
-function ClashCard(props: { missed: Recording; schedule: readonly Recording[]; context: Context; onDone: (words: string | null) => void }) {
+function ClashCard(props: { missed: Recording; schedule: readonly Recording[]; context: Context; open: boolean; onOpen: (open: boolean) => void }) {
   const { t } = useTranslation("live");
   const client = useQueryClient();
   const { missed, context } = props;
@@ -285,7 +368,14 @@ function ClashCard(props: { missed: Recording; schedule: readonly Recording[]; c
     onSuccess: async (changed) => {
       const words = t("rec.raisedSaid", { title: changed.title, priority: priorityWords(changed.priority).toLowerCase() });
       context.onSaid(words);
-      props.onDone(words);
+      const was = rule!.priority;
+      context.onDone({
+        words,
+        undo: {
+          said: t("rec.raisedUndone", { title: changed.title, priority: priorityWords(was).toLowerCase() }),
+          run: () => call(api.PATCH("/api/v1/live/rules/{id}", { params: { path: { id: changed.id } }, body: { priority: was } })),
+        },
+      });
       await client.invalidateQueries({ queryKey: recordingsKey });
     },
   });
@@ -308,7 +398,19 @@ function ClashCard(props: { missed: Recording; schedule: readonly Recording[]; c
   };
   const reason = reasonWords(missed.reason);
   return (
-    <section className="lv-clash" aria-labelledby={`lv-clash-${missed.id}`}>
+    <section
+      id={`lv-clash-card-${missed.id}`}
+      tabIndex={-1}
+      className={props.open ? "lv-clash is-open" : "lv-clash"}
+      aria-labelledby={`lv-clash-${missed.id}`}
+    >
+      {/* On a phone, one row until it's opened. */}
+      <button type="button" className="lv-clash-sum" aria-expanded={props.open} aria-controls={`lv-clash-body-${missed.id}`} onClick={() => props.onOpen(!props.open)}>
+        <Icon name="alert" className="lv-icon" />
+        <span className="lv-grow">{t("rec.clashSummary", { title: missed.title, count: (rule && higher ? 1 : 0) + (rule ? 2 : 0) })}</span>
+        <Icon name={props.open ? "up" : "down"} className="lv-icon" />
+      </button>
+      <div className="lv-clash-body" id={`lv-clash-body-${missed.id}`}>
       <div className="lv-clash-head">
         <Icon name="alert" className="lv-icon" />
         <div>
@@ -373,6 +475,7 @@ function ClashCard(props: { missed: Recording; schedule: readonly Recording[]; c
       ) : (
         <p className="lv-clash-label">{t("rec.notYours")}</p>
       )}
+      </div>
     </section>
   );
 }
@@ -419,6 +522,8 @@ function RecordedRow({ recording: r, context }: { recording: Recording; context:
   });
   const line = recordingLine(r);
   const owner = context.whose(r.profile);
+  // The recording's own copy, from its start, by the player every work plays in.
+  const play = usePlay(r.work ?? "");
   let state: ReactNode;
   if (r.state === "recorded")
     state = (
@@ -456,6 +561,13 @@ function RecordedRow({ recording: r, context }: { recording: Recording; context:
       </span>
       <span className="lv-sstate">{state}</span>
       <span className="lv-srow-acts">
+        {r.state === "recorded" && r.work && r.copy && (
+          <button type="button" className="lv-btn secondary" onClick={() => play({ title: r.title, copy: r.copy!, start_ms: 0 })}>
+            <Icon name="play" className="lv-icon" />
+            {t("rec.play")}
+            <span className="sr-only">: {r.title}</span>
+          </button>
+        )}
         <button type="button" className="lv-btn quiet" onClick={() => setAsking(true)}>
           {t("rec.delete")}
           <span className="sr-only">: {r.title}</span>

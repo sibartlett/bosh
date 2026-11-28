@@ -1547,7 +1547,12 @@ up** (by day, each day headed with its date), **Recorded**
   "Will be missed", why, and **Ways to fix it**: Record another airing
   (Friday at 11:05 PM); Raise Ted Lasso's priority (the rule's owner, an
   administrator); Add a connection (administrators, to the provider). A fixed conflict leaves a `done` notice that says what
-  changed. Another profile's recording is "Another recording" to a member.
+  changed, with **Undo** where it's simple (a raised priority goes back).
+  Another profile's recording is "Another recording" to a member. On a
+  phone the card is one row until it's opened, "⚠ The Night Desk will be
+  missed · 3 ways to fix ⌄", so the schedule stays on the first screen;
+  its airing in the day below says "Will be missed · see above", which
+  opens the card and moves to it.
 - **A scheduled row**: the work's still (or the channel's plate), the
   title and episode, the channel and time, the rule; Recording now has the
   filled mark, one to come a ring.
@@ -1559,10 +1564,11 @@ up** (by day, each day headed with its date), **Recorded**
   administrators); then how it went, **Recorded** with a `primary-strong`
   tick and its size ("Recorded, with gaps" when its feed failed for a
   while), or **Missed** or **Failed** in `caution` with why ("No connection
-  was free when it started"); and **Delete**, which asks first ("Its file
+  was free when it started"); **Play** (secondary) where it has a copy,
+  which plays that copy from its start; and **Delete**, which asks first ("Its file
   and its copy in your library go. Its rule won't record it again").
 - **A scheduled row's action**: **Don't record** for a one-off (its rule
-  goes), **Skip this one** for a series (the rule stays and skips that
+  goes; the `done` notice's **Undo** makes it again), **Skip this one** for a series (the rule stays and skips that
   airing), **Stop** while it records, which asks first (what it wrote
   goes).
 

@@ -271,11 +271,19 @@ test("Coming up puts a conflict first: what will be missed, what took it (anothe
   await userEvent.click(within(clash).getByRole("button", { name: /Raise The Night Desk’s priority/ }));
   await waitFor(() => expect(sent.find((s) => s.route === "PATCH /api/v1/live/rules/r2")?.body).toEqual({ priority: "high" }));
   expect(await screen.findByText("The Night Desk is high priority now.", { selector: ".lv-notice span" })).toBeTruthy();
+  // Undo puts the old priority back.
+  await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(sent.filter((s) => s.route === "PATCH /api/v1/live/rules/r2").map((s) => s.body)).toEqual([{ priority: "high" }, { priority: "normal" }]));
+  expect(await screen.findByText("The Night Desk is back to normal priority.", { selector: ".lv-notice span" })).toBeTruthy();
   // The schedule, by day, with the one to come marked by a ring.
   const rows = screen.getAllByRole("listitem").filter((li) => li.classList.contains("lv-srow"));
   expect(rows.map((r) => within(r).getByText(/Silo|The Night Desk/, { selector: "strong" }).textContent)).toEqual(["Silo", "The Night Desk"]);
   expect(within(rows[0]!).getByText("Scheduled")).toBeTruthy();
-  expect(within(rows[1]!).getByText("Will be missed")).toBeTruthy();
+  expect(within(rows[1]!).getByText(/Will be missed/)).toBeTruthy();
+  // Its airing points back to the conflict, which it opens and focuses.
+  await userEvent.click(within(rows[1]!).getByRole("button", { name: /see above/ }));
+  await waitFor(() => expect(document.activeElement).toBe(clash));
+  expect(within(clash).getByRole("button", { name: /The Night Desk will be missed · 3 ways to fix/ }).getAttribute("aria-expanded")).toBe("true");
 });
 
 test("an administrator sees everyone's recordings and rules, with whose they are, and may add a connection", async () => {
@@ -354,6 +362,12 @@ test("what was recorded is listed with what it became, and deleting one asks fir
   expect(sent.some((s) => s.route === "DELETE /api/v1/live/recordings/rec5")).toBe(false);
   await userEvent.click(within(ask).getByRole("button", { name: "Delete" }));
   await waitFor(() => expect(sent.some((s) => s.route === "DELETE /api/v1/live/recordings/rec5")).toBe(true));
+
+  // Play plays the recording's own copy, from its start; a missed one has none.
+  expect(screen.queryByRole("button", { name: "Play: Football" })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Play: Silo" }));
+  expect(at.current).toBe("/play/w-silo-2-6");
+  expect(at.state).toEqual({ title: "Silo", copy: "c1", start_ms: 0 });
 });
 
 test("the schedule is asked again when the event stream says it changed", async () => {
@@ -387,4 +401,39 @@ test("stopping a one-off under way asks first, then drops its rule and stops the
   // The rule first: dropping it leaves what's recording alone, so a failure after it can be tried again.
   const deletes = sent.filter((s) => s.route.startsWith("DELETE")).map((s) => s.route);
   expect(deletes).toEqual(["DELETE /api/v1/live/rules/r1", "DELETE /api/v1/live/recordings/rec1"]);
+});
+
+test("Don't record on a one-off says so at the top of Coming up, and Undo makes its rule again", async () => {
+  let gone = false;
+  const sent = signedIn({
+    "GET /api/v1/live/rules": () => ({ status: 200, body: { items: gone ? [] : [rule({ padding_after: 120, keep: "latest", keep_latest: 3, priority: "high" })] } }),
+    "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: gone ? [] : [recording()] } }),
+    "DELETE /api/v1/live/rules/r1": () => {
+      gone = true;
+      return { status: 204 };
+    },
+    "POST /api/v1/live/rules": () => {
+      gone = false;
+      return { status: 201, body: rule() };
+    },
+  });
+  start("/live/recordings");
+  await userEvent.click(await screen.findByRole("button", { name: "Don’t record: Silo" }));
+  expect(await screen.findByText("Won’t record Silo.", { selector: ".lv-notice span" })).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+  await waitFor(() =>
+    expect(sent.find((s) => s.route === "POST /api/v1/live/rules")?.body).toEqual({
+      kind: "program",
+      channel: "ch101",
+      start: tonight,
+      library: "lib-tv",
+      only_this_channel: true,
+      padding_before: 0,
+      padding_after: 120,
+      keep: "latest",
+      keep_latest: 3,
+      priority: "high",
+    }),
+  );
+  expect(await screen.findByText("Silo records again.", { selector: ".lv-notice span" })).toBeTruthy();
 });
