@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id: Uuid\", profile_id AS \"profile: Uuid\", rule_id AS \"rule: Uuid\",\n                      library_id AS \"library: Uuid\", channel_id AS \"channel: Uuid\", work_id AS \"work!: Uuid\"\n               FROM live_recordings\n               WHERE state = 'recorded' AND copy_id IS NOT NULL AND work_id IS NOT NULL AND (?1 OR profile_id = ?2)\n               ORDER BY start DESC, id LIMIT ?3",
+  "query": "SELECT id AS \"id: Uuid\", profile_id AS \"profile: Uuid\", rule_id AS \"rule: Uuid\",\n                      library_id AS \"library: Uuid\", channel_id AS \"channel: Uuid\", work_id AS \"work!: Uuid\",\n                      categories\n               FROM live_recordings\n               WHERE state = 'recorded' AND copy_id IS NOT NULL AND work_id IS NOT NULL AND (?1 OR profile_id = ?2)\n               ORDER BY start DESC, id LIMIT ?3",
   "describe": {
     "columns": [
       {
@@ -68,6 +68,17 @@
             "name": "work_id"
           }
         }
+      },
+      {
+        "name": "categories",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "categories"
+          }
+        }
       }
     ],
     "parameters": {
@@ -79,8 +90,9 @@
       true,
       false,
       false,
-      true
+      true,
+      false
     ]
   },
-  "hash": "cea0296da6ea30f9dc1922cb2ec941094b47a0206263a222ba2929218fdeff16"
+  "hash": "1537e77f564b41095b42c7dfb96737a847ceb9f2d7e6713bbdf90cf418d2916a"
 }

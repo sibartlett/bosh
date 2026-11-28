@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO live_recordings (id, rule_id, profile_id, library_id, program_key, channel_id, channel_name,\n                 program_start, program_stop, start, stop, title, subtitle, description, season, episode, year,\n                 state, created, categories)\n             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, 'scheduled', ?18, ?19)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 19
+    },
+    "nullable": []
+  },
+  "hash": "a1de5b977d7378e1350192316683ea6c1f3c38ca33012eb98b0484e5b47d6913"
+}

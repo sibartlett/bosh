@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id: Uuid\", categories FROM live_recordings\n               WHERE id IN (SELECT unhex(value) FROM json_each(?1)) AND (?2 OR profile_id = ?3)",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "categories",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "categories"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "87ecb04bda5facdf5cf9a0ba43faea2a637abc9208f0b2d01373c8e3d38f0f14"
+}

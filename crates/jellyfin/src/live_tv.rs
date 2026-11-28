@@ -123,7 +123,33 @@ pub(crate) struct LiveState {
 
 /// A program listed: its channel, its start, and the work it was matched
 /// to.
-type Listed = (Uuid, i64, Option<Uuid>);
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Listed {
+    channel: Uuid,
+    start: i64,
+    work: Option<Uuid>,
+    /// The work a recording of it matched, which the guide's own matching
+    /// may not have: kept while the airing is the same program.
+    recorded: Option<Uuid>,
+    /// Its title's key, hashed: what tells whether the guide still has
+    /// the same program at this airing.
+    title: u64,
+}
+
+/// What a program was listed as: the guide's program, or a recording's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ListedBy {
+    Guide,
+    Recording,
+}
+
+/// A title's key, hashed, as [`Listed::title`] keeps it.
+fn title_hash(title: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    live::recordings::title_key(title).hash(&mut hasher);
+    hasher.finish()
+}
 
 impl LiveState {
     /// Remembers `play`. Past [`LIVE_PLAYS_AT_MOST`], the oldest whose
@@ -207,15 +233,34 @@ impl LiveState {
         }
     }
 
-    /// Remembers program `id`, as the guide lists it (its work, or none),
-    /// or as a recording's (`keep`: a work known for it stays when the
-    /// recording has none).
-    fn program_listed(&mut self, id: Uuid, channel: Uuid, start: i64, work: Option<Uuid>, keep: bool) {
-        let known = if keep { self.program(id).and_then(|(_, _, work)| work) } else { None };
+    /// Remembers program `id`, titled `title`, with the work `work` that
+    /// matching found for it, as the guide lists it or as a recording's.
+    /// While it's the same program at this airing (the same title), a
+    /// work a recording matched stays when the guide has none, and a
+    /// recording with none keeps the work known; a different program
+    /// there drops both.
+    fn program_listed(
+        &mut self,
+        id: Uuid,
+        (channel, start): (Uuid, i64),
+        title: &str,
+        work: Option<Uuid>,
+        by: ListedBy,
+    ) {
+        let title = title_hash(title);
+        let known = self.program(id).filter(|known| known.title == title);
+        let recorded = match by {
+            ListedBy::Recording => work.or(known.and_then(|k| k.recorded)),
+            ListedBy::Guide => known.and_then(|k| k.recorded),
+        };
+        let work = match by {
+            ListedBy::Recording => work.or(known.and_then(|k| k.work)),
+            ListedBy::Guide => work.or(recorded),
+        };
         if self.programs.len() >= PROGRAMS_AT_MOST && !self.programs.contains_key(&id) {
             self.earlier = std::mem::take(&mut self.programs);
         }
-        self.programs.insert(id, (channel, start, work.or(known)));
+        self.programs.insert(id, Listed { channel, start, work, recorded, title });
     }
 
     fn program(&self, id: Uuid) -> Option<Listed> {
@@ -499,23 +544,45 @@ fn channel_item(jellyfin: &Jellyfin, channel: &AppChannel, now: Option<LiveItem>
 #[derive(Default)]
 pub(crate) struct Extras {
     marks: HashMap<(Uuid, i64), ProgramMark>,
-    /// The profile's series rules, by their title as rules compare it:
-    /// each rule, the channel it's kept to, and whether new episodes only.
-    series: HashMap<String, Vec<(Uuid, Option<Uuid>, bool)>>,
+    /// The profile's series rules.
+    series: Vec<SeriesRule>,
     works: HashMap<Uuid, WorkExtras>,
 }
 
+/// A series rule, as the guide marks the programs it records.
+struct SeriesRule {
+    id: Uuid,
+    /// The guide's series id it records by, where it has one.
+    series_id: Option<String>,
+    /// Its title, as rules compare titles.
+    title_key: String,
+    /// The channel it's kept to.
+    only: Option<Uuid>,
+    /// New episodes only.
+    new: bool,
+}
+
 impl Extras {
-    /// The series timer recording `program`'s series, if any.
+    /// The series timer recording `program`'s series, if any: by the
+    /// guide's series id where both have one, else by title, as the
+    /// schedule matches them.
     fn series_timer_of(&self, program: &AppProgram) -> Option<String> {
         if !program.series {
             return None;
         }
-        let rules = self.series.get(&live::recordings::title_key(&program.title))?;
-        rules
+        self.series
             .iter()
-            .find(|(_, only, new)| only.is_none_or(|c| c == program.channel) && (!new || program.new))
-            .map(|(id, _, _)| hex(*id))
+            .find(|r| {
+                r.only.is_none_or(|c| c == program.channel)
+                    && (!r.new || program.new)
+                    && live::recordings::same_series(
+                        r.series_id.as_deref(),
+                        &r.title_key,
+                        program.series_id.as_deref(),
+                        &program.title,
+                    )
+            })
+            .map(|r| hex(r.id))
     }
 }
 
@@ -535,10 +602,16 @@ pub(crate) async fn extras(jellyfin: &Jellyfin, caller: &Caller, programs: &[&Ap
         let own = Asker { profile: recorder.asker.profile, admin: false };
         let keys: Vec<(Uuid, i64)> = programs.iter().map(|p| (p.channel, p.start)).collect();
         extras.marks = recorder.recordings.marks(&own, &keys).await.map_err(failed)?;
+        let mut airings = recorder.recordings.rule_airings(&own).await.map_err(failed)?;
         for rule in recorder.recordings.rules(&own).await.map_err(failed)? {
             if matches!(rule.kind, RuleKind::Series | RuleKind::New) {
-                let key = live::recordings::title_key(&rule.title);
-                extras.series.entry(key).or_default().push((rule.id, rule.channel, rule.kind == RuleKind::New));
+                extras.series.push(SeriesRule {
+                    id: rule.id,
+                    series_id: airings.remove(&rule.id).and_then(|a| a.series_id),
+                    title_key: live::recordings::title_key(&rule.title),
+                    only: rule.channel,
+                    new: rule.kind == RuleKind::New,
+                });
             }
         }
     }
@@ -588,7 +661,8 @@ pub(crate) fn series_timer(rule: Option<(Uuid, RuleKind)>) -> Option<String> {
 
 fn program_item(jellyfin: &Jellyfin, program: &AppProgram, extras: &Extras) -> LiveItem {
     let id = jellyfin.inner.keys.program(program.channel, program.start);
-    jellyfin.live().program_listed(id, program.channel, program.start, program.work, false);
+    let airing = (program.channel, program.start);
+    jellyfin.live().program_listed(id, airing, &program.title, program.work, ListedBy::Guide);
     let tag = program.channel_logo.as_deref().map(|v| jellyfin.inner.keys.logo_tag(program.channel, v));
     let mark = extras.marks.get(&(program.channel, program.start));
     let work = program.work.and_then(|w| extras.works.get(&w));
@@ -661,7 +735,8 @@ pub(crate) fn recording_program(
     movie: bool,
 ) -> LiveItem {
     let id = jellyfin.inner.keys.program(view.channel, view.program_start);
-    jellyfin.live().program_listed(id, view.channel, view.program_start, view.work, true);
+    let airing = (view.channel, view.program_start);
+    jellyfin.live().program_listed(id, airing, &view.title, view.work, ListedBy::Recording);
     let series =
         !movie && (view.season.is_some() || view.episode.is_some() || rule.is_some_and(|k| k != RuleKind::Program));
     LiveItem {
@@ -966,7 +1041,7 @@ async fn channel(
 /// A program the caller sees, by the id it was listed with.
 async fn seen_program(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResult<Option<LiveItem>> {
     let (Some(tuning), Some(seeing)) = (jellyfin.tuning(), seeing(caller)) else { return Ok(None) };
-    let Some((channel, start, _)) = jellyfin.live().program(id) else { return Ok(None) };
+    let Some(Listed { channel, start, .. }) = jellyfin.live().program(id) else { return Ok(None) };
     let Some(program) = tuning.live().app_program(&seeing, channel, start).await.map_err(failed)? else {
         return Ok(None);
     };
@@ -977,12 +1052,12 @@ async fn seen_program(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResul
 /// The work a program listed was matched to, for its pictures: a program's
 /// id opens its work's pictures and nothing else, as a work's does.
 pub(crate) fn program_work(jellyfin: &Jellyfin, id: Uuid) -> Option<Uuid> {
-    jellyfin.live().program(id).and_then(|(_, _, work)| work)
+    jellyfin.live().program(id).and_then(|listed| listed.work)
 }
 
 /// The channel and start of a program listed, by its id.
 pub(crate) fn program_airing(jellyfin: &Jellyfin, id: Uuid) -> Option<(Uuid, i64)> {
-    jellyfin.live().program(id).map(|(channel, start, _)| (channel, start))
+    jellyfin.live().program(id).map(|listed| (listed.channel, listed.start))
 }
 
 /// `/LiveTv/Programs/{id}`.
@@ -1895,19 +1970,43 @@ mod tests {
         assert_eq!(state.order.len(), LIVE_PLAYS_AT_MOST);
         let program = |n: usize| Uuid::from_u128(n as u128);
         for n in 0..PROGRAMS_AT_MOST {
-            state.program_listed(program(n), Uuid::from_u128(2), 0, None, false);
+            state.program_listed(program(n), (Uuid::from_u128(2), 0), "One", None, ListedBy::Guide);
         }
         // The first listed again: kept while the rest go.
-        state.program_listed(program(0), Uuid::from_u128(2), 0, None, false);
+        state.program_listed(program(0), (Uuid::from_u128(2), 0), "One", None, ListedBy::Guide);
         for n in PROGRAMS_AT_MOST..PROGRAMS_AT_MOST * 2 + 5 {
-            state.program_listed(program(n), Uuid::from_u128(2), 0, None, false);
+            state.program_listed(program(n), (Uuid::from_u128(2), 0), "One", None, ListedBy::Guide);
             if n == PROGRAMS_AT_MOST {
-                state.program_listed(program(0), Uuid::from_u128(2), 0, None, false);
+                state.program_listed(program(0), (Uuid::from_u128(2), 0), "One", None, ListedBy::Guide);
             }
         }
         assert!(state.programs.len() + state.earlier.len() <= PROGRAMS_AT_MOST * 2);
         assert!(state.program(program(0)).is_some(), "listed again, kept");
         assert!(state.program(program(1)).is_none(), "the oldest went");
         assert!(state.program(program(PROGRAMS_AT_MOST * 2 + 4)).is_some());
+    }
+
+    #[test]
+    fn a_recordings_match_stays_while_the_guide_has_the_same_program() {
+        let mut state = LiveState::default();
+        let (id, airing) = (Uuid::from_u128(1), (Uuid::from_u128(2), 1000));
+        let (recorded, guessed) = (Some(Uuid::from_u128(7)), Some(Uuid::from_u128(8)));
+        state.program_listed(id, airing, "The Show", recorded, ListedBy::Recording);
+        // The guide's listing found no work: the recording's stays.
+        state.program_listed(id, airing, "The Show!", None, ListedBy::Guide);
+        assert_eq!(state.program(id).unwrap().work, recorded);
+        // The guide's own match comes first.
+        state.program_listed(id, airing, "The Show", guessed, ListedBy::Guide);
+        assert_eq!(state.program(id).unwrap().work, guessed);
+        state.program_listed(id, airing, "The Show", None, ListedBy::Guide);
+        assert_eq!(state.program(id).unwrap().work, recorded);
+        // A recording with no work yet keeps the one known.
+        state.program_listed(id, airing, "The Show", None, ListedBy::Recording);
+        assert_eq!(state.program(id).unwrap().work, recorded);
+        // Another program at the airing drops the recording's.
+        state.program_listed(id, airing, "Another Show", None, ListedBy::Guide);
+        assert_eq!(state.program(id).unwrap().work, None);
+        state.program_listed(id, airing, "The Show", None, ListedBy::Guide);
+        assert_eq!(state.program(id).unwrap().work, None, "forgotten, not brought back");
     }
 }

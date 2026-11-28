@@ -16,6 +16,7 @@
 //! reads empty lists, so apps hide recording, and is refused changes.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -42,6 +43,11 @@ use crate::{Caller, Jellyfin, JfError, JfResult};
 const AHEAD: i64 = 15 * 86_400_000;
 /// Recordings listed at most a page.
 const PAGE_AT_MOST: usize = 500;
+/// How long a list of recordings is kept for its next pages, in ms.
+const LIST_KEPT_FOR: i64 = 60_000;
+/// The most lists of recordings kept for a token, and for everyone.
+const LISTS_A_TOKEN: usize = 4;
+const LISTS_AT_MOST: usize = 64;
 /// Every day, as a series timer records.
 const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
@@ -340,6 +346,8 @@ fn keep_of(body: &Body) -> Option<(Keep, Option<u32>)> {
 /// the guide.
 struct Recordable {
     title: String,
+    /// The guide's series id, where it gives one.
+    series_id: Option<String>,
     /// It's a movie, as a rule reads it.
     movie: bool,
 }
@@ -350,7 +358,7 @@ async fn check_airing(recorder: &Recorder, caller: &Caller, channel: Uuid, start
     let live = recorder.recordings.live();
     let program = live.app_program(&seeing, channel, start).await.map_err(failed)?.ok_or(JfError::NotFound)?;
     let movie = recorder.recordings.airing_is_movie(channel, start).await.map_err(failed)?.ok_or(JfError::NotFound)?;
-    Ok(Recordable { title: program.title, movie })
+    Ok(Recordable { title: program.title, series_id: program.series_id, movie })
 }
 
 /// The library a timer made here records into: the first movies library
@@ -370,8 +378,9 @@ async fn rules_of(recorder: &Recorder) -> JfResult<HashMap<Uuid, Rule>> {
 
 /// What the caller's own profile has for the program already: whether a
 /// rule records it, so the app's second tap makes no second rule, and the
-/// rules a new one replaces. For a series, a rule of the same kind and
-/// title (as rules compare titles) on its channel or any, whether it
+/// rules a new one replaces. For a series, a rule of the same kind for the
+/// same series (by the guide's series id where both have one, else by
+/// title, as the schedule matches them) on its channel or any, whether it
 /// schedules this airing or not (an episode the library has, a repeat).
 /// For one program or a movie, a one-program or movie rule made from the
 /// same airing, unless its recording was taken off: then a new one
@@ -381,20 +390,24 @@ async fn has_rule(
     kind: RuleKind,
     channel: Uuid,
     start: i64,
-    title: &str,
+    program: &Recordable,
 ) -> JfResult<(bool, Vec<Uuid>)> {
     let own = Asker { profile: recorder.asker.profile, admin: false };
     let rules = recorder.recordings.rules(&own).await.map_err(failed)?;
+    let airings = recorder.recordings.rule_airings(&own).await.map_err(failed)?;
     if matches!(kind, RuleKind::Series | RuleKind::New) {
-        let key = live::recordings::title_key(title);
         let has = rules.iter().any(|r| {
             r.kind == kind
-                && live::recordings::title_key(&r.title) == key
                 && r.channel.is_none_or(|only| only == channel)
+                && live::recordings::same_series(
+                    airings.get(&r.id).and_then(|a| a.series_id.as_deref()),
+                    &live::recordings::title_key(&r.title),
+                    program.series_id.as_deref(),
+                    &program.title,
+                )
         });
         return Ok((has, Vec::new()));
     }
-    let airings = recorder.recordings.rule_airings(&own).await.map_err(failed)?;
     let made: Vec<Uuid> = rules
         .iter()
         .filter(|r| matches!(r.kind, RuleKind::Program | RuleKind::Movie))
@@ -421,7 +434,7 @@ async fn add(
     body: &Body,
 ) -> JfResult<()> {
     let _one = jellyfin.inner.making_rules.lock().await;
-    let (has, replaced) = has_rule(recorder, kind, channel, start, &program.title).await?;
+    let (has, replaced) = has_rule(recorder, kind, channel, start, program).await?;
     if has {
         return Ok(());
     }
@@ -453,7 +466,8 @@ async fn add(
 
 // ---- Timers ----
 
-/// `/LiveTv/Timers`: what's scheduled and what records now, by start,
+/// `/LiveTv/Timers`: what's scheduled and what records now, by start
+/// ([`live::recordings::SCHEDULE_AT_MOST`] at most),
 /// filtered by `ChannelId`, `SeriesTimerId`, `IsActive` (recording now)
 /// and `IsScheduled` (still to record, conflicts too).
 async fn timers(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResult<Json<QueryResult<TimerDto>>> {
@@ -461,7 +475,7 @@ async fn timers(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfRes
         return Ok(Json(QueryResult::new(Vec::new(), 0, 0)));
     };
     let now = now_ms(&jellyfin);
-    let views = recorder.recordings.schedule_of(&recorder.asker, now, now + AHEAD).await.map_err(failed)?;
+    let views = recorder.recordings.app_schedule(&recorder.asker, now, now + AHEAD, None).await.map_err(failed)?;
     let rules = rules_of(&recorder).await?;
     let movies = movie_libraries(&jellyfin, views.iter().map(|v| v.library).collect()).await?;
     let channel = q.get("ChannelId").and_then(parse);
@@ -629,7 +643,7 @@ fn is_series(rule: &Rule) -> bool {
 /// Each rule's next recording, scheduled or under way.
 async fn next_of(jellyfin: &Jellyfin, recorder: &Recorder) -> JfResult<HashMap<Uuid, RecordingView>> {
     let now = now_ms(jellyfin);
-    let views = recorder.recordings.schedule_of(&recorder.asker, now, now + AHEAD).await.map_err(failed)?;
+    let views = recorder.recordings.app_schedule(&recorder.asker, now, now + AHEAD, None).await.map_err(failed)?;
     let mut next = HashMap::new();
     for view in views {
         if let Some(rule) = view.rule {
@@ -763,8 +777,9 @@ pub(crate) async fn programs_of_rule(
         Err(err) => return Err(failed(err)),
     };
     let now = now_ms(jellyfin);
-    let views = recorder.recordings.schedule_of(&recorder.asker, now, now + AHEAD).await.map_err(failed)?;
-    let views: Vec<&RecordingView> = views.iter().filter(|v| v.rule == Some(rule)).collect();
+    let views =
+        recorder.recordings.app_schedule(&recorder.asker, now, now + AHEAD, Some(rule)).await.map_err(failed)?;
+    let views: Vec<&RecordingView> = views.iter().collect();
     let movies = movie_libraries(jellyfin, views.iter().map(|v| v.library).collect()).await?;
     let total = views.len();
     let page: Vec<LiveItem> = views
@@ -778,23 +793,110 @@ pub(crate) async fn programs_of_rule(
 
 // ---- Recordings ----
 
-/// Whether a recording is of the kind asked, `IsMovie` or `IsSeries`: a
-/// movie is recorded into a movies library, the rest into shows.
-/// Recordings don't keep the guide's categories, so `IsKids`, `IsNews`
-/// and `IsSports` find none.
-fn of_kind(movie: bool, q: &Q) -> bool {
+/// Whether a recording is of the kind asked, or not of it: `IsMovie` or
+/// `IsSeries` by its library (a movie is recorded into a movies library,
+/// the rest into shows), `IsKids`, `IsNews` and `IsSports` by its
+/// program's categories, as the guide marks programs.
+fn of_kind(movie: bool, categories: &[String], q: &Q) -> bool {
     if q.flag("IsMovie").is_some_and(|m| m != movie) || q.flag("IsSeries").is_some_and(|s| s == movie) {
         return false;
     }
-    !["IsKids", "IsNews", "IsSports"].iter().any(|name| q.flag(name) == Some(true))
+    [("IsKids", live::Kind::Kids), ("IsNews", live::Kind::News), ("IsSports", live::Kind::Sports)]
+        .iter()
+        .all(|(name, kind)| q.flag(name).is_none_or(|wanted| kind.of_categories(categories) == wanted))
+}
+
+/// Each token's lists of finished recordings lately, by what was asked:
+/// the works listed, in order, so its next pages build only their own
+/// items. A first page is always listed again.
+#[derive(Default)]
+pub(crate) struct Lists {
+    /// By token and what was asked: when it was listed, and its works.
+    lists: HashMap<(Uuid, String), Kept>,
+}
+
+/// A list kept: when it was listed, in ms since 1970, and its works.
+type Kept = (i64, Arc<Vec<Uuid>>);
+
+impl Lists {
+    fn get(&self, token: Uuid, asked: &str, now: i64) -> Option<Arc<Vec<Uuid>>> {
+        let (at, works) = self.lists.get(&(token, asked.to_owned()))?;
+        (now.saturating_sub(*at) < LIST_KEPT_FOR).then(|| works.clone())
+    }
+
+    fn put(&mut self, token: Uuid, asked: String, now: i64, works: Arc<Vec<Uuid>>) {
+        self.lists.retain(|_, (at, _)| now.saturating_sub(*at) < LIST_KEPT_FOR);
+        let key = (token, asked);
+        if !self.lists.contains_key(&key) {
+            let oldest = |lists: &HashMap<(Uuid, String), Kept>, of_token: bool| {
+                lists
+                    .iter()
+                    .filter(|((t, _), _)| !of_token || *t == token)
+                    .min_by_key(|(_, (at, _))| *at)
+                    .map(|(key, _)| key.clone())
+            };
+            let full = if self.lists.keys().filter(|(t, _)| *t == token).count() >= LISTS_A_TOKEN {
+                oldest(&self.lists, true)
+            } else if self.lists.len() >= LISTS_AT_MOST {
+                oldest(&self.lists, false)
+            } else {
+                None
+            };
+            if let Some(full) = full {
+                self.lists.remove(&full);
+            }
+        }
+        self.lists.insert(key, (now, works));
+    }
+
+    /// Forgets `token`'s lists: what it lists changed.
+    fn forget(&mut self, token: Uuid) {
+        self.lists.retain(|(t, _), _| *t != token);
+    }
+}
+
+impl Jellyfin {
+    fn lists(&self) -> std::sync::MutexGuard<'_, Lists> {
+        self.inner.recorded_lists.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+/// What a list of finished recordings is asked for, as [`Lists`] keeps it.
+fn list_asked(q: &Q) -> String {
+    let flags = ["IsMovie", "IsSeries", "IsKids", "IsNews", "IsSports"].map(|name| q.flag(name));
+    let id = |name: &str| q.get(name).and_then(parse);
+    format!("{:?}|{:?}|{flags:?}", id("ChannelId"), id("SeriesTimerId"))
+}
+
+/// The works of the finished recordings the caller sees and the
+/// libraries list, as asked, the latest first, each once.
+async fn finished_works(jellyfin: &Jellyfin, caller: &Caller, recorder: &Recorder, q: &Q) -> JfResult<Vec<Uuid>> {
+    let channel = q.get("ChannelId").and_then(parse);
+    let series = q.get("SeriesTimerId").and_then(parse);
+    let finished = recorder.recordings.finished(&recorder.asker).await.map_err(failed)?;
+    let movies = movie_libraries(jellyfin, finished.iter().map(|f| f.library).collect()).await?;
+    let mut seen = HashSet::new();
+    let works: Vec<Uuid> = finished
+        .iter()
+        .filter(|f| channel.is_none_or(|c| f.channel == c) && series.is_none_or(|s| f.rule == Some(s)))
+        .filter(|f| of_kind(movies.contains(&f.library), &f.categories, q))
+        .map(|f| f.work)
+        .filter(|w| seen.insert(*w))
+        .collect();
+    let visible = jellyfin.inner.catalog.sees_all(&caller.limits.access, &works).await?;
+    let works: Vec<Uuid> = works.into_iter().filter(|w| visible.contains(w)).collect();
+    let listed = crate::items::named(jellyfin, caller, &works).await?;
+    Ok(listed.into_iter().map(|l| l.id).collect())
 }
 
 /// `/LiveTv/Recordings`: finished recordings, the latest first, as their
 /// works' items (each work once), which the libraries list and the items'
 /// routes play; with `IsInProgress` (or `Status=InProgress`), those
 /// recording now, as their programs. Filtered by `ChannelId`,
-/// `SeriesTimerId`, `IsMovie` and `IsSeries`, paged by `StartIndex` and
-/// `Limit`.
+/// `SeriesTimerId`, `IsMovie`, `IsSeries`, `IsKids`, `IsNews` and
+/// `IsSports`, paged by `StartIndex` and `Limit`. What a first page
+/// lists is kept a while for the token's next pages, so they build only
+/// their own items.
 async fn recordings(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResult<Response> {
     if let Some(user) = q.get("UserId") {
         check_user(&caller, user)?;
@@ -818,10 +920,15 @@ async fn recordings(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> J
             .filter(|v| channel.is_none_or(|c| v.channel == c) && series.is_none_or(|s| v.rule == Some(s)))
             .collect();
         let movies = movie_libraries(&jellyfin, views.iter().map(|v| v.library).collect()).await?;
+        let ids: Vec<Uuid> = views.iter().map(|v| v.id).collect();
+        let categories = recorder.recordings.categories(&recorder.asker, &ids).await.map_err(failed)?;
         let rules = rules_of(&recorder).await?;
         let all: Vec<LiveItem> = views
             .into_iter()
-            .filter(|v| of_kind(movies.contains(&v.library), &q))
+            .filter(|v| {
+                let of = categories.get(&v.id).map_or(&[][..], Vec::as_slice);
+                of_kind(movies.contains(&v.library), of, &q)
+            })
             .map(|v| {
                 let kind = v.rule.and_then(|r| rules.get(&r)).map(|r| r.kind);
                 recording_program(&jellyfin, v, kind, movies.contains(&v.library))
@@ -831,24 +938,22 @@ async fn recordings(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> J
         let page: Vec<LiveItem> = all.into_iter().skip(start).take(limit).collect();
         return Ok(Json(QueryResult::new(page, total, start)).into_response());
     }
-    let finished = recorder.recordings.finished(&recorder.asker).await.map_err(failed)?;
-    let movies = movie_libraries(&jellyfin, finished.iter().map(|f| f.library).collect()).await?;
-    let mut seen = HashSet::new();
-    let works: Vec<Uuid> = finished
-        .iter()
-        .filter(|f| channel.is_none_or(|c| f.channel == c) && series.is_none_or(|s| f.rule == Some(s)))
-        .filter(|f| of_kind(movies.contains(&f.library), &q))
-        .map(|f| f.work)
-        .filter(|w| seen.insert(*w))
-        .collect();
     // Those the caller sees and the libraries list, counted before the
-    // page is built.
-    let visible = jellyfin.inner.catalog.sees_all(&caller.limits.access, &works).await?;
-    let works: Vec<Uuid> = works.into_iter().filter(|w| visible.contains(w)).collect();
-    let listed = crate::items::named(&jellyfin, &caller, &works).await?;
-    let total = listed.len();
-    let page = listed.into_iter().skip(start).take(limit).collect();
-    let items = crate::items::build(&jellyfin, &caller, page, crate::items::Fields::default()).await?;
+    // page is built: listed again for a first page, else as kept.
+    let (token, asked, now) = (caller.token.id, list_asked(&q), now_ms(&jellyfin));
+    let kept = if start == 0 { None } else { jellyfin.lists().get(token, &asked, now) };
+    let works = match kept {
+        Some(works) => works,
+        None => {
+            let works = Arc::new(finished_works(&jellyfin, &caller, &recorder, &q).await?);
+            jellyfin.lists().put(token, asked, now, works.clone());
+            works
+        }
+    };
+    let total = works.len();
+    let page: Vec<Uuid> = works.iter().skip(start).take(limit).copied().collect();
+    let listed = crate::items::named(&jellyfin, &caller, &page).await?;
+    let items = crate::items::build(&jellyfin, &caller, listed, crate::items::Fields::default()).await?;
     Ok(Json(QueryResult::new(items, total, start)).into_response())
 }
 
@@ -912,6 +1017,7 @@ pub(crate) async fn delete_recorded(jellyfin: &Jellyfin, caller: &Caller, id: Uu
     let recorder = recorder(jellyfin, caller).ok_or(JfError::Forbidden)?;
     let own = Asker { profile: recorder.asker.profile, admin: false };
     let (recorded, _) = recorded_by_id(&recorder, &own, id).await?;
+    jellyfin.lists().forget(caller.token.id);
     for recording in &recorded {
         match recorder.recordings.remove_recording(&recorder.asker, *recording).await {
             Ok(()) | Err(live::LiveError::NotFound(_)) => {}
@@ -937,4 +1043,51 @@ pub(crate) async fn deletable(jellyfin: &Jellyfin, caller: &Caller, works: &[Uui
     let Some(recorder) = recorder(jellyfin, caller) else { return Ok(HashSet::new()) };
     let own = Asker { profile: recorder.asker.profile, admin: false };
     recorder.recordings.recorded_works(&own, works).await.map_err(failed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_list_is_kept_a_minute_for_its_token_and_bounded() {
+        let mut lists = Lists::default();
+        let (sam, kim) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let works = Arc::new(vec![Uuid::from_u128(9)]);
+        lists.put(sam, "all".into(), 0, works.clone());
+        assert_eq!(lists.get(sam, "all", LIST_KEPT_FOR - 1), Some(works.clone()));
+        assert_eq!(lists.get(sam, "all", LIST_KEPT_FOR), None, "too old");
+        assert_eq!(lists.get(sam, "movies", 0), None, "asked for otherwise");
+        assert_eq!(lists.get(kim, "all", 0), None, "another token's");
+        // A token keeps a few, the oldest going first.
+        for n in 0..=LISTS_A_TOKEN {
+            lists.put(sam, n.to_string(), i64::try_from(n).unwrap(), works.clone());
+        }
+        assert_eq!(lists.lists.keys().filter(|(t, _)| *t == sam).count(), LISTS_A_TOKEN);
+        assert_eq!(lists.get(sam, "0", 10), None);
+        assert!(lists.get(sam, &LISTS_A_TOKEN.to_string(), 10).is_some());
+        // Everyone's are bounded too.
+        for n in 0..LISTS_AT_MOST * 2 {
+            lists.put(Uuid::from_u128(100 + n as u128), "all".into(), 20, works.clone());
+        }
+        assert!(lists.lists.len() <= LISTS_AT_MOST);
+        // A token's are forgotten when what it lists changes.
+        lists.put(kim, "all".into(), 20, works.clone());
+        lists.forget(kim);
+        assert_eq!(lists.get(kim, "all", 20), None);
+    }
+
+    #[test]
+    fn recordings_are_found_by_the_guides_categories() {
+        let q = |pairs: &[(&str, &str)]| Q::from_pairs(pairs);
+        let drama = ["Drama".to_owned()];
+        let kids = ["Children".to_owned(), "Animation".to_owned()];
+        assert!(of_kind(false, &kids, &q(&[("IsKids", "true")])));
+        assert!(!of_kind(false, &drama, &q(&[("IsKids", "true")])));
+        assert!(of_kind(false, &drama, &q(&[("IsKids", "false")])));
+        assert!(!of_kind(false, &kids, &q(&[("IsKids", "false")])));
+        assert!(!of_kind(false, &kids, &q(&[("IsKids", "true"), ("IsMovie", "true")])));
+        assert!(of_kind(false, &[], &q(&[])));
+        assert!(!of_kind(false, &[], &q(&[("IsNews", "true")])), "none kept: not news");
+    }
 }

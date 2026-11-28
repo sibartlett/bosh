@@ -31,9 +31,9 @@ use tokio::sync::{Notify, broadcast, watch};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-pub use apps::{FINISHED_AT_MOST, Finished, ProgramMark, RuleAiring};
+pub use apps::{FINISHED_AT_MOST, Finished, ProgramMark, RuleAiring, SCHEDULE_AT_MOST};
 pub use plan::{Airing, Capacity, Placed, Wanted, place};
-pub use programs::title_key;
+pub use programs::{same_series, title_key};
 
 use crate::tuning::Tuning;
 use crate::{Live, LiveError, invalid};
