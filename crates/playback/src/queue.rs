@@ -296,6 +296,9 @@ pub(crate) struct Queue {
     /// What plays now is an extra or a trailer, after which nothing plays
     /// on its own: Up next waits for the next title played.
     after_extra: bool,
+    /// Kept for a device, the change that last put something in it: an
+    /// undo puts back what was before only if it's still its own.
+    stamp: u64,
 }
 
 #[derive(Debug, Clone)]
@@ -366,8 +369,9 @@ impl Queue {
 }
 
 /// What a change put in a queue, for [`Playback::queue_undo`] to take out
-/// again when what it was made for can't be done: a Jellyfin command whose
-/// Play can't be sent.
+/// again when what it was made for can't be done (a Jellyfin command whose
+/// Play can't be sent), or [`Playback::queue_unanswered`] to leave in, said,
+/// when it may have been.
 #[derive(Debug, Default)]
 #[must_use]
 pub struct QueueUndo {
@@ -378,9 +382,8 @@ pub struct QueueUndo {
     /// Play shuffled's: what it replaced.
     replaced: Option<Replaced>,
     /// A queue kept for a device: whether it was quiet, and when it was
-    /// left, before; and when this change left it, so only its own is put
-    /// back.
-    kept: Option<(bool, Option<Duration>, Duration)>,
+    /// left, before; and this change's stamp, so only its own is put back.
+    kept: Option<(bool, Option<Duration>, u64)>,
 }
 
 #[derive(Debug)]
@@ -446,7 +449,9 @@ impl Queues {
     /// Puts `entries` (as [`Queue::put`] does) in the queue the device
     /// `device` takes up next for `profile`, kept for it: the one of `kind`
     /// it left, as [`Queues::take_over`] finds it, else a new one. Once
-    /// given something, its next session picks it up without saying so.
+    /// given something, its next session picks it up without saying so,
+    /// unless what it was for went unanswered
+    /// ([`Playback::queue_unanswered`]).
     #[allow(clippy::too_many_arguments)]
     fn put_for_device(
         &mut self,
@@ -489,10 +494,12 @@ impl Queues {
                     run: 0,
                     hidden: Vec::new(),
                     after_extra: false,
+                    stamp: 0,
                 });
                 self.all.len() - 1
             }
         };
+        let stamp = self.new_key();
         let queue = &mut self.all[at_];
         let was = (queue.quiet, queue.left);
         let mut undo = queue.put(entries, at)?;
@@ -501,7 +508,8 @@ impl Queues {
             // what it's sent to play: nothing to say.
             queue.quiet = true;
             queue.left = Some(now);
-            undo.kept = Some((was.0, was.1, now));
+            queue.stamp = stamp;
+            undo.kept = Some((was.0, was.1, stamp));
         }
         Ok(undo)
     }
@@ -557,6 +565,7 @@ impl Queues {
                     run: 0,
                     hidden: Vec::new(),
                     after_extra: false,
+                    stamp: 0,
                 },
                 false,
             ),
@@ -667,6 +676,7 @@ impl Queues {
             queue.session = None;
             queue.was = Some(session);
             queue.left = Some(now);
+            queue.stamp = 0;
         }
     }
 
@@ -1132,8 +1142,7 @@ impl Playback {
     pub fn queue_unanswered(&self, undo: QueueUndo) {
         let (Some(key), Some((_, _, set))) = (undo.key, undo.kept) else { return };
         let mut state = self.queues();
-        if let Some(queue) =
-            state.queues.all.iter_mut().find(|q| q.key == key && q.session.is_none() && q.left == Some(set))
+        if let Some(queue) = state.queues.all.iter_mut().find(|q| q.key == key && q.session.is_none() && q.stamp == set)
         {
             queue.quiet = false;
         }
@@ -1163,10 +1172,11 @@ impl Playback {
             // session that took it up and ended).
             if let Some((quiet, left, set)) = undo.kept
                 && queue.session.is_none()
-                && queue.left == Some(set)
+                && queue.stamp == set
             {
                 queue.quiet = quiet;
                 queue.left = left;
+                queue.stamp = 0;
             }
             if !changed {
                 return;
@@ -1385,8 +1395,9 @@ impl Playback {
     /// Adds `works` to the queue the device `device` takes up next for
     /// `profile`, `at` its front or its end: its live session's, else one
     /// kept for it, else a new one kept for it, which its next session
-    /// picks up without saying so (Jellyfin's `PlayNow` with several
-    /// titles, or `PlayNext`, to an idle player). What it added, for
+    /// picks up without saying so unless what it was for went unanswered
+    /// (Jellyfin's `PlayNow` with several titles, or `PlayNext`, to an
+    /// idle player). What it added, for
     /// [`Playback::queue_undo`].
     pub async fn queue_for_device(
         &self,

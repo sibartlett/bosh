@@ -1700,9 +1700,10 @@ async fn play(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<S
         }
     };
     if let Err(err) = send_to(&jellyfin, &caller, id, command).await {
-        // A player that didn't answer in time may have played it: what's
-        // queued stays for it, said when it's picked up.
-        if matches!(err, TargetError::NoAnswer) {
+        // A player that didn't answer in time, or went (which may be after
+        // it was given it), may have played it: what's queued stays for it,
+        // said when it's picked up.
+        if matches!(err, TargetError::NoAnswer | TargetError::Gone) {
             undo.into_iter().for_each(|u| playback.queue_unanswered(u));
         } else {
             undo.into_iter().for_each(|u| playback.queue_undo(u));

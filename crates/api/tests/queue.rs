@@ -936,7 +936,7 @@ async fn an_idle_players_queue_is_said_unless_what_was_put_in_is_meant_to_be_qui
 
     // One add taken out after another was made: the other's stays quiet.
     let first = add(fargo).await.unwrap();
-    s.clock.advance(Duration::from_secs(1));
+    // At the same moment: each change is told apart all the same.
     drop(add(heat).await.unwrap());
     s.playback.queue_undo(first);
     let played = s.play(alien, json!({})).await;
@@ -950,4 +950,5 @@ async fn an_idle_players_queue_is_said_unless_what_was_put_in_is_meant_to_be_qui
     s.playback.queue_unanswered(unanswered);
     let played = s.play(alien, json!({})).await;
     assert_eq!(played["queue_kept"], 3, "{played}");
+    assert_eq!(next(&s.queue(played["session"].as_str().unwrap()).await), [ronin, heat, brazil]);
 }
