@@ -1,0 +1,73 @@
+/* The sidebar, collapsed to its icons on a desk (DESIGN.md → The shell →
+   Collapsing the sidebar). From 681px only: phones keep the bottom bar, and
+   TV browsers keep their own icon rail (tv.css), so none of this applies
+   with html.tv. The state is html[data-rail="collapsed"], set by rail.js
+   before the page draws. */
+
+/* The foot: Settings, and under it the control, a quieter row of its own
+   that keeps its place whether the sidebar is open or not. */
+.rail-foot{margin-top:auto;display:flex;flex-direction:column;align-items:stretch;gap:2px;container-type:inline-size}
+.rail-foot .settings-link{margin-top:0}
+.rail-toggle{position:relative;display:flex;align-items:center;gap:12px;min-height:40px;white-space:nowrap;padding:8px 12px;border:0;border-radius:var(--radius-sm);background:transparent;color:var(--color-muted);font:400 var(--text-sm)/1.35 var(--font-sans);text-align:left;cursor:pointer}
+.rail-toggle:hover{background:var(--color-well);color:var(--color-ink)}
+.rail-toggle kbd{margin-left:auto;display:grid;place-items:center;min-width:20px;height:20px;padding:0 5px;border:1px solid var(--color-line);border-radius:var(--radius-xs);font:500 var(--text-2xs)/1 var(--font-sans);color:var(--color-muted)}
+@media(hover:none){.rail-toggle kbd{display:none}}
+/* A narrow open sidebar: "Collapse" alone in sight ("sidebar" is still in
+   its name), and no key. */
+@container (max-width:200px){
+ .rail-toggle kbd{display:none}
+ .rail-toggle .rail-more{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+}
+.rail-toggle .to-expand{display:none}
+.tv .rail-toggle,.rail-tip[hidden]{display:none}
+@media(max-width:680px){.rail-foot{display:none}}
+
+/* The one label shown beside an icon, on hover or focus. aria-hidden: each
+   link and the control already carry their names. */
+.rail-tip{position:fixed;z-index:7;display:flex;align-items:center;gap:10px;max-width:260px;padding:7px 12px;border-radius:var(--radius-sm);background:var(--color-raised);border:1px solid var(--color-line);box-shadow:var(--shadow-md);color:var(--color-ink);font:500 var(--text-sm)/1.3 var(--font-sans);white-space:nowrap;pointer-events:none;transform:translateY(-50%);animation:rail-tip-in .15s cubic-bezier(.16,1,.3,1)}
+.rail-tip kbd{display:grid;place-items:center;min-width:20px;height:20px;padding:0 5px;border:1px solid var(--color-line);border-radius:var(--radius-xs);font:500 var(--text-2xs)/1 var(--font-sans);color:var(--color-muted)}
+@keyframes rail-tip-in{from{opacity:0;translate:-4px 0}}
+
+@media(min-width:681px){
+ html:not(.tv){--rail-width:clamp(170px,17vw,245px)}
+ html:not(.tv)[data-rail="collapsed"]{--rail-width:72px}
+ html:not(.tv) body{grid-template-columns:var(--rail-width) minmax(0,1fr)}
+ /* Moving: the column eases between its widths; the names go at once when
+    it closes and are uncovered by the widening rail when it opens. Only
+    after a press (data-rail-moving), never on the first draw. */
+ html:not(.tv)[data-rail-moving] body{transition:grid-template-columns .2s cubic-bezier(.16,1,.3,1)}
+ html:not(.tv) .rail{overflow-x:hidden}
+ html:not(.tv)[data-rail-moving] .rail :is(nav a,.settings-link,.nav-label){white-space:nowrap}
+
+ /* Collapsed: 72px, every destination a 44px square centered in it. Each
+    is placed from the left, not centered, so nothing slides while the
+    column narrows. The nav scrolls, so it clips: 6px inside it leaves room
+    for the focus ring; its scrollbar is hidden so it can't cover the
+    squares (the wheel and focus still scroll it). */
+ html:not(.tv)[data-rail="collapsed"] .rail{padding-inline:8px 7px}
+ html:not(.tv)[data-rail="collapsed"] .rail nav{padding:6px;margin-block:-6px;overflow-x:hidden;scrollbar-width:none}
+ html:not(.tv)[data-rail="collapsed"] .rail nav::-webkit-scrollbar{display:none}
+ html:not(.tv)[data-rail="collapsed"] .rail-head{justify-content:flex-start;padding-inline:11px 0}
+ html:not(.tv)[data-rail="collapsed"] .rail .brand-logo{display:none}
+ html:not(.tv)[data-rail="collapsed"] .rail .brand-icon{display:block;width:34px;height:34px}
+ html:not(.tv)[data-rail="collapsed"] .rail :is(nav a,.settings-link,.rail-toggle){position:relative;justify-content:center;gap:0;width:44px;height:44px;padding:0}
+ html:not(.tv)[data-rail="collapsed"] .rail svg{width:20px;height:20px}
+ html:not(.tv)[data-rail="collapsed"] .rail .rail-toggle{min-height:0}
+ /* The names stay in the page for screen readers, out of sight. */
+ html:not(.tv)[data-rail="collapsed"] .rail-name{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ /* "Libraries" becomes a hairline, as on the TV. */
+ html:not(.tv)[data-rail="collapsed"] .nav-label{height:1px;margin:16px 8px;overflow:hidden;font-size:0;background:var(--color-line)}
+ /* An empty server's "None yet" is read, not seen. */
+ html:not(.tv)[data-rail="collapsed"] .nav-none{position:relative;padding:0}
+ html:not(.tv)[data-rail="collapsed"] .rail-foot{align-items:flex-start;gap:4px;padding-left:6px}
+ html:not(.tv)[data-rail="collapsed"] .rail-toggle kbd{display:none}
+ html:not(.tv)[data-rail="collapsed"] .rail-toggle .to-collapse{display:none}
+ html:not(.tv)[data-rail="collapsed"] .rail-toggle .to-expand{display:block}
+ /* Libraries that share an icon carry their initial, as on the TV. */
+ html:not(.tv)[data-rail="collapsed"] .rail nav a[data-initial]::after{content:attr(data-initial);position:absolute;right:3px;bottom:3px;min-width:15px;height:15px;padding:0 3px;border-radius:var(--radius-full);background:var(--color-primary);color:var(--color-on-night);font:700 10px/15px var(--font-sans);text-align:center}
+}
+
+@media(prefers-reduced-motion:reduce){
+ html:not(.tv)[data-rail-moving] body{transition:none}
+ .rail-tip{animation:none}
+}

@@ -401,7 +401,7 @@
   window.boshLiveNav = () => {
     if (!limits().live) return '';
     if (S.noProviders && !mock.admin) return '';
-    return `<a href="#live" data-destination="live"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${I.live}"/></svg>Live TV</a>`;
+    return `<a href="#live" data-destination="live"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${I.live}"/></svg><span class="rail-name">Live TV</span></a>`;
   };
 
   /* ---------- Pieces ---------- */
