@@ -1443,7 +1443,8 @@ enter an id, or Mark as your own.
 ### Live TV
 
 `index.html#live` (the guide), `#live/day-2`, `#live/channels`,
-`#live/program/<id>`, `#live/recordings`, `#live/recordings/rules`,
+`#live/program/<id>`, `#live/recordings`, `#live/recordings/recorded`,
+`#live/recordings/rules`,
 `#live/rule/<id>`, `#live/watch/<channel>`; scripts `live.js` and
 `live.css`. Designed ahead of phase 3. The mock's **Live TV (phase 3)**
 group has every state below, No providers yet, the guide running out, and
@@ -1536,9 +1537,9 @@ stop it: what it recorded stays"), Cancel and **Save** at the right; on
 phones the stop takes its own line under them. Opening, focus goes to the
 chosen kind.
 
-**Recordings** (`#live/recordings`): two sub-tabs with counts, **Coming
-up** (by day, each day headed with its date) and **Rules**
-(`#live/recordings/rules`).
+**Recordings** (`#live/recordings`): three sub-tabs with counts, **Coming
+up** (by day, each day headed with its date), **Recorded**
+(`#live/recordings/recorded`) and **Rules** (`#live/recordings/rules`).
 
 - **A conflict** comes first, as a `caution-soft` card: "Thursday at
   9:00 PM: 3 recordings, 2 connections", a bar for each recording on a
@@ -1552,6 +1553,18 @@ up** (by day, each day headed with its date) and **Rules**
   filled mark, one to come a ring.
 - **Rules**: one row a rule, its poster, kind ("Every episode · new only"),
   channel, keep and priority, and whose (administrators see everyone's).
+- **Recorded**: what ended in the last 30 days, the latest first, by day,
+  in the scheduled row's shape: the time, the channel's plate, the title
+  (a link to its work once recorded), the episode, channel and whose (for
+  administrators); then how it went, **Recorded** with a `primary-strong`
+  tick and its size ("Recorded, with gaps" when its feed failed for a
+  while), or **Missed** or **Failed** in `caution` with why ("No connection
+  was free when it started"); and **Delete**, which asks first ("Its file
+  and its copy in your library go. Its rule won't record it again").
+- **A scheduled row's action**: **Don't record** for a one-off (its rule
+  goes), **Skip this one** for a series (the rule stays and skips that
+  airing), **Stop** while it records, which asks first (what it wrote
+  goes).
 
 **On a work's page**: an episode row adds a line under its meta, "●
 Recording now on 402 Drama Box, until 9:05 PM" (filled mark) or "○
