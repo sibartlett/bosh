@@ -183,11 +183,12 @@ function Charts({ data, range, disks, disksError }: { data: DashboardData; range
   const sentAway = buckets.map((x) => x.sent_away ?? null);
   const sentTotals = buckets.map((_, i) => (sentHome[i] ?? 0) + (sentAway[i] ?? 0));
   const sentMost = Math.max(0, ...sentTotals);
-  const inGb = sentMost >= 1e9;
+  // As sent() says it: 999.6 MB is 1 GB.
+  const inGb = round(sentMost / 1e6) >= 1000;
   const unit = inGb ? 1e9 : 1e6;
   // The axis in one unit; each amount in its own.
   const sentTick = inGb ? gigabytes : megabytes;
-  const sentFormat = (v: number) => sent(v * unit);
+  const sentFormat = (v: number) => (v === 0 ? sentTick(0) : sent(v * unit));
   const sentBusiest = sentTotals.indexOf(sentMost);
   const sentAll = sentTotals.reduce((sum, v) => sum + v, 0);
   const awayAll = sentAway.reduce<number>((sum, v) => sum + (v ?? 0), 0);
@@ -357,7 +358,7 @@ function SendingNow() {
   const { t } = useTranslation("activity");
   const sending = useQuery(sendingQuery);
   const items = sending.data?.items ?? [];
-  // Every client's, past the lines listed too.
+  // Every line's, past those listed too (Others is one).
   const clients = sending.data?.clients ?? items.length;
   const all = sending.data?.kbps ?? items.reduce((sum, line) => sum + line.kbps, 0);
   const shown = items.slice(0, SENDING_SHOWN);

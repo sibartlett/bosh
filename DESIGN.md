@@ -1452,7 +1452,8 @@ busiest first:
 
 - **The name**: the profile its sign-in named, in `ink` semibold; a client
   with no sign-in by its address; the clients past what the server counts
-  apart (512, of them 256 with no sign-in) share one line, **Others**. A request with no sign-in from
+  apart share one line, **Others** (512 lines in all; those with no
+  sign-in only while fewer than 256 are counted). A request with no sign-in from
   an address a profile is signed in at counts for that profile, so a
   household's web pages and its TV's player are one line.
 - **The figure**: its speed at the right in tabular figures, in Mbps, or
