@@ -1,0 +1,31 @@
+{
+  "title": "My List",
+  "add": "My List",
+  "inList": "In My List",
+  "addTo": "Add {{title}} to My List",
+  "removeFrom": "Remove {{title}} from My List",
+  "all": "All of My List",
+  "count_one": "{{shown}} title",
+  "count_other": "{{shown}} titles",
+  "empty": {
+    "title": "Your list is empty",
+    "body": "Add a movie or show with My List on its page, and it appears here and on Home."
+  },
+  "showMore": "Show more",
+  "loadingMore": "Loading more…",
+  "rating": {
+    "name": "Your rating",
+    "for": "Your rating for {{title}}",
+    "rate": "Rate",
+    "chip": "Your rating: {{value}}",
+    "notRated": "Not rated",
+    "notRatedYet": "Not rated yet",
+    "clear": "Clear rating",
+    "half": "Half a star",
+    "whole_one": "{{shown}} star",
+    "whole_other": "{{shown}} stars",
+    "andHalf_one": "{{shown}} and a half stars",
+    "andHalf_other": "{{shown}} and a half stars",
+    "short": "{{whole}}½"
+  }
+}

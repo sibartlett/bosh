@@ -137,6 +137,38 @@ pub(crate) struct UserData {
     /// A show's or season's episodes here not yet watched.
     #[serde(skip_serializing_if = "Option::is_none")]
     unplayed_item_count: Option<i64>,
+    /// The profile's own rating, 1 to 10.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rating: Option<f64>,
+    /// The rating as a like (7 and above) or a dislike.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    likes: Option<bool>,
+}
+
+impl UserData {
+    /// With the profile's own marks on the work: in My List (a
+    /// favorite), and its rating (jellyfin.md, My List and Rating).
+    pub(crate) fn with_own(mut self, data: Option<&PeopleData>) -> Self {
+        self.is_favorite = data.is_some_and(|d| d.listed.is_some());
+        let rating = data.and_then(|d| d.rating);
+        self.rating = rating.map(|r| r as f64);
+        self.likes = rating.map(|r| r >= LIKED_FROM);
+        self
+    }
+}
+
+/// The rating a like is kept as (jellyfin.md, Rating).
+pub(crate) const LIKE: i64 = 10;
+/// The rating a dislike is kept as.
+pub(crate) const DISLIKE: i64 = 2;
+/// The least rating read as a like.
+pub(crate) const LIKED_FROM: i64 = 7;
+
+impl Item {
+    /// The profile's watch state on it, where it has one.
+    pub(crate) fn user_data(&self) -> Option<&UserData> {
+        self.user_data.as_ref()
+    }
 }
 
 /// An item as Jellyfin lists it. Fields without a value are left out.
@@ -1060,7 +1092,12 @@ pub(crate) enum Listing {
 pub(crate) struct Traits {
     played: Option<bool>,
     resumable: bool,
-    favorite: bool,
+    /// In My List, or not.
+    favorite: Option<bool>,
+    /// Rated as a like.
+    likes: bool,
+    /// In My List or rated as a like.
+    favorite_or_likes: bool,
 }
 
 impl Traits {
@@ -1079,16 +1116,15 @@ impl Traits {
         Self {
             played,
             resumable: has("isresumable") || q.flag("IsResumable") == Some(true),
-            favorite: has("isfavorite")
-                || has("likes")
-                || has("isfavoriteorlikes")
-                || q.flag("IsFavorite") == Some(true),
+            favorite: if has("isfavorite") { Some(true) } else { q.flag("IsFavorite") },
+            likes: has("likes"),
+            favorite_or_likes: has("isfavoriteorlikes"),
         }
     }
 
     /// Whether they keep anything out.
     pub(crate) fn any(self) -> bool {
-        self.played.is_some() || self.resumable || self.favorite
+        self.played.is_some() || self.resumable || self.favorite.is_some() || self.likes || self.favorite_or_likes
     }
 
     /// Keeps the works they keep.
@@ -1096,14 +1132,20 @@ impl Traits {
         if !self.any() {
             return Ok(());
         }
-        if self.favorite {
-            // My List comes with phase 1c.
-            works.clear();
-            return Ok(());
-        }
         let catalog = &jellyfin.inner.catalog;
         let ids: Vec<Uuid> = works.iter().map(|w| w.id).collect();
         let data = catalog.people_data(caller.token.profile, &ids).await?;
+        let listed = |w: &Listed| data.get(&w.id).is_some_and(|d| d.listed.is_some());
+        let liked = |w: &Listed| data.get(&w.id).and_then(|d| d.rating).is_some_and(|r| r >= LIKED_FROM);
+        if let Some(favorite) = self.favorite {
+            works.retain(|w| listed(w) == favorite);
+        }
+        if self.likes {
+            works.retain(|w| liked(w));
+        }
+        if self.favorite_or_likes {
+            works.retain(|w| listed(w) || liked(w));
+        }
         if self.resumable {
             // As Continue Watching has it: not a work taken off it.
             works.retain(|w| data.get(&w.id).is_some_and(|d| d.resume.is_some() && !d.hidden));
@@ -1548,7 +1590,7 @@ pub(crate) async fn build(
                 // A show standing for its newest episodes counts them, as
                 // Jellyfin's Latest does.
                 item.child_count = Some(work.count.unwrap_or(counts.seasons));
-                item.user_data = Some(folder_data(&id, counts.here, counts.watched));
+                item.user_data = Some(folder_data(&id, counts.here, counts.watched).with_own(data.get(&work.id)));
                 insert(&mut item.image_tags, "Primary", pictures.poster(work.id));
                 insert(&mut item.image_tags, "Logo", pictures.logo(work.id));
                 insert(&mut item.image_tags, "Thumb", pictures.thumb(work.id));
@@ -1567,7 +1609,7 @@ pub(crate) async fn build(
                 item.overview = season.summary.clone().or(item.overview);
                 item.premiere_date = premiere(season.date.as_deref());
                 item.child_count = Some(season.here);
-                item.user_data = Some(folder_data(&id, season.here, season.watched));
+                item.user_data = Some(folder_data(&id, season.here, season.watched).with_own(data.get(&work.id)));
                 if season.here == 0 {
                     item.location_type = Some("Virtual");
                 }
@@ -1734,6 +1776,8 @@ pub(crate) fn folder_data(id: &str, here: i64, watched: i64) -> UserData {
         last_played_date: None,
         played_percentage: (here > 0 && watched > 0).then(|| watched as f64 / here as f64 * 100.0),
         unplayed_item_count: Some(here.max(0) - watched),
+        rating: None,
+        likes: None,
     }
 }
 
@@ -1776,7 +1820,10 @@ pub(crate) fn user_data(id: &str, data: Option<&PeopleData>, duration: Option<i6
             .filter(|_| position > 0)
             .map(|d| (position as f64 / d as f64 * 100.0).clamp(0.0, 100.0)),
         unplayed_item_count: None,
+        rating: None,
+        likes: None,
     }
+    .with_own(data)
 }
 
 /// Jellyfin's container names.
@@ -2100,8 +2147,17 @@ mod tests {
             held: None,
             hidden: false,
             resume: Some(Resume { position: 600_000, duration: Some(6_000_000), updated: 1_000 }),
+            listed: None,
+            rating: None,
         };
         let read = user_data("ab", Some(&data), None);
+        assert!(!read.is_favorite && read.likes.is_none());
+        let own = PeopleData { listed: Some(5), rating: Some(6), ..data.clone() };
+        let read = user_data("ab", Some(&own), None);
+        assert!(read.is_favorite);
+        assert_eq!((read.rating, read.likes), (Some(6.0), Some(false)), "6 isn't a like");
+        let read = user_data("ab", Some(&PeopleData { rating: Some(7), ..data.clone() }), None);
+        assert_eq!(read.likes, Some(true));
         assert_eq!(read.playback_position_ticks, 6_000_000_000);
         assert_eq!(read.played_percentage, Some(10.0));
         assert!(!read.played);

@@ -26,6 +26,7 @@ import type { Me } from "../api";
 import type { components } from "../schema";
 import { meQuery } from "../signin/session";
 import { watchChanges } from "../watchState";
+import { refreshList, refreshRating } from "../myList/myList";
 import { LIVE_ENDED_EVENT } from "../live/watch";
 import { noteCastStopped, type CastStopped } from "../live/cast";
 import { known } from "./look";
@@ -175,7 +176,11 @@ export function Events({ profile, children }: { profile: string; children: React
         case "work_changed":
           if (typeof data.work === "string") {
             const fields = Array.isArray(data.fields) ? data.fields.filter((f): f is string => typeof f === "string") : undefined;
-            watched.changed(data.work, fields);
+            // My List and the rating show on the work, the list and Home; the rest is its watch state.
+            const own: string[] = fields?.filter((f) => f === "my_list" || f === "rating") ?? [];
+            if (own.includes("my_list")) void refreshList(client, data.work);
+            if (own.includes("rating")) void refreshRating(client, data.work);
+            if (own.length === 0 || own.length < (fields?.length ?? 0)) watched.changed(data.work, fields?.filter((f) => !own.includes(f)));
           }
           return;
         case "scan_started":

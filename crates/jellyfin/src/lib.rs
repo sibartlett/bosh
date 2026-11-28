@@ -21,6 +21,7 @@ mod browse;
 mod client;
 mod cues;
 pub mod discovery;
+mod favorites;
 mod ids;
 mod items;
 mod languages;
@@ -307,6 +308,7 @@ impl Jellyfin {
             .merge(play::routes())
             .merge(trickplay::routes())
             .merge(watched::routes())
+            .merge(favorites::routes())
             .merge(sessions::routes())
             .merge(socket::routes())
             .fallback(|| async { JfError::NotFound })

@@ -18,6 +18,7 @@ import common from "./common.json";
 import confirm from "./confirm.json";
 import home from "./home.json";
 import library from "./library.json";
+import myList from "./myList.json";
 import person from "./person.json";
 import profiles from "./profiles.json";
 import queue from "./queue.json";
@@ -30,7 +31,7 @@ import ui from "./ui.json";
 import work from "./work.json";
 
 /** The words built in: each area's, and the early part of those that come later. */
-export const en = { common, ui, shell, browse, home, library, search, person, work, shows, player, remote, settings, backups, setup, signin, profiles, confirm, queue };
+export const en = { common, ui, shell, browse, home, library, search, person, work, shows, myList, player, remote, settings, backups, setup, signin, profiles, confirm, queue };
 
 /** The words that come with the pages loaded on demand (only their types are read here). */
 type Later = {

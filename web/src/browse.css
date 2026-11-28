@@ -947,8 +947,26 @@ progress::-moz-progress-bar {
   .sheet-actions .play-group {
     width: 100%;
   }
-  /* More is alone on its row, with a touch target's height: the playback
-     line under it needs no more room than the row's gap. */
+  /* The quiet actions share one row under Play, each its icon over a
+     short label (My List, 4½ or Rate, More), 60px tall. */
+  .sheet-actions > :is(.list-button, .rate-group, .more-group) {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .sheet-actions :is(.list-button, .rate-chip, .more-group > .sheet-secondary) {
+    width: 100%;
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    min-height: 60px;
+    padding: 6px 2px;
+    font-size: var(--text-xs);
+    white-space: nowrap;
+  }
+  .sheet-actions :is(.list-button, .rate-chip, .more-group > .sheet-secondary) .icon {
+    width: 20px;
+    height: 20px;
+  }
   .sheet-actions .play-line {
     margin-top: 0;
   }

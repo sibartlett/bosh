@@ -23,6 +23,7 @@ import { BackLink, Credits, longDate, MoreMenu, PlaybackLine, shownCopy, Unmatch
 import { arrives, episodeCode, lastOf, numberFrom, rowTitle, SPECIALS, type ShowDetail } from "./episodes";
 import { Episodes } from "./Seasons";
 import { comingIn, comingSeason, goingOn, markEpisodes, openingSeason, seasonQuery, showQuery } from "./progress";
+import { ListButton, RatingButton } from "../myList/actions";
 import "./shows.css";
 
 export function ShowPage({ work, season, episode }: { work: WorkDetail; season?: string; episode?: string }) {
@@ -224,6 +225,8 @@ function Loaded({ work, show, season, episode }: { work: WorkDetail; show: ShowD
             {plays && resume && (
               <FromTheStart work={plays.id} title={t("player.title", { show: show.title, code, title })} label={t("next.fromStartOf", { code })} available={show.available} choice={choice} />
             )}
+            <ListButton work={work} onProblem={(title) => setFlash({ tone: "problem", title })} />
+            <RatingButton work={work} onProblem={(title) => setFlash({ tone: "problem", title })} />
             <MoreMenu
               work={work}
               admin={admin}

@@ -70,7 +70,7 @@ async fn user_unplayed(
 
 /// Marks the work and answers its watch state as apps read it. Once the
 /// mark is kept it's answered, even if its place can't be read back.
-async fn mark(jellyfin: &Jellyfin, caller: &Caller, id: &str, mark: Mark) -> JfResult<Json<UserData>> {
+pub(crate) async fn mark(jellyfin: &Jellyfin, caller: &Caller, id: &str, mark: Mark) -> JfResult<Json<UserData>> {
     let work = parse(id).ok_or(JfError::NotFound)?;
     let catalog = &jellyfin.inner.catalog;
     let profile = caller.token.profile;

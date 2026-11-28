@@ -10,7 +10,7 @@ import { useTranslation } from "react-i18next";
 import { Link, NavLink, useLocation, useMatch } from "react-router";
 import { api, call, Failure, type Library, type Me } from "../api";
 import { locale } from "../i18n";
-import { BrandIcon, cx, Icon, kindIcon, Logo, Menu, menuItemClass, ServerBar } from "../ui";
+import { BrandIcon, Icon, kindIcon, Logo, Menu, menuItemClass, ServerBar } from "../ui";
 import { Events } from "./events";
 import { useServerReach } from "./serverReach";
 import { isSidebarKey, onTv, toggleSidebar, useSidebarCollapsed } from "./sidebar";
@@ -246,16 +246,20 @@ function Sidebar(props: { libraries: Library[]; admin: boolean; collapsed: boole
           <Icon name="home" className="size-5" />
           <span className="rail-name">{t("home")}</span>
         </NavLink>
-        {libraries.length > 0 && <p className="rail-label mt-4 mb-1 px-3 text-sm text-muted">{t("libraries")}</p>}
-        {libraries.map((library) => (
-          <LibraryLink key={library.id} library={library} initial={shared(library)} />
-        ))}
+        <NavLink to="/my-list" className={navItem}>
+          <Icon name="myList" className="size-5" />
+          <span className="rail-name">{t("myList")}</span>
+        </NavLink>
         {live && (
-          <NavLink to="/live" className={cx(navItem, "mt-4")}>
+          <NavLink to="/live" className={navItem}>
             <Icon name="antenna" className="size-5" />
             <span className="rail-name">{t("liveTv")}</span>
           </NavLink>
         )}
+        {libraries.length > 0 && <p className="rail-label mt-4 mb-1 px-3 text-sm text-muted">{t("libraries")}</p>}
+        {libraries.map((library) => (
+          <LibraryLink key={library.id} library={library} initial={shared(library)} />
+        ))}
       </nav>
       <div className="rail-foot">
         <NavLink to="/settings" className={navItem}>
@@ -522,7 +526,7 @@ function BottomBar({ libraries, admin }: { libraries: Library[]; admin: boolean 
   useEffect(() => setOpen(false), [pathname]);
   const { id: currentId, current } = useLibraryCurrent();
   const { t } = useTranslation("shell");
-  const name = libraries.find((l) => l.id === currentId)?.name ?? t("libraries");
+  const name = pathname === "/my-list" ? t("myList") : (libraries.find((l) => l.id === currentId)?.name ?? t("libraries"));
   return (
     <nav
       aria-label={t("mainNavigationPhones")}
@@ -544,6 +548,10 @@ function BottomBar({ libraries, admin }: { libraries: Library[]; admin: boolean 
           <Icon name="up" className="size-5" />
         </button>
         <Menu label={t("libraries")} title={t("libraries")} open={open} onClose={() => setOpen(false)} trigger={trigger}>
+          <Link to="/my-list" aria-current={pathname === "/my-list" ? "page" : undefined} className={menuItemClass}>
+            <Icon name="myList" className="size-5" />
+            {t("myList")}
+          </Link>
           {libraries.length === 0 && <p className="px-3 py-2 text-muted">{t("noLibraries")}</p>}
           {libraries.map((library) => (
             <Link

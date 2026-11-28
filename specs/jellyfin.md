@@ -24,7 +24,8 @@ items ([Playing](#playing)); and what Swiftfin's browsing needs:
 item details and changing the password ([Browsing](#browsing)). Live TV is built, with recordings and timers
 ([Live TV](#live-tv)). `AllowVideoStreamCopy=false` and
 `AllowAudioStreamCopy=false` convert what would be copied, and are in the
-`TranscodingUrl` ([Playing](#playing)). Not yet: favorites, seek previews and resized pictures, music, and the rest of
+`TranscodingUrl` ([Playing](#playing)). Favorites are My List and likes
+the profile's rating ([Watch state](#watch-state)). Not yet: seek previews and resized pictures, music, and the rest of
 phase 1c.
 Meets JF-1 to JF-7 in the [overview](overview.md#jellyfin-compatible-api-jf).
 Starts from Pley's Jellyfin-compatible API (its `jellyfin` module and the
@@ -772,11 +773,18 @@ As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
 
 - Reports (`/Sessions/Playing`, `/Progress`, `/Stopped`, `/Ping`) keep the
   place and the watched state, and show as sessions in the web client.
-- `POST /UserItems/{id}/UserData` sets `Played`, `IsFavorite` and
-  `PlaybackPositionTicks` where they differ, with keys in any case and
-  numbers as text, as sync tools send them.
-- `/UserPlayedItems`, `/UserFavoriteItems`, `/UserItems/{id}/Rating` and
-  their `/Users/{id}/…` forms.
+- `POST /UserItems/{id}/UserData` sets `Played`, `IsFavorite` and the
+  rating (`Rating`, 1 to 10, else `Likes`) where they differ, with keys
+  in any case and numbers as text, as sync tools send them; `GET` reads
+  it. Not yet: `PlaybackPositionTicks`.
+- `/UserPlayedItems`, `/UserFavoriteItems`, `/UserItems/{id}/Rating`
+  (`likes=true` keeps 10, `false` 2; `DELETE` clears it) and their
+  `/Users/{id}/…` forms.
+- **Favorites are My List**, which holds works at the top of their tree:
+  a movie or a show is put in and taken out, and listed by `IsFavorite`,
+  `Filters=IsFavorite` and `IsFavoriteOrLikes`. A season or an episode
+  favorited is left as it is and answered as not a favorite, so the app
+  shows what's kept; its like or rating is kept, as for any kind.
 
 ## Sessions and remote control
 

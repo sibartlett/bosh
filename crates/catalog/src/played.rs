@@ -423,6 +423,10 @@ pub struct PeopleData {
     pub held: Option<Resume>,
     /// Taken off Continue Watching until it's played again.
     pub hidden: bool,
+    /// In My List since, milliseconds since 1970; `None` when not.
+    pub listed: Option<i64>,
+    /// The profile's own rating, 1 to 10.
+    pub rating: Option<i64>,
 }
 
 impl PeopleData {
@@ -451,7 +455,7 @@ impl Catalog {
         let mut read = self.db.read().begin().await?;
         let mut data: HashMap<Uuid, PeopleData> = sqlx::query!(
             r#"SELECT work_id AS "work!: Uuid", watched AS "watched!: bool", times_watched, last_watched,
-                      hidden AS "hidden!: bool"
+                      hidden AS "hidden!: bool", listed, rating
                FROM work_states WHERE profile_id = ?1 AND work_id IN (SELECT unhex(value) FROM json_each(?2))"#,
             profile,
             wanted
@@ -467,6 +471,8 @@ impl Catalog {
                 resume: None,
                 held: None,
                 hidden: row.hidden,
+                listed: row.listed,
+                rating: row.rating,
             };
             (row.work, data)
         })

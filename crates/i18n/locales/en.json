@@ -193,7 +193,9 @@
       "libraryTwice": "A library can be in the order only once.",
       "label": "A label needs 1 to 50 characters, none of them unprintable.",
       "tooManyLabels": "A work can have at most 50 labels.",
-      "wantState": "That isn't a want's state."
+      "wantState": "That isn't a want's state.",
+      "notListable": "My List holds movies and shows, not a season, an episode or an extra.",
+      "rating": "A rating is a whole number from 1 to 10."
     }
   },
   "settings": {
@@ -279,7 +281,8 @@
   },
   "rows": {
     "continueWatching": "Continue Watching",
-    "recentlyAddedIn": "Recently Added in {{library}}"
+    "recentlyAddedIn": "Recently Added in {{library}}",
+    "myList": "My List"
   },
   "jellyfin": {
     "unreadableQuery": "The query can't be read.",
@@ -317,7 +320,8 @@
     "noRecordingLibrary": "This profile has no library to record into: a shows library for episodes, a movies library for movies.",
     "timerOfSeries": "This recording is its series timer's: change the series timer instead.",
     "timerNoRule": "This recording's rule is gone, so it can't be changed.",
-    "newOnlyFixed": "Whether a series timer records only new episodes can't be changed: cancel it and make another."
+    "newOnlyFixed": "Whether a series timer records only new episodes can't be changed: cancel it and make another.",
+    "notALike": "Say whether it's liked, with Likes true or false."
   },
   "remote": {
     "notThere": "That player isn't there any more.",
@@ -638,5 +642,11 @@
       "november": "November",
       "december": "December"
     }
+  },
+  "myList": {
+    "notAChange": "The body isn't a change to My List.",
+    "notARating": "The body isn't a rating.",
+    "notKept": "The change couldn't be kept.",
+    "badAfter": "That page's place can't be read: start from the first page."
   }
 }

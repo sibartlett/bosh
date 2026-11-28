@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT (SELECT s.rating FROM work_states s WHERE s.profile_id = ?2 AND s.work_id = w.id) AS rating\n               FROM works w WHERE w.id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "rating",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "work_states",
+            "name": "rating"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "2366ebadf6b8ab1f0dcaadbe335a96e34f9b7b6eca0df1a4bbb37fb5809de0c1"
+}

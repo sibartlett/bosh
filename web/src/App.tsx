@@ -12,6 +12,7 @@ import { HomePage } from "./home";
 import { useLanguage, withWords, type Language } from "./i18n";
 import { LiveRoute, PlayerLayer, PlayerRoute } from "./player/layer";
 import { LibraryPage } from "./library";
+import { MyListPage } from "./myList/MyListPage";
 import { PersonPage } from "./person";
 import { RemoteLink } from "./remote/RemoteLink";
 import { SearchPage } from "./search";
@@ -111,6 +112,7 @@ function Pages() {
           path="/"
           element={<WithMe>{(me) => <HomePage me={me} />}</WithMe>}
         />
+        <Route path="/my-list" element={<MyListPage />} />
         <Route
           path="/libraries/:id"
           element={<WithMe>{(me) => <LibraryPage me={me} />}</WithMe>}

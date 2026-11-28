@@ -1218,6 +1218,13 @@ pub(crate) struct WorkInfo {
     /// Missiles"). Its `poster` and `backdrop` are its show's.
     #[serde(skip_serializing_if = "Option::is_none")]
     episode: Option<EpisodeCard>,
+    /// Whether it's in the profile's My List.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    in_my_list: bool,
+    /// The profile's own rating, 1 to 10 (shown as five stars, halves
+    /// allowed), if it has rated it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rating: Option<i64>,
 }
 
 /// An episode, as a card names it (web.md#a-works-page, Continue Watching).
@@ -1377,6 +1384,8 @@ pub(crate) async fn cards_with(
                 // A next episode not begun has no place to resume.
                 resume: data.resume.map(ResumeInfo::from).filter(|_| !next.contains(&w.id)),
                 episode,
+                in_my_list: data.listed.is_some(),
+                rating: data.rating,
             })
         })
         .collect())

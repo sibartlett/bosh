@@ -20,6 +20,7 @@ mod libraries;
 mod listing;
 mod local;
 mod matched;
+mod my_list;
 mod next_up;
 mod people;
 mod played;
@@ -59,6 +60,7 @@ pub use matched::{
     CloseCall, CopyLengths, MatchCandidate, MatchReason, MatchedWork, Metadata, NewArtwork, Unmatched, WorkFacts,
     Written,
 };
+pub use my_list::{ListChanged, MyListPage, RATING_LEAST, RATING_MOST};
 pub use next_up::{
     Continuing, NextWhy, ShowEpisode, ShowNext, ShowPlace, first_episode, following, next_from, next_up, show_next,
     show_place,

@@ -18,6 +18,7 @@
   "boshHome": "Bosh Home",
   "mainNavigation": "Main navigation",
   "home": "Home",
+  "myList": "My List",
   "libraries": "Libraries",
   "activity": "Activity",
   "activityPlaying_one": "{{count, number}} playing",

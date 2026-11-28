@@ -1,0 +1,200 @@
+// A work's My List and rating actions (DESIGN.md#hero-and-banner): quiet
+// buttons after Play, before More. My List says whether the work is in the
+// list (`aria-pressed`); the rating is one star and its number ("★ 4½"),
+// or an outlined star and "Rate", and opens the five stars, a slider for
+// keys, a remote and a controller as much as a pointer.
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
+import { useTranslation } from "react-i18next";
+import type { WorkDetail } from "../api";
+import { Icon, Menu } from "../ui";
+import { patchWork, refreshList, refreshRating, setListed, setRating, starShort, starWords } from "./myList";
+import "./myList.css";
+
+/** My List, for a work at the top of its tree: added, or not. */
+export function ListButton({ work, onProblem }: { work: WorkDetail; onProblem: (message: string) => void }) {
+  const { t } = useTranslation("myList");
+  const client = useQueryClient();
+  const listed = work.in_my_list;
+  const change = useMutation({
+    mutationFn: (to: boolean) => setListed(work.id, to),
+    onMutate: (to) => patchWork(client, work.id, { in_my_list: to }),
+    onSuccess: (state) => patchWork(client, work.id, { in_my_list: state.listed }),
+    onError: (error, to) => {
+      patchWork(client, work.id, { in_my_list: !to });
+      onProblem(error.message);
+    },
+    onSettled: () => void refreshList(client, work.id),
+  });
+  return (
+    <button
+      type="button"
+      className="sheet-secondary list-button"
+      aria-pressed={listed}
+      title={listed ? t("removeFrom", { title: work.title }) : t("addTo", { title: work.title })}
+      onClick={() => change.mutate(!listed)}
+    >
+      <Icon name={listed ? "check" : "plus"} />
+      {listed ? t("inList") : t("add")}
+    </button>
+  );
+}
+
+/** The stars a rating fills: each star's share, 0, 50 or 100. */
+function fills(rating: number): number[] {
+  return [0, 1, 2, 3, 4].map((star) => Math.max(0, Math.min(2, rating - star * 2)) * 50);
+}
+
+/**
+ * The rating a press at `x` on star `star` gives: its left half one point,
+ * its right half two (the other way round right to left).
+ */
+function pointAt(star: HTMLElement, index: number, x: number): number {
+  const box = star.getBoundingClientRect();
+  const rtl = getComputedStyle(star).direction === "rtl";
+  const first = rtl ? x > box.left + box.width / 2 : x < box.left + box.width / 2;
+  return index * 2 + (first ? 1 : 2);
+}
+
+/**
+ * Writes ratings one after another, the latest last: a rating chosen
+ * while another is on its way waits for it, and only the newest of those
+ * waiting is sent.
+ */
+function useWriter(work: string, onProblem: (message: string) => void) {
+  const client = useQueryClient();
+  const busy = useRef(false);
+  const waiting = useRef<{ rating: number | null } | null>(null);
+  const latest = useRef(onProblem);
+  latest.current = onProblem;
+  const send = async (rating: number | null) => {
+    busy.current = true;
+    try {
+      await setRating(work, rating);
+    } catch (error) {
+      latest.current((error as Error).message);
+    }
+    const next = waiting.current;
+    waiting.current = null;
+    if (next) return send(next.rating);
+    busy.current = false;
+    void refreshRating(client, work);
+  };
+  return (rating: number | null) => {
+    patchWork(client, work, { rating });
+    if (busy.current) waiting.current = { rating };
+    else void send(rating);
+  };
+}
+
+/** The profile's own rating of a work, and its menu of five stars. */
+export function RatingButton({ work, onProblem }: { work: WorkDetail; onProblem: (message: string) => void }) {
+  const { t } = useTranslation("myList");
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const stars = useRef<HTMLDivElement>(null);
+  const [hover, setHover] = useState<number | null>(null);
+  const rating = work.rating ?? 0;
+  const write = useWriter(work.id, onProblem);
+  const rate = (to: number) => write(to > 0 ? to : null);
+  const close = () => {
+    setOpen(false);
+    setHover(null);
+    trigger.current?.focus();
+  };
+  // The stars take focus as the menu opens: Left and Right move at once.
+  useEffect(() => {
+    if (open) stars.current?.focus();
+  }, [open]);
+  const keys = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      close();
+      return;
+    }
+    const rtl = getComputedStyle(event.currentTarget).direction === "rtl";
+    const step: Record<string, number> = { ArrowRight: rtl ? -1 : 1, ArrowUp: 1, ArrowLeft: rtl ? 1 : -1, ArrowDown: -1 };
+    let to: number | null = null;
+    if (event.key in step) to = Math.max(0, Math.min(10, rating + (step[event.key] ?? 0)));
+    else if (["Home", "0", "Delete", "Backspace"].includes(event.key)) to = 0;
+    else if (event.key === "End") to = 10;
+    else if (/^[1-5]$/.test(event.key)) to = Number(event.key) * 2;
+    if (to === null) return;
+    event.preventDefault();
+    if (to !== rating) rate(to);
+  };
+  const hovered = (event: PointerEvent<HTMLDivElement>) => {
+    const star = (event.target as HTMLElement).closest<HTMLElement>(".star");
+    const index = star ? [...(stars.current?.querySelectorAll(".star") ?? [])].indexOf(star) : -1;
+    setHover(star && index >= 0 ? pointAt(star, index, event.clientX) : null);
+  };
+  const pressed = (event: MouseEvent<HTMLDivElement>) => {
+    const star = (event.target as HTMLElement).closest<HTMLElement>(".star");
+    const index = star ? [...(stars.current?.querySelectorAll(".star") ?? [])].indexOf(star) : -1;
+    if (!star || index < 0) return;
+    const to = pointAt(star, index, event.clientX);
+    // Clicking the rating it has clears it.
+    rate(to === rating ? 0 : to);
+    close();
+  };
+  const shown = hover ?? rating;
+  return (
+    <div className="more-group rate-group">
+      <button
+        ref={trigger}
+        type="button"
+        className={`sheet-secondary rate-chip${rating ? " is-rated" : ""}`}
+        aria-label={t("rating.chip", { value: starWords(rating) })}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        title={t("rating.name")}
+        onClick={() => (open ? close() : setOpen(true))}
+      >
+        <Icon name="star" />
+        {rating ? <b>{starShort(rating)}</b> : t("rating.rate")}
+      </button>
+      <Menu label={t("rating.for", { title: work.title })} title={t("rating.name")} open={open} onClose={() => setOpen(false)} trigger={trigger} className="more-menu rate-menu">
+        <p className="menu-head">{t("rating.name")}</p>
+        <div
+          ref={stars}
+          className={`my-stars${hover !== null ? " is-hover" : ""}`}
+          role="slider"
+          tabIndex={0}
+          aria-label={t("rating.name")}
+          aria-valuemin={0}
+          aria-valuemax={10}
+          aria-valuenow={rating}
+          aria-valuetext={starWords(rating)}
+          onKeyDown={keys}
+          onPointerMove={hovered}
+          onPointerLeave={() => setHover(null)}
+          onClick={pressed}
+        >
+          {fills(shown).map((fill, star) => (
+            <span key={star} className="star" style={{ "--f": fill } as CSSProperties}>
+              <Icon name="star" />
+              <span className="star-fill">
+                <Icon name="star" />
+              </span>
+            </span>
+          ))}
+        </div>
+        <p className="rate-value" aria-hidden="true">
+          {shown ? starWords(shown) : t("rating.notRatedYet")}
+        </p>
+        {rating > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              rate(0);
+              stars.current?.focus();
+            }}
+          >
+            <Icon name="close" />
+            <span>{t("rating.clear")}</span>
+          </button>
+        )}
+      </Menu>
+    </div>
+  );
+}

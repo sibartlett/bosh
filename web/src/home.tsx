@@ -2,7 +2,7 @@
 // composes, in its order; a row kind the client doesn't know is skipped.
 // The most recent thing in progress leads as the hero, the rest of
 // Continue Watching follows, each removable with an Undo line under its
-// heading, then each library's Recently Added. While a library is scanned,
+// heading, then My List's newest, then each library's Recently Added. While a library is scanned,
 // what it finds arrives as it goes; its end brings the rest
 // (shell/events.tsx).
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -24,7 +24,7 @@ import { episodePath } from "./shows/episodes";
 export const homeQuery = { queryKey: ["home"], queryFn: () => call(api.GET("/api/v1/home")) };
 
 /** The row kinds this client draws. */
-const known = new Set<string>(["continue_watching", "recently_added"]);
+const known = new Set<string>(["continue_watching", "my_list", "recently_added"]);
 
 export function HomePage({ me }: { me: Me }) {
   const { t } = useTranslation("home");
@@ -106,12 +106,13 @@ export function HomePage({ me }: { me: Me }) {
 }
 
 function Row({ row, items, arrived }: { row: HomeRow; items: WorkInfo[]; arrived: (id: string) => boolean }) {
-  const { t } = useTranslation("home");
+  const { t } = useTranslation(["home", "myList"]);
   const libraries = useQuery(librariesQuery);
   const kind = libraries.data?.items.find((library) => library.id === row.library)?.kind;
   // A library row's link to the whole library: "All movies", for a movie library.
   const label = kind === "movies" ? t("allMovies") : kind === "shows" ? t("allShows") : t("seeAll");
-  const more = row.library ? { to: `/libraries/${row.library}`, label } : undefined;
+  // My List's link to the whole list: "All of My List".
+  const more = row.kind === "my_list" ? { to: "/my-list", label: t("myList:all") } : row.library ? { to: `/libraries/${row.library}`, label } : undefined;
   return (
     <Shelf title={row.title} more={more}>
       {items.map((work) => (

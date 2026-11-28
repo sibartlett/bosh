@@ -41,6 +41,7 @@ mod live_recordings;
 mod live_tv;
 mod live_watch;
 mod manage;
+mod my_list;
 mod needs_match;
 mod network;
 mod people;
@@ -747,6 +748,9 @@ fn libraries_and_works() -> OpenApiRouter<AppState> {
         .routes(routes!(works::get))
         .routes(routes!(watched::mark))
         .routes(routes!(watched::hide))
+        .routes(routes!(my_list::set_listed))
+        .routes(routes!(my_list::rate))
+        .routes(routes!(my_list::list))
         .routes(routes!(manage::get_fields, manage::change_fields))
         .routes(routes!(manage::match_work))
         .routes(routes!(manage::scan))

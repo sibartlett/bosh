@@ -4,8 +4,9 @@
 //! copies and what each offers to choose before it plays (and, for
 //! administrators, each copy's files).
 //!
-//! Home has Continue Watching and each library's Recently Added so far; My
-//! List, Live TV and the collections administrators pin join as they come.
+//! Home has Continue Watching, My List and each library's Recently Added
+//! so far; Live TV and the collections administrators pin join as they
+//! come.
 
 use std::collections::HashSet;
 
@@ -30,6 +31,8 @@ use crate::search::EpisodeShow;
 
 /// How many works Continue Watching holds.
 const CONTINUE_AT_MOST: u32 = 20;
+/// How many works Home's My List holds: its newest (catalog.md#home-and-rows).
+const MY_LIST_ON_HOME: u32 = 20;
 /// How many works a row of a collection holds (catalog.md#pinned-rows).
 const ROW_AT_MOST: u32 = 30;
 
@@ -65,14 +68,19 @@ pub(crate) enum RowKind {
     /// episode (its card's `episode.next`), the most recent first; an
     /// episode's card names its show.
     ContinueWatching,
+    /// The profile's My List, the latest added first: its whole list is
+    /// `/my-list`.
+    MyList,
     /// A library's works, the latest to arrive first.
     RecentlyAdded,
 }
 
 /// Home's rows for the signed-in profile (catalog.md#home-and-rows):
-/// Continue Watching, then each library's Recently Added, in the profile's
-/// own order of the libraries (or the shared one it follows), leaving out
-/// those the profile hides. Rows with nothing in them are left out.
+/// Continue Watching, My List's newest, then each library's Recently
+/// Added, in the profile's own order of the libraries (or the shared one
+/// it follows), leaving out those the profile hides (and Continue
+/// Watching's and My List's works found only in them). Rows with nothing
+/// in them are left out.
 #[utoipa::path(
     get,
     path = "/home",
@@ -138,6 +146,11 @@ async fn rows(
             library: None,
             items,
         });
+    }
+    let listed = state.catalog.my_list(access, profile, None, MY_LIST_ON_HOME).await?;
+    let items = cards(state, profile, access, listed.items, false).await?;
+    if !items.is_empty() {
+        rows.push(HomeRow { kind: RowKind::MyList, title: language.t("rows.myList"), library: None, items });
     }
     for library in libraries {
         let works = state.catalog.recently_added(access, library.id, ROW_AT_MOST).await?;
@@ -214,6 +227,12 @@ pub(crate) struct WorkDetail {
     /// How long it runs: its newest copy's duration that's known.
     #[serde(skip_serializing_if = "Option::is_none")]
     duration_ms: Option<i64>,
+    /// Whether it's in the profile's My List. Only a work at the top of
+    /// its tree (a movie, a show) can be.
+    in_my_list: bool,
+    /// The profile's own rating, 1 to 10 (shown as five stars, halves
+    /// allowed); null when it hasn't rated it.
+    rating: Option<i64>,
     /// Its copies, newest first.
     copies: Vec<CopyInfo>,
 }
@@ -444,6 +463,8 @@ async fn detail(
         resume: data.resume.map(ResumeInfo::from),
         held: data.held.map(ResumeInfo::from),
         duration_ms: work.copies.iter().find_map(|c| c.duration),
+        in_my_list: data.listed.is_some(),
+        rating: data.rating,
         copies,
     }))
 }
