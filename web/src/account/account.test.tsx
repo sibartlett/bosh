@@ -121,7 +121,8 @@ test("a picture saved in Profile shows in the user menu at once", async () => {
   const address = `/api/v1/profiles/${SIMON}/picture?v=1`;
   let saved = false;
   signedIn({
-    "GET /api/v1/me": () => ({ status: 200, body: { ...mainMe, profile: { ...mainMe.profile, picture: saved ? address : null } } }),
+    // Once saved, asking again fails: the menu has the new face from the save's answer.
+    "GET /api/v1/me": () => (saved ? { status: 500, body: { code: "internal", message: "Something went wrong." } } : { status: 200, body: mainMe }),
     [`PUT /api/v1/profiles/${SIMON}/picture`]: () => {
       saved = true;
       return { status: 200, body: { ...simon, picture: address } };
