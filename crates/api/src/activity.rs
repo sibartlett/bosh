@@ -619,8 +619,9 @@ pub(crate) async fn stop(
     if body.message.as_ref().is_some_and(|m| m.chars().count() > playback::STOP_MESSAGE_AT_MOST) {
         return ApiError::invalid("message", "activity.messageTooLong").into_response();
     }
-    // A stop is use: it extends administration, as the list doesn't.
-    if let Err(err) = state.accounts.administration(&viewer).await {
+    // Administration confirmed is checked first; it's extended only once
+    // a stop is made, as the queue's changes are.
+    if let Err(err) = state.accounts.administration_held(&viewer) {
         return error(err);
     }
     let profiles = match state.accounts.activity_profiles(&viewer).await {
@@ -634,6 +635,7 @@ pub(crate) async fn stop(
     {
         let message = body.message.as_deref().and_then(playback::clean_message);
         return if tuning.stop(id, StopNote { by, message }) {
+            used(&state, &viewer).await;
             StatusCode::NO_CONTENT.into_response()
         } else {
             ApiError::not_found().into_response()
@@ -652,9 +654,18 @@ pub(crate) async fn stop(
         .and_then(playback::clean_message)
         .filter(|_| !matches!(live.client.kind, ClientKind::Cast | ClientKind::AirPlay));
     if playback.stop(id, StopNote { by, message }).await {
+        used(&state, &viewer).await;
         StatusCode::NO_CONTENT.into_response()
     } else {
         ApiError::not_found().into_response()
+    }
+}
+
+/// A stop made is use: it extends administration, as the list doesn't.
+/// The stop stands if that can't be written.
+async fn used(state: &AppState, viewer: &accounts::SessionViewer) {
+    if let Err(err) = state.accounts.administration(viewer).await {
+        tracing::warn!("a stop's use of administration can't be kept: {err}");
     }
 }
 

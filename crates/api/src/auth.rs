@@ -154,15 +154,15 @@ impl Auth for SessionAuth {
     fn confirmation_held<'a>(
         &'a self,
         headers: &'a HeaderMap,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send + 'a>> {
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<bool, ()>> + Send + 'a>> {
         Box::pin(async move {
-            let Some(token) = session_token(headers) else { return false };
+            let Some(token) = session_token(headers) else { return Ok(false) };
             match find(&self.0, token).await {
-                Ok(Some(viewer)) => self.0.administration_held(&viewer).is_ok(),
-                Ok(None) => false,
+                Ok(Some(viewer)) => Ok(self.0.administration_held(&viewer).is_ok()),
+                Ok(None) => Ok(false),
                 Err(err) => {
                     tracing::error!("can't read a session's confirmation: {err}");
-                    false
+                    Err(())
                 }
             }
         })

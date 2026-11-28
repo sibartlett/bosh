@@ -887,3 +887,58 @@ async fn play_next_and_add_to_queue_reach_the_servers_queue_and_an_apps_own() {
     let queue = json(s.send(Method::GET, &format!("/api/v1/playback/{session}/queue"), None, &headers).await).await;
     assert!(queue["next"].as_array().unwrap().is_empty(), "{queue}");
 }
+
+#[tokio::test]
+async fn a_play_the_player_refuses_leaves_its_queue_as_it_was() {
+    let s = server().await;
+    let (token, _moonfin, _) = moonfin(&s).await;
+    let mut player = web_socket(&s, &s.sam).await;
+    let device = Uuid::from_u128(9);
+    let can = ["play", "pause", "seek", "tracks", "stop", "volume"];
+    say(&mut player, json!({ "type": "hello", "device": device, "tab": Uuid::from_u128(10), "can": can, "browser": "firefox", "system": "mac" }))
+        .await;
+    let announced = until(&mut player, |m| m["type"] == "announced").await;
+    let web = announced["id"].as_str().unwrap().replace('-', "");
+    let headers = [("cookie", s.sam.as_str()), ("x-requested-with", "web")];
+    let profile = json!({
+        "containers": ["mp4"], "video": [{ "codec": "h264" }], "audio_decode": ["aac"],
+        "hls": { "segments": ["ts", "fmp4"], "variants": true }, "seamless_switch": false,
+    });
+    let body = json!({ "work": s.work, "device": device, "profile": profile });
+    let played = s.send(Method::POST, "/api/v1/play", Some(body), &headers).await;
+    let session = json(played).await["session"].as_str().unwrap().to_owned();
+    let uri = format!("/Sessions/{web}/Playing?playCommand=PlayNext&itemIds={}", s.id());
+    assert_eq!(s.app(MOONFIN, &token, Method::POST, &uri, None).await.status(), StatusCode::NO_CONTENT);
+    let queue_uri = format!("/api/v1/playback/{session}/queue");
+    let before = json(s.send(Method::GET, &queue_uri, None, &headers).await).await;
+    assert_eq!(before["next"].as_array().unwrap().len(), 1, "{before}");
+
+    // Play now with more after it, and Play shuffled, each refused by the
+    // player: what they put in the queue comes out again.
+    let id = s.id();
+    for command in [format!("PlayNow&itemIds={id},{id},{id}"), format!("PlayShuffle&itemIds={id},{id}")] {
+        let uri = format!("/Sessions/{web}/Playing?playCommand={command}");
+        let call = s.app(MOONFIN, &token, Method::POST, &uri, None);
+        let refused = async {
+            let command = until(&mut player, |m| m["type"] == "command").await;
+            say(&mut player, json!({ "type": "answer", "id": command["id"], "ok": false })).await;
+        };
+        let (answer, ()) = tokio::join!(call, refused);
+        assert_ne!(answer.status(), StatusCode::NO_CONTENT, "{command}");
+        let after = json(s.send(Method::GET, &queue_uri, None, &headers).await).await;
+        let ids = |q: &Value| q["next"].as_array().unwrap().iter().map(|e| e["id"].clone()).collect::<Vec<_>>();
+        assert_eq!(ids(&after), ids(&before), "{command}: {after}");
+    }
+
+    // A player that doesn't answer in time may have played it: what was
+    // put in for it stays.
+    let uri = format!("/Sessions/{web}/Playing?playCommand=PlayNow&itemIds={id},{id},{id}");
+    let call = s.app(MOONFIN, &token, Method::POST, &uri, None);
+    let silent = async {
+        until(&mut player, |m| m["type"] == "command").await;
+    };
+    let (answer, ()) = tokio::join!(call, silent);
+    assert_ne!(answer.status(), StatusCode::NO_CONTENT);
+    let after = json(s.send(Method::GET, &queue_uri, None, &headers).await).await;
+    assert_eq!(after["next"].as_array().unwrap().len(), 3, "{after}");
+}

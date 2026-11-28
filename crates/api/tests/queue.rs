@@ -23,8 +23,9 @@ use transcoder_api::{MediaInfo, MediaStream, StreamKind};
 use uuid::Uuid;
 
 /// Whoever the test says is signed in, whether administration is
-/// confirmed, and how many times its use extended it.
-struct Signed(Arc<Mutex<Viewer>>, Arc<AtomicBool>, Arc<AtomicUsize>);
+/// confirmed, how many times its use extended it, and whether the
+/// database answers when it's asked.
+struct Signed(Arc<Mutex<Viewer>>, Arc<AtomicBool>, Arc<AtomicUsize>, Arc<AtomicBool>);
 
 impl Auth for Signed {
     fn viewer<'a>(&'a self, _: &'a HeaderMap) -> Pin<Box<dyn Future<Output = Option<Viewer>> + Send + 'a>> {
@@ -39,8 +40,14 @@ impl Auth for Signed {
         Box::pin(std::future::ready(confirmed))
     }
 
-    fn confirmation_held<'a>(&'a self, _: &'a HeaderMap) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
-        Box::pin(std::future::ready(self.1.load(Ordering::SeqCst)))
+    fn confirmation_held<'a>(
+        &'a self,
+        _: &'a HeaderMap,
+    ) -> Pin<Box<dyn Future<Output = Result<bool, ()>> + Send + 'a>> {
+        if self.3.load(Ordering::SeqCst) {
+            return Box::pin(std::future::ready(Err(())));
+        }
+        Box::pin(std::future::ready(Ok(self.1.load(Ordering::SeqCst))))
     }
 }
 
@@ -67,6 +74,9 @@ struct Server {
     confirmed: Arc<AtomicBool>,
     /// How many times administration's use extended it.
     extended: Arc<AtomicUsize>,
+    /// The database doesn't answer the confirmation check.
+    broken: Arc<AtomicBool>,
+    playback: playback::Playback,
     clock: Arc<ManualClock>,
     /// The films, as [`FILMS`] orders them.
     films: Vec<Uuid>,
@@ -163,6 +173,14 @@ async fn server() -> Server {
     let signed = Arc::new(Mutex::new(SAM));
     let confirmed = Arc::new(AtomicBool::new(true));
     let extended = Arc::new(AtomicUsize::new(0));
+    let broken = Arc::new(AtomicBool::new(false));
+    let playback = playback::Playback::new(
+        context.clone(),
+        db.clone(),
+        catalog.clone(),
+        connections.clone(),
+        playback::Transcoders::new(),
+    );
     let api = Api::new(
         context.clone(),
         db.clone(),
@@ -170,16 +188,23 @@ async fn server() -> Server {
         catalog.clone(),
         connections.clone(),
         jobs,
-        Arc::new(Signed(signed.clone(), confirmed.clone(), extended.clone())),
+        Arc::new(Signed(signed.clone(), confirmed.clone(), extended.clone(), broken.clone())),
     )
-    .with_playback(playback::Playback::new(
-        context,
-        db.clone(),
-        catalog,
-        connections,
-        playback::Transcoders::new(),
-    ));
-    Server { _dir: dir, _media: media, api, db, signed, confirmed, extended, clock, films, library: library.library.id }
+    .with_playback(playback.clone());
+    Server {
+        _dir: dir,
+        _media: media,
+        api,
+        db,
+        signed,
+        confirmed,
+        extended,
+        broken,
+        playback,
+        clock,
+        films,
+        library: library.library.id,
+    }
 }
 
 fn browser() -> Value {
@@ -655,4 +680,275 @@ async fn autoplay_counts_down_and_asks_after_three_in_a_row() {
     assert_eq!(near["next"]["autoplay"], false, "{near}");
     assert_eq!(near["next"]["still_watching"], false);
     assert_eq!(s.queue(&session).await["autoplay"], false);
+}
+
+#[tokio::test]
+async fn an_administrator_is_refused_adding_before_being_asked_to_confirm() {
+    let s = server().await;
+    let [alien, brazil, fargo, ..] = s.films[..] else { unreachable!() };
+    let session = s.play(alien, json!({})).await["session"].as_str().unwrap().to_owned();
+    let queue = json(s.add(&session, &[brazil, fargo], "last").await).await;
+    let first = entry(&queue, 0);
+
+    // Unconfirmed, an add, a shuffle or a move is refused for what it is,
+    // on a session there is and one there isn't alike: confirming wouldn't
+    // let it.
+    s.as_viewer(ADA);
+    s.confirmed.store(false, Ordering::SeqCst);
+    let missing = Uuid::from_u128(99);
+    for target in [session.clone(), missing.to_string()] {
+        let add = json!({ "works": [alien], "at": "next" });
+        for (path, body) in [
+            (format!("{target}/queue"), Some(add)),
+            (format!("{target}/queue/shuffle"), None),
+            (format!("{target}/queue/{first}/move"), Some(json!({ "after": null }))),
+        ] {
+            let refused = s.send(Method::POST, &format!("/api/v1/playback/{path}"), body).await;
+            assert_eq!(refused.status(), StatusCode::FORBIDDEN, "{path}");
+            assert_eq!(json(refused).await["code"], "forbidden", "{path}");
+        }
+    }
+
+    // A confirmation that can't be read is the server's error, not one to
+    // confirm.
+    s.broken.store(true, Ordering::SeqCst);
+    let failed = s.send(Method::GET, &format!("/api/v1/playback/{session}/queue"), None).await;
+    assert_eq!(failed.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(json(failed).await["code"], "internal");
+    s.broken.store(false, Ordering::SeqCst);
+    assert_eq!(next(&s.queue_as(&session, SAM).await), [brazil, fargo]);
+}
+
+#[tokio::test]
+async fn a_full_queue_refuses_more_and_says_its_limit() {
+    let s = server().await;
+    let [alien, brazil, ..] = s.films[..] else { unreachable!() };
+    let session = s.play(alien, json!({})).await["session"].as_str().unwrap().to_owned();
+    // A title can be in it many times: five adds of a hundred fill it.
+    for _ in 0..5 {
+        assert_eq!(s.add(&session, &[brazil; 100], "last").await.status(), StatusCode::OK);
+    }
+    let full = s.add(&session, &[brazil], "next").await;
+    assert_eq!(full.status(), StatusCode::CONFLICT);
+    let body = json(full).await;
+    assert_eq!(body["code"], "queue_full", "{body}");
+    assert_eq!(body["details"]["most"], 500);
+    assert_eq!(next(&s.queue(&session).await).len(), 500);
+}
+
+#[tokio::test]
+async fn nothing_to_add_or_shuffle_leaves_the_version() {
+    let s = server().await;
+    let [alien, brazil, ..] = s.films[..] else { unreachable!() };
+    let session = s.play(alien, json!({})).await["session"].as_str().unwrap().to_owned();
+    let version = s.queue(&session).await["version"].clone();
+    let shuffled = s.send(Method::POST, &format!("/api/v1/playback/{session}/queue/shuffle"), None).await;
+    assert_eq!(json(shuffled).await["version"], version, "nothing to shuffle");
+    assert_eq!(json(s.add(&session, &[], "last").await).await["version"], version, "nothing added");
+    let queue = json(s.add(&session, &[brazil], "last").await).await;
+    let version = queue["version"].clone();
+    let shuffled = s.send(Method::POST, &format!("/api/v1/playback/{session}/queue/shuffle"), None).await;
+    assert_eq!(json(shuffled).await["version"], version, "one entry is in its only order");
+}
+
+/// Sam's playlist of `works`, in order.
+async fn playlist(s: &Server, works: &[Uuid]) -> Uuid {
+    let playlist = Uuid::from_u128(600);
+    let made = sqlx::query("INSERT INTO playlists (id, profile_id, title, created, seq) VALUES (?1, ?2, 'Mine', 0, 0)");
+    run(&s.db, made.bind(playlist).bind(SAM.profile)).await;
+    for (position, work) in works.iter().enumerate() {
+        let entry =
+            sqlx::query("INSERT INTO playlist_entries (id, playlist_id, work_id, position) VALUES (?1, ?2, ?3, ?4)");
+        run(&s.db, entry.bind(Uuid::from_u128(700 + position as u128)).bind(playlist).bind(work).bind(position as f64))
+            .await;
+    }
+    playlist
+}
+
+#[tokio::test]
+async fn a_playlist_added_keeps_its_repeated_titles_and_starts_from_the_copy_played() {
+    let s = server().await;
+    let [alien, brazil, _, heat, ronin] = s.films[..] else { unreachable!() };
+    let list = playlist(&s, &[alien, heat, alien, ronin]).await;
+    let session = s.play(brazil, json!({})).await["session"].as_str().unwrap().to_owned();
+    assert_eq!(next(&json(s.add(&session, &[list], "last").await).await), [alien, heat, alien, ronin]);
+    // Cleared, so none of its titles is passed over as queued already.
+    s.send(Method::DELETE, &format!("/api/v1/playback/{session}/queue"), None).await;
+
+    // Played from its second Alien, it carries on after that one.
+    let from = json!({ "from": { "kind": "playlist", "id": list, "at": 2 } });
+    let session = s.play(alien, from).await["session"].as_str().unwrap().to_owned();
+    let source = s.queue(&session).await["source"]["next"].clone();
+    let works: Vec<&str> = source.as_array().unwrap().iter().map(|e| e["work"].as_str().unwrap()).collect();
+    assert_eq!(works, [ronin.to_string()]);
+    // A place that isn't the title's is its first.
+    let from = json!({ "from": { "kind": "playlist", "id": list, "at": 3 } });
+    let session = s.play(alien, from).await["session"].as_str().unwrap().to_owned();
+    let source = s.queue(&session).await["source"]["next"].clone();
+    let works: Vec<&str> = source.as_array().unwrap().iter().map(|e| e["work"].as_str().unwrap()).collect();
+    assert_eq!(works, [heat.to_string(), alien.to_string(), ronin.to_string()]);
+}
+
+#[tokio::test]
+async fn nothing_plays_on_its_own_after_an_extra() {
+    let s = server().await;
+    let [alien, brazil, ..] = s.films[..] else { unreachable!() };
+    run(&s.db, sqlx::query("UPDATE works SET kind = 'extra', extra_type = 'trailer' WHERE id = ?1").bind(alien)).await;
+    let session = s.play(alien, json!({})).await["session"].as_str().unwrap().to_owned();
+    assert_eq!(s.add(&session, &[brazil], "last").await.status(), StatusCode::OK);
+    let near = s.report(&session, 590_000, json!({})).await;
+    assert!(near["next"].is_null(), "{near}");
+    // The next title played takes Up next up again.
+    let session = s.play(s.films[2], json!({})).await["session"].as_str().unwrap().to_owned();
+    let near = s.report(&session, 590_000, json!({})).await;
+    assert_eq!(near["next"]["entry"]["work"], brazil.to_string(), "{near}");
+}
+
+#[tokio::test]
+async fn an_idle_players_queue_takes_titles_first_or_last_and_says_nothing() {
+    let s = server().await;
+    let [alien, brazil, fargo, heat, _] = s.films[..] else { unreachable!() };
+    let device: Uuid = DEVICE.parse().unwrap();
+    let everything = catalog::Access::everything();
+    // A queue left by the device's last session.
+    let session = s.play(alien, json!({})).await["session"].as_str().unwrap().to_owned();
+    s.add(&session, &[brazil], "last").await;
+    s.report(&session, 1_000, json!({ "state": "stopped" })).await;
+
+    // A Jellyfin app's Play next and Add to queue, to it idle.
+    for (work, at) in [(fargo, playback::At::Last), (heat, playback::At::Next)] {
+        let added = s.playback.queue_for_device(SAM.profile, device, "Pixel", &[work], everything.clone(), at).await;
+        drop(added.unwrap());
+    }
+
+    // Its next session takes them up with what it's sent to play, quietly.
+    let played = s.play(alien, json!({})).await;
+    assert_eq!(played["queue_kept"], json!(null), "{played}");
+    let session = played["session"].as_str().unwrap().to_owned();
+    assert_eq!(next(&s.queue(&session).await), [heat, brazil, fargo]);
+}
+
+#[tokio::test]
+async fn what_a_command_put_in_is_taken_out_when_it_cant_be_sent() {
+    let s = server().await;
+    let [alien, brazil, fargo, heat, ronin] = s.films[..] else { unreachable!() };
+    let device: Uuid = DEVICE.parse().unwrap();
+    let everything = catalog::Access::everything();
+    let session = s.play(alien, json!({})).await["session"].as_str().unwrap().to_owned();
+    s.add(&session, &[brazil], "last").await;
+
+    // Added, then taken out: what was there stays.
+    let undo = s
+        .playback
+        .queue_for_device(SAM.profile, device, "Pixel", &[fargo, heat], everything.clone(), playback::At::Next)
+        .await
+        .unwrap();
+    assert_eq!(next(&s.queue(&session).await), [fargo, heat, brazil]);
+    s.playback.queue_undo(undo);
+    assert_eq!(next(&s.queue(&session).await), [brazil]);
+
+    // Replaced by Play shuffled, then put back.
+    let changer = playback::Changer::Own { device: "Pixel".into() };
+    let (first, undo) =
+        s.playback.queue_replace_shuffled(session.parse().unwrap(), &changer, &[heat, ronin]).await.unwrap();
+    assert!([heat, ronin].contains(&first));
+    assert_eq!(next(&s.queue(&session).await).len(), 1);
+    s.playback.queue_undo(undo);
+    assert_eq!(next(&s.queue(&session).await), [brazil]);
+
+    // Given more while kept for the idle device, then taken out: its next
+    // session still says the queue from earlier is there.
+    s.report(&session, 1_000, json!({ "state": "stopped" })).await;
+    let undo = s
+        .playback
+        .queue_for_device(SAM.profile, device, "Pixel", &[fargo], everything.clone(), playback::At::Next)
+        .await
+        .unwrap();
+    s.playback.queue_undo(undo);
+    let played = s.play(heat, json!({})).await;
+    assert_eq!(played["queue_kept"], 1, "{played}");
+    assert_eq!(next(&s.queue(played["session"].as_str().unwrap()).await), [brazil]);
+}
+
+#[tokio::test]
+async fn play_shuffled_to_an_idle_player_takes_a_playlists_titles() {
+    let s = server().await;
+    let [alien, brazil, _, heat, ronin] = s.films[..] else { unreachable!() };
+    let device: Uuid = DEVICE.parse().unwrap();
+    let list = playlist(&s, &[alien, heat, alien, ronin]).await;
+    let (first, undo) = s
+        .playback
+        .queue_shuffled_for_device(SAM.profile, device, "Pixel", &[list], catalog::Access::everything())
+        .await
+        .unwrap();
+    drop(undo);
+    let mut expected = vec![alien, heat, alien, ronin];
+    let at = expected.iter().position(|w| *w == first).expect("one of the playlist's titles");
+    expected.remove(at);
+    let played = s.play(first, json!({})).await;
+    let session = played["session"].as_str().unwrap().to_owned();
+    let mut got = next(&s.queue(&session).await);
+    got.sort();
+    expected.sort();
+    assert_eq!(got, expected);
+    assert!(!got.contains(&brazil));
+}
+
+#[tokio::test]
+async fn a_kept_queue_hides_what_limits_changed_meanwhile_hide() {
+    let s = server().await;
+    let [alien, brazil, fargo, ..] = s.films[..] else { unreachable!() };
+    let session = s.play(alien, json!({})).await["session"].as_str().unwrap().to_owned();
+    s.add(&session, &[brazil, fargo], "last").await;
+    s.report(&session, 1_000, json!({ "state": "stopped" })).await;
+
+    // Fargo is hidden while the queue is kept for the device.
+    run(&s.db, sqlx::query("INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'scary')").bind(fargo))
+        .await;
+    let limits = sqlx::query("INSERT INTO profile_limits (profile_id, limits, updated) VALUES (?1, ?2, 0)");
+    run(&s.db, limits.bind(SAM.profile).bind(r#"{"hidden": ["scary"]}"#)).await;
+    let rule = catalog::Rule { hidden: vec!["scary".into()], ..catalog::Rule::default() };
+    s.playback.end_unseen(SAM.profile, &catalog::Access::new(None, vec![rule])).await;
+
+    // The device's next session's bar counts only what it sees, before
+    // the queue is read.
+    let played = s.play(alien, json!({})).await;
+    let session: Uuid = played["session"].as_str().unwrap().parse().unwrap();
+    let summary = s.playback.queue_summary(session).unwrap();
+    assert_eq!(summary.count, 1);
+    assert_eq!(summary.first.map(|e| e.work), Some(brazil));
+}
+
+#[tokio::test]
+async fn an_idle_players_queue_is_said_unless_what_was_put_in_is_meant_to_be_quiet() {
+    let s = server().await;
+    let [alien, brazil, fargo, heat, ronin] = s.films[..] else { unreachable!() };
+    let device: Uuid = DEVICE.parse().unwrap();
+    let everything = catalog::Access::everything();
+    let add = |work: Uuid| {
+        let access = everything.clone();
+        let playback = s.playback.clone();
+        async move { playback.queue_for_device(SAM.profile, device, "Pixel", &[work], access, playback::At::Next).await }
+    };
+    let session = s.play(alien, json!({})).await["session"].as_str().unwrap().to_owned();
+    s.add(&session, &[brazil], "last").await;
+    s.report(&session, 1_000, json!({ "state": "stopped" })).await;
+
+    // One add taken out after another was made: the other's stays quiet.
+    let first = add(fargo).await.unwrap();
+    // At the same moment: each change is told apart all the same.
+    drop(add(heat).await.unwrap());
+    s.playback.queue_undo(first);
+    let played = s.play(alien, json!({})).await;
+    assert_eq!(played["queue_kept"], json!(null), "{played}");
+    let session = played["session"].as_str().unwrap().to_owned();
+    assert_eq!(next(&s.queue(&session).await), [heat, brazil]);
+
+    // Put in for a play the device never answered: it stays, and is said.
+    s.report(&session, 1_000, json!({ "state": "stopped" })).await;
+    let unanswered = add(ronin).await.unwrap();
+    s.playback.queue_unanswered(unanswered);
+    let played = s.play(alien, json!({})).await;
+    assert_eq!(played["queue_kept"], 3, "{played}");
+    assert_eq!(next(&s.queue(played["session"].as_str().unwrap()).await), [ronin, heat, brazil]);
 }

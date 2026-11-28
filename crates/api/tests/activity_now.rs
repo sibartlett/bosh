@@ -42,6 +42,7 @@ struct Server {
     _dir: tempfile::TempDir,
     _media: tempfile::TempDir,
     db: db::Db,
+    clock: Arc<ManualClock>,
     context: Context,
     accounts: Accounts,
     catalog: catalog::Catalog,
@@ -57,7 +58,8 @@ async fn server() -> Server {
     let dir = tempfile::tempdir().unwrap();
     let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
     db.migrate().await.unwrap();
-    let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(3)));
+    let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
+    let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(3)));
     let mut registry = integrations::Registry::new();
     registry.register(Arc::new(sources_local::Local)).unwrap();
     let connections = integrations::Connections::new(
@@ -119,7 +121,7 @@ async fn server() -> Server {
     let work: Uuid = sqlx::query_scalar("SELECT id FROM works").fetch_one(db.read()).await.unwrap();
     let jobs = jobs::Jobs::builder(context.clone(), db.clone()).handler(Arc::new(Previews)).build();
     let api = make_api(&context, &db, &accounts, &catalog, &connections, true);
-    Server { _dir: dir, _media: media, db, context, accounts, catalog, connections, api, jobs, work }
+    Server { _dir: dir, _media: media, db, clock, context, accounts, catalog, connections, api, jobs, work }
 }
 
 /// The API over the server's parts, with playback or without.
@@ -439,4 +441,34 @@ async fn a_kind_paused_in_tasks_stays_paused_across_a_restart() {
     assert_eq!(s.call(Method::DELETE, &cancel, &sam, None).await.0, StatusCode::NOT_FOUND);
     let (_, queue) = s.call(Method::GET, "/api/v1/jobs", &sam, None).await;
     assert!(queue["waiting"].as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_stop_extends_administration_only_once_its_made() {
+    let s = server().await;
+    let (sam, jordan, priya) = household(&s).await;
+    // Long enough after confirming for a use to extend it.
+    s.clock.advance(std::time::Duration::from_secs(120));
+    let sams = s.play(&sam, 1).await;
+    let priyas = s.play(&priya, 3).await;
+    let until = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT s.confirmed_until FROM sessions s JOIN profiles p ON p.id = s.profile_id WHERE p.name = 'Jordan'",
+        )
+        .fetch_one(s.db.read())
+        .await
+        .unwrap()
+    };
+    let confirmed = until().await;
+
+    // One that's not there for Jordan, or not there at all, isn't use.
+    for session in [sams, Uuid::from_u128(99).to_string()] {
+        let (status, _) =
+            s.call(Method::POST, &format!("/api/v1/activity/sessions/{session}/stop"), &jordan, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+    assert_eq!(until().await, confirmed);
+    let (status, _) = s.call(Method::POST, &format!("/api/v1/activity/sessions/{priyas}/stop"), &jordan, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(until().await > confirmed, "a stop made is use");
 }
