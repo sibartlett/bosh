@@ -16,6 +16,7 @@
 <link rel="stylesheet" href="activity.css">
 <link rel="stylesheet" href="live.css">
 <link rel="stylesheet" href="live-admin.css">
+<link rel="stylesheet" href="collections.css">
 <link rel="stylesheet" href="mock.css">
 <link rel="stylesheet" href="rail.css">
 <link rel="stylesheet" href="tv.css">
@@ -798,7 +799,7 @@ const collections = [
 // Collections live in the profile's first movie library: Movies, or Kids
 // Movies for a profile that doesn't see Movies.
 const movieHome=()=>accessibleLibraries.some(l=>l.id==='library')?'library':(accessibleLibraries.find(l=>l.items?.length)?.id||'library');
-const collectionUrl=c=>'#'+movieHome()+'/collections/'+c.id;
+const collectionUrl=c=>'#collection/'+c.id;
 function collectionPoster(c){
  return `<a class="entry" href="${collectionUrl(c)}"><span class="cover collection-cover"><img src="${c.items[0]}.jpg" alt=""><span class="lettering" aria-hidden="true">${c.name}</span></span><strong>${c.name}</strong><small>${c.items.length} films</small></a>`;
 }
@@ -930,7 +931,7 @@ function searchResults(query,kind='all'){
    ['Movies',films.filter(f=>match(f[1])).map(entry)],
    ['TV Shows',shows.filter(s=>match(s.title)).map(showEntry)],
    ['People',people.map(personCard)],
-   ['Collections',collections.filter(c=>match(c.name)).map(collectionPoster)],
+   ['Collections',(window.boshCollections?.()||collections).filter(c=>match(c.name)).map(collectionPoster)],
    ['Playlists',playlists.filter(p=>match(p.name)).map(playlistRow)]
  ];
  const total=groups.reduce((sum,[,cards])=>sum+cards.length,0);
@@ -1319,7 +1320,7 @@ function moreMenu({id,name,watched,what,aired,follows,queue}){
  const label=escapeText(name);
  return `<button class="sheet-secondary sheet-more" popovertarget="more-menu">${icon('more')}More</button>
  <div class="flyout more-menu" id="more-menu" popover aria-label="More for ${label}">
- ${window.queueMenuItems?.(queue)||''}<button type="button" data-mark-watched="${id}" data-what="${what}" data-watched="${watched}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${watched?'M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0M8 12h8':'M5 12.5l4.5 4.5L19 7.5'}"/></svg><span>${mark[0]}<small>${mark[1]}</small></span></button>
+ ${window.queueMenuItems?.(queue)||''}${window.playlistMenuItems?.(id,what)||''}<button type="button" data-mark-watched="${id}" data-what="${what}" data-watched="${watched}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${watched?'M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0M8 12h8':'M5 12.5l4.5 4.5L19 7.5'}"/></svg><span>${mark[0]}<small>${mark[1]}</small></span></button>
  ${what==='show'?`<button type="button" data-follow="${id}" data-following="${follows}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z M10 20.5a2 2 0 0 0 4 0${follows?' M4 4l16 16':''}"/></svg><span>${follows?'Stop following<small>No more alerts for its new episodes</small>':'Follow<small>An alert when new episodes arrive</small>'}</span></button>`:''}
  </div>`;
 }
@@ -1684,7 +1685,8 @@ function continueItems(){
 function homePage(){
  const rest=continueItems();
  const list=myListItems();
- const pinned=collections.filter(c=>c.category==='Spotlight');
+ // The rows administrators put on Home, in their order (collections.js).
+ const pinned=window.boshHomeRows?window.boshHomeRows():collections.filter(c=>c.category==='Spotlight');
  return `<h1 class="sr-only">Home</h1>
  <section class="hero" aria-labelledby="hero-title">
    <img class="backdrop" src="${heroStill}" alt="">
@@ -2075,4 +2077,6 @@ addEventListener('DOMContentLoaded',route)
 <script src="activity.js"></script>
 <script src="live.js"></script>
 <script src="live-admin.js"></script>
+<script src="collections.js"></script>
+
 </html>

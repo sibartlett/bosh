@@ -290,7 +290,7 @@ function startScan() {
   function swap(id, html) {
     for (const old of view.querySelectorAll(`.entry[data-work="${id}"]`)) {
       const focused = old === document.activeElement;
-      old.outerHTML = html().replace('<a class="entry', '<a class="entry fetched');
+      (old.closest('.card') || old).outerHTML = html().replace('<a class="entry', '<a class="entry fetched'); // a card's ⋯ comes with it (collections.js)
       if (focused) view.querySelector(`.entry[data-work="${id}"]`)?.focus({ preventScroll: true });
     }
   }

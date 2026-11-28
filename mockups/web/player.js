@@ -964,6 +964,8 @@ root.addEventListener('change', e => {
 document.addEventListener('keydown', e => {
   if (!P.item || P.mini || !P.open || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.target.closest?.('.mock')) return;
+  // Typing a name (the playlist picker, a dialog) isn't a shortcut, and Escape closes that first.
+  if (e.target.closest?.('#pl-pick, dialog') || e.target.matches?.('input:not([type]), input[type=text], input[type=search], input[type=number], textarea')) return;
   const it = P.item, k = e.key;
   if (k === 'Escape') {
     if (!$('.p-help').hidden) { closeHelp(); e.preventDefault(); return; }

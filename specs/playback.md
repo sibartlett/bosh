@@ -935,7 +935,10 @@ all see and change the same one.
   ("Your queue from earlier is still here: 3 up next.", with Show it and
   Clear it). After that it's forgotten. Queues are kept
   in memory, like sessions, so a restart forgets them; a queue is a list
-  for this evening, not something to keep; that's a playlist.
+  for this evening, not something to keep; that's a playlist, and Up
+  next can be saved as one, in its order, leaving the queue as it is
+  ([DESIGN.md](../DESIGN.md#adding-to-a-playlist)).
+
 - **Moving**: a session's queue goes with it when the session is
   replaced (the next title, a track or quality change, a step of
   Automatic), when what plays in a browser is moved to a cast device

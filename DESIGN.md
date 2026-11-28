@@ -37,6 +37,10 @@ the design they come out as:
   a picture) stay dark in both themes.
 - **Say what happened and what to do.** Every empty, waiting or failed
   state names the cause in a sentence and offers the one useful action.
+- **No other apps by name.** Messages never name third-party tools such as
+  Kometa: they say "a tool", or use the name the person gave it (a tool
+  token's name, "Library sync"). The specs may name them; they aren't
+  interface text.
 
 ## Tokens
 
@@ -483,7 +487,9 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
 - Home, in catalog.md's order: the hero (the most recent thing in
   progress), **Continue Watching** (the rest, each removable with an undo
   line under the heading), **My List** ("All of My List" opens
-  `#my-list`), then the rows administrators put on Home. Empty rows are
+  `#my-list`), then the rows administrators put on Home, in the order set
+  in Home's rows ([Collections and playlists](#collections-and-playlists)). Empty rows are
+
   left out. Home's `h1` is for screen readers; nothing sits above the
   hero's title.
 - A grid is the library's browse view: `space-grid` gaps; sort, filters and
@@ -776,6 +782,269 @@ What 1b2's shows add to a show's page, its cards and Continue Watching
   Scan its folder; its side facts give the folder and how many episodes.
   To others its details are on the way.
 
+### Collections and playlists
+
+Groups of works ([catalog.md](specs/catalog.md#collections-and-playlists)):
+a **collection** is a library's, made by administrators for everyone; a
+**playlist** is a profile's own. Both are lists of works, so one
+collection or playlist can hold what a copy, a scan or a match changes
+underneath. Drawn in `collections.js` and `collections.css` (**Mockup
+states → Collections and playlists**).
+
+**A library's Collections tab** (`index.html#library/collections`): one
+shelf per category, Highlights first (the four Bosh starts with), then
+Box sets, then the rest A to Z. A collection's poster is 2:3 like a film's,
+with its name over it in the display face (`.collection-cover`), and under
+it the name and how many ("12 films"). The picture is the artwork an
+administrator chose; otherwise a box set's is TMDB's, and one made by hand
+shows its first work's poster. A smart collection has no first poster to
+lean on (it changes, and it's the first card under it anyway), so Bosh
+draws one: the rule's mark (a person, where it's different for each
+person) at 55 % `on-night` in the top corner, on one of four dark fields
+mixed from `night` with `forest` or a profile color, picked by the
+collection so a shelf of them isn't one cover four times.
+Administrators also read what keeps it ("Smart · 12 films", "Box set · 2
+films"), and get a line above the shelves, "10 collections in Movies, in 6
+categories", with **New collection** at its end. Nobody else sees how a
+collection is made.
+
+**A collection's page** (`#collection/late-night`):
+
+- "← Movies’ collections", then the head: the cover (`clamp(112px, 15vw,
+  200px)`, `shadow-md`) beside the name at `title`, then a facts line
+  (how many, the years they span, how long they run, tabular), the
+  summary (`lg`, 60ch), and the actions: **Play** (filled, `primary`)
+  plays them in the page's order and the queue names the collection
+  ("Next in Late Night", [The queue](#the-queue)); **Shuffle** (quiet);
+  **More** for administrators. Then the grid, with a Sort above it (the
+  collection's own order first: "Collection order", or "The rule’s order"
+  for a smart one; Release date, Title, Date added) and the count.
+- **What only administrators read**, in a quiet box (`sunken` with a
+  `line` edge, `sm`, the icon in `primary-soft`) under the summary, its
+  first words bold:
+  - *Updates itself*, and where any part is the viewer's own, a
+    `tint-soft` pill **Different for each person** with a person icon
+    beside it; then the rule in words as a lead and a short list, one
+    line for each condition at the top, so it never needs brackets ("The
+    first 20 movies, newest added first, where:" · "genre is “Thriller” or
+    “Horror” or content rating is “R”" · "the person looking hasn’t
+    watched it").
+  - *A box set from TMDB*: Bosh adds each film of the set as it arrives,
+    and "To leave box sets to another tool, turn off **Make collections
+    from TMDB**", linked to the library's setting.
+  - *Kept by Library sync*, named as the administrator named the tool's
+    token ("Kept by another tool" without one): "A tool makes this
+    collection on its own schedule: what you change here lasts until its
+    next run." More says it again where it matters: Edit and Change the
+    order read "Library sync puts it back at its next run".
+  - *Brought from Plex as a fixed list*: why ("its Plex filter used
+    “Unmatched”, which Bosh doesn’t have", the move's own reason,
+    [moving-in.md](specs/moving-in.md#smart-collections-and-playlists)),
+    and **Give it a rule**, which opens the editor on the rule.
+- **What a watcher reads** of a collection that is different for each
+  person: one quiet line with the person icon, "Made for whoever is
+  looking: it leaves out what you’ve watched." Never the rule, a label or
+  how it's kept.
+- **More** (administrators): Edit (or Edit the rule), Change the order (a
+  collection by hand in its own order), then under "Show as a row on",
+  **Home** and **Movies’ home** as checks, each saying where it sits
+  ("Row 3 of 4, for everyone"); Choose artwork; **Delete the collection**
+  in `danger`, saying the films stay. Deleting asks first, naming the rows
+  it leaves; a built-in one says New collection can make it again, a box
+  set that TMDB makes it again unless that's off. Pinning or unpinning
+  says so under the actions with Undo, and where to arrange the rows.
+- **Change the order** turns the grid into the ordered list ([Reordering a
+  list](#reordering-a-list)) with "Drag a film, or use its arrows.
+  Changes save as you go, and everyone sees the new order." and **Done**.
+- A work's page lists the collections it's in after its cast, as a shelf
+  of their posters, "In a collection" or "In collections"
+  (`#title/film-521035514`).
+
+**The editor** (`#collection/late-night/edit`, `#collection/new/library`,
+`#playlists/new`, `#playlists/<id>/edit`): a page, not a dialog, so a rule
+has the room it needs and a phone gets the whole screen. Its title at
+`heading` ("New collection in Movies", "Edit Late Night"), then:
+
+- Name; for a collection, Category (the library's, and "A new category…",
+  which opens a name field under the select; Save asks for the name there
+  if it's empty), with "Library sync’s label names it, unless you choose"
+  on a collection a tool keeps, and Summary
+  (optional). A box set says TMDB keeps which films and their order, and
+  has no rule.
+- **What’s in it**, a segmented choice: *Titles you choose* or *Whatever a
+  rule finds*, with a line under it saying what that means.
+- **The rule**, under a rule (`line`), headed at `subheading`:
+  - *It lists*: the kind (Movies; Shows, Seasons or Episodes in a show
+    library; any kind for a playlist).
+  - *Titles that match [All | Any] of these*: a small segmented choice
+    inside the sentence. Each condition is a row: the field (a select
+    grouped The title, People, Dates, Ratings, The copy, **For whoever is
+    looking**), how it compares (is, is not, contains, is at least, is in
+    the last…), the value (chips for genres, people, labels: "Thriller ×",
+    with "or…" to add another; a number and a unit for "in the last 30
+    days"; a date; a select), and × to remove it, named for what it
+    removes ("Remove: genre is “Thriller”"). Below 681px a condition
+    takes two lines, the field and how it compares side by side, then
+    the value; All | Any keeps its own width, so "of these" stays on its
+    line.
+  - Between rows, the group's word in a small `well` pill, **and** or
+    **or**, so the rule reads down the page as a sentence.
+  - **Add a condition** and **Add a group** at each group's foot. A group
+    is a box (`line-strong` edge, `radius-md`) on `sunken`, a group inside
+    it on `paper`, so nesting reads by its edges and not by an indent that
+    phones can't afford; its head is "Match [All | Any] of these" with ×.
+    The builder offers three levels; a deeper rule (from Plex, a tool or
+    the API, which take eight) is drawn the same, further in.
+  - **Conditions about the person looking** (Watch state, Times watched,
+    Last watched, Their rating, My List) sit on `tint-soft`, with a line
+    under them: "For whoever is looking: each person sees their own." In
+    words they read as the viewer: "the person looking hasn’t watched it".
+  - *In order of* and **Only the first** (a switch, then the number).
+- **The preview**, beside the form from 901px (sticky, `sunken`,
+  `radius-lg`): the count in the display face at `heading` ("7 movies for
+  Simon", announced politely as it changes), the rule in words in the
+  display face, and the first eight posters, "and 12 more". A condition
+  with nothing chosen yet is left out of the count, and the preview says
+  so ("So far: Genre is left out until chosen."). Where the rule
+  has a viewer's condition, "Part of the rule is about the person looking,
+  so each person sees their own." and, for administrators, **See it as**,
+  a profile picker that recounts as that profile, as What … sees does.
+  Below 901px the preview follows the form and the count rides in the
+  sticky foot beside Save; under The rule's heading a small `sunken` box
+  holds the count and opens to the rule in words, so it's never out of
+  reach while building on a phone.
+- For a collection, **Show it as a row on**: Home, and the library's home,
+  as checkboxes with where each goes.
+- The foot: **Make the collection** (or Save) and Cancel.
+- **Errors**: Save checks first: a missing name on its field; a condition
+  with nothing chosen on its row ("Choose a genre, or remove this
+  condition."), focus on the first. Then the server checks the rule; what
+  it refuses is a `problem` notice at the rule's head in the server's
+  words, with the fix when it has one ("No director named “Chris Nolan” is
+  in Movies: Director, condition 3." with a link to that row, and **Use
+  Christopher Nolan**; `#collection/late-night/edit/check`), and the row
+  itself has the danger edge and the same words under it, so a long rule
+  never needs searching.
+- **Labels** are offered only to administrators (and an account's main
+  profile): a member's playlist rule has no Label field, since a child
+  mustn't read what labels say ([What a limited profile
+  sees](#what-a-limited-profile-sees)).
+
+**Rows on Home and a library's home** (`#rows/home`, `#rows/library`;
+administrators): reached from a quiet "Arrange Home’s rows" at Home's
+foot and "Arrange the rows on Movies’ home" at Recommended's. A page at
+`heading` size with what it means ("The same for everyone, in this order.
+A row shows its first 30 titles that the person looking may watch, and a
+row left empty for someone isn’t shown to them."), then the list:
+Continue Watching, My List and Live TV now first, on `well` with a lock,
+"Each person’s own" (the lede says once that these rows follow them); then each collection's row with its
+cover, its name as it shows on Home ("Recently Added in Movies" for a
+built-in one untouched), its library and kind, Move up, Move down and
+**Take off**. **Add a row** (a select of the rest) puts one last. Each
+change saves on its own, "Saved" beside it. Recommended shows Continue
+Watching (where the library has it), then its rows, each with View
+collection.
+
+**Playlists** (`#playlists`, the sidebar's Playlists): one list, each row
+a square cover (`clamp(64px, 8vw, 88px)`; four posters in a 2×2 when it
+has four, else its first; a drawn list icon on `tint-soft` when empty),
+the name in the display face at `subheading`, and "5 titles · 7 h 8 min"
+("Updates itself · …" with the rule icon for a smart one). **New
+playlist** at the head. Empty: "No playlists yet", what a playlist is
+("yours alone: films and episodes in the order you choose"), how to add,
+and New playlist.
+
+**A playlist's page** (`#playlists/sunday`): the square cover in the
+collection's place, the name, "Your playlist · 5 titles · 7 h 8 min",
+Play, Shuffle and More (Rename, Make it update itself, Delete the
+playlist). Then its entries as the ordered list, films and episodes
+mixed: an episode as its still and "Slow Horses · S5 E5", a film as its
+poster in the still's width and "2026 · Action & Adventure"; a show as
+its poster and how many seasons, playing on from the profile's next
+episode. A smart playlist's entries are numbered rows without Move or
+Remove, its rule in words above them.
+
+#### Reordering a list
+
+The queue's rows ([The queue](#the-queue)) on paper: a grip, the number
+(tabular, `muted`), the picture, the title and its line, then Move up,
+Move down and Remove as 36px round buttons. The row's picture and title
+are **Play**. On a desk the buttons show on the row pointed at or holding
+focus; with a touch screen the grip goes (nothing drags) and the buttons
+are 44px; on phones one **⋯** per row swaps them in over the row's end.
+The first's Move up and the last's Move down are disabled, not hidden.
+Removing says so in the page's note with **Undo**, and focus moves to the
+next row; moving is said to screen readers ("Moved to 3 of 5.") and focus
+stays on the button, in its new row. On a TV the buttons show on the row
+with focus, which is tinted.
+
+#### Adding to a playlist
+
+- **From a work's page**: More holds **Add to a playlist** ("In Family
+  Night and 1 more", or "Yours alone, in the order you choose"), after
+  Play next and Add to queue; for administrators, **Add to a collection**
+  ("Everyone sees it") under it.
+- **From a card**: every poster in a shelf or grid has a **⋯** on its
+  caption line, beside the title and year: off the art, whose top corners
+  are the badges' (36px, `ink-soft` on nothing, `well` on hover; on hover
+  and focus, and always, at 44px, on a touch screen). It isn't a tab stop
+  of its own, or a grid would have twice as many: the context-menu key or
+  Shift+F10 on a card opens it, as a long-press does, and a screen reader
+  reaches it as a button. It opens the card's menu, the same items as the
+  page's More: Play next and Add to queue while something plays, Play or
+  Resume, My List, Add to a playlist, Mark as watched (not on a limited
+  profile's cards; its page's More still has it). A TV has none: OK opens
+  the page, where More is.
+- **From the player**: the queue's Now playing row has **Add to a
+  playlist** (a list with a plus); Up next's head adds **Save as a
+  playlist** beside Shuffle and Clear, with two or more, which names it
+  ("Up next, Friday") and leaves the queue as it is.
+- **The picker** is a menu (a sheet on phones), "Add to a playlist" and
+  the title, then the profile's playlists, each a checkbox row with its
+  cover and count, ticked where it's in already: a tick adds it at the
+  end, an untick takes it out, at once, said in the picker's foot ("Added
+  to Family Night, as number 6."). Smart playlists aren't offered. Under
+  them, **A new playlist**: a name and **Make it**, which makes one with
+  the title in it; an empty name or one already used is said on the field.
+  From the player it's drawn on night, as the player's menus are.
+
+#### Collections and playlists for a limited profile
+
+A collection is its library's: a profile sees a library's collections only
+where it sees the library, holding only the works it may see, so Kids
+sees Kids Movies' collections and never Movies'. A collection left with
+nothing it may see isn't listed for it, and its address answers **Nothing
+here**, as a work it can't see does; a row on Home left empty isn't shown.
+No limited profile reads how a collection is made, or a label. Its
+playlists are its own, made and ordered as anyone's; a playlist entry its
+limits later hide drops out of the list and its count.
+
+#### States
+
+- **Loading**: skeletons in the page's shape: the cover, the title's lines
+  and the grid (`?cl=loading#collection/late-night`); shelves for the tab;
+  rows for Playlists.
+- **Out of date**: the `trouble` notice above the page ("This page
+  couldn’t be brought up to date.", the server's words, Retry;
+  `?cl=error`).
+- **Empty**, each saying why and the one useful action:
+  - No collections: administrators, "No collections in Movies yet" with
+    what one is and New collection; others, "No collections here yet …
+    Simon, who runs this server, makes them." (`?cl=nocollections`).
+  - A rule that finds nothing (administrators): "Nothing matches this rule
+    yet", Edit the rule.
+  - **Nothing here for this profile**: a collection different for each
+    person that leaves this one nothing, "You’ve watched everything in Top
+    Unwatched", "It fills again as new films arrive", and Browse Movies
+    (`#collection/top-unwatched`, as Alex). It isn't an error and doesn't
+    say anything about the rule.
+  - A playlist with nothing in it: "Nothing in Family Night yet" and how
+    to add; a smart one, "Nothing matches right now".
+- **TV**: the collection and playlist pages at the TV's sizes, Play first
+  with focus, no card menus and no editing (the rule builder and Rows are
+  for a desk or a phone); the ordered list's buttons only on the row with
+  focus.
+
 ### Buttons
 
 | Kind | Look | Where |
@@ -986,7 +1255,8 @@ one set of rows (`queue.js`, `queue.css`; **Mockup states → Queue**).
   icon, then a rule and the rest of More. Done is said under the actions
   with Undo ("Project Hail Mary plays next here."). With nothing playing
   there, they aren't in More (`state-browse-film`, `state-browse-show`).
-  The mockup's cards have no menus, so cards have no queue actions.
+  A card's ⋯ menu has them too while something plays ([Adding to a
+  playlist](#adding-to-a-playlist)).
 - **In the cast menu**, each cast under Now playing has a line beneath
   its title, "Next: Sense and Sensibility · 1 more" (or "Nothing next")
   with the queue icon and a chevron, opening that device's queue in the
@@ -2462,7 +2732,10 @@ What the mockup uses, and the rules for the client:
      `Spinner`, `EmptyState`, `ServerBar`.
   3. Browsing: `Poster` (with its placeholder and badges), `Shelf`,
      `PosterGrid`, `Hero`, `WorkPage` (banner and sheet), `EpisodeRow`,
-     `SeasonTabs`, `CopiesPicker`, `ScanStatus`.
+     `SeasonTabs`, `CopiesPicker`, `ScanStatus`; with collections and
+     playlists, `CollectionPage`, `PlaylistPage`, `OrderedList` (shared
+     with the queue's rows), `CardMenu`, `PlaylistPicker`, and, loaded on
+     demand, `RuleBuilder` and `RowsEditor`.
   4. Sign-in and setup: `SignInForm`, `SetupSteps`, `LibraryForm` with
      `FolderPicker` (one, in `web/src/ui/`, for adding a library and for
      Settings' folders).
