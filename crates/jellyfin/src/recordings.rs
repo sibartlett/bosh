@@ -814,7 +814,7 @@ fn of_kind(movie: bool, categories: &[String], q: &Q) -> bool {
 /// Each token's lists of finished recordings lately, by what was asked:
 /// the works listed, in order, so its next pages build only their own
 /// items. A first page is always listed again, and a list is out of date
-/// once a recording has started, ended or been deleted since
+/// once a recording has been recorded or deleted since
 /// ([`Recordings::generation`]).
 #[derive(Default)]
 pub(crate) struct Lists {

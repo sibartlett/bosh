@@ -398,7 +398,7 @@ pub(crate) struct Inner {
     scheduled_at: Mutex<Option<Duration>>,
     /// The guide refreshes it was worked out after.
     guides_read: std::sync::atomic::AtomicU64,
-    /// How many times a recording started, ended, or was deleted.
+    /// How many times a recording was recorded or deleted.
     generation: std::sync::atomic::AtomicU64,
 }
 
@@ -449,9 +449,8 @@ impl Recordings {
         &self.0.live
     }
 
-    /// How many times a recording started, ended (recorded, missed,
-    /// failed, canceled) or was deleted: a list of them read before is
-    /// out of date once it moves on.
+    /// How many times a recording was recorded or deleted: a list of
+    /// finished recordings read before is out of date once it moves on.
     pub fn generation(&self) -> u64 {
         self.0.generation.load(Ordering::SeqCst)
     }
@@ -538,6 +537,8 @@ impl Recordings {
         let now = inner.live.now();
         let kind = new.kind.as_str();
         let series_id = if new.kind.is_series() { airing.series_id.clone().filter(|s| !s.is_empty()) } else { None };
+        // Kept for the column, which nothing matches by any more: a series
+        // falls back to its title, the same but for case (`same_series`).
         let title_key = programs::title_key(&airing.title);
         let program_key = (!new.kind.is_series()).then(|| airing.program_key());
         let only = (new.kind.is_series() && new.only_this_channel).then_some(new.channel);
@@ -905,7 +906,9 @@ impl Inner {
     }
 
     fn changed(&self, recording: Uuid, profile: Uuid, state: RecordingState) {
-        self.generation.fetch_add(1, Ordering::SeqCst);
+        if matches!(state, RecordingState::Recorded | RecordingState::Deleted) {
+            self.generation.fetch_add(1, Ordering::SeqCst);
+        }
         let _ = self.changes.send(RecordingChange::Changed { recording, profile, state });
     }
 

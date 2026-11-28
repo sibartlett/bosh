@@ -675,7 +675,7 @@ an administrator everyone's.
   `IsInProgress` (or `Status=InProgress`), those recording now, as their
   programs. A first page lists them all, to count them; the token's next
   pages page what it listed, building only their own items, for a
-  minute or until a recording starts, ends or is deleted.
+  minute or until a recording is recorded or deleted.
   `/LiveTv/Recordings/{id}` takes a work's id (or a recording's).
   `Folders`, `Series` and `Groups` are empty: recordings sit in their
   libraries.
