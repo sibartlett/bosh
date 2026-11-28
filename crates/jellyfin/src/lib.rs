@@ -25,6 +25,7 @@ mod favorites;
 mod ids;
 mod items;
 mod languages;
+mod lists;
 mod live_tv;
 mod play;
 mod profile;
@@ -302,6 +303,7 @@ impl Jellyfin {
             .merge(users::routes())
             .merge(quick_connect::routes())
             .merge(items::routes())
+            .merge(lists::routes())
             .merge(browse::routes())
             .merge(shows::routes())
             .merge(live_tv::routes())

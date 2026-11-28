@@ -4,11 +4,12 @@
 //! copies and what each offers to choose before it plays (and, for
 //! administrators, each copy's files).
 //!
-//! Home has Continue Watching, My List and each library's Recently Added
-//! so far; Live TV and the collections administrators pin join as they
-//! come.
+//! Home has Continue Watching, My List, then the collections
+//! administrators pin, a built-in Recently Added left untouched being a
+//! row for each library; Live TV joins as it comes. A library's home has
+//! its Continue Watching, then the collections pinned there.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use axum::Json;
 use axum::extract::rejection::PathRejection;
@@ -54,6 +55,11 @@ pub(crate) struct HomeRow {
     /// list is that library.
     #[serde(skip_serializing_if = "Option::is_none")]
     library: Option<Uuid>,
+    /// The collection it shows, for a collection's row: its whole list is
+    /// that collection (the first, for a row of several libraries'
+    /// collections of one name).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    collection: Option<Uuid>,
     /// Its first works; Continue Watching's with their backdrops (an
     /// episode's, its show's), where they have one, as the hero shows the
     /// first.
@@ -71,16 +77,21 @@ pub(crate) enum RowKind {
     /// The profile's My List, the latest added first: its whole list is
     /// `/my-list`.
     MyList,
-    /// A library's works, the latest to arrive first.
+    /// A library's works, the latest to arrive first: its built-in
+    /// Recently Added, left untouched.
     RecentlyAdded,
+    /// A collection administrators put on Home or a library's home.
+    Collection,
 }
 
 /// Home's rows for the signed-in profile (catalog.md#home-and-rows):
-/// Continue Watching, My List's newest, then each library's Recently
-/// Added, in the profile's own order of the libraries (or the shared one
-/// it follows), leaving out those the profile hides (and Continue
-/// Watching's and My List's works found only in them). Rows with nothing
-/// in them are left out.
+/// Continue Watching, My List's newest, then the collections put on Home
+/// in their order (catalog.md#pinned-rows): a built-in Recently Added left
+/// untouched is a row for each library, in the profile's own order of the
+/// libraries (or the shared one it follows), and collections of one name
+/// in several libraries are one row. Libraries the profile hides are left
+/// out (and Continue Watching's and My List's works found only in them).
+/// Rows with nothing in them are left out.
 #[utoipa::path(
     get,
     path = "/home",
@@ -104,6 +115,10 @@ pub(crate) async fn home(State(state): State<AppState>, language: Lang, headers:
         Ok(libraries) => libraries,
         Err(err) => return internal(&err),
     };
+    // Libraries from before collections, or added by hand, get theirs.
+    if let Err(err) = state.catalog.make_built_in_collections().await {
+        return internal(&err);
+    }
     let access = without_hidden(&libraries, effective.access);
     // The rows' libraries, in the profile's order: those it sees and shows.
     let shown: Vec<_> =
@@ -144,14 +159,107 @@ async fn rows(
             kind: RowKind::ContinueWatching,
             title: language.t("rows.continueWatching"),
             library: None,
+            collection: None,
             items,
         });
     }
     let listed = state.catalog.my_list(access, profile, None, MY_LIST_ON_HOME, false).await?;
     let items = cards(state, profile, access, listed.items, false).await?;
     if !items.is_empty() {
-        rows.push(HomeRow { kind: RowKind::MyList, title: language.t("rows.myList"), library: None, items });
+        rows.push(HomeRow {
+            kind: RowKind::MyList,
+            title: language.t("rows.myList"),
+            library: None,
+            collection: None,
+            items,
+        });
     }
+    rows.extend(pinned_rows(state, language, profile, access, &libraries).await?);
+    Ok(rows)
+}
+
+/// The rows of the collections put on Home, as `access` sees them, in
+/// their order: a built-in Recently Added left untouched is a row for each
+/// library (in `libraries`' order, where the first of them is), and
+/// collections of one name are one row, each work once, one collection's
+/// after the other's. A library of a kind without built-in collections
+/// keeps a Recently Added row of its own.
+async fn pinned_rows(
+    state: &AppState,
+    language: Lang,
+    profile: Uuid,
+    access: &Access,
+    libraries: &[catalog::Library],
+) -> Result<Vec<HomeRow>, CatalogError> {
+    let kinds: HashMap<Uuid, &str> = libraries.iter().map(|l| (l.id, l.kind.as_str())).collect();
+    let pinned: Vec<catalog::Collection> = state
+        .catalog
+        .row_collections(catalog::RowPlace::Home)
+        .await?
+        .into_iter()
+        .filter(|c| kinds.contains_key(&c.library))
+        .collect();
+    let untouched = |c: &catalog::Collection| kinds.get(&c.library).is_some_and(|k| c.untouched_recently_added(k));
+    let recent: HashSet<Uuid> = pinned.iter().filter(|c| untouched(c)).map(|c| c.library).collect();
+    let without_built_in = |l: &catalog::Library| !matches!(l.kind.as_str(), "movies" | "shows");
+    let mut rows = Vec::new();
+    let mut recent_done = false;
+    let mut titles: HashSet<String> = HashSet::new();
+    for collection in &pinned {
+        if untouched(collection) {
+            if !recent_done {
+                recent_done = true;
+                let these = libraries.iter().filter(|l| recent.contains(&l.id) || without_built_in(l));
+                rows.extend(recently_added(state, language, profile, access, these).await?);
+            }
+            continue;
+        }
+        let title = crate::collections::title_of(collection, language);
+        if !titles.insert(title.clone()) {
+            continue;
+        }
+        let group: Vec<catalog::Collection> = pinned
+            .iter()
+            .filter(|c| !untouched(c) && crate::collections::title_of(c, language) == title)
+            .cloned()
+            .collect();
+        let mut works = crate::collections::row_works(state, profile, access, &group, ROW_AT_MOST).await?;
+        let mut ids: Vec<Uuid> = Vec::new();
+        for member in &group {
+            for work in works.remove(&member.id).unwrap_or_default() {
+                if !ids.contains(&work) {
+                    ids.push(work);
+                }
+            }
+        }
+        ids.truncate(ROW_AT_MOST as usize);
+        let items = crate::collections::in_order(state, profile, access, &ids).await?;
+        if !items.is_empty() {
+            rows.push(HomeRow {
+                kind: RowKind::Collection,
+                title,
+                library: (group.len() == 1).then_some(collection.library),
+                collection: Some(collection.id),
+                items,
+            });
+        }
+    }
+    if !recent_done {
+        let these = libraries.iter().filter(|l| without_built_in(l));
+        rows.extend(recently_added(state, language, profile, access, these).await?);
+    }
+    Ok(rows)
+}
+
+/// Each of `libraries`' Recently Added rows, in order.
+async fn recently_added(
+    state: &AppState,
+    language: Lang,
+    profile: Uuid,
+    access: &Access,
+    libraries: impl Iterator<Item = &catalog::Library>,
+) -> Result<Vec<HomeRow>, CatalogError> {
+    let mut rows = Vec::new();
     for library in libraries {
         let works = state.catalog.recently_added(access, library.id, ROW_AT_MOST).await?;
         let items = cards(state, profile, access, works, false).await?;
@@ -160,6 +268,98 @@ async fn rows(
                 kind: RowKind::RecentlyAdded,
                 title: language.t_with("rows.recentlyAddedIn", &[("library", &library.name)]),
                 library: Some(library.id),
+                collection: None,
+                items,
+            });
+        }
+    }
+    Ok(rows)
+}
+
+/// A library's home for the signed-in profile (catalog.md#home-and-rows):
+/// Continue Watching for that library, then the collections put on its
+/// home, in their order. Rows with nothing in them are left out.
+#[utoipa::path(
+    get,
+    path = "/libraries/{id}/home",
+    operation_id = "get_library_home",
+    tag = "libraries",
+    params(("id" = Uuid, Path, description = "The library's id")),
+    responses(
+        (status = 200, description = "The library's rows", body = Home),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 404, description = "There's no such library", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn library_home(
+    State(state): State<AppState>,
+    language: Lang,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    let Some(viewer) = state.auth.viewer(&headers).await else {
+        return ApiError::unauthorized().into_response();
+    };
+    let Ok(Path(library)) = id else { return ApiError::not_found().into_response() };
+    let effective = match crate::profile_limits::effective(&state, &viewer).await {
+        Ok(effective) => effective,
+        Err(response) => return *response,
+    };
+    if !effective.access.sees_library(library) {
+        return ApiError::not_found().into_response();
+    }
+    let detail = match state.catalog.library(library).await {
+        Ok(Some(detail)) => detail,
+        Ok(None) => return ApiError::not_found().into_response(),
+        Err(err) => return internal(&err),
+    };
+    if let Err(err) = state.catalog.make_built_in_collections().await {
+        return internal(&err);
+    }
+    let access = Access::new(Some(vec![library]), effective.access.rules().to_vec());
+    match library_rows(&state, language, viewer.profile, &access, &detail.library).await {
+        Ok(rows) => Json(Home { rows }).into_response(),
+        Err(err) => internal(&err),
+    }
+}
+
+async fn library_rows(
+    state: &AppState,
+    language: Lang,
+    profile: Uuid,
+    access: &Access,
+    library: &catalog::Library,
+) -> Result<Vec<HomeRow>, CatalogError> {
+    let mut rows = Vec::new();
+    if matches!(library.kind.as_str(), "movies" | "shows" | "videos") {
+        let continuing = state.catalog.continue_watching(access, profile, CONTINUE_AT_MOST).await?;
+        let ids: Vec<Uuid> = continuing.iter().map(|c| c.work).collect();
+        let mut found = state.catalog.work_summaries(access, &ids).await?;
+        let works = ids.iter().filter_map(|id| found.remove(id)).collect();
+        let next: HashSet<Uuid> = continuing.iter().filter(|c| c.next).map(|c| c.work).collect();
+        let items = cards_with(state, profile, access, works, true, &next).await?;
+        if !items.is_empty() {
+            rows.push(HomeRow {
+                kind: RowKind::ContinueWatching,
+                title: language.t("rows.continueWatching"),
+                library: Some(library.id),
+                collection: None,
+                items,
+            });
+        }
+    }
+    let pinned = state.catalog.row_collections(catalog::RowPlace::Library(library.id)).await?;
+    let mut works = crate::collections::row_works(state, profile, access, &pinned, ROW_AT_MOST).await?;
+    for collection in &pinned {
+        let ids = works.remove(&collection.id).unwrap_or_default();
+        let items = crate::collections::in_order(state, profile, access, &ids).await?;
+        if !items.is_empty() {
+            rows.push(HomeRow {
+                kind: RowKind::Collection,
+                title: crate::collections::title_of(collection, language),
+                library: Some(library.id),
+                collection: Some(collection.id),
                 items,
             });
         }

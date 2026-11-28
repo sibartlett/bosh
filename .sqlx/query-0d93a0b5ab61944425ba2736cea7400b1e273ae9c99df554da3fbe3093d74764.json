@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT builtin FROM collection_categories WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "builtin",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "collection_categories",
+            "name": "builtin"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "0d93a0b5ab61944425ba2736cea7400b1e273ae9c99df554da3fbe3093d74764"
+}

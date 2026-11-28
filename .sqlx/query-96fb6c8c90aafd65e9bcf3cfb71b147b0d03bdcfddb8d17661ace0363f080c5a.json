@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.id AS \"id!: Uuid\" FROM works w JOIN work_states s ON s.work_id = w.root_id\n                       WHERE w.kind = ?1 AND s.profile_id = ?2 AND s.listed IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "96fb6c8c90aafd65e9bcf3cfb71b147b0d03bdcfddb8d17661ace0363f080c5a"
+}

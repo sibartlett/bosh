@@ -94,6 +94,11 @@ pub(crate) struct LibraryDetailInfo {
     /// takes; for administrators only.
     #[serde(skip_serializing_if = "Option::is_none")]
     background: Option<BackgroundInfo>,
+    /// Whether a movie library makes a collection of each TMDB box set
+    /// its movies are in ("Make collections from TMDB"); for
+    /// administrators only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    make_collections_from_tmdb: Option<bool>,
 }
 
 /// A library's background work (scanning.md#background-work): which kinds
@@ -227,7 +232,13 @@ impl LibraryDetailInfo {
         } else {
             None
         };
+        let make_collections_from_tmdb = if viewer.admin && detail.library.kind == "movies" {
+            state.catalog.makes_box_sets(detail.library.id).await?
+        } else {
+            None
+        };
         Ok(Self {
+            make_collections_from_tmdb,
             id: detail.library.id,
             name: detail.library.name,
             kind: detail.library.kind,
@@ -474,6 +485,10 @@ pub(crate) struct LibraryChangeRequest {
     country: Option<Option<String>>,
     /// Which kinds of background work it gets, each changed on its own.
     background: Option<BackgroundChangeRequest>,
+    /// A movie library's "Make collections from TMDB": on makes a
+    /// collection of each TMDB box set its movies are in; off removes
+    /// those made.
+    make_collections_from_tmdb: Option<bool>,
 }
 
 /// Whether a library of `kind` can have seek previews: videos only.
@@ -528,6 +543,15 @@ pub(crate) async fn change(
         strm: background.strm,
     };
     // Checked before anything's written, so a refusal changes nothing.
+    if request.make_collections_from_tmdb.is_some() {
+        match state.catalog.library(id).await {
+            Ok(Some(detail)) if detail.library.kind != "movies" => {
+                return invalid("make_collections_from_tmdb", "libraries.noBoxSetsHere");
+            }
+            Ok(_) => {}
+            Err(err) => return internal(&err),
+        }
+    }
     if background.previews == Some(true) {
         match state.catalog.library(id).await {
             Ok(Some(detail)) if !can_have_previews(&detail.library.kind) => {
@@ -543,6 +567,10 @@ pub(crate) async fn change(
         state.catalog.library(id).await.map(|found| found.map(|detail| (detail, false)))
     } else {
         state.catalog.change_library(id, change).await
+    };
+    let changed = match (changed, request.make_collections_from_tmdb) {
+        (Ok(Some(found)), Some(on)) => state.catalog.set_box_sets(id, on).await.map(|_| Some(found)),
+        (changed, _) => changed,
     };
     let changed = match changed {
         Ok(Some((detail, moved))) if !background.is_empty() => {
@@ -1168,7 +1196,7 @@ pub(crate) struct WorkList {
 }
 
 /// A work, as a list shows it.
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, ToSchema, Clone)]
 pub(crate) struct WorkInfo {
     pub(crate) id: Uuid,
     /// `movie`, `show`, `artist`, `book`, `podcast` or `video_group`.
@@ -1196,7 +1224,7 @@ pub(crate) struct WorkInfo {
     ids: Vec<ProviderId>,
     /// Its poster, once fetched.
     #[serde(skip_serializing_if = "Option::is_none")]
-    poster: Option<PictureInfo>,
+    pub(crate) poster: Option<PictureInfo>,
     /// Its backdrop, once fetched: in rows that show one (Home's first).
     #[serde(skip_serializing_if = "Option::is_none")]
     backdrop: Option<PictureInfo>,
@@ -1228,7 +1256,7 @@ pub(crate) struct WorkInfo {
 }
 
 /// An episode, as a card names it (web.md#a-works-page, Continue Watching).
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, ToSchema, Clone)]
 pub(crate) struct EpisodeCard {
     /// Its show: the card opens it.
     show: Uuid,
@@ -1257,7 +1285,7 @@ pub(crate) struct EpisodeCard {
 }
 
 /// Where a profile may resume a work.
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, ToSchema, Clone)]
 pub(crate) struct ResumeInfo {
     position_ms: i64,
     /// The copy's duration, as played, when it's known.
@@ -1392,7 +1420,7 @@ pub(crate) async fn cards_with(
 }
 
 /// An id a provider knows a work by.
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, ToSchema, Clone)]
 pub(crate) struct ProviderId {
     /// `tmdb`, `imdb`…
     pub(crate) provider: String,

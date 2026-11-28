@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.id AS \"id!: Uuid\" FROM works w\n                   WHERE w.kind = ?1\n                     AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id\n                                 AND (w.kind <> 'episode' OR v.copies > 0)\n                                 AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2))))",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "007177915b220a11e1ab0d4c7483d0f45c2d90d092bdafbf3e55b89bb0c021cb"
+}

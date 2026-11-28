@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO collection_works (collection_id, work_id, position, source) VALUES (?1, ?2, 0, 'provider')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "ba13954d915a0d46e67067c8807630681aeb4f5bf4696fb337a1cbcfff298597"
+}

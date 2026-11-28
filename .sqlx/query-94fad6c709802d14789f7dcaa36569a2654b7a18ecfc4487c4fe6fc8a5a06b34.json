@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.id AS \"id!: Uuid\" FROM works w\n                       WHERE w.kind = ?1 AND EXISTS (SELECT 1 FROM credits c JOIN people p ON p.id = c.person_id\n                                                     WHERE c.work_id IN (w.id, w.root_id)\n                                                       AND c.role IN (SELECT value FROM json_each(?2))\n                                                       AND p.name COLLATE NOCASE IN (SELECT value FROM json_each(?3)))",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "94fad6c709802d14789f7dcaa36569a2654b7a18ecfc4487c4fe6fc8a5a06b34"
+}

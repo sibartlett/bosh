@@ -27,6 +27,7 @@ mod auth;
 mod background;
 pub mod backups;
 mod casting;
+mod collections;
 mod connections;
 mod error;
 pub mod events;
@@ -46,6 +47,7 @@ mod needs_match;
 mod network;
 mod people;
 mod play;
+mod playlists;
 mod problems;
 mod profile_limits;
 mod queue;
@@ -641,6 +643,8 @@ async fn keep_search(search: catalog::Search, mut stopping: watch::Receiver<bool
         (name = "account", description = "The account's own pages, and its profiles"),
         (name = "users", description = "Administrators' accounts, roles and invitations"),
         (name = "libraries", description = "Libraries, and the folders to make them from"),
+        (name = "collections", description = "Libraries' collections and their categories, smart rules, and the rows on Home and libraries' homes"),
+        (name = "playlists", description = "The profile's own playlists"),
         (name = "connections", description = "Connections to what's outside the server"),
         (name = "playback", description = "Playing works: decisions, sessions and their streams"),
         (name = "remote", description = "Remote control: the account's players, and commands to them"),
@@ -759,6 +763,31 @@ fn libraries_and_works() -> OpenApiRouter<AppState> {
         .routes(routes!(people::get))
         .routes(routes!(people::photo))
         .routes(routes!(search::search))
+}
+
+/// Collections, their categories, rules' counts and pinned rows; the
+/// profile's playlists (catalog.md#collections-and-playlists).
+fn collections_and_playlists() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(collections::list, collections::add))
+        .routes(routes!(collections::get, collections::change, collections::remove))
+        .routes(routes!(collections::works, collections::add_works))
+        .routes(routes!(collections::remove_work))
+        .routes(routes!(collections::move_work))
+        .routes(routes!(collections::of_work))
+        .routes(routes!(collections::add_category))
+        .routes(routes!(collections::rename_category, collections::remove_category))
+        .routes(routes!(collections::count))
+        .routes(routes!(collections::home_rows, collections::set_home_rows))
+        .routes(routes!(collections::library_rows, collections::set_library_rows))
+        .routes(routes!(works::library_home))
+        .routes(routes!(playlists::list, playlists::add))
+        .routes(routes!(playlists::get, playlists::change, playlists::remove))
+        .routes(routes!(playlists::entries, playlists::add_entries))
+        .routes(routes!(playlists::remove_entry))
+        .routes(routes!(playlists::move_entry))
+        .routes(routes!(playlists::of_work))
+        .routes(routes!(playlists::save_queue))
 }
 
 /// A show's page: the show and its seasons' episodes, and marking a season or the show.
@@ -920,6 +949,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .merge(people())
         .merge(apps_and_devices())
         .merge(libraries_and_works())
+        .merge(collections_and_playlists())
         .merge(shows())
         .merge(limits_and_settings())
         .merge(schedules_direct())

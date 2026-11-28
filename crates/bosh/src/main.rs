@@ -242,6 +242,10 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         tracing::info!(zone = context.zone().name(), "the server's time zone");
         let auth = Arc::new(api::SessionAuth::new(accounts.clone()));
         let catalog = catalog::Catalog::new(context.clone(), db.clone());
+        // Libraries from before collections get their built-in ones once.
+        if let Err(err) = catalog.make_built_in_collections().await {
+            tracing::error!("the built-in collections couldn't be made: {err}");
+        }
         let people_changes = catalog.people_changes();
         // Integrations register here as they're built.
         let mut registry = integrations::Registry::new();

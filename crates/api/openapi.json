@@ -3044,6 +3044,717 @@
         "x-access": "key"
       }
     },
+    "/api/v1/collection-categories/{id}": {
+      "delete": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Removes a category; its collections stay, in none.",
+        "operationId": "remove_collection_category",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The category's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such category",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "patch": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Renames a category; a built-in one is then named so in every language.",
+        "operationId": "rename_collection_category",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The category's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CategoryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Renamed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategoryInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a category",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such category",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The name can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/collections/{id}": {
+      "get": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "One collection, as the signed-in profile sees it.",
+        "operationId": "get_collection",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The collection's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The collection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectionInfo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such collection, or nothing in it for the profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "delete": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Deletes a collection; its works stay. A built-in one can be made again\nwith New collection; a box set is made again at the next match unless\nits library's \"Make collections from TMDB\" is off.",
+        "operationId": "remove_collection",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The collection's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such collection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "patch": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Changes a collection: its name, summary, category, rule, order, and\nwhether it's on Home or its library's home. One a tool keeps is changed\ntoo, and the tool puts it back at its next run.",
+        "operationId": "change_collection",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The collection's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CollectionChangeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectionInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such collection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field or the rule can't be used; `details` says where",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/collections/{id}/works": {
+      "get": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "The works of a collection the signed-in profile sees, in its order (or\nthe one asked), a page at a time.",
+        "operationId": "list_collection_works",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The collection's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "`release`, `title` or `added`; its own order (or its rule's) unless\nasked.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many to skip.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 to 200; 60 unless asked.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of its works",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The page can't be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such collection, or nothing in it for the profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "post": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Adds works to a collection chosen by hand, at its end, in order: those\nin it already stay where they are. Each must be a movie, show or\nepisode in its library.",
+        "operationId": "add_to_collection",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The collection's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorksRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Added"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't works",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such collection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "It's smart or a box set, or a work isn't in its library",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/collections/{id}/works/{work}": {
+      "delete": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Takes a work out of a collection chosen by hand.",
+        "operationId": "remove_from_collection",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The collection's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "work",
+            "in": "path",
+            "description": "The work's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Taken out"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such collection, or the work isn't in it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "It's smart or a box set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/collections/{id}/works/{work}/position": {
+      "put": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Moves a work to a new place in a collection chosen by hand: its own\norder becomes the one it lists in.",
+        "operationId": "move_in_collection",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The collection's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "work",
+            "in": "path",
+            "description": "The work's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Moved"
+          },
+          "400": {
+            "description": "The body isn't a place",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such collection, or the work isn't in it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "It's smart or a box set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/connections": {
       "get": {
         "tags": [
@@ -4001,7 +4712,7 @@
         "tags": [
           "libraries"
         ],
-        "summary": "Home's rows for the signed-in profile (catalog.md#home-and-rows):\nContinue Watching, My List's newest, then each library's Recently\nAdded, in the profile's own order of the libraries (or the shared one\nit follows), leaving out those the profile hides (and Continue\nWatching's and My List's works found only in them). Rows with nothing\nin them are left out.",
+        "summary": "Home's rows for the signed-in profile (catalog.md#home-and-rows):\nContinue Watching, My List's newest, then the collections put on Home\nin their order (catalog.md#pinned-rows): a built-in Recently Added left\nuntouched is a row for each library, in the profile's own order of the\nlibraries (or the shared one it follows), and collections of one name\nin several libraries are one row. Libraries the profile hides are left\nout (and Continue Watching's and My List's works found only in them).\nRows with nothing in them are left out.",
         "operationId": "get_home",
         "responses": {
           "200": {
@@ -5854,6 +6565,246 @@
         "x-access": "admin_session"
       }
     },
+    "/api/v1/libraries/{id}/collection-categories": {
+      "post": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Adds a category to a library.",
+        "operationId": "add_collection_category",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The library's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CategoryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategoryInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a category",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such library",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The name can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/libraries/{id}/collections": {
+      "get": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "A library's collections and categories, as the signed-in profile sees\nthem: one left with nothing for it isn't listed (one whose rule is\nabout the person looking is). Administrators see every one, with how\nit's made.",
+        "operationId": "list_collections",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The library's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The library's collections",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectionList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such library",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "post": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Makes a collection in a library: works chosen by hand, a rule, or one\nof the built-in ones again. A rule is checked first, and what's wrong\nwith it is said where it is (`details.condition`, `details.part`,\n`details.suggestion`).",
+        "operationId": "add_collection",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The library's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewCollectionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Made",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectionInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a collection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such library",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field or the rule can't be used; `details` says where",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/libraries/{id}/genres": {
       "get": {
         "tags": [
@@ -5880,6 +6831,60 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/GenreList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such library",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/libraries/{id}/home": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "A library's home for the signed-in profile (catalog.md#home-and-rows):\nContinue Watching for that library, then the collections put on its\nhome, in their order. Rows with nothing in them are left out.",
+        "operationId": "get_library_home",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The library's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The library's rows",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Home"
                 }
               }
             }
@@ -6218,6 +7223,162 @@
           },
           "404": {
             "description": "There's no such library or location",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/libraries/{id}/rows": {
+      "get": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "The collections on a library's home, in order, for administrators\narranging them.",
+        "operationId": "get_library_rows",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The library's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The library's rows",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RowList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such library",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "put": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Puts the library's collections on its home in this order, taking off\nthe rest.",
+        "operationId": "set_library_rows",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The library's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RowsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Arranged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RowList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't rows",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such library",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A collection isn't the library's, or is there twice",
             "content": {
               "application/json": {
                 "schema": {
@@ -12010,6 +13171,80 @@
         "x-access": "session"
       }
     },
+    "/api/v1/playback/{session}/queue/playlist": {
+      "post": {
+        "tags": [
+          "playback"
+        ],
+        "summary": "Saves a session's Up next as a playlist of its profile's, in its order,\nand leaves the queue as it is.",
+        "operationId": "save_queue_as_playlist",
+        "parameters": [
+          {
+            "name": "session",
+            "in": "path",
+            "description": "The playback session",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveQueueRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaylistInfo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such session of the profile's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Up next is empty, or the name can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/playback/{session}/queue/shuffle": {
       "post": {
         "tags": [
@@ -12300,6 +13535,549 @@
           },
           "429": {
             "description": "Too many changes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/playlists": {
+      "get": {
+        "tags": [
+          "playlists"
+        ],
+        "summary": "The signed-in profile's playlists, by name.",
+        "operationId": "list_playlists",
+        "responses": {
+          "200": {
+            "description": "Its playlists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaylistList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "post": {
+        "tags": [
+          "playlists"
+        ],
+        "summary": "Makes a playlist for the signed-in profile: works in the order given,\neach one it may see, or a rule.",
+        "operationId": "add_playlist",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPlaylistRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Made",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaylistInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a playlist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field or the rule can't be used; `details` says where",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/playlists/{id}": {
+      "get": {
+        "tags": [
+          "playlists"
+        ],
+        "summary": "One of the signed-in profile's playlists.",
+        "operationId": "get_playlist",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The playlist's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The playlist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaylistInfo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such playlist of the profile's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "delete": {
+        "tags": [
+          "playlists"
+        ],
+        "summary": "Deletes one of the signed-in profile's playlists; its works stay.",
+        "operationId": "remove_playlist",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The playlist's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such playlist of the profile's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "patch": {
+        "tags": [
+          "playlists"
+        ],
+        "summary": "Renames a playlist, or makes it update itself, or makes a smart one a\nlist again.",
+        "operationId": "change_playlist",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The playlist's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaylistChangeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaylistInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such playlist of the profile's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field or the rule can't be used; `details` says where",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/playlists/{id}/entries": {
+      "get": {
+        "tags": [
+          "playlists"
+        ],
+        "summary": "A playlist's entries, in order: those the profile may no longer see\nleft out.",
+        "operationId": "list_playlist_entries",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The playlist's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Its entries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntryList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such playlist of the profile's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "post": {
+        "tags": [
+          "playlists"
+        ],
+        "summary": "Adds works to one of the signed-in profile's playlists.",
+        "operationId": "add_playlist_entries",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The playlist's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddEntriesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Added: the new entries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntryList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't works",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such playlist of the profile's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "It's smart, it's full, or a work can't go in it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/playlists/{id}/entries/{entry}": {
+      "delete": {
+        "tags": [
+          "playlists"
+        ],
+        "summary": "Takes an entry out of one of the signed-in profile's playlists.",
+        "operationId": "remove_playlist_entry",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The playlist's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "entry",
+            "in": "path",
+            "description": "The entry's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Taken out"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such playlist of the profile's, or entry in it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/playlists/{id}/entries/{entry}/position": {
+      "put": {
+        "tags": [
+          "playlists"
+        ],
+        "summary": "Moves an entry to a new place in one of the signed-in profile's\nplaylists.",
+        "operationId": "move_playlist_entry",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The playlist's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "entry",
+            "in": "path",
+            "description": "The entry's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Moved"
+          },
+          "400": {
+            "description": "The body isn't a place",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such playlist of the profile's, or entry in it",
             "content": {
               "application/json": {
                 "schema": {
@@ -13765,6 +15543,200 @@
           },
           "403": {
             "description": "From another site's page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/rows/home": {
+      "get": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "The collections on Home's rows, in order, for administrators arranging\nthem. Continue Watching, My List and Live TV now always come first.",
+        "operationId": "get_home_rows",
+        "responses": {
+          "200": {
+            "description": "Home's rows",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RowList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "put": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Puts collections on Home's rows in this order, taking off the rest:\nthe same for everyone.",
+        "operationId": "set_home_rows",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RowsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Arranged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RowList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't rows",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A collection isn't there, or is there twice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/rules/count": {
+      "post": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Counts what a rule finds, for the editor's preview: for the signed-in\nprofile, or for another an administrator names, with its limits as\nalways, and its first works. The rule is checked as it would be saved:\nlabels only for administrators and an account's main profile, a\ncollection's only by administrators.",
+        "operationId": "count_rule",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CountRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "What it finds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CountAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a rule to count",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A collection's rule, or another profile, from someone not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such library or profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The rule can't be used; `details` says where",
             "content": {
               "application/json": {
                 "schema": {
@@ -15517,6 +17489,63 @@
         "x-access": "session"
       }
     },
+    "/api/v1/works/{id}/collections": {
+      "get": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "The collections a work is in, that the signed-in profile sees: for its\npage's \"In collections\" shelf.",
+        "operationId": "list_work_collections",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The work's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Its collections, by title",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CollectionInfo"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/works/{id}/fields": {
       "get": {
         "tags": [
@@ -16001,6 +18030,60 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/works/{id}/playlists": {
+      "get": {
+        "tags": [
+          "playlists"
+        ],
+        "summary": "Which of the signed-in profile's playlists hold a work.",
+        "operationId": "list_work_playlists",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The work's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The playlists that hold it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkPlaylists"
                 }
               }
             }
@@ -16887,6 +18970,45 @@
           }
         },
         "additionalProperties": false
+      },
+      "AddEntriesRequest": {
+        "type": "object",
+        "description": "Works to add to a playlist, and where.",
+        "required": [
+          "works"
+        ],
+        "properties": {
+          "at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Their place, from 0; the end unless given.",
+            "minimum": 0
+          },
+          "works": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "In order, at most 1,000: movies, shows, episodes, tracks or books,\neach one the profile may see. One already in it is added again."
+          }
+        },
+        "additionalProperties": false
+      },
+      "Added": {
+        "type": "object",
+        "description": "How many were added.",
+        "required": [
+          "added"
+        ],
+        "properties": {
+          "added": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
       },
       "AddedByAnswer": {
         "type": "object",
@@ -18721,6 +20843,45 @@
           }
         }
       },
+      "CategoryInfo": {
+        "type": "object",
+        "description": "A library's category of collections.",
+        "required": [
+          "id",
+          "title"
+        ],
+        "properties": {
+          "builtin": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`highlights` or `box_sets` for the ones Bosh makes."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string",
+            "description": "In the request's language, for a built-in one not renamed."
+          }
+        }
+      },
+      "CategoryRequest": {
+        "type": "object",
+        "description": "A category's name.",
+        "required": [
+          "title"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "1 to 200 characters, not another of the library's."
+          }
+        },
+        "additionalProperties": false
+      },
       "Changed": {
         "type": "object",
         "required": [
@@ -19178,6 +21339,162 @@
             "type": "integer",
             "description": "Every close call: more than are listed when there are over 100.",
             "minimum": 0
+          }
+        }
+      },
+      "CollectionChangeRequest": {
+        "type": "object",
+        "description": "What changes in a collection; a field not sent stays.",
+        "properties": {
+          "category": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Null takes it out of its category."
+          },
+          "on_home": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "On Home's rows (last), or off."
+          },
+          "on_library_home": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "On its library's home (last), or off."
+          },
+          "rule": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "A new rule, making it smart; null makes a smart one a fixed list of\nwhat its rule finds now. Not for a box set."
+          },
+          "sort": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`custom`, `release`, `title` or `added`."
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Null clears it."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "1 to 200 characters: a built-in one is then named so in every\nlanguage."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CollectionInfo": {
+        "type": "object",
+        "description": "A collection, as a profile sees it.",
+        "required": [
+          "id",
+          "library",
+          "title",
+          "count",
+          "for_whoever_is_looking",
+          "sort"
+        ],
+        "properties": {
+          "category": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Its category, if it's in one."
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many works it holds that the profile may see."
+          },
+          "for_whoever_is_looking": {
+            "type": "boolean",
+            "description": "Whether part of its rule is about the person looking, so each\nperson sees their own (\"Made for whoever is looking\")."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "library": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "made": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MadeInfo",
+                "description": "What only administrators read."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "poster": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PictureInfo",
+                "description": "Its first work's poster, for its cover."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sort": {
+            "type": "string",
+            "description": "The order it lists in by default: `custom` (its own, or its\nrule's), `release`, `title` or `added`."
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "description": "Its name: a built-in one's in the request's language until an\nadministrator renames it."
+          }
+        }
+      },
+      "CollectionList": {
+        "type": "object",
+        "description": "A library's collections and their categories.",
+        "required": [
+          "categories",
+          "items"
+        ],
+        "properties": {
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CategoryInfo"
+            },
+            "description": "Highlights first, then Box sets, then the rest A to Z."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CollectionInfo"
+            },
+            "description": "By title."
           }
         }
       },
@@ -19717,6 +22034,62 @@
             "description": "Its picture's size, once known."
           }
         }
+      },
+      "CountAnswer": {
+        "type": "object",
+        "description": "What a rule finds.",
+        "required": [
+          "total",
+          "items",
+          "for_whoever_is_looking"
+        ],
+        "properties": {
+          "for_whoever_is_looking": {
+            "type": "boolean",
+            "description": "Whether part of it is about the person looking."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkInfo"
+            },
+            "description": "Its first eight."
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many it finds, after its limit."
+          }
+        }
+      },
+      "CountRequest": {
+        "type": "object",
+        "description": "A rule to count, for the editor's preview.",
+        "required": [
+          "rule"
+        ],
+        "properties": {
+          "library": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The library a collection's rule is for; none for a playlist's,\nwhich finds works in every library the profile sees."
+          },
+          "profile": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Count as this profile (\"See it as\"): administrators only."
+          },
+          "rule": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": false
       },
       "CreditInfo": {
         "type": "object",
@@ -20295,6 +22668,25 @@
           }
         }
       },
+      "EntryInfo": {
+        "type": "object",
+        "description": "An entry of a playlist.",
+        "required": [
+          "id",
+          "work"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "What Move and Remove name: a work can be in a playlist twice. A\nsmart one's entries are its works."
+          },
+          "work": {
+            "$ref": "#/components/schemas/WorkInfo",
+            "description": "A show plays on from the profile's next episode."
+          }
+        }
+      },
       "EntryKindName": {
         "type": "string",
         "enum": [
@@ -20302,6 +22694,21 @@
           "episode",
           "track"
         ]
+      },
+      "EntryList": {
+        "type": "object",
+        "description": "A playlist's entries, in order.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EntryInfo"
+            }
+          }
+        }
       },
       "EpisodeCard": {
         "type": "object",
@@ -21454,6 +23861,14 @@
           "items"
         ],
         "properties": {
+          "collection": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The collection it shows, for a collection's row: its whole list is\nthat collection (the first, for a row of several libraries'\ncollections of one name)."
+          },
           "items": {
             "type": "array",
             "items": {
@@ -22204,6 +24619,13 @@
             ],
             "description": "The BCP 47 language for titles and summaries, set for it even if\nit's the server's; null follows the server's again."
           },
+          "make_collections_from_tmdb": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "A movie library's \"Make collections from TMDB\": on makes a\ncollection of each TMDB box set its movies are in; off removes\nthose made."
+          },
           "name": {
             "type": [
               "string",
@@ -22271,6 +24693,13 @@
               "$ref": "#/components/schemas/LocationInfo"
             },
             "description": "Where its files are; for administrators only."
+          },
+          "make_collections_from_tmdb": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether a movie library makes a collection of each TMDB box set\nits movies are in (\"Make collections from TMDB\"); for\nadministrators only."
           },
           "name": {
             "type": "string"
@@ -22827,6 +25256,72 @@
           }
         }
       },
+      "MadeInfo": {
+        "type": "object",
+        "description": "How a collection is made, and where it's pinned: for administrators.",
+        "required": [
+          "kind",
+          "renamed"
+        ],
+        "properties": {
+          "builtin": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "One of the four Bosh starts each library with: `recently_added`,\n`recently_released`, `top_rated` or `top_unwatched`."
+          },
+          "home_row": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Its row on Home, from 1, if it's on Home."
+          },
+          "kept_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The tool that keeps it, as its token is named: what's changed here\nlasts until its next run. Empty when the token has no name."
+          },
+          "kind": {
+            "type": "string",
+            "description": "`manual` (works chosen), `smart` (a rule) or `box_set` (a\nprovider's)."
+          },
+          "library_row": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Its row on its library's home, from 1, if it's there."
+          },
+          "renamed": {
+            "type": "boolean",
+            "description": "Whether a built-in one was renamed: its name is then the same in\nevery language."
+          },
+          "rule": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "A smart one's rule, as it's kept (catalog.md#smart-rules)."
+          },
+          "source": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SourceInfo",
+                "description": "A box set's provider (`tmdb`) and its id there."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "MadeInvitation": {
         "type": "object",
         "description": "An invitation just made, with its code: shown this once.",
@@ -23031,6 +25526,21 @@
         },
         "additionalProperties": false
       },
+      "MoveRequest": {
+        "type": "object",
+        "description": "Where to move an entry to.",
+        "required": [
+          "index"
+        ],
+        "properties": {
+          "index": {
+            "type": "integer",
+            "description": "Its new place, from 0; past the end is last.",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
       "MyList": {
         "type": "object",
         "description": "A page of the profile's My List.",
@@ -23153,6 +25663,65 @@
         },
         "additionalProperties": false
       },
+      "NewCollectionRequest": {
+        "type": "object",
+        "description": "A new collection in a library.",
+        "properties": {
+          "builtin": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "One of the four Bosh starts with, made again: `recently_added`,\n`recently_released`, `top_rated` or `top_unwatched`. It takes its\nown rule."
+          },
+          "category": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "One of the library's categories."
+          },
+          "on_home": {
+            "type": "boolean",
+            "description": "Put it last on Home's rows."
+          },
+          "on_library_home": {
+            "type": "boolean",
+            "description": "Put it last on its library's home."
+          },
+          "rule": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "A smart collection's rule (catalog.md#smart-rules); none for works\nchosen by hand."
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Up to 4,000 characters."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "1 to 200 characters. A built-in one's may be left out, for its own\nname in each profile's language."
+          },
+          "works": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The works of one chosen by hand, in order: at most 1,000."
+          }
+        },
+        "additionalProperties": false
+      },
       "NewConnectionRequest": {
         "type": "object",
         "required": [
@@ -23240,6 +25809,35 @@
             "description": "A folder on this computer, as `/folders` gives it, or a root in the\nconnection's store."
           }
         }
+      },
+      "NewPlaylistRequest": {
+        "type": "object",
+        "description": "A new playlist.",
+        "required": [
+          "title"
+        ],
+        "properties": {
+          "rule": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "A smart one's rule (catalog.md#smart-rules): labels only for\nadministrators and an account's main profile."
+          },
+          "title": {
+            "type": "string",
+            "description": "1 to 200 characters, not another of the profile's."
+          },
+          "works": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Its works, in order, for one that isn't smart: at most 1,000."
+          }
+        },
+        "additionalProperties": false
       },
       "NewProfile": {
         "type": "object",
@@ -24422,6 +27020,96 @@
           "autoplay": {
             "type": "boolean",
             "description": "What's next in the queue plays after a 10-second count at the\ncredits."
+          }
+        }
+      },
+      "PlaylistChangeRequest": {
+        "type": "object",
+        "description": "What changes in a playlist; a field not sent stays.",
+        "properties": {
+          "rule": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "A rule makes it smart; null makes a smart one a list of what its\nrule finds now."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "PlaylistInfo": {
+        "type": "object",
+        "description": "A playlist, as its profile sees it.",
+        "required": [
+          "id",
+          "title",
+          "smart",
+          "count",
+          "covers",
+          "created",
+          "updated"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "description": "How many entries it has that the profile may see.",
+            "minimum": 0
+          },
+          "covers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PictureInfo"
+            },
+            "description": "Its first posters, for its cover: four make a 2×2, else the first."
+          },
+          "created": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it was made and last changed, in milliseconds."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rule": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "A smart one's rule, as it's kept (catalog.md#smart-rules)."
+          },
+          "smart": {
+            "type": "boolean",
+            "description": "Whether a rule finds its works (it \"updates itself\")."
+          },
+          "title": {
+            "type": "string"
+          },
+          "updated": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "PlaylistList": {
+        "type": "object",
+        "description": "The profile's playlists.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlaylistInfo"
+            },
+            "description": "By name."
           }
         }
       },
@@ -26684,8 +29372,43 @@
         "enum": [
           "continue_watching",
           "my_list",
-          "recently_added"
+          "recently_added",
+          "collection"
         ]
+      },
+      "RowList": {
+        "type": "object",
+        "description": "A place's rows, in order.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CollectionInfo"
+            },
+            "description": "Its collections, in their rows' order, for everyone."
+          }
+        }
+      },
+      "RowsRequest": {
+        "type": "object",
+        "description": "The rows of a place, in a new order.",
+        "required": [
+          "collections"
+        ],
+        "properties": {
+          "collections": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Every collection to be a row there, in order: those left out are\ntaken off. At most 50."
+          }
+        },
+        "additionalProperties": false
       },
       "Rule": {
         "type": "object",
@@ -26945,6 +29668,20 @@
             "minimum": 0
           }
         }
+      },
+      "SaveQueueRequest": {
+        "type": "object",
+        "description": "Up next saved as a playlist.",
+        "properties": {
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its name; \"Up next, Friday\" (today) unless given."
+          }
+        },
+        "additionalProperties": false
       },
       "ScanStatus": {
         "type": "object",
@@ -28508,6 +31245,22 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "SourceInfo": {
+        "type": "object",
+        "description": "Where a box set comes from.",
+        "required": [
+          "provider",
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
           }
         }
       },
@@ -30092,6 +32845,61 @@
             "description": "Every work in the library the profile sees (only those available,\nwith `available`)."
           }
         }
+      },
+      "WorkPage": {
+        "type": "object",
+        "description": "A page of works.",
+        "required": [
+          "items",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkInfo"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Every one the profile sees."
+          }
+        }
+      },
+      "WorkPlaylists": {
+        "type": "object",
+        "description": "The signed-in profile's playlists that hold a work, for the picker's\nticks.",
+        "required": [
+          "playlists"
+        ],
+        "properties": {
+          "playlists": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
+      "WorksRequest": {
+        "type": "object",
+        "description": "Works to add to a collection or a playlist.",
+        "required": [
+          "works"
+        ],
+        "properties": {
+          "works": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "In order: at most 1,000."
+          }
+        },
+        "additionalProperties": false
       }
     }
   },
@@ -30119,6 +32927,14 @@
     {
       "name": "libraries",
       "description": "Libraries, and the folders to make them from"
+    },
+    {
+      "name": "collections",
+      "description": "Libraries' collections and their categories, smart rules, and the rows on Home and libraries' homes"
+    },
+    {
+      "name": "playlists",
+      "description": "The profile's own playlists"
     },
     {
       "name": "connections",

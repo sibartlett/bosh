@@ -10,8 +10,10 @@ mod access;
 mod activity;
 mod artwork;
 mod attention;
+mod box_sets;
 mod browse;
 mod close_calls;
+mod collections;
 mod editions;
 mod edits;
 mod filtered;
@@ -24,12 +26,14 @@ mod my_list;
 mod next_up;
 mod people;
 mod played;
+mod playlists;
 mod previews;
 mod probed;
 mod profile_libraries;
 mod queried;
 mod queued;
 pub mod ratings;
+mod rules;
 mod scanned;
 mod search;
 mod show_pages;
@@ -48,8 +52,14 @@ pub use attention::{
     LibraryCounts, LocationFacts, PROBLEMS_AT_MOST, ProblemFile, ProblemList, RetryProbe, WAITING_AT_MOST, Waiting,
     WaitingList,
 };
+pub use box_sets::BoxSet;
 pub use browse::LibraryChanges;
 pub use close_calls::{CLOSE_CALLS_AT_MOST, CloseCallList, Closed, Rechecked, Revisit};
+pub use collections::{
+    BUILT_IN, CATEGORIES_AT_MOST, CHANGED_AT_MOST, COLLECTION_SORTS, COLLECTION_WORKS_AT_MOST, COLLECTIONS_AT_MOST,
+    Category, Collection, CollectionChange, CollectionKind, NewCollection, ROWS_AT_MOST, RowPlace, SUMMARY_AT_MOST,
+    TITLE_AT_MOST, built_in_rule, built_in_title,
+};
 pub use edits::{ArtworkOption, EDITABLE, Edit, FieldValue, Replaced};
 pub use filtered::{GenreCount, WatchStatus, WorksFilter};
 pub use labels::{LABEL_AT_MOST, LABELS_AT_MOST, WorkChecked, clean_labels};
@@ -71,6 +81,9 @@ pub use people::{
 pub use played::{
     CopyToPlay, Kept, PartToPlay, PeopleData, PlayedTo, Progress, RESUME_AFTER_MS, Resume, WATCHED_AT, WorkToPlay,
 };
+pub use playlists::{
+    ADDED_AT_MOST, ENTRIES_AT_MOST, PLAYLIST_KINDS, PLAYLIST_TITLE_AT_MOST, PLAYLISTS_AT_MOST, Playlist, PlaylistEntry,
+};
 pub use previews::{
     Background, BackgroundChange, FailedPreview, LibraryOff, PREVIEW_ERROR_AT_MOST, PreviewCounts, PreviewFailure,
     PreviewKey, PreviewSet, PreviewsMade, ToPreview,
@@ -84,6 +97,10 @@ pub use queried::{
     LIKE_AT_MOST, QUERIED_AT_MOST, Queried, QueriedPage, QueryFilters, WorkDetails, WorksQuery, WorksSort,
 };
 pub use queued::{ListItems, ListKind, QUEUED_AT_MOST, QueueTitle};
+pub use rules::{
+    CONDITIONS_AT_MOST, DEPTH_AT_MOST, RULE_KINDS, RULE_LIMIT_AT_MOST, RULE_SORTS, RULE_VERSION, RuleFound,
+    RuleProblem, RuleScope, SmartRule, UNITS, rule_fields,
+};
 pub use scanned::{
     FileFacts, Group, GroupFile, GroupPart, Guess, KnownFile, MISSING_FOR, NewPart, Regrouped, ScanTarget, WatchTarget,
     WorkSummary, WorksPage, edition_key, sort_title,
@@ -206,6 +223,10 @@ pub enum CatalogError {
     /// the server's catalogs, `crates/i18n/locales`).
     #[error("{field} can't be used: {}", i18n::t(i18n::ENGLISH, why))]
     Invalid { field: &'static str, why: &'static str },
+    /// A smart rule that can't be used: where, and why
+    /// (catalog.md#smart-rules).
+    #[error("the rule can't be used: {0}")]
+    Rule(Box<RuleProblem>),
 }
 
 fn invalid(field: &'static str, why: &'static str) -> CatalogError {
@@ -341,6 +362,11 @@ impl Catalog {
             });
         }
         tx.commit().await?;
+        // The library is made: Home and the server's start make these
+        // again if they can't be made now.
+        if let Err(err) = self.make_built_in_collections().await {
+            tracing::warn!(library = %id, "the library's built-in collections wait: {err}");
+        }
         Ok(LibraryDetail {
             library: Library { id, name, kind: new.kind },
             language: new.language,

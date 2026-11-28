@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (SELECT 1 FROM collections WHERE library_id = ?1 AND builtin = ?2) AS \"t!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "t!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "08d4c423782fadd907bfdea9778262e9c3bb851a1ca2313e550ede39653625f4"
+}

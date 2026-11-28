@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.id AS \"id!: Uuid\" FROM works w\n           WHERE w.id IN (SELECT unhex(value) FROM json_each(?1)) AND w.kind IN ('movie', 'show', 'episode')\n             AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id AND v.library_id = ?2)",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "17d10d8a5b72ad0981d8d957ca2b217056fe1a70a586820b79aaef6e45ae7030"
+}

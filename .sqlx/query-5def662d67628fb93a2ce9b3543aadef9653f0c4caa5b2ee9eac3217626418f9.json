@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (SELECT 1 FROM playlists WHERE id = ?1 AND profile_id = ?2) AS \"t!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "t!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5def662d67628fb93a2ce9b3543aadef9653f0c4caa5b2ee9eac3217626418f9"
+}

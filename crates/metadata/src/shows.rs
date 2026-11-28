@@ -346,6 +346,7 @@ pub fn show_metadata(show: &Show, country: &str) -> Metadata {
         content_ratings: show.content_ratings.clone(),
         credits: credits(&show.credits),
         language: None,
+        box_set: None,
     }
 }
 

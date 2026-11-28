@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.id AS \"id!: Uuid\" FROM works w\n                       WHERE w.kind = ?1 AND EXISTS (\n                           SELECT 1 FROM works e JOIN copies c ON c.work_id = e.id JOIN copy_parts p ON p.copy_id = c.id\n                           JOIN file_tracks ft ON ft.file_id = p.file_id\n                           WHERE (e.id = w.id OR (w.kind = 'show' AND e.root_id = w.id AND e.kind = 'episode'))\n                             AND ft.kind = ?2 AND lower(ft.language) IN (SELECT value FROM json_each(?3)))",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "b02cea8c5cece55bdf450ca6f88b71780f92796e15512642b5771b74ba55cf8a"
+}

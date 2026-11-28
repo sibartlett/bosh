@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM collection_works WHERE collection_id = ?1 AND work_id IN (SELECT unhex(value) FROM json_each(?2))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "abb65070fbe038bf79701b721763e4b2ece2683850d08349a902a59799ea31a5"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO collection_works (collection_id, work_id, position, source) VALUES (?1, ?2, ?3, 'owner')\n             ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "b9ceb45616101556c7c53f7597a6eb60269844935c90740b4ff0fa6cdc4de5fc"
+}

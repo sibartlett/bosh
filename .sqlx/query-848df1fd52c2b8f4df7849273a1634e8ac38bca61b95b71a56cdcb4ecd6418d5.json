@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT coalesce(json_extract(settings, '$.collections.tmdb'), 1) != 0 AS \"on!: bool\"\n               FROM libraries WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "on!: bool",
+        "ordinal": 0,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "848df1fd52c2b8f4df7849273a1634e8ac38bca61b95b71a56cdcb4ecd6418d5"
+}

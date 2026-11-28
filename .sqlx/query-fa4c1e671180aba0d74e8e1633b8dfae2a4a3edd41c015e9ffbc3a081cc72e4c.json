@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO collections (id, library_id, category_id, title, sort_title, kind, sort, renamed,\n                                              created, seq)\n                     VALUES (?1, ?2, ?3, ?4, ?5, 'provider', 'release', 1, ?6, ?7)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "fa4c1e671180aba0d74e8e1633b8dfae2a4a3edd41c015e9ffbc3a081cc72e4c"
+}

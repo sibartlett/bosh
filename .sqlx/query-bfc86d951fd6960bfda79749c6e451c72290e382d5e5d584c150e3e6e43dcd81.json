@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM playlist_entries WHERE playlist_id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "bfc86d951fd6960bfda79749c6e451c72290e382d5e5d584c150e3e6e43dcd81"
+}

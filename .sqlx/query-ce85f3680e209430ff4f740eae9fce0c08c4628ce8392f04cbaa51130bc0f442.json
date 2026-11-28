@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE libraries SET settings = json_set(settings, '$.collections.tmdb', json(?2)) WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "ce85f3680e209430ff4f740eae9fce0c08c4628ce8392f04cbaa51130bc0f442"
+}

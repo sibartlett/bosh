@@ -298,6 +298,74 @@ pub(crate) struct Item {
     /// left out when none are made.
     #[serde(skip_serializing_if = "Option::is_none")]
     trickplay: Option<BTreeMap<String, BTreeMap<String, TrickplayInfo>>>,
+    /// An entry's own id in a playlist, which Move and Remove name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    playlist_item_id: Option<String>,
+}
+
+/// A folder of works that isn't a library: the Collections and Playlists
+/// views, a box set, a playlist (jellyfin.md#collections-and-playlists).
+pub(crate) struct Folder<'a> {
+    pub(crate) id: Uuid,
+    pub(crate) name: String,
+    /// `CollectionFolder`, `ManualPlaylistsFolder`, `BoxSet` or `Playlist`.
+    pub(crate) kind: &'static str,
+    pub(crate) collection_type: Option<&'static str>,
+    pub(crate) media_type: &'static str,
+    pub(crate) overview: Option<String>,
+    pub(crate) parent: Option<Uuid>,
+    pub(crate) children: Option<i64>,
+    /// Its cover's picture, from its first work.
+    pub(crate) poster: Option<&'a catalog::Picture>,
+    pub(crate) created: Option<i64>,
+}
+
+impl Folder<'_> {
+    pub(crate) fn item(self, jellyfin: &Jellyfin) -> Item {
+        let id = hex(self.id);
+        let mut image_tags = BTreeMap::new();
+        insert(&mut image_tags, "Primary", self.poster.map(|p| tag(&p.hash)));
+        let primary_image_aspect_ratio = self.poster.and_then(|p| aspect(Some(p)));
+        let user_data = self.children.map(|n| folder_data(&id, n, 0));
+        Item {
+            sort_name: Some(catalog::sort_title(&self.name)),
+            name: self.name,
+            server_id: jellyfin.server_id(),
+            etag: Some(id.clone()),
+            date_created: self.created.map(iso),
+            id,
+            overview: self.overview,
+            is_folder: true,
+            parent_id: self.parent.map(hex),
+            kind: self.kind,
+            collection_type: self.collection_type,
+            media_type: self.media_type,
+            location_type: Some("FileSystem"),
+            play_access: Some("Full"),
+            child_count: self.children,
+            user_data,
+            image_tags,
+            primary_image_aspect_ratio,
+            ..Item::default()
+        }
+    }
+}
+
+impl Item {
+    pub(crate) fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The item's id, as apps are given it.
+    pub(crate) fn hex_id(&self) -> &str {
+        &self.id
+    }
+
+    /// The item as a playlist's entry `entry`.
+    pub(crate) fn in_playlist(mut self, entry: Uuid) -> Self {
+        self.playlist_item_id = Some(hex(entry));
+        self
+    }
 }
 
 /// A set of seek previews (`TrickplayInfoDto`): one thumbnail's pixels,
@@ -563,6 +631,7 @@ async fn views(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
         check_user(&caller, user)?;
     }
     let mut items: Vec<Item> = libraries(&jellyfin, &caller).await?.iter().map(|l| view(&jellyfin, l)).collect();
+    items.extend(crate::lists::views(&jellyfin, &caller).await?);
     // Live TV's trouble (said by `has_live`) leaves the libraries listed.
     if crate::live_tv::has_live(&jellyfin, &caller).await.unwrap_or(false) {
         items.push(live_view(&jellyfin).await);
@@ -847,6 +916,9 @@ async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
         check_user(&caller, user)?;
     }
     if let Some(answer) = browse::live_search(&jellyfin, &caller, &q).await? {
+        return Ok(answer);
+    }
+    if let Some(answer) = crate::lists::items(&jellyfin, &caller, &q).await? {
         return Ok(answer);
     }
     let kinds = kinds(&q);
@@ -1233,6 +1305,9 @@ async fn item(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<S
     }
     if let Some(person) = browse::person(&jellyfin, &caller, id).await? {
         return Ok(Json(person).into_response());
+    }
+    if let Some(folder) = crate::lists::item(&jellyfin, &caller, id).await? {
+        return Ok(Json(folder).into_response());
     }
     if id == crate::live_tv::view_id(&jellyfin) && crate::live_tv::has_live(&jellyfin, &caller).await? {
         return Ok(Json(live_view(&jellyfin).await).into_response());
@@ -2085,6 +2160,12 @@ async fn picture(jellyfin: &Jellyfin, caller: MaybeCaller, id: &str, kind: &str)
     let (Some(work), Some(kind)) = (parse(id), picture_kind(kind)) else { return Err(JfError::NotFound) };
     // A program matched to a work has the work's pictures.
     let work = crate::live_tv::program_work(jellyfin, work).unwrap_or(work);
+    // A box set's or a playlist's is its first work's poster.
+    let work = match crate::lists::cover(jellyfin, caller.0.as_ref(), work).await? {
+        Some(cover) if kind == "poster" => cover,
+        Some(_) => return Err(JfError::NotFound),
+        None => work,
+    };
     // A channel's logo is its primary picture.
     if kind == "poster"
         && let Some(logo) = crate::live_tv::logo(jellyfin, &caller, work).await?

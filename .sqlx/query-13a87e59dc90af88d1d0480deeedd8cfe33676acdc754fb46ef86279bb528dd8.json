@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT c.id AS \"id!: Uuid\" FROM collection_works cw JOIN collections c ON c.id = cw.collection_id\n               WHERE cw.work_id = ?1 AND (?2 IS NULL OR c.library_id IN (SELECT unhex(value) FROM json_each(?2)))\n                 AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = ?1 AND v.library_id = c.library_id)\n               ORDER BY c.sort_title, c.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "collections",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "13a87e59dc90af88d1d0480deeedd8cfe33676acdc754fb46ef86279bb528dd8"
+}

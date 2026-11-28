@@ -78,6 +78,16 @@ impl Keys {
         self.id(&[b"live tv view"])
     }
 
+    /// The Collections view's id: every box set the profile sees.
+    pub(crate) fn collections_view(&self) -> Uuid {
+        self.id(&[b"collections view"])
+    }
+
+    /// The Playlists view's id: the profile's playlists.
+    pub(crate) fn playlists_view(&self) -> Uuid {
+        self.id(&[b"playlists view"])
+    }
+
     /// A tag naming `version` of a channel's logo, never the version itself
     /// (it can be the logo's address).
     pub(crate) fn logo_tag(&self, channel: Uuid, version: &str) -> String {

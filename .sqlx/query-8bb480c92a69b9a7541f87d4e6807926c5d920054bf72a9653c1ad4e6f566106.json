@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.id AS \"id!: Uuid\" FROM works w\n                       WHERE w.kind = ?1 AND EXISTS (\n                           SELECT 1 FROM works e JOIN copies c ON c.work_id = e.id JOIN copy_parts p ON p.copy_id = c.id\n                           JOIN files f ON f.id = p.file_id\n                           WHERE (e.id = w.id OR (w.kind = 'show' AND e.root_id = w.id AND e.kind = 'episode'))\n                             AND f.width IS NOT NULL\n                             AND (CASE WHEN f.width >= 3200 OR f.height >= 1800 THEN '4k'\n                                       WHEN f.width >= 1700 OR f.height >= 900 THEN '1080p'\n                                       WHEN f.width >= 1200 OR f.height >= 650 THEN '720p'\n                                       ELSE 'sd' END) IN (SELECT value FROM json_each(?2)))",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "8bb480c92a69b9a7541f87d4e6807926c5d920054bf72a9653c1ad4e6f566106"
+}

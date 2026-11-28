@@ -1,26 +1,26 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT title FROM playlists WHERE id = ?1 AND profile_id = ?2",
+  "query": "SELECT kind FROM libraries WHERE id = ?1",
   "describe": {
     "columns": [
       {
-        "name": "title",
+        "name": "kind",
         "ordinal": 0,
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "playlists",
-            "name": "title"
+            "table": "libraries",
+            "name": "kind"
           }
         }
       }
     ],
     "parameters": {
-      "Right": 2
+      "Right": 1
     },
     "nullable": [
       false
     ]
   },
-  "hash": "d5b3592a4c973288f35241c32797f65d798c70c341140d651fcb50bc78f4b90d"
+  "hash": "b7c19156ba7d4077cc91a690e231acac80b9f1a2efe3f4925d287fe7b27ad786"
 }

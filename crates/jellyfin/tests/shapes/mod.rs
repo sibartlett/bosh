@@ -109,6 +109,7 @@ pub(crate) const MODELS: &[(&str, &[Field])] = &[
             ("ParentThumbItemId", "string", None),
             ("Path", "string", None),
             ("PlayAccess", "string", Some("PlayAccess")),
+            ("PlaylistItemId", "string", None),
             ("People", "array", None),
             ("PremiereDate", "string", None),
             ("PrimaryImageAspectRatio", "number", None),

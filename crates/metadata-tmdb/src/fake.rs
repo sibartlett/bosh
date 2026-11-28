@@ -44,6 +44,8 @@ pub struct FakeMovie {
     /// Its title in other languages, as asked for by `language`:
     /// (`fr`, title).
     pub titles: &'static [(&'static str, &'static str)],
+    /// The collection it belongs to: (id, name).
+    pub collection: Option<(u64, &'static str)>,
 }
 
 /// A show the fake knows.
@@ -161,6 +163,7 @@ impl FakeMovie {
             rating: "",
             posters: &[],
             titles: &[],
+            collection: None,
         }
     }
 }
@@ -429,6 +432,9 @@ fn details(movie: &FakeMovie, language: Option<&str>) -> Value {
         "poster_path": format!("/poster{}.jpg", movie.id),
         "backdrop_path": format!("/backdrop{}.jpg", movie.id),
         "popularity": movie.popularity,
+        "belongs_to_collection": movie.collection.map(|(id, name)| json!({
+            "id": id, "name": name, "poster_path": format!("/collection{id}.jpg"), "backdrop_path": null,
+        })),
         "credits": {
             "cast": movie.cast.iter().enumerate().map(|(n, (id, name, character))| json!({
                 "id": id, "name": name, "character": character, "order": n, "profile_path": format!("/person{id}.jpg"),

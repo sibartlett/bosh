@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT CAST(IFNULL(MAX(position), 0) AS REAL) AS \"p!: f64\" FROM collection_works WHERE collection_id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "p!: f64",
+        "ordinal": 0,
+        "type_info": "Float",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7911166d0dfbdf43c904bc31960739f744b22562e94380e4a314bcf86d201236"
+}

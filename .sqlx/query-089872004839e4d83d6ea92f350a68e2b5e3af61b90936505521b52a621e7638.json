@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT rule FROM playlists WHERE id = ?1 AND profile_id = ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "rule",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "playlists",
+            "name": "rule"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "089872004839e4d83d6ea92f350a68e2b5e3af61b90936505521b52a621e7638"
+}

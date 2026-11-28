@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE collections SET kind = 'manual', rule = NULL, sort = 'custom' WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "8351a08074f9225537dbc2bbaf1c11e7a378432562b180e25eb1fe304ba17a81"
+}

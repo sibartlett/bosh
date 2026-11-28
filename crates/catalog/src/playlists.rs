@@ -1,0 +1,512 @@
+//! Playlists (catalog.md#collections-and-playlists): a profile's own
+//! ordered lists of works, of any kind they may play (films, episodes, a
+//! whole show), or a rule (smart). Nobody sees another profile's
+//! playlists; removing a profile removes its playlists (a trigger of the
+//! accounts' migration). An entry has its own id, so a work can be in a
+//! playlist twice; an entry its profile's limits later hide drops out of
+//! the list and its count. A whole show is one entry, which plays from
+//! the person's next episode.
+
+use uuid::Uuid;
+
+use crate::rules::{RuleScope, SmartRule};
+use crate::{Access, Catalog, CatalogError, invalid, now_ms};
+
+/// A playlist's title, in characters.
+pub const PLAYLIST_TITLE_AT_MOST: usize = 200;
+/// Playlists one profile may have.
+pub const PLAYLISTS_AT_MOST: usize = 500;
+/// Entries in one playlist.
+pub const ENTRIES_AT_MOST: usize = 5000;
+/// Entries added at once.
+pub const ADDED_AT_MOST: usize = 1000;
+/// The kinds a playlist holds.
+pub const PLAYLIST_KINDS: &[&str] = &["movie", "show", "episode", "track", "book"];
+
+/// A playlist, as its profile's list shows it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Playlist {
+    pub id: Uuid,
+    pub profile: Uuid,
+    pub title: String,
+    /// A smart one's rule.
+    pub rule: Option<SmartRule>,
+    pub created: i64,
+    pub updated: i64,
+}
+
+/// An entry of a playlist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlaylistEntry {
+    /// The entry's own id: moves and removals name it. A smart playlist's
+    /// entries are its works', as it has none of its own.
+    pub id: Uuid,
+    pub work: Uuid,
+}
+
+fn clean_title(title: &str) -> Result<String, CatalogError> {
+    let title = title.trim();
+    if title.is_empty() || title.chars().any(char::is_control) {
+        return Err(invalid("title", "catalog.playlists.titleEmpty"));
+    }
+    if title.chars().count() > PLAYLIST_TITLE_AT_MOST {
+        return Err(invalid("title", "catalog.playlists.titleTooLong"));
+    }
+    Ok(title.to_owned())
+}
+
+type Tx = sqlx::Transaction<'static, sqlx::Sqlite>;
+
+impl Catalog {
+    /// `profile`'s playlists, by title.
+    pub async fn playlists(&self, profile: Uuid) -> Result<Vec<Playlist>, CatalogError> {
+        let rows = sqlx::query!(
+            r#"SELECT id AS "id!: Uuid", profile_id AS "profile!: Uuid", title, rule, created, updated
+               FROM playlists WHERE profile_id = ?1 ORDER BY lower(title), id"#,
+            profile
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| Playlist {
+                id: r.id,
+                profile: r.profile,
+                title: r.title,
+                rule: read_rule(r.rule.as_deref()),
+                created: r.created,
+                updated: r.updated,
+            })
+            .collect())
+    }
+
+    /// `profile`'s playlist `id`: `None` if there's no such playlist, or
+    /// it's another profile's.
+    pub async fn playlist(&self, profile: Uuid, id: Uuid) -> Result<Option<Playlist>, CatalogError> {
+        let row = sqlx::query!(
+            r#"SELECT id AS "id!: Uuid", profile_id AS "profile!: Uuid", title, rule, created, updated
+               FROM playlists WHERE id = ?1 AND profile_id = ?2"#,
+            id,
+            profile
+        )
+        .fetch_optional(self.db.read())
+        .await?;
+        Ok(row.map(|r| Playlist {
+            id: r.id,
+            profile: r.profile,
+            title: r.title,
+            rule: read_rule(r.rule.as_deref()),
+            created: r.created,
+            updated: r.updated,
+        }))
+    }
+
+    /// The profile whose playlist `id` is, if it's there: for its cover,
+    /// which apps fetch by its id alone.
+    pub async fn playlist_owner(&self, id: Uuid) -> Result<Option<Uuid>, CatalogError> {
+        Ok(sqlx::query_scalar!(r#"SELECT profile_id AS "p!: Uuid" FROM playlists WHERE id = ?1"#, id)
+            .fetch_optional(self.db.read())
+            .await?)
+    }
+
+    /// Makes a playlist for `profile`: a smart one with `rule` (checked
+    /// first, [`Catalog::check_rule`]), else with `works` in order, each
+    /// one `access` sees. Refused for a title another of its playlists has.
+    pub async fn add_playlist(
+        &self,
+        access: &Access,
+        profile: Uuid,
+        title: &str,
+        rule: Option<&SmartRule>,
+        works: &[Uuid],
+    ) -> Result<Playlist, CatalogError> {
+        let title = clean_title(title)?;
+        if works.len() > ADDED_AT_MOST {
+            return Err(invalid("works", "catalog.playlists.tooManyEntries"));
+        }
+        let fit = if rule.is_none() { self.playable(access, works).await? } else { Vec::new() };
+        let now = now_ms(&self.context);
+        let mut tx = self.db.write().await?;
+        let row = sqlx::query!(
+            r#"SELECT COUNT(*) AS "n!: i64", IFNULL(SUM(title = ?2 COLLATE NOCASE), 0) AS "same!: i64"
+               FROM playlists WHERE profile_id = ?1"#,
+            profile,
+            title
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        if usize::try_from(row.n).unwrap_or(usize::MAX) >= PLAYLISTS_AT_MOST {
+            return Err(invalid("title", "catalog.playlists.tooMany"));
+        }
+        if row.same > 0 {
+            return Err(invalid("title", "catalog.playlists.titleTaken"));
+        }
+        let id = self.context.new_id();
+        let rule_json = rule.map(|r| r.to_json().to_string());
+        let seq = crate::next_seq(&mut tx).await?;
+        sqlx::query!(
+            "INSERT INTO playlists (id, profile_id, title, rule, created, updated, seq)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6)",
+            id,
+            profile,
+            title,
+            rule_json,
+            now,
+            seq
+        )
+        .execute(&mut *tx)
+        .await?;
+        append(&mut tx, &self.context, id, &fit).await?;
+        tx.commit().await?;
+        Ok(Playlist { id, profile, title, rule: rule.cloned(), created: now, updated: now })
+    }
+
+    /// Renames `profile`'s playlist, or gives it a rule (`Some(None)`
+    /// makes a smart one a list again, holding what it found for
+    /// `access`). `None` if there's no such playlist.
+    pub async fn change_playlist(
+        &self,
+        access: &Access,
+        profile: Uuid,
+        id: Uuid,
+        title: Option<&str>,
+        rule: Option<Option<&SmartRule>>,
+    ) -> Result<Option<Playlist>, CatalogError> {
+        let title = title.map(clean_title).transpose()?;
+        let Some(before) = self.playlist(profile, id).await? else { return Ok(None) };
+        let kept = match (&before.rule, rule) {
+            (Some(rule), Some(None)) => self
+                .evaluate_rule(access, profile, rule, RuleScope::Everywhere, 0, ENTRIES_AT_MOST as u32)
+                .await?
+                .items
+                .into_iter()
+                .map(|w| w.id)
+                .collect(),
+            _ => Vec::new(),
+        };
+        let now = now_ms(&self.context);
+        let mut tx = self.db.write().await?;
+        if let Some(title) = &title {
+            let same = sqlx::query_scalar!(
+                r#"SELECT EXISTS (SELECT 1 FROM playlists WHERE profile_id = ?1 AND id != ?2
+                                  AND title = ?3 COLLATE NOCASE) AS "s!: bool""#,
+                profile,
+                id,
+                title
+            )
+            .fetch_one(&mut *tx)
+            .await?;
+            if same {
+                return Err(invalid("title", "catalog.playlists.titleTaken"));
+            }
+            sqlx::query!("UPDATE playlists SET title = ?2 WHERE id = ?1", id, title).execute(&mut *tx).await?;
+        }
+        match rule {
+            Some(Some(rule)) => {
+                let rule = rule.to_json().to_string();
+                sqlx::query!("UPDATE playlists SET rule = ?2 WHERE id = ?1", id, rule).execute(&mut *tx).await?;
+                sqlx::query!("DELETE FROM playlist_entries WHERE playlist_id = ?1", id).execute(&mut *tx).await?;
+            }
+            Some(None) if before.rule.is_some() => {
+                sqlx::query!("UPDATE playlists SET rule = NULL WHERE id = ?1", id).execute(&mut *tx).await?;
+                append(&mut tx, &self.context, id, &kept).await?;
+            }
+            _ => {}
+        }
+        let seq = crate::next_seq(&mut tx).await?;
+        sqlx::query!("UPDATE playlists SET updated = ?2, seq = ?3 WHERE id = ?1", id, now, seq)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        self.playlist(profile, id).await
+    }
+
+    /// Deletes `profile`'s playlist. Whether it was there.
+    pub async fn remove_playlist(&self, profile: Uuid, id: Uuid) -> Result<bool, CatalogError> {
+        let mut tx = self.db.write().await?;
+        let removed = sqlx::query!("DELETE FROM playlists WHERE id = ?1 AND profile_id = ?2", id, profile)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+        if removed > 0 {
+            crate::next_seq(&mut tx).await?;
+        }
+        tx.commit().await?;
+        Ok(removed > 0)
+    }
+
+    /// Adds `works` to the end of `profile`'s playlist (at `at`, from 0,
+    /// when it's given), in order, a work already in it added again. Each
+    /// must be one `access` sees, of a kind a playlist holds. `None` if
+    /// there's no such playlist; refused for a smart one. The entries made.
+    pub async fn add_to_playlist(
+        &self,
+        access: &Access,
+        profile: Uuid,
+        id: Uuid,
+        works: &[Uuid],
+        at: Option<usize>,
+    ) -> Result<Option<Vec<PlaylistEntry>>, CatalogError> {
+        if works.len() > ADDED_AT_MOST {
+            return Err(invalid("works", "catalog.playlists.tooManyEntries"));
+        }
+        let fit = self.playable(access, works).await?;
+        let mut tx = self.db.write().await?;
+        let Some(rule) = sqlx::query!("SELECT rule FROM playlists WHERE id = ?1 AND profile_id = ?2", id, profile)
+            .fetch_optional(&mut *tx)
+            .await?
+        else {
+            return Ok(None);
+        };
+        if rule.rule.is_some() {
+            return Err(invalid("works", "catalog.playlists.smart"));
+        }
+        let made = append(&mut tx, &self.context, id, &fit).await?;
+        if let Some(at) = at {
+            let mut order = entries_in_order(&mut tx, id).await?;
+            let moved: Vec<Uuid> = made.iter().map(|e| e.id).collect();
+            order.retain(|e| !moved.contains(e));
+            let at = at.min(order.len());
+            for (n, entry) in moved.into_iter().enumerate() {
+                order.insert(at + n, entry);
+            }
+            renumber(&mut tx, &order).await?;
+        }
+        touch(&mut tx, id, now_ms(&self.context)).await?;
+        tx.commit().await?;
+        Ok(Some(made))
+    }
+
+    /// Puts `works` in `profile`'s playlist in place of its entries
+    /// `replaced` (those it sees), all at once: refused, it's left as it
+    /// was. `None` if there's no such playlist; refused for a smart one.
+    pub async fn replace_playlist_entries(
+        &self,
+        access: &Access,
+        profile: Uuid,
+        id: Uuid,
+        replaced: &[Uuid],
+        works: &[Uuid],
+    ) -> Result<Option<Vec<PlaylistEntry>>, CatalogError> {
+        if works.len() > ENTRIES_AT_MOST {
+            return Err(invalid("works", "catalog.playlists.tooManyEntries"));
+        }
+        let fit = self.playable(access, works).await?;
+        let mut tx = self.db.write().await?;
+        let Some(rule) = sqlx::query!("SELECT rule FROM playlists WHERE id = ?1 AND profile_id = ?2", id, profile)
+            .fetch_optional(&mut *tx)
+            .await?
+        else {
+            return Ok(None);
+        };
+        if rule.rule.is_some() {
+            return Err(invalid("works", "catalog.playlists.smart"));
+        }
+        let ids = crate::played::as_json(replaced);
+        sqlx::query!(
+            "DELETE FROM playlist_entries WHERE playlist_id = ?1 AND id IN (SELECT unhex(value) FROM json_each(?2))",
+            id,
+            ids
+        )
+        .execute(&mut *tx)
+        .await?;
+        let made = append(&mut tx, &self.context, id, &fit).await?;
+        touch(&mut tx, id, now_ms(&self.context)).await?;
+        tx.commit().await?;
+        Ok(Some(made))
+    }
+
+    /// Takes entries out of `profile`'s playlist. `None` if there's no such
+    /// playlist. How many were taken out.
+    pub async fn remove_from_playlist(
+        &self,
+        profile: Uuid,
+        id: Uuid,
+        entries: &[Uuid],
+    ) -> Result<Option<usize>, CatalogError> {
+        let mut tx = self.db.write().await?;
+        let there = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM playlists WHERE id = ?1 AND profile_id = ?2) AS "t!: bool""#,
+            id,
+            profile
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        if !there {
+            return Ok(None);
+        }
+        let ids = crate::played::as_json(entries);
+        let removed = sqlx::query!(
+            "DELETE FROM playlist_entries WHERE playlist_id = ?1 AND id IN (SELECT unhex(value) FROM json_each(?2))",
+            id,
+            ids
+        )
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        touch(&mut tx, id, now_ms(&self.context)).await?;
+        tx.commit().await?;
+        Ok(Some(usize::try_from(removed).unwrap_or(usize::MAX)))
+    }
+
+    /// Moves an entry of `profile`'s playlist to `index` (from 0). `None`
+    /// if there's no such playlist or entry.
+    pub async fn move_in_playlist(
+        &self,
+        profile: Uuid,
+        id: Uuid,
+        entry: Uuid,
+        index: usize,
+    ) -> Result<Option<()>, CatalogError> {
+        let mut tx = self.db.write().await?;
+        let there = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM playlists WHERE id = ?1 AND profile_id = ?2) AS "t!: bool""#,
+            id,
+            profile
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        if !there {
+            return Ok(None);
+        }
+        let mut order = entries_in_order(&mut tx, id).await?;
+        let Some(at) = order.iter().position(|e| *e == entry) else { return Ok(None) };
+        order.remove(at);
+        order.insert(index.min(order.len()), entry);
+        renumber(&mut tx, &order).await?;
+        touch(&mut tx, id, now_ms(&self.context)).await?;
+        tx.commit().await?;
+        Ok(Some(()))
+    }
+
+    /// The entries of `playlist` that `access` sees, in its order: a smart
+    /// one's works as its rule finds them for its profile.
+    pub async fn playlist_entries(
+        &self,
+        access: &Access,
+        playlist: &Playlist,
+    ) -> Result<Vec<PlaylistEntry>, CatalogError> {
+        if let Some(rule) = &playlist.rule {
+            let found = self
+                .evaluate_rule(access, playlist.profile, rule, RuleScope::Everywhere, 0, ENTRIES_AT_MOST as u32)
+                .await?;
+            return Ok(found.items.into_iter().map(|w| PlaylistEntry { id: w.id, work: w.id }).collect());
+        }
+        let (libraries, rules) = (access.libraries_json(), access.rules_json());
+        let rows = sqlx::query!(
+            r#"SELECT e.id AS "id!: Uuid", w.id AS "work!: Uuid" FROM playlist_entries e JOIN works w ON w.id = e.work_id
+               WHERE e.playlist_id = ?1
+                 AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
+                             AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2))))
+                 AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
+               ORDER BY e.position, e.id"#,
+            playlist.id,
+            libraries,
+            rules
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(rows.into_iter().map(|r| PlaylistEntry { id: r.id, work: r.work }).collect())
+    }
+
+    /// The playlists of `profile` that hold `work`, by title.
+    pub async fn playlists_with(&self, profile: Uuid, work: Uuid) -> Result<Vec<Uuid>, CatalogError> {
+        Ok(sqlx::query_scalar!(
+            r#"SELECT DISTINCT p.id AS "id!: Uuid" FROM playlists p JOIN playlist_entries e ON e.playlist_id = p.id
+               WHERE p.profile_id = ?1 AND e.work_id = ?2"#,
+            profile,
+            work
+        )
+        .fetch_all(self.db.read())
+        .await?)
+    }
+
+    /// `works` that `access` sees and a playlist holds, in the order
+    /// given, repeats kept. Refused when one isn't.
+    async fn playable(&self, access: &Access, works: &[Uuid]) -> Result<Vec<Uuid>, CatalogError> {
+        if works.is_empty() {
+            return Ok(Vec::new());
+        }
+        let found = self.work_summaries(access, works).await?;
+        if works.iter().any(|w| found.get(w).is_none_or(|s| !PLAYLIST_KINDS.contains(&s.kind.as_str()))) {
+            return Err(invalid("works", "catalog.playlists.notPlayable"));
+        }
+        Ok(works.to_vec())
+    }
+}
+
+fn read_rule(rule: Option<&str>) -> Option<SmartRule> {
+    rule.and_then(|r| serde_json::from_str(r).ok()).and_then(|r| SmartRule::parse(&r).ok())
+}
+
+/// Appends `works` to playlist `id`, each its own entry.
+async fn append(
+    tx: &mut Tx,
+    context: &context::Context,
+    id: Uuid,
+    works: &[Uuid],
+) -> Result<Vec<PlaylistEntry>, CatalogError> {
+    if works.is_empty() {
+        return Ok(Vec::new());
+    }
+    let held = sqlx::query_scalar!(r#"SELECT COUNT(*) AS "n!: i64" FROM playlist_entries WHERE playlist_id = ?1"#, id)
+        .fetch_one(&mut **tx)
+        .await?;
+    if usize::try_from(held).unwrap_or(usize::MAX).saturating_add(works.len()) > ENTRIES_AT_MOST {
+        return Err(invalid("works", "catalog.playlists.tooManyEntries"));
+    }
+    let mut last = sqlx::query_scalar!(
+        r#"SELECT CAST(IFNULL(MAX(position), 0) AS REAL) AS "p!: f64" FROM playlist_entries WHERE playlist_id = ?1"#,
+        id
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    let mut made = Vec::with_capacity(works.len());
+    for work in works {
+        last += 1.0;
+        let entry = context.new_id();
+        sqlx::query!(
+            "INSERT INTO playlist_entries (id, playlist_id, work_id, position) VALUES (?1, ?2, ?3, ?4)",
+            entry,
+            id,
+            work,
+            last
+        )
+        .execute(&mut **tx)
+        .await?;
+        made.push(PlaylistEntry { id: entry, work: *work });
+    }
+    Ok(made)
+}
+
+async fn entries_in_order(tx: &mut Tx, id: Uuid) -> Result<Vec<Uuid>, CatalogError> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT id AS "id!: Uuid" FROM playlist_entries WHERE playlist_id = ?1 ORDER BY position, id"#,
+        id
+    )
+    .fetch_all(&mut **tx)
+    .await?)
+}
+
+async fn renumber(tx: &mut Tx, order: &[Uuid]) -> Result<(), CatalogError> {
+    for (n, entry) in order.iter().enumerate() {
+        let position = n as f64 + 1.0;
+        sqlx::query!("UPDATE playlist_entries SET position = ?2 WHERE id = ?1", entry, position)
+            .execute(&mut **tx)
+            .await?;
+    }
+    Ok(())
+}
+
+async fn touch(tx: &mut Tx, id: Uuid, now: i64) -> Result<(), CatalogError> {
+    let seq = crate::next_seq(tx).await?;
+    sqlx::query!("UPDATE playlists SET updated = ?2, seq = ?3 WHERE id = ?1", id, now, seq).execute(&mut **tx).await?;
+    Ok(())
+}
