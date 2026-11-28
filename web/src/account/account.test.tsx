@@ -117,6 +117,28 @@ test("the main profile has every area; later ones say so", async () => {
   expect(await screen.findByRole("heading", { level: 1, name: "Your data" })).toBeTruthy();
 });
 
+test("a picture saved in Profile shows in the user menu at once", async () => {
+  const address = `/api/v1/profiles/${SIMON}/picture?v=1`;
+  let saved = false;
+  signedIn({
+    // Once saved, asking again fails: the menu has the new face from the save's answer.
+    "GET /api/v1/me": () => (saved ? { status: 500, body: { code: "internal", message: "Something went wrong." } } : { status: 200, body: mainMe }),
+    [`PUT /api/v1/profiles/${SIMON}/picture`]: () => {
+      saved = true;
+      return { status: 200, body: { ...simon, picture: address } };
+    },
+  });
+  const user = userEvent.setup();
+  start("/account/profile");
+  await screen.findByRole("button", { name: "Choose a picture…" });
+  const menu = screen.getByRole("button", { name: /User menu/ });
+  expect(menu.querySelector("img")).toBeNull();
+  const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+  await user.upload(input, new File(["png"], "me.png", { type: "image/png" }));
+  expect(await screen.findByText("Picture saved.")).toBeTruthy();
+  await waitFor(() => expect(menu.querySelector("img")?.getAttribute("src")).toBe(address));
+});
+
 test("a profile that isn't the main one sees only its own pages, and who looks after the rest", async () => {
   const sent = signedIn({}, kidsMe);
   start("/account/profile");

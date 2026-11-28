@@ -53,6 +53,12 @@ test("a member is told Settings are for administrators", async () => {
   expect(sent.some((s) => s.route.includes("/settings"))).toBe(false);
 });
 
+test("a member is told who runs the server by name, where the server says", async () => {
+  signedIn({}, { ...member, server: { owner: "Simon" } });
+  start("/settings/server");
+  expect(await screen.findByText("Settings are for the server's administrators. Ask Simon, who runs this server, if something needs changing.")).toBeTruthy();
+});
+
 test("every area's entry shows, in four groups, and one not built yet says so", async () => {
   signedIn();
   start("/settings");

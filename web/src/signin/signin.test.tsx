@@ -171,6 +171,22 @@ test("signed out by an administrator, the sign-in page says so", async () => {
   expect(await screen.findByText("An administrator signed you out of this browser.")).toBeTruthy();
 });
 
+test("signed out by a restore while in use, the sign-in page says the server was restored", async () => {
+  endsSession("server_restored");
+  expect(await screen.findByText("The server was restored from a backup, and everyone was signed out.")).toBeTruthy();
+  expect(screen.getByText("Sign in again, with the password you had then.")).toBeTruthy();
+});
+
+test("opening the page after a restore ended this browser's session says the server was restored", async () => {
+  serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 401, body: { code: "unauthorized", message: "Sign in first.", details: { reason: "server_restored" } } }),
+    "GET /api/v1/server": () => ({ status: 200, body: { version: "1", api_versions: ["v1"], name: "Sam's server" } }),
+  });
+  start("/");
+  expect(await screen.findByText("The server was restored from a backup, and everyone was signed out.")).toBeTruthy();
+});
+
 test("a session that ended for no reason given says it ended", async () => {
   endsSession();
   expect(await screen.findByText("You were signed out of this browser.")).toBeTruthy();

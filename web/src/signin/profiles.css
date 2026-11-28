@@ -98,6 +98,12 @@
   font-weight: 500;
   color: var(--color-ink);
 }
+/* "Last used here", quiet under the name. */
+.who-note {
+  margin-top: -6px;
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+}
 .who-choice:hover .who-name {
   color: var(--color-primary-strong);
 }

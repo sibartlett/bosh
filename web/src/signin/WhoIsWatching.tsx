@@ -4,11 +4,12 @@
 // the user menu). The warmest screen: the faces centered under a soft
 // light, rising in one after another. A profile whose switch asks for its
 // PIN (the server says which) wears a lock, and its PIN is asked on a
-// screen of its own; the main profile is never asked. On a TV it takes the
+// screen of its own; the main profile is never asked. The profile last
+// chosen on this browser says "Last used here", kept past signing out. On a TV it takes the
 // whole screen, and the remote's arrows go from face to face.
 import { landing } from "../account/quickConnectLink";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, type CSSProperties } from "react";
+import { useEffect, useId, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router";
 import { api, call } from "../api";
@@ -17,7 +18,7 @@ import { Door, Panel, Title } from "./Door";
 import { Face } from "./Face";
 import { dropLook } from "../shell/look";
 import { PinPad, pinRefusal, refusedWords, restingFor, usePinSwitch } from "./pin";
-import { picksQuery, serverQuery, useSwitchProfile, type Pick } from "./session";
+import { lastUsedHere, picksQuery, serverQuery, usedHere, useSwitchProfile, type Pick } from "./session";
 
 export function WhoIsWatchingPage() {
   const { t } = useTranslation("profiles");
@@ -25,6 +26,8 @@ export function WhoIsWatchingPage() {
   const picks = useQuery(picksQuery);
   const navigate = useNavigate();
   const client = useQueryClient();
+  // Read as the page opens, so choosing doesn't move the note.
+  const [lastUsed] = useState(lastUsedHere);
   const switching = useSwitchProfile(() => navigate(landing(), { replace: true }));
   const refusal = switching.error ? pinRefusal(switching.error) : null;
   const chosen = switching.variables?.profile;
@@ -46,7 +49,10 @@ export function WhoIsWatchingPage() {
   });
   const choose = (pick: Pick) => {
     if (switching.isPending) return;
-    if (pick.current) return navigate(landing(), { replace: true });
+    if (pick.current) {
+      usedHere(pick.id);
+      return navigate(landing(), { replace: true });
+    }
     if (pick.pin_needed) return navigate(`/profiles/${pick.id}`);
     switching.mutate({ profile: pick.id });
   };
@@ -82,6 +88,12 @@ export function WhoIsWatchingPage() {
                     {pick.name}
                     {pick.pin_needed && <span className="sr-only">{t("who.asksPin")}</span>}
                   </span>
+                  {pick.id === lastUsed && (
+                    <span className="who-note">
+                      <span className="sr-only">{t("who.lastUsedSeparator")}</span>
+                      {t("who.lastUsed")}
+                    </span>
+                  )}
                   {switching.isPending && chosen === pick.id && <Spinner />}
                 </button>
               </li>

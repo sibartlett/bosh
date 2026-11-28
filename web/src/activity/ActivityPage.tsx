@@ -32,7 +32,7 @@ export default function ActivityPage({ me }: { me: Me }) {
           </Link>
         }
       >
-        {t("notAdmin.line")}
+        {me.server?.owner ? t("notAdmin.lineNamed", { owner: me.server.owner }) : t("notAdmin.line")}
       </EmptyState>
     );
   }

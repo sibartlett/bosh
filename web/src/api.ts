@@ -94,6 +94,8 @@ export class Failure extends Error {
     readonly reason?: string,
     /** The server's code for it (`wrong_pin`), where it gave one. */
     readonly code?: string,
+    /** The rest of what the server said of it (`details`), as it said it. */
+    readonly details: Record<string, unknown> = {},
   ) {
     super(message);
   }
@@ -130,12 +132,14 @@ export async function call<T>(request: Promise<{ data?: T; error?: unknown; resp
   // A proxy in front of the server that couldn't reach it, rather than the
   // server's own answer, which always says what went wrong.
   if ([502, 503, 504].includes(response.status) && typeof body.code !== "string") throw unreachable();
-  const details = body.details as { fields?: Record<string, string>; reason?: unknown } | undefined;
+  const details = (body.details && typeof body.details === "object" && !Array.isArray(body.details) ? body.details : undefined) as
+    | ({ fields?: Record<string, string>; reason?: unknown } & Record<string, unknown>)
+    | undefined;
   const message = body.message ?? t("server.answered", { status: response.status });
   const wait = retryAfter(response);
   const reason = typeof details?.reason === "string" ? details.reason : undefined;
   const code = typeof body.code === "string" ? body.code : undefined;
-  throw new Failure(response.status, wait ? t("server.withWait", { message, wait: tryAgainIn(wait) }) : message, details?.fields ?? {}, wait, reason, code);
+  throw new Failure(response.status, wait ? t("server.withWait", { message, wait: tryAgainIn(wait) }) : message, details?.fields ?? {}, wait, reason, code, details ?? {});
 }
 
 /**

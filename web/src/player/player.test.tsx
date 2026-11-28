@@ -107,7 +107,7 @@ const heat = {
 };
 
 /** A signed-in owner's server with `routes`. */
-function signedIn(routes: Record<string, Handler>, who = me) {
+function signedIn(routes: Record<string, Handler>, who: unknown = me) {
   return serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: who }),
@@ -1071,6 +1071,12 @@ test("the cards say what stops it playing, and who can change it", async () => {
   start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
   expect(await screen.findByText("The person who runs this server can turn video conversion on.")).toBeTruthy();
   expect(screen.queryByRole("link", { name: /Settings → Playback/ })).toBeNull();
+  cleanup();
+
+  // Who runs the server is named, where the server says.
+  signedIn(routes, { ...me, profile: { ...me.profile, role: "member" }, server: { owner: "Simon" } });
+  start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
+  expect(await screen.findByText("Simon, who runs this server, can turn video conversion on.")).toBeTruthy();
   // Back goes to the work's page, and closes the player.
   await userEvent.setup().click(screen.getByRole("button", { name: "Back to Heat" }));
   expect(at.current).toBe("/works/w1");
@@ -1489,6 +1495,12 @@ test("an unavailable work's card is neutral, with the offline icon, and tells a 
   expect(within(card).getByRole("heading", { name: "Heat is unavailable" })).toBeTruthy();
   expect(within(card).getByText(/the person who runs this server can bring it back/)).toBeTruthy();
   expect(card.querySelector(".p-error-mark.is-trouble")).toBeTruthy();
+  cleanup();
+
+  // Named, where the server says who runs it.
+  signedIn(routes, { ...me, profile: { ...me.profile, role: "member" }, server: { owner: "Simon" } });
+  start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
+  expect(within(await screen.findByRole("alert")).getByText(/: Simon, who runs this server, can bring it back\.$/)).toBeTruthy();
   cleanup();
 
   // An administrator is the one who can: not told to ask.

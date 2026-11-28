@@ -32,7 +32,8 @@
     "nothingRemovedFolder": "Nothing has been removed: it plays again when the folder is back.",
     "stillFolders": "Still can't play: the folders are still out of reach.",
     "stillFolder": "Still can't play: the folder is still out of reach.",
-    "whoBrings": "The person who runs this server can bring it back."
+    "whoBrings": "The person who runs this server can bring it back.",
+    "whoBringsNamed": "{{owner}}, who runs this server, can bring it back."
   },
   "layer": {
     "what": "The player",

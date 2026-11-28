@@ -54,8 +54,11 @@ export function useSignIn<T>(send: (fields: T) => Promise<Me>, done: (me: Me) =>
  * when there was no session to end.
  */
 export function endedState(me: { data?: unknown; error: unknown }): SignedOutState | undefined {
+  const reason = me.error instanceof Failure ? me.error.reason : undefined;
+  // A restore ended a session this browser had, though this page load never saw it in use.
+  if (reason === "server_restored") return { signedOut: reason };
   if (!me.data) return undefined;
-  return { signedOut: (me.error instanceof Failure && me.error.reason) || true };
+  return { signedOut: reason || true };
 }
 
 /** The account's profiles, for "Who's watching?" and the user menu: each with whether switching to it asks for its PIN. */
@@ -68,6 +71,27 @@ export type Pick = Awaited<ReturnType<typeof picksQuery.queryFn>>[number];
 
 /** What stays known across a switch of profile: who's signed in, and the server. */
 const kept = new Set(["me", "setup", "server"]);
+
+/** Where this browser keeps which profile was last used here, past signing out. */
+const LAST_USED = "bosh-last-profile";
+
+/** The profile last chosen on this browser, for "Who's watching?" to mark. */
+export function lastUsedHere(): string | null {
+  try {
+    return localStorage.getItem(LAST_USED);
+  } catch {
+    return null;
+  }
+}
+
+/** Remembers `profile` as the one last chosen on this browser. */
+export function usedHere(profile: string) {
+  try {
+    localStorage.setItem(LAST_USED, profile);
+  } catch {
+    // Not kept: nothing is marked next time.
+  }
+}
 
 /**
  * Switches this session to another profile of the account, with its PIN
@@ -85,6 +109,7 @@ export function useSwitchProfile(done?: (me: Me) => void) {
       return call(api.POST("/api/v1/auth/switch", { body: { profile, pin: pin || null, playback: lastPosition() } }));
     },
     onSuccess: (me) => {
+      usedHere(me.profile.id);
       nowWatching(client, me);
       done?.(me);
     },

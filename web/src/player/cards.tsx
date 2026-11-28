@@ -89,7 +89,7 @@ export function StartingCard(props: { title: string | null; converting: boolean;
 }
 
 /** What the card says for each problem: its title, its words, who can change it, and its main action. */
-function words(problem: Problem, name: string, admin: boolean): { title: string; message: ReactNode; who?: ReactNode; retry?: string; home?: boolean } {
+function words(problem: Problem, name: string, admin: boolean, owner?: string | null): { title: string; message: ReactNode; who?: ReactNode; retry?: string; home?: boolean } {
   switch (problem.kind) {
     case "not-playable":
       return {
@@ -105,14 +105,18 @@ function words(problem: Problem, name: string, admin: boolean): { title: string;
             {t("player:cards.turnOnConversion")}
           </Link>
         ) : (
-          t("player:cards.askOwner")
+          owner ? t("player:cards.askOwnerNamed", { owner }) : t("player:cards.askOwner")
         ),
       };
     case "unavailable":
       return {
         title: t("player:cards.unavailable", { name }),
         // Who can bring it back, to someone who can't.
-        message: admin ? t("player:cards.unavailableBody") : t("player:cards.unavailableWatcher"),
+        message: admin
+          ? t("player:cards.unavailableBody")
+          : owner
+            ? t("player:cards.unavailableWatcherNamed", { owner })
+            : t("player:cards.unavailableWatcher"),
         retry: t("player:cards.tryAgain"),
       };
     case "nothing-here":
@@ -130,9 +134,17 @@ function words(problem: Problem, name: string, admin: boolean): { title: string;
   }
 }
 
-export function ErrorCard(props: { problem: Problem; title: string | null; admin: boolean; onRetry: () => void; onBack: () => void }) {
+export function ErrorCard(props: {
+  problem: Problem;
+  title: string | null;
+  admin: boolean;
+  /** Who runs the server, by name, for the words that say who can change a rule. */
+  owner?: string | null;
+  onRetry: () => void;
+  onBack: () => void;
+}) {
   const { t } = useTranslation(["common", "player"]);
-  const said = words(props.problem, props.title ?? t("player:cards.this"), props.admin);
+  const said = words(props.problem, props.title ?? t("player:cards.this"), props.admin, props.owner);
   const reasons = props.problem.kind === "not-playable" ? props.problem.reasons : [];
   // Unavailable and Nothing here aren't failures: neutral, the offline icon for the one.
   const trouble = props.problem.kind === "unavailable" || props.problem.kind === "nothing-here";

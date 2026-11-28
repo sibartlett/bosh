@@ -44,7 +44,7 @@ export default function SettingsPage({ me }: { me: Me }) {
   if (!isAdmin(me)) {
     return (
       <EmptyState level={1} icon="settings" title={t("title")}>
-        {t("notAdmin")}
+        {me.server?.owner ? t("notAdminNamed", { owner: me.server.owner }) : t("notAdmin")}
       </EmptyState>
     );
   }

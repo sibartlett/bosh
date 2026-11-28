@@ -94,3 +94,14 @@ test("members don't see Add a library", async () => {
   expect(screen.getByText(/Ask them to add one/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Add a library" })).toBeNull();
 });
+
+test("a member is told who runs the server by name, where the server says", async () => {
+  serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: { ...me, profile: { ...me.profile, role: "member" }, server: { owner: "Simon" } } }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
+  });
+  start();
+  expect(await screen.findByText("Libraries come from Simon, who runs this server. Ask them to add one.")).toBeTruthy();
+});
