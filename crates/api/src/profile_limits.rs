@@ -324,6 +324,8 @@ pub(crate) async fn set_limits(
 /// and a file response being sent stops short.
 pub(crate) async fn end_what_isnt_seen(state: &AppState) {
     let Some(playback) = state.playback.get() else { return };
+    // First, so a play starting meanwhile reads its limits again.
+    playback.limits_changed();
     for profile in playback.profiles_to_check() {
         match state.seer.effective(profile, false).await {
             Ok(effective) => {

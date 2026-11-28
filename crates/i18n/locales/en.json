@@ -69,7 +69,8 @@
       "streamFailed": "the transcoder can't make its stream",
       "transcoderDown": "the transcoder isn't running",
       "partStreamFailed": "a part's stream wasn't made",
-      "transcoderBusy": "the transcoder can't make streams now"
+      "transcoderBusy": "the transcoder can't make streams now",
+      "limitsUnreadable": "your profile's limits can't be read now"
     },
     "stoppedByAdministrator": "An administrator stopped this playback."
   },

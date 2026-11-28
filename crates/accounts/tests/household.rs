@@ -105,6 +105,24 @@ async fn an_invitations_limits_become_the_new_main_profiles() {
     assert_eq!(s.limits.asked.lock().unwrap().len(), 1);
 }
 
+#[tokio::test]
+async fn a_change_of_owner_is_told_once_saved() {
+    let s = setup().await;
+    let mut changes = s.accounts.owner_changes();
+    let sam = owner(&s).await;
+    assert!(changes.has_changed().unwrap(), "the first account's main profile owns the server");
+    changes.mark_unchanged();
+    let admin = NewInvitation { role: Role::Administrator, ..member_like() };
+    let (_, code) = s.accounts.make_invitation(&sam, admin).await.unwrap();
+    let alex = s.accounts.accept_invitation(code.expose(), "alex", PASSWORD, None, &device()).await.unwrap();
+    assert!(!changes.has_changed().unwrap(), "an administrator joining isn't one");
+    let wrong = s.accounts.hand_over(&sam, alex.me.profile, "not the password", &device()).await;
+    assert!(wrong.is_err());
+    assert!(!changes.has_changed().unwrap(), "nor is a hand-over refused");
+    s.accounts.hand_over(&sam, alex.me.profile, PASSWORD, &device()).await.unwrap();
+    assert!(changes.has_changed().unwrap());
+}
+
 fn member_like() -> NewInvitation {
     NewInvitation { note: String::new(), role: Role::Member, home: false, limits: InvitationLimits::default(), days: 7 }
 }

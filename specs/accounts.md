@@ -149,11 +149,15 @@ there:
   yet forgotten. A rating changes by an edit, a match (a work merged into
   another is read as that one), a refresh, a scan or the server's
   country, and each is checked against what plays once it's written (a
-  scan's when the scan ends). A play
+  scan's once it has written its NFOs, before it reads pictures). A play
   starting as limits change reads them again before it ends the device's
-  session and again once its own runs: a change before that is seen then,
-  and one after finds the session to end, so none starts once on the old
-  limits.
+  session, and again just before its session takes the device's place: a
+  change made before that last read is seen then, one made after it but
+  before the session is held has it read them again, and one after finds
+  the session to end. So none starts once on the old limits, and a play
+  they refuse leaves the device's session playing. Limits that can't be
+  read refuse a play with its own reason (`limits_unreadable`), not as an
+  error of the server's.
 - **Labels on works**: administrators add and remove a work's labels, and
   list the server's. A label is up to 50 characters, a work has 50 at most,
   and they're matched without regard to ASCII case. Merging two works

@@ -364,6 +364,9 @@ pub(crate) struct State {
     /// The household's accounts, as last read: their profiles reach the
     /// devices.
     owners: HashSet<Uuid>,
+    /// Changes of owner noted ([`Casting::follow_owners`]): a read of the
+    /// accounts begun before the last is from before it, and isn't kept.
+    owners_read: u64,
     /// The devices listed as the menu's targets, by key, as listed.
     registered: HashMap<String, (Found, targets::Registration)>,
     /// The cast starting on each device, by key, with its cast's number.
@@ -489,6 +492,41 @@ impl Casting {
                 Casting { inner }.sync_targets().await;
             }
         });
+    }
+
+    /// Reads the household's accounts again each time `changes` says the
+    /// owner changed (the accounts' `owner_changes`), so a change of owner
+    /// changes who reaches the devices at once, not at the next sync
+    /// ([`TARGETS_SYNCED_EVERY`]). A change already marked on `changes` is
+    /// read at once: subscribe before [`Casting::load`] so none between
+    /// is missed.
+    pub fn follow_owners(&self, mut changes: tokio::sync::watch::Receiver<()>) {
+        let inner = Arc::downgrade(&self.inner);
+        tokio::spawn(async move {
+            loop {
+                if !changes.has_changed().unwrap_or(false) && changes.changed().await.is_err() {
+                    return;
+                }
+                changes.mark_unchanged();
+                let Some(inner) = inner.upgrade() else { return };
+                Casting { inner }.owners_changed().await;
+            }
+        });
+    }
+
+    /// Reads the household's accounts again, and tells remotes of each
+    /// device listed if they changed: who reaches it did. Left as they
+    /// were when they can't be read, until the next sync reads them.
+    async fn owners_changed(&self) {
+        let read_at = {
+            let mut state = self.state();
+            state.owners_read = state.owners_read.wrapping_add(1);
+            state.owners_read
+        };
+        match store::owners(&self.inner.db).await {
+            Ok(owners) => menu::set_owners(&mut self.state(), read_at, owners),
+            Err(err) => tracing::warn!("the household's accounts can't be read again: {err}"),
+        }
     }
 
     pub async fn status(&self) -> Result<Status, CastError> {

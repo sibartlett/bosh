@@ -438,6 +438,9 @@ struct Inner {
     limits: OnceLock<Arc<dyn ProfileLimitsSink>>,
     /// Told when answering apps looking for servers is turned on or off.
     discovery_changed: tokio::sync::watch::Sender<()>,
+    /// Told when the owner changes: the first account is made, or
+    /// ownership is handed over.
+    owner_changed: tokio::sync::watch::Sender<()>,
 }
 
 /// The accounts. Cheap to clone.
@@ -502,6 +505,7 @@ impl Accounts {
                 attempts: Mutex::new(attempts),
                 limits: OnceLock::new(),
                 discovery_changed: tokio::sync::watch::Sender::new(()),
+                owner_changed: tokio::sync::watch::Sender::new(()),
             }),
         }
     }
@@ -514,6 +518,18 @@ impl Accounts {
             tracing::error!("the limits' part was given twice: the first stays");
         }
         self
+    }
+
+    /// Each change of owner from now on ([`Accounts::setup`],
+    /// [`Accounts::hand_over`]), once it's saved: the household (the
+    /// accounts with the owner's profile) is read again on each, by what
+    /// keeps it (casting's devices, casting.md#who-may-cast).
+    pub fn owner_changes(&self) -> tokio::sync::watch::Receiver<()> {
+        self.inner.owner_changed.subscribe()
+    }
+
+    fn owner_changed(&self) {
+        self.inner.owner_changed.send_replace(());
     }
 
     fn limits(&self) -> &dyn ProfileLimitsSink {
@@ -669,6 +685,7 @@ impl Accounts {
         Self::write_setup_progress(&mut tx, &SetupProgress::fresh()).await?;
         let token = self.insert_session(&mut tx, account, profile, device).await?;
         tx.commit().await?;
+        self.owner_changed();
         self.setup_state().code = None;
         tracing::info!(account = %account, "the first account was made; its main profile is the owner");
         let me = Me {
