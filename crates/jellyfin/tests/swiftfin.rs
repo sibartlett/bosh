@@ -73,6 +73,8 @@ struct Server {
     library: Uuid,
     bytes: Vec<u8>,
     transcoder: transcoder::Fake,
+    catalog: catalog::Catalog,
+    previews: Arc<playback::Previews>,
     /// Pictures put in the blob store, by what they are.
     still: Vec<u8>,
     logo: Vec<u8>,
@@ -285,8 +287,17 @@ async fn server() -> Server {
     let url = url::Url::parse(&format!("http://{address}/")).unwrap();
     let transcoders =
         playback::Transcoders::fixed(playback::Transcoder::connect(url, transcoder::TOKEN).await.unwrap());
+    let previews = playback::Previews::new(
+        context.clone(),
+        db.clone(),
+        catalog.clone(),
+        connections.clone(),
+        transcoders.clone(),
+        dir.path().join("generated"),
+    );
     let playback =
         playback::Playback::new(context.clone(), db.clone(), catalog.clone(), connections.clone(), transcoders);
+    playback.set_previews(previews.clone());
     let profile_limits = limits::ProfileLimits::new(context.clone(), db.clone());
     let api = Api::new(
         context.clone(),
@@ -301,7 +312,7 @@ async fn server() -> Server {
     let jellyfin = jellyfin::Jellyfin::new(
         context,
         accounts.clone(),
-        catalog,
+        catalog.clone(),
         playback,
         Some(blobs),
         limits::Seer::new(profile_limits.clone(), Arc::new(accounts.clone())),
@@ -320,6 +331,8 @@ async fn server() -> Server {
         library: added.library.id,
         bytes,
         transcoder: fake,
+        catalog,
+        previews,
         still,
         logo,
         limits: profile_limits,
@@ -1495,4 +1508,114 @@ async fn shows_are_ordered_by_what_was_done_on_episodes_the_profile_sees() {
     // Continue Watching reads Bluey first, so a single card is Bluey's.
     let cards = catalog.continue_watching(&access, profile, 1).await.unwrap();
     assert_eq!(cards.iter().map(|c| c.work).collect::<Vec<_>>(), [xylophone]);
+}
+
+/// The file of `episode`'s one copy.
+async fn file_of(db: &db::Db, episode: Uuid) -> Uuid {
+    sqlx::query_scalar("SELECT p.file_id FROM copy_parts p JOIN copies c ON c.id = p.copy_id WHERE c.work_id = ?")
+        .bind(episode)
+        .fetch_one(db.read())
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn swiftfin_reads_seek_previews_once_made_and_fetches_their_sheets() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let first = work(&s.db, "episode", "Good News About Hell").await;
+    let second = work(&s.db, "episode", "Half Loop").await;
+    let item = |id: Uuid| format!("/Users/{user}/Items/{}", hex(id));
+    // None made: no `Trickplay`, and no sheets.
+    let read = s.get(&token, &item(first)).await;
+    check_item(&read);
+    assert!(read.get("Trickplay").is_none_or(Value::is_null), "{read}");
+
+    // A set made for the first episode's file, kept where the job keeps it.
+    let file = file_of(&s.db, first).await;
+    let key = s.catalog.file_to_preview(file, 1).await.unwrap().unwrap().key();
+    let folder = s.previews.folder(&key);
+    std::fs::create_dir_all(&folder).unwrap();
+    for n in 0..2 {
+        std::fs::write(folder.join(format!("{n}.jpg")), vec![n as u8; 1000]).unwrap();
+    }
+    let made = catalog::PreviewsMade {
+        version: 1,
+        width: 320,
+        height: 180,
+        interval_ms: 10_000,
+        columns: 10,
+        rows: 10,
+        count: 150,
+        sheets: 2,
+        bytes: 2000,
+    };
+    s.catalog.previews_made(&key, &made).await.unwrap();
+
+    // Swiftfin reads them by the playing source's id, then the width.
+    let read = s.get(&token, &item(first)).await;
+    check_item(&read);
+    let source = read["MediaSources"][0]["Id"].as_str().unwrap().to_owned();
+    let info = &read["Trickplay"][&source]["320"];
+    shapes::check("TrickplayInfoDto", info);
+    assert_eq!(
+        (info["Width"].as_i64(), info["Height"].as_i64(), info["TileWidth"].as_i64(), info["TileHeight"].as_i64()),
+        (Some(320), Some(180), Some(10), Some(10))
+    );
+    assert_eq!((info["ThumbnailCount"].as_i64(), info["Interval"].as_i64()), (Some(150), Some(10_000)));
+    assert!(info["Bandwidth"].as_i64().unwrap() > 0);
+    // Lists give them only when asked for.
+    let episodes =
+        format!("/Shows/{}/Episodes?UserId={user}&Fields=Trickplay", hex(work(&s.db, "show", "Severance").await));
+    let listed = s.items(&token, &episodes).await;
+    let listed = listed.iter().find(|e| e["Id"] == hex(first)).unwrap();
+    assert!(listed["Trickplay"][&source]["320"].is_object(), "{listed}");
+    let episodes = format!("/Shows/{}/Episodes?UserId={user}", hex(work(&s.db, "show", "Severance").await));
+    let listed = s.items(&token, &episodes).await;
+    assert!(listed.iter().all(|e| e.get("Trickplay").is_none_or(Value::is_null)));
+
+    // A sheet, by index, as Swiftfin fetches it.
+    let sheet = format!("/Videos/{}/Trickplay/320/1.jpg?MediaSourceId={source}", hex(first));
+    let fetched = s.send(Method::GET, &sheet, None, Some(&token)).await;
+    assert_eq!(fetched.status(), StatusCode::OK);
+    assert_eq!(fetched.headers()["content-type"], "image/jpeg");
+    assert_eq!(fetched.headers()["cache-control"], "private, no-cache");
+    let tag = fetched.headers()["etag"].to_str().unwrap().to_owned();
+    assert_eq!(bytes(fetched).await, vec![1u8; 1000]);
+    // Asked again with its tag, unchanged: not sent again.
+    let again = Request::builder()
+        .uri(&sheet)
+        .header("authorization", format!(r#"{APP}, Token="{token}""#))
+        .header("if-none-match", &tag)
+        .body(Body::empty())
+        .unwrap();
+    let again = s.router.clone().oneshot(again).await.unwrap();
+    assert_eq!(again.status(), StatusCode::NOT_MODIFIED);
+    // And with the item's first source when none is said.
+    let first_source = format!("/Videos/{}/Trickplay/320/0.jpg", hex(first));
+    assert_eq!(s.send(Method::GET, &first_source, None, Some(&token)).await.status(), StatusCode::OK);
+    // The image playlist, its images carrying the token.
+    let tiles = format!("/Videos/{}/Trickplay/320/tiles.m3u8?MediaSourceId={source}", hex(first));
+    let playlist = s.send(Method::GET, &tiles, None, Some(&token)).await;
+    assert_eq!(playlist.status(), StatusCode::OK);
+    assert_eq!(playlist.headers()["content-type"], "application/x-mpegURL");
+    let text = String::from_utf8(bytes(playlist).await).unwrap();
+    assert!(text.starts_with("#EXTM3U\n#EXT-X-TARGETDURATION:2\n"), "{text}");
+    assert!(text.contains(&format!("1.jpg?MediaSourceId={source}&ApiKey={token}")), "{text}");
+
+    // The second episode's file is the same bytes: it shares the set.
+    let shared = format!("/Videos/{}/Trickplay/320/0.jpg", hex(second));
+    assert_eq!(s.send(Method::GET, &shared, None, Some(&token)).await.status(), StatusCode::OK);
+
+    // Another width, a sheet past the last, another's source, and no
+    // token: none.
+    for uri in [
+        format!("/Videos/{}/Trickplay/640/0.jpg", hex(first)),
+        format!("/Videos/{}/Trickplay/320/2.jpg", hex(first)),
+        format!("/Videos/{}/Trickplay/320/0.jpg?MediaSourceId={source}", hex(second)),
+        format!("/Videos/{}/Trickplay/320/0.jpg?MediaSourceId=nonsense", hex(first)),
+    ] {
+        assert_eq!(s.send(Method::GET, &uri, None, Some(&token)).await.status(), StatusCode::NOT_FOUND, "{uri}");
+    }
+    assert_eq!(s.send(Method::GET, &sheet, None, None).await.status(), StatusCode::UNAUTHORIZED);
 }

@@ -778,11 +778,21 @@ For an identified work, in the library's language and country
 
 ## Background work
 
-None of this is built yet. Seek previews come first, with the Settings
-section, Activity's tasks and the Jellyfin and Plex APIs for them
-([Seek previews](#seek-previews)); markers, chapter pictures and subtitle
-extraction follow, each adding its row. Until seek previews run,
-Settings → Libraries has no Background work section.
+Seek previews are built on the server: the job, the routes below, the
+play answer's previews and Jellyfin's `Trickplay`. Settings' Background
+work section and the web player's previews are the web's next step.
+Markers, chapter pictures and subtitle extraction follow, each adding its
+row; each library's subtitle switch is kept for that (no setting for it
+existed before, so nothing moved). What isn't built yet of what's below:
+- what's likely to be watched soon goes first only as titles are opened
+  (in Waiting); the rest of the backlog goes newest file first;
+- it doesn't wait for other programs keeping the processors busy, nor
+  for first scans or a move from Plex;
+- one file at a time per location stands in for per disk, and two at
+  once in all for the transcoder's cores;
+- `.strm` copies, and copies whose locations aren't paths the transcoder
+  reads (network servers' and buckets' too), get none, whatever their
+  switch: the transcoder reads local paths only.
 
 Work that reads whole files, done when it bothers no one, as Pley's
 library work is. It is the queue's Idle class, or Waiting when someone
@@ -869,8 +879,13 @@ opens a title ([overview.md](overview.md#work-and-the-scheduler)):
 - **Space**: about 0.4 to 0.5 MB a sheet, so about 3 to 4 MB for a
   two-hour film (720 thumbnails, 8 sheets) and 1.5 to 2 MB for a
   45-minute episode (386 thumbnails at 7 seconds, 4 sheets): about 30 GB
-  for 10,000 files. These are estimates; the build measures real files
-  and corrects them here, and Settings shows what's used.
+  for 10,000 files. These are estimates, not yet checked against real
+  files on a bench machine; what Settings shows is measured: the bytes of
+  each sheet as it's written.
+- **Kept** as `generated/ab/{fingerprint}-{size}/previews/0.jpg`, `1.jpg`…
+  (`ab` the fingerprint's first byte in hex). Backups leave `generated/`
+  out ([ops.md](ops.md#backups)): after a restore, sets whose sheets are
+  gone are forgotten at the next hourly look and made again.
 - **Which files**: videos, not music or books; not a recording until it's
   imported; not `.strm` copies or metered locations unless allowed
   (above). A file whose fingerprint another file shares uses the same

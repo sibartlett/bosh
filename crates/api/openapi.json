@@ -4691,6 +4691,402 @@
         "x-access": "session"
       }
     },
+    "/api/v1/libraries/background": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Background work: quiet hours, and each kind's numbers and state.",
+        "operationId": "get_background_work",
+        "responses": {
+          "200": {
+            "description": "Background work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackgroundAnswer"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server makes no background work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/libraries/background/hours": {
+      "put": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Sets the server's quiet hours: learned from when things play, or from\nand to on its clock.",
+        "operationId": "set_quiet_hours",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuietHoursRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Set"
+          },
+          "400": {
+            "description": "The body isn't quiet hours",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The hours can't be used: `from` and `to` 0 to 23, and not the same",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server makes no background work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/libraries/background/{kind}/failed": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "The files a kind couldn't be done for, in the libraries that have it\non: each with its reason and the transcoder's own words. They still\nplay; Bosh tries again when a file changes, or at Try again.",
+        "operationId": "list_background_failures",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "The kind",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/BackgroundKindName"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The files",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackgroundFailedList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such kind",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/libraries/background/{kind}/failed/{file}/retry": {
+      "post": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Try again: a file the kind couldn't be done for is done again at once.\nWhat came of it shows in the kind's failures, or its numbers.",
+        "operationId": "retry_background_failure",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "The kind",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/BackgroundKindName"
+            }
+          },
+          {
+            "name": "file",
+            "in": "path",
+            "description": "The file, as the failures list it",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Trying again"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such kind, or the file hadn't failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server makes no background work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/libraries/background/{kind}/now": {
+      "post": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Make them now: a kind's backlog, for every library that has it, at once\nrather than in quiet hours. It still waits while anything plays and for\na minute after, and takes one file at a time from each disk; it ends\nwhen the backlog does, at `DELETE` (Back to quiet hours), or at a\nrestart.",
+        "operationId": "make_background_work_now",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "The kind",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/BackgroundKindName"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Asked for"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such kind",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server makes no background work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      },
+      "delete": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Back to quiet hours: a kind's backlog asked for now waits for them\nagain.",
+        "operationId": "back_to_quiet_hours",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "The kind",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/BackgroundKindName"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Back to quiet hours"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such kind",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server makes no background work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
     "/api/v1/libraries/close-calls": {
       "get": {
         "tags": [
@@ -5276,7 +5672,7 @@
         "tags": [
           "libraries"
         ],
-        "summary": "Changes a library's name, language or country. A language or country\nthat's set stays when the server's changes; one sent as null follows the\nserver's again. When either changes, what's waiting for a match in it is\nlooked up again in the background, and what's matched already.",
+        "summary": "Changes a library's name, language or country. A language or country\nthat's set stays when the server's changes; one sent as null follows the\nserver's again. When either changes, what's waiting for a match in it is\nlooked up again in the background, and what's matched already. Its\nbackground work's switches change too: one turned off stops that work\nthere and keeps what was made; turned on, its backlog is queued.",
         "operationId": "change_library",
         "parameters": [
           {
@@ -5363,6 +5759,99 @@
           }
         },
         "x-access": "session"
+      }
+    },
+    "/api/v1/libraries/{id}/background/{kind}": {
+      "delete": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Removes what a kind made for a library that has it off, but what\nanother library with it on uses; the media folders aren't touched, and\nturning it on again makes it again. Asked for once the client has asked\nthe administrator.",
+        "operationId": "remove_background_work",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The library's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "The kind",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/BackgroundKindName"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "BackgroundRemoved: what it freed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackgroundRemoved"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such library or kind",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The kind is on for the library: turn it off first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server makes no background work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
       }
     },
     "/api/v1/libraries/{id}/genres": {
@@ -14508,7 +14997,7 @@
           {
             "name": "file",
             "in": "path",
-            "description": "The file, as the decision's `url`, its subtitles' `url` or a playlist names it",
+            "description": "The file, as the decision's `url`, its subtitles' `url`, its previews' `sheets` or a playlist names it",
             "required": true,
             "schema": {
               "type": "string"
@@ -14529,7 +15018,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The file, a playlist, a segment, or subtitles as WebVTT (`X-Bosh-Complete: 0` when more are to come)",
+            "description": "The file, a playlist, a segment, subtitles as WebVTT (`X-Bosh-Complete: 0` when more are to come), or a sheet of seek previews as JPEG",
             "content": {
               "application/octet-stream": {
                 "schema": {
@@ -16840,6 +17329,377 @@
           "p480"
         ]
       },
+      "BackgroundAnswer": {
+        "type": "object",
+        "description": "Background work as Settings shows it.",
+        "required": [
+          "quiet_hours",
+          "kinds"
+        ],
+        "properties": {
+          "kinds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BackgroundKind"
+            },
+            "description": "Each kind built, in the order they were."
+          },
+          "quiet_hours": {
+            "$ref": "#/components/schemas/QuietHoursView"
+          }
+        }
+      },
+      "BackgroundChangeRequest": {
+        "type": "object",
+        "description": "A change to a library's background work: a switch not sent stays.",
+        "properties": {
+          "previews": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "strm": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "subtitles": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "BackgroundFailedFile": {
+        "type": "object",
+        "description": "A file a kind couldn't be done for.",
+        "required": [
+          "file",
+          "library",
+          "root",
+          "path",
+          "reason",
+          "said",
+          "failed"
+        ],
+        "properties": {
+          "failed": {
+            "type": "string",
+            "description": "When (RFC 3339)."
+          },
+          "file": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "library": {
+            "$ref": "#/components/schemas/BackgroundLibrary"
+          },
+          "path": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why, for the client to say plainly: `unreadable` (its video couldn't\nbe read: damaged, most likely), `refused` (the transcoder wouldn't:\nit found no video, or no length), `answer_unreadable` (the\ntranscoder's answer couldn't be read)."
+          },
+          "root": {
+            "type": "string",
+            "description": "The file's path in its location, and the location's folder."
+          },
+          "said": {
+            "type": "string",
+            "description": "The transcoder's own words."
+          }
+        }
+      },
+      "BackgroundFailedList": {
+        "type": "object",
+        "description": "The files a kind couldn't be done for.",
+        "required": [
+          "items",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BackgroundFailedFile"
+            },
+            "description": "The latest first, at most 200."
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many in all.",
+            "minimum": 0
+          }
+        }
+      },
+      "BackgroundInfo": {
+        "type": "object",
+        "description": "A library's background work (scanning.md#background-work): which kinds\nit gets, each saving on its own, and what's made for it.",
+        "required": [
+          "previews",
+          "subtitles",
+          "strm",
+          "previews_bytes"
+        ],
+        "properties": {
+          "previews": {
+            "type": "boolean",
+            "description": "Seek previews; on for a new library of movies, shows or videos, and\nnever for others. Turned off, what was made is kept until removed\n(`DELETE /libraries/{id}/background/previews`)."
+          },
+          "previews_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The bytes its files' seek previews take, each set once, measured."
+          },
+          "strm": {
+            "type": "boolean",
+            "description": "Whether its `.strm` copies get background work too; off for a new\nlibrary, as it reads whole streams. Not acted on yet: the\ntranscoder makes seek previews only from files on disk."
+          },
+          "subtitles": {
+            "type": "boolean",
+            "description": "Text subtitles read out ahead of their first use; on for a new\nlibrary. Kept for when that work is built, as it isn't yet."
+          }
+        }
+      },
+      "BackgroundKind": {
+        "type": "object",
+        "description": "A kind of background work: how far it's got and what it's doing.",
+        "required": [
+          "kind",
+          "files",
+          "done",
+          "to_go",
+          "failed",
+          "bytes",
+          "done_last_week",
+          "off_for",
+          "state",
+          "making",
+          "asked_now",
+          "can_make_now"
+        ],
+        "properties": {
+          "asked_now": {
+            "type": "boolean",
+            "description": "An administrator asked for it now (Make them now): until it's done,\nit's asked back to quiet hours, or a restart."
+          },
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The bytes what it made takes on disk, measured."
+          },
+          "can_make_now": {
+            "type": "boolean",
+            "description": "Make them now is offered: there's work left, it isn't asked for or\npaused, and it isn't waiting on playback or the processors, which\nit would wait for just the same."
+          },
+          "done": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of them, those it's done for.",
+            "minimum": 0
+          },
+          "done_last_week": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Done in the last week, for the pace.",
+            "minimum": 0
+          },
+          "failed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Those it couldn't do: listed at `/libraries/background/{kind}/failed`.",
+            "minimum": 0
+          },
+          "files": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The files it applies to: videos in the libraries that have it on.",
+            "minimum": 0
+          },
+          "kind": {
+            "$ref": "#/components/schemas/BackgroundKindName"
+          },
+          "making": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BackgroundMaking"
+            },
+            "description": "The files being done now, while `making`."
+          },
+          "nights_left": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How many nights' quiet hours what's left should take at the last\nweek's pace; null when nothing is left or there's no pace yet.",
+            "minimum": 0
+          },
+          "off_for": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BackgroundLibrary"
+            },
+            "description": "The libraries that can have it but have it off, in the shared order."
+          },
+          "paused": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BackgroundPaused",
+                "description": "Who paused it in Activity → Tasks, and when, while `paused`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/BackgroundState",
+            "description": "What it's doing now."
+          },
+          "to_go": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Those still to do.",
+            "minimum": 0
+          },
+          "waiting": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BackgroundWaiting",
+                "description": "Why it waits, while `waiting`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "BackgroundKindName": {
+        "type": "string",
+        "description": "A kind of background work, as routes name it.",
+        "enum": [
+          "previews"
+        ]
+      },
+      "BackgroundLibrary": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "BackgroundMaking": {
+        "type": "object",
+        "description": "A file being done now.",
+        "required": [
+          "file",
+          "why",
+          "since"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "since": {
+            "type": "string",
+            "description": "Since when (RFC 3339)."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it's of: its work's title and year, or its show's and its own."
+          },
+          "why": {
+            "$ref": "#/components/schemas/BackgroundMakingWhy",
+            "description": "Why now: `opened` (someone opened it, so it goes first, whatever the\nhour), `asked` (Make them now), or `quiet_hours`."
+          }
+        }
+      },
+      "BackgroundMakingWhy": {
+        "type": "string",
+        "enum": [
+          "opened",
+          "asked",
+          "quiet_hours"
+        ]
+      },
+      "BackgroundPaused": {
+        "type": "object",
+        "description": "Who paused a kind, and when.",
+        "required": [
+          "since"
+        ],
+        "properties": {
+          "by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The profile's name; null when not known."
+          },
+          "since": {
+            "type": "string",
+            "description": "When (RFC 3339)."
+          }
+        }
+      },
+      "BackgroundRemoved": {
+        "type": "object",
+        "description": "What removing a library's made work freed.",
+        "required": [
+          "bytes"
+        ],
+        "properties": {
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Bytes freed."
+          }
+        }
+      },
+      "BackgroundState": {
+        "type": "string",
+        "description": "What a kind is doing.",
+        "enum": [
+          "never_run",
+          "making",
+          "waiting",
+          "paused",
+          "done",
+          "off"
+        ]
+      },
+      "BackgroundWaiting": {
+        "type": "string",
+        "description": "Why a kind waits.",
+        "enum": [
+          "playback",
+          "quiet_hours",
+          "busy",
+          "transcoder",
+          "queued"
+        ]
+      },
       "BackupEntry": {
         "type": "object",
         "description": "One backup in the list.",
@@ -18804,6 +19664,17 @@
             },
             "description": "What plays, in order, in one timeline: one part for a copy of one\nfile. A stream joins a copy's parts; played as it is, each part is\na file of its own, played one after the other."
           },
+          "previews": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PreviewsAnswer",
+                "description": "The copy's seek previews, once made; null until then, and for a\ncopy of several parts. Previews made while it plays come as\n`previews_ready` on the event stream."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "quality": {
             "$ref": "#/components/schemas/QualityAnswer"
           },
@@ -19582,7 +20453,8 @@
           "live_session_ended",
           "cast_stopped",
           "recording_changed",
-          "schedule_changed"
+          "schedule_changed",
+          "previews_ready"
         ]
       },
       "FieldInfo": {
@@ -21096,6 +21968,17 @@
         "type": "object",
         "description": "What changes in a library; a field not sent stays. Its kind stays what\nit was made as.",
         "properties": {
+          "background": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BackgroundChangeRequest",
+                "description": "Which kinds of background work it gets, each changed on its own."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "country": {
             "type": [
               "string",
@@ -21133,6 +22016,17 @@
           "country_follows"
         ],
         "properties": {
+          "background": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BackgroundInfo",
+                "description": "What's made from its files in the background, and the space it\ntakes; for administrators only."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "country": {
             "type": "string",
             "description": "The ISO 3166 country its ratings and providers' regions follow."
@@ -23261,6 +24155,56 @@
           }
         }
       },
+      "PreviewsAnswer": {
+        "type": "object",
+        "description": "Seek previews: thumbnails tiled into JPEG sheets\n(playback.md#progress-and-markers). Thumbnail `k` shows `k ×\ninterval_ms`, left to right and top to bottom across the sheets in\norder: sheet `k ÷ (columns × rows)`, at column `k mod columns` and row\n`(k ÷ columns) mod rows` in it.",
+        "required": [
+          "width",
+          "height",
+          "interval_ms",
+          "columns",
+          "rows",
+          "count",
+          "sheets"
+        ],
+        "properties": {
+          "columns": {
+            "type": "integer",
+            "format": "int64",
+            "description": "A sheet's thumbnails across and down."
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Thumbnails in all; the last sheet may have fewer than the others."
+          },
+          "height": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "interval_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The time between thumbnails, in milliseconds."
+          },
+          "rows": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sheets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The sheets' addresses, in order: keyed for this session, as `url`."
+          },
+          "width": {
+            "type": "integer",
+            "format": "int64",
+            "description": "One thumbnail's pixels."
+          }
+        }
+      },
       "Priority": {
         "type": "string",
         "description": "A rule's priority: the higher gets a connection in a conflict.",
@@ -24350,6 +25294,71 @@
           "version": {
             "type": "string",
             "description": "The app's version, as it says."
+          }
+        }
+      },
+      "QuietHoursRequest": {
+        "type": "object",
+        "description": "The server's quiet hours: learned, or from and to.",
+        "properties": {
+          "from": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "From this hour (0 to 23), on the server's clock.",
+            "minimum": 0
+          },
+          "learned": {
+            "type": "boolean",
+            "description": "Learn them from when things play; `from` and `to` are then left out."
+          },
+          "to": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Until this hour (0 to 23, not included), not `from`.",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "QuietHoursView": {
+        "type": "object",
+        "description": "When work that can wait runs.",
+        "required": [
+          "learned",
+          "from",
+          "to",
+          "zone",
+          "now"
+        ],
+        "properties": {
+          "from": {
+            "type": "integer",
+            "format": "int32",
+            "description": "From this hour until `to` (not included), on the server's clock,\n0 to 23: as set, or as learned now.",
+            "minimum": 0
+          },
+          "learned": {
+            "type": "boolean",
+            "description": "Learned from when things play (the four quietest hours in a row),\nrather than set."
+          },
+          "now": {
+            "type": "boolean",
+            "description": "It's quiet hours now."
+          },
+          "to": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "zone": {
+            "type": "string",
+            "description": "The server's time zone, by its name."
           }
         }
       },

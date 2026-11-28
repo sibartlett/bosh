@@ -90,6 +90,38 @@ pub(crate) struct LibraryDetailInfo {
     /// Where its files are; for administrators only.
     #[serde(skip_serializing_if = "Option::is_none")]
     locations: Option<Vec<LocationInfo>>,
+    /// What's made from its files in the background, and the space it
+    /// takes; for administrators only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    background: Option<BackgroundInfo>,
+}
+
+/// A library's background work (scanning.md#background-work): which kinds
+/// it gets, each saving on its own, and what's made for it.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct BackgroundInfo {
+    /// Seek previews; on for a new library of movies, shows or videos, and
+    /// never for others. Turned off, what was made is kept until removed
+    /// (`DELETE /libraries/{id}/background/previews`).
+    previews: bool,
+    /// Text subtitles read out ahead of their first use; on for a new
+    /// library. Kept for when that work is built, as it isn't yet.
+    subtitles: bool,
+    /// Whether its `.strm` copies get background work too; off for a new
+    /// library, as it reads whole streams. Not acted on yet: the
+    /// transcoder makes seek previews only from files on disk.
+    strm: bool,
+    /// The bytes its files' seek previews take, each set once, measured.
+    previews_bytes: i64,
+}
+
+/// A change to a library's background work: a switch not sent stays.
+#[derive(Deserialize, ToSchema, Default)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct BackgroundChangeRequest {
+    previews: Option<bool>,
+    subtitles: Option<bool>,
+    strm: Option<bool>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -183,6 +215,18 @@ impl LibraryDetailInfo {
         } else {
             None
         };
+        let background = if viewer.admin {
+            let switches = state.catalog.library_background(detail.library.id).await?.unwrap_or_default();
+            let previews_bytes = state.catalog.library_previews_bytes(detail.library.id).await?;
+            Some(BackgroundInfo {
+                previews: switches.previews && can_have_previews(&detail.library.kind),
+                subtitles: switches.subtitles,
+                strm: switches.strm,
+                previews_bytes,
+            })
+        } else {
+            None
+        };
         Ok(Self {
             id: detail.library.id,
             name: detail.library.name,
@@ -192,6 +236,7 @@ impl LibraryDetailInfo {
             language_follows: detail.follows.language,
             country_follows: detail.follows.country,
             locations,
+            background,
         })
     }
 }
@@ -427,12 +472,21 @@ pub(crate) struct LibraryChangeRequest {
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<String>)]
     country: Option<Option<String>>,
+    /// Which kinds of background work it gets, each changed on its own.
+    background: Option<BackgroundChangeRequest>,
+}
+
+/// Whether a library of `kind` can have seek previews: videos only.
+fn can_have_previews(kind: &str) -> bool {
+    matches!(kind, "movies" | "shows" | "videos")
 }
 
 /// Changes a library's name, language or country. A language or country
 /// that's set stays when the server's changes; one sent as null follows the
 /// server's again. When either changes, what's waiting for a match in it is
-/// looked up again in the background, and what's matched already.
+/// looked up again in the background, and what's matched already. Its
+/// background work's switches change too: one turned off stops that work
+/// there and keeps what was made; turned on, its backlog is queued.
 #[utoipa::path(
     patch,
     path = "/libraries/{id}",
@@ -467,8 +521,44 @@ pub(crate) async fn change(
         return ApiError::new(ErrorCode::BadRequest, "libraries.notAChange").into_response();
     };
     let looked_up_again = request.language.is_some() || request.country.is_some();
+    let background = request.background.unwrap_or_default();
+    let background = catalog::BackgroundChange {
+        previews: background.previews,
+        subtitles: background.subtitles,
+        strm: background.strm,
+    };
+    // Checked before anything's written, so a refusal changes nothing.
+    if background.previews == Some(true) {
+        match state.catalog.library(id).await {
+            Ok(Some(detail)) if !can_have_previews(&detail.library.kind) => {
+                return invalid("background", "libraries.noPreviewsHere");
+            }
+            Ok(_) => {}
+            Err(err) => return internal(&err),
+        }
+    }
     let change = LibraryChange { name: request.name, language: request.language, country: request.country };
-    match state.catalog.change_library(id, change).await {
+    let changed = if change == LibraryChange::default() {
+        // The switches alone: nothing else is touched.
+        state.catalog.library(id).await.map(|found| found.map(|detail| (detail, false)))
+    } else {
+        state.catalog.change_library(id, change).await
+    };
+    let changed = match changed {
+        Ok(Some((detail, moved))) if !background.is_empty() => {
+            match state.catalog.set_library_background(id, background).await {
+                Ok(_) => {
+                    if background.previews == Some(true) {
+                        queue_previews(&state).await;
+                    }
+                    Ok(Some((detail, moved)))
+                }
+                Err(err) => Err(err),
+            }
+        }
+        other => other,
+    };
+    match changed {
         Ok(Some((detail, moved))) => {
             publish(&state, id);
             if looked_up_again {
@@ -1577,6 +1667,18 @@ pub(crate) fn invalid(field: &'static str, why: impl Into<Text>) -> Response {
 fn internal(err: &CatalogError) -> Response {
     tracing::error!("the libraries can't be read or written: {err}");
     ApiError::new(ErrorCode::Internal, "libraries.unreadable").into_response()
+}
+
+/// Queues seek previews' look through every location, as a library turns
+/// them on.
+async fn queue_previews(state: &AppState) {
+    if state.previews.get().is_none() {
+        return;
+    }
+    let every = playback::previews::EVERY_LOCATION;
+    if let Err(err) = state.jobs.queue(playback::previews::PREVIEWS, every, jobs::Class::Upkeep, false).await {
+        tracing::error!("seek previews can't be queued: {err}");
+    }
 }
 
 /// Tells clients a library was added, changed or removed.

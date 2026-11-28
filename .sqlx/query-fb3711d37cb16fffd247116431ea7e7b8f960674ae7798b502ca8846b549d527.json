@@ -1,0 +1,110 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT f.id AS \"file!: Uuid\", lib.id AS \"library!: Uuid\", lib.name AS \"library_name!\",\n                      l.root AS \"root!\", f.path AS \"path!\", p.error_code AS \"code!\", p.error AS \"said!\",\n                      p.made AS \"failed!\"\n               FROM previews p JOIN files f ON f.id = COALESCE(\n                       (SELECT o.id FROM files o JOIN locations ol ON ol.id = o.location_id\n                            JOIN libraries ob ON ob.id = ol.library_id\n                        WHERE o.id = p.failed_file AND o.fingerprint = p.fingerprint\n                            AND o.size = p.size AND o.missing_since IS NULL\n                            AND ob.kind IN ('movies', 'shows', 'videos')\n                            AND coalesce(json_extract(ob.settings, '$.background.previews'), 1) != 0),\n                       (SELECT o.id FROM files o JOIN locations ol ON ol.id = o.location_id\n                            JOIN libraries ob ON ob.id = ol.library_id\n                        WHERE o.fingerprint = p.fingerprint AND o.size = p.size\n                            AND o.missing_since IS NULL\n                            AND ob.kind IN ('movies', 'shows', 'videos')\n                            AND coalesce(json_extract(ob.settings, '$.background.previews'), 1) != 0\n                        ORDER BY o.id LIMIT 1))\n                   JOIN locations l ON l.id = f.location_id JOIN libraries lib ON lib.id = l.library_id\n               WHERE p.error_code IS NOT NULL AND lib.kind IN ('movies', 'shows', 'videos')\n                   AND coalesce(json_extract(lib.settings, '$.background.previews'), 1) != 0\n               ORDER BY p.made DESC, f.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "file!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "library!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "libraries",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "library_name!",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "libraries",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "root!",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "root"
+          }
+        }
+      },
+      {
+        "name": "path!",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "path"
+          }
+        }
+      },
+      {
+        "name": "code!",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "previews",
+            "name": "error_code"
+          }
+        }
+      },
+      {
+        "name": "said!",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "previews",
+            "name": "error"
+          }
+        }
+      },
+      {
+        "name": "failed!",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "previews",
+            "name": "made"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      true,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "fb3711d37cb16fffd247116431ea7e7b8f960674ae7798b502ca8846b549d527"
+}

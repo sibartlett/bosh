@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE quiet_hours SET from_hour = ?1, to_hour = ?2 WHERE id = 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "dd65f498d41fdcd651022f2662cced64689516fc201649cc1550c6bcbf45d95f"
+}

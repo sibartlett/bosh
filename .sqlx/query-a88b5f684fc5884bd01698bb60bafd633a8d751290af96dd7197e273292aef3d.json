@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT fingerprint AS \"fingerprint!: Vec<u8>\", size AS \"size!\" FROM previews WHERE error_code IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "fingerprint!: Vec<u8>",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "previews",
+            "name": "fingerprint"
+          }
+        }
+      },
+      {
+        "name": "size!",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "previews",
+            "name": "size"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "a88b5f684fc5884bd01698bb60bafd633a8d751290af96dd7197e273292aef3d"
+}

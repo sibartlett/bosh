@@ -211,6 +211,8 @@ struct Inner {
     autoplay: std::sync::OnceLock<Arc<dyn Autoplay>>,
     /// Told of each change to a queue.
     queue_listener: std::sync::OnceLock<QueueListener>,
+    /// Seek previews' sheets, served at sessions' keys.
+    previews: std::sync::OnceLock<Arc<crate::previews::Previews>>,
 }
 
 #[derive(Default)]
@@ -304,6 +306,9 @@ struct Shown {
 /// A part of the copy a session plays.
 #[derive(Debug, Clone, Default)]
 struct SessionPart {
+    /// Its file, for its seek previews; `None` for a part that isn't one
+    /// of the catalog's files.
+    file: Option<Uuid>,
     /// Where it starts in the copy's timeline, and how long it is, in
     /// milliseconds.
     start: i64,
@@ -517,6 +522,23 @@ pub struct Played {
     /// Up next's count, when the session picked up the queue its device
     /// left earlier: said once ("Your queue from earlier is still here").
     pub queue_kept: Option<usize>,
+    /// The copy's seek previews, once made; served at the stream's key as
+    /// [`preview_sheet`]s.
+    pub previews: Option<catalog::PreviewSet>,
+}
+
+/// The name, at a session's stream key, of sheet `n` of its seek previews.
+pub fn preview_sheet(n: i64) -> String {
+    format!("preview-{n}.jpg")
+}
+
+/// The sheet a name at a stream key is, if it's one.
+fn sheet_named(file: &str) -> Option<i64> {
+    let n = file.strip_prefix("preview-")?.strip_suffix(".jpg")?;
+    if n.is_empty() || n.len() > 6 || !n.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    n.parse().ok()
 }
 
 /// A part of the copy a session plays, in the copy's timeline.
@@ -784,6 +806,8 @@ pub enum StreamAnswer {
     /// those read so far (`complete` false), which the player asks for
     /// again.
     Subtitles { length: Option<u64>, complete: bool, body: BoxStream<'static, Result<Bytes, io::Error>> },
+    /// A sheet of the copy's seek previews, as JPEG.
+    Picture { body: Bytes },
 }
 
 /// How far a session's subtitles beside its stream have been read
@@ -954,6 +978,7 @@ impl Playback {
                 changes: tokio::sync::broadcast::channel(CHANGES_KEPT).0,
                 autoplay: std::sync::OnceLock::new(),
                 queue_listener: std::sync::OnceLock::new(),
+                previews: std::sync::OnceLock::new(),
             }),
         }
     }
@@ -1008,6 +1033,59 @@ impl Playback {
         if self.inner.queue_listener.set(listener).is_err() {
             tracing::warn!("playback's queue listener was set twice: the first stays");
         }
+    }
+
+    /// Serves seek previews' sheets from `previews` at sessions' keys, and
+    /// gives them in the play answer. Set once.
+    pub fn set_previews(&self, previews: Arc<crate::previews::Previews>) {
+        if self.inner.previews.set(previews).is_err() {
+            tracing::warn!("playback's seek previews were set twice: the first stay");
+        }
+    }
+
+    /// Seek previews, where the server makes them.
+    pub fn previews(&self) -> Option<Arc<crate::previews::Previews>> {
+        self.inner.previews.get().cloned()
+    }
+
+    /// The seek previews of a copy's parts: those of its one file, as a
+    /// copy of several gets none yet (playback.md#progress-and-markers).
+    async fn previews_of(&self, parts: &[SessionPart]) -> Option<catalog::PreviewSet> {
+        let [SessionPart { file: Some(file), .. }] = parts else { return None };
+        match self.inner.catalog.previews_of_file(*file).await {
+            Ok(set) => set,
+            Err(err) => {
+                tracing::warn!(file = %file, "a file's seek previews can't be read: {err}");
+                None
+            }
+        }
+    }
+
+    /// The live sessions playing one of `files` (a copy of that one file),
+    /// with their profiles and stream keys: those to tell of the file's
+    /// previews made a moment ago.
+    pub fn sessions_playing(&self, files: &[Uuid]) -> Vec<(Uuid, Uuid, String)> {
+        let state = self.state();
+        state
+            .sessions
+            .values()
+            .filter(|s| s.ended.is_none())
+            .filter(|s| matches!(s.parts.as_slice(), [SessionPart { file: Some(file), .. }] if files.contains(file)))
+            .map(|s| (s.id, s.profile, s.key.clone()))
+            .collect()
+    }
+
+    /// The seek previews a session's stream key gives, if its copy has them.
+    pub async fn previews_at(&self, key: &str) -> Option<catalog::PreviewSet> {
+        let parts = {
+            let state = self.state();
+            let session = state.keys.get(key).and_then(|id| state.sessions.get(id))?;
+            if session.ended.is_some() {
+                return None;
+            }
+            session.parts.clone()
+        };
+        self.previews_of(&parts).await
     }
 
     pub(crate) fn state_lock(&self) -> std::sync::MutexGuard<'_, State> {
@@ -1717,7 +1795,14 @@ impl Playback {
                 Some(Err(_)) => None,
             };
             sidecars.push(sidecar.is_some());
-            parts.push(SessionPart { start: 0, length: None, input, subtitle_file, subtitle_track: track });
+            parts.push(SessionPart {
+                file: Some(part.file),
+                start: 0,
+                length: None,
+                input,
+                subtitle_file,
+                subtitle_track: track,
+            });
         }
         let several = copy.parts.len() > 1;
         let (stream, lengths, adaptive, output) = match &decision.stream {
@@ -2024,6 +2109,7 @@ impl Playback {
             subtitle_tracks: Vec::new(),
             output: None,
             queue_kept: None,
+            previews: self.previews_of(&session.parts).await,
         };
         let mut played = played;
         let (hold, jobs) = match &session.stream {
@@ -2316,6 +2402,12 @@ impl Playback {
             });
             (session.stream.clone(), session.subtitles, session.parts.clone(), Cut(session.cut.subscribe()))
         };
+        if let Some(n) = sheet_named(file) {
+            let previews = self.inner.previews.get().ok_or(StreamError::NotFound)?;
+            let set = self.previews_of(&parts).await.ok_or(StreamError::NotFound)?;
+            let sheet = previews.sheet(&set, n).await.ok_or(StreamError::NotFound)?;
+            return Ok(StreamAnswer::Picture { body: Bytes::from(sheet) });
+        }
         if file == SUBTITLES_FILE {
             let Some(_) = subtitles.filter(|s| s.delivery == Delivery::Beside) else {
                 return Err(StreamError::NotFound);

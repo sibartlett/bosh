@@ -1,0 +1,955 @@
+//! Seek previews (scanning.md#seek-previews): sprite sheets for the seek
+//! bar, made by the transcoder in the background for each video file once,
+//! and kept by fingerprint in `generated/` (ops.md#the-data-folder): a set's
+//! sheets are `generated/ab/{fingerprint}-{size}/previews/0.jpg`, `1.jpg`…,
+//! `ab` the fingerprint's first byte in hex.
+//!
+//! The job ([`PREVIEWS`]) has three kinds of subject:
+//!
+//! - [`EVERY_LOCATION`], on a schedule every hour and when a location's
+//!   files are probed: queues each location with files to make previews
+//!   for, and lets go of sets no file has any more.
+//! - A location's id: its backlog, newest files first, in the Idle class, so
+//!   it waits while anything plays and for quiet hours (scanning.md#background-work),
+//!   unless an administrator asked for it now ([`Previews::make_now`]).
+//! - `{location}/{file}`: one file, as someone opened its title, in the
+//!   Waiting class, so it's made at once whatever the hour.
+//!
+//! Every job holds its location's disk, so a hard disk is read for one set
+//! at a time, and one of the transcoder's slots for previews. A set takes as
+//! long as its file takes to read; the job stops when asked, and ends the
+//! one under way, so the transcoder's slot is free for what stopped it.
+//!
+//! A file the transcoder can't make them for (it answers `failed`, or won't
+//! for want of a video) is marked with its reason and the transcoder's own
+//! words, and isn't tried again until it changes or an administrator says
+//! Try again. A file that can't be read now (offline, the transcoder away
+//! or timing out) is left for the next pass, and isn't the file's failure.
+
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::Duration;
+
+use catalog::{Catalog, CatalogError, PreviewFailure, PreviewKey, PreviewSet, PreviewsMade, ToPreview};
+use db::{Db, DbError};
+use integrations::Connections;
+use jobs::{BoxFuture, Claim, Class, Done, Handler, JobCx, JobError, Jobs, Schedule};
+use sources_api::{Locator, Reader, SourceError, SourcePath};
+use tokio::sync::broadcast;
+use transcoder_api::TrickplayInfo;
+use uuid::Uuid;
+
+use crate::transcoder::{Transcoder, TranscoderError, Transcoders};
+
+/// The job that makes seek previews; its subject is [`EVERY_LOCATION`], a
+/// location's id, or `{location}/{file}`.
+pub const PREVIEWS: &str = "playback.previews";
+/// The subject of the job that queues every location with previews to make.
+pub const EVERY_LOCATION: &str = "all";
+/// How often every location is looked through for previews to make.
+pub const PREVIEWS_EVERY: Duration = Duration::from_secs(60 * 60);
+/// The one width made, for every client (scanning.md#seek-previews).
+pub const WIDTH: u32 = 320;
+/// The transcoder's slots for previews: a job holds one while it makes a
+/// set. Two at most, so a title someone opened needn't wait for the
+/// backlog's set; as many as the transcoder makes at once, so one opened
+/// takes the backlog's slot rather than waiting in the transcoder behind it
+/// ([`Previews::follow_transcoders`]).
+pub const TRANSCODER_SLOTS: u32 = 2;
+/// The resource of those slots.
+pub const TRANSCODER_SLOT: &str = "transcoder.previews";
+/// Files read from the catalog at a time.
+const PAGE: u32 = 32;
+/// Transcoder errors in a row (not about a file) that end a pass.
+const TROUBLE_IN_A_ROW: u32 = 3;
+/// Sheets in a set at most: a set ten days long at one every 10 seconds.
+const SHEETS_AT_MOST: u32 = 1000;
+/// How soon a file asked for at once looks again when another job was
+/// making its set.
+const BUSY_LOOK: Duration = Duration::from_secs(30);
+/// How often a set being made looks whether it should stop.
+const STOP_LOOK: Duration = Duration::from_millis(500);
+/// Files that get previews made at once are told about in at most this
+/// many changes before a slow listener misses some.
+const MADE_KEPT: usize = 64;
+
+/// Makes seek previews, runs [`PREVIEWS`] jobs, and keeps their sheets.
+pub struct Previews {
+    context: context::Context,
+    db: Db,
+    catalog: Catalog,
+    connections: Connections,
+    transcoders: Transcoders,
+    /// `generated/`.
+    dir: PathBuf,
+    jobs: OnceLock<Jobs>,
+    /// An administrator asked for the backlog now (Make them now), until
+    /// it's done, they go back to quiet hours, or the server restarts.
+    now: AtomicBool,
+    /// The files being made now, with why.
+    making: Mutex<HashMap<Uuid, Making>>,
+    /// The sets being made now: a set two locations' files share is made
+    /// by one job at a time, and isn't tidied away meanwhile.
+    keys: Mutex<HashSet<PreviewKey>>,
+    /// Sets made since the start, and as many at the last look while Make
+    /// them now runs: one that made none ends it.
+    sets_made: AtomicU64,
+    /// Sets made at the look since which none has been, and when that look
+    /// was (milliseconds since 1970).
+    last_look: Mutex<Option<(u64, i64)>>,
+    /// Files that have previews now, made a moment ago.
+    made: broadcast::Sender<Vec<Uuid>>,
+}
+
+/// A file being made now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Making {
+    pub file: Uuid,
+    /// Someone opened its title: it goes first, whatever the hour.
+    pub opened: bool,
+    /// Since when (milliseconds since 1970).
+    pub since: i64,
+}
+
+/// What a pass did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PreviewsRun {
+    pub made: usize,
+    pub failed: usize,
+    /// Left for later: not readable now, changed meanwhile, or only
+    /// through the read proxy.
+    pub skipped: usize,
+    /// It stopped early, as asked.
+    pub stopped: bool,
+    /// A file's set was being made by another job: one asked for at once
+    /// looks again shortly, in case that job stops before it's done.
+    pub busy: bool,
+}
+
+/// Why a pass stopped before its end.
+#[derive(Debug, thiserror::Error)]
+pub enum PreviewsError {
+    #[error(transparent)]
+    Catalog(#[from] CatalogError),
+    #[error("the transcoder isn't running")]
+    NoTranscoder,
+    #[error("the transcoder makes no seek previews")]
+    NoTrickplay,
+    #[error(transparent)]
+    Transcoder(#[from] TranscoderError),
+    #[error("the sheets can't be kept: {0}")]
+    Disk(#[from] std::io::Error),
+}
+
+/// What became of one file.
+enum Outcome {
+    Made,
+    Failed,
+    Skipped,
+    Stopped,
+}
+
+/// A job's subject, read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Subject {
+    Every,
+    Location(Uuid),
+    File { location: Uuid, file: Uuid },
+}
+
+impl Subject {
+    fn parse(subject: &str) -> Option<Self> {
+        if subject == EVERY_LOCATION {
+            return Some(Self::Every);
+        }
+        match subject.split_once('/') {
+            Some((location, file)) => Some(Self::File { location: location.parse().ok()?, file: file.parse().ok()? }),
+            None => Some(Self::Location(subject.parse().ok()?)),
+        }
+    }
+}
+
+/// The subject of a job making one file's previews.
+pub fn file_subject(location: Uuid, file: Uuid) -> String {
+    format!("{location}/{file}")
+}
+
+impl Previews {
+    /// Previews kept in `dir` (`generated/`).
+    pub fn new(
+        context: context::Context,
+        db: Db,
+        catalog: Catalog,
+        connections: Connections,
+        transcoders: Transcoders,
+        dir: PathBuf,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            context,
+            db,
+            catalog,
+            connections,
+            transcoders,
+            dir,
+            jobs: OnceLock::new(),
+            now: AtomicBool::new(false),
+            making: Mutex::new(HashMap::new()),
+            keys: Mutex::new(HashSet::new()),
+            sets_made: AtomicU64::new(0),
+            last_look: Mutex::new(None),
+            made: broadcast::channel(MADE_KEPT).0,
+        })
+    }
+
+    /// The queue it queues its locations' jobs in, once it's built.
+    pub fn set_jobs(&self, jobs: Jobs) {
+        let _ = self.jobs.set(jobs);
+    }
+
+    /// The schedule that looks through every location for previews to make.
+    pub fn schedule() -> Schedule {
+        Schedule {
+            name: PREVIEWS.to_owned(),
+            every: PREVIEWS_EVERY,
+            kind: PREVIEWS,
+            subject: EVERY_LOCATION.to_owned(),
+            class: Class::Upkeep,
+        }
+    }
+
+    /// Where a set's sheets are kept.
+    pub fn folder(&self, key: &PreviewKey) -> PathBuf {
+        let name = key.folder();
+        self.dir.join(name.get(..2).unwrap_or("00")).join(name).join("previews")
+    }
+
+    /// The sheet `n` of a set, as kept: `None` when there's no such sheet.
+    pub async fn sheet(&self, set: &PreviewSet, n: i64) -> Option<Vec<u8>> {
+        if n < 0 || n >= set.sheets {
+            return None;
+        }
+        tokio::fs::read(self.folder(&set.key).join(format!("{n}.jpg"))).await.ok()
+    }
+
+    /// Files that have previews now, as each set is made: a session playing
+    /// one gains them partway (playback.md#progress-and-markers).
+    pub fn made(&self) -> broadcast::Receiver<Vec<Uuid>> {
+        self.made.subscribe()
+    }
+
+    /// The files being made now.
+    pub fn making(&self) -> Vec<Making> {
+        let mut making: Vec<Making> =
+            self.making.lock().unwrap_or_else(PoisonError::into_inner).values().copied().collect();
+        making.sort_by_key(|m| (m.since, m.file));
+        making
+    }
+
+    /// Whether an administrator asked for the backlog now.
+    pub fn asked_now(&self) -> bool {
+        self.now.load(Ordering::Relaxed)
+    }
+
+    /// The transcoder's version of previews, if one is running that makes
+    /// them.
+    pub fn version(&self) -> Option<u32> {
+        self.transcoders.current().map(|t| t.trickplay_version()).filter(|v| *v > 0)
+    }
+
+    /// Makes the backlog now, rather than in quiet hours (Make them now):
+    /// every library's, still waiting while anything plays, until it's
+    /// done, [`Previews::back_to_quiet_hours`], or a restart.
+    pub async fn make_now(&self, jobs: &Jobs) -> Result<(), PreviewsError> {
+        *self.last_look.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        self.now.store(true, Ordering::Relaxed);
+        jobs.set_soon(PREVIEWS, true).await.map_err(db_error)?;
+        // Every location with work, now rather than at the next hour.
+        jobs.queue(PREVIEWS, EVERY_LOCATION, Class::Upkeep, false).await.map_err(db_error)?;
+        Ok(())
+    }
+
+    /// Back to quiet hours: the backlog waits for them again.
+    pub async fn back_to_quiet_hours(&self, jobs: &Jobs) -> Result<(), PreviewsError> {
+        self.now.store(false, Ordering::Relaxed);
+        jobs.set_soon(PREVIEWS, false).await.map_err(db_error)?;
+        Ok(())
+    }
+
+    /// At start: Make them now ends with a restart, so jobs left marked
+    /// soon by it wait for quiet hours again.
+    pub async fn forget_now(&self, jobs: &Jobs) -> Result<(), DbError> {
+        self.now.store(false, Ordering::Relaxed);
+        jobs.set_soon(PREVIEWS, false).await.map(drop)
+    }
+
+    /// Someone opened `work` (its page, or playing it): its files' previews
+    /// are made at once, whatever the hour, if they aren't yet.
+    pub async fn opened(&self, work: Uuid) -> Result<(), PreviewsError> {
+        self.opened_only(work, None).await
+    }
+
+    /// As [`Previews::opened`], but only `files` of it: those of the copies
+    /// the one who opened it may play.
+    pub async fn opened_only(&self, work: Uuid, files: Option<&[Uuid]>) -> Result<(), PreviewsError> {
+        let Some(jobs) = self.jobs.get() else { return Ok(()) };
+        let Some(version) = self.version() else { return Ok(()) };
+        for (location, file) in self.catalog.work_files_to_preview(work, version).await? {
+            if files.is_some_and(|only| !only.contains(&file)) {
+                continue;
+            }
+            jobs.queue(PREVIEWS, &file_subject(location, file), Class::Waiting, true).await.map_err(db_error)?;
+        }
+        Ok(())
+    }
+
+    /// Try again for a file previews couldn't be made for: made at once.
+    /// Whether it had failed.
+    pub async fn try_again(&self, jobs: &Jobs, file: Uuid) -> Result<bool, PreviewsError> {
+        if !self.catalog.forget_preview_failure(file).await? {
+            return Ok(false);
+        }
+        let version = self.version().unwrap_or(1);
+        if let Some(found) = self.catalog.file_to_preview(file, version).await? {
+            jobs.queue(PREVIEWS, &file_subject(found.location, found.id), Class::Waiting, true)
+                .await
+                .map_err(db_error)?;
+        }
+        Ok(true)
+    }
+
+    /// Queues the backlog of `locations`, as their files are probed.
+    pub async fn queue_locations(&self, jobs: &Jobs, locations: &[Uuid]) -> Result<(), DbError> {
+        let soon = self.asked_now();
+        for location in locations {
+            jobs.queue(PREVIEWS, &location.to_string(), Class::Idle, soon).await?;
+        }
+        Ok(())
+    }
+
+    /// Removes the previews made for `library`'s files, but those another
+    /// library with them on uses: the bytes freed.
+    pub async fn remove_for_library(&self, library: Uuid) -> Result<i64, PreviewsError> {
+        let (keys, bytes) = self.catalog.forget_library_previews(library).await?;
+        for key in &keys {
+            self.remove_sheets(key).await;
+        }
+        Ok(bytes)
+    }
+
+    /// Lets go of sets no file has any more, and their sheets; and of sets
+    /// whose sheets are gone (a restore leaves them out, ops.md#backups),
+    /// so they're made again. How many sets went.
+    pub async fn tidy(&self) -> Result<usize, PreviewsError> {
+        let keys = self.catalog.forget_unused_previews().await?;
+        for key in &keys {
+            self.remove_sheets(key).await;
+        }
+        let mut missing = Vec::new();
+        for key in self.catalog.made_preview_keys().await? {
+            // One being made again is between its folders.
+            if self.keys.lock().unwrap_or_else(PoisonError::into_inner).contains(&key) {
+                continue;
+            }
+            if !tokio::fs::try_exists(self.folder(&key)).await.unwrap_or(true) {
+                missing.push(key);
+            }
+        }
+        if !missing.is_empty() {
+            tracing::info!(sets = missing.len(), "seek previews whose sheets are gone are made again");
+            self.catalog.forget_previews(&missing).await?;
+        }
+        Ok(keys.len())
+    }
+
+    async fn remove_sheets(&self, key: &PreviewKey) {
+        let folder = self.folder(key);
+        match tokio::fs::remove_dir_all(&folder).await {
+            Ok(()) => {}
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => tracing::warn!(folder = %folder.display(), "seek previews can't be removed: {err}"),
+        }
+        // The fingerprint's folder, and its first byte's, once nothing else
+        // is in them (chapter pictures, later, are kept beside).
+        if let Some(parent) = folder.parent() {
+            let _ = tokio::fs::remove_dir(parent).await;
+            if let Some(grand) = parent.parent() {
+                let _ = tokio::fs::remove_dir(grand).await;
+            }
+        }
+    }
+
+    /// Queues every location with previews to make, and tidies.
+    async fn every_location(&self) -> Result<(), PreviewsError> {
+        if let Some(version) = self.version()
+            && let Some(jobs) = self.jobs.get()
+        {
+            let locations = self.catalog.locations_to_preview(version).await?;
+            // Make them now ends with the backlog, or once an hour has made
+            // none and nothing is being made: what's left is files skipped
+            // every pass (offline, timing out), which wait for quiet hours.
+            // Time while anything plays doesn't count: the backlog waits then.
+            let made = self.sets_made.load(Ordering::Relaxed);
+            let now = now_ms(&self.context);
+            let (playing, _) = jobs.gates();
+            let stalled = {
+                let mut last = self.last_look.lock().unwrap_or_else(PoisonError::into_inner);
+                match *last {
+                    Some((before, since)) if self.asked_now() && before == made && !playing => {
+                        // An hour's looks are an hour apart as queued, give
+                        // or take the queue's turn: a minute's grace.
+                        let hour = i64::try_from(PREVIEWS_EVERY.as_millis()).unwrap_or(i64::MAX) - 60_000;
+                        self.making().is_empty() && now.saturating_sub(since) >= hour
+                    }
+                    _ => {
+                        *last = self.asked_now().then_some((made, now));
+                        false
+                    }
+                }
+            };
+            if (locations.is_empty() || stalled) && self.now.swap(false, Ordering::Relaxed) {
+                jobs.set_soon(PREVIEWS, false).await.map_err(db_error)?;
+            }
+            self.queue_locations(jobs, &locations).await.map_err(db_error)?;
+        }
+        match self.tidy().await {
+            Ok(0) => {}
+            Ok(gone) => tracing::info!(sets = gone, "seek previews no file has any more were removed"),
+            Err(err) => tracing::warn!("seek previews no file has any more can't be removed: {err}"),
+        }
+        Ok(())
+    }
+
+    /// Makes a location's backlog, the newest files first, from where it
+    /// stopped (`before`), or one file.
+    async fn make(&self, job: &JobCx, subject: Subject) -> Result<(PreviewsRun, Option<Uuid>), PreviewsError> {
+        let transcoder = self.transcoders.current().ok_or(PreviewsError::NoTranscoder)?;
+        let version = transcoder.trickplay_version();
+        if version == 0 {
+            return Err(PreviewsError::NoTrickplay);
+        }
+        let mut run = PreviewsRun::default();
+        let mut trouble = 0;
+        match subject {
+            Subject::Every => {}
+            Subject::File { file, .. } => {
+                if let Some(found) = self.catalog.file_to_preview(file, version).await? {
+                    self.one(job, &transcoder, &found, version, true, &mut run, &mut trouble).await?;
+                }
+            }
+            Subject::Location(location) => {
+                let mut before = job.checkpoint.as_deref().and_then(|c| Uuid::from_slice(c).ok());
+                loop {
+                    let files = self.catalog.files_to_preview(location, version, before, PAGE).await?;
+                    let Some(last) = files.last() else { break };
+                    let last = last.id;
+                    for file in &files {
+                        if job.should_stop() || self.out_of_hours() {
+                            run.stopped = true;
+                            return Ok((run, Some(file.id)));
+                        }
+                        // Read again: its library's switch may have gone
+                        // off since the page was read.
+                        let Some(file) = self.catalog.file_to_preview(file.id, version).await? else { continue };
+                        self.one(job, &transcoder, &file, version, false, &mut run, &mut trouble).await?;
+                        if run.stopped {
+                            return Ok((run, Some(file.id)));
+                        }
+                    }
+                    before = Some(last);
+                }
+            }
+        }
+        Ok((run, None))
+    }
+
+    /// Quiet hours ended, and the backlog wasn't asked for now: a backlog's
+    /// job stops at its next file, and waits for them again.
+    fn out_of_hours(&self) -> bool {
+        let Some(jobs) = self.jobs.get() else { return false };
+        let (_, quiet) = jobs.gates();
+        !quiet && !self.asked_now()
+    }
+
+    /// Makes one file's previews, and keeps them, or why they can't be.
+    #[allow(clippy::too_many_arguments)]
+    async fn one(
+        &self,
+        job: &JobCx,
+        transcoder: &Transcoder,
+        file: &ToPreview,
+        version: u32,
+        opened: bool,
+        run: &mut PreviewsRun,
+        trouble: &mut u32,
+    ) -> Result<(), PreviewsError> {
+        let Some(input) = self.input(file).await else {
+            run.skipped += 1;
+            return Ok(());
+        };
+        // Another job is making the set its fingerprint shares.
+        let key = file.key();
+        if !self.keys.lock().unwrap_or_else(PoisonError::into_inner).insert(key.clone()) {
+            run.skipped += 1;
+            run.busy = true;
+            return Ok(());
+        }
+        let since = now_ms(&self.context);
+        self.making
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(file.id, Making { file: file.id, opened, since });
+        let outcome = self.made_or_not(job, transcoder, file, &input, version).await;
+        self.making.lock().unwrap_or_else(PoisonError::into_inner).remove(&file.id);
+        self.keys.lock().unwrap_or_else(PoisonError::into_inner).remove(&key);
+        match outcome {
+            Ok(Outcome::Made) => {
+                *trouble = 0;
+                run.made += 1;
+            }
+            Ok(Outcome::Failed) => {
+                *trouble = 0;
+                run.failed += 1;
+            }
+            Ok(Outcome::Skipped) => {
+                *trouble = 0;
+                run.skipped += 1;
+            }
+            Ok(Outcome::Stopped) => run.stopped = true,
+            Err(err) => {
+                // The transcoder in trouble (it went, it's busy): the file
+                // waits, and a few in a row end the pass.
+                run.skipped += 1;
+                *trouble += 1;
+                tracing::warn!(file = %file.id, "seek previews can't be made now: {err}");
+                if *trouble >= TROUBLE_IN_A_ROW || self.transcoders.current().is_none() {
+                    return Err(err);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    async fn made_or_not(
+        &self,
+        job: &JobCx,
+        transcoder: &Transcoder,
+        file: &ToPreview,
+        input: &str,
+        version: u32,
+    ) -> Result<Outcome, PreviewsError> {
+        // Stopped, the request is dropped, which ends the transcoder's run:
+        // the slot is free for what stopped it, and the set is made again
+        // from its start next time.
+        let making = transcoder.trickplay(input, WIDTH);
+        tokio::pin!(making);
+        let answer = loop {
+            tokio::select! {
+                answer = &mut making => break answer,
+                () = tokio::time::sleep(STOP_LOOK) => {
+                    if job.should_stop() || (!opened_now(job) && self.out_of_hours()) {
+                        return Ok(Outcome::Stopped);
+                    }
+                }
+            }
+        };
+        let key = file.key();
+        let info = match answer {
+            Ok(info) => info,
+            // FFmpeg couldn't read it: damaged. Trying again finds the
+            // same, until it changes or an administrator asks.
+            Err(TranscoderError::Refused { status: 500, code, message }) if code == "ffmpeg_failed" => {
+                return self.failed(file, version, PreviewFailure::Unreadable, &message).await;
+            }
+            // It won't: no video, no length.
+            Err(TranscoderError::Refused { status: 400, code, message }) if code == "bad_request" => {
+                return self.failed(file, version, PreviewFailure::Refused, &message).await;
+            }
+            Err(err @ TranscoderError::Unreadable(_)) => {
+                return self.failed(file, version, PreviewFailure::AnswerUnreadable, &err.to_string()).await;
+            }
+            // Gone since the scan, a share asleep, a run that timed out or
+            // failed for the transcoder's own reasons: tried next pass.
+            Err(TranscoderError::Refused { status: 404 | 500 | 504, code, message }) => {
+                tracing::info!(file = %file.id, path = %file.path, "seek previews can't be made now: {code}: {message}");
+                return Ok(Outcome::Skipped);
+            }
+            Err(err) => return Err(err.into()),
+        };
+        let room = u64::from(info.sheets) * u64::from(info.columns) * u64::from(info.rows);
+        if info.columns == 0
+            || info.rows == 0
+            || info.sheets == 0
+            || info.sheets > SHEETS_AT_MOST
+            || info.count == 0
+            || u64::from(info.count) > room
+            || info.interval_ms <= 0
+            || info.width == 0
+            || info.height == 0
+        {
+            let said = format!(
+                "the transcoder made {} thumbnails of {}×{} every {} ms on {} sheets of {}×{}",
+                info.count, info.width, info.height, info.interval_ms, info.sheets, info.columns, info.rows
+            );
+            return self.failed(file, version, PreviewFailure::AnswerUnreadable, &said).await;
+        }
+        let bytes = match self.keep(transcoder, &key, &info).await {
+            Ok(bytes) => bytes,
+            Err(PreviewsError::Transcoder(TranscoderError::Refused { status: 404, .. })) => {
+                // Its sheets went before they were fetched (another server's
+                // fetch, or the transcoder's tidying): made again next pass.
+                return Ok(Outcome::Skipped);
+            }
+            Err(err) => return Err(err),
+        };
+        let made = PreviewsMade {
+            version: info.version.max(version),
+            width: i64::from(info.width),
+            height: i64::from(info.height),
+            interval_ms: info.interval_ms,
+            columns: i64::from(info.columns),
+            rows: i64::from(info.rows),
+            count: i64::from(info.count),
+            sheets: i64::from(info.sheets),
+            bytes,
+        };
+        let files = self.catalog.previews_made(&key, &made).await?;
+        self.sets_made.fetch_add(1, Ordering::Relaxed);
+        tracing::info!(file = %file.id, sheets = info.sheets, bytes, "seek previews were made");
+        let _ = self.made.send(files);
+        Ok(Outcome::Made)
+    }
+
+    /// Fetches a set's sheets into its folder, in place of what was there:
+    /// the bytes written.
+    async fn keep(
+        &self,
+        transcoder: &Transcoder,
+        key: &PreviewKey,
+        info: &TrickplayInfo,
+    ) -> Result<i64, PreviewsError> {
+        let folder = self.folder(key);
+        let part = folder.with_extension("part");
+        let _ = tokio::fs::remove_dir_all(&part).await;
+        tokio::fs::create_dir_all(&part).await?;
+        let mut bytes: i64 = 0;
+        for n in 0..info.sheets {
+            let sheet = match transcoder.trickplay_sheet(&info.id, n).await {
+                Ok(sheet) => sheet,
+                Err(err) => {
+                    let _ = tokio::fs::remove_dir_all(&part).await;
+                    return Err(err.into());
+                }
+            };
+            if let Err(err) = tokio::fs::write(part.join(format!("{n}.jpg")), &sheet).await {
+                let _ = tokio::fs::remove_dir_all(&part).await;
+                return Err(err.into());
+            }
+            // Measured as written, never estimated.
+            bytes = bytes.saturating_add(i64::try_from(sheet.len()).unwrap_or(i64::MAX));
+        }
+        match tokio::fs::remove_dir_all(&folder).await {
+            Ok(()) => {}
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => {
+                let _ = tokio::fs::remove_dir_all(&part).await;
+                return Err(err.into());
+            }
+        }
+        if let Err(err) = tokio::fs::rename(&part, &folder).await {
+            let _ = tokio::fs::remove_dir_all(&part).await;
+            return Err(err.into());
+        }
+        Ok(bytes)
+    }
+
+    async fn failed(
+        &self,
+        file: &ToPreview,
+        version: u32,
+        why: PreviewFailure,
+        said: &str,
+    ) -> Result<Outcome, PreviewsError> {
+        tracing::warn!(file = %file.id, path = %file.path, code = why.code(), "seek previews can't be made: {said}");
+        self.catalog.previews_failed(&file.key(), file.id, version, why, said).await?;
+        // An older transcoder's set, if there was one, goes with it.
+        self.remove_sheets(&file.key()).await;
+        Ok(Outcome::Failed)
+    }
+
+    /// Where the transcoder reads a file: its path on disk. The transcoder
+    /// makes previews only from files it can open, so a file it reads
+    /// through an address (a `.strm` copy, a source server's) gets none yet.
+    async fn input(&self, file: &ToPreview) -> Option<String> {
+        let open = self.connections.get(file.connection)?;
+        let backend = sources_api::source_of(open.as_ref())?;
+        let (Ok(source), Ok(path)) = (backend.at(&file.root), SourcePath::new(&file.path)) else { return None };
+        match source.locate(&path, Reader::Transcoder).await {
+            Ok(Locator::Path(path)) => path.into_os_string().into_string().ok(),
+            Ok(_) => None,
+            Err(SourceError::NotFound | SourceError::Offline(_)) => None,
+            Err(err) => {
+                tracing::warn!(file = %file.id, "a file can't be located for the transcoder: {err}");
+                None
+            }
+        }
+    }
+
+    /// The server's quiet hours as set: `None` while they're learned.
+    pub async fn quiet_hours(&self) -> Result<Option<(u8, u8)>, DbError> {
+        let row = sqlx::query!("SELECT from_hour, to_hour FROM quiet_hours WHERE id = 1")
+            .fetch_optional(self.db.read())
+            .await?;
+        Ok(row.and_then(|r| match (r.from_hour, r.to_hour) {
+            (Some(from), Some(to)) => Some((u8::try_from(from).ok()?, u8::try_from(to).ok()?)),
+            _ => None,
+        }))
+    }
+
+    /// Sets the server's quiet hours, from and to (`to` not included, on
+    /// the server's clock), or learns them from when things play (`None`).
+    pub async fn set_quiet_hours(&self, hours: Option<(u8, u8)>) -> Result<(), DbError> {
+        let (from, to) = match hours {
+            Some((from, to)) => (Some(i64::from(from % 24)), Some(i64::from(to % 24))),
+            None => (None, None),
+        };
+        let mut tx = self.db.write().await?;
+        sqlx::query!("UPDATE quiet_hours SET from_hour = ?1, to_hour = ?2 WHERE id = 1", from, to)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Quiet hours learned from when things play: the four in a row in
+    /// which the fewest plays started over the last 30 days, on the
+    /// server's clock; 2:00 to 6:00 AM until anything has played.
+    pub async fn learned_quiet_hours(&self, now_ms: i64, zone: &context::Zone) -> Result<(u8, u8), DbError> {
+        let since = now_ms.saturating_sub(LEARNED_OVER.as_millis() as i64);
+        let started = sqlx::query_scalar!("SELECT started FROM history WHERE started >= ?1", since)
+            .fetch_all(self.db.read())
+            .await?;
+        let mut plays = [0u64; 24];
+        for at in started {
+            if let Some(hour) = hour_at(at, zone) {
+                plays[usize::from(hour)] += 1;
+            }
+        }
+        Ok(quietest(&plays))
+    }
+
+    /// Whether `now_ms` is in quiet hours, and the hours: the
+    /// administrator's, or learned.
+    pub async fn in_quiet_hours(&self, now_ms: i64, zone: &context::Zone) -> Result<(bool, (u8, u8)), DbError> {
+        let hours = match self.quiet_hours().await? {
+            Some(hours) => hours,
+            None => self.learned_quiet_hours(now_ms, zone).await?,
+        };
+        let hour = hour_at(now_ms, zone).unwrap_or(0);
+        Ok((within(hour, hours), hours))
+    }
+
+    /// Tells the queue whether it's quiet hours now: before it first runs,
+    /// so what's queued doesn't start in the day.
+    pub async fn tell_quiet_hours(&self, jobs: &Jobs, context: &context::Context) {
+        let now = now_ms(context);
+        match self.in_quiet_hours(now, &context.zone()).await {
+            Ok((quiet, _)) => jobs.quiet_hours(quiet),
+            Err(err) => tracing::warn!("quiet hours can't be read: {err}"),
+        }
+    }
+
+    /// Sizes the queue's transcoder slots for previews to what the running
+    /// transcoder makes at once (at most [`TRANSCODER_SLOTS`]), as it
+    /// comes and goes, until the transcoder's watch ends.
+    pub async fn follow_transcoders(self: Arc<Self>, jobs: Jobs) {
+        let mut changes = self.transcoders.changes();
+        loop {
+            let runs = changes.borrow_and_update().as_ref().map_or(1, Transcoder::trickplay_runs);
+            jobs.set_capacity(TRANSCODER_SLOT, runs.clamp(1, TRANSCODER_SLOTS));
+            if changes.changed().await.is_err() {
+                return;
+            }
+        }
+    }
+
+    /// Tells the queue whether it's quiet hours, every minute, until
+    /// `stopping`.
+    pub async fn follow_quiet_hours(
+        self: Arc<Self>,
+        jobs: Jobs,
+        context: context::Context,
+        mut stopping: tokio::sync::watch::Receiver<bool>,
+    ) {
+        loop {
+            self.tell_quiet_hours(&jobs, &context).await;
+            tokio::select! {
+                () = tokio::time::sleep(Duration::from_secs(60)) => {}
+                _ = stopping.wait_for(|&stop| stop) => return,
+            }
+        }
+    }
+}
+
+/// How far back plays are counted to learn quiet hours.
+const LEARNED_OVER: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+/// Quiet hours learned are this many in a row.
+const LEARNED_HOURS: u8 = 4;
+/// Where learned hours start when nothing has played: 2:00 AM.
+const LEARNED_DEFAULT_FROM: u8 = 2;
+
+/// The hour of the day at `ms` on `zone`'s clock.
+pub fn hour_at(ms: i64, zone: &context::Zone) -> Option<u8> {
+    let at = jiff::Timestamp::from_millisecond(ms).ok()?;
+    u8::try_from(at.to_zoned_datetime(zone.tz().clone()).hour()).ok()
+}
+
+/// Whether `hour` is from `from` until `to` (not included), across
+/// midnight if `to` comes first.
+pub fn within(hour: u8, (from, to): (u8, u8)) -> bool {
+    if from == to {
+        return false;
+    }
+    if from < to { hour >= from && hour < to } else { hour >= from || hour < to }
+}
+
+/// The [`LEARNED_HOURS`] hours in a row with the fewest plays, nearest to
+/// 2:00 AM among equals: from and to.
+pub fn quietest(plays: &[u64; 24]) -> (u8, u8) {
+    let mut best = (u64::MAX, u8::MAX, LEARNED_DEFAULT_FROM);
+    for from in 0..24u8 {
+        let sum: u64 = (0..LEARNED_HOURS).map(|i| plays[usize::from((from + i) % 24)]).sum();
+        // Hours from 2:00 AM, going round: 2 is nearest, 1 the furthest.
+        let distance = (from + 24 - LEARNED_DEFAULT_FROM) % 24;
+        if (sum, distance) < (best.0, best.1) {
+            best = (sum, distance, from);
+        }
+    }
+    (best.2, (best.2 + LEARNED_HOURS) % 24)
+}
+
+fn now_ms(context: &context::Context) -> i64 {
+    context
+        .clock()
+        .now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+}
+
+/// A job making the file of a title someone opened, which goes on
+/// whatever the hour.
+fn opened_now(job: &JobCx) -> bool {
+    matches!(Subject::parse(&job.subject), Some(Subject::File { .. }))
+}
+
+fn db_error(err: DbError) -> PreviewsError {
+    PreviewsError::Catalog(CatalogError::Write(err))
+}
+
+impl Handler for Previews {
+    fn kind(&self) -> &'static str {
+        PREVIEWS
+    }
+
+    /// A location's backlog and a file's hold the location's disk, so a
+    /// hard disk is read for one set at once, and one of the transcoder's
+    /// slots; looking through every location holds only itself.
+    fn claims(&self, subject: &str) -> Vec<Claim> {
+        match Subject::parse(subject) {
+            Some(Subject::Location(location) | Subject::File { location, .. }) => {
+                vec![Claim::new(format!("disk.{location}"), 1), Claim::new(TRANSCODER_SLOT, 1)]
+            }
+            Some(Subject::Every) | None => vec![Claim::new(PREVIEWS, 1)],
+        }
+    }
+
+    fn run<'a>(&'a self, job: JobCx) -> BoxFuture<'a, Result<Done, JobError>> {
+        Box::pin(async move {
+            let Some(subject) = Subject::parse(&job.subject) else {
+                return Err(JobError::give_up("the subject isn't a location's or a file's"));
+            };
+            if subject == Subject::Every {
+                return match self.every_location().await {
+                    Ok(()) => Ok(Done::Finished),
+                    Err(err) => Err(JobError::retry(err.to_string())),
+                };
+            }
+            let (run, from) = match self.make(&job, subject).await {
+                Ok(done) => done,
+                // The schedule looks again when one is up: no failure.
+                Err(err @ (PreviewsError::NoTranscoder | PreviewsError::NoTrickplay)) => {
+                    tracing::debug!("no seek previews are made: {err}");
+                    return Ok(Done::Finished);
+                }
+                Err(err) => return Err(JobError::retry(err.to_string())),
+            };
+            if run.made + run.failed > 0 {
+                tracing::info!(
+                    subject = %job.subject,
+                    made = run.made,
+                    failed = run.failed,
+                    skipped = run.skipped,
+                    "seek previews were made"
+                );
+            }
+            if run.busy && opened_now(&job) && !run.stopped {
+                return Ok(Done::After(BUSY_LOOK));
+            }
+            if run.stopped {
+                // Goes on from the file it stopped at, which is made again.
+                let checkpoint = from.map(|f| Uuid::from_u128(f.as_u128().saturating_add(1)));
+                job.checkpoint(checkpoint.as_ref().map_or(&[][..], |c| c.as_bytes())).await?;
+                return Ok(Done::Stopped);
+            }
+            Ok(Done::Finished)
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn subjects_are_read() {
+        let (location, file) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        assert_eq!(Subject::parse("all"), Some(Subject::Every));
+        assert_eq!(Subject::parse(&location.to_string()), Some(Subject::Location(location)));
+        assert_eq!(Subject::parse(&file_subject(location, file)), Some(Subject::File { location, file }));
+        assert_eq!(Subject::parse("nonsense"), None);
+        assert_eq!(Subject::parse("a/b"), None);
+    }
+
+    #[test]
+    fn hours_go_round_midnight() {
+        assert!(within(2, (2, 6)));
+        assert!(!within(6, (2, 6)));
+        assert!(within(23, (22, 3)));
+        assert!(within(1, (22, 3)));
+        assert!(!within(12, (22, 3)));
+        assert!(!within(4, (4, 4)), "no hours");
+    }
+
+    #[test]
+    fn the_quietest_hours_are_learned_and_2_am_wins_ties() {
+        assert_eq!(quietest(&[0; 24]), (2, 6), "nothing played");
+        let mut plays = [5u64; 24];
+        for hour in [9, 10, 11, 12] {
+            plays[hour] = 0;
+        }
+        assert_eq!(quietest(&plays), (9, 13));
+        let mut plays = [5u64; 24];
+        for hour in [22, 23, 0, 1] {
+            plays[hour] = 1;
+        }
+        assert_eq!(quietest(&plays), (22, 2), "across midnight");
+    }
+
+    #[test]
+    fn the_hour_is_on_the_servers_clock() {
+        let zone = context::Zone::named("America/New_York").unwrap();
+        // 2026-11-28 07:30 UTC is 2:30 AM in New York.
+        assert_eq!(hour_at(1_795_851_000_000, &zone), Some(2));
+    }
+}

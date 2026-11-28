@@ -216,7 +216,9 @@ The answer is the **decision**:
                      external: boolean }[];   // for a menu; external: a file beside the video
   adaptive: boolean;              // the stream comes in several sizes
   original_only: boolean;         // the server converts no video (Quality)
-  markers: Marker[]; chapters: Chapter[]; previews?: string;
+  markers: Marker[]; chapters: Chapter[];
+  previews: { width: number; height: number; interval_ms: number; columns: number; rows: number;
+              count: number; sheets: string[] } | null;   // seek previews, once made
   reasons: Reason[];              // why it plays this way, as keys the client translates
   queue_kept?: number;            // it picked up the device's queue from earlier: how many are in Up next
 }

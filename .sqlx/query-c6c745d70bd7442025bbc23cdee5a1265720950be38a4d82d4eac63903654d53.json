@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM previews WHERE fingerprint = ?1 AND size = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "c6c745d70bd7442025bbc23cdee5a1265720950be38a4d82d4eac63903654d53"
+}

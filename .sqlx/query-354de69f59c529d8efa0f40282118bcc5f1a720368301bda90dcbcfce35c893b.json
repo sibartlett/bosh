@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT from_hour, to_hour FROM quiet_hours WHERE id = 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "from_hour",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "quiet_hours",
+            "name": "from_hour"
+          }
+        }
+      },
+      {
+        "name": "to_hour",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "quiet_hours",
+            "name": "to_hour"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "354de69f59c529d8efa0f40282118bcc5f1a720368301bda90dcbcfce35c893b"
+}

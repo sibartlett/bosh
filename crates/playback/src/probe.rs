@@ -413,6 +413,14 @@ impl Handler for Prober {
                     "files were probed"
                 );
             }
+            // Files just probed are videos to make seek previews for:
+            // their locations are queued now, not at the next hour.
+            if run.probed > 0
+                && let Err(err) =
+                    job.queue(crate::previews::PREVIEWS, crate::previews::EVERY_LOCATION, Class::Upkeep).await
+            {
+                tracing::warn!("seek previews can't be queued for files just probed: {err}");
+            }
             if run.stopped {
                 // Nothing to go on from: the next run asks the catalog
                 // again, and what this one probed is kept.

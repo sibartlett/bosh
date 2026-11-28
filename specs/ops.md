@@ -147,7 +147,7 @@ Two places, each for its own kind of setting:
   identity.key          the server's Ed25519 key: its server id and iroh identity
   secret.key            encrypts the secrets kept in the database
   blobs/ab/<sha256>     pictures, stored once by hash: downloaded, uploaded, embedded
-  generated/ab/<fingerprint>/
+  generated/ab/<fingerprint>-<size>/
                         seek previews, chapter pictures, frame grabs, markers' audio prints
   subtitles/<file id>/  subtitles people uploaded
   conversions/          converted downloads, kept a week (playback.md)

@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM previews WHERE (fingerprint, size) IN (\n                   SELECT f.fingerprint, f.size FROM files f JOIN locations l ON l.id = f.location_id\n                   WHERE l.library_id = ?1 AND f.fingerprint IS NOT NULL)\n                 AND NOT EXISTS (\n                   SELECT 1 FROM files f JOIN locations l ON l.id = f.location_id\n                       JOIN libraries lib ON lib.id = l.library_id\n                   WHERE f.fingerprint = previews.fingerprint AND f.size = previews.size AND lib.id != ?1\n                       AND lib.kind IN ('movies', 'shows', 'videos')\n                       AND coalesce(json_extract(lib.settings, '$.background.previews'), 1) != 0)\n               RETURNING fingerprint AS \"fingerprint!: Vec<u8>\", size AS \"size!: i64\", bytes AS \"bytes!: i64\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "fingerprint!: Vec<u8>",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "previews",
+            "name": "fingerprint"
+          }
+        }
+      },
+      {
+        "name": "size!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "previews",
+            "name": "size"
+          }
+        }
+      },
+      {
+        "name": "bytes!: i64",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "previews",
+            "name": "bytes"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "bae3b1cf234f81c725fdda5392ea6b17b6c9970564bc3791ca750e08954431a2"
+}

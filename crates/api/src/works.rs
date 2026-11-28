@@ -347,7 +347,15 @@ pub(crate) async fn get(
         Err(response) => return *response,
     };
     match detail(&state, viewer.profile, viewer.admin, labels, &effective.access, id).await {
-        Ok(Some(detail)) => Json(detail).into_response(),
+        Ok(Some(detail)) => {
+            // Opened: its seek previews are made now, so they're likely
+            // there by the time it plays (scanning.md#seek-previews).
+            tokio::spawn({
+                let state = state.clone();
+                async move { crate::background::opened(&state, id).await }
+            });
+            Json(detail).into_response()
+        }
         Ok(None) => ApiError::not_found().into_response(),
         Err(err) => internal(&err),
     }

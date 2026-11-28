@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE jobs SET soon = ?3 WHERE kind = ?1 AND class = ?2 AND soon != ?3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "72a463e6e23dd51bb8edb7594a21b95f550ccbd7d918f55d1a5c7ecebc1bc1aa"
+}

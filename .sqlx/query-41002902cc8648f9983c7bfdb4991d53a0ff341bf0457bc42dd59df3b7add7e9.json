@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO previews (fingerprint, size, version, made, width, height, interval_ms, columns, rows, count,\n                                   sheets, bytes, error_code, error, failed_file)\n             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, NULL, NULL, NULL)\n             ON CONFLICT (fingerprint, size) DO UPDATE SET\n                 version = excluded.version, made = excluded.made, width = excluded.width,\n                 height = excluded.height, interval_ms = excluded.interval_ms, columns = excluded.columns,\n                 rows = excluded.rows, count = excluded.count, sheets = excluded.sheets, bytes = excluded.bytes,\n                 error_code = NULL, error = NULL, failed_file = NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 12
+    },
+    "nullable": []
+  },
+  "hash": "41002902cc8648f9983c7bfdb4991d53a0ff341bf0457bc42dd59df3b7add7e9"
+}

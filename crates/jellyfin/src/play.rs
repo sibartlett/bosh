@@ -445,6 +445,7 @@ async fn playback_info(
     if let Some(answer) = crate::live_tv::playback_info(&jellyfin, &caller, work, &q, &body, &headers).await? {
         return Ok(answer);
     }
+    crate::trickplay::opened(&jellyfin, &caller, work);
     let number = |name: &str| body.number(name).or_else(|| q.number(name));
     let flag = |name: &str| body.flag(name).or_else(|| q.flag(name));
     // One this sign-in wasn't given (the item's own id, as Jellyfin names a
@@ -813,7 +814,7 @@ async fn hls(
     jellyfin.inner.accounts.jellyfin_token_by_id(play.token).await?.ok_or(JfError::NotFound)?;
     match jellyfin.inner.playback.stream(&play.key, &file).await {
         Ok(answer @ StreamAnswer::Hls { .. }) => serve(answer, &method, &headers).await,
-        Ok(StreamAnswer::File { .. } | StreamAnswer::Subtitles { .. })
+        Ok(StreamAnswer::File { .. } | StreamAnswer::Subtitles { .. } | StreamAnswer::Picture { .. })
         | Err(StreamError::NotFound | StreamError::Gone) => Err(JfError::NotFound),
         Err(StreamError::Unavailable(why)) => {
             tracing::warn!("a stream can't be made: {why}");
@@ -841,8 +842,9 @@ async fn serve(answer: StreamAnswer, method: &Method, headers: &HeaderMap) -> Jf
         StreamAnswer::File { source, path, size, content_type, cut } => {
             file(source, &path, size, content_type, cut, method, headers).await
         }
-        // Subtitles are read whole, at their own address.
-        StreamAnswer::Subtitles { .. } => Err(JfError::NotFound),
+        // Subtitles are read whole, and seek previews' sheets, at their own
+        // addresses.
+        StreamAnswer::Subtitles { .. } | StreamAnswer::Picture { .. } => Err(JfError::NotFound),
     }
 }
 

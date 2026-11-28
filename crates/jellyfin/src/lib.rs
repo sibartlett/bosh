@@ -32,6 +32,7 @@ mod recordings;
 mod sessions;
 mod shows;
 mod socket;
+mod trickplay;
 mod users;
 mod watched;
 
@@ -304,6 +305,7 @@ impl Jellyfin {
             .merge(shows::routes())
             .merge(live_tv::routes())
             .merge(play::routes())
+            .merge(trickplay::routes())
             .merge(watched::routes())
             .merge(sessions::routes())
             .merge(socket::routes())

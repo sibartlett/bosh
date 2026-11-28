@@ -24,6 +24,7 @@ mod activity;
 mod apps;
 mod artwork;
 mod auth;
+mod background;
 pub mod backups;
 mod casting;
 mod connections;
@@ -213,6 +214,8 @@ pub(crate) struct Inner {
     pub(crate) playback: OnceLock<playback::Playback>,
     /// The server's numbers, for Activity ([`Api::with_machine`]).
     pub(crate) machine: OnceLock<playback::Machine>,
+    /// Seek previews, made in the background ([`Api::with_previews`]).
+    pub(crate) previews: OnceLock<Arc<playback::Previews>>,
     /// Set once the server casts ([`Api::with_casting`]).
     pub(crate) casting: OnceLock<cast::Casting>,
     /// Live TV: set by [`Api::with_live`].
@@ -311,6 +314,7 @@ impl Api {
             fetcher: OnceLock::new(),
             playback: OnceLock::new(),
             machine: OnceLock::new(),
+            previews: OnceLock::new(),
             casting: OnceLock::new(),
             live: OnceLock::new(),
             tuning: OnceLock::new(),
@@ -361,6 +365,39 @@ impl Api {
         // Set once, as the API is made.
         let _ = self.state.playback.set(playback);
         self
+    }
+
+    /// Makes seek previews in the background through `previews`, gives
+    /// them in the play answer, and offers Settings' Background work:
+    /// without it, Background work answers `unavailable`.
+    pub fn with_previews(self, previews: Arc<playback::Previews>) -> Self {
+        // Set once, as the API is made.
+        let _ = self.state.previews.set(previews);
+        self
+    }
+
+    /// Tells sessions playing a file of its previews made a moment ago
+    /// (`previews_ready`), until the server stops.
+    pub async fn send_previews_ready(self) {
+        let Some(previews) = self.state.previews.get().cloned() else { return };
+        let mut made = previews.made();
+        loop {
+            match made.recv().await {
+                Ok(files) => self.previews_ready(&files).await,
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
+            }
+        }
+    }
+
+    async fn previews_ready(&self, files: &[uuid::Uuid]) {
+        let Some(playback) = self.state.playback.get() else { return };
+        for (session, profile, key) in playback.sessions_playing(files) {
+            if let Some(set) = playback.previews_at(&key).await {
+                let answer = background::previews_answer(play::STREAMS, &key, &set);
+                self.state.hub.publish(events::Event::previews_ready(profile, session, &answer));
+            }
+        }
     }
 
     /// Reads the server's numbers from `machine`, for Activity: without it,
@@ -686,6 +723,12 @@ fn libraries_and_works() -> OpenApiRouter<AppState> {
         .routes(routes!(libraries::add_location))
         .routes(routes!(libraries::remove_location))
         .routes(routes!(libraries::folders))
+        .routes(routes!(background::get))
+        .routes(routes!(background::set_hours))
+        .routes(routes!(background::make_now, background::back_to_quiet_hours))
+        .routes(routes!(background::failed))
+        .routes(routes!(background::retry))
+        .routes(routes!(background::remove))
         .routes(routes!(libraries::scan, libraries::scan_status))
         .routes(routes!(libraries::scan_location))
         .routes(routes!(libraries::forget_location))

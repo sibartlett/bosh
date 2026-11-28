@@ -311,6 +311,17 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         if let Err(err) = playback.close_open_plays().await {
             tracing::error!("History's plays left open can't be closed: {err}");
         }
+        // Seek previews, made in the background (scanning.md#background-work)
+        // and kept in `generated/` (ops.md#the-data-folder).
+        let previews = playback::Previews::new(
+            context.clone(),
+            db.clone(),
+            catalog.clone(),
+            connections.clone(),
+            transcoders.clone(),
+            folder.path().join("generated"),
+        );
+        playback.set_previews(previews.clone());
         // The server's numbers for Activity, read every 10 seconds
         // (ops.md#metrics).
         let machine = playback::Machine::new(playback.clone(), folder.path().to_path_buf());
@@ -384,7 +395,14 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
             .handler(live_refresh)
             .handler(live_guide)
             .schedule(live::Live::schedule())
+            .handler(previews.clone())
+            .schedule(playback::Previews::schedule())
+            .capacity(playback::previews::TRANSCODER_SLOT, playback::previews::TRANSCODER_SLOTS)
             .build();
+        previews.set_jobs(jobs.clone());
+        if let Err(err) = previews.forget_now(&jobs).await {
+            tracing::error!("seek previews asked for now can't be put back to quiet hours: {err}");
+        }
         // Recording programs (live.md#recordings): rules, the schedule,
         // and recordings written to `recordings/` unless set elsewhere.
         let recordings = live::recordings::Recordings::new(
@@ -440,7 +458,8 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         .with_backups(backups.clone(), restart.clone())
         .with_live(live)
         .with_tuning(tuning.clone())
-        .with_recordings(recordings.clone());
+        .with_recordings(recordings.clone())
+        .with_previews(previews.clone());
         // The Jellyfin-compatible API answers its apps' requests in front
         // of the server's own (jellyfin.md). Both write words in the
         // server's language, the API's one cache of it, read again when
@@ -484,6 +503,14 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         let mut measuring = tokio::spawn(machine.run(playback::SystemMeasure::new(), playback_stopping.clone()));
         let mut tuned = tokio::spawn(tuning.clone().run(playback_stopping.clone()));
         let mut recorded = tokio::spawn(recordings.clone().run(playback_stopping.clone()));
+        // Background work waits for quiet hours, and while anyone watches
+        // (scanning.md#background-work).
+        // Told once before the queue first runs, so what's queued doesn't
+        // start in the day.
+        previews.tell_quiet_hours(&jobs, &context).await;
+        tokio::spawn(previews.clone().follow_quiet_hours(jobs.clone(), context.clone(), playback_stopping.clone()));
+        tokio::spawn(previews.clone().follow_transcoders(jobs.clone()));
+        tokio::spawn(tell_jobs_when_playing(jobs.clone(), playback.clone(), tuning.clone()));
         let mut playing = tokio::spawn(playback.clone().run(playback_stopping));
         let mut serving = tokio::spawn(api.serve(listener));
         let (stop_watching, watching_stopping) = tokio::sync::watch::channel(false);
@@ -507,6 +534,7 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         tokio::spawn(api.send_activity(tuning.changes()));
         tokio::spawn(api.send_live_endings(tuning.endings()));
         tokio::spawn(api.send_cast_stops());
+        tokio::spawn(api.clone().send_previews_ready());
         tokio::spawn(api.send_recording_changes(recordings.changes()));
         tokio::spawn(jellyfin.clone().tell_stops(playback.changes()));
         tokio::spawn(jellyfin.clone().tell_live_endings(tuning.endings()));
@@ -752,6 +780,19 @@ fn managed_transcoder(config: &Config, data: &std::path::Path) -> playback::Mana
         }
     }
     managed
+}
+
+/// Tells the queue whether anyone watches, film or channel, as sessions
+/// start and end: Idle work waits meanwhile (scanning.md#background-work).
+async fn tell_jobs_when_playing(jobs: jobs::Jobs, playback: playback::Playback, tuning: live::tuning::Tuning) {
+    let (mut films, mut channels) = (playback.changes(), tuning.changes());
+    loop {
+        jobs.playing(playback.sessions() + tuning.sessions() > 0);
+        tokio::select! {
+            got = films.recv() => if matches!(got, Err(tokio::sync::broadcast::error::RecvError::Closed)) { return },
+            got = channels.recv() => if matches!(got, Err(tokio::sync::broadcast::error::RecvError::Closed)) { return },
+        }
+    }
 }
 
 /// Ends the playback sessions, writing their progress, waiting no longer

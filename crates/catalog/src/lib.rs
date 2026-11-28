@@ -23,6 +23,7 @@ mod matched;
 mod next_up;
 mod people;
 mod played;
+mod previews;
 mod probed;
 mod profile_libraries;
 mod queried;
@@ -67,6 +68,10 @@ pub use people::{
 };
 pub use played::{
     CopyToPlay, Kept, PartToPlay, PeopleData, PlayedTo, Progress, RESUME_AFTER_MS, Resume, WATCHED_AT, WorkToPlay,
+};
+pub use previews::{
+    Background, BackgroundChange, FailedPreview, LibraryOff, PREVIEW_ERROR_AT_MOST, PreviewCounts, PreviewFailure,
+    PreviewKey, PreviewSet, PreviewsMade, ToPreview,
 };
 pub use probed::{
     MediaSummary, PROBE_AGAIN_AT_MOST, PROBE_AGAIN_FIRST, PROBE_AT_MOST, PROBE_ERROR_AT_MOST, ProbeFailure, Probed,

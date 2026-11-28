@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT f.location_id AS \"location!: Uuid\", f.id AS \"file!: Uuid\"\n               FROM copies c JOIN copy_parts cp ON cp.copy_id = c.id JOIN files f ON f.id = cp.file_id\n                   JOIN locations l ON l.id = f.location_id JOIN libraries lib ON lib.id = l.library_id\n               WHERE c.work_id = ?1 AND (SELECT COUNT(*) FROM copy_parts o WHERE o.copy_id = c.id) = 1\n                   AND l.reachable = 1 AND lib.kind IN ('movies', 'shows', 'videos')\n                   AND coalesce(json_extract(lib.settings, '$.background.previews'), 1) != 0\n                   AND f.fingerprint IS NOT NULL AND f.missing_since IS NULL AND f.video_codec IS NOT NULL\n                   AND f.duration > 0\n                   AND NOT EXISTS (SELECT 1 FROM previews p\n                       WHERE p.fingerprint = f.fingerprint AND p.size = f.size\n                           AND (p.error_code IS NOT NULL OR p.version >= ?2))\n               ORDER BY f.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "location!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "location_id"
+          }
+        }
+      },
+      {
+        "name": "file!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "8a1dbc7af2a54d07d127804f2a3330c456957c14f4988475e3375402649936aa"
+}
