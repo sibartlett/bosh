@@ -1,5 +1,5 @@
 //! Live TV's recordings through the API: a rule made from an airing, the
-//! schedule it makes, and who sees what. A member sees only its own
+//! schedule it makes, a recording skipped and put back, and who sees what. A member sees only its own
 //! rules and recordings; an administrator sees everyone's; a profile its
 //! limits keep from recording is refused every route.
 
@@ -247,6 +247,25 @@ async fn a_rule_makes_the_schedule_each_profile_sees_its_own() {
     let mut nowhere = s.quiz("program");
     nowhere["start"] = json!(T0 + 61 * MINUTE);
     assert_eq!(s.json("sam", Method::POST, "/api/v1/live/rules", Some(nowhere)).await.0, StatusCode::NOT_FOUND);
+
+    // Skipped, then put back: only by whoever may see it, and only once.
+    let restore = format!("/api/v1/live/recordings/{recording}/restore");
+    assert_eq!(
+        s.json("sam", Method::DELETE, &format!("/api/v1/live/recordings/{recording}"), None).await.0,
+        StatusCode::NO_CONTENT
+    );
+    let (_, schedule) = s.json("sam", Method::GET, "/api/v1/live/schedule", None).await;
+    assert_eq!(schedule["items"], json!([]), "{schedule}");
+    assert_eq!(s.json("kim", Method::POST, &restore, None).await.0, StatusCode::NOT_FOUND);
+    let (status, back) = s.json("sam", Method::POST, &restore, None).await;
+    assert_eq!(status, StatusCode::OK, "{back}");
+    assert_eq!(back["recording"]["state"], "scheduled", "{back}");
+    let (_, schedule) = s.json("sam", Method::GET, "/api/v1/live/schedule", None).await;
+    assert_eq!(schedule["items"][0]["id"], back["recording"]["id"], "{schedule}");
+    assert_eq!(s.json("sam", Method::POST, &restore, None).await.0, StatusCode::NOT_FOUND, "the skip is gone");
+    let again = format!("/api/v1/live/recordings/{}/restore", back["recording"]["id"].as_str().unwrap());
+    let (status, refused) = s.json("sam", Method::POST, &again, None).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "not skipped: {refused}");
 
     // Deleted, the rule's recordings go with it.
     assert_eq!(s.json("sam", Method::DELETE, &uri, None).await.0, StatusCode::NO_CONTENT);

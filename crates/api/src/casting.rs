@@ -624,12 +624,16 @@ pub(crate) async fn send_stops(
         );
         data.insert("reason".into(), stop.reason.as_str().into());
         match stop.reason {
-            cast::StopReason::TakenOver { by, you, channel, on } => {
+            cast::StopReason::TakenOver { by, you, channel, on, limited } => {
                 data.insert("by".into(), by.into());
                 data.insert("by_you".into(), you.into());
                 data.insert("taken_channel".into(), channel.into());
                 if let Some(on) = on {
                     data.insert("taken_on".into(), on.into());
+                }
+                if let Some((provider, limit)) = limited {
+                    data.insert("provider".into(), provider.into());
+                    data.insert("provider_limit".into(), limit.into());
                 }
             }
             cast::StopReason::Recording { channel } => {

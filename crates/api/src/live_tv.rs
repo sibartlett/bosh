@@ -120,7 +120,31 @@ pub(crate) struct ProviderList {
 )]
 pub(crate) async fn list_providers(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let live = take!(admin_live(&state, &headers).await);
-    answer(live.providers().await.map(|items| ProviderList { items }))
+    match live.providers().await {
+        Ok(mut items) => {
+            in_use(&state, &mut items).await;
+            Json(ProviderList { items }).into_response()
+        }
+        Err(err) => failed(err),
+    }
+}
+
+/// Each provider's own limit and its connections in use, where the server
+/// tunes channels.
+async fn in_use(state: &AppState, providers: &mut [ProviderView]) {
+    if let Some(tuning) = state.tuning.get() {
+        tuning.fill(providers).await;
+    }
+}
+
+/// A provider, with its own limit and its connections in use.
+async fn provider_answer(
+    state: &AppState,
+    provider: Result<ProviderView, LiveError>,
+) -> Result<ProviderView, LiveError> {
+    let mut provider = provider?;
+    in_use(state, std::slice::from_mut(&mut provider)).await;
+    Ok(provider)
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -203,7 +227,7 @@ pub(crate) async fn add_provider(
     if let Err(err) = state.jobs.queue(live::REFRESH, &info.id.to_string(), jobs::Class::Waiting, true).await {
         tracing::error!("a provider's refresh can't be queued: {err}");
     }
-    match live.provider(info.id).await {
+    match provider_answer(&state, live.provider(info.id).await).await {
         Ok(provider) => (StatusCode::CREATED, Json(AddedProvider { provider, facts: summary.facts })).into_response(),
         Err(err) => failed(err),
     }
@@ -292,7 +316,7 @@ pub(crate) async fn change_provider(
     let live = take!(admin_live(&state, &headers).await);
     let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
     let Ok(Json(change)) = request else { return not_a_body() };
-    answer(live.change_provider(id, change).await)
+    answer(provider_answer(&state, live.change_provider(id, change).await).await)
 }
 
 /// Removes a provider, its connection, and its feeds, groups and channels.

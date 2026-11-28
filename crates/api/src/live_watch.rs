@@ -253,9 +253,11 @@ pub(crate) fn tune_error(err: TuneError, caller: &Caller) -> Response {
 fn reason_details(reason: &EndReason) -> serde_json::Value {
     let mut details = serde_json::json!({ "reason": reason.as_str() });
     match reason {
-        EndReason::TakenOver { by, channel, .. } => {
+        EndReason::TakenOver { by, channel, provider, limit, .. } => {
             details["by"] = by.clone().into();
             details["channel"] = channel.clone().into();
+            details["provider"] = provider.clone().into();
+            details["provider_limit"] = (*limit).into();
         }
         EndReason::Recording { channel } => details["channel"] = channel.clone().into(),
         EndReason::Stopped(note) => {
@@ -414,6 +416,10 @@ pub(crate) struct LiveReportBody {
     /// How far behind live it plays, in milliseconds: what it paused or
     /// went back. An HLS player says it; a raw stream's is known.
     behind_ms: Option<u64>,
+    /// It plays in the small player now, or no longer does: "No
+    /// connection free" says so to whoever it's in the way of. Left out,
+    /// it stays as it was.
+    small: Option<bool>,
 }
 
 /// A live player's report: the session is seen, so it lives while its
@@ -456,6 +462,7 @@ pub(crate) async fn report(
             LivePlayState::Buffering => PlayState::Buffering,
         },
         behind_ms: body.behind_ms,
+        small: body.small,
     };
     match tuning.report(seeing.profile, id, report) {
         Ok(session) => {

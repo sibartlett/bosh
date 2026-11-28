@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM live_recordings WHERE id = ?1 AND state = 'canceled'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "c647011811f451737144891d3c71bdfd963b14de112145d3ad65a22ca8ca6aae"
+}

@@ -231,6 +231,7 @@ impl Live {
         let default = self.recordings_default();
         let Some(row) = row else { return Ok(Settings { recordings_folder: default, ..Settings::default() }) };
         Ok(Settings {
+            recordings_folder_set: row.recordings_folder.is_some(),
             days_ahead: u32::try_from(row.days_ahead).unwrap_or(DAYS_AHEAD),
             buffer_minutes: u32::try_from(row.buffer_minutes).unwrap_or(BUFFER_MINUTES),
             buffer_megabytes: u32::try_from(row.buffer_megabytes).unwrap_or(BUFFER_MEGABYTES),
@@ -270,6 +271,7 @@ impl Live {
                 Some(None) => self.recordings_default(),
                 None => current.recordings_folder,
             },
+            recordings_folder_set: folder.as_ref().map_or(current.recordings_folder_set, Option::is_some),
         };
         if !(1..=DAYS_AHEAD_AT_MOST).contains(&settings.days_ahead) {
             return Err(invalid("days_ahead", "liveTv.invalid.daysAhead"));
@@ -345,6 +347,8 @@ impl Live {
                 refresh_error: row.refresh_error,
                 channels: row.feeds,
                 groups: row.groups,
+                own_limit: None,
+                in_use: Vec::new(),
             });
         }
         Ok(out)
@@ -456,6 +460,10 @@ pub struct Settings {
     /// The folder recordings are written to (live.md#recordings): the one
     /// set, else `recordings` in the data folder.
     pub recordings_folder: String,
+    /// The folder was set; false when it's the default, which an
+    /// unchanged field shouldn't pin.
+    #[serde(default)]
+    pub recordings_folder_set: bool,
 }
 
 impl Default for Settings {
@@ -466,6 +474,7 @@ impl Default for Settings {
             buffer_megabytes: BUFFER_MEGABYTES,
             jellyfin_channels: AppChannels::All,
             recordings_folder: String::new(),
+            recordings_folder_set: false,
         }
     }
 }
@@ -520,6 +529,37 @@ pub struct ProviderView {
     /// Its channels, dividers not counted.
     pub channels: i64,
     pub groups: i64,
+    /// The connections the provider says it has; null where it says
+    /// nothing (an M3U playlist) or can't be asked now. `connection_limit`,
+    /// where set, is what's used.
+    pub own_limit: Option<i64>,
+    /// Its connections in use now, and who holds each.
+    pub in_use: Vec<ConnectionUse>,
+}
+
+/// One of a provider's connections in use, as administrators see it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct ConnectionUse {
+    /// The channel it plays; null for a background retry's.
+    pub channel: Option<String>,
+    pub holder: ConnectionHolder,
+    /// The profiles watching it, by name, each once.
+    pub viewers: Vec<String>,
+}
+
+/// What holds a connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectionHolder {
+    /// A recording: it's never taken over.
+    Recording,
+    /// Viewers watch it.
+    Viewers,
+    /// No one watches it now: it lingers a while, and goes when another
+    /// channel needs it.
+    Idle,
+    /// A feed that didn't play is being tried again in the background.
+    Retry,
 }
 
 /// A change to how Live TV uses a provider: what isn't sent stays.

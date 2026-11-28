@@ -458,7 +458,11 @@ async fn a_cast_whose_connection_is_taken_over_stops_and_its_caster_is_told_who(
     s.watch_here(&sam(), nine, Some(busy[0].connection)).await.unwrap();
     let stop = stopped(&mut told).await;
     assert_eq!((stop.profile, stop.session, stop.device_name.as_str()), (ALEX.profile, started.session, "Kitchen TV"));
-    assert_eq!(stop.reason, StopReason::TakenOver { by: "Sam".into(), you: false, channel: "Nine".into(), on: None });
+    let limited = Some(("Antenna".into(), 1));
+    assert_eq!(
+        stop.reason,
+        StopReason::TakenOver { by: "Sam".into(), you: false, channel: "Nine".into(), on: None, limited }
+    );
     next(&mut sent, "STOP").await;
     s.casts_become(0).await;
 }
@@ -596,7 +600,13 @@ async fn at_its_streams_limit_a_channel_cast_to_another_device_moves_there() {
     let stop = stopped(&mut told).await;
     assert_eq!(stop.session, first.session);
     assert_eq!(stop.channel.name, "Seven");
-    let moved = StopReason::TakenOver { by: "Alex".into(), you: true, channel: "Seven".into(), on: Some(den.name) };
+    let moved = StopReason::TakenOver {
+        by: "Alex".into(),
+        you: true,
+        channel: "Seven".into(),
+        on: Some(den.name),
+        limited: None,
+    };
     assert_eq!(stop.reason, moved);
 }
 

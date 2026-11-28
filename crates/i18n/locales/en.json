@@ -609,7 +609,8 @@
       "keepLatest": "Keeping the latest takes 1 to 1,000.",
       "scheduleWindow": "A window of the schedule is at most 15 days, and ends after it starts.",
       "recordingsFolder": "The recordings folder is a full path.",
-      "recordingsFolderUnwritable": "The recordings folder can't be made or written to."
+      "recordingsFolderUnwritable": "The recordings folder can't be made or written to.",
+      "notSkipped": "Only a recording skipped or stopped can be put back, while its program is still to end."
     }
   },
   "dates": {

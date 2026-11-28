@@ -753,6 +753,52 @@ impl Recordings {
         Ok(())
     }
 
+    /// Undoes a skip or a stop: a recording `asker` sees, taken off the
+    /// schedule or stopped ([`Recordings::remove_recording`]), is forgotten,
+    /// so its rule may record the program again, and the schedule is worked
+    /// out again. Only one canceled, whose rule is still there and whose
+    /// program hasn't ended. Answers the recording the schedule has for the
+    /// program now, if it put one back: a stopped one records the rest.
+    pub async fn restore_recording(&self, asker: &Asker, id: Uuid) -> Result<Option<RecordingView>, LiveError> {
+        let view = self.recording(asker, id).await?;
+        let not_skipped = || invalid("id", "liveTv.invalid.notSkipped");
+        let inner = &self.0;
+        if view.state != RecordingState::Canceled || view.program_stop <= inner.live.now() {
+            return Err(not_skipped());
+        }
+        let Some(rule) = view.rule else { return Err(not_skipped()) };
+        let Some(key) = sqlx::query_scalar!("SELECT program_key FROM live_recordings WHERE id = ?1", id)
+            .fetch_optional(inner.live.0.db.read())
+            .await?
+        else {
+            return Err(not_skipped());
+        };
+        let mut tx = inner.live.0.db.write().await?;
+        let gone = sqlx::query!("DELETE FROM live_recordings WHERE id = ?1 AND state = 'canceled'", id)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+        tx.commit().await?;
+        if gone == 0 {
+            return Err(not_skipped());
+        }
+        inner.changed(id, view.profile, RecordingState::Deleted);
+        self.schedule().await?;
+        let again = sqlx::query_scalar!(
+            r#"SELECT id AS "id: Uuid" FROM live_recordings
+               WHERE rule_id = ?1 AND program_key = ?2 AND state IN ('scheduled', 'conflict', 'recording')
+               ORDER BY start LIMIT 1"#,
+            rule,
+            key
+        )
+        .fetch_optional(inner.live.0.db.read())
+        .await?;
+        match again {
+            Some(again) => Ok(inner.views(asker, &[again]).await?.into_iter().next()),
+            None => Ok(None),
+        }
+    }
+
     /// Works the schedule out again now, to the end even if what asked
     /// for it stops waiting (a request's time limit).
     pub async fn schedule(&self) -> Result<(), LiveError> {

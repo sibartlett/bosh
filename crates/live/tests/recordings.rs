@@ -667,3 +667,72 @@ async fn members_see_and_change_only_their_own_rules_and_recordings() {
     s.recordings.remove_rule(&sam(), sams.id).await.unwrap();
     assert!(s.recordings.rules(&owner()).await.unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn a_skipped_or_stopped_recording_is_put_back_until_its_program_ends() {
+    let s = setup().await;
+    s.provider("a", &[("One", "one.uk")], 2).await;
+    s.guide(&[P("one.uk", 60, 60, "Film Night", "<category>Movie</category><date>1995</date>")]).await;
+    let one = s.channel("One").await;
+    let rule = s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Movie, one, 60, s.movies)).await.unwrap();
+    let id = s.schedule(&sam()).await[0].id;
+    let not_skipped = |r: Result<Option<RecordingView>, live::LiveError>| {
+        matches!(r, Err(live::LiveError::Invalid { field: "id", why: "liveTv.invalid.notSkipped" }))
+    };
+
+    // Still scheduled, there's nothing to put back.
+    assert!(not_skipped(s.recordings.restore_recording(&sam(), id).await));
+
+    // Skipped, then put back: on the schedule again, the skip forgotten.
+    s.recordings.remove_recording(&sam(), id).await.unwrap();
+    assert!(s.schedule(&sam()).await.is_empty());
+    let kims = s.recordings.restore_recording(&kim(), id).await;
+    assert!(matches!(kims, Err(live::LiveError::NotFound(_))), "not Kim's to put back");
+    let mut changes = s.recordings.changes();
+    let back = s.recordings.restore_recording(&sam(), id).await.unwrap().expect("put back");
+    assert_eq!(
+        (back.state, back.rule, back.program_start),
+        (RecordingState::Scheduled, Some(rule.id), T0 + 60 * MINUTE)
+    );
+    assert_eq!(s.schedule(&sam()).await.iter().map(|r| r.id).collect::<Vec<_>>(), [back.id]);
+    assert!(matches!(s.recordings.recording(&sam(), id).await, Err(live::LiveError::NotFound(_))));
+    until_told(&mut changes, id, RecordingState::Deleted).await;
+
+    // Stopped under way, then put back: it records what's left.
+    s.at(70).await;
+    s.until_state(back.id, RecordingState::Recording).await;
+    s.recordings.remove_recording(&sam(), back.id).await.unwrap();
+    s.until_state(back.id, RecordingState::Canceled).await;
+    let again = s.recordings.restore_recording(&sam(), back.id).await.unwrap().expect("put back");
+    s.at(71).await;
+    s.until_state(again.id, RecordingState::Recording).await;
+
+    // Stopped again, once its program has ended it stays stopped.
+    s.recordings.remove_recording(&sam(), again.id).await.unwrap();
+    s.until_state(again.id, RecordingState::Canceled).await;
+    s.at(121).await;
+    assert!(not_skipped(s.recordings.restore_recording(&sam(), again.id).await));
+}
+
+#[tokio::test]
+async fn settings_say_whether_the_recordings_folder_was_set() {
+    let s = setup().await;
+    let default = s.dir.path().join("recordings").to_string_lossy().into_owned();
+    let settings = s.live.settings().await.unwrap();
+    assert_eq!((settings.recordings_folder.as_str(), settings.recordings_folder_set), (default.as_str(), false));
+
+    let set = s.dir.path().join("elsewhere").to_string_lossy().into_owned();
+    let change = live::SettingsChange { recordings_folder: Some(set.clone()), ..live::SettingsChange::default() };
+    let changed = s.live.set_settings(change).await.unwrap();
+    assert_eq!((changed.recordings_folder.as_str(), changed.recordings_folder_set), (set.as_str(), true));
+    let read = s.live.settings().await.unwrap();
+    assert_eq!((read.recordings_folder.as_str(), read.recordings_folder_set), (set.as_str(), true));
+
+    // Another setting changed leaves it set; emptied, it's the default.
+    let change = live::SettingsChange { days_ahead: Some(3), ..live::SettingsChange::default() };
+    assert!(s.live.set_settings(change).await.unwrap().recordings_folder_set);
+    let change = live::SettingsChange { recordings_folder: Some(String::new()), ..live::SettingsChange::default() };
+    let emptied = s.live.set_settings(change).await.unwrap();
+    assert_eq!((emptied.recordings_folder.as_str(), emptied.recordings_folder_set), (default.as_str(), false));
+    assert!(!s.live.settings().await.unwrap().recordings_folder_set);
+}

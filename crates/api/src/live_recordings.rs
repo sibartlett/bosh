@@ -321,6 +321,41 @@ pub(crate) async fn remove_recording(
     done(recordings.remove_recording(&asker, id).await)
 }
 
+/// What putting a recording back answers.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct RestoredRecording {
+    /// The recording the schedule has for the program now; null when it
+    /// didn't put one back (the guide no longer has it, the library does,
+    /// or an earlier recording of it was kept).
+    recording: Option<RecordingView>,
+}
+
+/// Puts back a recording the profile skipped or stopped, while its program
+/// is still to end: its rule may record the program again, and the
+/// schedule is worked out again. A stopped one records what's left.
+#[utoipa::path(
+    post, path = "/live/recordings/{id}/restore", operation_id = "restore_recording", tag = "live",
+    params(("id" = Uuid, Path, description = "The skipped or stopped recording's id")),
+    responses(
+        (status = 200, description = "Put back", body = RestoredRecording),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "The profile doesn't record", body = ApiError),
+        (status = 404, description = "There's no such recording the profile sees", body = ApiError),
+        (status = 422, description = "It wasn't skipped or stopped, or its program has ended", body = ApiError),
+        (status = 503, description = "The server has no Live TV", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn restore_recording(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    let (recordings, asker, _) = take!(recording(&state, &headers).await);
+    let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
+    answer(recordings.restore_recording(&asker, id).await.map(|recording| RestoredRecording { recording }))
+}
+
 /// Tells recordings' and schedules' changes to the event stream, each to
 /// its profile and the administrators, until `changes` ends.
 pub(crate) async fn send_changes(mut changes: tokio::sync::broadcast::Receiver<RecordingChange>, hub: Hub) {

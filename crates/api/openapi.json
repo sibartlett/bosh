@@ -8924,6 +8924,90 @@
         "x-access": "session"
       }
     },
+    "/api/v1/live/recordings/{id}/restore": {
+      "post": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Puts back a recording the profile skipped or stopped, while its program\nis still to end: its rule may record the program again, and the\nschedule is worked out again. A stopped one records what's left.",
+        "operationId": "restore_recording",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The skipped or stopped recording's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Put back",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestoredRecording"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The profile doesn't record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such recording the profile sees",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "It wasn't skipped or stopped, or its program has ended",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/live/rules": {
       "get": {
         "tags": [
@@ -18328,6 +18412,16 @@
         },
         "additionalProperties": false
       },
+      "ConnectionHolder": {
+        "type": "string",
+        "description": "What holds a connection.",
+        "enum": [
+          "recording",
+          "viewers",
+          "idle",
+          "retry"
+        ]
+      },
       "ConnectionList": {
         "type": "object",
         "required": [
@@ -18339,6 +18433,33 @@
             "items": {
               "$ref": "#/components/schemas/ConnectionView"
             }
+          }
+        }
+      },
+      "ConnectionUse": {
+        "type": "object",
+        "description": "One of a provider's connections in use, as administrators see it.",
+        "required": [
+          "holder",
+          "viewers"
+        ],
+        "properties": {
+          "channel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The channel it plays; null for a background retry's."
+          },
+          "holder": {
+            "$ref": "#/components/schemas/ConnectionHolder"
+          },
+          "viewers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The profiles watching it, by name, each once."
           }
         }
       },
@@ -21360,6 +21481,13 @@
             "description": "How far behind live it plays, in milliseconds: what it paused or\nwent back. An HLS player says it; a raw stream's is known.",
             "minimum": 0
           },
+          "small": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "It plays in the small player now, or no longer does: \"No\nconnection free\" says so to whoever it's in the way of. Left out,\nit stays as it was."
+          },
           "state": {
             "$ref": "#/components/schemas/LivePlayState"
           }
@@ -23744,7 +23872,8 @@
           "choosing",
           "new_groups",
           "channels",
-          "groups"
+          "groups",
+          "in_use"
         ],
         "properties": {
           "channels": {
@@ -23781,6 +23910,13 @@
             "format": "uuid",
             "description": "Its connection's id."
           },
+          "in_use": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConnectionUse"
+            },
+            "description": "Its connections in use now, and who holds each."
+          },
           "integration": {
             "type": "string",
             "description": "`m3u`, `xtream`, `hdhomerun`."
@@ -23796,6 +23932,14 @@
             "type": "integer",
             "format": "int64",
             "description": "Groups it added since the choice, hidden until looked over."
+          },
+          "own_limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The connections the provider says it has; null where it says\nnothing (an M3U playlist) or can't be asked now. `connection_limit`,\nwhere set, is what's used."
           },
           "position": {
             "type": "integer",
@@ -25055,6 +25199,23 @@
           }
         },
         "additionalProperties": false
+      },
+      "RestoredRecording": {
+        "type": "object",
+        "description": "What putting a recording back answers.",
+        "properties": {
+          "recording": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RecordingView",
+                "description": "The recording the schedule has for the program now; null when it\ndidn't put one back (the guide no longer has it, the library does,\nor an earlier recording of it was kept)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
       },
       "Restoring": {
         "type": "object",
@@ -26334,6 +26495,10 @@
           "recordings_folder": {
             "type": "string",
             "description": "The folder recordings are written to (live.md#recordings): the one\nset, else `recordings` in the data folder."
+          },
+          "recordings_folder_set": {
+            "type": "boolean",
+            "description": "The folder was set; false when it's the default, which an\nunchanged field shouldn't pin."
           }
         }
       },

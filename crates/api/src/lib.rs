@@ -853,6 +853,7 @@ fn live_tv_recordings() -> OpenApiRouter<AppState> {
         .routes(routes!(live_recordings::schedule))
         .routes(routes!(live_recordings::list_recordings))
         .routes(routes!(live_recordings::get_recording, live_recordings::remove_recording))
+        .routes(routes!(live_recordings::restore_recording))
 }
 
 /// Casting a Live TV channel, and its channel up and down: each answers
