@@ -2237,8 +2237,8 @@ async fn served(
     if let Some(unchanged) = asked.unchanged() {
         return Ok(unchanged);
     }
-    match blobs.sized(&picture.hash, &asked.ask).await {
-        Ok(Some(sized)) => asked.served(sized),
+    match blobs.made(&picture.hash, &asked.ask).await {
+        Ok(Some(made)) => asked.served(made),
         Ok(None) => Err(JfError::NotFound),
         Err(err) => {
             tracing::error!(%work, "can't read a picture from the blob store: {err}");

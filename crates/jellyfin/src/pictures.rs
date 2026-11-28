@@ -12,7 +12,7 @@
 use axum::body::Body as HttpBody;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use metadata::{Ask, Sized, Want};
+use metadata::{Ask, Made, Want};
 
 use crate::client::Q;
 use crate::{JfError, JfResult};
@@ -30,15 +30,15 @@ pub(crate) async fn untagged(
     content_type: &'static str,
     q: &Q,
 ) -> JfResult<Response> {
-    let sized = match resizer {
+    let made = match resizer {
         Some(resizer) => resizer.bytes(bytes, &ask(q)).await.map_err(|err| {
             tracing::error!("a picture can't be made: {err}");
             JfError::Internal
         })?,
-        None => Sized { bytes, format: None, variant: None },
+        None => Made { bytes, format: None, variant: None },
     };
-    let content_type = sized.format.map_or(content_type, |f| f.content_type());
-    let mut response = HttpBody::from(sized.bytes).into_response();
+    let content_type = made.format.map_or(content_type, |f| f.content_type());
+    let mut response = HttpBody::from(made.bytes).into_response();
     let headers = response.headers_mut();
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static(UNTAGGED));
@@ -95,16 +95,16 @@ impl Asked<'_> {
     }
 
     /// The picture made.
-    pub(crate) fn served(&self, sized: Sized) -> JfResult<Response> {
+    pub(crate) fn served(&self, made: Made) -> JfResult<Response> {
         // Only what its own bytes say it is.
-        let format = sized.format.ok_or(JfError::NotFound)?;
-        Ok(self.answer(StatusCode::OK, Some(format.content_type()), HttpBody::from(sized.bytes)))
+        let format = made.format.ok_or(JfError::NotFound)?;
+        Ok(self.answer(StatusCode::OK, Some(format.content_type()), HttpBody::from(made.bytes)))
     }
 
     /// A picture whose type is known otherwise (a profile's), made.
-    pub(crate) fn served_as(&self, sized: Sized, content_type: &'static str) -> Response {
-        let content_type = sized.format.map_or(content_type, |f| f.content_type());
-        self.answer(StatusCode::OK, Some(content_type), HttpBody::from(sized.bytes))
+    pub(crate) fn served_as(&self, made: Made, content_type: &'static str) -> Response {
+        let content_type = made.format.map_or(content_type, |f| f.content_type());
+        self.answer(StatusCode::OK, Some(content_type), HttpBody::from(made.bytes))
     }
 
     fn answer(&self, status: StatusCode, content_type: Option<&'static str>, body: HttpBody) -> Response {

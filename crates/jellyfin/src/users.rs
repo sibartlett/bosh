@@ -660,14 +660,14 @@ async fn picture_of(
     if let Some(unchanged) = asked.unchanged() {
         return Ok(unchanged);
     }
-    let sized = match jellyfin.inner.blobs.as_ref().map(metadata::Blobs::resizer) {
+    let made = match jellyfin.inner.blobs.as_ref().map(metadata::Blobs::resizer) {
         Some(resizer) => resizer.bytes(picture.bytes, &asked.ask).await.map_err(|err| {
             tracing::error!(%profile, "a profile's picture can't be made: {err}");
             JfError::Internal
         })?,
-        None => metadata::Sized { bytes: picture.bytes, format: None, variant: None },
+        None => metadata::Made { bytes: picture.bytes, format: None, variant: None },
     };
-    Ok(asked.served_as(sized, picture.content_type))
+    Ok(asked.served_as(made, picture.content_type))
 }
 
 /// What apps tell the server of themselves and their layouts, which it

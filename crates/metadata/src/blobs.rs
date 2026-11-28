@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
-use crate::resize::{Ask, Resizer, Sized};
+use crate::resize::{Ask, Made, Resizer};
 
 /// The blob store, in a folder of its own. Cheap to clone.
 #[derive(Debug, Clone)]
@@ -45,12 +45,17 @@ impl Blobs {
     }
 
     /// The blob with `hash`, made as `ask` asks ([`crate::resize`]); `None`
-    /// as for [`Blobs::read`].
-    pub async fn sized(&self, hash: &str, ask: &Ask) -> io::Result<Option<Sized>> {
-        if !is_hash(hash) {
+    /// as for [`Blobs::read`]. A blob gone from the store is `None` even
+    /// when a variant of it is kept, so that it's noticed and fetched
+    /// again; one damaged there is noticed when it's next read whole.
+    pub async fn made(&self, hash: &str, ask: &Ask) -> io::Result<Option<Made>> {
+        let Some(path) = path_of(&self.root, hash) else {
+            return Ok(None);
+        };
+        if !tokio::fs::try_exists(&path).await? {
             return Ok(None);
         }
-        self.resizer.sized(hash, ask, self.read(hash)).await
+        self.resizer.made(hash, ask, self.read(hash)).await
     }
 
     /// Stores `bytes`, if they aren't already, and answers their hash.

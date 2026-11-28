@@ -68,15 +68,21 @@ pub(crate) struct PictureQuery {
     /// The picture's hash, as its address has it.
     pub(crate) v: Option<String>,
     /// The most pixels wide to make it: rounded up to one of a few widths,
-    /// and never wider than the picture is.
-    #[param(minimum = 1)]
-    pub(crate) width: Option<u32>,
+    /// and never wider than the picture is. One that isn't a whole number
+    /// of pixels is none, the picture served as it is.
+    #[param(value_type = Option<u32>, minimum = 1)]
+    pub(crate) width: Option<String>,
 }
 
 impl PictureQuery {
     /// The query asked, or none if it can't be read.
     pub(crate) fn of(query: Result<Query<Self>, QueryRejection>) -> Self {
         query.map(|Query(q)| q).unwrap_or_default()
+    }
+
+    /// The width asked for, if it's one.
+    fn width(&self) -> Option<u32> {
+        self.width.as_deref()?.parse().ok()
     }
 }
 
@@ -139,15 +145,15 @@ pub(crate) async fn serve_blob(state: &AppState, headers: &HeaderMap, hash: &str
     let Some(blobs) = state.blobs.get() else {
         return ApiError::not_found().into_response();
     };
-    let ask = metadata::Ask { max_width: asked.width, ..metadata::Ask::default() };
+    let ask = metadata::Ask { max_width: asked.width(), ..metadata::Ask::default() };
     let etag = ask.etag(hash);
     let cache = if asked.v.as_deref() == Some(hash) { IMMUTABLE } else { CHECKED };
     let values = headers.get_all(header::IF_NONE_MATCH).iter().filter_map(|v| v.to_str().ok());
     if metadata::unchanged(values, &etag) {
         return answer(StatusCode::NOT_MODIFIED, &etag, cache, None, Body::empty());
     }
-    let sized = match blobs.sized(hash, &ask).await {
-        Ok(Some(sized)) => sized,
+    let made = match blobs.made(hash, &ask).await {
+        Ok(Some(made)) => made,
         Ok(None) => {
             missing(state, hash).await;
             return ApiError::not_found().into_response();
@@ -159,12 +165,12 @@ pub(crate) async fn serve_blob(state: &AppState, headers: &HeaderMap, hash: &str
     };
     // Only what its own bytes say it is: never what a server once said. One
     // that isn't a picture was damaged in the data folder.
-    let Some(format) = sized.format else {
+    let Some(format) = made.format else {
         tracing::error!(hash, "a blob isn't a picture: it's fetched again");
         missing(state, hash).await;
         return ApiError::not_found().into_response();
     };
-    answer(StatusCode::OK, &etag, cache, Some(format), Body::from(sized.bytes))
+    answer(StatusCode::OK, &etag, cache, Some(format), Body::from(made.bytes))
 }
 
 pub(crate) fn answer(

@@ -12569,7 +12569,7 @@
           {
             "name": "width",
             "in": "query",
-            "description": "The most pixels wide to make it: rounded up to one of a few widths,\nand never wider than the picture is.",
+            "description": "The most pixels wide to make it: rounded up to one of a few widths,\nand never wider than the picture is. One that isn't a whole number\nof pixels is none, the picture served as it is.",
             "required": false,
             "schema": {
               "type": "integer",
@@ -17295,7 +17295,7 @@
           {
             "name": "width",
             "in": "query",
-            "description": "The most pixels wide to make it: rounded up to one of a few widths,\nand never wider than the picture is.",
+            "description": "The most pixels wide to make it: rounded up to one of a few widths,\nand never wider than the picture is. One that isn't a whole number\nof pixels is none, the picture served as it is.",
             "required": false,
             "schema": {
               "type": "integer",
@@ -17391,7 +17391,7 @@
           {
             "name": "width",
             "in": "query",
-            "description": "The most pixels wide to make it: rounded up to one of a few widths,\nand never wider than the picture is.",
+            "description": "The most pixels wide to make it: rounded up to one of a few widths,\nand never wider than the picture is. One that isn't a whole number\nof pixels is none, the picture served as it is.",
             "required": false,
             "schema": {
               "type": "integer",
