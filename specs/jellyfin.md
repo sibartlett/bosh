@@ -15,12 +15,16 @@ client both ways; marking played and unplayed (`/UserPlayedItems/{id}`
 and `/Users/{id}/PlayedItems/{id}`), by the catalog's same path as the
 web client's marks (`datePlayed` isn't taken). Shows, their seasons and
 episodes, browsed, played, in Next up and Continue Watching, and marked
-([Shows](#shows)). Not yet: `AllowVideoStreamCopy=false` only rules out
-playing the file as it is, and `AllowAudioStreamCopy=false` isn't taken
-(converting what would be copied needs playback to take them); Quick
-Connect, sessions and remote control, discovery, music,
-and the rest of phase 1c. Live TV is built, with recordings and timers
-([Live TV](#live-tv)).
+([Shows](#shows)). [Quick Connect](#quick-connect),
+[sessions and remote control](#sessions-and-remote-control),
+[discovery](#discovery), and what Swiftfin's players need: the bitrate
+test, subtitles beside the stream or drawn in, and Live TV programs as
+items ([Playing](#playing)). Live TV is built, with recordings and timers
+([Live TV](#live-tv)). Not yet: `AllowVideoStreamCopy=false` only rules
+out playing the file as it is, and `AllowAudioStreamCopy=false` isn't
+taken (converting what would be copied needs playback to take them);
+favorites, seek previews and resized pictures, music, and the rest of
+phase 1c.
 Meets JF-1 to JF-7 in the [overview](overview.md#jellyfin-compatible-api-jf).
 Starts from Pley's Jellyfin-compatible API (its `jellyfin` module and the
 Jellyfin part of its COMPATIBILITY.md), and adds Quick Connect, Live TV,

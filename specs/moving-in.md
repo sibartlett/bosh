@@ -173,9 +173,9 @@ each Plex title among the server's works:
 
 ## Recording rules
 
-From phase 3, when Live TV exists ([PLAN.md](../PLAN.md#phases)), the
-move brings Plex's DVR recording rules (Plex's recording schedules) as
-[Live TV recording rules](live.md#recordings):
+In phase 3 ([PLAN.md](../PLAN.md#phases)), the move brings Plex's DVR
+recording rules (Plex's recording schedules) as [Live TV recording
+rules](live.md#recordings), which were built ahead of it:
 
 | Plex | Becomes |
 |---|---|

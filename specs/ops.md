@@ -3,7 +3,9 @@
 Status: **draft**. Expect changes. Built so far, in `crates/backups`,
 `crates/bosh` and `crates/api`: [backups](#backups), [restoring](#restoring)
 and `bosh backup` and `bosh restore` ([the command line](#the-command-line)),
-as those sections say; the rest isn't implemented yet. Meets
+as those sections say; the server's numbers ([Metrics](#metrics)), for
+Activity; and the Synology package in `deploy/synology`
+([where it runs](#where-it-runs)). The rest isn't implemented yet. Meets
 OPS-1 to OPS-3 and GEN-1 to GEN-3 in the
 [overview](overview.md#operations-ops), and the platforms and start time in
 its [quality targets](overview.md#quality-targets). Starts from Pley's data

@@ -2,8 +2,10 @@
 
 Status: **draft**. Expect changes. Covers what's built so far: watching
 locations and the scheduled walks, scanning, search, play sessions and
-resume, subtitles, copies of several parts, the Jellyfin API's first
-slice, movies' NFOs, and the Synology package.
+resume, subtitles, copies of several parts, movies' NFOs, the Synology
+package, shows, Activity, Live TV, and the Jellyfin API's shows, Live TV,
+discovery and players. None has been run yet: [Waiting](#waiting) lists
+them.
 
 CI builds and tests on Linux and Windows, and on macOS when run by hand
 ([practices.md](practices.md#ci)), but its runners have none
@@ -15,7 +17,8 @@ Apple TV. These checks are run by hand on those machines. Each has a name
 Contents: [Running them](#running-them) · [Synology NAS](#synology-nas) ·
 [Linux VM](#linux-vm) · [Windows](#windows) · [Raspberry
 Pi](#raspberry-pi) · [Mac](#mac) · [Network shares](#network-shares) ·
-[Clients](#clients) · [Other systems](#other-systems) ·
+[Clients](#clients) · [Outside services](#outside-services) ·
+[Other systems](#other-systems) · [Waiting](#waiting) ·
 [Results](#results)
 
 ## Running them
@@ -166,6 +169,18 @@ it covers.
   [ops.md: starting and stopping](ops.md#starting-and-stopping),
   [ops.md: security](ops.md#security),
   [accounts.md: first start](accounts.md#first-start).
+
+**SYN-7 · Activity's numbers agree with `top`**
+- Set up: the package or the Docker image on the DS920+, a library, and
+  a movie that needs a transcode.
+- Do: play the movie in a browser. Over SSH, run `top` beside Activity's
+  Dashboard for a few minutes, and note the computer's processor and
+  memory and Bosh's, each side.
+- Pass: Activity's numbers are within 5 points of `top`'s, and the
+  conversion counts as hardware. Free space per disk agrees with
+  `df -h`.
+- Covers: [ops.md: metrics](ops.md#metrics),
+  [web.md: Activity](web.md#activity).
 
 ## Linux VM
 
@@ -523,6 +538,57 @@ Against the Synology unless the results say otherwise.
 - Covers: [jellyfin.md: playing](jellyfin.md#playing),
   [jellyfin.md: Live TV](jellyfin.md#live-tv).
 
+**CLI-11 · Shows in Swiftfin**
+- Set up: a show library scanned and matched, with a show of two seasons
+  part watched; a member profile whose limits hide one of its episodes;
+  Swiftfin on the Apple TV.
+- Do: in the web client, play an episode to about 10 minutes and stop.
+  On the Apple TV, open the show from its library and from Next up,
+  resume the episode, and let it run into the next. Mark a season played.
+  Sign in as the member profile.
+- Pass: the episode is in Next up and Continue Watching, and resumes at
+  about 10 minutes; the next episode follows in order, and the web client
+  agrees on what's next; the season's mark shows in the web client. The
+  member doesn't see the hidden episode, and the show's counts agree
+  with the web client's. Note Swiftfin's version.
+- Covers: phase 1b2's test ([PLAN.md](../PLAN.md#phases)),
+  [jellyfin.md: shows](jellyfin.md#shows).
+
+**CLI-12 · Apps find the server**
+- Set up: the server on the home network; Swiftfin or Moonfin on a phone
+  on the same Wi-Fi.
+- Do: open the app's Add server (Swiftfin: Connect to server; Moonfin:
+  the server list). Then turn off Settings → Other apps → answering apps
+  looking for servers, and look again.
+- Pass: the server shows under its name with `http://<its address>:2674`;
+  with the setting off, it no longer shows.
+- Covers: [jellyfin.md: discovery](jellyfin.md#discovery).
+
+**CLI-13 · Activity sees and stops a session**
+- Set up: a movie playing in the web client as the owner, and an episode
+  playing in Swiftfin on the Apple TV; a second administrator account.
+- Do: as the owner, open Activity's Now playing, then stop the Apple
+  TV's session with a message. Sign in as the other administrator. Pause
+  a kind in Tasks, and restart the server.
+- Pass: the owner sees both sessions, each with its play mode; Swiftfin
+  stops and shows the message; the other administrator doesn't see the
+  owner's session; the paused kind is still paused after the restart.
+- Covers: phase 1b3's test ([PLAN.md](../PLAN.md#phases)),
+  [web.md: Activity](web.md#activity).
+
+## Outside services
+
+**SVC-1 · A lapsed Schedules Direct account**
+- Set up: a Schedules Direct connection whose subscription has lapsed
+  (or is let lapse), with a guide already kept.
+- Do: open Settings → Live TV and the connection's health; use Test;
+  open the guide.
+- Pass: the connection is offline with `schedulesdirect.lapsed` and its
+  date, Test says lapsed, and the guide kept is still served until it
+  runs out. Note whether the service still gave a token and the status:
+  that isn't documented.
+- Covers: [live.md: Schedules Direct](live.md#schedules-direct).
+
 ## Other systems
 
 **FRE-1 · FreeBSD isn't watched** (only when someone builds it there; it
@@ -531,6 +597,23 @@ isn't a release platform)
 - Pass: the debug log says the location isn't watched ("watch with
   kqueue"); the movie appears after Scan now, or at the 6-hour walk.
 - Covers: `unwatchable` in `crates/sources-local/src/watch.rs`.
+
+## Waiting
+
+Every check above waits on the owner, who runs them on the reference
+machines; none is written up in `bench-results/` yet (2026-11-28). For
+the phases built:
+
+- **1a and 1b**: SYN-1 to SYN-5, MAC-1, SHR-1 to SHR-5 and CLI-1 to
+  CLI-7; and, on the secondary machines before a release, LIN-1 to LIN-4,
+  WIN-1 to WIN-4 and PI-1 to PI-3.
+- **The Synology package**: SYN-6.
+- **1b2, Shows**: CLI-11.
+- **1b3, Activity**: SYN-7 and CLI-13.
+- **Live TV**: CLI-8, CLI-9, CLI-10 and SVC-1.
+- **Jellyfin apps**: CLI-10 (subtitles), CLI-12 (discovery), and the
+  Quick Connect and Moonfin remote control checks held in issues #237 and
+  #236 until they're written here.
 
 ## Results
 

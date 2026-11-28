@@ -75,9 +75,17 @@ Play, Resume and From the start on a work go there, saying so (an AirPlay
 device that wants a PIN has it shown and typed beneath Play, then plays),
 while Play here (in Play's ▾) stays in this browser. A work that
 can't be reached says beneath Play that nothing has been removed, with Try
-again. Chapters, the seek bar's preview pictures, Skip intro, Up Next and
-next and previous are built, and show once the play answer carries them:
-it doesn't yet.
+again. Up Next at the credits, and next and previous, play from the
+[queue](#the-player); chapters, the seek bar's preview pictures and Skip
+intro are built, and show once the play answer carries them: it doesn't
+yet. Since phase 1b, also built: Who's watching?, PINs and a TV layout
+driven by the remote; Account, Settings → Users and Backups; shows, their
+seasons and episode rows; Filters (watch status, genre, availability)
+in film and show libraries; the playback
+queue in the player and the cast menu; [Live TV](#live-tv)'s guide,
+player, small player and recordings, and Settings → Live TV;
+[Activity](#activity)'s Now playing, Tasks, Dashboard and History; and
+the sidebar collapsing to its icons.
 Not yet: the sign-in page's
 backdrop (the server has no address for art before signing in, so it's
 plain `night`), and the server saying why a session ended (the page
@@ -87,15 +95,15 @@ shows whenever the server runs in Docker), and the transcoder's address
 in its error; the event stream's
 other live updates (matching's and fetching's changes to works after a
 scan among them: they show on the next refresh); My List, ratings,
-a show's and a season's marks, seasons and episodes, collections, playlists; "Starring" and the best
+collections, playlists; "Starring" and the best
 match's works under People in search; candidates' posters (the page's
 policy loads pictures only from the server); uploading artwork;
-splitting copies, merging works and editions; sorts,
-filters and the alphabet bar; virtualized grids; casting to devices;
+splitting copies, merging works and editions; sorts
+and the alphabet bar; virtualized grids;
 choosing a player moving what plays here there; Now playing for players
 other than the one chosen, and its seek, tracks and volume; the bar
-under a work's Play saying where it plays now; profiles'
-switching; the administrator's indicator; the player's Play on… and the
+under a work's Play saying where it plays now; the administrator's
+indicator; the player's Play on… and the
 copy that plays here as it is, offered when the one asked for can't;
 the works a finished first scan made ready, by kind (the scan's status
 counts files, so Home says how many files are ready); Not matched on
