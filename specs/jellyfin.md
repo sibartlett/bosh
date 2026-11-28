@@ -610,7 +610,8 @@ an administrator everyone's.
 - **Timers** are recordings on the schedule; a timer's id is its
   recording's, which stays the same when a conflict moves it to another
   airing. `/LiveTv/Timers` lists what's scheduled and what records now,
-  15 days ahead, by start, filtered by `ChannelId`, `SeriesTimerId`,
+  15 days ahead, by start (at most 5,000, well past the 500 the server's
+  own schedule answers), filtered by `ChannelId`, `SeriesTimerId`,
   `IsActive` (recording now) and `IsScheduled` (still to record, conflicts
   too). `/LiveTv/Timers/{id}` answers whatever its recording became,
   so an app sees a timer moved or missed rather than an error.
@@ -619,8 +620,13 @@ an administrator everyone's.
   `ConflictedNotOk` (in conflict, won't record), `InProgress`, `Completed`,
   `Cancelled`, and `Error` (missed or failed). Programs carry the same
   `Status`, with `TimerId` and, for a series', `SeriesTimerId` (also on
-  a series' programs not yet scheduled; a new-episodes-only rule marks
-  only new ones).
+  a series' programs not yet scheduled, matched as the schedule matches
+  them: by the guide's series id where both have one, else by title
+  (the same but for case); a
+  new-episodes-only rule marks only new ones). A program's picture is its
+  matched work's; a recording's match stays with its program's id while
+  the guide has the same program at that airing, though the guide's own
+  matching found none.
 - **Making one.** `POST /LiveTv/Timers` makes a one-program rule from the
   program's `ProgramId` (as listed; else `ChannelId` and `StartDate`),
   and `POST /LiveTv/SeriesTimers` a series rule, or a new-episodes-only
@@ -630,7 +636,8 @@ an administrator everyone's.
   rule records into the first movies library the profile sees for a
   movie, the first shows library for the rest, and without one the app is
   told so (`400`). A series the profile records already (a rule of the
-  same kind and title, as rules compare titles, on its channel or any) is
+  same kind for the same series, by the guide's series id where both
+  have one, else by title, on its channel or any) is
   left as it is, whether that rule schedules this airing or not; so is a
   program a one-program or movie rule made from the same airing still
   records, while one whose recording was taken off is replaced, so the
@@ -662,9 +669,13 @@ an administrator everyone's.
   the same items the libraries list: they open, play and resume through
   the items' routes. Filtered by `ChannelId`, `SeriesTimerId`, `IsMovie`
   and `IsSeries` (a movie is recorded into a movies library, the rest
-  into shows, so the library says which); recordings don't keep the guide's categories, so `IsKids`,
-  `IsNews` and `IsSports` find none. With `IsInProgress` (or
-  `Status=InProgress`), those recording now, as their programs.
+  into shows, so the library says which), and `IsKids`, `IsNews` and
+  `IsSports` by the guide's categories, which each recording keeps from
+  its program (one that ended before they were kept has none). With
+  `IsInProgress` (or `Status=InProgress`), those recording now, as their
+  programs. A first page lists them all, to count them; the token's next
+  pages page what it listed, building only their own items, for a
+  minute or until a recording is recorded or deleted.
   `/LiveTv/Recordings/{id}` takes a work's id (or a recording's).
   `Folders`, `Series` and `Groups` are empty: recordings sit in their
   libraries.

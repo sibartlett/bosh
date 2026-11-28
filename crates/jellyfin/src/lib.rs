@@ -179,6 +179,9 @@ struct Inner {
     /// Held while a timer or series timer is made, so two taps at once
     /// make one rule.
     making_rules: tokio::sync::Mutex<()>,
+    /// Each token's lists of finished recordings lately, for their next
+    /// pages.
+    recorded_lists: Mutex<recordings::Lists>,
     /// Each token's shuffle, for paging a random order.
     seeds: Mutex<browse::Seeds>,
 }
@@ -222,6 +225,7 @@ impl Jellyfin {
                 live: Mutex::default(),
                 recordings: OnceLock::new(),
                 making_rules: tokio::sync::Mutex::new(()),
+                recorded_lists: Mutex::default(),
                 seeds: Mutex::default(),
             }),
         }

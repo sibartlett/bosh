@@ -33,6 +33,18 @@ pub fn title_key(title: &str) -> String {
     title.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
 
+/// Whether a series rule, made with the guide's series id `rule_series`
+/// (where it gave one) and title `rule_title`, records a program with
+/// `series_id` and `title`: by the series ids where both have one, else
+/// by the title, the same but for case (ASCII's, as the schedule's query
+/// compares titles).
+pub fn same_series(rule_series: Option<&str>, rule_title: &str, series_id: Option<&str>, title: &str) -> bool {
+    match (rule_series.filter(|s| !s.is_empty()), series_id.filter(|s| !s.is_empty())) {
+        (Some(rule), Some(program)) => rule == program,
+        _ => title.eq_ignore_ascii_case(rule_title),
+    }
+}
+
 /// Whether a program is a movie: the guide says so in its categories, or by
 /// a Schedules Direct movie's id.
 pub(crate) fn is_movie(episode_id: Option<&str>, categories: &[String]) -> bool {
@@ -173,6 +185,22 @@ mod tests {
         assert_eq!(b.program_key(), "t:theshow:thepilot");
         let c = airing();
         assert_eq!(c.program_key(), "a:theshow:1800000000000");
+    }
+
+    #[test]
+    fn a_series_is_matched_by_its_id_where_both_have_one_else_by_title() {
+        // Two series of one title, told apart by their ids.
+        assert!(same_series(Some("SH1"), "The Office", Some("SH1"), "The Office"));
+        assert!(!same_series(Some("SH1"), "The Office", Some("SH2"), "The Office"));
+        // One series' id across a changed title.
+        assert!(same_series(Some("SH1"), "The Office", Some("SH1"), "The Office (US)"));
+        // Without an id on either side, by title, whatever its case.
+        assert!(same_series(None, "The Office", Some("SH2"), "THE OFFICE"));
+        assert!(same_series(Some("SH1"), "The Office", None, "the office"));
+        assert!(same_series(Some(""), "The Office", Some("SH2"), "The Office"));
+        // Not one the schedule wouldn't find by its title.
+        assert!(!same_series(None, "The Office", None, "The Office!"));
+        assert!(!same_series(None, "The Office", None, "Parks"));
     }
 
     #[test]

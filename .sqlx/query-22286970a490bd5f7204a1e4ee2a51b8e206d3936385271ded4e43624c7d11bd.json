@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT r.id AS \"id: Uuid\", r.channel_id AS \"channel: Uuid\", r.start, c.name AS \"name?: String\"\n               FROM live_rules r LEFT JOIN live_channels c ON c.id = r.channel_id\n               WHERE (?1 OR r.profile_id = ?2)",
+  "query": "SELECT r.id AS \"id: Uuid\", r.channel_id AS \"channel: Uuid\", r.start, c.name AS \"name?: String\",\n                      r.series_id\n               FROM live_rules r LEFT JOIN live_channels c ON c.id = r.channel_id\n               WHERE (?1 OR r.profile_id = ?2)",
   "describe": {
     "columns": [
       {
@@ -46,6 +46,17 @@
             "name": "name"
           }
         }
+      },
+      {
+        "name": "series_id",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_rules",
+            "name": "series_id"
+          }
+        }
       }
     ],
     "parameters": {
@@ -55,8 +66,9 @@
       false,
       true,
       true,
+      true,
       true
     ]
   },
-  "hash": "d3d136a71947701a423933d7d35507de91c366b594132c8e086049305dcbf187"
+  "hash": "22286970a490bd5f7204a1e4ee2a51b8e206d3936385271ded4e43624c7d11bd"
 }

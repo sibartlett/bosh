@@ -139,7 +139,7 @@ impl Kind {
     }
 
     /// Whether a program's categories say it's of this kind.
-    fn of_categories(self, categories: &[String]) -> bool {
+    pub fn of_categories(self, categories: &[String]) -> bool {
         categories.iter().any(|c| {
             let c = c.to_lowercase();
             self.patterns().iter().any(|p| c.contains(p.trim_matches('%')))
@@ -259,6 +259,9 @@ pub struct AppProgram {
     pub news: bool,
     pub kids: bool,
     pub sports: bool,
+    /// The guide's series id, where it gives one: what a series rule made
+    /// from it records by (live.md#recordings).
+    pub series_id: Option<String>,
     /// The catalog's work it's of (an episode or a movie), where matching
     /// found one.
     pub work: Option<Uuid>,
@@ -532,6 +535,7 @@ impl Live {
                 live: r.live != 0,
                 rating: r.rating,
                 numbered,
+                series_id: r.series_id.filter(|s| !s.is_empty()),
                 work: r.work,
             });
             // The latest to start, where a guide's programs overlap.
@@ -699,6 +703,7 @@ impl Live {
                     live: r.live != 0,
                     rating: r.rating,
                     numbered,
+                    series_id: r.series_id.filter(|s| !s.is_empty()),
                     work: r.work,
                 })
             })
@@ -749,6 +754,7 @@ impl Live {
                 live: r.live != 0,
                 rating: r.rating,
                 numbered,
+                series_id: r.series_id.filter(|s| !s.is_empty()),
                 work: r.work,
             })
         }))
@@ -775,6 +781,7 @@ struct Row {
     rating: Option<String>,
     /// It has a series' or an episode's numbers or ids.
     numbered: bool,
+    series_id: Option<String>,
     work: Option<Uuid>,
 }
 
@@ -802,6 +809,7 @@ fn program(r: Row) -> AppProgram {
         new: r.new,
         live: r.live,
         rating: r.rating,
+        series_id: r.series_id,
         work: r.work,
     }
 }

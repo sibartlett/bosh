@@ -20,7 +20,6 @@ struct RuleRow {
     kind: RuleKind,
     title: String,
     series_id: Option<String>,
-    title_key: String,
     program_key: Option<String>,
     channel: Option<Uuid>,
     start: Option<i64>,
@@ -144,7 +143,7 @@ impl Inner {
     async fn rule_rows(&self) -> Result<Vec<RuleRow>, crate::LiveError> {
         let rows = sqlx::query!(
             r#"SELECT id AS "id: Uuid", profile_id AS "profile: Uuid", library_id AS "library: Uuid", kind, title,
-                      series_id, title_key, program_key, channel_id AS "channel: Uuid", start,
+                      series_id, program_key, channel_id AS "channel: Uuid", start,
                       only_channel AS "only_channel: Uuid", padding_before, padding_after, priority, created
                FROM live_rules ORDER BY created, id"#
         )
@@ -159,7 +158,6 @@ impl Inner {
                 kind: RuleKind::parse(&r.kind),
                 title: r.title,
                 series_id: r.series_id,
-                title_key: r.title_key,
                 program_key: r.program_key,
                 channel: r.channel,
                 start: r.start,
@@ -260,10 +258,12 @@ impl Inner {
                     && match rule.kind {
                         RuleKind::Program | RuleKind::Movie => rule.program_key.as_deref() == Some(&a.program_key()),
                         RuleKind::Series | RuleKind::New => {
-                            let series = match (&rule.series_id, &a.series_id) {
-                                (Some(s), Some(t)) => s == t,
-                                _ => super::programs::title_key(&a.title) == rule.title_key,
-                            };
+                            let series = super::programs::same_series(
+                                rule.series_id.as_deref(),
+                                &rule.title,
+                                a.series_id.as_deref(),
+                                &a.title,
+                            );
                             series && !a.is_movie() && (rule.kind == RuleKind::Series || a.new)
                         }
                     }
@@ -514,12 +514,13 @@ impl Inner {
         now: i64,
     ) -> Result<(), LiveError> {
         let (start, stop) = (a.start - rule.before, a.stop + rule.after);
+        let categories = serde_json::to_string(&a.categories).unwrap_or_else(|_| "[]".into());
         let mut tx = self.live.0.db.write().await?;
         sqlx::query!(
             "INSERT INTO live_recordings (id, rule_id, profile_id, library_id, program_key, channel_id, channel_name,
                  program_start, program_stop, start, stop, title, subtitle, description, season, episode, year,
-                 state, created)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, 'scheduled', ?18)",
+                 state, created, categories)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, 'scheduled', ?18, ?19)",
             id,
             rule.id,
             rule.profile,
@@ -537,7 +538,8 @@ impl Inner {
             a.season,
             a.episode,
             a.year,
-            now
+            now,
+            categories
         )
         .execute(&mut *tx)
         .await?;
@@ -562,16 +564,18 @@ impl Inner {
         let (start, stop) = (a.start - rule.before, a.stop + rule.after);
         let s = state.as_str();
         let conflicts = serde_json::to_string(conflicts).unwrap_or_else(|_| "[]".into());
+        let categories = serde_json::to_string(&a.categories).unwrap_or_else(|_| "[]".into());
         let mut tx = self.live.0.db.write().await?;
         let changed = sqlx::query!(
             "UPDATE live_recordings SET channel_id = ?2, channel_name = ?3, program_start = ?4, program_stop = ?5,
                  start = ?6, stop = ?7, title = ?8, subtitle = ?9, description = ?10, season = ?11, episode = ?12,
                  year = ?13, state = ?14, reason = ?15, conflicts = ?16, shares = ?17, moved_from = ?18,
-                 library_id = ?19
+                 library_id = ?19, categories = ?20
              WHERE id = ?1 AND NOT (channel_id = ?2 AND channel_name = ?3 AND program_start = ?4 AND program_stop = ?5
                  AND start = ?6 AND stop = ?7 AND title = ?8 AND subtitle IS ?9 AND description IS ?10
                  AND season IS ?11 AND episode IS ?12 AND year IS ?13 AND state = ?14 AND reason IS ?15
-                 AND conflicts = ?16 AND shares IS ?17 AND moved_from IS ?18 AND library_id = ?19)
+                 AND conflicts = ?16 AND shares IS ?17 AND moved_from IS ?18 AND library_id = ?19
+                 AND categories = ?20)
                  AND state IN ('scheduled', 'conflict')",
             id,
             a.channel,
@@ -591,7 +595,8 @@ impl Inner {
             conflicts,
             shares,
             moved,
-            rule.library
+            rule.library,
+            categories
         )
         .execute(&mut *tx)
         .await?

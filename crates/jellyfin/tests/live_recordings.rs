@@ -48,7 +48,9 @@ const MINUTE: i64 = 60_000;
 
 /// The guide, from 08:00: EastEnders' second episode at 08:10 (again at
 /// 10:10) and its third at 09:10, then a film, on BBC One; football on
-/// Sky Sports and Bluey on CBeebies at 08:10.
+/// Sky Sports and Bluey on CBeebies at 08:10; and two series both called
+/// The Office, on BBC One at 14:00 and Sky Sports at 15:00, which the
+/// guide tells apart by their series ids ([`Server::series_ids`]).
 const GUIDE: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <tv>
 <channel id="bbc1.uk"><display-name>BBC One</display-name></channel>
@@ -60,6 +62,8 @@ const GUIDE: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <programme start="20270115110000 +0000" stop="20270115130000 +0000" channel="bbc1.uk"><title>The Great Escape</title><category>Movie</category><date>1963</date></programme>
 <programme start="20270115081000 +0000" stop="20270115084000 +0000" channel="skysports.uk"><title>Football Live</title><category>Sports</category></programme>
 <programme start="20270115081000 +0000" stop="20270115084000 +0000" channel="cbeebies.uk"><title>Bluey</title><category>Children</category></programme>
+<programme start="20270115140000 +0000" stop="20270115143000 +0000" channel="bbc1.uk"><title>The Office</title><category>Comedy</category></programme>
+<programme start="20270115150000 +0000" stop="20270115153000 +0000" channel="skysports.uk"><title>The Office</title><category>Comedy</category></programme>
 </tv>
 "#;
 
@@ -331,6 +335,21 @@ impl Server {
         panic!("never {state}, still {}", self.state_of(id).await);
     }
 
+    /// Gives the two series called The Office their series ids, as a guide
+    /// with them (Schedules Direct's) has them.
+    async fn series_ids(&self) {
+        let mut tx = self.db.write().await.unwrap();
+        for (channel, series) in [("bbc1.uk", "SH-US"), ("skysports.uk", "SH-UK")] {
+            sqlx::query("UPDATE live_programs SET series_id = ?2 WHERE title = 'The Office' AND channel = ?1")
+                .bind(channel)
+                .bind(series)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+        }
+        tx.commit().await.unwrap();
+    }
+
     /// Makes Sam a member, or gives back the role Sam had.
     async fn set_role(&self, role: i64) -> i64 {
         let was: i64 =
@@ -524,6 +543,11 @@ async fn a_conflict_is_the_timers_status_and_a_timer_moved_or_missed_still_answe
     let under_way = s.list(WEB, &token, &uri, "BaseItemDto").await;
     assert_eq!(under_way.len(), 1);
     assert_eq!(under_way[0]["Name"], "Football Live");
+    // By the guide's categories, which the recording kept.
+    let of_kind = |kind: &str| format!("/LiveTv/Recordings?IsInProgress=true&{kind}");
+    assert_eq!(s.list(WEB, &token, &of_kind("IsSports=true"), "BaseItemDto").await.len(), 1);
+    assert!(s.list(WEB, &token, &of_kind("IsSports=false"), "BaseItemDto").await.is_empty());
+    assert!(s.list(WEB, &token, &of_kind("IsKids=true"), "BaseItemDto").await.is_empty());
 
     // Bluey's airing passed: its timer answers, missed, rather than not
     // being found.
@@ -561,6 +585,10 @@ async fn a_finished_recording_is_listed_plays_like_any_item_and_is_deleted() {
     s.until_state(&id(&timer), "recorded").await;
     let done = s.get(SWIFTFIN, &token, &format!("/LiveTv/Timers/{}", id(&timer))).await;
     assert_eq!(done["Status"], "Completed");
+    // The guide's own matching hasn't run since: its program carries the
+    // work the recording matched, its watch state and picture.
+    let aired = s.program(&token, &user, bbc, "EastEnders", 10).await;
+    assert_eq!(aired["UserData"]["Played"], false, "{aired}");
     assert!(s.timers(SWIFTFIN, &token, "").await.is_empty(), "no longer on the schedule");
 
     // Listed as its work: the episode, which its library lists too.
@@ -579,6 +607,25 @@ async fn a_finished_recording_is_listed_plays_like_any_item_and_is_deleted() {
     assert_eq!(shows.iter().map(|i| i["Name"].as_str().unwrap()).collect::<Vec<_>>(), ["EastEnders"]);
     assert!(s.list(SWIFTFIN, &token, "/LiveTv/Recordings?IsMovie=true", "BaseItemDto").await.is_empty());
     assert_eq!(s.list(SWIFTFIN, &token, "/LiveTv/Recordings?IsSeries=true", "BaseItemDto").await.len(), 1);
+    // By the guide's categories, kept from its program: a drama.
+    let categories: String =
+        sqlx::query_scalar("SELECT categories FROM live_recordings").fetch_one(s.db.read()).await.unwrap();
+    assert_eq!(categories, r#"["Drama"]"#);
+    assert!(s.list(SWIFTFIN, &token, "/LiveTv/Recordings?IsNews=true", "BaseItemDto").await.is_empty());
+    assert_eq!(s.list(SWIFTFIN, &token, "/LiveTv/Recordings?IsNews=false", "BaseItemDto").await.len(), 1);
+    assert!(s.list(SWIFTFIN, &token, "/LiveTv/Recordings?IsKids=true", "BaseItemDto").await.is_empty());
+    // Its next pages read the list its first page made; a first page
+    // lists again.
+    let page = |start: usize| format!("/LiveTv/Recordings?IsNews=false&StartIndex={start}&Limit=1");
+    assert_eq!(s.get(SWIFTFIN, &token, &page(0)).await["TotalRecordCount"], 1);
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE live_recordings SET categories = '[\"News\"]'").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let next = s.get(SWIFTFIN, &token, &page(1)).await;
+    assert_eq!(next["TotalRecordCount"], 1, "as the first page listed");
+    assert!(next["Items"].as_array().unwrap().is_empty());
+    assert_eq!(s.get(SWIFTFIN, &token, &page(0)).await["TotalRecordCount"], 0);
+    assert_eq!(s.list(SWIFTFIN, &token, "/LiveTv/Recordings?IsNews=true", "BaseItemDto").await.len(), 1);
     let one = s.get(SWIFTFIN, &token, &format!("/LiveTv/Recordings/{work}")).await;
     check("BaseItemDto", &one);
     assert_eq!(one["Id"], item["Id"]);
@@ -750,4 +797,72 @@ async fn two_taps_at_once_make_one_rule_and_a_films_timer_is_a_movie() {
     let again = s.timers(WEB, &token, "").await;
     assert!(again.iter().any(|t| t["Name"] == "The Great Escape"), "{again:?}");
     assert_eq!(rules(&s, user).await, before, "one rule for it still");
+}
+
+#[tokio::test]
+async fn two_series_of_one_title_are_told_apart_by_their_series_ids() {
+    let s = server().await;
+    s.series_ids().await;
+    let (token, user) = s.sign_in(WEB).await;
+    let (bbc, sky) = (s.channel("BBC One").await, s.channel("Sky Sports").await);
+    let us = s.program(&token, &user, bbc, "The Office", 360).await;
+    let uk = s.program(&token, &user, sky, "The Office", 420).await;
+
+    // The American one, on any channel.
+    assert_eq!(s.record(&token, &id(&us), true, json!({})).await, StatusCode::NO_CONTENT);
+    let series = s.list(WEB, &token, "/LiveTv/SeriesTimers", "SeriesTimerInfoDto").await;
+    assert_eq!(series.len(), 1);
+    let american = series[0]["Id"].clone();
+    assert_eq!(s.program(&token, &user, bbc, "The Office", 360).await["SeriesTimerId"], american);
+    // The British one isn't marked as recorded by it, nor scheduled.
+    assert!(s.program(&token, &user, sky, "The Office", 420).await.get("SeriesTimerId").is_none());
+    assert_eq!(s.timers(WEB, &token, "").await.len(), 1);
+
+    // Recording the British one makes a second series timer.
+    assert_eq!(s.record(&token, &id(&uk), true, json!({})).await, StatusCode::NO_CONTENT);
+    let series = s.list(WEB, &token, "/LiveTv/SeriesTimers", "SeriesTimerInfoDto").await;
+    assert_eq!(series.len(), 2, "{series:?}");
+    let british = series.iter().map(|r| r["Id"].clone()).find(|id| *id != american).unwrap();
+    let marked = s.program(&token, &user, sky, "The Office", 420).await;
+    assert_eq!(marked["SeriesTimerId"], british);
+    let timers = s.timers(WEB, &token, "").await;
+    assert_eq!(timers.len(), 2);
+    let of = |rule: &Value| timers.iter().find(|t| t["SeriesTimerId"] == *rule).unwrap()["ChannelId"].clone();
+    assert_eq!(of(&american), bbc.simple().to_string());
+    assert_eq!(of(&british), sky.simple().to_string());
+    // Asked again, neither makes a third.
+    assert_eq!(s.record(&token, &id(&uk), true, json!({})).await, StatusCode::NO_CONTENT);
+    assert_eq!(s.list(WEB, &token, "/LiveTv/SeriesTimers", "SeriesTimerInfoDto").await.len(), 2);
+}
+
+#[tokio::test]
+async fn the_timers_list_every_recording_scheduled_past_the_servers_own_page() {
+    let s = server().await;
+    let (token, user) = s.sign_in(WEB).await;
+    let profile = Uuid::parse_str(&user).unwrap();
+    let bbc = s.channel("BBC One").await;
+    // 600 recordings, a minute apart, as a very full schedule has them.
+    let mut tx = s.db.write().await.unwrap();
+    for n in 0..600 {
+        let start = T0 + (60 + n) * MINUTE;
+        sqlx::query(
+            "INSERT INTO live_recordings (id, profile_id, library_id, program_key, channel_id, channel_name,
+                 program_start, program_stop, start, stop, title, state, created)
+             VALUES (?1, ?2, ?3, ?4, ?5, 'BBC One', ?6, ?7, ?6, ?7, 'Filler', 'scheduled', 0)",
+        )
+        .bind(Uuid::from_u128(1000 + n as u128))
+        .bind(profile)
+        .bind(s.shows)
+        .bind(format!("a:filler:{start}"))
+        .bind(bbc)
+        .bind(start)
+        .bind(start + MINUTE)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let answer = s.get(WEB, &token, "/LiveTv/Timers").await;
+    assert_eq!(answer["TotalRecordCount"], 600);
+    assert_eq!(answer["Items"].as_array().unwrap().len(), 600);
 }
