@@ -850,11 +850,12 @@ async fn a_change_of_owner_changes_who_reaches_the_devices_at_once() {
     assert!(listed(&s, SAM, &tv).await.is_none());
 
     // A read begun before a change noted since isn't kept.
-    let mut state = s.casting.state();
-    let read_at = state.owners_read.wrapping_sub(1);
-    crate::menu::set_owners(&mut state, read_at, vec![SAM.account]);
-    assert_eq!(state.owners, [FRIEND.account].into_iter().collect());
-    drop(state);
+    {
+        let mut state = s.casting.state();
+        let read_at = state.owners_read.wrapping_sub(1);
+        crate::menu::set_owners(&mut state, read_at, vec![SAM.account]);
+        assert_eq!(state.owners, [FRIEND.account].into_iter().collect());
+    }
 
     // A change the sync finds by itself is told too.
     let mut tx = s.casting.inner.db.write().await.unwrap();
