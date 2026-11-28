@@ -9,7 +9,7 @@ Off unless the owner turns it on.
 
 - **What it is**: a service that gives a server an address on the internet
   with a certificate browsers trust, with no port forward, domain or VPN.
-  The project runs one, at a domain chosen with the name; the program,
+  The project runs one, at the project's domain; the program,
   `bosh-relay`, is in the repository under the same license, for
   anyone to run. A server uses one away relay at a time, the project's or
   one the owner adds by address and key.
@@ -113,6 +113,6 @@ the project's relay.
 - **Paying for the project's relay.** Carrying video costs money. Decided
   before it's taken on: who runs it, how it's paid for (donations, a paid
   higher limit, or both), and the starting limits.
-- **The Public Suffix List.** Applied for as soon as the name and domain
-  are chosen; the list's review takes weeks to months, so it gates opening
+- **The Public Suffix List.** Applied for as soon as the domain
+  is chosen; the list's review takes weeks to months, so it gates opening
   the project's relay to everyone, not building it.

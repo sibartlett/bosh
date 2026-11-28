@@ -1,6 +1,8 @@
 # Practices
 
-Status: **draft**. Expect changes; nothing here is in use yet.
+Status: **draft**. Expect changes. In use: the repository, Rust, the
+database, testing, CI and review. Releases and security reports start
+with phase 1d's public release, and no spec has moved to `docs/` yet.
 
 How the server is built, tested, versioned and released. It takes Pley's
 practices ([AGENTS.md in

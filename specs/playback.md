@@ -45,22 +45,27 @@ of several parts: one timeline, each part decided alike and the copy played by t
 playlist joining a transcoder job per part (the later ones made deferred),
 or played as it is, file after file, by players that play a list (the web
 client); subtitles beside the stream joined in that timeline; progress and
-the resume point in it.
+the resume point in it. Episodes, played through the same paths, with
+Next up and Continue Watching kept by the catalog. The [queue](#the-queue),
+with autoplay and Still watching?, for the web client's players, casts
+and Jellyfin's apps. History of plays, and stopping a session with a
+message, for Activity ([web.md](web.md#activity)). Subtitles for
+Jellyfin's apps, by their device profiles' subtitle profiles
+([jellyfin.md](jellyfin.md#playing)).
 Not yet: stored device profiles and failing
 decoders, the edition last chosen, the profile's subtitle preferences
 (always, forced only, never; a language order), picture subtitles fetched
 beside the stream, ASS styling, subtitle timing, subtitle files in a
-`Subs` folder or named by language's name (`English.srt`), added subtitles and providers, subtitles for Jellyfin's apps,
+`Subs` folder or named by language's name (`English.srt`), added subtitles and providers,
 cutting a part's start and end (a part plays whole), copies of several
 parts for Jellyfin's apps that send no profile,
-markers, chapters and seek previews, history, stops from a remote and the
-activity view, the speed test (so Automatic starts at the Original on a
+markers, chapters and seek previews, the speed test (so Automatic starts at the Original on a
 network it doesn't know, away or not), changing a stream's bitrate for
 players that go black between streams (Automatic takes no steps on them
 yet), the quality limits of profiles and a server that converts no video
 (`original_only` is always false), Automatic's size kept to the screen by
-the server (the web client's hls.js keeps it to the player), the queue
-(designed: [The queue](#the-queue)), watching together, downloads, music, Live TV, copies on other servers and at
+the server (the web client's hls.js keeps it to the player), watching
+together, downloads, music, copies on other servers and at
 addresses, the read proxy (no backend needs it yet: `local` gives the
 transcoder paths), a transcoder on another computer, and the server's
 playback settings.
@@ -835,8 +840,8 @@ in recordings found from the transcoder's measurements and marked as
 ## The queue
 
 What plays after this. Built with phase 1b2 (Shows), for films and
-episodes, on the server first (the web client's views follow); tracks
-join it with music. One queue per playback
+episodes, on the server and in the web client; tracks join it with
+music. One queue per playback
 session, held by the server, so the player, a remote, a cast and an app
 all see and change the same one.
 
@@ -1240,21 +1245,21 @@ In the API's shape ([api.md](api.md#errors)):
 
 ## Open questions
 
-On the queue ([The queue](#the-queue)), each written as recommended:
+None open. Answered on the queue ([The queue](#the-queue)), each built
+as recommended with phase 1b2 (2026-11-27):
 
 - **When it's built**: with phase 1b2, for the web client's players and
   casts, with Jellyfin's `PlayNext`, `PlayLast` and `PlayShuffle`, since
-  Up next is built there and Home Assistant's queue commands are refused
-  today. Recommended.
+  Up next is built there and Home Assistant's queue commands were refused
+  until then.
 - **Play keeps Up next**: a new Play changes what plays and the source,
   and keeps what was added by hand (as Spotify does), rather than
-  replacing the whole queue (as Plex does). Recommended: one Play
+  replacing the whole queue (as Plex does): one Play
   shouldn't lose a queue built by hand; Clear is one tap.
 - **Still watching?** after three titles in a row played on their own.
-  Recommended; three is about an evening of episodes.
+  Three is about an evening of episodes.
 - **Kept 15 minutes, in memory**: a queue outlives its session only as
   long as the session is remembered, and a restart forgets it.
-  Recommended; keeping queues in the database for days would make them
+  Keeping queues in the database for days would make them
   playlists by another name.
-- **Administrators clear, but don't add**: recommended, as for stopping
-  a session.
+- **Administrators clear, but don't add**: as for stopping a session.

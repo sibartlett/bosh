@@ -1,6 +1,9 @@
 # Automation
 
-Status: **draft**. Expect changes; nothing here is implemented yet.
+Status: **draft**. Expect changes. Built so far: the minimal
+[wants](#wants) Live TV's recordings make, kept in `crates/live`
+([live.md](live.md#as-built-recordings)). Not yet: the wanted list,
+following and the calendar.
 Version 1 meets AUTO-6 and AUTO-7 in the
 [overview](overview.md#automation-auto), and AUTO-1 as far as Live TV's
 recording rules want airings. Phase 7 adds wanting any work and Radarr

@@ -10,9 +10,11 @@ set through the API by administrators and an account's main profile, a
 main profile's capping its other profiles', given to a new profile from
 its main profile's and to an invitation's new account, and applied in the
 catalog's queries everywhere a work shows, in playback and casting; "What
-… sees" with its count, summary and Check a title. The data download,
-two-step sign-in, single sign-on, passkeys, apps and Quick Connect come
-later (phase 1d).
+… sees" with its count, summary and Check a title. And Quick Connect, approved in
+the web client, and app passwords, with Account → Apps and devices
+([Apps and tools](#apps-and-tools)). The data download, two-step sign-in,
+single sign-on, passkeys and tool tokens come later (phase 1c's tool
+tokens, the rest in 1d).
 Meets ACC-1 to ACC-5 in the [overview](overview.md#accounts-acc), and the
 accounts' side of API-1 and JF-3. Starts from Pley's accounts, sign-in and
 apps (its SECURITY.md and the sign-in parts of its API doc), simplified
@@ -176,8 +178,8 @@ there:
   once, and without conversion, only a copy that plays as it is (else
   `limit_reached`, `no_conversion`). Away from home and its quality are
   kept until remote access tells home from away (phase 1d); Live TV's
-  limits are kept from phase 3, when Live TV comes (designed ahead of it:
-  [Live TV](#live-tv)); subtitles and downloads are kept until those
+  limits (watching, channel groups, recording) are kept and applied, as
+  Live TV was built ahead of phase 3 ([Live TV](#live-tv)); subtitles and downloads are kept until those
   features come.
 - **What … sees**: for an administrator or the main profile, how many works
   the profile sees of all, its limits (and its main profile's that come

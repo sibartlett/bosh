@@ -3,7 +3,9 @@
 Status: **draft**. Expect changes. Built so far, in `crates/backups`,
 `crates/bosh` and `crates/api`: [backups](#backups), [restoring](#restoring)
 and `bosh backup` and `bosh restore` ([the command line](#the-command-line)),
-as those sections say; the rest isn't implemented yet. Meets
+as those sections say; the server's numbers ([Metrics](#metrics)), for
+Activity; and the Synology package in `deploy/synology`
+([where it runs](#where-it-runs)). The rest isn't implemented yet. Meets
 OPS-1 to OPS-3 and GEN-1 to GEN-3 in the
 [overview](overview.md#operations-ops), and the platforms and start time in
 its [quality targets](overview.md#quality-targets). Starts from Pley's data
@@ -710,7 +712,7 @@ check when it's on (GEN-2).
 
 ## Open questions
 
-None at present. The default ports were settled with the working name:
+None at present. The default ports were settled with the name:
 2674 (B-O-S-H on a phone's keypad), for TCP and UDP. It's clear of the
 ports media servers and their companions use (Plex 32400, Jellyfin 8096,
 Emby 8096, Pley 7539, Radarr 7878, Sonarr 8989) and of the Synology's

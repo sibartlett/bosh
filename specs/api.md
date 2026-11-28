@@ -62,7 +62,19 @@ with the `backups_changed` event; and on a new server, with the setup
 code, `/api/v1/auth/setup/backups` and `/restore`, and
 `/api/v1/auth/setup/keys` for a backup copied into place,
 [ops.md](ops.md#restoring)), and serving the web
-client with its `Content-Security-Policy`.
+client with its `Content-Security-Policy`. Since phase 1b, also: marking
+a show or a season watched (`/api/v1/shows/{id}/watched`,
+`/seasons/{number}/watched`); the playback queue
+(`/api/v1/playback/{session}/queue`, with shuffle and moves); Activity's
+sessions, stopping one, the server's numbers, the dashboard and history
+(`/api/v1/activity/…`), the job queue's routes (`/api/v1/jobs`, pausing
+and resuming a kind, run now, cancel) and how long plays are kept
+(`/api/v1/server/history`); app passwords and the apps signed in
+(`/api/v1/account/…`), Quick Connect's approval (`/api/v1/quick-connect/…`)
+and Settings → Other apps (`/api/v1/other-apps/settings`); and Live TV
+(`/api/v1/live/…`: providers, guides, the lineup, groups, channels, the
+guide, watching, rules, the schedule and recordings,
+[live.md](live.md#as-built)).
 Meets API-1 to API-3 in the [overview](overview.md#api-api).
 
 The server's own HTTP API: what the web client uses in version 1, what the
