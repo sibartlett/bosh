@@ -689,10 +689,27 @@ impl Tuning {
         self.0.state().sessions.values().filter(|s| s.viewer.profile == profile).map(|s| s.id).collect()
     }
 
-    /// `profile`'s sessions but the one on `device`, which a film starting
-    /// there ends: its streams playback counts with its plays.
+    /// `profile`'s sessions as its streams count them, but the one on
+    /// `device`, which a film starting there ends, and one another of its
+    /// sessions takes the place of while that starts: what playback counts
+    /// with its plays, and a cast with its own.
     pub fn streams_of(&self, profile: Uuid, device: Uuid) -> Vec<Uuid> {
         self.0.streams_of(&self.0.state(), profile, device, None)
+    }
+
+    /// Whether one more session of `profile`'s on `device` fits its `most`
+    /// streams, its plays counted: for a caller that ends what plays on
+    /// the device before watching, so it ends nothing over the limit.
+    /// Watching checks again.
+    pub fn fits(&self, profile: Uuid, device: Uuid, most: usize) -> Result<(), TuneError> {
+        let mut holding = self.streams_of(profile, device);
+        if let Some(plays) = self.0.plays.get() {
+            holding.extend(plays.streams_of(profile, device));
+        }
+        if holding.len() >= most {
+            return Err(TuneError::StreamsLimit(holding));
+        }
+        Ok(())
     }
 
     /// Ends the sessions of channels their profiles may no longer watch:
@@ -1005,7 +1022,9 @@ impl Tuning {
                 // Apart, one at a time, so a slow read never holds the sweep.
                 _ = allowed.tick(), if checking.as_ref().is_none_or(tokio::task::JoinHandle::is_finished) => {
                     let tuning = self.clone();
-                    checking = Some(tokio::spawn(async move { drop(tuning.end_revoked().await) }));
+                    checking = Some(tokio::spawn(async move {
+                        let _ = tuning.end_revoked().await;
+                    }));
                 }
                 // One at a time: a retry still under way is the one held.
                 _ = retry.tick(), if retrying.as_ref().is_none_or(tokio::task::JoinHandle::is_finished) => {
@@ -1023,6 +1042,7 @@ impl Tuning {
         }
         if let Some(checking) = checking {
             checking.abort();
+            let _ = checking.await;
         }
         self.stop_all().await;
     }

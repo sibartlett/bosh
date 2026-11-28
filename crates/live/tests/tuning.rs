@@ -726,6 +726,11 @@ async fn a_session_counts_against_its_profiles_streams_with_its_plays() {
     assert_eq!(holding, vec![first.session, film]);
     assert!(s.tuning.stream(&first.key, None).is_ok(), "what plays goes on");
     assert_eq!(s.tuning.tuners(), 1, "no tuner started for it");
+    // Asked before anything ends for it, the same.
+    assert!(
+        matches!(s.tuning.fits(sam.profile, Uuid::from_u128(2), 2), Err(TuneError::StreamsLimit(h)) if h.len() == 2)
+    );
+    assert!(s.tuning.fits(sam.profile, Uuid::from_u128(9), 2).is_ok(), "the film on the device ends");
     // The film on the device it starts on doesn't count: it ends.
     s.tuning.watch(limited(9, films, 2)).await.unwrap();
 

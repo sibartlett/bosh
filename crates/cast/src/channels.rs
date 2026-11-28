@@ -366,7 +366,9 @@ impl Casting {
             )
         };
         let counted = |s: &Uuid| Some(*s) != replaces && !on_device.contains(s);
-        let streams = tuning.sessions_of(caster.profile).iter().filter(|s| counted(s)).count()
+        // A session giving way to another of the profile's is one stream.
+        let live = tuning.streams_of(caster.profile, Uuid::nil());
+        let streams = live.iter().filter(|s| counted(s)).count()
             + self
                 .inner
                 .playback
@@ -374,8 +376,7 @@ impl Casting {
                 .iter()
                 .filter(|p| p.profile == caster.profile && !on_device.contains(&p.id))
                 .count();
-        let moving =
-            tuning.sessions_of(caster.profile).iter().filter(|s| counted(s) && same_channel.contains(s)).count();
+        let moving = live.iter().filter(|s| counted(s) && same_channel.contains(s)).count();
         let moved_from = if streams < limit.streams {
             HashSet::new()
         } else if streams - moving < limit.streams {
