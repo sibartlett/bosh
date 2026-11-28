@@ -834,6 +834,9 @@ collection is made.
   - *A box set from TMDB*: Bosh adds each film of the set as it arrives,
     and "To stop making box sets, turn off **Make collections from
     TMDB**", linked to the library's setting, with no reason given.
+    Turning it off asks first ("The box sets already made are removed.
+    They come back if you turn it on again.") and removes them at once;
+    turning it on makes them again from what's known of its movies.
   - *Kept by Library sync*, named as the administrator named the tool's
     token ("Kept by another tool" without one): "A tool makes this
     collection on its own schedule: what you change here lasts until its

@@ -19,6 +19,7 @@ import { useScanStatus, waitingEvery } from "../scanStatus";
 import type { components } from "../schema";
 import { librariesQuery, useLocationScansEnded, useScans } from "../shell";
 import { Badge, Button, buttonClass, cx, EmptyState, Field, FolderPicker, Icon, IconButton, kindIcon, Notice, Problem, Skeleton, Switch } from "../ui";
+import { refreshCollections } from "../collections/data";
 import { aboutFields, AreaHead, AskFirst, asError, Choose, fieldError, Section, useEdited, useFlash, useSay } from "./common";
 import { countryChoices, countryName, followsServer, languageChoices, languageName, withServers } from "./places";
 import { LibraryTabs } from "./attention";
@@ -645,7 +646,8 @@ function EditLibrary({ library }: { library: Detail }) {
     ...changeOf("collections", t("libraries.saidSaved")),
     onSuccess: (answer: Detail) => {
       client.setQueryData(key, answer);
-      void client.invalidateQueries({ queryKey: ["collections"] });
+      // Gone from (or back on) the Collections tab, the rows, Home and works' shelves.
+      void refreshCollections(client);
       setSaved((s) => ({ ...s, collections: true }));
       setStopping(false);
       say(answer.make_collections_from_tmdb ? t("libraries.tmdbSaidOn") : t("libraries.tmdbSaidOff"));

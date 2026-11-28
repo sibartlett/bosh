@@ -288,11 +288,11 @@
     "collectionsTitle": "Collections",
     "tmdbSwitch": "Make collections from TMDB",
     "tmdbHint": "A collection of each box set its movies are in, kept up to date as films arrive.",
-    "tmdbSaidOn": "Box sets are made at the next scan.",
-    "tmdbSaidOff": "Box sets are no longer made.",
+    "tmdbSaidOn": "Box sets made.",
+    "tmdbSaidOff": "Box sets removed.",
     "tmdbAsk": {
       "title": "Stop making box sets in {{name}}?",
-      "body": "The box-set collections already made are removed. Turning it on again makes them at the next scan.",
+      "body": "The box sets already made are removed. They come back if you turn it on again.",
       "confirm": "Stop making box sets",
       "busy": "Turning it off…"
     }
