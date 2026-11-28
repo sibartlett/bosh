@@ -871,7 +871,7 @@ impl Unheld {
     }
 
     /// Held, or its jobs ended otherwise: nothing to do.
-    fn held(mut self) {
+    fn held(&mut self) {
         self.0 = None;
     }
 }
@@ -1228,7 +1228,7 @@ impl Playback {
         from: &Option<(crate::queue::SourceRef, String)>,
     ) -> Result<Played, PlayError> {
         // Until it's held, its jobs end if it's dropped.
-        let unheld = Unheld::of(&session);
+        let mut unheld = Unheld::of(&session);
         let mut read = 0;
         loop {
             let seen = self.state().limits_changed;
@@ -1249,19 +1249,15 @@ impl Playback {
             // Limits that keep changing as it starts: the last time, it's
             // held as it is, then checked once it runs.
             let last = read == LIMITS_READ_AT_MOST;
-            match self.register(who, request, session, from.clone(), (!last).then_some(seen)).await {
+            match self.register(who, request, session, from.clone(), (!last).then_some(seen), &mut unheld).await {
                 Ok(played) => {
-                    unheld.held();
                     if last {
                         self.still_allowed(who, work, &played).await?;
                     }
                     return Ok(played);
                 }
-                Err(NotHeld::Refused(err)) => {
-                    // Its jobs were ended.
-                    unheld.held();
-                    return Err(err);
-                }
+                // Its jobs were ended.
+                Err(NotHeld::Refused(err)) => return Err(err),
                 Err(NotHeld::LimitsChanged(again)) => session = *again,
             }
             read += 1;
@@ -1958,6 +1954,7 @@ impl Playback {
         mut session: Session,
         from: Option<(crate::queue::SourceRef, String)>,
         seen: Option<u64>,
+        unheld: &mut Unheld,
     ) -> Result<Played, NotHeld> {
         let replaces = request.replaces;
         let id = session.id;
@@ -2099,6 +2096,8 @@ impl Playback {
                     }
                     state.keys.insert(played.key.clone(), id);
                     state.sessions.insert(id, session);
+                    // Held: its jobs are its session's to end now.
+                    unheld.held();
                     Ok(ended)
                 }
             }
@@ -2106,6 +2105,7 @@ impl Playback {
         let ended = match ended {
             Ok(ended) => ended,
             Err(err) => {
+                unheld.held();
                 if let Some((transcoder, jobs)) = jobs {
                     end_jobs(&transcoder, &jobs).await;
                 }

@@ -102,7 +102,7 @@ const CODE_AT_MOST: usize = 32;
 const BURST: f64 = 40.0;
 /// The client's messages kept while a `hello` asks whether its tab's
 /// socket is still there; past this, the socket closes.
-const HELD_AT_MOST: usize = 64;
+const HELD_AT_MOST: usize = 128;
 const PER_SECOND: f64 = 20.0;
 /// Messages refused for the pace before the socket is closed. Each refusal
 /// counts one, and `REFUSALS_FORGIVEN` a second are taken off with time, so
@@ -718,7 +718,8 @@ struct Remote {
     viewer: Viewer,
     who: Who,
     /// The language its refusals and targets' words are in, chosen as it
-    /// opened and again as its session switches profile.
+    /// opened and again, as a request's is, as its session switches
+    /// profile.
     language: Lang,
     /// This client as a player, once it said `hello`.
     player: Option<(Registration, Arc<SocketPlayer>)>,
@@ -1008,7 +1009,9 @@ impl Remote {
             Err(()) => Next::Carry,
             Ok(Some(now)) if now.account == self.viewer.account => {
                 if now.profile != self.viewer.profile {
-                    // Chosen again, as for a request of the new profile's.
+                    // Chosen again, as a request's is: it doesn't go by the
+                    // profile yet (`language::choose`), but follows it once
+                    // it does.
                     self.language = crate::language::choose(&self.state, &self.headers).await;
                     self.switch(now);
                 }
