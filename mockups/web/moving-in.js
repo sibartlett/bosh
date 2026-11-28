@@ -82,12 +82,14 @@
   if (params.get('moving') === 'plan') { Object.assign(M, { state: 'planning', looked: true, forgot: false }); mock.confirmed = true; }
   if (params.get('moving') === 'running') { Object.assign(M, { state: 'running', scene: 'going', at: 4 }); mock.confirmed = true; }
   if (params.has('moving')) { params.delete('moving'); history.replaceState(null, '', location.pathname + (params.size ? '?' + params : '') + location.hash); }
-  const save = () => { try { const { flash, ...kept } = M; kept.typed = Object.fromEntries(Object.entries(M.typed).filter(([k]) => !/pin/.test(k))); sessionStorage.setItem('bosh-moving', JSON.stringify(kept)); } catch {} };
+  const save = () => { try { const { flash, ...kept } = M; kept.typed = Object.fromEntries(Object.entries(M.typed).filter(([k]) => !/^mv-(own-)?pin/.test(k))); sessionStorage.setItem('bosh-moving', JSON.stringify(kept)); } catch {} };
   const typed = id => esc(M.typed[id] || '');
 
   const at = '#settings/moving-in';
   const go = hash => { if (location.hash === hash) route(); else location.hash = hash; };
   const plural = (n, one, many = one + 's') => `${num(n)} ${n === 1 ? one : many}`;
+  // With a serial comma, for lists whose items have an "and" of their own.
+  const andS = list => list.length < 2 || !list.some(x => /,| and /.test(x)) ? and(list) : list.slice(0, -1).join(', ') + ', and ' + list.at(-1);
   const and = list => list.length < 2 ? list.join('') : list.slice(0, -1).join(', ') + ' and ' + list.at(-1);
   const avatar = (p, size = 'mid') => `<span class="hh-avatar ${size} tone-${p.tone}" aria-hidden="true">${esc(p.name[0])}</span>`;
   const kindIcon = k => k === 'shows' ? 'tv' : k === 'photos' ? 'mvPhoto' : 'film';
@@ -304,8 +306,8 @@
     const again = M.catching, pickUp = again && M.state === 'running';
     const still = RUN.slice(M.at);
     const comes = pickUp ? [
-      M.at <= 4 ? ['mvPlayed', "Robin's and Kids' watch history, which hadn't come yet"] : null,
-      ['mvStack', (M.at <= 4 ? 'Then ' : 'Still to do: ') + and(still.filter(s => s.id !== 'history').map(s => s.name.toLowerCase())).replace(/, labels, dates added and markers/, ', labels, dates added and markers,')],
+      M.at === 4 ? ['mvPlayed', "Robin's and Kids' watch history, which hadn't come yet"] : null,
+      ['mvStack', (M.at === 4 ? 'Then ' : 'Still to do: ') + andS(still.filter(s => M.at !== 4 || s.id !== 'history').map(s => s.left))],
       ['mvTag', 'What came before the stop stays, and nothing comes twice'],
     ].filter(Boolean) : again ? [
       ['mvPlayed', '38 plays and 6 newly watched since November 23, and 4 resume points further on'],
@@ -322,16 +324,16 @@
     ].filter(Boolean);
     const time = newLibs.length ? `About 40 minutes, most of it reading ${and(newLibs.map(l => esc(l.name)))}'s files. What everyone watched in the libraries already here comes over in the first few minutes.` : 'About 15 minutes.';
     return `${A.areaHead('moving-in', { title: pickUp ? 'Pick up the move' : again ? 'Catch up with Plex' : 'Check, then move in', back: [at, 'Moving in'] })}${again ? '' : stepper('check')}${flash()}${forgotNotice()}
-      <p class="area-sub mv-lede">${pickUp ? `It stopped at 3:36 PM, on ${esc(RUN[M.at].name.toLowerCase())}. Your choices hold.` : again ? `What's new on ${esc(PLEX.name)} since you moved in on November 23. Your earlier choices hold.` : `What Bosh found on ${esc(PLEX.name)}, before anything is written.`}</p>
+      <p class="area-sub mv-lede">${pickUp ? `It stopped at 3:36 PM, on ${RUN[M.at].on}. Your choices hold.` : again ? `What's new on ${esc(PLEX.name)} since you moved in on November 23. Your earlier choices hold.` : `What Bosh found on ${esc(PLEX.name)}, before anything is written.`}</p>
       <section class="mv-sum" aria-labelledby="mv-comes-h"><h2 id="mv-comes-h">${pickUp ? 'Still to come' : again ? 'New since last time' : 'Comes over'}</h2>
         <ul class="mv-sum-list">${comes.map(([i, t]) => `<li>${svg(i)}<span>${t}</span></li>`).join('')}</ul></section>
       ${again ? '' : `<section class="mv-sum" aria-labelledby="mv-stays-h"><h2 id="mv-stays-h">Stays behind</h2>
         <ul class="mv-sum-list quiet">${left.map(t => `<li>${svg('minus')}<span>${t}</span></li>`).join('')}</ul></section>`}
       <section class="mv-first" aria-labelledby="mv-first-h"><h2 id="mv-first-h" class="adm-sr">What happens</h2>
         <ul class="mv-sum-list">
-          ${again ? '' : `<li>${svg('mvArchive')}<span><strong>Bosh backs up this server first</strong>, in a minute or so, so the move can be undone.</span></li>`}
+          ${pickUp ? '' : `<li>${svg('mvArchive')}<span><strong>Bosh backs up this server first</strong>, in a minute or so${again ? '' : ', so the move can be undone'}.</span></li>`}
           <li>${svg('shield')}<span><strong>Plex isn't changed.</strong> Bosh only reads it, and it keeps playing for everyone while the move runs.</span></li>
-          <li>${svg('clock')}<span>${pickUp ? 'About 12 minutes.' : again ? 'About 2 minutes.' : time} Closing this page doesn't stop it, and a restart doesn't lose it.</span></li>
+          <li>${svg('clock')}<span>${pickUp ? (M.at <= 4 ? 'About 12 minutes.' : 'A few minutes.') : again ? 'About 2 minutes.' : time} Closing this page doesn't stop it, and a restart doesn't lose it.</span></li>
         </ul></section>
       <div class="mv-foot">${again ? `<a class="btn quiet" href="${at}">Cancel</a>` : `<a class="btn quiet" href="${at}/plan/bring">${svg('left')}Back</a>`}<button type="button" class="btn primary" data-mv-start${M.forgot ? ' aria-disabled="true" aria-describedby="mv-start-why"' : ''}>${svg('mvMove')}${pickUp ? 'Pick up now' : again ? 'Catch up now' : 'Move in now'}</button></div>
       ${M.forgot ? '<p class="hint mv-start-why" id="mv-start-why">Sign in with Plex again first.</p>' : ''}`;
@@ -340,15 +342,15 @@
   /* ---------- The move under way ---------- */
 
   const RUN = [
-    { id: 'backup', name: 'Back up this server', done: 'Backed up and checked, 418 MB. Undo uses it.' },
-    { id: 'people', name: 'Profiles', done: 'Made Alex and Robin; Kids joined the Kids profile here. Simon was here already.' },
-    { id: 'libraries', name: 'Libraries', done: 'Made Kids TV and Anime, and read their 1,852 files.' },
-    { id: 'titles', name: "Find Plex's titles", done: '9,882 of 10,060 found, almost all by their files.' },
-    { id: 'history', name: 'Watch history', done: '2,042 watched, 83 resume points, 96 ratings and 5,456 plays.' },
-    { id: 'collections', name: 'Collections and playlists', done: '31 collections, 5 of 6 smart ones as rules, and 14 playlists.' },
-    { id: 'edits', name: 'Matches and edits', done: '23 matches, 418 details, 49 posters and backgrounds.' },
-    { id: 'markers', name: 'Labels, dates added and markers', done: '84 labels, 9,410 dates moved earlier, markers for 5,980 episodes.' },
-    { id: 'rules', name: 'Recording rules', done: '10 of 12; 2 wait for their channels.' },
+    { id: 'backup', on: "the backup", left: "the backup", came: "the backup", name: 'Back up this server', done: 'Backed up and checked, 418 MB. Undo uses it.' },
+    { id: 'people', on: "the profiles", left: "the profiles", came: "the profiles", name: 'Profiles', done: 'Made Alex and Robin; Kids joined the Kids profile here. Simon was here already.' },
+    { id: 'libraries', on: "the new libraries", left: "Kids TV and Anime", came: "Kids TV and Anime", name: 'Libraries', done: 'Made Kids TV and Anime, and read their 1,852 files.' },
+    { id: 'titles', on: "finding Plex's titles", left: "finding Plex's titles", came: "Plex's titles found", name: "Find Plex's titles", done: '9,882 of 10,060 found, almost all by their files.' },
+    { id: 'history', on: "watch history", left: "everyone's watch history", came: "everyone's watch history", name: 'Watch history', done: '2,042 watched, 83 resume points, 96 ratings and 5,456 plays.' },
+    { id: 'collections', on: "collections and playlists", left: "collections and playlists", came: "collections and playlists", name: 'Collections and playlists', done: '31 collections, 5 of 6 smart ones as rules, and 14 playlists.' },
+    { id: 'edits', on: "matches and edits", left: "matches and edits", came: "matches and edits", name: 'Matches and edits', done: '23 matches, 418 details, 49 posters and backgrounds.' },
+    { id: 'markers', on: "labels and markers", left: "labels, dates added and markers", came: "labels, dates added and markers", name: 'Labels, dates added and markers', done: '84 labels, 9,410 dates moved earlier, markers for 5,980 episodes.' },
+    { id: 'rules', on: "recording rules", left: "recording rules", came: "", name: 'Recording rules', done: '10 of 12; 2 wait for their channels.' },
   ];
   // What the step it's on is doing now, in its own words.
   function nowOf(step) {
@@ -366,7 +368,7 @@
     const waiting = sc === 'waiting', signin = sc === 'signin';
     const done = M.at, total = RUN.length;
     const head = stopped
-      ? `<div class="notice trouble" role="status">${svg('pause')}<div><p><strong>Stopped by Simon at 3:36 PM.</strong> What came over stays: the backup, the profiles, Kids TV and Anime, and Simon's and Alex's watch history. Moving in again picks up from here, bringing nothing twice.</p><div class="row-actions"><button type="button" class="btn primary" data-mv-again>${svg('mvMove')}Move in again</button><a class="btn quiet" href="${at}/report">See what came over</a></div></div></div>`
+      ? `<div class="notice trouble" role="status">${svg('pause')}<div><p><strong>Stopped by Simon at 3:36 PM.</strong> What came over stays: ${M.at ? andS([...RUN.slice(0, M.at).map(s => s.came), ...(M.at === 4 ? ["Simon's and Alex's watch history"] : [])]) : 'nothing yet'}. Moving in again picks up from here, bringing nothing twice.</p><div class="row-actions"><button type="button" class="btn primary" data-mv-again>${svg('mvMove')}Move in again</button><a class="btn quiet" href="${at}/report">See what came over</a></div></div></div>`
       : waiting ? `<div class="notice trouble" role="status">${svg('offline')}<div><p><strong>Waiting for Plex.</strong> It stopped answering at ${PLEX.address} at 3:31 PM. Bosh asks again every minute and goes on from where it was; nothing is lost meanwhile. If Plex is restarting or updating, this carries on by itself.</p><div class="row-actions"><button type="button" class="btn secondary" data-mv-trynow>Try now</button></div></div></div>`
       : signin ? `<div class="notice trouble" role="status">${svg('mvKey')}<div><p><strong>Bosh restarted at 3:40 PM, and forgot the Plex sign-in, as it always does.</strong> The move is kept: sign in with Plex again and it goes on from where it was, bringing nothing twice. Reading Kids TV's files goes on meanwhile.</p><div class="row-actions"><button type="button" class="btn primary" data-mv-signin data-mv-resume>Sign in with Plex</button></div></div></div>`
       : '';
@@ -558,7 +560,7 @@
     const jump = t.closest('[data-mv-jump]');
     if (jump) { const el = document.getElementById(jump.dataset.mvJump); el?.scrollIntoView(); const h = el?.querySelector('h2'); h?.setAttribute('tabindex', '-1'); h?.focus({ preventScroll: true }); return; }
     const to = t.closest('[data-mv-jump-to]');
-    if (to) { jumpTo = to.dataset.mvJumpTo; return; }
+    if (to) { if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) jumpTo = to.dataset.mvJumpTo; return; }
     if (t.closest('[data-mv-copy]')) { A.say('Copied the list of 178 paths.'); t.closest('[data-mv-copy]').textContent = 'Copied'; return; }
   });
   view.addEventListener('change', e => {
