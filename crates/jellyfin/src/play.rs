@@ -1328,7 +1328,8 @@ async fn read_on(reading: Option<Reading>) -> Option<(Result<Bytes, io::Error>, 
         }
         let mut new = reading.writer.write(&read.text);
         cut_to(&mut new, SUBTITLES_AT_MOST - reading.sent);
-        reading.idle = if moved { 0 } else { reading.idle + 1 };
+        // A part that can't be read is passed over by its own count.
+        reading.idle = if moved || read.failed { 0 } else { reading.idle + 1 };
         reading.sent += new.len();
         if read.complete {
             return Some((Ok(Bytes::from(new)), None));

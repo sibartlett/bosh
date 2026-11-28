@@ -154,11 +154,9 @@ fn without_header(text: &str) -> &str {
     if !text.starts_with("WEBVTT") {
         return text;
     }
-    match (text.find("\n\n"), text.find("\r\n\r\n")) {
-        (Some(end), _) => &text[end + 2..],
-        (None, Some(end)) => &text[end + 4..],
-        (None, None) => "",
-    }
+    // At the first blank line, however its lines end.
+    let end = [text.find("\n\n").map(|e| e + 2), text.find("\r\n\r\n").map(|e| e + 4)].into_iter().flatten().min();
+    end.map_or("", |end| &text[end..])
 }
 
 /// A WebVTT cue: its id, times (ms), settings and text.

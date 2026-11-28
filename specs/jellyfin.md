@@ -858,7 +858,9 @@ computer alone answers apps there alone; one listening on an IPv6
 address alone doesn't listen at all, nor does one on every IPv6 address
 (`[::]`) whose socket takes IPv6 alone (`IPV6_V6ONLY`, read from it:
 Windows' default, and Linux's with `net.ipv6.bindv6only=1`). A question
-with no address to answer with spends none of the allowance. Another program on UDP 7359 (a
+with no address to answer with spends its own address's allowance alone,
+none of everyone's, and finding the way back to an app is limited of
+itself (twenty at once, then ten a second). Another program on UDP 7359 (a
 Jellyfin on the same computer) is said in the log and in Settings →
 Other apps, and the server goes on without it, trying the port again
 every minute. The port is `discovery_port` in the config file, for tests:

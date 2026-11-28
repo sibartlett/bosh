@@ -2549,6 +2549,12 @@ impl Playback {
                 Some(Ok(read)) => read,
                 // A part's own, as for one part: the answer.
                 Some(Err(err)) if one => return Err(err),
+                // Another part's, gone once some were read (its file can't
+                // be reached for now): read again later.
+                Some(Err(StreamError::NotFound)) if at.bytes > 0 => {
+                    begun(&mut text);
+                    return Ok(SubtitlesRead { text, next: at, complete: false, failed: true });
+                }
                 // Another part's: none.
                 Some(Err(StreamError::NotFound)) | None => (String::new(), true),
                 // Or read again later: those before show meanwhile.
