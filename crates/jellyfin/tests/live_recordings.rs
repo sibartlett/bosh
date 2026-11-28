@@ -728,4 +728,26 @@ async fn two_taps_at_once_make_one_rule_and_a_films_timer_is_a_movie() {
     let timer = timers.iter().find(|t| t["Name"] == "The Great Escape").unwrap();
     assert_eq!(timer["ProgramInfo"]["IsMovie"], true, "{timer}");
     assert!(timer["ProgramInfo"].get("IsSeries").is_none_or(|s| s == false), "{timer}");
+    // Recorded once already, by a series tap on the film: a timer makes no
+    // second rule.
+    let rules = |s: &Server, user: String| {
+        let recordings = s.recordings.clone();
+        async move {
+            let me = Asker { profile: Uuid::parse_str(&user).unwrap(), admin: false };
+            recordings.rules(&me).await.unwrap().len()
+        }
+    };
+    let before = rules(&s, user.clone()).await;
+    assert_eq!(s.record(&token, &id(&film), true, json!({})).await, StatusCode::NO_CONTENT);
+    assert_eq!(rules(&s, user.clone()).await, before, "the film's timer is its rule");
+
+    // Taken off the schedule in the web client, its rule stays; recorded
+    // again from the app, it's scheduled again.
+    let me = Asker { profile: Uuid::parse_str(&user).unwrap(), admin: false };
+    s.recordings.remove_recording(&me, Uuid::parse_str(&id(timer)).unwrap()).await.unwrap();
+    assert!(s.timers(WEB, &token, "").await.iter().all(|t| t["Name"] != "The Great Escape"));
+    assert_eq!(s.record(&token, &id(&film), false, json!({})).await, StatusCode::NO_CONTENT);
+    let again = s.timers(WEB, &token, "").await;
+    assert!(again.iter().any(|t| t["Name"] == "The Great Escape"), "{again:?}");
+    assert_eq!(rules(&s, user).await, before, "one rule for it still");
 }

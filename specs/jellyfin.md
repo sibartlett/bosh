@@ -486,7 +486,9 @@ an administrator everyone's.
   (moved to another airing by a conflict, still recording),
   `ConflictedNotOk` (in conflict, won't record), `InProgress`, `Completed`,
   `Cancelled`, and `Error` (missed or failed). Programs carry the same
-  `Status`, with `TimerId` and, for a series', `SeriesTimerId`.
+  `Status`, with `TimerId` and, for a series', `SeriesTimerId` (also on
+  a series' programs not yet scheduled; a new-episodes-only rule marks
+  only new ones).
 - **Making one.** `POST /LiveTv/Timers` makes a one-program rule from the
   program's `ProgramId` (as listed; else `ChannelId` and `StartDate`),
   and `POST /LiveTv/SeriesTimers` a series rule, or a new-episodes-only
@@ -495,11 +497,13 @@ an administrator everyone's.
   movie once, so it's a timer. Jellyfin's apps can't choose a library: a
   rule records into the first movies library the profile sees for a
   movie, the first shows library for the rest, and without one the app is
-  told so (`400`). A program the profile has a rule for already, of the
-  same kind (one made from the same airing; for a series, one of the same
-  title on its channel or any), is left as it is, whether that rule
-  schedules it or not; timers are made one at a time, so two taps at once
-  make one.
+  told so (`400`). A series the profile records already (a rule of the
+  same kind and title, as rules compare titles, on its channel or any) is
+  left as it is, whether that rule schedules this airing or not; so is a
+  program a one-program or movie rule made from the same airing still
+  records, while one whose recording was taken off is replaced, so the
+  program records again. Timers are made one at a time, so two taps at
+  once make one.
 - **Fields.** `PrePaddingSeconds` and `PostPaddingSeconds` are the rule's
   padding (taken within 0 to 3 hours); `Priority` is the rule's, as a
   number from −2 (lowest) to 2 (highest), 0 normal; `KeepUntil:

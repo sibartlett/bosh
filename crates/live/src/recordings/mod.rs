@@ -33,6 +33,7 @@ use uuid::Uuid;
 
 pub use apps::{FINISHED_AT_MOST, Finished, ProgramMark, RuleAiring};
 pub use plan::{Airing, Capacity, Placed, Wanted, place};
+pub use programs::title_key;
 
 use crate::tuning::Tuning;
 use crate::{Live, LiveError, invalid};

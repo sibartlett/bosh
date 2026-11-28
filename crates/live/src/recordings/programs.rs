@@ -29,7 +29,7 @@ pub(crate) struct AiringRow {
 }
 
 /// A title as compared: lower case, letters and digits only.
-pub(crate) fn title_key(title: &str) -> String {
+pub fn title_key(title: &str) -> String {
     title.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
 

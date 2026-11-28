@@ -308,7 +308,7 @@
     "noProgram": "Say which program to record, with ProgramId.",
     "noRecordingLibrary": "This profile has no library to record into: a shows library for episodes, a movies library for movies.",
     "timerOfSeries": "This recording is its series timer's: change the series timer instead.",
-    "timerEnded": "This recording has ended, so it can't be changed.",
+    "timerNoRule": "This recording's rule is gone, so it can't be changed.",
     "newOnlyFixed": "Whether a series timer records only new episodes can't be changed: cancel it and make another."
   },
   "remote": {

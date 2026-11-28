@@ -178,10 +178,11 @@ impl LiveState {
         }
     }
 
-    /// Remembers program `id`; a work known for it stays when `work` is
-    /// none (a recording's that wasn't matched).
-    fn program_listed(&mut self, id: Uuid, channel: Uuid, start: i64, work: Option<Uuid>) {
-        let known = self.program(id).and_then(|(_, _, work)| work);
+    /// Remembers program `id`, as the guide lists it (its work, or none),
+    /// or as a recording's (`keep`: a work known for it stays when the
+    /// recording has none).
+    fn program_listed(&mut self, id: Uuid, channel: Uuid, start: i64, work: Option<Uuid>, keep: bool) {
+        let known = if keep { self.program(id).and_then(|(_, _, work)| work) } else { None };
         if self.programs.len() >= PROGRAMS_AT_MOST && !self.programs.contains_key(&id) {
             self.earlier = std::mem::take(&mut self.programs);
         }
@@ -455,9 +456,9 @@ fn channel_item(jellyfin: &Jellyfin, channel: &AppChannel, now: Option<LiveItem>
 #[derive(Default)]
 pub(crate) struct Extras {
     marks: HashMap<(Uuid, i64), ProgramMark>,
-    /// The profile's series rules, by their title's lowercase: each rule
-    /// and the channel it's kept to.
-    series: HashMap<String, Vec<(Uuid, Option<Uuid>)>>,
+    /// The profile's series rules, by their title as rules compare it:
+    /// each rule, the channel it's kept to, and whether new episodes only.
+    series: HashMap<String, Vec<(Uuid, Option<Uuid>, bool)>>,
     works: HashMap<Uuid, WorkExtras>,
 }
 
@@ -467,8 +468,11 @@ impl Extras {
         if !program.series {
             return None;
         }
-        let rules = self.series.get(&program.title.to_lowercase())?;
-        rules.iter().find(|(_, only)| only.is_none_or(|c| c == program.channel)).map(|(id, _)| hex(*id))
+        let rules = self.series.get(&live::recordings::title_key(&program.title))?;
+        rules
+            .iter()
+            .find(|(_, only, new)| only.is_none_or(|c| c == program.channel) && (!new || program.new))
+            .map(|(id, _, _)| hex(*id))
     }
 }
 
@@ -490,7 +494,8 @@ pub(crate) async fn extras(jellyfin: &Jellyfin, caller: &Caller, programs: &[&Ap
         extras.marks = recorder.recordings.marks(&own, &keys).await.map_err(failed)?;
         for rule in recorder.recordings.rules(&own).await.map_err(failed)? {
             if matches!(rule.kind, RuleKind::Series | RuleKind::New) {
-                extras.series.entry(rule.title.to_lowercase()).or_default().push((rule.id, rule.channel));
+                let key = live::recordings::title_key(&rule.title);
+                extras.series.entry(key).or_default().push((rule.id, rule.channel, rule.kind == RuleKind::New));
             }
         }
     }
@@ -540,7 +545,7 @@ pub(crate) fn series_timer(rule: Option<(Uuid, RuleKind)>) -> Option<String> {
 
 fn program_item(jellyfin: &Jellyfin, program: &AppProgram, extras: &Extras) -> LiveItem {
     let id = jellyfin.inner.keys.program(program.channel, program.start);
-    jellyfin.live().program_listed(id, program.channel, program.start, program.work);
+    jellyfin.live().program_listed(id, program.channel, program.start, program.work, false);
     let tag = program.channel_logo.as_deref().map(|v| jellyfin.inner.keys.logo_tag(program.channel, v));
     let mark = extras.marks.get(&(program.channel, program.start));
     let work = program.work.and_then(|w| extras.works.get(&w));
@@ -613,7 +618,7 @@ pub(crate) fn recording_program(
     movie: bool,
 ) -> LiveItem {
     let id = jellyfin.inner.keys.program(view.channel, view.program_start);
-    jellyfin.live().program_listed(id, view.channel, view.program_start, view.work);
+    jellyfin.live().program_listed(id, view.channel, view.program_start, view.work, true);
     let series =
         !movie && (view.season.is_some() || view.episode.is_some() || rule.is_some_and(|k| k != RuleKind::Program));
     LiveItem {
@@ -1629,14 +1634,14 @@ mod tests {
         assert_eq!(state.order.len(), LIVE_PLAYS_AT_MOST);
         let program = |n: usize| Uuid::from_u128(n as u128);
         for n in 0..PROGRAMS_AT_MOST {
-            state.program_listed(program(n), Uuid::from_u128(2), 0, None);
+            state.program_listed(program(n), Uuid::from_u128(2), 0, None, false);
         }
         // The first listed again: kept while the rest go.
-        state.program_listed(program(0), Uuid::from_u128(2), 0, None);
+        state.program_listed(program(0), Uuid::from_u128(2), 0, None, false);
         for n in PROGRAMS_AT_MOST..PROGRAMS_AT_MOST * 2 + 5 {
-            state.program_listed(program(n), Uuid::from_u128(2), 0, None);
+            state.program_listed(program(n), Uuid::from_u128(2), 0, None, false);
             if n == PROGRAMS_AT_MOST {
-                state.program_listed(program(0), Uuid::from_u128(2), 0, None);
+                state.program_listed(program(0), Uuid::from_u128(2), 0, None, false);
             }
         }
         assert!(state.programs.len() + state.earlier.len() <= PROGRAMS_AT_MOST * 2);

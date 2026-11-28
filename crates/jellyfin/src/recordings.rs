@@ -265,7 +265,7 @@ fn series_dto(
         Some(next) => (next.channel, Some(next.channel_name.clone()), next.program_start, next.program_stop),
         None => {
             let channel = airing.and_then(|a| a.channel).or(rule.channel).unwrap_or_default();
-            let start = airing.and_then(|a| a.start).unwrap_or(rule.created);
+            let start = airing.and_then(|a| a.start).or(rule.next).unwrap_or(rule.created);
             (channel, airing.and_then(|a| a.channel_name.clone()), start, start)
         }
     };
@@ -368,22 +368,46 @@ async fn rules_of(recorder: &Recorder) -> JfResult<HashMap<Uuid, Rule>> {
     Ok(rules.into_iter().map(|r| (r.id, r)).collect())
 }
 
-/// Whether the caller's own profile has a rule of `kind` for the program
-/// already: one made from the same airing, or for a series, one of the
-/// same title on its channel or any. Whether it schedules anything there
-/// or not (an episode the library has, a repeat, a move), the app's second
-/// tap makes no second rule.
+/// Whether the caller's own profile records the program already, so the
+/// app's second tap makes no second rule. For a series, a rule of the
+/// same kind and title (as rules compare titles) on its channel or any,
+/// whether it schedules this airing or not (an episode the library has, a
+/// repeat). For one program or a movie, a one-program or movie rule made
+/// from the same airing that still records it; one whose recording was
+/// taken off goes, so a new one records it again.
 async fn has_rule(recorder: &Recorder, kind: RuleKind, channel: Uuid, start: i64, title: &str) -> JfResult<bool> {
     let own = Asker { profile: recorder.asker.profile, admin: false };
     let rules = recorder.recordings.rules(&own).await.map_err(failed)?;
-    let rules: Vec<&Rule> = rules.iter().filter(|r| r.kind == kind).collect();
     if matches!(kind, RuleKind::Series | RuleKind::New) {
-        return Ok(rules
-            .iter()
-            .any(|r| r.title.eq_ignore_ascii_case(title) && r.channel.is_none_or(|only| only == channel)));
+        let key = live::recordings::title_key(title);
+        return Ok(rules.iter().any(|r| {
+            r.kind == kind
+                && live::recordings::title_key(&r.title) == key
+                && r.channel.is_none_or(|only| only == channel)
+        }));
     }
     let airings = recorder.recordings.rule_airings(&own).await.map_err(failed)?;
-    Ok(rules.iter().any(|r| airings.get(&r.id).is_some_and(|a| a.channel == Some(channel) && a.start == Some(start))))
+    let made: Vec<Uuid> = rules
+        .iter()
+        .filter(|r| matches!(r.kind, RuleKind::Program | RuleKind::Movie))
+        .filter(|r| airings.get(&r.id).is_some_and(|a| a.channel == Some(channel) && a.start == Some(start)))
+        .map(|r| r.id)
+        .collect();
+    if made.is_empty() {
+        return Ok(false);
+    }
+    let marks = recorder.recordings.marks(&own, &[(channel, start)]).await.map_err(failed)?;
+    let recording = marks.get(&(channel, start)).and_then(|m| m.rule).map(|(rule, _)| rule);
+    if recording.is_some_and(|rule| made.contains(&rule)) {
+        return Ok(true);
+    }
+    for rule in made {
+        match recorder.recordings.remove_rule(&own, rule).await {
+            Ok(()) | Err(live::LiveError::NotFound(_)) => {}
+            Err(err) => return Err(refused(err)),
+        }
+    }
+    Ok(false)
 }
 
 /// Makes a rule of `kind` for the program at `start` on `channel`, as
@@ -549,7 +573,7 @@ async fn change_timer(
         let shown = timer_dto(&jellyfin, &view, rule.as_ref(), movie);
         let same = before.is_none_or(|s| i64::from(s) == shown.pre_padding_seconds)
             && after.is_none_or(|s| i64::from(s) == shown.post_padding_seconds);
-        let why = if rule.is_some() { "jellyfin.timerOfSeries" } else { "jellyfin.timerEnded" };
+        let why = if rule.is_some() { "jellyfin.timerOfSeries" } else { "jellyfin.timerNoRule" };
         return if same { Ok(StatusCode::NO_CONTENT) } else { Err(JfError::BadRequest(why)) };
     };
     let keep = keep_of(&body).filter(|(keep, _)| *keep != rule.keep);
@@ -810,13 +834,14 @@ async fn recordings(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> J
         .map(|f| f.work)
         .filter(|w| seen.insert(*w))
         .collect();
-    // Those the caller sees, counted before the page is read.
+    // Those the caller sees and the libraries list, counted before the
+    // page is built.
     let visible = jellyfin.inner.catalog.sees_all(&caller.limits.access, &works).await?;
     let works: Vec<Uuid> = works.into_iter().filter(|w| visible.contains(w)).collect();
-    let total = works.len();
-    let page: Vec<Uuid> = works.into_iter().skip(start).take(limit).collect();
-    let listed = crate::items::named(&jellyfin, &caller, &page).await?;
-    let items = crate::items::build(&jellyfin, &caller, listed, false).await?;
+    let listed = crate::items::named(&jellyfin, &caller, &works).await?;
+    let total = listed.len();
+    let page = listed.into_iter().skip(start).take(limit).collect();
+    let items = crate::items::build(&jellyfin, &caller, page, false).await?;
     Ok(Json(QueryResult::new(items, total, start)).into_response())
 }
 
