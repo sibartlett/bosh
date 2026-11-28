@@ -187,7 +187,8 @@ Where profiles come from:
   replaces?: Id;                  // the session this one takes over from (a step, a track change, the next episode)
   keep_previous?: boolean;        // the replaced session plays on until the player moves over
   entry?: Id;                     // the queue's entry it plays (The queue)
-  from?: { kind: "show" | "playlist" | "collection"; id: Id }; // what it was started from: the queue's source
+  from?: { kind: "show" | "playlist" | "collection"; id: Id; at?: number }; // what it was started from: the queue's source;
+                                  // `at`, the title's place in a playlist or collection (from 0), so one in it twice carries on from this one
   autoplayed?: boolean;           // played on its own, by autoplay: counted for Still watching?
   queue_from?: Id;                // the session whose queue it takes, on a move to another player
 }

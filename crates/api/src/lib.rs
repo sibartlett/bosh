@@ -135,11 +135,16 @@ pub trait Auth: Send + Sync + 'static {
 
     /// As [`Auth::confirmed`], without counting as administration's use:
     /// for what a client reads again every few seconds (Activity), which
-    /// isn't someone using it. By default it asks [`Auth::confirmed`], so
-    /// a stand-in that says no there says no here; one whose `confirmed`
-    /// counts as use overrides this too.
-    fn confirmation_held<'a>(&'a self, headers: &'a HeaderMap) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
-        self.confirmed(headers)
+    /// isn't someone using it. `Err` when it can't be told now (the
+    /// database didn't answer), which isn't administration unconfirmed. By
+    /// default it asks [`Auth::confirmed`], so a stand-in that says no
+    /// there says no here; one whose `confirmed` counts as use overrides
+    /// this too.
+    fn confirmation_held<'a>(
+        &'a self,
+        headers: &'a HeaderMap,
+    ) -> Pin<Box<dyn Future<Output = Result<bool, ()>> + Send + 'a>> {
+        Box::pin(async move { Ok(self.confirmed(headers).await) })
     }
 
     /// Who the request's sign-in is for now, for a connection that checks

@@ -90,6 +90,12 @@ pub(crate) struct PlayBody {
 pub(crate) struct FromBody {
     kind: crate::queue::SourceKindName,
     id: Uuid,
+    /// The title's place in a playlist or a collection, from 0, when it was
+    /// played from there: a title can be in one twice, and the queue
+    /// carries on after this one. Left out, after its first.
+    #[serde(default)]
+    #[schema(minimum = 0)]
+    at: Option<u32>,
 }
 
 /// A field that may be null, told apart from one left out: `Some(None)`
@@ -680,7 +686,11 @@ pub(crate) async fn play(
         },
         queued: playback::Queued {
             entry: body.entry,
-            from: body.from.map(|f| playback::SourceRef { kind: f.kind.kind(), id: f.id }),
+            from: body.from.map(|f| playback::SourceRef {
+                kind: f.kind.kind(),
+                id: f.id,
+                at: f.at.and_then(|at| usize::try_from(at).ok()),
+            }),
             autoplayed: body.autoplayed,
             queue_from: body.queue_from,
             app: false,

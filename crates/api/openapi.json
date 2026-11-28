@@ -11220,7 +11220,7 @@
             }
           },
           "403": {
-            "description": "`other_profile`, or an administrator, who only removes and clears; `confirmation_required`: an administrator's administration needs confirming",
+            "description": "`other_profile`; `forbidden`: an administrator, who only removes and clears, asked before confirming and whether or not there's such a session",
             "content": {
               "application/json": {
                 "schema": {
@@ -11396,7 +11396,7 @@
             }
           },
           "403": {
-            "description": "`other_profile`, or an administrator; `confirmation_required`: an administrator's administration needs confirming",
+            "description": "`other_profile`; `forbidden`: an administrator, asked before confirming and whether or not there's such a session",
             "content": {
               "application/json": {
                 "schema": {
@@ -11604,7 +11604,7 @@
             }
           },
           "403": {
-            "description": "`other_profile`, or an administrator; `confirmation_required`: an administrator's administration needs confirming",
+            "description": "`other_profile`; `forbidden`: an administrator, asked before confirming and whether or not there's such a session",
             "content": {
               "application/json": {
                 "schema": {
@@ -19655,6 +19655,15 @@
           "id"
         ],
         "properties": {
+          "at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The title's place in a playlist or a collection, from 0, when it was\nplayed from there: a title can be in one twice, and the queue\ncarries on after this one. Left out, after its first.",
+            "minimum": 0
+          },
           "id": {
             "type": "string",
             "format": "uuid"

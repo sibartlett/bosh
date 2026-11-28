@@ -234,6 +234,8 @@ struct Session {
     title: String,
     entry_kind: EntryKind,
     queue_kind: QueueKind,
+    /// An extra or a trailer, after which nothing plays on its own.
+    extra: bool,
     duration: Option<i64>,
     method: Method,
     stream: Stream,
@@ -1700,6 +1702,7 @@ impl Playback {
                 EntryKind::Film
             },
             queue_kind: QueueKind::of(&work.kind).unwrap_or(QueueKind::Video),
+            extra: work.kind == "extra",
             duration,
             method: decision.method,
             stream,
@@ -1947,6 +1950,7 @@ impl Playback {
                         from,
                         autoplayed: request.queued.autoplayed,
                         app: request.queued.app,
+                        extra: session.extra,
                         from_sessions,
                     };
                     let context = &self.inner.context;
