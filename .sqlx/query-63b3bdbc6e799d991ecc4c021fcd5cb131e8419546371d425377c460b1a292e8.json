@@ -1,0 +1,35 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT json_extract(settings, '$.background.previews') AS \"previews?: i64\",\n                      json_extract(settings, '$.background.subtitles') AS \"subtitles?: i64\",\n                      json_extract(settings, '$.background.strm') AS \"strm?: i64\"\n               FROM libraries WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "previews?: i64",
+        "ordinal": 0,
+        "type_info": "Null",
+        "origin": "Expression"
+      },
+      {
+        "name": "subtitles?: i64",
+        "ordinal": 1,
+        "type_info": "Null",
+        "origin": "Expression"
+      },
+      {
+        "name": "strm?: i64",
+        "ordinal": 2,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "63b3bdbc6e799d991ecc4c021fcd5cb131e8419546371d425377c460b1a292e8"
+}

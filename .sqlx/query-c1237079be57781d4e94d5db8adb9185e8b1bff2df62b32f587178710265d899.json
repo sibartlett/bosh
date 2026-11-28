@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT started FROM history WHERE started >= ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "started",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "history",
+            "name": "started"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c1237079be57781d4e94d5db8adb9185e8b1bff2df62b32f587178710265d899"
+}

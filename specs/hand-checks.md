@@ -617,6 +617,29 @@ Against the Synology unless the results say otherwise.
   stops and the remote says who took the connection.
 - Covers: [casting.md: Live TV](casting.md#live-tv).
 
+**CLI-16 · Seek previews in Swiftfin and Infuse**
+- Set up: a movie library on the Synology with seek previews on (Edit
+  library → Background work) and quiet hours set to the hour now
+  (`PUT /api/v1/libraries/background/hours`), or Make them now; Swiftfin
+  and Infuse on the Apple TV and the iPhone, signed in. Note the time
+  the first film's set took, and the sheets' size on disk under
+  `generated/` for a two-hour film and a 45-minute episode, to correct
+  the estimates in [scanning.md](scanning.md#seek-previews).
+- Do: open a film whose previews aren't made yet, wait a minute, and
+  play it. Scrub the seek bar in each app. Start a second film while
+  `GET /api/v1/libraries/background` says making, and watch it go to
+  waiting on playback. Then play a film of two parts.
+- Pass: opening the film makes its set at once, whatever the hour.
+  Swiftfin (a sheet by index, `/Videos/{id}/Trickplay/320/{n}.jpg`) shows
+  thumbnails matching the picture at each point; Infuse shows them too,
+  and the server's log at `debug` says which route it asked for
+  (`tiles.m3u8` or the sheets) — note it in
+  [jellyfin.md](jellyfin.md#apps-tested). While a film plays, nothing
+  more is made; a minute after it stops, the backlog goes on. The film of
+  two parts shows no thumbnails, and nothing is broken.
+- Covers: [jellyfin.md: Trickplay](jellyfin.md#trickplay),
+  [scanning.md: background work](scanning.md#background-work).
+
 ## Outside services
 
 **SVC-1 · A lapsed Schedules Direct account**
@@ -678,7 +701,8 @@ built:
 - **1b3, Activity**: SYN-7 and CLI-13.
 - **Live TV**: CLI-8, CLI-9, CLI-10 and SVC-1; casting a channel,
   CLI-14 and CLI-15.
-- **Jellyfin apps**: CLI-10 (subtitles), CLI-12 (discovery), and the
+- **Jellyfin apps**: CLI-10 (subtitles), CLI-12 (discovery), CLI-16
+  (seek previews), and the
   Quick Connect and Moonfin remote control checks held in issues #237 and
   #236 until they're written here.
 - **Rockchip hardware transcoding**: RKM-1, which also waits for an

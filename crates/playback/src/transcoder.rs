@@ -11,7 +11,7 @@ use reqwest::{StatusCode, Url};
 use tokio::sync::watch;
 use transcoder_api::{
     API_VERSION, ErrorBody, HoldRequest, JobCreated, JobRequest, LiveCreated, LiveRequest, LiveStatus, MediaInfo,
-    ProbeRequest, SubtitleRequest, TranscoderInfo,
+    ProbeRequest, SubtitleRequest, TranscoderInfo, TrickplayInfo, TrickplayRequest,
 };
 
 /// How long the transcoder may take to take a connection.
@@ -30,6 +30,14 @@ const FILE_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long a text subtitle track may take to start coming: a `partial`
 /// one answers within a few seconds, with what it has.
 const SUBTITLES_TIMEOUT: Duration = Duration::from_secs(60);
+/// How long a set of seek previews may take to make: the transcoder's own
+/// limit is an hour or more for a big file, not counting while it's paused
+/// for playback, so this only catches one that stopped answering.
+const TRICKPLAY_TIMEOUT: Duration = Duration::from_secs(12 * 60 * 60);
+/// How long a sheet of seek previews may take to fetch.
+const SHEET_TIMEOUT: Duration = Duration::from_secs(60);
+/// A sheet's bytes, at most: about half a megabyte at 320 pixels wide.
+const SHEET_AT_MOST: usize = 8 * 1024 * 1024;
 /// How long a small request (ending a job, a hold) may take.
 const SHORT_TIMEOUT: Duration = Duration::from_secs(10);
 /// A job's id, as the transcoder makes them, at most.
@@ -134,6 +142,43 @@ impl Transcoder {
         let body = self.post("v1/probe", &request, PROBE_TIMEOUT).await?;
         let info = serde_json::from_slice(&body).map_err(|err| TranscoderError::Unreadable(err.to_string()))?;
         Ok((info, body))
+    }
+
+    /// The version of the seek previews it makes (0 for one that makes
+    /// none it numbers).
+    pub fn trickplay_version(&self) -> u32 {
+        self.info.capabilities.trickplay_version
+    }
+
+    /// The seek-preview sets it makes at once: one for older transcoders,
+    /// which don't say.
+    pub fn trickplay_runs(&self) -> u32 {
+        self.info.capabilities.trickplay_runs.max(1)
+    }
+
+    /// Makes a set of seek previews of the video at `input`, `width` pixels
+    /// wide (TRANSCODER.md#background-work): what it made, its sheets to
+    /// fetch with [`Transcoder::trickplay_sheet`]. It takes as long as the
+    /// file takes to read, waiting while playback starts or transcodes.
+    pub async fn trickplay(&self, input: &str, width: u32) -> Result<TrickplayInfo, TranscoderError> {
+        let request = TrickplayRequest { path: input.to_owned(), interval_ms: None, width: Some(width) };
+        let body = self.post("v1/trickplay", &request, TRICKPLAY_TIMEOUT).await?;
+        let info: TrickplayInfo =
+            serde_json::from_slice(&body).map_err(|err| TranscoderError::Unreadable(err.to_string()))?;
+        if !is_job_id(&info.id) {
+            return Err(TranscoderError::Unreadable("the set's id isn't a name".into()));
+        }
+        Ok(info)
+    }
+
+    /// Sheet `n` of a set of seek previews, as JPEG.
+    pub async fn trickplay_sheet(&self, id: &str, n: u32) -> Result<Bytes, TranscoderError> {
+        if !is_job_id(id) {
+            return Err(TranscoderError::Unreadable("a set's id isn't a name".into()));
+        }
+        let url = self.url(&format!("v1/trickplay/{id}/{n}.jpg"))?;
+        let response = self.client.get(url).bearer_auth(&*self.token).timeout(SHEET_TIMEOUT).send().await;
+        answer_at_most(response, SHEET_AT_MOST).await
     }
 
     /// Makes an HLS job (TRANSCODER.md#jobs): its segments are made as
@@ -388,6 +433,15 @@ fn is_job_id(id: &str) -> bool {
 /// The body of a successful answer, read up to [`ANSWER_AT_MOST`]; an
 /// error for any other.
 async fn answer(response: Result<reqwest::Response, reqwest::Error>) -> Result<Bytes, TranscoderError> {
+    answer_at_most(response, ANSWER_AT_MOST).await
+}
+
+/// The body of a successful answer, read up to `most` bytes; an error for
+/// any other.
+async fn answer_at_most(
+    response: Result<reqwest::Response, reqwest::Error>,
+    most: usize,
+) -> Result<Bytes, TranscoderError> {
     // Without the address: it may carry nothing secret, but errors here
     // are logged, and it says nothing a person can act on.
     let mut response = response.map_err(|err| TranscoderError::Unreachable(err.without_url().to_string()))?;
@@ -396,7 +450,7 @@ async fn answer(response: Result<reqwest::Response, reqwest::Error>) -> Result<B
     loop {
         match response.chunk().await {
             Ok(Some(chunk)) => {
-                if body.len().saturating_add(chunk.len()) > ANSWER_AT_MOST {
+                if body.len().saturating_add(chunk.len()) > most {
                     return Err(TranscoderError::Unreadable("it's too long".into()));
                 }
                 body.extend_from_slice(&chunk);

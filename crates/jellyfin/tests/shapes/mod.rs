@@ -130,6 +130,7 @@ pub(crate) const MODELS: &[(&str, &[Field])] = &[
             ("Studios", "array", None),
             ("Taglines", "array", None),
             ("TimerId", "string", None),
+            ("Trickplay", "object", None),
             ("Type", "string", Some("BaseItemKind")),
             ("UserData", "object", None),
             ("VideoType", "string", Some("VideoType")),
@@ -443,6 +444,18 @@ pub(crate) const MODELS: &[(&str, &[Field])] = &[
             ("SupportsLibraryMonitor", "bool", None),
             ("Version", "string", None),
             ("WebSocketPortNumber", "number", None),
+        ],
+    ),
+    (
+        "TrickplayInfoDto",
+        &[
+            ("Bandwidth", "number", None),
+            ("Height", "number", None),
+            ("Interval", "number", None),
+            ("ThumbnailCount", "number", None),
+            ("TileHeight", "number", None),
+            ("TileWidth", "number", None),
+            ("Width", "number", None),
         ],
     ),
     (

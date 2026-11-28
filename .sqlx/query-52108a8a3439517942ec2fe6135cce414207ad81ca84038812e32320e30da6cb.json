@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM previews WHERE NOT EXISTS\n                   (SELECT 1 FROM files f WHERE f.fingerprint = previews.fingerprint AND f.size = previews.size)\n               RETURNING fingerprint AS \"fingerprint!: Vec<u8>\", size AS \"size!: i64\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "fingerprint!: Vec<u8>",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "previews",
+            "name": "fingerprint"
+          }
+        }
+      },
+      {
+        "name": "size!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "previews",
+            "name": "size"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "52108a8a3439517942ec2fe6135cce414207ad81ca84038812e32320e30da6cb"
+}

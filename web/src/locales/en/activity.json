@@ -339,6 +339,7 @@
       "metadata_refresh": "Refreshing metadata",
       "metadata_artwork": "Fetching artwork",
       "playback_probe": "Reading files",
+      "playback_previews": "Making seek previews",
       "backups_daily": "The daily backup",
       "backups_now": "A backup",
       "integrations_health": "Checking connections"

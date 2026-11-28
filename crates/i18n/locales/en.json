@@ -226,7 +226,12 @@
     "folderBeingChecked": "That folder is being checked now. Once the check is done, try again if it's still offline.",
     "badPage": "`limit` is 1 to 200, and `after` a page's `next`.",
     "badPath": "`path` must be a folder's whole path.",
-    "unreadable": "The libraries couldn't be read or written."
+    "unreadable": "The libraries couldn't be read or written.",
+    "noBackgroundWork": "The server makes no background work.",
+    "notQuietHours": "The body isn't quiet hours.",
+    "badQuietHours": "Quiet hours are learned, or from and to: hours 0 to 23, not the same.",
+    "backgroundStillOn": "It's still on for this library: turn it off first.",
+    "noPreviewsHere": "Only libraries of movies, shows or videos can have seek previews."
   },
   "manage": {
     "badSearch": "The search needs a title, and a year if any.",

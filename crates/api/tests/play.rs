@@ -39,6 +39,9 @@ struct Server {
     api: Api,
     work: Uuid,
     bytes: Vec<u8>,
+    db: db::Db,
+    catalog: catalog::Catalog,
+    previews: Arc<playback::Previews>,
 }
 
 /// A server with one movie, an MP4 of H.264 and AAC, scanned and probed,
@@ -108,6 +111,14 @@ async fn server(viewer: Option<Viewer>, playing: bool) -> Server {
     }
     let jobs = jobs::Jobs::builder(context.clone(), db.clone()).build();
     let work: Uuid = sqlx::query_scalar("SELECT id FROM works").fetch_one(db.read()).await.unwrap();
+    let previews = playback::Previews::new(
+        context.clone(),
+        db.clone(),
+        catalog.clone(),
+        connections.clone(),
+        playback::Transcoders::new(),
+        dir.path().join("generated"),
+    );
     let mut api = Api::new(
         context.clone(),
         db.clone(),
@@ -118,15 +129,12 @@ async fn server(viewer: Option<Viewer>, playing: bool) -> Server {
         Arc::new(Signed(viewer)),
     );
     if playing {
-        api = api.with_playback(playback::Playback::new(
-            context,
-            db.clone(),
-            catalog,
-            connections,
-            playback::Transcoders::new(),
-        ));
+        let playback =
+            playback::Playback::new(context, db.clone(), catalog.clone(), connections, playback::Transcoders::new());
+        playback.set_previews(previews.clone());
+        api = api.with_playback(playback).with_previews(previews.clone());
     }
-    Server { _dir: dir, _media: media, api, work, bytes }
+    Server { _dir: dir, _media: media, api, work, bytes, db, catalog, previews }
 }
 
 fn browser() -> Value {
@@ -218,6 +226,67 @@ async fn a_work_plays_from_its_keyed_address_with_ranges_until_it_stops() {
 
     let resumed = json(s.play(browser()).await).await;
     assert_eq!(resumed["start_ms"], 120_000, "played again, it resumes");
+}
+
+#[tokio::test]
+async fn the_play_answer_carries_seek_previews_once_made_and_serves_their_sheets() {
+    let s = server(Some(SAM), true).await;
+    // None made: the player shows none (playback.md#seek-previews).
+    let decision = json(s.play(browser()).await).await;
+    assert!(decision["previews"].is_null());
+
+    // A set made for the movie's file, kept where the job keeps it.
+    let file: Uuid = sqlx::query_scalar("SELECT id FROM files").fetch_one(s.db.read()).await.unwrap();
+    let found = s.catalog.file_to_preview(file, 1).await.unwrap().unwrap();
+    let key = found.key();
+    let folder = s.previews.folder(&key);
+    std::fs::create_dir_all(&folder).unwrap();
+    for n in 0..2 {
+        std::fs::write(folder.join(format!("{n}.jpg")), format!("sheet {n}")).unwrap();
+    }
+    let made = catalog::PreviewsMade {
+        version: 1,
+        width: 320,
+        height: 180,
+        interval_ms: 10_000,
+        columns: 10,
+        rows: 10,
+        count: 150,
+        sheets: 2,
+        bytes: 14,
+    };
+    assert_eq!(s.catalog.previews_made(&key, &made).await.unwrap(), vec![file]);
+
+    let decision = json(s.play(browser()).await).await;
+    let previews = &decision["previews"];
+    assert_eq!(
+        (previews["width"].as_i64(), previews["height"].as_i64(), previews["interval_ms"].as_i64()),
+        (Some(320), Some(180), Some(10_000))
+    );
+    assert_eq!(
+        (previews["columns"].as_i64(), previews["rows"].as_i64(), previews["count"].as_i64()),
+        (Some(10), Some(10), Some(150))
+    );
+    let sheets: Vec<String> =
+        previews["sheets"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_owned()).collect();
+    assert_eq!(sheets.len(), 2);
+    let url = decision["url"].as_str().unwrap();
+    let base = &url[..url.rfind('/').unwrap()];
+    assert!(sheets[1].starts_with(&format!("{base}/preview-1.jpg?v=")), "{}", sheets[1]);
+    let sheet = s.send(Method::GET, &sheets[1], None, &[]).await;
+    assert_eq!(sheet.status(), StatusCode::OK);
+    assert_eq!(sheet.headers()[header::CONTENT_TYPE], "image/jpeg");
+    assert_eq!(bytes(sheet).await, b"sheet 1");
+    assert_eq!(sheet_cache(&s, &sheets[0]).await, "private, max-age=86400");
+    let past = s.send(Method::GET, &format!("{base}/preview-2.jpg"), None, &[]).await;
+    assert_eq!(past.status(), StatusCode::NOT_FOUND);
+    let guessed = s.send(Method::GET, "/api/v1/streams/not-a-key/preview-0.jpg", None, &[]).await;
+    assert_eq!(guessed.status(), StatusCode::NOT_FOUND);
+}
+
+async fn sheet_cache(s: &Server, url: &str) -> String {
+    let sheet = s.send(Method::GET, url, None, &[]).await;
+    sheet.headers()[header::CACHE_CONTROL].to_str().unwrap().to_owned()
 }
 
 #[tokio::test]

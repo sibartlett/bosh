@@ -210,6 +210,7 @@ impl Setup {
                 Ok(String::from_utf8(chunks.concat()).unwrap())
             }
             StreamAnswer::File { .. } => panic!("a file, not a stream"),
+            StreamAnswer::Picture { .. } => panic!("a picture, not a stream"),
         }
     }
 }

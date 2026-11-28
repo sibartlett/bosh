@@ -1,7 +1,8 @@
 //! A fake transcoder: it answers `GET /v1/info`, `POST /v1/probe`, HLS jobs
-//! (`POST /v1/jobs`, their files, `DELETE`), `POST /v1/hold` and text
-//! subtitles (`POST /v1/subtitles`) as the real one does, to its token
-//! alone, and remembers what it was asked.
+//! (`POST /v1/jobs`, their files, `DELETE`), `POST /v1/hold`, text
+//! subtitles (`POST /v1/subtitles`) and seek previews (`POST /v1/trickplay`
+//! and their sheets) as the real one does, to its token alone, and
+//! remembers what it was asked.
 
 #![allow(clippy::unwrap_used, dead_code)]
 
@@ -17,7 +18,7 @@ use axum::routing::{get, post};
 use transcoder_api::{
     API_VERSION, Capabilities, DynamicRange, EncoderInfo, ErrorBody, HwAccel, JobCreated, JobRequest, Limits,
     MediaInfo, MediaStream, ProbeRequest, SUBTITLES_AFTER_HEADER, SUBTITLES_COMPLETE_HEADER, StreamKind,
-    SubtitleRequest, TranscoderInfo, VideoCodec, VideoMode, VideoPlan,
+    SubtitleRequest, TranscoderInfo, TrickplayInfo, TrickplayRequest, VideoCodec, VideoMode, VideoPlan,
 };
 
 /// Where the fake looks for the token it takes: given, or read from a file
@@ -76,6 +77,15 @@ pub struct Fake {
     /// It sends a track's whole text whatever `after` says, as transcoders
     /// before it did.
     pub ignores_after: bool,
+    /// The version of seek previews it makes: 0, none.
+    pub trickplay_version: u32,
+    /// Seek previews asked for, by path.
+    pub trickplays: Arc<Mutex<Vec<TrickplayRequest>>>,
+}
+
+/// A sheet of seek previews as the fake makes it: `n`'s bytes.
+pub fn sheet(n: u32) -> Vec<u8> {
+    format!("sheet {n} of a JPEG").into_bytes()
 }
 
 impl Fake {
@@ -101,6 +111,8 @@ impl Fake {
             sample_rate: true,
             tracks: Arc::default(),
             ignores_after: false,
+            trickplay_version: 1,
+            trickplays: Arc::default(),
         }
     }
 
@@ -121,6 +133,8 @@ impl Fake {
             .route("/v1/jobs/{id}/{file}", get(job_file))
             .route("/v1/hold", post(hold))
             .route("/v1/subtitles", post(subtitles))
+            .route("/v1/trickplay", post(trickplay))
+            .route("/v1/trickplay/{id}/{file}", get(trickplay_sheet))
             .with_state(self);
         tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
         addr
@@ -156,6 +170,7 @@ async fn info(State(fake): State<Fake>, headers: HeaderMap) -> Response {
             subtitle_burn_text: true,
             hdr_transcode: fake.hdr_hardware,
             audio_sample_rate: fake.sample_rate,
+            trickplay_version: fake.trickplay_version,
             encoders: if fake.hdr_hardware {
                 vec![EncoderInfo {
                     name: "hevc_nvenc".into(),
@@ -382,4 +397,57 @@ async fn subtitles(State(fake): State<Fake>, headers: HeaderMap, Json(request): 
         "WEBVTT\n\n00:00.000 --> 00:01.000\nHello\n",
     )
         .into_response()
+}
+
+/// Seek previews of a file: one named `damaged` FFmpeg can't read, one
+/// named `silent` has no video, one named `gone` is gone for now; any
+/// other is an hour, a thumbnail every 10 seconds, 360 of them on 4 sheets.
+async fn trickplay(State(fake): State<Fake>, headers: HeaderMap, Json(request): Json<TrickplayRequest>) -> Response {
+    if !fake.allows(&headers) {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    fake.trickplays.lock().unwrap().push(request.clone());
+    if request.path.contains("damaged") {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorBody {
+                code: "ffmpeg_failed".into(),
+                message: "Invalid data found when processing input".into(),
+            }),
+        )
+            .into_response();
+    }
+    if request.path.contains("silent") {
+        return error(StatusCode::BAD_REQUEST, "bad_request");
+    }
+    if request.path.contains("gone") {
+        return error(StatusCode::NOT_FOUND, "not_found");
+    }
+    let width = request.width.unwrap_or(320);
+    Json(TrickplayInfo {
+        id: "0123456789abcdef0123456789abcdef".into(),
+        interval_ms: 10_000,
+        width,
+        height: width * 9 / 16,
+        columns: 10,
+        rows: 10,
+        count: 360,
+        sheets: 4,
+        version: fake.trickplay_version,
+    })
+    .into_response()
+}
+
+async fn trickplay_sheet(
+    State(fake): State<Fake>,
+    headers: HeaderMap,
+    Path((_, file)): Path<(String, String)>,
+) -> Response {
+    if !fake.allows(&headers) {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    match file.strip_suffix(".jpg").and_then(|n| n.parse::<u32>().ok()).filter(|n| *n < 4) {
+        Some(n) => ([("content-type", "image/jpeg")], sheet(n)).into_response(),
+        None => error(StatusCode::NOT_FOUND, "not_found"),
+    }
 }

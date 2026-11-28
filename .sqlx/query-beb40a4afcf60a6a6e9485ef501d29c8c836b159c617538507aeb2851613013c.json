@@ -1,0 +1,158 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT f.id AS \"file!: Uuid\", p.fingerprint AS \"fingerprint!: Vec<u8>\", p.size, p.made,\n                      p.width AS \"width!: i64\", p.height AS \"height!: i64\", p.interval_ms AS \"interval_ms!: i64\",\n                      p.columns AS \"columns!: i64\", p.rows AS \"rows!: i64\", p.count AS \"count!: i64\",\n                      p.sheets AS \"sheets!: i64\", p.bytes\n               FROM files f JOIN previews p ON p.fingerprint = f.fingerprint AND p.size = f.size\n               WHERE f.id IN (SELECT unhex(value) FROM json_each(?1)) AND p.error_code IS NULL\n                   AND p.sheets > 0",
+  "describe": {
+    "columns": [
+      {
+        "name": "file!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "fingerprint!: Vec<u8>",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "previews",
+            "name": "fingerprint"
+          }
+        }
+      },
+      {
+        "name": "size",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "previews",
+            "name": "size"
+          }
+        }
+      },
+      {
+        "name": "made",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "previews",
+            "name": "made"
+          }
+        }
+      },
+      {
+        "name": "width!: i64",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "previews",
+            "name": "width"
+          }
+        }
+      },
+      {
+        "name": "height!: i64",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "previews",
+            "name": "height"
+          }
+        }
+      },
+      {
+        "name": "interval_ms!: i64",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "previews",
+            "name": "interval_ms"
+          }
+        }
+      },
+      {
+        "name": "columns!: i64",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "previews",
+            "name": "columns"
+          }
+        }
+      },
+      {
+        "name": "rows!: i64",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "previews",
+            "name": "rows"
+          }
+        }
+      },
+      {
+        "name": "count!: i64",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "previews",
+            "name": "count"
+          }
+        }
+      },
+      {
+        "name": "sheets!: i64",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "previews",
+            "name": "sheets"
+          }
+        }
+      },
+      {
+        "name": "bytes",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "previews",
+            "name": "bytes"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "beb40a4afcf60a6a6e9485ef501d29c8c836b159c617538507aeb2851613013c"
+}

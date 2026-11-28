@@ -254,6 +254,47 @@ pub(crate) struct Item {
     media_sources: Option<Vec<MediaSource>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     media_streams: Option<Vec<Stream>>,
+    /// Seek previews by media source id, then width (jellyfin.md#trickplay):
+    /// left out when none are made.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    trickplay: Option<BTreeMap<String, BTreeMap<String, TrickplayInfo>>>,
+}
+
+/// A set of seek previews (`TrickplayInfoDto`): one thumbnail's pixels,
+/// a sheet's columns and rows, the thumbnails in all, the milliseconds
+/// between them, and the bits a second the sheets take over the time they
+/// cover (Jellyfin's largest sheet's, here the whole set's).
+#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
+#[serde(rename_all = "PascalCase")]
+pub(crate) struct TrickplayInfo {
+    pub(crate) width: i64,
+    pub(crate) height: i64,
+    pub(crate) tile_width: i64,
+    pub(crate) tile_height: i64,
+    pub(crate) thumbnail_count: i64,
+    pub(crate) interval: i64,
+    pub(crate) bandwidth: i64,
+}
+
+impl TrickplayInfo {
+    /// As Jellyfin gives a set made: its bandwidth from the set's bytes
+    /// over its time (only the whole set's are kept).
+    pub(crate) fn of(set: &catalog::PreviewSet) -> Self {
+        // Jellyfin's is the largest sheet's bits over the time it covers;
+        // only the set's bytes are kept, so the set's over its time, which
+        // a part-filled last sheet doesn't lower.
+        let seconds = (set.interval_ms as f64 / 1000.0) * set.count as f64;
+        let bandwidth = if seconds > 0.0 { (set.bytes as f64 * 8.0 / seconds).ceil() as i64 } else { 0 };
+        Self {
+            width: set.width,
+            height: set.height,
+            tile_width: set.columns,
+            tile_height: set.rows,
+            thumbnail_count: set.count,
+            interval: set.interval_ms,
+            bandwidth,
+        }
+    }
 }
 
 /// A genre or a studio, with its id (`NameGuidPair`).
@@ -307,6 +348,7 @@ fn person_kind(role: &str) -> (&'static str, Option<&'static str>) {
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Fields {
     pub(crate) sources: bool,
+    pub(crate) trickplay: bool,
     genres: bool,
     studios: bool,
     people: bool,
@@ -319,6 +361,7 @@ impl Fields {
         let has = |name: &str| asked.iter().any(|f| f.eq_ignore_ascii_case(name));
         Self {
             sources: has("MediaSources"),
+            trickplay: has("Trickplay"),
             genres: has("Genres"),
             studios: has("Studios"),
             people: has("People"),
@@ -328,7 +371,7 @@ impl Fields {
 
     /// Every field, as an item opened by its id has.
     pub(crate) fn all() -> Self {
-        Self { sources: true, genres: true, studios: true, people: true, taglines: true }
+        Self { sources: true, trickplay: true, genres: true, studios: true, people: true, taglines: true }
     }
 }
 
@@ -1121,6 +1164,9 @@ async fn item(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<S
     if let Some(work) = named(&jellyfin, &caller, &[id]).await?.pop() {
         let item =
             build(&jellyfin, &caller, vec![work], Fields::all()).await?.into_iter().next().ok_or(JfError::NotFound)?;
+        if item.media_sources.is_some() {
+            crate::trickplay::opened(&jellyfin, &caller, id);
+        }
         return Ok(Json(item).into_response());
     }
     if let Some(person) = browse::person(&jellyfin, &caller, id).await? {
@@ -1559,8 +1605,8 @@ pub(crate) async fn build(
                 item.primary_image_aspect_ratio = aspect(pictures.thumbs.get(&work.id));
                 item.series_thumb_image_tag = pictures.thumb(row.show);
                 pictures.of_show(&mut item, row.show);
-                if with_sources && episode.here() {
-                    sources(jellyfin, caller, work.id, &mut item).await?;
+                if (with_sources || fields.trickplay) && episode.here() {
+                    sources(jellyfin, caller, work.id, fields, &mut item).await?;
                 }
             }
             _ => {
@@ -1576,8 +1622,8 @@ pub(crate) async fn build(
                 insert(&mut item.image_tags, "Primary", pictures.poster(work.id));
                 item.backdrop_image_tags = pictures.backdrop(work.id).into_iter().collect();
                 item.primary_image_aspect_ratio = aspect(pictures.posters.get(&work.id));
-                if with_sources {
-                    sources(jellyfin, caller, work.id, &mut item).await?;
+                if with_sources || fields.trickplay {
+                    sources(jellyfin, caller, work.id, fields, &mut item).await?;
                 }
             }
         }
@@ -1629,9 +1675,16 @@ fn insert(tags: &mut BTreeMap<&'static str, String>, kind: &'static str, tag: Op
 }
 
 /// A movie's or an episode's copies as its media sources, the first's
-/// file and tracks as the item's.
-async fn sources(jellyfin: &Jellyfin, caller: &Caller, work: Uuid, item: &mut Item) -> JfResult<()> {
+/// file and tracks as the item's, as `fields` asks; and their seek
+/// previews, by media source id.
+async fn sources(jellyfin: &Jellyfin, caller: &Caller, work: Uuid, fields: Fields, item: &mut Item) -> JfResult<()> {
     let Some(full) = jellyfin.inner.catalog.work_to_play(&caller.limits.access, work).await? else { return Ok(()) };
+    if fields.trickplay {
+        item.trickplay = trickplay(jellyfin, caller, &full.copies).await?;
+    }
+    if !fields.sources {
+        return Ok(());
+    }
     let sources: Vec<MediaSource> =
         full.copies.iter().map(|copy| media_source(jellyfin, caller, &full.title, work, copy)).collect();
     if let Some(first) = sources.first() {
@@ -1641,6 +1694,30 @@ async fn sources(jellyfin: &Jellyfin, caller: &Caller, work: Uuid, item: &mut It
     }
     item.media_sources = Some(sources);
     Ok(())
+}
+
+/// The seek previews of `copies`, as `Trickplay` gives them: by media
+/// source id, then by width (the one the server makes). Copies of one file
+/// with previews made; `None` when none has, as apps take that as nothing
+/// to show (jellyfin.md#trickplay).
+pub(crate) async fn trickplay(
+    jellyfin: &Jellyfin,
+    caller: &Caller,
+    copies: &[CopyToPlay],
+) -> JfResult<Option<BTreeMap<String, BTreeMap<String, TrickplayInfo>>>> {
+    let files: Vec<Uuid> =
+        copies.iter().filter_map(|c| if let [part] = c.parts.as_slice() { Some(part.file) } else { None }).collect();
+    let made = jellyfin.inner.catalog.previews_of_files(&files).await?;
+    let mut by_source = BTreeMap::new();
+    for copy in copies {
+        let [part] = copy.parts.as_slice() else { continue };
+        let Some(set) = made.get(&part.file) else { continue };
+        let id = jellyfin.inner.keys.media_source(caller.token.id, copy.id);
+        let mut widths = BTreeMap::new();
+        widths.insert(set.width.to_string(), TrickplayInfo::of(set));
+        by_source.insert(id, widths);
+    }
+    Ok((!by_source.is_empty()).then_some(by_source))
 }
 
 /// A show's or season's watch state as apps read it: played once every

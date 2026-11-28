@@ -328,6 +328,19 @@ pub(crate) async fn hurry(db: &Db, kind: &str, subject: Option<&str>) -> Result<
     Ok(done.rows_affected())
 }
 
+/// Marks a kind's Idle jobs as for what's wanted soon, or not: soon, they
+/// wait for playback but not for quiet hours. Returns how many changed.
+pub(crate) async fn set_soon(db: &Db, kind: &str, soon: bool) -> Result<u64, DbError> {
+    let mut tx = db.write().await?;
+    let idle = Class::Idle.number();
+    let done =
+        sqlx::query!("UPDATE jobs SET soon = ?3 WHERE kind = ?1 AND class = ?2 AND soon != ?3", kind, idle, soon)
+            .execute(&mut *tx)
+            .await?;
+    tx.commit().await?;
+    Ok(done.rows_affected())
+}
+
 /// Pauses a kind, noting who did; one paused already keeps who and when.
 pub(crate) async fn pause(db: &Db, kind: &str, now: i64, by: Option<Uuid>) -> Result<(), DbError> {
     let mut tx = db.write().await?;

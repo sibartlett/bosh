@@ -510,8 +510,9 @@ apps choose from the widths an item lists, so one is enough.
   `Width` and `Height` are one thumbnail's pixels, `TileWidth` and
   `TileHeight` the columns and rows of a sheet, `Interval` the
   milliseconds between thumbnails, and `Bandwidth` the bits a second the
-  largest sheet takes over the time it covers, as Jellyfin works it out
-  (a 475 KB sheet over 1,000 seconds is 3,800).
+  sheets take over the time they cover (a 475 KB sheet over 1,000 seconds
+  is 3,800). Jellyfin works it out from the largest sheet; this server
+  keeps only the set's bytes, so it's the whole set's over its time.
   A media source whose previews aren't made is left out, and an item
   with none made has no `Trickplay` (not an empty object), which apps
   take as nothing to show.
@@ -537,10 +538,17 @@ apps choose from the widths an item lists, so one is enough.
 - **A copy of several parts** has no `Trickplay` yet: its timeline is the
   parts' joined, and joining their sets isn't built, as the web player's
   previews aren't for it either.
-- Which width and route each app uses is checked in [Apps
-  tested](#apps-tested) as the build goes; the shape above is Jellyfin's
-  own (`TrickplayController`, `TrickplayManager.GetHlsPlaylist`,
-  `TrickplayInfoDto`).
+- **What the apps are believed to ask for**, from their code and notes,
+  until CLI-16 ([hand-checks.md](hand-checks.md#clients)) checks it on
+  devices: Swiftfin reads `Trickplay` by the playing source's id, takes
+  the smallest width listed, and fetches sheets by index, never the
+  playlist; it ignores `ThumbnailCount`. Infuse (from 8.5.11) shows
+  server-made previews from Jellyfin when an item has them; which of the
+  two routes it uses isn't known. jellyfin-web and Jellyfin Media Player
+  fetch sheets by index. The shape above is Jellyfin's own
+  (`TrickplayController`, `TrickplayManager.GetHlsPlaylist`,
+  `TrickplayInfoDto`); the tile addresses carry `ApiKey`, as Jellyfin
+  10.11 writes them, and `api_key` is taken too.
 
 ## Live TV
 
@@ -1143,7 +1151,9 @@ them.
   (`crates/jellyfin/tests/swiftfin.rs`): a library to a show, its seasons
   and a season's episodes, pictures, playing an episode, Continue
   Watching, Next up, marking played, Latest grouped by show, and a
-  limited profile kept from a show its limits hide; and its player's: the
+  limited profile kept from a show its limits hide; its seek previews
+  (`Trickplay` on an item and in a list asking for it, a sheet by index,
+  the image playlist, and what answers `404`); and its player's: the
   bitrate test, `PlaybackInfo` with each of its players' profiles and a
   subtitle track (a file's own shown from the file, a file beside it and a
   file's own text beside the stream, read at its `DeliveryUrl`, and text

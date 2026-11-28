@@ -1,0 +1,98 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT f.id AS \"id!: Uuid\", f.location_id AS \"location!: Uuid\", l.connection_id AS \"connection!: Uuid\",\n                      l.root, f.path, f.fingerprint AS \"fingerprint!: Vec<u8>\", f.size\n               FROM files f JOIN locations l ON l.id = f.location_id JOIN libraries lib ON lib.id = l.library_id\n               WHERE f.id = ?1 AND l.reachable = 1\n                   AND lib.kind IN ('movies', 'shows', 'videos')\n                   AND coalesce(json_extract(lib.settings, '$.background.previews'), 1) != 0\n                   AND f.fingerprint IS NOT NULL AND f.missing_since IS NULL AND f.video_codec IS NOT NULL\n                   AND f.duration > 0\n                   AND NOT EXISTS (SELECT 1 FROM previews p\n                       WHERE p.fingerprint = f.fingerprint AND p.size = f.size\n                           AND (p.error_code IS NOT NULL OR p.version >= ?2))",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "location!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "location_id"
+          }
+        }
+      },
+      {
+        "name": "connection!: Uuid",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "connection_id"
+          }
+        }
+      },
+      {
+        "name": "root",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "root"
+          }
+        }
+      },
+      {
+        "name": "path",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "path"
+          }
+        }
+      },
+      {
+        "name": "fingerprint!: Vec<u8>",
+        "ordinal": 5,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "fingerprint"
+          }
+        }
+      },
+      {
+        "name": "size",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "size"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "ae0a6fc221dcb153c1b08e8425983169456f5e5476852bb33d489ce90ad12998"
+}

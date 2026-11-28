@@ -270,7 +270,7 @@ impl Builder {
                 cpu,
                 handlers: self.handlers,
                 kinds,
-                capacities: self.capacities,
+                capacities: std::sync::RwLock::new(self.capacities),
                 schedules: self.schedules,
                 wake: Notify::new(),
                 stopping: watch::Sender::new(false),
@@ -294,7 +294,9 @@ struct Inner {
     /// The handlers' kinds as a JSON array, for the queue's query: jobs of
     /// other kinds wait, out of the way.
     kinds: String,
-    capacities: HashMap<String, u32>,
+    /// Resources' units; set as the queue's built, and changed by
+    /// [`Jobs::set_capacity`].
+    capacities: std::sync::RwLock<HashMap<String, u32>>,
     schedules: Vec<Schedule>,
     wake: Notify,
     stopping: watch::Sender<bool>,
@@ -386,6 +388,26 @@ impl Jobs {
         Ok(hurried)
     }
 
+    /// Marks every Idle job of `kind` as for what's wanted soon, or not:
+    /// soon, they run outside quiet hours, still waiting while anything
+    /// plays (an administrator's Make them now, and Back to quiet hours).
+    /// Jobs queued later take what they're queued with. Returns how many
+    /// changed.
+    pub async fn set_soon(&self, kind: &str, soon: bool) -> Result<u64, DbError> {
+        let changed = store::set_soon(&self.inner.db, kind, soon).await?;
+        self.inner.wake.notify_one();
+        Ok(changed)
+    }
+
+    /// Whether Idle work may run now: nothing plays (nor stopped within
+    /// [`AFTER_PLAYING`]), and, for what isn't wanted soon, it's quiet
+    /// hours. The first is `playing`, the second `quiet`.
+    pub fn gates(&self) -> (bool, bool) {
+        let now = self.now();
+        let state = self.state();
+        (state.playing || now < state.played_until, state.quiet)
+    }
+
     /// Cancels a job: one waiting goes, one running is asked to stop and
     /// goes when it does. Returns whether it was there.
     pub async fn cancel(&self, id: Uuid) -> Result<bool, DbError> {
@@ -468,7 +490,8 @@ impl Jobs {
                 last_runs.insert(s.name.clone(), last);
             }
         }
-        let capacity = |resource: &str| self.inner.capacities.get(resource).copied().unwrap_or(1);
+        let capacities = self.inner.capacities.read().unwrap_or_else(PoisonError::into_inner).clone();
+        let capacity = |resource: &str| capacities.get(resource).copied().unwrap_or(1);
         let state = self.state();
         let mut used: HashMap<String, u32> = HashMap::new();
         for claim in state.running.values().flat_map(|r| &r.claims) {
@@ -558,6 +581,14 @@ impl Jobs {
             }
         }
         drop(state);
+        self.inner.wake.notify_one();
+    }
+
+    /// Changes how many units of `resource` jobs may hold at once, as what
+    /// it stands for changes (the transcoder's runs, say). Jobs holding
+    /// more go on; no more start until they're under it.
+    pub fn set_capacity(&self, resource: &str, units: u32) {
+        self.inner.capacities.write().unwrap_or_else(PoisonError::into_inner).insert(resource.to_owned(), units.max(1));
         self.inner.wake.notify_one();
     }
 
@@ -695,7 +726,8 @@ impl Jobs {
         if room == 0 {
             return Ok(());
         }
-        let capacity = |resource: &str| self.inner.capacities.get(resource).copied().unwrap_or(1);
+        let capacities = self.inner.capacities.read().unwrap_or_else(PoisonError::into_inner).clone();
+        let capacity = |resource: &str| capacities.get(resource).copied().unwrap_or(1);
         let mut waiting = Vec::new();
         let mut candidates: Vec<Candidate> = Vec::new();
         let picked = loop {

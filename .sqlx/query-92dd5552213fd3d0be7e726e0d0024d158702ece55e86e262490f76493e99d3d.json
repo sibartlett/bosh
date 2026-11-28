@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT COALESCE(SUM(p.bytes), 0) AS \"bytes!: i64\" FROM previews p\n               WHERE (p.fingerprint, p.size) IN (\n                   SELECT f.fingerprint, f.size FROM files f JOIN locations l ON l.id = f.location_id\n                   WHERE l.library_id = ?1 AND f.fingerprint IS NOT NULL)",
+  "describe": {
+    "columns": [
+      {
+        "name": "bytes!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "92dd5552213fd3d0be7e726e0d0024d158702ece55e86e262490f76493e99d3d"
+}

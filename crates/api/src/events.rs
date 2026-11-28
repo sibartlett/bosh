@@ -161,6 +161,11 @@ pub enum EventType {
     /// administrators): a rule, the guide or a conflict moved something.
     /// The schedule is asked for again.
     ScheduleChanged,
+    /// The seek previews of a file one of the profile's sessions plays were
+    /// made (sent to that profile alone): its `session` id and `previews`,
+    /// as the play answer gives them. The seek bar's preview has a picture
+    /// from then on (playback.md#progress-and-markers).
+    PreviewsReady,
 }
 
 impl EventType {
@@ -182,6 +187,7 @@ impl EventType {
             Self::CastStopped => "cast_stopped",
             Self::RecordingChanged => "recording_changed",
             Self::ScheduleChanged => "schedule_changed",
+            Self::PreviewsReady => "previews_ready",
         }
     }
 }
@@ -282,6 +288,15 @@ impl Event {
         data.insert("fields".to_owned(), change.fields.iter().map(|f| Value::from(f.as_str())).collect());
         data.insert("profile_seq".to_owned(), Value::from(change.seq));
         Self::new(EventType::WorkChanged, Audience::Profile(change.profile), data)
+    }
+
+    /// A session's seek previews were made: `previews_ready`, to its
+    /// profile alone.
+    pub(crate) fn previews_ready(profile: Uuid, session: Uuid, previews: &crate::play::PreviewsAnswer) -> Self {
+        let mut data = Map::new();
+        data.insert("session".to_owned(), Value::from(session.to_string()));
+        data.insert("previews".to_owned(), serde_json::to_value(previews).unwrap_or_default());
+        Self::new(EventType::PreviewsReady, Audience::Profile(profile), data)
     }
 
     /// A profile's appearance changed: `profile_changed`, to that profile

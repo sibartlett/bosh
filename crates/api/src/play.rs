@@ -29,7 +29,7 @@ use crate::auth::PeerAddress;
 use crate::error::{ApiError, ErrorCode};
 
 /// Where the API's stream addresses start.
-const STREAMS: &str = "/api/v1/streams";
+pub(crate) const STREAMS: &str = "/api/v1/streams";
 
 /// A request to play a work on a device.
 #[derive(Deserialize, ToSchema)]
@@ -382,6 +382,31 @@ pub(crate) struct Decision {
     /// left earlier: said once ("Your queue from earlier is still here").
     #[serde(skip_serializing_if = "Option::is_none")]
     queue_kept: Option<usize>,
+    /// The copy's seek previews, once made; null until then, and for a
+    /// copy of several parts. Previews made while it plays come as
+    /// `previews_ready` on the event stream.
+    previews: Option<PreviewsAnswer>,
+}
+
+/// Seek previews: thumbnails tiled into JPEG sheets
+/// (playback.md#progress-and-markers). Thumbnail `k` shows `k ×
+/// interval_ms`, left to right and top to bottom across the sheets in
+/// order: sheet `k ÷ (columns × rows)`, at column `k mod columns` and row
+/// `(k ÷ columns) mod rows` in it.
+#[derive(Serialize, ToSchema, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PreviewsAnswer {
+    /// One thumbnail's pixels.
+    pub(crate) width: i64,
+    pub(crate) height: i64,
+    /// The time between thumbnails, in milliseconds.
+    pub(crate) interval_ms: i64,
+    /// A sheet's thumbnails across and down.
+    pub(crate) columns: i64,
+    pub(crate) rows: i64,
+    /// Thumbnails in all; the last sheet may have fewer than the others.
+    pub(crate) count: i64,
+    /// The sheets' addresses, in order: keyed for this session, as `url`.
+    pub(crate) sheets: Vec<String>,
 }
 
 /// What a stream sends.
@@ -613,6 +638,7 @@ impl Decision {
             subtitle_tracks: played.subtitle_tracks.iter().map(SubtitleTrackInfo::from).collect(),
             output: played.output.as_ref().map(OutputAnswer::from),
             queue_kept: played.queue_kept,
+            previews: played.previews.as_ref().map(|set| crate::background::previews_answer(STREAMS, &played.key, set)),
         }
     }
 }
@@ -702,6 +728,14 @@ pub(crate) async fn play(
             // One thing plays on a device: the channel it watched ends.
             if let Some(tuning) = state.tuning.get() {
                 tuning.end_device(viewer.profile, body.device);
+            }
+            // Played before its seek previews were made: they're made now,
+            // and come on the event stream (`previews_ready`).
+            if played.previews.is_none() {
+                tokio::spawn({
+                    let (state, work) = (state.clone(), body.work);
+                    async move { crate::background::opened(&state, work).await }
+                });
             }
             Json(Decision::new(played)).into_response()
         }
@@ -950,11 +984,11 @@ pub(crate) async fn stop_at(state: &AppState, profile: Uuid, last: Option<LastPo
     tag = "playback",
     params(
         ("key" = String, Path, description = "The session's stream key"),
-        ("file" = String, Path, description = "The file, as the decision's `url`, its subtitles' `url` or a playlist names it"),
+        ("file" = String, Path, description = "The file, as the decision's `url`, its subtitles' `url`, its previews' `sheets` or a playlist names it"),
         ("Range" = Option<String>, Header, description = "One range of bytes, for the file of a direct play"),
     ),
     responses(
-        (status = 200, description = "The file, a playlist, a segment, or subtitles as WebVTT (`X-Bosh-Complete: 0` when more are to come)", content_type = "application/octet-stream", body = Vec<u8>),
+        (status = 200, description = "The file, a playlist, a segment, subtitles as WebVTT (`X-Bosh-Complete: 0` when more are to come), or a sheet of seek previews as JPEG", content_type = "application/octet-stream", body = Vec<u8>),
         (status = 206, description = "The range asked for", content_type = "application/octet-stream", body = Vec<u8>),
         (status = 404, description = "No such stream or file", body = ApiError),
         (status = 410, description = "The session ended", body = ApiError),
@@ -1006,6 +1040,16 @@ async fn serve(state: &AppState, method: &Method, headers: &HeaderMap, key: &str
             if let Some(length) = length {
                 headers.insert(header::CONTENT_LENGTH, HeaderValue::from(length));
             }
+            response
+        }
+        StreamAnswer::Picture { body } => {
+            let length = body.len();
+            let mut response = Response::new(if method == Method::HEAD { Body::empty() } else { Body::from(body) });
+            let headers = response.headers_mut();
+            headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("image/jpeg"));
+            // Its address is the session's alone, and ends with it.
+            headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=86400"));
+            headers.insert(header::CONTENT_LENGTH, HeaderValue::from(length));
             response
         }
         StreamAnswer::Subtitles { length, complete, body } => {

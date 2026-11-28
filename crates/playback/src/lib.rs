@@ -27,6 +27,7 @@ pub mod network;
 pub mod offered;
 pub mod output;
 pub mod parts;
+pub mod previews;
 pub mod probe;
 pub mod profile;
 pub mod quality;
@@ -48,6 +49,7 @@ pub use live::{
 pub use machine::{Machine, Range, Sample, SystemMeasure};
 pub use managed::{LogSink, Managed};
 pub use output::{AudioOut, StreamOut, VideoOut};
+pub use previews::{Previews, PreviewsError};
 pub use probe::{EVERY_LOCATION, PROBE, PROBE_EVERY, ProbeError, ProbeRun, Prober};
 pub use profile::DeviceProfile;
 pub use quality::{Offered, Quality, QualityId};
@@ -58,7 +60,7 @@ pub use queue::{
 pub use sessions::{
     Change, Cut, Limit, LimitsNow, OtherStreams, PlayError, PlayLimits, PlayRequest, PlayState, Playback, Played,
     PlayedPart, PlayedQuality, PlayedSubtitles, Report, Reported, SUBTITLES_FILE, StreamAnswer, StreamError,
-    SubtitleTrack, SubtitlesAsked, SubtitlesAt, SubtitlesRead, Unplayable, Who,
+    SubtitleTrack, SubtitlesAsked, SubtitlesAt, SubtitlesRead, Unplayable, Who, preview_sheet,
 };
 pub use settings::{PictureSubtitles, Settings, SettingsError};
 pub use traffic::Traffic;
