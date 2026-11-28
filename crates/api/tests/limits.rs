@@ -52,6 +52,7 @@ struct Server {
     _movies_media: tempfile::TempDir,
     api: Api,
     db: db::Db,
+    context: Context,
     kids: Uuid,
     movies: Uuid,
     toy_story: Uuid,
@@ -225,13 +226,15 @@ async fn server() -> Server {
         connections.clone(),
         playback::Transcoders::new(),
     );
-    let api = Api::new(context, db.clone(), accounts, catalog, connections, jobs, Arc::new(As)).with_playback(playback);
+    let api = Api::new(context.clone(), db.clone(), accounts, catalog, connections, jobs, Arc::new(As))
+        .with_playback(playback);
     Server {
         _dir: dir,
         _kids_media: kids_media,
         _movies_media: movies_media,
         api,
         db,
+        context,
         kids,
         movies,
         toy_story,
@@ -581,6 +584,17 @@ async fn ratings_say_what_they_mean_and_a_limit_on_one_gone_says_so() {
     let (_, read) = s.get("sam", &limits).await;
     assert_eq!(read["rating_unknown"], json!(true), "{read}");
     assert_eq!(read["limits"]["age"]["rating"], "13B", "kept as set");
+}
+
+#[tokio::test]
+async fn limits_say_the_time_zone_a_birthdays_month_is_read_in() {
+    let s = server().await;
+    let limits = format!("/api/v1/profiles/{}/limits", KID.profile);
+    assert_eq!(s.get("sam", &limits).await.1["time_zone"], json!("UTC"));
+    s.context.set_zone(context::Zone::named("Pacific/Auckland").unwrap());
+    let (status, read) = s.get("sam", &limits).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(read["time_zone"], json!("Pacific/Auckland"), "{read}");
 }
 
 #[tokio::test]

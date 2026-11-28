@@ -147,10 +147,14 @@
   .shell[data-rail-moving] .rail :is(a, .rail-label) {
     white-space: nowrap;
   }
-  /* The logo keeps its size while the column opens, uncovered rather than
-     shrunk to the narrow column's width and grown back. */
+  /* The logo keeps the size it ends at while the column opens, uncovered
+     rather than shrunk to the narrow column's width and grown back: as
+     wide as the open column leaves it (--rail-width is already the open
+     one's) inside the sidebar's and the link's padding, 12px a side each,
+     and a classic scrollbar's room (Shell.tsx), so it doesn't shrink as
+     the move ends (#292). */
   .shell[data-rail-moving] .rail-head .brand-logo {
-    max-width: none;
+    max-width: calc(var(--rail-width) - 48px - var(--rail-scrollbar, 0px));
   }
 
   /* Collapsed: 72px, every destination a 44px square. Each is placed from

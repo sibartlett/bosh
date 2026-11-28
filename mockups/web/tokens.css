@@ -249,7 +249,11 @@
   --text-heading--line-height: 1.35;
   --text-subheading--line-height: 1.45;
 }
-:where(:lang(ar), :lang(fa), :lang(ur), :lang(ps), :lang(ckb), :lang(ug), :lang(sd), :lang(he), :lang(yi), :lang(th), :lang(hi), :lang(mr), :lang(ne), :lang(sa), :lang(bn), :lang(as), :lang(pa), :lang(gu), :lang(or), :lang(ta), :lang(te), :lang(kn), :lang(ml), :lang(si), :lang(my), :lang(km), :lang(lo), :lang(am)) { line-height: 1.7; }
+/* Body text's taller lines there: a default, in the base layer, so a
+   title's own line height (a utility, or a heading's) still wins (#227). */
+@layer base {
+  :where(:lang(ar), :lang(fa), :lang(ur), :lang(ps), :lang(ckb), :lang(ug), :lang(sd), :lang(he), :lang(yi), :lang(th), :lang(hi), :lang(mr), :lang(ne), :lang(sa), :lang(bn), :lang(as), :lang(pa), :lang(gu), :lang(or), :lang(ta), :lang(te), :lang(kn), :lang(ml), :lang(si), :lang(my), :lang(km), :lang(lo), :lang(am)) { line-height: 1.7; }
+}
 /* Text inside the page that only inherits its face picks up the lists above. */
 /* Arabic and Hebrew letters draw small beside Latin at the same size, so
    text in them is set larger. tv.css scales its own sizes the same way. */

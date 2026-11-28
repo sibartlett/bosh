@@ -178,6 +178,44 @@ test("choosing saves at once, redraws the page in it, and the user menu says it"
   await waitFor(() => expect(scrolled.mock.contexts).toContain(arrived));
 });
 
+test("arrowing through the themes draws each, and saves only the one it settles on (#243)", async () => {
+  const sent = household("simon", { simon: bosh, kids: bosh });
+  const user = userEvent.setup();
+  start("/account/profile");
+  const section = await screen.findByRole("region", { name: "Appearance" });
+  const themes = within(section).getByRole("group", { name: "Theme" });
+  await user.click(within(themes).getByRole("radio", { name: /^Tide/ }));
+  const patches = () => sent.filter((s) => s.route === `PATCH /api/v1/profiles/${SIMON}`).map((s) => s.body);
+  // A click saves at once.
+  await waitFor(() => expect(patches()).toEqual([{ appearance: { theme: "tide" } }]));
+  await waitFor(() => expect(within(section).getByText("Saved")).toBeTruthy());
+  await user.keyboard("{ArrowRight}");
+  expect(drawn().palette).toBe("plum");
+  await user.keyboard("{ArrowRight}");
+  expect(drawn().palette).toBe("cocoa");
+  await user.keyboard("{ArrowRight}");
+  expect(drawn().palette).toBe("slate");
+  expect((within(themes).getByRole("radio", { name: /^Slate/ }) as HTMLInputElement).checked).toBe(true);
+  expect(patches()).toHaveLength(1);
+  // Settled: the last one alone is sent, and said.
+  await waitFor(() => expect(patches()).toEqual([{ appearance: { theme: "tide" } }, { appearance: { theme: "slate" } }]));
+  expect(await screen.findByText("Slate theme. Saved for Simon.")).toBeTruthy();
+  expect(drawn().palette).toBe("slate");
+});
+
+test("a theme arrowed to is still saved when the page is left before it settles (#243)", async () => {
+  const sent = household("simon", { simon: { theme: "tide", fonts: "bosh", size: "standard" }, kids: bosh });
+  const user = userEvent.setup();
+  start("/account/profile");
+  const section = await screen.findByRole("region", { name: "Appearance" });
+  within(within(section).getByRole("group", { name: "Theme" })).getByRole("radio", { name: /^Tide/ }).focus();
+  await user.keyboard("{ArrowRight}");
+  expect(drawn().palette).toBe("plum");
+  await user.click(within(screen.getByRole("complementary", { name: "Sidebar" })).getByRole("link", { name: "Home" }));
+  await waitFor(() => expect(sent.filter((s) => s.route === `PATCH /api/v1/profiles/${SIMON}`).map((s) => s.body)).toEqual([{ appearance: { theme: "plum" } }]));
+  await waitFor(() => expect(drawn().palette).toBe("plum"));
+});
+
 test("a choice the server refuses draws the page as it was", async () => {
   household("simon", { simon: bosh, kids: bosh }, {
     [`PATCH /api/v1/profiles/${SIMON}`]: () => ({ status: 422, body: { code: "invalid", message: "That isn't one of the choices.", details: { fields: { "appearance.theme": "That isn't one of the choices." } } } }),
@@ -333,6 +371,24 @@ test("the pages before a profile is chosen stay Bosh's own, and the profile's co
   await user.click(await screen.findByRole("button", { name: /Simon/ }));
   await waitFor(() => expect(drawn()).toEqual({ palette: "plum", fonts: "marquee", size: "larger" }));
   expect(root.dataset.beforeProfile).toBeUndefined();
+});
+
+test("Who's watching? never shows the profile's look while it waits to draw (#243)", async () => {
+  household("simon", { simon: { theme: "plum", fonts: "marquee", size: "larger" }, kids: bosh });
+  // Every look drawn on the way, not only the last.
+  const seen: (string | undefined)[] = [];
+  const watch = new MutationObserver(() => seen.push(root.dataset.palette));
+  watch.observe(root, { attributes: true, attributeFilter: ["data-palette"] });
+  try {
+    start("/profiles");
+    expect(await screen.findByRole("heading", { name: "Who's watching?" })).toBeTruthy();
+    await screen.findByRole("button", { name: /Simon/ });
+    await new Promise((done) => setTimeout(done, 0));
+    expect(seen).not.toContain("plum");
+    expect(drawn()).toEqual({ palette: undefined, fonts: undefined, size: undefined });
+  } finally {
+    watch.disconnect();
+  }
 });
 
 test("Kids' Appearance is Kids' own: its main profile's page of it has none", async () => {

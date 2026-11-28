@@ -1,6 +1,7 @@
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { i18n } from "../i18n";
 import { forgetShellShown } from "../shell/Shell";
 import { at, serve, start, type Handler } from "../testing";
 import { limitsServer } from "../limits/testing";
@@ -453,6 +454,18 @@ test("signing out everywhere else asks first, then leaves only this browser", as
   expect(await screen.findByText("Signed out everywhere else.")).toBeTruthy();
   expect(screen.queryByText("Safari on an iPhone")).toBeNull();
   expect(screen.getByText("No other browser is signed in.")).toBeTruthy();
+  // What was said is worded as it's drawn, so new words for the language
+  // redraw it (#206). The client has only English and keeps to it, so the
+  // words change in place, as a language change redraws them.
+  const was = i18n.t("account:sessions.everywhereSaid");
+  try {
+    i18n.addResource("en", "account", "sessions.everywhereSaid", "Other words.");
+    await act(async () => void i18n.emit("languageChanged", "en"));
+    expect(await screen.findByText("Other words.")).toBeTruthy();
+  } finally {
+    i18n.addResource("en", "account", "sessions.everywhereSaid", was);
+    await act(async () => void i18n.emit("languageChanged", "en"));
+  }
 });
 
 test("a session that couldn't be signed out says why", async () => {

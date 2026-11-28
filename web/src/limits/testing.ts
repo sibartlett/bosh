@@ -33,11 +33,11 @@ export const ratings = {
 export function limitsServer(
   profile: string,
   start: Partial<Limits> = {},
-  options: { role?: string; within?: { profile: string; name: string; limits: Partial<Limits> }; labels?: string[]; refuse?: (body: Limits) => { field: string; message: string } | null } = {},
+  options: { role?: string; timeZone?: string; within?: { profile: string; name: string; limits: Partial<Limits> }; labels?: string[]; refuse?: (body: Limits) => { field: string; message: string } | null } = {},
 ) {
   let limits: Limits = { ...noLimits(), ...start };
   const within = options.within ? { ...options.within, limits: { ...noLimits(), ...options.within.limits } } : undefined;
-  const info = () => ({ profile, role: options.role ?? "member", limits, ...(within ? { within } : {}) });
+  const info = () => ({ profile, role: options.role ?? "member", limits, time_zone: options.timeZone ?? "UTC", ...(within ? { within } : {}) });
   const routes: Record<string, Handler> = {
     [`GET /api/v1/profiles/${profile}/limits`]: () => ({ status: 200, body: info() }),
     [`PUT /api/v1/profiles/${profile}/limits`]: (body) => {

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
 import { events, serve, start, type Handler } from "../testing";
-import { ageOf, birthdayAge, nextBirthday, ratingFor } from "./data";
+import { ageOf, birthdayAge, nextBirthday, ratingFor, thisMonth } from "./data";
 import { forgetLabelsOpened, labelsLine } from "./Labels";
 import { limitsServer, ratings } from "./testing";
 
@@ -87,6 +87,26 @@ test("an age limit comes down to an age, however it's set", () => {
   expect(nextBirthday(3, 2006, now)).toEqual({ at: new Date(Date.UTC(2027, 2, 1)), to: null });
   expect(ratingFor(systems[0], 13)).toBe("12A");
   expect(ratingFor(systems[0], 0)).toBe("U");
+});
+
+test("the month is the server's, in its time zone, not UTC's (#223)", () => {
+  // 8pm on November 30th in London is already December 1st in Auckland,
+  // and 3am on December 1st in London still November in Los Angeles.
+  expect(thisMonth("UTC", new Date("2026-11-30T20:00:00Z"))).toEqual({ year: 2026, month: 11 });
+  expect(thisMonth("Pacific/Auckland", new Date("2026-11-30T20:00:00Z"))).toEqual({ year: 2026, month: 12 });
+  expect(thisMonth("America/Los_Angeles", new Date("2026-12-01T03:00:00Z"))).toEqual({ year: 2026, month: 11 });
+  expect(thisMonth("Pacific/Auckland", new Date("2026-12-31T12:00:00Z"))).toEqual({ year: 2027, month: 1 });
+  // A zone the browser doesn't know counts in UTC.
+  expect(thisMonth("Mars/Olympus_Mons", new Date("2026-11-30T20:00:00Z"))).toEqual({ year: 2026, month: 11 });
+});
+
+test("a birthday's age goes up as its month begins in the server's time zone (#223)", async () => {
+  vi.setSystemTime(new Date("2027-02-28T20:00:00Z"));
+  signedIn(limitsServer(KIDS, { age: { how: "birthday", month: 3, year: 2017 } }, { timeZone: "Pacific/Auckland" }).routes);
+  start(kidsPage);
+  // March 1st already in Auckland, though not in UTC.
+  expect(await screen.findByText("Kids is held to age 10.")).toBeTruthy();
+  expect(screen.getByText("11 on March 1, 2028, and the limit ends at 21.")).toBeTruthy();
 });
 
 test("the labels' summary leaves idle labels out", () => {

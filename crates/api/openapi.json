@@ -23596,7 +23596,8 @@
           "profile",
           "role",
           "limits",
-          "rating_unknown"
+          "rating_unknown",
+          "time_zone"
         ],
         "properties": {
           "limits": {
@@ -23614,6 +23615,10 @@
           "role": {
             "type": "string",
             "description": "The profile's role: an administrator's has no limits."
+          },
+          "time_zone": {
+            "type": "string",
+            "description": "The server's time zone (an IANA name), whose month a birthday's\nage goes up in (accounts.md#age-limits)."
           },
           "within": {
             "oneOf": [

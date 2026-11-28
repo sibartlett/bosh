@@ -125,16 +125,17 @@ export function dropLook() {
   }
 }
 
-/** A page before a profile is chosen: Bosh's own while it shows, whatever was drawn before. */
-export function useBeforeProfile() {
+/** A page before a profile is chosen: Bosh's own while it shows (and `on`), whatever was drawn before. */
+export function useBeforeProfile(on = true) {
   useLayoutEffect(() => {
+    if (!on) return;
     before += 1;
     paint();
     return () => {
       before -= 1;
       paint();
     };
-  }, []);
+  }, [on]);
 }
 
 /** Forgets the kept look, as a fresh browser would: for tests. */

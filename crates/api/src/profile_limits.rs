@@ -138,6 +138,9 @@ pub(crate) struct ProfileLimitsInfo {
     /// when they cap it.
     #[serde(skip_serializing_if = "Option::is_none")]
     within: Option<MainLimits>,
+    /// The server's time zone (an IANA name), whose month a birthday's
+    /// age goes up in (accounts.md#age-limits).
+    time_zone: String,
 }
 
 /// The limits a profile's own stay within.
@@ -175,6 +178,7 @@ async fn limits_info(state: &AppState, viewer: &Viewer, asking: &Asking) -> Resu
         rating_unknown: rating_unknown(&limits),
         limits,
         within,
+        time_zone: state.context.zone().name().to_owned(),
     })
 }
 

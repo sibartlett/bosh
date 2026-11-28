@@ -32,6 +32,7 @@ import {
   startingCountry,
   STREAMS_AT_MOST,
   thisMonth,
+  type Month,
   type AgeHow,
   type AgeLimit,
   type Limits,
@@ -128,8 +129,10 @@ function Editor(props: {
   // Saves not yet answered: the draft stands until the last is.
   const waiting = useRef(0);
   const top = info.within?.limits ?? null;
+  // Birthdays' ages go up in the server's month, not the browser's.
+  const now = thisMonth(info.time_zone);
   // A main profile saves within its own limits, which the server holds it to.
-  const held = (l: Limits) => (top && !props.admin ? clampTo(l, top, systems) : l);
+  const held = (l: Limits) => (top && !props.admin ? clampTo(l, top, systems, now) : l);
   const limits = held(draft ?? info.limits);
   const save = useMutation({
     // One at a time, in the order they were made.
@@ -177,13 +180,12 @@ function Editor(props: {
     return asError(error).message;
   };
   const main = info.within?.name ?? null;
-  const now = thisMonth();
   const topAge = top ? ageOf(top.age, systems, now) : null;
   const ownAge = ageOf(limits.age, systems, now);
   const ids = (part: Part) => partId(props.profile, part);
   return (
     <div className="flex flex-col gap-6">
-      {top && main && <Ceiling top={top} main={main} name={name} systems={systems} libraries={props.libraries} mainEditing={!props.admin} />}
+      {top && main && <Ceiling top={top} main={main} name={name} systems={systems} now={now} libraries={props.libraries} mainEditing={!props.admin} />}
       {failedAt && failedAt.part === null && <Problem error={asError(failedAt.error)} />}
       <LibrariesPart
         id={ids("libraries")}
@@ -205,6 +207,7 @@ function Editor(props: {
         main={main}
         name={name}
         systems={systems}
+        now={now}
         saved={saved === "age"}
         error={errorIn("age")}
         onChange={(next, words) => {
@@ -254,9 +257,9 @@ function Editor(props: {
 }
 
 /** "Priya's own limits are as far as Mila can go." */
-function Ceiling(props: { top: Limits; main: string; name: string; systems: RatingSystem[]; libraries: Library[]; mainEditing: boolean }) {
+function Ceiling(props: { top: Limits; main: string; name: string; systems: RatingSystem[]; now: Month; libraries: Library[]; mainEditing: boolean }) {
   const { t } = useTranslation(["limits", "common"]);
-  const age = ageOf(props.top.age, props.systems);
+  const age = ageOf(props.top.age, props.systems, props.now);
   const parts = [
     props.top.libraries === null
       ? t("ceiling.everyLibrary")
@@ -363,13 +366,13 @@ function AgePart(props: {
   main: string | null;
   name: string;
   systems: RatingSystem[];
+  now: Month;
   saved: boolean;
   error?: string;
   onChange: (next: Limits, words?: string) => void;
 }) {
   const { t } = useTranslation(["limits", "common"]);
-  const { limits, systems, topAge, name } = props;
-  const now = thisMonth();
+  const { limits, systems, topAge, name, now } = props;
   const server = useServerCountry();
   const age = ageOf(limits.age, systems, now);
   const how: AgeHow = limits.age?.how ?? "none";
@@ -432,10 +435,11 @@ function AgePart(props: {
           name={name}
           above={above}
           main={props.main}
+          now={now}
           onChange={(value, words) => set(value, words)}
         />
       )}
-      {limits.age && <Held age={age} limit={limits.age} name={name} systems={systems} />}
+      {limits.age && <Held age={age} limit={limits.age} name={name} systems={systems} now={now} />}
       {limits.age && (
         <Switch
           label={t("age.unrated")}
@@ -533,10 +537,11 @@ export function BirthdayPick(props: {
   means?: string;
   above: (age: number) => boolean;
   main: string | null;
+  now: Month;
   onChange: (value: AgeLimit, words?: string) => void;
 }) {
   const { t } = useTranslation(["limits", "common"]);
-  const now = thisMonth();
+  const { now } = props;
   const { month, year } = props.value;
   const ageAt = (m: number, y: number) => Math.max(0, now.year - y - (now.month < m ? 1 : 0));
   // This year back to the year a limit ends, and the one set if it's older.
@@ -608,13 +613,13 @@ function YearSelect(props: { years: number[]; value: number; disabledYear: (y: n
 }
 
 /** The readout: "Kids is held to age 9. 10 on March 1, 2027, and the limit ends at 21." */
-function Held(props: { age: number | null; limit: AgeLimit; name: string; systems: RatingSystem[] }) {
+function Held(props: { age: number | null; limit: AgeLimit; name: string; systems: RatingSystem[]; now: Month }) {
   const { t } = useTranslation(["limits", "common"]);
   const { age, limit, name } = props;
   const server = useServerCountry();
   let more = "";
   if (limit.how === "birthday") {
-    const next = nextBirthday(limit.month, limit.year);
+    const next = nextBirthday(limit.month, limit.year, props.now);
     const on = next ? date(next.at, { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }) : "";
     more = !next ? "" : next.to === null ? t("age.endsOn", { date: on, most: AGE_AT_MOST }) : t("age.nextOn", { age: next.to, date: on, most: AGE_AT_MOST });
   } else if (limit.how === "rating") {
