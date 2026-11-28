@@ -43,6 +43,8 @@ export function GuideBand(props: {
   onWatch: (channel: ChannelView) => void;
   onClose: () => void;
   onWholeGuide: () => void;
+  /** On a device's remote: the device, which a channel chosen here plays on. */
+  device?: string | null;
 }) {
   const { t } = useTranslation("live");
   const band = useQuery(bandQuery(props.group));
@@ -106,7 +108,7 @@ export function GuideBand(props: {
                       </>
                     )}
                   </span>
-                  {here && <span className="lv-pg-here">{t("band.watching")}</span>}
+                  {here && <span className="lv-pg-here">{props.device ? t("cast.onDevice", { device: props.device }) : t("band.watching")}</span>}
                 </button>
               </li>
             );

@@ -84,7 +84,7 @@ pub(crate) struct LiveChannelBrief {
 }
 
 impl LiveChannelBrief {
-    fn of(channel: &ChannelRow) -> Self {
+    pub(crate) fn of(channel: &ChannelRow) -> Self {
         Self { id: channel.id, name: channel.name.clone(), number: channel.number.clone() }
     }
 }
@@ -191,7 +191,7 @@ pub(crate) struct BusyViewerView {
     small: bool,
 }
 
-fn busy_view(busy: Busy, caller: &Caller) -> BusyConnection {
+pub(crate) fn busy_view(busy: Busy, caller: &Caller) -> BusyConnection {
     let yours = busy.viewers.iter().any(|v| v.account == caller.account);
     let people = busy.viewers.iter().map(|v| v.profile).collect::<std::collections::HashSet<_>>().len();
     let viewers = busy
@@ -222,7 +222,7 @@ fn tuning(state: &AppState) -> Result<Tuning, Box<Response>> {
     state.tuning.get().cloned().ok_or_else(|| Box::new(unavailable()))
 }
 
-fn tune_error(err: TuneError, caller: &Caller) -> Response {
+pub(crate) fn tune_error(err: TuneError, caller: &Caller) -> Response {
     match err {
         TuneError::NotFound => ApiError::not_found().into_response(),
         // Marked, so a client tells it from the server having no Live TV, or stopping.
@@ -249,7 +249,7 @@ fn tune_error(err: TuneError, caller: &Caller) -> Response {
 fn reason_details(reason: &EndReason) -> serde_json::Value {
     let mut details = serde_json::json!({ "reason": reason.as_str() });
     match reason {
-        EndReason::TakenOver { by, channel } => {
+        EndReason::TakenOver { by, channel, .. } => {
             details["by"] = by.clone().into();
             details["channel"] = channel.clone().into();
         }
@@ -339,6 +339,7 @@ pub(crate) async fn watch(
         small: body.small,
         plays: body.profile.live_plays(),
         take_over: body.take_over,
+        replaces: None,
     };
     let watching = match tuning.watch(request).await {
         Ok(watching) => watching,

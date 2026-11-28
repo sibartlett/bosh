@@ -15,6 +15,7 @@
 
 pub mod airplay;
 mod casts;
+pub mod channels;
 pub mod devices;
 pub mod discovery;
 pub mod googlecast;
@@ -44,8 +45,12 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 pub use casts::{CAST_WITHIN, Cast, PlayingCast, Started};
+pub use channels::{
+    ChannelCast, ChannelCaster, ChannelError, ChannelStarted, ChannelStopped, LiveLimit, LiveRules, OnChannel,
+    StopReason,
+};
 pub use devices::{Found, Protocol};
-pub use menu::TAKEN_WITHIN;
+pub use menu::{TAKEN_WITHIN, target_id};
 pub use network::Listening;
 pub use player::State as PlayerState;
 pub use store::{Pairing, StoreError};
@@ -211,6 +216,9 @@ pub struct Options {
     pub sees: Option<Box<dyn Sees>>,
     /// Profiles' limits, for the catalog's rule: without, none apply.
     pub seer: Option<limits::Seer>,
+    /// Profiles' Live TV limits, for casting a channel: the profiles'
+    /// limits (`seer`), but in tests.
+    pub live_rules: Option<Box<dyn LiveRules>>,
 }
 
 impl Options {
@@ -224,6 +232,7 @@ impl Options {
             cast_within: CAST_WITHIN,
             sees: None,
             seer: None,
+            live_rules: None,
         }
     }
 }
@@ -299,6 +308,11 @@ pub(crate) struct Inner {
     docker_bridge: bool,
     cast_within: Duration,
     sees: Box<dyn Sees>,
+    live_rules: Box<dyn LiveRules>,
+    /// Live TV's tuning, once the server has Live TV.
+    tuning: OnceLock<live::tuning::Tuning>,
+    /// Channel casts that stopped, for their casters.
+    stopped: tokio::sync::broadcast::Sender<ChannelStopped>,
     /// The device menu's targets, once the API serves them.
     targets: OnceLock<targets::Targets>,
     state: Mutex<State>,
@@ -334,6 +348,9 @@ pub(crate) struct State {
     playing: HashMap<String, (u64, CancellationToken)>,
     /// The casts playing, by their session.
     sessions: HashMap<Uuid, casts::Live>,
+    /// Channel casts changing channel on their device, by their session:
+    /// the change, until the cast's follower has read how it came out.
+    changing: HashMap<Uuid, channels::Change>,
     /// What AirPlay casts' subtitled playlists are made of, by their
     /// stream's key, while they start and play.
     subtitled: HashMap<String, casts::Subbed>,
@@ -362,6 +379,11 @@ impl Casting {
         secret_key: &[u8; 32],
         options: Options,
     ) -> Self {
+        let live_rules: Box<dyn LiveRules> = match (options.live_rules, &options.seer) {
+            (Some(rules), _) => rules,
+            (None, Some(seer)) => Box::new(channels::SeerRules(seer.clone())),
+            (None, None) => Box::new(channels::NoLiveRules),
+        };
         let catalog_sees = CatalogSees { catalog: catalog.clone(), seer: options.seer };
         Self {
             inner: Arc::new(Inner {
@@ -377,6 +399,9 @@ impl Casting {
                 docker_bridge: options.docker_bridge,
                 cast_within: options.cast_within,
                 sees: options.sees.unwrap_or_else(|| Box::new(catalog_sees)),
+                live_rules,
+                tuning: OnceLock::new(),
+                stopped: tokio::sync::broadcast::channel(64).0,
                 targets: OnceLock::new(),
                 state: Mutex::new(State::default()),
                 looking: tokio::sync::Mutex::new(()),
@@ -854,6 +879,12 @@ impl Casting {
             let live = state.sessions.get(&session).ok_or(CastError::NotFound)?;
             if matches!(control, casts::Control::Volume(_)) && live.device.protocol == Protocol::AirPlay {
                 return Err(CastError::KeepsVolume);
+            }
+            // A channel plays from live: no pause or seek on the device.
+            if live.channel.is_some()
+                && matches!(control, casts::Control::Play | casts::Control::Pause | casts::Control::Seek(_))
+            {
+                return Err(CastError::NotCastable);
             }
             live.commands.clone()
         };

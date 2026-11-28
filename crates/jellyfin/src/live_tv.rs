@@ -234,7 +234,7 @@ impl Jellyfin {
             let play = self.live().remove_session(ending.session);
             let Some(play) = play else { continue };
             let text = match &ending.reason {
-                EndReason::TakenOver { by, channel } => {
+                EndReason::TakenOver { by, channel, .. } => {
                     Text::new("jellyfin.liveTakenOver").with("by", by).with("channel", channel)
                 }
                 EndReason::Recording { channel } => Text::new("jellyfin.liveRecording").with("channel", channel),
@@ -1335,6 +1335,7 @@ async fn open(
         small: false,
         plays,
         take_over: None,
+        replaces: None,
     };
     let watching = match tuning.watch(watch).await {
         Ok(watching) => watching,

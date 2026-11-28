@@ -482,6 +482,11 @@ function subscribe(listener: () => void) {
   return () => void listeners.delete(listener);
 }
 
+/** The remote as it is now, outside React: where a Watch goes, as it's opened. */
+export function currentRemote(): Remote {
+  return remote;
+}
+
 export function useRemote(): Remote {
   return useSyncExternalStore(
     subscribe,

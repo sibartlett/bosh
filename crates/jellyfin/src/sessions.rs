@@ -487,6 +487,7 @@ impl AppTarget {
                     playing: if report.paused { Playing::Paused } else { Playing::Playing },
                     work: Some(report.work),
                     title: Some(now.title.clone()),
+                    channel: None,
                     position_ms: Some(report.position_ms),
                     duration_ms: now.duration_ms,
                     volume: report.volume,

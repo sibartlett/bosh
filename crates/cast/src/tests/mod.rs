@@ -3,6 +3,7 @@
 //! sessions, pairing, and reaching the server. Nothing goes on the network.
 
 mod cast_device;
+mod channels;
 mod transcoder;
 
 use std::collections::HashMap;
@@ -160,6 +161,7 @@ async fn setup_within(file: &str, listening: Listening, setup_port: u16, cast_wi
         // The catalog's own rule, within the profiles' limits (#131).
         sees: None,
         seer: Some(seer),
+        live_rules: None,
     };
     let casting = Casting::new(context, db, catalog.clone(), playback.clone(), &[3; 32], options);
     casting.load().await.unwrap();
@@ -728,6 +730,7 @@ async fn an_airplay_cast_takes_no_volume() {
             commands,
             stop: tokio_util::sync::CancellationToken::new(),
             shown_to: Arc::default(),
+            channel: None,
         },
     );
     assert!(matches!(s.casting.control(session, Control::Volume(30)).await, Err(CastError::KeepsVolume)));

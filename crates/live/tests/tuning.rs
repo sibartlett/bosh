@@ -221,6 +221,7 @@ fn watch(who: &Viewer, channel: Uuid, device: u128) -> Watch {
         small: false,
         plays: Plays { ts: true, video: vec!["h264".into()], audio: vec!["aac".into()], max_height: Some(1080) },
         take_over: None,
+        replaces: None,
     }
 }
 
@@ -263,6 +264,41 @@ async fn viewers_of_a_channel_share_one_tuner_and_connection() {
 }
 
 #[tokio::test]
+async fn a_session_replaced_gives_way_only_to_its_own_profile_and_only_when_told() {
+    let s = setup().await;
+    let p = s.provider("a", &[("News", "news.uk"), ("Films", "films.uk")]).await;
+    s.limit(p, 1, 0).await;
+    let (news, films) = (s.channel("News").await, s.channel("Films").await);
+    let (sam, kid) = (viewer(1, false, "Sam"), viewer(2, false, "Kid"));
+    let held = s.watch(&sam, news, 1).await.unwrap();
+
+    // Someone else's session can't be named to free its connection.
+    let mut asking = watch(&kid, films, 2);
+    asking.replaces = Some(held.session);
+    assert!(matches!(s.tuning.watch(asking).await, Err(TuneError::NoConnectionFree(_))));
+    assert!(s.tuning.stream(&held.key, None).is_ok(), "Sam's goes on");
+
+    // Sam's own changes channel on its one connection: let go for the new
+    // one, the old one can't go on, and ends as the new one starts.
+    let mut changing = watch(&sam, films, 2);
+    changing.replaces = Some(held.session);
+    let new = s.tuning.watch(changing).await.unwrap();
+    assert_eq!(new.channel.name, "Films");
+    assert!(matches!(s.tuning.stream(&held.key, None), Err(Gone::Ended(EndReason::Replaced))));
+
+    // With a connection free, the old one goes only once its caller says
+    // the new one plays.
+    s.limit(p, 2, 0).await;
+    let mut back = watch(&sam, news, 3);
+    back.replaces = Some(new.session);
+    let newer = s.tuning.watch(back).await.unwrap();
+    assert_eq!(newer.channel.name, "News");
+    assert!(s.tuning.sessions_of(sam.profile).contains(&new.session));
+    s.tuning.replaced(sam.profile, new.session);
+    assert!(matches!(s.tuning.stream(&new.key, None), Err(Gone::Ended(EndReason::Replaced))));
+}
+
+#[tokio::test]
 async fn no_connection_free_says_what_holds_them_and_who_may_take_one_over() {
     let s = setup().await;
     let p = s.provider("a", &[("News", "news.uk"), ("Films", "films.uk")]).await;
@@ -296,7 +332,15 @@ async fn no_connection_free_says_what_holds_them_and_who_may_take_one_over() {
     // Sam is told who took it, and their stream answers why.
     let ending = ended.recv().await.unwrap();
     assert_eq!(ending.session, held.session);
-    assert_eq!(ending.reason, EndReason::TakenOver { by: "Owner".into(), channel: "Films".into() });
+    assert_eq!(
+        ending.reason,
+        EndReason::TakenOver {
+            by: "Owner".into(),
+            by_profile: owner.profile,
+            channel: "Films".into(),
+            device: "Device 3".into()
+        }
+    );
     assert!(matches!(s.tuning.stream(&held.key, None), Err(Gone::Ended(EndReason::TakenOver { .. }))));
     until("News's connection closed", || s.open("News") == 0).await;
     assert_eq!(s.open("Films"), 1);

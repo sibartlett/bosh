@@ -1,0 +1,616 @@
+//! Casting Live TV channels (casting.md#live-tv) to a fake Cast device,
+//! against M3U playlists and streams served locally and a fake
+//! transcoder's live channels: joining a tuner, no connection free, taking
+//! over and casting in one step, channel up and down, why a cast stops,
+//! and the profile's access and limits.
+
+use std::collections::HashMap;
+use std::fmt::Write as _;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::Router;
+use axum::body::Body;
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post, put};
+use catalog::Catalog;
+use context::{Context, ManualClock, SeededRandom};
+use futures_util::StreamExt;
+use integrations::{Connections, Registry, Role, SecretKey};
+use live::tuning::{EndReason, Gone, Plays, Timings, TuneError, Tuning, Viewer, Watch};
+use live::{Filter, Live, ProviderChange, Seeing};
+use live_api::ts::fake;
+use playback::{Playback, StopNote, Transcoder, Transcoders};
+use reqwest::Url;
+use serde_json::json;
+use uuid::Uuid;
+
+use super::cast_device::{Sent, fake_device, next, status};
+use super::{FakeLook, SAM, Seen, cast_device, here};
+use crate::channels::{ChannelCast, ChannelCaster, ChannelError, LiveLimit, LiveRules, StopReason};
+use crate::devices::Found;
+use crate::{CastError, Caster, Casting, Options};
+
+/// A member of another account.
+const ALEX: Caster = Caster { account: Uuid::from_u128(7), profile: Uuid::from_u128(8) };
+
+const TOKEN: &str = "a-token-long-enough-to-take";
+
+/// Streams sending now, and whether each feed fails, by feed.
+#[derive(Default)]
+struct Feeds {
+    lists: Mutex<HashMap<String, String>>,
+    failing: Mutex<HashMap<String, bool>>,
+    open: Mutex<HashMap<String, Arc<AtomicUsize>>>,
+}
+
+type Shared = Arc<Feeds>;
+
+struct Open(Arc<AtomicUsize>);
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+async fn list(State(feeds): State<Shared>, Path(name): Path<String>) -> String {
+    feeds.lists.lock().unwrap().get(name.trim_end_matches(".m3u")).cloned().unwrap_or_default()
+}
+
+async fn stream(State(feeds): State<Shared>, Path(name): Path<String>) -> Response {
+    let key = name.trim_end_matches(".ts").to_owned();
+    if feeds.failing.lock().unwrap().get(&key).copied().unwrap_or(false) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let open = feeds.open.lock().unwrap().entry(key.clone()).or_default().clone();
+    open.fetch_add(1, Ordering::SeqCst);
+    let guard = Open(open);
+    let body = futures_util::stream::unfold((guard, 0u8), move |(guard, n)| {
+        let failed = feeds.failing.lock().unwrap().get(&key).copied().unwrap_or(false);
+        async move {
+            if failed {
+                return None;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            Some((Ok::<_, std::io::Error>(bytes::Bytes::from(fake::gop(n, 3))), (guard, n.wrapping_add(1))))
+        }
+    });
+    ([("content-type", "video/mp2t")], Body::from_stream(body)).into_response()
+}
+
+/// A transcoder that makes live channels, as far as casting asks of one.
+#[derive(Clone, Default)]
+struct LiveTranscoder {
+    made: Arc<AtomicUsize>,
+}
+
+async fn info() -> Response {
+    axum::Json(transcoder_api::TranscoderInfo {
+        name: "bosh-transcoder".into(),
+        version: "0.0.0".into(),
+        api_version: transcoder_api::API_VERSION,
+        capabilities: transcoder_api::Capabilities { live: true, ..transcoder_api::Capabilities::default() },
+        ..transcoder_api::TranscoderInfo::default()
+    })
+    .into_response()
+}
+
+async fn create_live(State(fake): State<LiveTranscoder>) -> Response {
+    let n = fake.made.fetch_add(1, Ordering::SeqCst);
+    axum::Json(json!({ "id": format!("live-{n}") })).into_response()
+}
+
+async fn feed_live(body: Body) -> StatusCode {
+    let mut body = body.into_data_stream();
+    while let Some(Ok(_)) = body.next().await {}
+    StatusCode::NO_CONTENT
+}
+
+async fn live_file(Path((_, file)): Path<(String, String)>) -> Response {
+    if file == "index.m3u8" {
+        return ([("content-type", "application/vnd.apple.mpegurl")], "#EXTM3U\n#EXT-X-TARGETDURATION:2\n")
+            .into_response();
+    }
+    ([("content-type", "video/mp2t")], fake::gop(0, 3)).into_response()
+}
+
+/// Each profile's Live TV limits, as the test sets them; none by default.
+#[derive(Default, Clone)]
+struct Rules(Arc<Mutex<HashMap<Uuid, LiveLimit>>>);
+
+impl LiveRules for Rules {
+    fn live_limit<'a>(&'a self, profile: Uuid, _: bool) -> Pin<Box<dyn Future<Output = LiveLimit> + Send + 'a>> {
+        let limit = self.0.lock().unwrap().get(&profile).cloned().unwrap_or_else(LiveLimit::none);
+        Box::pin(std::future::ready(limit))
+    }
+}
+
+struct Setup {
+    _dir: tempfile::TempDir,
+    clock: Arc<ManualClock>,
+    live: Live,
+    tuning: Tuning,
+    casting: Casting,
+    feeds: Shared,
+    rules: Rules,
+    base: String,
+    seen: Arc<Seen>,
+}
+
+async fn setup() -> Setup {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let feeds = Shared::default();
+    let app = Router::new().route("/{name}", get(list)).route("/s/{name}", get(stream)).with_state(feeds.clone());
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    let transcoder = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let transcoder_url = Url::parse(&format!("http://{}/", transcoder.local_addr().unwrap())).unwrap();
+    let app = Router::new()
+        .route("/v1/info", get(info))
+        .route("/v1/live", post(create_live))
+        .route("/v1/live/{id}/input", put(feed_live))
+        .route("/v1/live/{id}/{file}", get(live_file))
+        .route("/v1/live/{id}", axum::routing::delete(|| async { StatusCode::NO_CONTENT }))
+        .with_state(LiveTranscoder::default());
+    tokio::spawn(async move { axum::serve(transcoder, app).await });
+
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let clock = Arc::new(ManualClock::at_unix_secs(1_800_000_000));
+    let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(9)));
+    let mut registry = Registry::new();
+    registry.register(Arc::new(live_m3u::M3u)).unwrap();
+    let connections =
+        Connections::new(context.clone(), db.clone(), registry, SecretKey::derive(&[3; 32]), dir.path().join("cache"));
+    let transcoders = Transcoders::fixed(Transcoder::connect(transcoder_url, TOKEN).await.unwrap());
+    let live = Live::new(context.clone(), db.clone(), connections.clone());
+    let timings = Timings {
+        tune_wait: Duration::from_secs(3),
+        first_bytes: Duration::from_secs(3),
+        backoff: Duration::from_millis(5),
+        attempts: 2,
+        sweep_every: Duration::from_secs(3600),
+        retry_every: Duration::from_secs(3600),
+        ..Timings::default()
+    };
+    let tuning = Tuning::new(live.clone(), dir.path().join("cache/live"), Some(transcoders.clone()), timings);
+    let catalog = Catalog::new(context.clone(), db.clone());
+    let playback = Playback::new(context.clone(), db.clone(), catalog.clone(), connections, transcoders);
+    let seen = Arc::new(Seen::default());
+    let rules = Rules::default();
+    let options = Options {
+        listening: here(),
+        setup_port: 9,
+        look: Box::new(FakeLook(seen.clone())),
+        docker_bridge: false,
+        cast_within: crate::CAST_WITHIN,
+        sees: None,
+        seer: None,
+        live_rules: Some(Box::new(rules.clone())),
+    };
+    let casting = Casting::new(context, db, catalog, playback, &[3; 32], options);
+    casting.load().await.unwrap();
+    casting.set_casting(true).await.unwrap();
+    casting.serve_live(tuning.clone());
+    Setup { _dir: dir, clock, live, tuning, casting, feeds, rules, base, seen }
+}
+
+impl Setup {
+    /// A provider of `channels`, in their order, with `limit` connections.
+    async fn provider(&self, name: &str, channels: &[&str], limit: i64) -> Uuid {
+        let mut text = String::from("#EXTM3U\n");
+        for channel in channels {
+            let key: String = channel.chars().filter(char::is_ascii_alphanumeric).collect();
+            let _ =
+                writeln!(text, "#EXTINF:-1 tvg-id=\"{key}\" group-title=\"All\",{channel}\n{}/s/{key}.ts", self.base);
+        }
+        self.feeds.lists.lock().unwrap().insert(name.into(), text);
+        let connections = self.live.connections();
+        let m3u = connections.registry().get("m3u").unwrap().clone();
+        let settings = json!({ "address": format!("{}/{name}.m3u", self.base) });
+        let info = connections.store().create(m3u.as_ref(), name, &[Role::LiveProvider], settings).await.unwrap();
+        connections.open(info.id).await.unwrap();
+        self.live.adopt().await.unwrap();
+        self.live.refresh(info.id).await.unwrap();
+        let change = ProviderChange { connection_limit: Some(limit), reserve: Some(0), ..Default::default() };
+        self.live.change_provider(info.id, change).await.unwrap();
+        info.id
+    }
+
+    async fn channel(&self, name: &str) -> Uuid {
+        let seeing = Seeing { profile: Uuid::from_u128(1), groups: None };
+        let page = self.live.channels_for(&seeing, &Filter::default(), None, 200).await.unwrap();
+        page.items.into_iter().find(|c| c.name == name).unwrap_or_else(|| panic!("no channel {name}")).id
+    }
+
+    fn open(&self, feed: &str) -> usize {
+        self.feeds.open.lock().unwrap().get(feed).map_or(0, |o| o.load(Ordering::SeqCst))
+    }
+
+    /// A fake Cast device the server finds.
+    async fn device(&self) -> (Found, Sent, super::cast_device::Say) {
+        let (tv, sent, say, _) = self.device_and_knobs().await;
+        (tv, sent, say)
+    }
+
+    /// A device, with what it does set by the test.
+    async fn device_and_knobs(
+        &self,
+    ) -> (Found, Sent, super::cast_device::Say, std::sync::Arc<super::cast_device::Knobs>) {
+        let (address, sent, say, knobs) = fake_device().await;
+        let tv = Found { name: "Kitchen TV".into(), ..cast_device(address, "Chromecast") };
+        self.seen.devices.lock().unwrap().push(tv.clone());
+        (tv, sent, say, knobs)
+    }
+
+    /// `who` watching `channel` in a browser of theirs.
+    async fn watch_here(&self, who: &ChannelCaster, channel: Uuid, take_over: Option<Uuid>) -> Result<Uuid, TuneError> {
+        let watch = Watch {
+            viewer: viewer(who),
+            channel,
+            device: self.casting.inner.context.new_id(),
+            client: playback::Client::default(),
+            address: None,
+            small: false,
+            plays: Plays { ts: true, video: vec!["h264".into()], audio: vec!["aac".into()], max_height: None },
+            take_over,
+            replaces: None,
+        };
+        self.tuning.watch(watch).await.map(|w| w.session)
+    }
+
+    async fn cast(
+        &self,
+        who: &ChannelCaster,
+        tv: &Found,
+        channel: Uuid,
+    ) -> Result<crate::ChannelStarted, ChannelError> {
+        let cast = ChannelCast { device: tv.key(), channel, take_over: None, replaces: None };
+        self.casting.cast_channel(who.clone(), cast).await
+    }
+
+    /// Waits until the casts playing are `n`.
+    async fn casts_become(&self, n: usize) {
+        for _ in 0..250 {
+            if self.casting.state().sessions.len() == n {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("the casts playing never became {n}");
+    }
+}
+
+fn sam() -> ChannelCaster {
+    ChannelCaster { caster: SAM, admin: true, name: "Sam".into() }
+}
+
+fn alex() -> ChannelCaster {
+    ChannelCaster { caster: ALEX, admin: false, name: "Alex".into() }
+}
+
+fn viewer(who: &ChannelCaster) -> Viewer {
+    Viewer { account: who.caster.account, profile: who.caster.profile, admin: who.admin, name: who.name.clone() }
+}
+
+/// The next channel cast to stop, within a while.
+async fn stopped(receiver: &mut tokio::sync::broadcast::Receiver<crate::ChannelStopped>) -> crate::ChannelStopped {
+    tokio::time::timeout(Duration::from_secs(20), receiver.recv()).await.expect("a cast stopped").unwrap()
+}
+
+#[tokio::test]
+async fn a_channel_cast_joins_the_tuner_its_caster_watches_and_the_device_never_sees_the_provider() {
+    let s = setup().await;
+    s.provider("Antenna", &["Seven", "Nine"], 1).await;
+    let seven = s.channel("Seven").await;
+    let (tv, mut sent, _say) = s.device().await;
+    let here = s.watch_here(&sam(), seven, None).await.unwrap();
+
+    // Moving it from the browser: the device's viewer joins the same
+    // tuner, and the browser's ends as it starts.
+    let cast = ChannelCast { device: tv.key(), channel: seven, take_over: None, replaces: Some(here) };
+    let started = s.casting.cast_channel(sam(), cast).await.unwrap();
+    assert_eq!((started.channel.name.as_str(), started.device.key()), ("Seven", tv.key()));
+    let (_, load) = next(&mut sent, "LOAD").await;
+    let url = load["media"]["contentUrl"].as_str().unwrap();
+    assert!(url.starts_with("http://127.0.0.1:8096/api/v1/live/streams/") && url.ends_with("/index.m3u8"), "{url}");
+    assert_eq!(load["media"]["contentType"], "application/x-mpegurl");
+    assert_eq!(load["media"]["streamType"], "LIVE");
+    assert!(!load.to_string().contains(&s.base), "the provider's address: {load}");
+    assert_eq!(s.tuning.tuners(), 1, "one tuner");
+    assert_eq!(s.open("Seven"), 1, "one connection");
+    assert_eq!(s.tuning.sessions_of(SAM.profile), [started.session], "the browser's viewer ended");
+    assert!(matches!(s.tuning.state_of(SAM.profile, here), Err(Gone::Ended(EndReason::Replaced))));
+
+    // The device menu shows the channel, with no pause or seek; its volume
+    // goes to the device.
+    let state = s.casting.target_state(&tv.key(), Some(SAM.profile));
+    assert_eq!(state.channel.as_ref().map(|c| c.name.as_str()), Some("Seven"));
+    assert_eq!(state.work, None);
+    let session = started.session;
+    assert!(matches!(s.casting.control(session, crate::casts::Control::Pause).await, Err(CastError::NotCastable)));
+    s.casting.control(session, crate::casts::Control::Volume(40)).await.unwrap();
+    next(&mut sent, "SET_VOLUME").await;
+
+    // Stopped by its caster: the device stops, its connection goes at
+    // once, and no one is told why.
+    let mut told = s.casting.channels_stopped();
+    s.casting.control(session, crate::casts::Control::Stop).await.unwrap();
+    next(&mut sent, "STOP").await;
+    s.casts_become(0).await;
+    assert!(matches!(s.tuning.state_of(SAM.profile, session), Err(Gone::Ended(EndReason::Left))));
+    assert!(told.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn with_no_connection_free_a_cast_answers_what_holds_them_and_takes_one_over_and_casts_in_one_step() {
+    let s = setup().await;
+    s.provider("Antenna", &["Seven", "Nine"], 1).await;
+    let (seven, nine) = (s.channel("Seven").await, s.channel("Nine").await);
+    let (tv, mut sent, _say) = s.device().await;
+    let (other, _, _) = s.device().await;
+    let theirs = s.watch_here(&alex(), nine, None).await.unwrap();
+
+    let Err(ChannelError::NoConnectionFree { channel, busy }) = s.cast(&sam(), &tv, seven).await else {
+        panic!("one connection, Alex's")
+    };
+    assert_eq!(channel.name, "Seven");
+    assert_eq!(busy.len(), 1);
+    assert_eq!((busy[0].channel.name.as_str(), busy[0].viewers[0].name.as_str()), ("Nine", "Alex"));
+    assert!(busy[0].can_take_over, "an administrator, from a member");
+    assert_eq!(s.tuning.sessions_of(SAM.profile).len(), 0, "never taken over unasked");
+    assert!(s.tuning.state_of(ALEX.profile, theirs).is_ok());
+
+    // Take over: the connection taken and the channel cast, in one call.
+    let cast = ChannelCast { device: tv.key(), channel: seven, take_over: Some(busy[0].connection), replaces: None };
+    let started = s.casting.cast_channel(sam(), cast).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    assert_eq!(started.channel.name, "Seven");
+    let ended = s.tuning.state_of(ALEX.profile, theirs);
+    assert!(
+        matches!(&ended, Err(Gone::Ended(EndReason::TakenOver { by, by_profile, .. })) if by == "Sam" && *by_profile == SAM.profile),
+        "{ended:?}"
+    );
+
+    // A member can't take over an administrator's.
+    let got = s.cast(&alex(), &other, nine).await;
+    let Err(ChannelError::NoConnectionFree { busy, .. }) = got else { panic!("Sam's, now: {got:?}") };
+    assert!(!busy[0].can_take_over);
+    let cast = ChannelCast { device: other.key(), channel: nine, take_over: Some(busy[0].connection), replaces: None };
+    assert!(matches!(s.casting.cast_channel(alex(), cast).await, Err(ChannelError::Tune(TuneError::NotYours))));
+}
+
+#[tokio::test]
+async fn channel_up_and_down_follow_the_channel_order_round_at_the_ends_on_one_connection() {
+    let s = setup().await;
+    s.provider("Antenna", &["Alpha", "Bravo", "Charlie"], 1).await;
+    let (alpha, charlie) = (s.channel("Alpha").await, s.channel("Charlie").await);
+    let (tv, mut sent, _say) = s.device().await;
+    let first = s.cast(&sam(), &tv, charlie).await.unwrap();
+    next(&mut sent, "LOAD").await;
+
+    // Up from the last is the first: the old viewer ends as the new one
+    // starts, freeing the one connection.
+    let up = s.casting.step_channel(sam(), &tv.key(), true, None).await.unwrap();
+    assert_eq!(up.channel.name, "Alpha");
+    let (_, load) = next(&mut sent, "LOAD").await;
+    assert!(load["media"]["contentUrl"].as_str().unwrap().ends_with("/index.m3u8"));
+    assert!(matches!(s.tuning.state_of(SAM.profile, first.session), Err(Gone::Ended(EndReason::Replaced))));
+    assert_eq!(s.tuning.sessions_of(SAM.profile), [up.session]);
+    s.casts_become(1).await;
+    assert_eq!(s.casting.channel_on(&tv.key(), SAM.profile).map(|(_, c)| c.id), Some(alpha));
+
+    // Down from the first is the last.
+    let down = s.casting.step_channel(sam(), &tv.key(), false, None).await.unwrap();
+    assert_eq!(down.channel.name, "Charlie");
+    next(&mut sent, "LOAD").await;
+    let down = s.casting.step_channel(sam(), &tv.key(), false, None).await.unwrap();
+    assert_eq!(down.channel.name, "Bravo");
+    next(&mut sent, "LOAD").await;
+    s.casts_become(1).await;
+    assert_eq!(s.tuning.tuners(), 1);
+
+    // Only who cast it changes its channel.
+    assert!(matches!(
+        s.casting.step_channel(alex(), &tv.key(), true, None).await,
+        Err(ChannelError::Cast(CastError::NotFound))
+    ));
+}
+
+#[tokio::test]
+async fn with_no_connection_free_for_the_next_channel_the_device_stays_on_its_own() {
+    let s = setup().await;
+    s.provider("Antenna", &["Alpha"], 1).await;
+    s.provider("Cable", &["Bravo", "Charlie"], 1).await;
+    let (alpha, charlie) = (s.channel("Alpha").await, s.channel("Charlie").await);
+    let (tv, mut sent, _say) = s.device().await;
+    s.cast(&sam(), &tv, alpha).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    s.watch_here(&alex(), charlie, None).await.unwrap();
+    let got = s.casting.step_channel(sam(), &tv.key(), true, None).await;
+    let Err(ChannelError::NoConnectionFree { channel, busy }) = got else {
+        panic!("Cable's one connection is Alex's: {got:?}")
+    };
+    assert_eq!((channel.name.as_str(), busy[0].channel.name.as_str()), ("Bravo", "Charlie"));
+    assert_eq!(s.casting.channel_on(&tv.key(), SAM.profile).map(|(_, c)| c.name), Some("Alpha".into()));
+    assert_eq!(s.tuning.sessions_of(SAM.profile).len(), 1);
+}
+
+#[tokio::test]
+async fn a_cast_whose_connection_is_taken_over_stops_and_its_caster_is_told_who() {
+    let s = setup().await;
+    s.provider("Antenna", &["Seven", "Nine"], 1).await;
+    let (seven, nine) = (s.channel("Seven").await, s.channel("Nine").await);
+    let (tv, mut sent, _say) = s.device().await;
+    let mut told = s.casting.channels_stopped();
+    let started = s.cast(&alex(), &tv, seven).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    let Err(TuneError::NoConnectionFree(busy)) = s.watch_here(&sam(), nine, None).await else { panic!("Alex's cast") };
+    assert_eq!(busy[0].viewers[0].device, "Kitchen TV", "listed by the device");
+    s.watch_here(&sam(), nine, Some(busy[0].connection)).await.unwrap();
+    let stop = stopped(&mut told).await;
+    assert_eq!((stop.profile, stop.session, stop.device_name.as_str()), (ALEX.profile, started.session, "Kitchen TV"));
+    assert_eq!(stop.reason, StopReason::TakenOver { by: "Sam".into(), you: false, channel: "Nine".into(), on: None });
+    next(&mut sent, "STOP").await;
+    s.casts_become(0).await;
+}
+
+#[tokio::test]
+async fn a_cast_taken_over_by_its_caster_elsewhere_says_it_was_them() {
+    let s = setup().await;
+    s.provider("Antenna", &["Seven", "Nine"], 1).await;
+    let (seven, nine) = (s.channel("Seven").await, s.channel("Nine").await);
+    let (tv, mut sent, _say) = s.device().await;
+    let mut told = s.casting.channels_stopped();
+    s.cast(&sam(), &tv, seven).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    let Err(TuneError::NoConnectionFree(busy)) = s.watch_here(&sam(), nine, None).await else { panic!("the cast's") };
+    s.watch_here(&sam(), nine, Some(busy[0].connection)).await.unwrap();
+    let stop = stopped(&mut told).await;
+    assert!(matches!(stop.reason, StopReason::TakenOver { you: true, .. }), "{:?}", stop.reason);
+}
+
+#[tokio::test]
+async fn a_channel_going_off_air_stops_the_cast() {
+    let s = setup().await;
+    s.provider("Antenna", &["Racing"], 1).await;
+    let racing = s.channel("Racing").await;
+    let (tv, mut sent, _say) = s.device().await;
+    let mut told = s.casting.channels_stopped();
+    s.cast(&sam(), &tv, racing).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    s.feeds.failing.lock().unwrap().insert("Racing".into(), true);
+    let stop = stopped(&mut told).await;
+    assert_eq!(stop.reason, StopReason::OffAir);
+    assert_eq!(stop.channel.name, "Racing");
+    next(&mut sent, "STOP").await;
+}
+
+#[tokio::test]
+async fn a_device_that_stops_playing_or_fetches_nothing_is_lost() {
+    let s = setup().await;
+    s.provider("Antenna", &["Seven"], 2).await;
+    let seven = s.channel("Seven").await;
+    let mut told = s.casting.channels_stopped();
+
+    // Turned off, or another app took its screen.
+    let (tv, mut sent, say) = s.device().await;
+    let started = s.cast(&sam(), &tv, seven).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    say.send(status(&json!(0), "IDLE", 0.0)).unwrap();
+    let stop = stopped(&mut told).await;
+    assert_eq!((stop.reason, stop.session), (StopReason::Lost, started.session));
+    s.casts_become(0).await;
+    assert!(s.tuning.state_of(SAM.profile, started.session).is_err(), "its viewer let go");
+
+    // Nothing fetched for 45 seconds.
+    let started = s.cast(&sam(), &tv, seven).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    s.clock.advance(Duration::from_secs(46));
+    let stop = stopped(&mut told).await;
+    assert_eq!((stop.reason, stop.session), (StopReason::Lost, started.session));
+}
+
+#[tokio::test]
+async fn an_administrators_stop_in_activity_stops_the_device_and_says_who() {
+    let s = setup().await;
+    s.provider("Antenna", &["Seven"], 1).await;
+    let seven = s.channel("Seven").await;
+    let (tv, mut sent, _say) = s.device().await;
+    let mut told = s.casting.channels_stopped();
+    let started = s.cast(&alex(), &tv, seven).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    // Activity lists it as the caster's live session, on the device.
+    let listed = s.tuning.activity().await;
+    assert_eq!(listed.len(), 1);
+    assert_eq!((listed[0].profile, listed[0].client.device.as_str()), (ALEX.profile, "Kitchen TV"));
+    assert_eq!(listed[0].client.kind, playback::ClientKind::Cast);
+    let note = StopNote { by: "Sam".into(), message: Some("Bedtime".into()) };
+    assert!(s.tuning.stop(started.session, note.clone()));
+    assert_eq!(stopped(&mut told).await.reason, StopReason::Stopped(note));
+    next(&mut sent, "STOP").await;
+}
+
+#[tokio::test]
+async fn a_cast_keeps_to_the_profiles_live_tv_access_groups_and_limits() {
+    let s = setup().await;
+    s.provider("Antenna", &["Seven", "Nine"], 2).await;
+    let (seven, nine) = (s.channel("Seven").await, s.channel("Nine").await);
+    let (tv, mut sent, _say) = s.device().await;
+    let limit = |l: LiveLimit| s.rules.0.lock().unwrap().insert(ALEX.profile, l);
+
+    limit(LiveLimit { watch: false, ..LiveLimit::none() });
+    assert!(matches!(s.cast(&alex(), &tv, seven).await, Err(ChannelError::NotAllowed)));
+
+    // A group it doesn't see: the channel isn't there.
+    limit(LiveLimit { groups: Some(Vec::new()), ..LiveLimit::none() });
+    assert!(matches!(s.cast(&alex(), &tv, seven).await, Err(ChannelError::Cast(CastError::NotFound))));
+
+    // One stream, already watched in a browser: no cast, unless it moves
+    // that one here.
+    limit(LiveLimit { streams: 1, conversion: false, ..LiveLimit::none() });
+    let here = s.watch_here(&alex(), nine, None).await.unwrap();
+    assert!(matches!(
+        s.cast(&alex(), &tv, seven).await,
+        Err(ChannelError::Cast(CastError::Failed("casting.failed.streamsInUse")))
+    ));
+    // H.264 and AAC need no converting.
+    let cast = ChannelCast { device: tv.key(), channel: nine, take_over: None, replaces: Some(here) };
+    s.casting.cast_channel(alex(), cast).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    assert_eq!(s.tuning.sessions_of(ALEX.profile).len(), 1);
+}
+
+#[tokio::test]
+async fn at_its_streams_limit_a_channel_cast_to_another_device_moves_there() {
+    let s = setup().await;
+    s.provider("Antenna", &["Seven", "Nine"], 2).await;
+    let (seven, nine) = (s.channel("Seven").await, s.channel("Nine").await);
+    let (kitchen, mut kitchen_sent, _k) = s.device().await;
+    let (den, mut den_sent, _d) = s.device().await;
+    s.rules.0.lock().unwrap().insert(ALEX.profile, LiveLimit { streams: 1, ..LiveLimit::none() });
+    s.cast(&alex(), &kitchen, seven).await.unwrap();
+    next(&mut kitchen_sent, "LOAD").await;
+
+    // Another channel is another stream: refused.
+    assert!(matches!(
+        s.cast(&alex(), &den, nine).await,
+        Err(ChannelError::Cast(CastError::Failed("casting.failed.streamsInUse")))
+    ));
+    // The same one moves: it plays on the den, and the kitchen stops.
+    s.cast(&alex(), &den, seven).await.unwrap();
+    next(&mut den_sent, "LOAD").await;
+    next(&mut kitchen_sent, "STOP").await;
+    s.casts_become(1).await;
+    assert_eq!(s.tuning.sessions_of(ALEX.profile).len(), 1);
+}
+
+#[tokio::test]
+async fn a_change_of_channel_on_one_connection_that_doesnt_start_stops_the_device_and_says_why() {
+    let s = setup().await;
+    s.provider("Antenna", &["Alpha", "Bravo"], 1).await;
+    let alpha = s.channel("Alpha").await;
+    let (tv, mut sent, _say, knobs) = s.device_and_knobs().await;
+    let mut told = s.casting.channels_stopped();
+    let first = s.cast(&sam(), &tv, alpha).await.unwrap();
+    next(&mut sent, "LOAD").await;
+
+    // Up to Bravo takes Alpha's one connection, and the device refuses it.
+    knobs.refuse.store(1, std::sync::atomic::Ordering::SeqCst);
+    assert!(s.casting.step_channel(sam(), &tv.key(), true, None).await.is_err());
+    let stop = stopped(&mut told).await;
+    assert_eq!(stop.session, first.session);
+    assert_eq!(stop.reason, StopReason::ChangeFailed { to: "Bravo".into() });
+    assert_eq!(stop.channel.name, "Alpha");
+    // Not left on a stream that no longer plays.
+    next(&mut sent, "STOP").await;
+    s.casts_become(0).await;
+    assert!(s.tuning.sessions_of(SAM.profile).is_empty());
+}

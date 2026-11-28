@@ -65,6 +65,8 @@ pub(crate) struct Starting {
     pub shown_to: Arc<HashSet<Uuid>>,
     /// The device, kept on the menu while the cast starts.
     pub device: Found,
+    /// A Live TV channel, in place of a work.
+    pub channel: Option<crate::channels::OnChannel>,
 }
 
 /// What a cast is asked to play.
@@ -109,6 +111,8 @@ pub struct PlayingCast {
     /// 0 to 100, as a Cast device last said; AirPlay devices keep it.
     pub volume: Option<u8>,
     pub subtitles_left_out: bool,
+    /// A Live TV channel, in place of a work.
+    pub channel: Option<crate::channels::OnChannel>,
 }
 
 /// A cast the server follows.
@@ -128,6 +132,8 @@ pub(crate) struct Live {
     /// The household's profiles that may see the work: the device menu
     /// shows it to them only.
     pub shown_to: Arc<HashSet<Uuid>>,
+    /// A Live TV channel, in place of a work: its session is a live one.
+    pub channel: Option<crate::channels::OnChannel>,
 }
 
 impl Live {
@@ -143,6 +149,7 @@ impl Live {
             duration_ms: self.duration_ms,
             volume: self.volume,
             subtitles_left_out: self.subtitles_left_out,
+            channel: self.channel.clone(),
         }
     }
 }
@@ -249,6 +256,7 @@ impl Casting {
                 title: work.title.clone(),
                 shown_to: shown_to.clone(),
                 device: device.clone(),
+                channel: None,
             };
             state.starting.insert(key.clone(), (id, starting));
             menu::changed(&state, &key);
@@ -308,6 +316,7 @@ impl Casting {
                             commands,
                             stop: stop.clone(),
                             shown_to: shown_to.clone(),
+                            channel: None,
                         },
                     );
                     menu::changed(&state, &key);
@@ -491,8 +500,17 @@ impl Casting {
         random
     }
 
+    /// Whether the server may play on an AirPlay device, as a cast's error.
+    pub(crate) async fn airplay_may_play(&self, device: &Found) -> Result<(), CastError> {
+        self.airplay_ready(device).await.map_err(|tried| match tried {
+            Tried::Pairing => CastError::PairingNeeded,
+            Tried::Error(err) => err,
+            _ => CastError::Failed("casting.failed.noAnswer"),
+        })
+    }
+
     /// Connects to the device, its player not started yet.
-    async fn connect(&self, device: &Found) -> Result<Connected, Failure> {
+    pub(crate) async fn connect(&self, device: &Found) -> Result<Connected, Failure> {
         match device.protocol {
             Protocol::Cast => match crate::googlecast::connection::Connection::connect(device.address).await {
                 Ok((connection, incoming)) => Ok(Connected::Cast(connection, incoming)),
@@ -646,7 +664,11 @@ impl Attempt<'_> {
             state
                 .sessions
                 .iter()
-                .find(|(_, live)| live.device.key() == self.device.key() && live.caster.profile == self.caster.profile)
+                .find(|(_, live)| {
+                    live.device.key() == self.device.key()
+                        && live.caster.profile == self.caster.profile
+                        && live.channel.is_none()
+                })
                 .map(|(session, _)| *session)
         })
     }

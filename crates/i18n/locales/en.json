@@ -420,7 +420,9 @@
       "pairingNeeded": "That device wants a PIN first.",
       "unreachable": "That device can't reach Bosh, which listens only on its own computer.",
       "didntPlay": "It didn't play: {{why}}.",
-      "tryAgain": "That didn't work. Try again."
+      "tryAgain": "That didn't work. Try again.",
+      "noConnectionFor": "No connection is free for {{channel}}, so the device stays on its channel.",
+      "noLiveTv": "This profile doesn't watch Live TV."
     },
     "failed": {
       "stopped": "it stopped",
@@ -445,7 +447,9 @@
       "notSettings": "The body isn't settings.",
       "notADevice": "The body isn't a device.",
       "tooLong": "It's too long."
-    }
+    },
+    "onlyWhoCast": "Only who cast the channel there can change its channel.",
+    "notAChannelCast": "The body isn't a channel to cast."
   },
   "household": {
     "notFound": "That account or profile isn't here. It may have been deleted.",

@@ -247,6 +247,49 @@ A cast is a playback session like any other
   connection.
 - A connection taken back or taken over stops the device, and the caster's
   web client says why.
+- A change of channel that doesn't start, where the old channel's one
+  connection went to the new one, stops the device rather than leave it
+  on a stream that no longer plays, and the caster's web client says so.
+  The old channel isn't put back: its connection has gone, and a device
+  that refused one channel is as likely to refuse it again. With a
+  connection to spare the old channel never stopped, and plays on.
+
+As built (`crates/cast/src/channels.rs`; `POST /cast/channel` and
+`POST /cast/channel/step`, the `cast_stopped` event):
+
+- A cast is a live session of the caller's with the device as its client
+  (Activity lists it, with Stop), under the profile's Live TV access,
+  groups and limits: the streams limit counts it with the profile's other
+  channels, and a profile not allowed conversion can't cast a feed that
+  isn't H.264 and AAC. The device fetches the transcoder's HLS for the
+  session by its stream key; it never gets a provider's address or
+  credentials.
+- `replaces` names the caller's own session the cast takes the place of
+  (another profile's is ignored): its tuner counts as free to the cast,
+  which joins it, and the old session ends once the device plays. Moving a
+  channel from the web client to a device uses it, and channel up and down
+  use the device's own cast, so a provider with one connection still
+  changes channel. A change that can't start leaves the device on its
+  channel, unless that one connection had to be let go for it.
+- The streams limit doesn't count what the cast takes the place of: the
+  session it replaces and a film cast to the same device. At the limit,
+  the same channel cast to another device moves: it stops once this plays.
+- `take_over` takes a connection and casts in one call, by the same rules
+  as watching.
+- The cast stops, and `cast_stopped` says why (to the caster's profile
+  alone), when its connection is taken over (`by`, and `by_you` and
+  `taken_on`, the device, for the caller's own doing elsewhere), taken for a recording, the channel goes
+  off air, an administrator stops it, the profile is no longer allowed,
+  or the device is lost: it says it ended, it stops answering, or nothing
+  has fetched the stream for 45 seconds. A change of channel that didn't
+  start, its old channel ended for it, stops the device as
+  `change_failed` (with `changed_to`). `taken_back` is in the event for
+  when paired servers share Live TV (phase 2); nothing sends it yet.
+- Only the caster's profile sees the channel in the cast menu's targets,
+  and only it can change channel or volume there.
+- Channels cast to Google Cast and AirPlay devices only: the account's own
+  Bosh players aren't offered one yet, so Watch plays here when Play goes
+  to one.
 
 ## Copies on other servers
 

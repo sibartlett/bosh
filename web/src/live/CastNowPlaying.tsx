@@ -1,0 +1,178 @@
+// The cast menu's Now playing, for a channel (DESIGN.md#live-tv, "Casting's
+// Now playing"): its logo, the device, "● Live · 7.1 Seven" (a channel has
+// no pause), the program with its time left and a thin bar; then Remote,
+// where a film's queue line goes, with channel up, channel down and Stop.
+// A channel that can't start leaves the device on the one it plays, said
+// in a note with the way to who holds the connections. A cast that
+// stopped keeps a row, saying why, until it's dismissed or plays again.
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Link } from "react-router";
+import { sendCommand, type Target } from "../remote/socket";
+import { Icon } from "../ui";
+import { dismissCastStop, stepChannel, type CastStopped } from "./cast";
+import { ChannelLogo } from "./logo";
+import { channelQuery, neighborsQuery, nowAndNext, timeOfDay } from "./player/data";
+import { channelLabel } from "./watch";
+import "./castMenu.css";
+
+const round = "grid size-9 shrink-0 cursor-pointer place-items-center rounded-full bg-well hover:bg-tint";
+
+/** Why a cast stopped, in a few words for the menu's row. */
+export function stoppedWhy(stopped: CastStopped, t: (key: string, options?: Record<string, unknown>) => string): string {
+  switch (stopped.reason) {
+    case "taken_over":
+      if (stopped.by_you && stopped.taken_on) return t("devices.channel.why.taken_over_you_on", { on: stopped.taken_on });
+      return stopped.by_you ? t("devices.channel.why.taken_over_you") : stopped.by ? t("devices.channel.why.taken_over_by", { by: stopped.by }) : t("devices.channel.why.taken_over");
+    case "taken_back":
+    case "lost":
+    case "recording":
+      return t(`devices.channel.why.${stopped.reason}`);
+    case "off_air":
+    case "not_allowed":
+      return t(`devices.channel.why.${stopped.reason}`, { name: stopped.channel.name });
+    case "change_failed":
+      return stopped.changed_to ? t("devices.channel.why.change_failed", { to: stopped.changed_to }) : t("devices.channel.why.other");
+    case "stopped":
+      return stopped.stopped_by ? t("devices.channel.why.stopped", { by: stopped.stopped_by }) : t("devices.channel.why.other");
+    default:
+      return t("devices.channel.why.other");
+  }
+}
+
+export function ChannelNowPlaying(props: { target: Target; onRemote: () => void; say: (text: string) => void }) {
+  const { t } = useTranslation("shell");
+  const { target } = props;
+  const channel = target.state.channel!;
+  const label = channelLabel(channel);
+  const guide = useQuery({ ...channelQuery(channel.id, channel.number || channel.name), retry: false });
+  const now = nowAndNext(guide.data?.programs ?? [], Date.now());
+  const logo = guide.data?.channel.logo ?? false;
+  // Where channel up and down go, said on their buttons.
+  const neighbors = useQuery({ ...neighborsQuery(channel.id, guide.data?.channel.number ?? channel.number ?? null), retry: false });
+  const up = neighbors.data?.up;
+  const down = neighbors.data?.down;
+  const [note, setNote] = useState<{ text: string; who: string | null } | null>(null);
+  const left = now.now ? Math.max(0, Math.round((now.now.stop - Date.now()) / 60_000)) : 0;
+  const share = now.now ? Math.max(0, Math.min(1, (Date.now() - now.now.start) / (now.now.stop - now.now.start))) : 0;
+  const step = (direction: "next" | "previous") => {
+    setNote(null);
+    void stepChannel(target.id, direction).then((answer) => {
+      switch (answer.kind) {
+        case "playing":
+          props.say(t("devices.channel.said", { channel: channelLabel(answer.channel), name: target.name }));
+          return;
+        case "busy":
+          setNote({
+            text: answer.channel
+              ? t("devices.channel.noConnection", { channel: answer.channel.name, name: target.name, was: channel.name })
+              : t("devices.channel.noConnectionUnnamed", { name: target.name, was: channel.name }),
+            who: answer.channel?.id ?? null,
+          });
+          return;
+        case "offline":
+          setNote({ text: t("devices.channel.offAir", { name: target.name, was: channel.name }), who: null });
+          return;
+        case "pairing":
+        case "failed":
+          setNote({ text: t("devices.channel.failed", { name: target.name, was: channel.name, why: answer.kind === "failed" ? answer.message : "" }), who: null });
+      }
+    });
+  };
+  const stop = () => {
+    sendCommand(target.id, { type: "stop" }).then(
+      () => props.say(t("devices.channel.saidStopped", { channel: channel.name, name: target.name })),
+      (failed: Error) => setNote({ text: failed.message, who: null }),
+    );
+  };
+  const remoteLabel = now.next
+    ? t("devices.channel.remoteLabelNext", { name: target.name, channel: channel.name, title: now.next.title, time: timeOfDay(now.next.start) })
+    : t("devices.channel.remoteLabel", { name: target.name });
+  return (
+    <div className="mb-2 border-b border-line pb-2 lv-cast-now">
+      <div className="flex items-center gap-2.5 py-1.5 pl-2.5">
+        <ChannelLogo id={channel.id} name={channel.name} logo={logo} className="lv-cast-logo" />
+        <p className="min-w-0 flex-1">
+          <strong className="block truncate font-semibold">{target.name}</strong>
+          <small className="block truncate text-xs text-muted">
+            <span className="lv-cast-live">
+              <i aria-hidden="true" />
+              {t("devices.channel.live")}
+            </span>
+            {" · "}
+            {label}
+          </small>
+          {now.now && <small className="block truncate text-xs text-muted">{t("devices.channel.left", { title: now.now.title, count: left })}</small>}
+          {now.now && (
+            <span className="lv-cast-prog" aria-hidden="true">
+              <i style={{ width: `${share * 100}%` }} />
+            </span>
+          )}
+        </p>
+      </div>
+      <div className="flex items-center gap-1.5 pl-1">
+        <Link
+          to={`/live/watch/${channel.id}?on=${target.id}`}
+          state={{ name: channel.name, number: channel.number, started: true }}
+          aria-label={remoteLabel}
+          onClick={props.onRemote}
+          className="flex min-h-9 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-sm px-1.5 py-2 text-sm text-ink-soft hover:bg-well"
+        >
+          <span className="min-w-0 flex-1 truncate">{t("devices.channel.remote")}</span>
+          <Icon name="right" className="size-4 shrink-0 text-muted" />
+        </Link>
+        <button type="button" aria-label={up ? t("devices.channel.upTo", { name: target.name, channel: channelLabel(up) }) : t("devices.channel.up", { name: target.name })}
+          title={up ? t("devices.channel.upTitleTo", { channel: channelLabel(up) }) : t("devices.channel.upTitle")}
+          onClick={() => step("next")} className={round}>
+          <Icon name="up" className="size-4 stroke-[2.2]" />
+        </button>
+        <button type="button" aria-label={down ? t("devices.channel.downTo", { name: target.name, channel: channelLabel(down) }) : t("devices.channel.down", { name: target.name })}
+          title={down ? t("devices.channel.downTitleTo", { channel: channelLabel(down) }) : t("devices.channel.downTitle")}
+          onClick={() => step("previous")} className={round}>
+          <Icon name="down" className="size-4 stroke-[2.2]" />
+        </button>
+        <button type="button" aria-label={t("devices.channel.stop", { channel: channel.name, name: target.name })} title={t("devices.channel.stopTitle")} onClick={stop} className={round}>
+          <Icon name="stop" className="size-4 stroke-[2.2]" />
+        </button>
+      </div>
+      {note && (
+        <p className="lv-cast-note" role="status">
+          {note.text}{" "}
+          {note.who && (
+            <Link to={`/live/watch/${note.who}?on=${target.id}`} onClick={props.onRemote} className="lv-cast-why">
+              {t("devices.channel.who")}
+            </Link>
+          )}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** A cast that stopped: the device, why, and Dismiss. */
+export function StoppedRow(props: { stopped: CastStopped; onDismissed: () => void }) {
+  const { t } = useTranslation("shell");
+  const { stopped } = props;
+  return (
+    <div className="mb-2 flex items-center gap-2.5 border-b border-line py-1.5 pb-2 pl-2.5 lv-cast-now is-stopped">
+      <ChannelLogo id={stopped.channel.id} name={stopped.channel.name} logo={false} className="lv-cast-logo" />
+      <p className="min-w-0 flex-1">
+        <strong className="block truncate font-semibold">{stopped.device_name}</strong>
+        <small className="block text-xs text-caution">{t("devices.channel.stopped", { why: stoppedWhy(stopped, t as never) })}</small>
+      </p>
+      <button
+        type="button"
+        aria-label={t("devices.channel.dismiss", { name: stopped.device_name })}
+        title={t("devices.channel.dismissTitle")}
+        onClick={() => {
+          dismissCastStop(stopped.device);
+          props.onDismissed();
+        }}
+        className={round}
+      >
+        <Icon name="close" className="size-4 stroke-[2.2]" />
+      </button>
+    </div>
+  );
+}

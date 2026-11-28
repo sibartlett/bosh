@@ -268,3 +268,27 @@ html.tv .lv-jump{font-size:var(--text-lg);padding:16px 24px}
  .lv-controls>.lv-groups{grid-row:2;grid-column:2/-1;margin:0 calc(-1 * var(--space-gutter)) 0 0;padding:4px var(--space-gutter) 4px 4px}
  .lv-guide-scroll{max-height:calc(100dvh - 270px)}
 }
+
+/* The channel playing on a device for this profile names it; what's on carries the mark (DESIGN.md#live-tv, "The guide while a channel casts"). */
+.lv-oncast{display:inline-flex;align-items:center;gap:4px;min-width:0;font:600 var(--text-xs)/1.2 var(--font-sans);color:var(--color-accent)}
+.lv-chan-text .lv-oncast span{font:inherit;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lv-oncast .lv-icon{width:13px;height:13px;flex:none;stroke-width:2}
+.lv-cell-cast{display:inline-block;width:14px;height:14px;margin-right:5px;vertical-align:-2px;color:var(--color-accent);stroke-width:2}
+@media(max-width:680px){.lv-chan-text .lv-oncast span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}.lv-chan-text:has(.lv-oncast){display:flex;align-items:center;justify-content:center;gap:3px}}
+
+/* The program dialog's Watch, split as a work's Play is: its ▾ a hairline apart, holding Just this time and where Play goes. */
+.lv-split{display:inline-flex}
+.lv-split>.lv-btn:first-child{border-start-end-radius:0;border-end-end-radius:0}
+.lv-split-more{padding-inline:10px!important;border-start-start-radius:0!important;border-end-start-radius:0!important;box-shadow:inset 1px 0 0 color-mix(in srgb,currentColor 26%,transparent)}
+.lv-where{min-width:300px;max-width:min(360px,calc(100vw - 24px))}
+.lv-where button>span{display:grid}
+.lv-where>div:first-child>button{width:auto;flex:none}
+.lv-where button small{color:var(--color-muted);font-size:var(--text-sm)}
+.lv-where .icon,.lv-where svg{flex:none;width:20px;height:20px;margin-top:2px}
+.where-default{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0 0 10px;margin-top:6px;border-top:1px solid var(--color-line);font-size:var(--text-xs);color:var(--color-muted)}
+.where-default p{margin:0}.where-default strong{font-weight:600;color:var(--color-ink)}
+.more-menu .where-default button{flex:none;width:auto;min-height:40px;align-items:center;padding:6px 12px;border-radius:var(--radius-full);font:500 var(--text-sm) var(--font-sans);color:var(--color-primary-strong);cursor:pointer}
+@media(max-width:680px){.lv-split{flex:1 1 auto}.lv-split>.lv-btn:first-child{flex:1}.lv-dlg-actions .lv-split-more{flex:none}.lv-where{max-width:none}}
+/* The ▾'s menu hangs from a point under its button, fixed to the window, right edges aligned. */
+.lv-where-at{position:fixed;top:0;left:0;z-index:40;width:0;height:0}
+@media(min-width:681px){.lv-where-at .lv-where{right:0;left:auto;width:auto;top:0;bottom:auto}.lv-where-at .lv-where.is-up{top:auto;bottom:0}}

@@ -118,3 +118,55 @@
 html.tv .lv-pguide{max-height:min(70%,640px)}
 html.tv .lv-pg-row{min-height:72px;grid-template-columns:56px 220px minmax(0,1fr) minmax(0,.8fr) 96px}
 html.tv .lv-pg-row:focus-visible{outline:0;background:color-mix(in srgb,var(--color-on-night) 14%,transparent);box-shadow:0 0 0 4px var(--color-focus)}
+
+/* ---------- Casting a channel (DESIGN.md#live-tv, "Casting a channel") ---------- */
+
+/* The player's cast button; on the remote, the device's name beside it from 900px. */
+.lv-player .lv-castbtn.is-on{color:var(--color-spring)}
+.lv-player .lv-castbtn span{display:none}
+@media(min-width:900px){.lv-player .lv-castbtn.is-on{display:inline-flex;align-items:center;width:auto;gap:8px;padding:0 14px 0 10px;border-radius:var(--radius-full);background:color-mix(in srgb,var(--color-spring) 16%,transparent)}.lv-player .lv-castbtn.is-on span{display:inline;font:600 var(--text-sm)/1 var(--font-sans)}}
+/* Its panel: This browser, then each device; the one it plays on checked. */
+.lv-castpanel .p-hint{padding:4px 10px 10px}
+.lv-castpanel .p-row>span{flex:1;min-width:0;display:grid;text-align:left}
+.lv-castpanel .p-row small{color:var(--color-on-night-soft);font-weight:400;font-size:var(--text-sm)}
+.lv-castpanel .p-row[aria-pressed=true]{background:color-mix(in srgb,var(--color-on-night) 7%,transparent)}
+.lv-castcheck{color:var(--color-spring)}
+.lv-castpanel .p-sheet-head{display:flex;align-items:center;justify-content:space-between;padding:4px 4px 0}
+.lv-castpanel .p-sheet-head h3{font:600 var(--text-base)/1.3 var(--font-sans)}
+@media(min-width:681px){.lv-castpanel .p-done{display:none}.lv-castpanel{top:88px;bottom:auto;max-height:calc(100% - 260px)}}
+
+/* The remote: the picture stands back, and the device it plays on takes the middle. */
+.player.lv-player.is-remote .p-frame .lv-plate{opacity:.25;filter:blur(6px)}
+.player.lv-player.is-remote .p-center>*{opacity:1;pointer-events:auto}
+.lv-castframe-mark{display:none}
+.lv-onair{flex-direction:column;gap:0;text-align:center;color:var(--color-on-night)}
+.lv-onair-box{display:grid;justify-items:center;gap:4px;padding:0 var(--space-gutter)}
+.lv-onair-icon{width:48px!important;height:48px!important;margin-bottom:8px;color:var(--color-spring);stroke-width:1.5}
+.lv-onair-spin{margin:0 0 12px!important}
+.lv-onair-kicker{font:500 var(--text-sm)/1.3 var(--font-sans);color:var(--color-on-night-soft)}
+.lv-onair-device{font:var(--font-display-weight) var(--text-heading)/var(--text-heading--line-height) var(--font-display);letter-spacing:calc(-.02em * var(--font-display-tracking));overflow-wrap:anywhere}
+.lv-onair-kind{font-size:var(--text-sm);color:var(--color-on-night-soft)}
+/* Where the pause buffer's bar was: Live, what the device can't do, and the way to it. */
+.lv-castbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;min-height:44px}
+.lv-castnote{flex:0 1 auto;min-width:12em;font-size:var(--text-sm);color:var(--color-on-night-soft)}
+.lv-castnote-btn .p-icon{width:14px;height:14px}
+.lv-castvol input{accent-color:var(--color-spring)}
+/* A card for a cast says which device, above its heading. */
+.lv-card-for{display:inline-flex!important;align-items:center;gap:8px;margin:0 0 6px!important;padding:4px 12px;border-radius:var(--radius-full);background:color-mix(in srgb,var(--color-on-night) 10%,transparent);font:600 var(--text-xs)/1.4 var(--font-sans);color:var(--color-on-night)}
+.lv-card-for .p-icon{width:14px;height:14px;color:var(--color-spring)}
+/* The small player as the remote: the picture shows where it plays. */
+.player.lv-player.is-remote.mini .lv-castframe-mark{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font:600 var(--text-sm)/1.2 var(--font-sans);color:var(--color-on-night)}
+.player.lv-player.is-remote.mini .lv-castframe-mark .p-icon{width:28px;height:28px;color:var(--color-spring)}
+.lv-mini-bar .lv-mini-cast{width:14px;height:14px;color:var(--color-accent);flex:none}
+.lv-mini-bar .p-mini-open small{display:flex;align-items:center;gap:5px;min-width:0}
+.lv-mini-bar .p-mini-open small>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+@media(max-width:680px){
+ .lv-castbar{gap:8px}
+ .lv-castnote{flex-basis:100%;min-width:0}
+ .lv-onair-icon{width:40px!important;height:40px!important}
+ .lv-player .p-controls .lv-castvol{display:flex}
+ .lv-player.is-remote .lv-sep{display:block}
+}
+/* The phone is the likeliest remote: its volume shows there, the slider always out on touch. */
+@media(pointer:coarse),(max-width:680px){.lv-castvol input{width:88px;opacity:1;margin:0 8px 0 4px}}

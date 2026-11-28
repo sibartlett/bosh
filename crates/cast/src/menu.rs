@@ -36,7 +36,7 @@ pub const TAKEN_WITHIN: Duration = Duration::from_secs(8);
 
 /// A device's id among the targets: the same for the same device, so a
 /// menu's choice stays across looks and restarts.
-pub(crate) fn target_id(key: &str) -> Uuid {
+pub fn target_id(key: &str) -> Uuid {
     let digest = Sha256::new().chain_update(b"bosh cast target\0").chain_update(key.as_bytes()).finalize();
     let mut bytes = [0u8; 16];
     bytes.copy_from_slice(&digest[..16]);
@@ -78,6 +78,18 @@ impl Target for CastTarget {
 
     fn can_for(&self, who: &Who) -> Vec<Capability> {
         let mut can = self.describe().can;
+        // A channel plays from live: no pause or seek, and channel up and
+        // down for whoever cast it.
+        if let Some(caster) = self.casting().and_then(|c| c.channel_caster(&self.key)) {
+            can.retain(|c| !matches!(c, Capability::Pause | Capability::Seek));
+            if caster == who.profile {
+                can.extend([Capability::Next, Capability::Previous]);
+            } else {
+                // Only its caster controls it (control_device).
+                can.retain(|c| !matches!(c, Capability::Volume));
+            }
+            return can;
+        }
         // Who may not see what plays may not move it or change its volume
         // (control_device), so isn't offered either.
         if self.casting().is_some_and(|c| c.hidden_from(&self.key, who.profile)) {
@@ -127,6 +139,10 @@ impl Target for CastTarget {
                     casting.control_device(&self.key, Control::Seek(position_ms), from).await
                 }
                 Command::Stop => casting.control_device(&self.key, Control::Stop, from).await,
+                // On a channel, channel up and down.
+                Command::Next | Command::Previous if casting.channel_caster(&self.key).is_some() => {
+                    casting.step_from_remote(&self.key, matches!(command, Command::Next), from).await
+                }
                 // Setting a level unmutes it.
                 Command::Volume { level: Some(level), muted: None | Some(false) } => {
                     casting.control_device(&self.key, Control::Volume(level), from).await
@@ -179,6 +195,13 @@ impl Casting {
         let state = self.state();
         let problem = state.problems.get(key).cloned();
         let sees = |shown_to: &HashSet<Uuid>| profile.is_some_and(|p| shown_to.contains(&p));
+        let channel_of = |channel: &Option<crate::channels::OnChannel>| {
+            channel.as_ref().map(|c| targets::TargetChannel {
+                id: c.id,
+                name: c.name.clone(),
+                number: c.number.clone(),
+            })
+        };
         if let Some(live) = state.sessions.values().find(|live| live.device.key() == key) {
             let playing = match live.state {
                 PlayerState::Playing => Playing::Playing,
@@ -190,6 +213,16 @@ impl Casting {
             // volume either, so sees neither.
             if !sees(&live.shown_to) {
                 return TargetState { playing, problem, ..TargetState::default() };
+            }
+            if live.channel.is_some() {
+                return TargetState {
+                    playing,
+                    title: Some(live.title.clone()),
+                    channel: channel_of(&live.channel),
+                    volume,
+                    problem,
+                    ..TargetState::default()
+                };
             }
             return TargetState {
                 playing,
@@ -208,13 +241,51 @@ impl Casting {
             }
             return TargetState {
                 playing: Playing::Starting,
-                work: Some(starting.work),
+                work: starting.channel.is_none().then_some(starting.work),
                 title: Some(starting.title.clone()),
+                channel: channel_of(&starting.channel),
                 problem,
                 ..TargetState::default()
             };
         }
         TargetState { problem, ..TargetState::default() }
+    }
+
+    /// The profile whose channel the device of `key` plays, if a channel
+    /// plays there.
+    pub(crate) fn channel_caster(&self, key: &str) -> Option<Uuid> {
+        let state = self.state();
+        state
+            .sessions
+            .values()
+            .find(|live| live.device.key() == key && live.channel.is_some())
+            .map(|l| l.caster.profile)
+    }
+
+    /// Channel up or down on the device of `key`, from a remote: its
+    /// caster's only. With no connection free, the device stays.
+    async fn step_from_remote(&self, key: &str, forward: bool, from: Who) -> Result<(), TargetError> {
+        if self.channel_caster(key) != Some(from.profile) {
+            return Err(TargetError::Said(Refusal::NotAllowed, Text::new("casting.onlyWhoCast")));
+        }
+        let (name, admin) = crate::store::profile_name(&self.inner.db, from.profile)
+            .await
+            .map_err(|_| TargetError::Said(Refusal::Broken, Text::new("casting.unreadable")))?;
+        let who = crate::ChannelCaster { caster: Caster { account: from.account, profile: from.profile }, admin, name };
+        match self.step_channel(who, key, forward, None).await {
+            Ok(_) => Ok(()),
+            Err(crate::ChannelError::Cast(err)) => Err(target_error(err)),
+            Err(crate::ChannelError::NoConnectionFree { channel, .. }) => Err(TargetError::Said(
+                Refusal::NotNow,
+                Text::new("casting.said.noConnectionFor").with("channel", channel.name),
+            )),
+            Err(crate::ChannelError::NotAllowed) => {
+                Err(TargetError::Said(Refusal::NotAllowed, Text::new("casting.said.noLiveTv")))
+            }
+            Err(crate::ChannelError::Tune(_)) => {
+                Err(TargetError::Said(Refusal::Failed, said(&CastError::Failed("casting.failed.didntPlay"))))
+            }
+        }
     }
 
     /// Whether a cast plays or starts on the device of `key` that `profile`

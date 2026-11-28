@@ -301,6 +301,40 @@ impl Live {
         }
     }
 
+    /// The channel after `channel` (`forward`) or before it in the order
+    /// `seeing` sees every channel in, round at the ends, as a remote's
+    /// channel up and down go (casting.md#live-tv). `None` when it sees
+    /// no channel; the first when it doesn't see `channel`.
+    pub async fn step_from(&self, seeing: &Seeing, channel: Uuid, forward: bool) -> Result<Option<Uuid>, LiveError> {
+        let all = Filter::default();
+        let mut cursor: Option<String> = None;
+        let (mut first, mut last) = (None, None);
+        let mut found = false;
+        loop {
+            let page = self.channels_for(seeing, &all, cursor.as_deref(), PAGE_AT_MOST).await?;
+            for item in &page.items {
+                first.get_or_insert(item.id);
+                if found && forward {
+                    return Ok(Some(item.id));
+                }
+                if item.id == channel {
+                    if !forward && last.is_some() {
+                        return Ok(last);
+                    }
+                    found = true;
+                }
+                last = Some(item.id);
+            }
+            match page.next {
+                Some(next) => cursor = Some(next),
+                None => break,
+            }
+        }
+        // Past the last, round to the first; before the first, round to the
+        // last; not seen, the first.
+        Ok(if found && !forward { last } else { first })
+    }
+
     /// A window of the guide: up to 100 rows from `cursor`, with their
     /// programs between `from` and `to` (at most three days).
     pub async fn guide_for(

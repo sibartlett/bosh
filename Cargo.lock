@@ -577,6 +577,7 @@ name = "cast"
 version = "0.0.0"
 dependencies = [
  "axum",
+ "bytes",
  "catalog",
  "chacha20poly1305",
  "context",
@@ -587,6 +588,9 @@ dependencies = [
  "if-addrs",
  "integrations",
  "limits",
+ "live",
+ "live-api",
+ "live-m3u",
  "num-bigint",
  "playback",
  "plist",

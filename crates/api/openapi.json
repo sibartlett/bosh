@@ -2522,6 +2522,210 @@
         "x-access": "session"
       }
     },
+    "/api/v1/cast/channel": {
+      "post": {
+        "tags": [
+          "cast"
+        ],
+        "summary": "Casts a Live TV channel to a device, as the caller's profile\n(casting.md#live-tv): a viewer of theirs, by Live TV's rules and their\nlimits, joining the channel's tuner or taking a free connection, never\ntaking one over unless `take_over` names it. The device plays it from\nlive as H.264 and AAC, converted where the feed isn't. Answers once it\nplays; what played on the device before ends then.",
+        "operationId": "cast_channel",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CastChannelBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "It plays",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelCastStarted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a channel to cast",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the household's account, the profile doesn't watch Live TV, or the connection isn't theirs to take over",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such device, or channel the profile sees",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`no_connection_free`: `details.connections` says what holds each, and `details.channel` what was asked for; or `pairing_needed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "There's no transcoder to send the channel",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many casts to the device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`cast_unreachable`, `cast_failed`, or the channel is offline (`details.reason`: `offline`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/cast/channel/step": {
+      "post": {
+        "tags": [
+          "cast"
+        ],
+        "summary": "Channel up or down on a device the caller's profile cast a channel to:\nthe next or previous channel in its order, round at the ends, cast in\nplace of the one playing, whose viewer ends as the new one starts. With\nno connection free for it, the device stays on its channel and\n`no_connection_free` says what holds each.",
+        "operationId": "step_cast_channel",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChannelStepBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The next channel plays",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelCastStarted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a step",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the household's account, or the profile doesn't watch Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No channel the profile cast plays on that device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`no_connection_free`: the device stays on its channel",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`cast_failed`, or the channel is offline",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/cast/devices": {
       "get": {
         "tags": [
@@ -17087,6 +17291,42 @@
         },
         "additionalProperties": false
       },
+      "CastChannelBody": {
+        "type": "object",
+        "description": "A Live TV channel to cast, and where (casting.md#live-tv).",
+        "required": [
+          "device",
+          "channel"
+        ],
+        "properties": {
+          "channel": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The channel."
+          },
+          "device": {
+            "type": "string",
+            "description": "The device's id, as the device list gives it, or its id as a target\nof the device menu."
+          },
+          "replaces": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The caller's own live session the cast takes the place of: the\nchannel moving from this browser to the device, joining its tuner."
+          },
+          "take_over": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "A connection to take over, from `no_connection_free`'s details:\ntaking it over and casting again in one step."
+          }
+        },
+        "additionalProperties": false
+      },
       "CastDevice": {
         "type": "object",
         "description": "A device to cast to.",
@@ -17195,6 +17435,30 @@
           }
         }
       },
+      "ChannelCastStarted": {
+        "type": "object",
+        "description": "A channel cast that plays.",
+        "required": [
+          "session",
+          "device",
+          "channel"
+        ],
+        "properties": {
+          "channel": {
+            "$ref": "#/components/schemas/LiveChannelBrief"
+          },
+          "device": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The device's id as a target of the device menu."
+          },
+          "session": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Its live session: the caller's, in Activity and in Live TV's rules."
+          }
+        }
+      },
       "ChannelChange": {
         "type": "object",
         "description": "A change to a channel, by hand: what isn't sent stays.",
@@ -17278,6 +17542,33 @@
             "description": "The channels in the view, all told."
           }
         }
+      },
+      "ChannelStepBody": {
+        "type": "object",
+        "description": "Channel up or down on a device.",
+        "required": [
+          "device",
+          "direction"
+        ],
+        "properties": {
+          "device": {
+            "type": "string",
+            "description": "The device's id, or its id as a target of the device menu."
+          },
+          "direction": {
+            "$ref": "#/components/schemas/StepDirection",
+            "description": "`next` (channel up) or `previous` (channel down): the profile's\nchannel order, round at the ends."
+          },
+          "take_over": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "A connection to take over, from `no_connection_free`'s details."
+          }
+        },
+        "additionalProperties": false
       },
       "ChannelView": {
         "type": "object",
@@ -19018,6 +19309,7 @@
           "activity_session",
           "playback_stopped",
           "live_session_ended",
+          "cast_stopped",
           "recording_changed",
           "schedule_changed"
         ]
@@ -26617,6 +26909,13 @@
           }
         }
       },
+      "StepDirection": {
+        "type": "string",
+        "enum": [
+          "next",
+          "previous"
+        ]
+      },
       "StopBody": {
         "type": "object",
         "description": "How a session is stopped.",
@@ -26796,6 +27095,29 @@
           "linux"
         ]
       },
+      "TargetChannel": {
+        "type": "object",
+        "description": "A Live TV channel a target plays, in place of a work: a cast device's.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "number": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "TargetInfo": {
         "type": "object",
         "description": "A target as a remote sees it.",
@@ -26918,6 +27240,17 @@
               "$ref": "#/components/schemas/Track"
             },
             "description": "The audio tracks it can be told to play."
+          },
+          "channel": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TargetChannel",
+                "description": "The Live TV channel playing, in place of a work: a cast device's,\nwhich plays from live, with no place, pause or seek."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "duration_ms": {
             "type": [

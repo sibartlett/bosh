@@ -7,7 +7,10 @@ import { PIcon } from "../../player/icons";
 
 const KEYS = ["toggle", "seek", "live", "channel", "guide", "record", "volume", "fullScreen", "mute", "leave"] as const;
 
-export function LiveHelp({ onClose }: { onClose: () => void }) {
+/** The keys on a device's remote: channel, the guide, Record, Mute where the device has volume, and leaving. */
+const REMOTE_KEYS = ["channel", "guide", "record", "mute", "leave"] as const;
+
+export function LiveHelp({ onClose, remote }: { onClose: () => void; remote?: { device: string; volume: boolean } }) {
   const { t } = useTranslation(["live", "player"]);
   const close = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -34,7 +37,23 @@ export function LiveHelp({ onClose }: { onClose: () => void }) {
           </button>
         </div>
         <dl className="p-keys">
-          {KEYS.map((key) => (
+          {remote &&
+            REMOTE_KEYS.filter((key) => key !== "mute" || remote.volume).map((key) => (
+              <div key={key}>
+                <dt>
+                  {t(`live:keys.${key}.keys`)
+                    .split("|")
+                    .map((k, i) => (
+                      <span key={k}>
+                        {i > 0 && ` ${t("live:keys.or")} `}
+                        <kbd>{k}</kbd>
+                      </span>
+                    ))}
+                </dt>
+                <dd>{t(`live:keys.remote.${key}`, { device: remote.device })}</dd>
+              </div>
+            ))}
+          {!remote && KEYS.map((key) => (
             <div key={key}>
               <dt>
                 {t(`live:keys.${key}.keys`)
@@ -50,6 +69,7 @@ export function LiveHelp({ onClose }: { onClose: () => void }) {
             </div>
           ))}
         </dl>
+        {remote && <p className="p-hint lv-help-note">{t("live:keys.remote.note", { device: remote.device })}</p>}
       </div>
     </div>
   );
