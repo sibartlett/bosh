@@ -4001,7 +4001,7 @@
         "tags": [
           "libraries"
         ],
-        "summary": "Home's rows for the signed-in profile (catalog.md#home-and-rows):\nContinue Watching, then each library's Recently Added, in the profile's\nown order of the libraries (or the shared one it follows), leaving out\nthose the profile hides. Rows with nothing in them are left out.",
+        "summary": "Home's rows for the signed-in profile (catalog.md#home-and-rows):\nContinue Watching, My List's newest, then each library's Recently\nAdded, in the profile's own order of the libraries (or the shared one\nit follows), leaving out those the profile hides (and Continue\nWatching's and My List's works found only in them). Rows with nothing\nin them are left out.",
         "operationId": "get_home",
         "responses": {
           "200": {
@@ -10762,6 +10762,69 @@
         "x-access": "session"
       }
     },
+    "/api/v1/my-list": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "The signed-in profile's My List, the latest added first, a page at a\ntime. A work its limits keep from it is never listed or counted.",
+        "operationId": "list_my_list",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "How many to list, 1 to 200; 50 unless asked.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "A page's `next`: the page after it.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of My List",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`limit` or `after` can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/network/airplay-pairings": {
       "get": {
         "tags": [
@@ -15880,6 +15943,154 @@
           },
           "503": {
             "description": "There's no provider to ask, or it can't be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/works/{id}/my-list": {
+      "put": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Puts a work in the signed-in profile's My List, or takes it out. Only\na work at the top of its tree (a movie, a show) goes in it: a season,\nan episode or an extra is refused.",
+        "operationId": "set_work_in_my_list",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The work's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a change, or My List doesn't hold that work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/works/{id}/rating": {
+      "put": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Sets the signed-in profile's own rating of a work, 1 to 10, or clears\nit with null. Any kind of work can be rated.",
+        "operationId": "rate_work",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The work's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RatingChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Rated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RatingState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a rating from 1 to 10",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such work",
             "content": {
               "application/json": {
                 "schema": {
@@ -22331,6 +22542,36 @@
           }
         }
       },
+      "ListChange": {
+        "type": "object",
+        "description": "Whether a work is in My List.",
+        "required": [
+          "listed"
+        ],
+        "properties": {
+          "listed": {
+            "type": "boolean",
+            "description": "In it, or not. A work already so is left as it is, keeping when it\nwas added."
+          }
+        }
+      },
+      "ListState": {
+        "type": "object",
+        "description": "Whether a work is in the profile's My List, after a change.",
+        "required": [
+          "listed",
+          "was_listed"
+        ],
+        "properties": {
+          "listed": {
+            "type": "boolean"
+          },
+          "was_listed": {
+            "type": "boolean",
+            "description": "As it was before: what Undo sends."
+          }
+        }
+      },
       "LiveChannelBrief": {
         "type": "object",
         "description": "A channel, as a session names it.",
@@ -22789,6 +23030,35 @@
           }
         },
         "additionalProperties": false
+      },
+      "MyList": {
+        "type": "object",
+        "description": "A page of the profile's My List.",
+        "required": [
+          "items",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkInfo"
+            },
+            "description": "The latest added first."
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Passed as `after`, the next page; none at the end."
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Every work in it the profile sees."
+          }
+        }
       },
       "NamedRef": {
         "type": "object",
@@ -25362,6 +25632,23 @@
           }
         }
       },
+      "RatingChange": {
+        "type": "object",
+        "description": "The profile's rating of a work.",
+        "required": [
+          "rating"
+        ],
+        "properties": {
+          "rating": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "1 to 10: a half star is one point, five stars ten. Null clears it;\nit must be there, so a body that names no rating clears nothing."
+          }
+        }
+      },
       "RatingInfo": {
         "type": "object",
         "description": "A rating, and the age it's for (0 for all ages).",
@@ -25381,6 +25668,28 @@
           },
           "rating": {
             "type": "string"
+          }
+        }
+      },
+      "RatingState": {
+        "type": "object",
+        "description": "The profile's rating of a work, after a change.",
+        "properties": {
+          "rating": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "1 to 10; null when it's not rated."
+          },
+          "was_rating": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "As it was before: what Undo sends."
           }
         }
       },
@@ -26374,6 +26683,7 @@
         "description": "The kinds of Home's rows.",
         "enum": [
           "continue_watching",
+          "my_list",
           "recently_added"
         ]
       },
@@ -29378,6 +29688,7 @@
           "origin",
           "available",
           "watched",
+          "in_my_list",
           "copies"
         ],
         "properties": {
@@ -29460,6 +29771,10 @@
             },
             "description": "Its providers' ids, by provider and then value."
           },
+          "in_my_list": {
+            "type": "boolean",
+            "description": "Whether it's in the profile's My List. Only a work at the top of\nits tree (a movie, a show) can be."
+          },
           "kind": {
             "type": "string",
             "description": "`movie`, `show`, `artist`, `book`, `podcast` or `video_group`."
@@ -29502,6 +29817,14 @@
                 "type": "null"
               }
             ]
+          },
+          "rating": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The profile's own rating, 1 to 10 (shown as five stars, halves\nallowed); null when it hasn't rated it."
           },
           "resume": {
             "oneOf": [
@@ -29626,6 +29949,10 @@
             },
             "description": "Its providers' ids, by provider and then value."
           },
+          "in_my_list": {
+            "type": "boolean",
+            "description": "Whether it's in the profile's My List."
+          },
           "kind": {
             "type": "string",
             "description": "`movie`, `show`, `artist`, `book`, `podcast` or `video_group`."
@@ -29659,6 +29986,14 @@
                 "type": "null"
               }
             ]
+          },
+          "rating": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The profile's own rating, 1 to 10 (shown as five stars, halves\nallowed), if it has rated it."
           },
           "resume": {
             "oneOf": [
