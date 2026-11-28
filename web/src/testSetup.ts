@@ -8,6 +8,7 @@
 import { configure } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
 import { i18n, LATER, loadWords } from "./i18n";
+import { forgetSidebar } from "./shell/sidebar";
 import { forgetTheme } from "./shell/theme";
 
 /** How long a wait for the page to show something may take, in ms. */
@@ -44,3 +45,6 @@ afterEach(() => {
 
 // This page's light-or-dark choice (shell/theme.ts) starts from what's kept in each test.
 afterEach(() => forgetTheme());
+
+// So does the sidebar's (shell/sidebar.ts).
+afterEach(() => forgetSidebar());

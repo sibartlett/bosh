@@ -4,13 +4,16 @@
 // bar with Home and the library switcher. The same on every page; the page
 // goes in `main`. The shell holds the event stream for the pages in it.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type FocusEvent, type PointerEvent, type ReactNode, type TransitionEvent } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Link, NavLink, useLocation, useMatch } from "react-router";
 import { api, call, Failure, type Library, type Me } from "../api";
 import { BrandIcon, cx, Icon, kindIcon, Logo, Menu, menuItemClass, ServerBar } from "../ui";
 import { Events } from "./events";
 import { useServerReach } from "./serverReach";
+import { isSidebarKey, onTv, toggleSidebar, useSidebarCollapsed } from "./sidebar";
+import "./sidebar.css";
 import { searchFieldId, TopBar } from "./TopBar";
 
 export const librariesQuery = { queryKey: ["libraries"], queryFn: () => call(api.GET("/api/v1/libraries")) };
@@ -106,6 +109,33 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);
   }, []);
+  const collapsed = useSidebarCollapsed();
+  const [moving, setMoving] = useState(false);
+  const movingEnds = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const settled = useCallback(() => {
+    clearTimeout(movingEnds.current);
+    setMoving(false);
+  }, []);
+  // The control and `[`: the column eases to its new width, except under
+  // reduced motion. Done when its transition ends, or a little after it
+  // should have, whichever comes first.
+  const toggle = useCallback(() => {
+    clearTimeout(movingEnds.current);
+    const still = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true;
+    setMoving(!still);
+    if (!still) movingEnds.current = setTimeout(settled, 400);
+    toggleSidebar();
+  }, [settled]);
+  useEffect(() => () => clearTimeout(movingEnds.current), []);
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => {
+      if (!isSidebarKey(event)) return;
+      event.preventDefault();
+      toggle();
+    };
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, [toggle]);
   const reach = useServerReach();
   const { t } = useTranslation("shell");
   // Those the profile hides stay out of the way here; search and links still reach them.
@@ -113,14 +143,21 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
   return (
     <PageLibrary.Provider value={pageLibrary}>
       <Events profile={me.profile.id}>
-        <div className="min-h-dvh wide:grid wide:grid-cols-[clamp(170px,17vw,245px)_minmax(0,1fr)]">
+        <div
+          className="shell min-h-dvh wide:grid"
+          data-rail={collapsed ? "collapsed" : undefined}
+          data-rail-moving={moving ? "" : undefined}
+          onTransitionEnd={(event: TransitionEvent) => {
+            if (event.target === event.currentTarget && event.propertyName === "grid-template-columns") settled();
+          }}
+        >
           <a
             href="#content"
             className="sr-only z-50 rounded-full bg-primary px-4 py-2 font-semibold text-on-night focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
           >
             {t("skipToContent")}
           </a>
-          <Sidebar libraries={items} admin={isAdmin(me)} />
+          <Sidebar libraries={items} admin={isAdmin(me)} collapsed={collapsed} moving={moving} onToggle={toggle} />
           <div className="flex min-w-0 flex-col">
             <TopBar me={me} />
             {/* Always in the page, so what fills it is heard. */}
@@ -171,49 +208,226 @@ function useLiveEntry(admin: boolean): boolean {
   return groups.data !== undefined && (admin || groups.data.items.length > 0);
 }
 
-function Sidebar({ libraries, admin }: { libraries: Library[]; admin: boolean }) {
+/** What a sidebar label shows: an icon's name, beside it. */
+type Tip = { name: string; key: boolean; top: number; left: number };
+
+function Sidebar(props: { libraries: Library[]; admin: boolean; collapsed: boolean; moving: boolean; onToggle: () => void }) {
+  const { libraries, admin, collapsed, moving, onToggle } = props;
   const { t } = useTranslation("shell");
   const live = useLiveEntry(admin);
+  const tv = onTv();
+  // Libraries sharing an icon carry their initials while collapsed.
+  const shared = (library: Library) => libraries.filter((other) => kindIcon(other.kind) === kindIcon(library.kind)).length > 1;
+  const { rail, toggle, tip, handlers } = useRailTips(collapsed && !tv, moving);
   return (
     <aside
+      ref={rail}
+      id="sidebar"
       data-tv="rail"
-      aria-label={t("destinations")}
-      className="sticky top-0 hidden h-dvh flex-col gap-6 overflow-y-auto bg-sunken px-3 py-5 wide:flex"
+      aria-label={t("sidebar.name")}
+      className="rail sticky top-0 hidden h-dvh flex-col gap-6 overflow-y-auto bg-sunken px-3 py-5 wide:flex"
+      {...handlers}
     >
-      <Link to="/" aria-label={t("boshHome")} className="px-3">
+      <Link to="/" aria-label={t("boshHome")} className="rail-head px-3">
         <Logo />
+        <BrandIcon />
       </Link>
-      <nav aria-label={t("mainNavigation")} className="flex flex-col gap-1">
+      <nav aria-label={t("mainNavigation")} className="rail-nav flex flex-col gap-1">
         <NavLink to="/" end className={navItem}>
           <Icon name="home" className="size-5" />
-          {t("home")}
+          <span className="rail-name">{t("home")}</span>
         </NavLink>
-        {libraries.length > 0 && <p className="mt-4 mb-1 px-3 text-sm text-muted">{t("libraries")}</p>}
+        {libraries.length > 0 && <p className="rail-label mt-4 mb-1 px-3 text-sm text-muted">{t("libraries")}</p>}
         {libraries.map((library) => (
-          <LibraryLink key={library.id} library={library} />
+          <LibraryLink key={library.id} library={library} initial={shared(library)} />
         ))}
         {live && (
           <NavLink to="/live" className={cx(navItem, "mt-4")}>
             <Icon name="antenna" className="size-5" />
-            {t("liveTv")}
+            <span className="rail-name">{t("liveTv")}</span>
           </NavLink>
         )}
       </nav>
-      <NavLink to="/settings" className={cx(navItem, "mt-auto")}>
-        <Icon name="settings" className="size-5" />
-        {t("settings")}
-      </NavLink>
+      <div className="rail-foot">
+        <NavLink to="/settings" className={navItem}>
+          <Icon name="settings" className="size-5" />
+          <span className="rail-name">{t("settings")}</span>
+        </NavLink>
+        {!tv && (
+          <button
+            ref={toggle}
+            type="button"
+            className="rail-toggle"
+            aria-controls="sidebar"
+            aria-expanded={!collapsed}
+            aria-keyshortcuts="["
+            onClick={onToggle}
+          >
+            <Icon name={collapsed ? "sidebarExpand" : "sidebarCollapse"} className="size-5" />
+            <span className="rail-name">{collapsed ? t("sidebar.expand") : t("sidebar.collapse")}</span>
+            <span className="rail-short" aria-hidden="true">
+              {t("sidebar.collapseShort")}
+            </span>
+            <kbd className="rail-key" aria-hidden="true">
+              [
+            </kbd>
+          </button>
+        )}
+      </div>
+      {tip &&
+        createPortal(
+          <div className="rail-tip" aria-hidden="true" style={{ top: tip.top, left: tip.left }}>
+            <span>{tip.name}</span>
+            {tip.key && <kbd>[</kbd>}
+          </div>,
+          document.body,
+        )}
     </aside>
   );
 }
 
-/** A library in the sidebar: current on its page, and on its works' pages. */
-function LibraryLink({ library }: { library: Library }) {
+/** Whether focus came by keyboard, so a label goes with it. */
+function focusVisible(el: Element): boolean {
+  try {
+    return el.matches(":focus-visible");
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The labels beside the collapsed sidebar's icons (`on`): on hover after a
+ * moment, then at once moving from one icon to the next; at once on
+ * keyboard focus. Escape puts one away until the pointer leaves that icon.
+ * The label follows its icon as the sidebar scrolls, and goes when the
+ * icon is out of sight.
+ */
+function useRailTips(on: boolean, moving: boolean) {
+  const rail = useRef<HTMLElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const [tip, setTip] = useState<Tip | null>(null);
+  const tipFor = useRef<HTMLElement | null>(null);
+  const showing = useRef(false);
+  const dismissed = useRef<HTMLElement | null>(null);
+  const wait = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const { pathname } = useLocation();
+
+  const wants = useCallback(
+    (el: Element | null): el is HTMLElement =>
+      on && !!el && !!rail.current?.contains(el) && el instanceof HTMLElement && (el === toggle.current || el.matches("a[href]")),
+    [on],
+  );
+  const hide = useCallback(() => {
+    clearTimeout(wait.current);
+    tipFor.current = null;
+    setTip(null);
+  }, []);
+  const show = useCallback((el: HTMLElement) => {
+    const name = (el.querySelector(".rail-name")?.textContent || el.getAttribute("aria-label") || "").trim();
+    const box = rail.current?.getBoundingClientRect();
+    if (!name || !box) return;
+    const r = el.getBoundingClientRect();
+    tipFor.current = el;
+    showing.current = true;
+    setTip({ name, key: el === toggle.current, top: r.top + r.height / 2, left: box.right + 8 });
+  }, []);
+
+  // Collapsing, opening or moving: away while it moves; once it's still,
+  // keyboard focus in the sidebar gets its label if it wants one now.
+  useEffect(() => {
+    showing.current = false;
+    const el = document.activeElement;
+    if (!moving && wants(el) && focusVisible(el)) show(el);
+    else hide();
+  }, [on, moving, wants, show, hide]);
+  useEffect(() => {
+    showing.current = false;
+    hide();
+  }, [pathname, hide]);
+  useEffect(() => () => clearTimeout(wait.current), []);
+  // Leaving the sidebar, as the browser says it (it doesn't bubble).
+  useEffect(() => {
+    const aside = rail.current;
+    const left = () => {
+      hide();
+      showing.current = false;
+      dismissed.current = null;
+    };
+    aside?.addEventListener("pointerleave", left);
+    return () => aside?.removeEventListener("pointerleave", left);
+  }, [hide]);
+  useEffect(() => {
+    if (!tip) return;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || !tipFor.current) return;
+      dismissed.current = tipFor.current;
+      showing.current = false;
+      hide();
+    };
+    const follow = () => {
+      const el = tipFor.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      const box = rail.current?.getBoundingClientRect();
+      if (!wants(el) || !box || r.bottom <= box.top || r.top >= box.bottom) hide();
+      else setTip((now) => now && { ...now, top: r.top + r.height / 2, left: box.right + 8 });
+    };
+    document.addEventListener("keydown", escape);
+    addEventListener("scroll", follow, true);
+    addEventListener("resize", follow);
+    return () => {
+      document.removeEventListener("keydown", escape);
+      removeEventListener("scroll", follow, true);
+      removeEventListener("resize", follow);
+    };
+  }, [tip, wants, hide]);
+
+  const handlers = {
+    onPointerOver: (event: PointerEvent) => {
+      if (event.pointerType === "touch") return;
+      const el = (event.target as Element).closest("a[href], button");
+      if (el !== dismissed.current) dismissed.current = null;
+      if (!wants(el) || el === dismissed.current) {
+        if (!el) hide();
+        return;
+      }
+      if (el === tipFor.current) return;
+      clearTimeout(wait.current);
+      if (showing.current) show(el);
+      else wait.current = setTimeout(() => show(el), 350);
+    },
+    onFocus: (event: FocusEvent) => {
+      const el = (event.target as Element).closest("a[href], button");
+      if (wants(el) && focusVisible(el)) show(el);
+      else hide();
+    },
+    onBlur: (event: FocusEvent) => {
+      if (event.target === dismissed.current && !dismissed.current.matches(":hover")) dismissed.current = null;
+      if (!rail.current?.contains(event.relatedTarget as Node | null)) {
+        hide();
+        showing.current = false;
+      }
+    },
+  };
+  return { rail, toggle, tip, handlers };
+}
+
+/**
+ * A library in the sidebar: current on its page, and on its works' pages.
+ * With `initial`, its icon is another's too, so it carries its initial
+ * while the sidebar is collapsed.
+ */
+function LibraryLink({ library, initial }: { library: Library; initial?: boolean }) {
   const { current } = useLibraryCurrent();
   return (
     <Link to={`/libraries/${library.id}`} aria-current={current(library.id)} className={navItem}>
       <Icon name={kindIcon(library.kind)} className="size-5" />
-      <span className="truncate">{library.name}</span>
+      <span className="rail-name truncate">{library.name}</span>
+      {initial && (
+        <span className="rail-initial" aria-hidden="true">
+          {Array.from(library.name.trim())[0]?.toLocaleUpperCase()}
+        </span>
+      )}
     </Link>
   );
 }

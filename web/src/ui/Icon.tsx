@@ -85,6 +85,9 @@ const paths = {
   apart: "M7 7l10 10 M17 7 7 17 M4 12h3 M17 12h3",
   eye: "M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z M12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z",
   // A handle to drag by.
+  // The sidebar's control: a panel with a chevron the way it will go.
+  sidebarCollapse: "M5.5 4h13A2.5 2.5 0 0 1 21 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5v-11A2.5 2.5 0 0 1 5.5 4z M9 4v16 M15.5 9.5 13 12l2.5 2.5",
+  sidebarExpand: "M5.5 4h13A2.5 2.5 0 0 1 21 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5v-11A2.5 2.5 0 0 1 5.5 4z M9 4v16 M13 9.5l2.5 2.5-2.5 2.5",
   grip: "M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01",
 } as const;
 
