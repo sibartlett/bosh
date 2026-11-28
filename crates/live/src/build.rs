@@ -504,6 +504,7 @@ impl Live {
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
+        self.0.shown.forget();
         Ok(())
     }
 }

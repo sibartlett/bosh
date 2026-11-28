@@ -545,15 +545,23 @@ queries (`crates/live/src/apps.rs`):
   `Fields=MediaSources` by `Ids` too), which Swiftfin plays it from.
 - A channel's logo is its `Primary` picture, loaded without a token as
   apps load pictures. Its tag is keyed from the logo's address, never
-  the address itself.
-- A channel's kind comes from its group's name alone; the guide's
+  the address itself. A logo that can't be fetched, or isn't a picture,
+  isn't asked of the provider again for an hour (unless its address
+  changes). Whether an id is a channel, asked of every film's picture
+  and play, is answered from the channels shown, held in memory and read
+  again after each rebuild of the channels, or a minute.
+- A channel's kinds come from its group's name alone, every kind it
+  names ("Kids Movies" is listed for `IsKids` and `IsMovie`); the guide's
   categories decide only a program's (`IsMovie`, `IsSports` and the rest
   on `/LiveTv/Programs`). A program matched to a work
   ([live.md](live.md#as-built-recordings)) carries the work's picture as
   its `Primary` (its id opens the work's pictures, as a work's does) and
   the profile's watch state of it, where the profile sees the work.
 - Without `ChannelIds`, the guide and `Recommended` read the first 500
-  channels the profile is listed, favorites first. A program's id is
+  channels the profile is listed, favorites first. A guide asked for by
+  start with no near end (Swiftfin's Programs tab sends no window) is
+  read for the next 6 hours first, then 2 days, then all, stopping at
+  the first that fills the page. A program's id is
   keyed from its channel and start, and remembered while the server runs
   (the most recent 131,072 listed).
 - Playing: `PlaybackInfo` with `AutoOpenLiveStream` (as Swiftfin and
@@ -567,7 +575,11 @@ queries (`crates/live/src/apps.rs`):
   the transcoder's HLS as a `TranscodingUrl`. A stream request with the
   `LiveStreamId` needs no token, as Swiftfin's player sends none.
 - Reports keep the session alive and say if it's paused. `Stopped` and
-  `/LiveStreams/Close` leave it, and the connection goes at once. A
+  `/LiveStreams/Close` leave it, and the connection goes at once. Live
+  streams are held in memory, 1,024 at most: past that, the oldest whose
+  session has ended goes, else the oldest, whose session is left. What
+  an app is told when its channel ends is in the language its
+  `Accept-Language` asked for when it opened, else the server's. A
   report on a channel the profile may no longer see ends it. Starting a
   film on the device ends its channel, and tuning a channel ends its
   film.

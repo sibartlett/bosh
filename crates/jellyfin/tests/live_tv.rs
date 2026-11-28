@@ -54,7 +54,8 @@ const PNG: &[u8] = &[
 ];
 
 /// The guide: around now, EastEnders then a film on BBC One, football on
-/// Sky Sports, Bluey on CBeebies; nothing for News 24.
+/// Sky Sports, Bluey on CBeebies; another film on BBC One three days on;
+/// nothing for News 24.
 const GUIDE: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <tv>
 <channel id="bbc1.uk"><display-name>BBC One</display-name></channel>
@@ -64,6 +65,7 @@ const GUIDE: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <programme start="20270115083000 +0000" stop="20270115103000 +0000" channel="bbc1.uk"><title>The Great Escape</title><category>Movie</category><date>1963</date></programme>
 <programme start="20270115070000 +0000" stop="20270115090000 +0000" channel="skysports.uk"><title>Football Live</title><category>Sports</category></programme>
 <programme start="20270115075000 +0000" stop="20270115081000 +0000" channel="cbeebies.uk"><title>Bluey</title><category>Children</category></programme>
+<programme start="20270118200000 +0000" stop="20270118220000 +0000" channel="bbc1.uk"><title>Zulu</title><category>Movie</category><date>1964</date></programme>
 </tv>
 "#;
 
@@ -452,7 +454,12 @@ async fn swiftfin_lists_the_channels_and_the_guide() {
     let movies = s
         .items(SWIFTFIN, &token, &format!("/LiveTv/Programs?userId={user}&hasAired=false&isMovie=true&limit=20"))
         .await;
-    assert_eq!(names(&movies), ["The Great Escape"]);
+    // The next hours are read first; a page they don't fill, further.
+    assert_eq!(names(&movies), ["The Great Escape", "Zulu"]);
+    let next = s.items(SWIFTFIN, &token, "/LiveTv/Programs?hasAired=false&isMovie=true&limit=1").await;
+    assert_eq!(names(&next), ["The Great Escape"]);
+    let after = s.items(SWIFTFIN, &token, "/LiveTv/Programs?hasAired=false&isMovie=true&startIndex=1&limit=1").await;
+    assert_eq!(names(&after), ["Zulu"]);
     let sports = s.items(SWIFTFIN, &token, "/LiveTv/Programs?isSports=true&hasAired=false").await;
     assert_eq!(names(&sports), ["Football Live"]);
     let kids = s.items(SWIFTFIN, &token, "/LiveTv/Programs?isKids=true").await;
@@ -462,9 +469,13 @@ async fn swiftfin_lists_the_channels_and_the_guide() {
         .await;
     assert_eq!(names(&on_now), ["EastEnders", "Football Live", "Bluey"], "in the channels' order");
     let coming = s.items(WEB, &token, "/LiveTv/Programs/Recommended?HasAired=false&limit=16").await;
-    assert_eq!(names(&coming), ["Football Live", "EastEnders", "Bluey", "The Great Escape"], "by when they start");
+    assert_eq!(
+        names(&coming),
+        ["Football Live", "EastEnders", "Bluey", "The Great Escape", "Zulu"],
+        "by when they start"
+    );
     let counted = s.get(WEB, &token, "/LiveTv/Programs?isMovie=true&EnableTotalRecordCount=false&limit=5").await;
-    assert_eq!(counted["TotalRecordCount"], 1, "those listed, uncounted");
+    assert_eq!(counted["TotalRecordCount"], 2, "those listed, uncounted");
 
     // A program again, by its id, and as an item.
     let program = film["Id"].as_str().unwrap();
