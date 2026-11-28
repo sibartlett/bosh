@@ -297,6 +297,11 @@ function focusVisible(el: Element): boolean {
   }
 }
 
+/** Whether a label put away is keyboard focus's, which stays away until focus moves. */
+function heldByFocus(el: HTMLElement | null): boolean {
+  return !!el && el === document.activeElement && focusVisible(el);
+}
+
 /**
  * The labels beside the collapsed sidebar's icons (`on`): on hover after a
  * moment, then at once moving from one icon to the next; at once on
@@ -381,8 +386,7 @@ function useRailTips(on: boolean, moving: boolean) {
     if (moving) return hide();
     rest();
     if (tipFor.current) return;
-    const hovers = pointer.current !== "touch" && (globalThis.matchMedia?.("(hover: hover)").matches ?? true);
-    const under = hovers ? rail.current?.querySelector(":is(a[href], button):hover") : null;
+    const under = pointer.current === "mouse" ? rail.current?.querySelector(":is(a[href], button):hover") : null;
     if (wants(under ?? null)) hover(under as HTMLElement);
   }, [on, moving, wants, rest, hover, hide]);
   useEffect(() => {
@@ -397,7 +401,7 @@ function useRailTips(on: boolean, moving: boolean) {
       showing.current = false;
       // Put away on hover, it can show again; put away from keyboard focus,
       // it stays away until focus moves.
-      if (dismissed.current !== document.activeElement) dismissed.current = null;
+      if (!heldByFocus(dismissed.current)) dismissed.current = null;
       rest();
     };
     aside?.addEventListener("pointerleave", left);
@@ -410,7 +414,7 @@ function useRailTips(on: boolean, moving: boolean) {
       if (event.key !== "Escape" || !tipFor.current) return;
       dismissed.current = tipFor.current;
       showing.current = false;
-      hide();
+      rest();
     };
     const follow = () => {
       const el = tipFor.current;
@@ -429,7 +433,7 @@ function useRailTips(on: boolean, moving: boolean) {
       removeEventListener("scroll", follow, true);
       removeEventListener("resize", follow);
     };
-  }, [tipShown, wants, hide, placed]);
+  }, [tipShown, wants, hide, rest, placed]);
 
   const handlers = {
     onPointerDown: (event: PointerEvent) => {
@@ -440,10 +444,11 @@ function useRailTips(on: boolean, moving: boolean) {
       if (event.pointerType === "touch") return;
       const el = (event.target as Element).closest("a[href], button");
       if (el !== waitingFor.current) stopWaiting();
-      if (el !== dismissed.current && dismissed.current !== document.activeElement) dismissed.current = null;
+      if (el !== dismissed.current && !heldByFocus(dismissed.current)) dismissed.current = null;
       if (wants(el) && el !== dismissed.current) return hover(el);
-      // Between the icons: the hover's label goes, keyboard focus keeps its own.
-      if (!el && !(tipFor.current && tipFor.current === document.activeElement && focusVisible(tipFor.current))) rest();
+      // Between the icons, or on one put away: the hover's label goes,
+      // keyboard focus keeps its own.
+      if (!(tipFor.current && tipFor.current === document.activeElement && focusVisible(tipFor.current))) rest();
     },
     onFocus: (event: FocusEvent) => {
       const el = (event.target as Element).closest("a[href], button");

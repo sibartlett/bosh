@@ -215,6 +215,52 @@ test("collapsed, an icon's name shows beside it on hover after a moment, and at 
   expect(tip()).toBeNull();
 });
 
+test("a keyboard focus's label put away with Escape stays away while focus holds; a hover's comes back", async () => {
+  localStorage.setItem("bosh-sidebar", "collapsed");
+  signedIn();
+  const user = userEvent.setup();
+  start();
+  const sidebar = await screen.findByRole("complementary", { name: "Sidebar" });
+  const shows = await within(sidebar).findByRole("link", { name: "Shows" });
+  const tip = () => document.querySelector(".rail-tip");
+
+  screen.getByRole("button", { name: "Expand sidebar" }).focus();
+  await user.tab({ shift: true });
+  expect(tip()?.textContent).toBe("Settings");
+  await user.keyboard("{Escape}");
+  expect(tip()).toBeNull();
+  // The pointer passing through doesn't bring it back.
+  await user.hover(shows);
+  await vi.waitFor(() => expect(tip()?.textContent).toBe("Shows"));
+  await user.unhover(sidebar);
+  expect(tip()).toBeNull();
+  // Focus moving does.
+  await user.tab();
+  expect(tip()?.textContent).toBe("Expand sidebar[");
+
+  // A hover's label put away comes back once the pointer has left it.
+  await user.tab();
+  await user.hover(shows);
+  await vi.waitFor(() => expect(tip()?.textContent).toBe("Shows"));
+  await user.keyboard("{Escape}");
+  expect(tip()).toBeNull();
+  await user.unhover(sidebar);
+  await user.hover(shows);
+  await vi.waitFor(() => expect(tip()?.textContent).toBe("Shows"));
+});
+
+test("a tap shows no label", async () => {
+  localStorage.setItem("bosh-sidebar", "collapsed");
+  signedIn();
+  start();
+  const sidebar = await screen.findByRole("complementary", { name: "Sidebar" });
+  const shows = await within(sidebar).findByRole("link", { name: "Shows" });
+  fireEvent.pointerDown(shows, { pointerType: "touch" });
+  fireEvent.pointerOver(shows, { pointerType: "touch" });
+  await new Promise((done) => setTimeout(done, 400));
+  expect(document.querySelector(".rail-tip")).toBeNull();
+});
+
 test("open, there are no labels", async () => {
   signedIn();
   const user = userEvent.setup();
