@@ -1758,7 +1758,8 @@ the device plays from live with no pause or seek. The mock's **Live TV
   you're behind is skipped." Choosing a device **moves** the channel, as
   the top bar's Casting does: this browser's viewer ends as the device's
   starts, joining the same tuner (no connection of its own), and the
-  device becomes where Play goes. Choosing a device in the top bar's
+  device becomes where Play goes; This browser, chosen there, moves it
+  back and makes This browser where Play goes. Choosing a device in the top bar's
   Casting while a channel plays here does the same.
 - **The player becomes the device's remote** (`#live/watch/seven/on-1`):
   - the picture stands back (the still blurred and dimmed; the browser
@@ -1772,8 +1773,9 @@ the device plays from live with no pause or seek. The mock's **Live TV
     TV plays from live, with no pause or rewind.", and **Watch here to
     pause**, the light button, which moves the channel back here, from
     live, with its buffer (and makes This browser where Play goes, if
-    Play went to that device; a remote opened just this time leaves it). That line is the whole of the honesty: no
-    grayed-out pause, no ±10 s, no buffer bar, nothing else to explain.
+    Play went to that device; a remote opened just this time leaves
+    it). That line is the whole of the honesty: no grayed-out pause, no
+    ±10 s, no buffer bar, nothing else to explain.
     For the account's own players (a Bosh player), "Pause and rewind on
     Simon's Mac Studio itself." and no button. On phones the line wraps,
     the words first and the button under them;

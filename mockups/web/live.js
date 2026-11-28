@@ -1270,7 +1270,7 @@
   function openRemote(c, to, sample) {
     const k = casts.get(to), plays = k?.live === c.id && !k.stopped;
     // A start still under way on this device carries on; anything else starts fresh.
-    const pending = plays && LP.changing && LP.cast === to && LP.ch === c.id;
+    const pending = plays && LP.changing && LP.cast === to && LP.ch === c.id && !sample.startsWith('cast-');
     if (!pending) { clearTimeout(LP.changeT); LP.changing = false; }
     // Only the classes this player set: a film's small player may be keeping the corner.
     if (LP.mini) document.body.classList.remove('has-mini');
@@ -1473,7 +1473,7 @@
     if (!location.hash.startsWith('#live') || dlg.open || location.hash.startsWith('#live/watch/')) return;
     // Redrawn in place: the guide keeps where it was scrolled both ways, the grid the page's scroll.
     const pageY = document.scrollingElement.scrollTop;
-    if (view.querySelector('[data-lv-guide]')) { const sc = view.querySelector('.lv-guide-scroll'), x = sc?.scrollLeft, y = sc?.scrollTop; view.innerHTML = guidePage(); mountGuide(undefined, x); const ns = view.querySelector('.lv-guide-scroll'); if (ns && y) { ns.scrollTop = y; if (V) fillWindow(true); } }
+    if (view.querySelector('[data-lv-guide]')) { const sc = view.querySelector('.lv-guide-scroll'), x = sc?.scrollLeft, y = sc?.scrollTop; view.innerHTML = guidePage(); mountGuide(undefined, x); const ns = view.querySelector('.lv-guide-scroll'); if (ns && y) { ns.scrollTop = y; if (V) keepTitles(fillWindow(true)); } }
     else if (view.querySelector('.lv-cards')) view.innerHTML = channelsPage();
     document.scrollingElement.scrollTop = pageY;
   };
