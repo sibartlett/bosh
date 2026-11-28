@@ -617,7 +617,7 @@ mod tests {
                     accel: HwAccel::None,
                     main10: false,
                     low_power: false,
-                    max_size: None,
+                    max_sizes: Vec::new(),
                 }],
                 ..Default::default()
             },
@@ -717,7 +717,7 @@ mod tests {
                     accel: HwAccel::None,
                     main10: false,
                     low_power: false,
-                    max_size: None,
+                    max_sizes: Vec::new(),
                 }],
                 ..Default::default()
             },

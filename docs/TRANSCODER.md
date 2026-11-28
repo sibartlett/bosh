@@ -206,7 +206,7 @@ before using what it names:
 | Field | Meaning |
 |---|---|
 | `ffmpeg_available`, `ffprobe_available`, `ffmpeg_path`, `ffprobe_path`, `ffmpeg_version` | the binaries found |
-| `encoders` | video encoders that passed a test encode, best first; `main10` on HEVC ones that passed in 10 bits too; `max_size` (`[width, height]`, tested in landscape) on those that stop short of 4K ([Rockchip](#rockchip)) |
+| `encoders` | video encoders that passed a test encode, best first; `main10` on HEVC ones that passed in 10 bits too; `max_sizes` (`[[width, height], …]`, the frames each fits within) on those that stop short of 4K ([Rockchip](#rockchip)) |
 | `hwaccels` | decoding hwaccels `ffmpeg -hwaccels` reports |
 | `tonemappers` | working tone mappers, best first: `libplacebo`, `opencl`, `zscale` |
 | `dolby_vision` | Dolby Vision profile 5 renders with correct colors (needs libplacebo) |
@@ -921,9 +921,10 @@ the start-up test.
 
 - **Encoding.** `h264_rkmpp` and `hevc_rkmpp`, 8-bit only (kept HDR goes to
   x265), with `-flags:v +low_delay` so forced keyframes land on segment
-  boundaries. Tested at start-up into MPEG-TS and fMP4, then at 3840×2160
-  and 1920×1080, each twice before it's given up: the largest that passes,
-  when 4K doesn't, is the encoder's `max_size` (RK3568's stop at 1080p). Larger output, a job's
+  boundaries. Tested at start-up into MPEG-TS and fMP4, then at 3840×2160;
+  where that fails, at 1920×1080 and 1080×1920, each tried again before
+  it's given up (4K too, where 1080p passed). Those that pass are the
+  encoder's `max_sizes` (RK3568's stop at 1080p). Larger output, a job's
   or a live channel's, goes to the software encoder.
 - **Zero-copy.** SDR without burned-in subtitles stays on the chip:
   `-init_hw_device rkmpp=rk -hwaccel rkmpp -hwaccel_device rk
@@ -947,8 +948,9 @@ the start-up test.
   probes aren't all read again for it.
 - **Failures.** An MPP decoder failing before the first segment, FFmpeg
   saying it was decoding the video that failed (its decoder's or input
-  stream's messages, MPP's `errinfo` frame) or crashing, hands decoding to
-  the CPU, not counted against the segment. Another failure (a read
+  stream's errors, `-hwaccel rkmpp` not setting up, MPP's `errinfo` frame)
+  or crashing (`SIGSEGV`, `SIGBUS`, `SIGABRT`, not `SIGKILL`), hands
+  decoding to the CPU, not counted against the segment. Another failure (a read
   error, a share slow to answer) leaves MPP decoding, counted as on other
   GPUs. The hardware encoder failing next undoes it only after a crash. A conversion failing before
   its first frame retries once on the CPU.

@@ -728,7 +728,7 @@ fn plan_without_session<'a>(ff: &'a Ffmpeg, request: &LiveRequest, probed: &Prob
 
 /// The H.264 encoder a live transcode uses: a hardware one that takes
 /// frames from system memory and makes frames of the output's size (`out`,
-/// when known: see [`EncoderInfo::max_size`]), else x264. (VAAPI and
+/// when known: see [`EncoderInfo::max_sizes`]), else x264. (VAAPI and
 /// Vulkan want frames uploaded to their device, which file jobs'
 /// pipelines do.)
 fn live_encoder(ff: &Ffmpeg, accel: HwAccel, out: Option<(i64, i64)>) -> Option<&EncoderInfo> {
@@ -956,7 +956,7 @@ mod tests {
             accel: HwAccel::Nvenc,
             main10: false,
             low_power: false,
-            max_size: None,
+            max_sizes: Vec::new(),
         };
         let x264 = EncoderInfo {
             name: "libx264".into(),
@@ -965,7 +965,7 @@ mod tests {
             accel: HwAccel::None,
             main10: false,
             low_power: false,
-            max_size: None,
+            max_sizes: Vec::new(),
         };
         let mut plan = Plan {
             video: Some(stream("mpeg2video", 1080, true)),
@@ -995,7 +995,7 @@ mod tests {
             accel,
             main10: false,
             low_power: false,
-            max_size: None,
+            max_sizes: Vec::new(),
         };
         let ff = Ffmpeg {
             ffmpeg: "ffmpeg".into(),
@@ -1040,7 +1040,7 @@ mod tests {
             accel,
             main10: false,
             low_power: false,
-            max_size: None,
+            max_sizes: Vec::new(),
         };
         let ff = |encoders| Ffmpeg {
             ffmpeg: "ffmpeg".into(),
@@ -1060,7 +1060,7 @@ mod tests {
         assert_eq!(without.rkmpp_sample_aspect, None, "x264 writes the pixels' shape itself");
         assert!(video_args(&without, x264).join(" ").contains("yadif=mode=send_frame"), "one frame of two");
         // A 4K channel on RK3568, whose encoder stops at 1080p: x264.
-        let rk3568 = EncoderInfo { max_size: Some((1920, 1080)), ..encoder("h264_rkmpp", HwAccel::Rkmpp) };
+        let rk3568 = EncoderInfo { max_sizes: vec![(1920, 1080)], ..encoder("h264_rkmpp", HwAccel::Rkmpp) };
         let small = ff(vec![rk3568, encoder("libx264", HwAccel::None)]);
         let uhd = parse_probe(
             br#"{"streams":[{"index":0,"codec_type":"video","codec_name":"hevc","width":3840,

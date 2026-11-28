@@ -627,7 +627,7 @@ pub fn vulkan_encoder() -> EncoderInfo {
         accel: HwAccel::Vulkan,
         main10: false,
         low_power: false,
-        max_size: None,
+        max_sizes: Vec::new(),
     }
 }
 
@@ -871,7 +871,7 @@ impl Plan {
                     if !encoder.fits(width, height)
                         && let Some(software) = ff.software_encoder_for(vreq.codec, encoder.main10 && hdr.is_some())
                     {
-                        let (w, h) = encoder.max_size.unwrap_or_default();
+                        let (w, h) = encoder.largest().unwrap_or_default();
                         warnings.push(format!(
                             "{} encodes up to {w}×{h}: encoding {width}×{height} with {}",
                             encoder.name, software.name
@@ -2812,7 +2812,7 @@ mod tests {
             accel: HwAccel::None,
             main10: false,
             low_power: false,
-            max_size: None,
+            max_sizes: Vec::new(),
         }
     }
 
@@ -2824,7 +2824,7 @@ mod tests {
             accel: HwAccel::Nvenc,
             main10: false,
             low_power: false,
-            max_size: None,
+            max_sizes: Vec::new(),
         }
     }
 
@@ -3288,7 +3288,7 @@ mod tests {
     #[test]
     fn outputs_larger_than_the_hardware_encoder_makes_are_encoded_in_software() {
         let mut ff = rockchip(&["hevc"], &[]);
-        ff.caps.encoders[0].max_size = Some((1920, 1080));
+        ff.caps.encoders[0].max_sizes = vec![(1920, 1080), (1080, 1920)];
         let uhd = media(DynamicRange::Sdr, None);
         assert_eq!(uhd.video().map(|v| (v.width, v.height)), Some((Some(3840), Some(2160))));
         let mut req = request();
@@ -3330,7 +3330,7 @@ mod tests {
                 accel: HwAccel::Qsv,
                 main10: false,
                 low_power,
-                max_size: None,
+                max_sizes: Vec::new(),
             };
             let plan = Plan::build(&request(), &media(DynamicRange::Sdr, None), &ffmpeg_with(vec![enc], vec![]), None)
                 .unwrap();
@@ -3354,7 +3354,7 @@ mod tests {
                 accel,
                 main10: false,
                 low_power: false,
-                max_size: None,
+                max_sizes: Vec::new(),
             };
             let plan = Plan::build(&request(), &media(DynamicRange::Sdr, None), &ffmpeg_with(vec![enc], vec![]), None)
                 .unwrap();
@@ -3803,7 +3803,7 @@ mod tests {
             accel,
             main10,
             low_power: false,
-            max_size: None,
+            max_sizes: Vec::new(),
         };
         let mappers = [Tonemapper::Libplacebo, Tonemapper::Opencl, Tonemapper::Zscale];
         let mappers = mappers.into_iter().filter(|m| vulkan || *m != Tonemapper::Libplacebo).collect();
@@ -4790,7 +4790,7 @@ mod tests {
             accel: HwAccel::Amf,
             main10: false,
             low_power: false,
-            max_size: None,
+            max_sizes: Vec::new(),
         };
         let mut ff = ffmpeg_with(vec![amf, x264()], vec![Tonemapper::Libplacebo, Tonemapper::Opencl]);
         ff.caps.hwaccels = ["d3d11va", "vulkan"].map(String::from).to_vec();
@@ -4821,7 +4821,7 @@ mod tests {
             accel: HwAccel::Amf,
             main10: false,
             low_power: false,
-            max_size: None,
+            max_sizes: Vec::new(),
         }
     }
 

@@ -576,18 +576,27 @@ pub struct EncoderInfo {
     /// mapping and runs faster at the same picture quality.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub low_power: bool,
-    /// The largest frame it encodes, width by height, where its start-up
-    /// test found it stops short of what jobs make: Rockchip's encoders on
-    /// RK3568 stop at 1080p. Tested in landscape only, so a portrait frame
-    /// fits only within it too. `None`: as large as jobs make (#306).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_size: Option<(u32, u32)>,
+    /// The sizes it encodes frames within, width by height, where its
+    /// start-up test found it stops short of what jobs make: Rockchip's
+    /// encoders on RK3568 stop at 1080p, `[[1920, 1080], [1080, 1920]]`
+    /// where it encodes portrait frames too. Empty: as large as jobs make
+    /// (#306).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub max_sizes: Vec<(u32, u32)>,
 }
 
 impl EncoderInfo {
-    /// Whether it encodes `width`×`height` frames ([`EncoderInfo::max_size`]).
+    /// Whether it encodes `width`×`height` frames: within one of its
+    /// [`EncoderInfo::max_sizes`], when it has any.
     pub fn fits(&self, width: i64, height: i64) -> bool {
-        self.max_size.is_none_or(|(max_w, max_h)| width <= i64::from(max_w) && height <= i64::from(max_h))
+        self.max_sizes.is_empty()
+            || self.max_sizes.iter().any(|&(w, h)| width <= i64::from(w) && height <= i64::from(h))
+    }
+
+    /// The largest frame it encodes, for saying so, landscape first:
+    /// `None` when it has no limit.
+    pub fn largest(&self) -> Option<(u32, u32)> {
+        self.max_sizes.iter().copied().max_by_key(|&(w, h)| (u64::from(w) * u64::from(h), w))
     }
 }
 
@@ -1924,19 +1933,22 @@ mod tests {
         assert_eq!(serde_json::from_str::<HwAccel>(r#""none""#).unwrap(), HwAccel::None);
     }
 
-    /// An encoder's largest size, as it was tested; none said, any size.
+    /// An encoder's sizes, as they were tested; none said, any size.
     #[test]
-    fn encoders_fit_frames_up_to_their_largest_size() {
-        let json = r#"{"name":"h264_rkmpp","codec":"h264","hardware":true,"accel":"rkmpp","max_size":[1920,1080]}"#;
+    fn encoders_fit_frames_within_their_sizes() {
+        let json = r#"{"name":"h264_rkmpp","codec":"h264","hardware":true,"accel":"rkmpp","max_sizes":[[1920,1080]]}"#;
         let rk3568: EncoderInfo = serde_json::from_str(json).unwrap();
-        assert_eq!(rk3568.max_size, Some((1920, 1080)));
+        assert_eq!(rk3568.max_sizes, [(1920, 1080)]);
         assert_eq!(serde_json::to_string(&rk3568).unwrap(), json);
         assert!(rk3568.fits(1920, 1080) && rk3568.fits(1080, 1080) && rk3568.fits(1280, 720));
         assert!(!rk3568.fits(3840, 2160) && !rk3568.fits(2048, 1080) && !rk3568.fits(1920, 1200));
         assert!(!rk3568.fits(1080, 1920), "portrait wasn't tested");
-        let rk3588 = EncoderInfo { max_size: None, ..rk3568 };
-        assert!(rk3588.fits(7680, 4320));
-        assert!(!serde_json::to_string(&rk3588).unwrap().contains("max_size"), "older servers read it as before");
+        let both = EncoderInfo { max_sizes: vec![(1920, 1080), (1080, 1920)], ..rk3568.clone() };
+        assert!(both.fits(1080, 1920) && both.fits(1920, 1080) && !both.fits(1920, 1920));
+        assert_eq!(both.largest(), Some((1920, 1080)));
+        let rk3588 = EncoderInfo { max_sizes: Vec::new(), ..rk3568 };
+        assert!(rk3588.fits(7680, 4320) && rk3588.largest().is_none());
+        assert!(!serde_json::to_string(&rk3588).unwrap().contains("max_sizes"), "older servers read it as before");
     }
 
     #[test]

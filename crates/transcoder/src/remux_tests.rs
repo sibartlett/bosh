@@ -617,7 +617,7 @@ fn hdr_transcodes_keep_hdr10_and_leave_dolby_vision_out() {
         accel: HwAccel::None,
         main10: true,
         low_power: false,
-        max_size: None,
+        max_sizes: Vec::new(),
     }];
     for (input, dolby_vision) in [(&source, false), (&p7, true)] {
         let mut media = probe(input);

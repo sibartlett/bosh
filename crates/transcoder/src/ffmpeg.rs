@@ -196,7 +196,7 @@ impl Ffmpeg {
 fn encoder_names(caps: &Capabilities) -> String {
     caps.encoders
         .iter()
-        .map(|e| match (e.main10, e.max_size) {
+        .map(|e| match (e.main10, e.largest()) {
             (_, Some((w, h))) => format!("{} (up to {w}×{h})", e.name),
             (true, None) => format!("{} (main10)", e.name),
             (false, None) => e.name.clone(),
@@ -298,28 +298,43 @@ async fn test_encoder(ffmpeg: &Path, name: &str, accel: HwAccel, main10: bool, l
     test_encoder_at(ffmpeg, name, accel, main10, low_power, (320, 240)).await
 }
 
-/// The sizes Rockchip's encoders are tried at, largest first, after their
-/// small test passed ([`rkmpp_max_size`]).
-const RKMPP_SIZES: [(u32, u32); 2] = [(3840, 2160), (1920, 1080)];
+/// 4K, which Rockchip's encoders are tried at after their small test
+/// passed ([`rkmpp_max_sizes`]).
+const UHD: (u32, u32) = (3840, 2160);
 
-/// The largest frame Rockchip's encoder `name` encodes, which its SoC
-/// sets (RK3568's stop at 1080p, RK3588's go past 4K), when it's short of
-/// 4K: from [`RKMPP_SIZES`], else the small test's (#306). A job's output
-/// larger than that is encoded in software, rather than fail on the GPU
-/// twice first.
-/// Each size is tried twice before it's given up: the capabilities are
-/// kept until FFmpeg or the devices change, and a test failing once (MPP
-/// short of memory at boot, the other tests running alongside) would
-/// leave large output to the CPU until then.
-async fn rkmpp_max_size(ffmpeg: &Path, name: &str) -> Option<(u32, u32)> {
-    for (i, size) in RKMPP_SIZES.into_iter().enumerate() {
-        for _ in 0..2 {
-            if test_encoder_at(ffmpeg, name, HwAccel::Rkmpp, false, false, size).await {
-                return (i > 0).then_some(size);
-            }
+/// 1080p, which those that don't encode 4K are tried at, in landscape and
+/// portrait.
+const FULL_HD: [(u32, u32); 2] = [(1920, 1080), (1080, 1920)];
+
+/// The sizes Rockchip's encoder `name` encodes frames within, which its
+/// SoC sets (RK3568's stop at 1080p, RK3588's go past 4K), when it doesn't
+/// encode 4K: 1080p in landscape and in portrait where each passes, else
+/// the small test's (#306). A job's output that fits none is encoded in
+/// software, rather than fail on the GPU twice first.
+///
+/// A size failing is tried again before it's given up (4K only where
+/// 1080p passed, as a chip that stops at 1080p fails it every time): the
+/// capabilities are kept until FFmpeg or the devices change, and a test
+/// failing once (MPP short of memory at boot, the other tests running
+/// alongside) would leave large output to the CPU until then.
+async fn rkmpp_max_sizes(ffmpeg: &Path, name: &str) -> Vec<(u32, u32)> {
+    let test = |size| test_encoder_at(ffmpeg, name, HwAccel::Rkmpp, false, false, size);
+    if test(UHD).await {
+        return Vec::new();
+    }
+    let mut sizes = Vec::new();
+    for size in FULL_HD {
+        if test(size).await || test(size).await {
+            sizes.push(size);
         }
     }
-    Some((320, 240))
+    if sizes.first() == Some(&FULL_HD[0]) && test(UHD).await {
+        return Vec::new();
+    }
+    if sizes.is_empty() {
+        sizes.push((320, 240));
+    }
+    sizes
 }
 
 /// [`test_encoder`] at `size`, width by height.
@@ -772,7 +787,8 @@ async fn detect_capabilities(ffmpeg: &Path, ffprobe: &Path) -> (Capabilities, bo
                 && *accel == HwAccel::Qsv
                 && test_encoder(ffmpeg, name, *accel, false, true).await
                 && (!main10 || test_encoder(ffmpeg, name, *accel, true, true).await);
-            let max_size = if ok && *accel == HwAccel::Rkmpp { rkmpp_max_size(ffmpeg, name).await } else { None };
+            let max_sizes =
+                if ok && *accel == HwAccel::Rkmpp { rkmpp_max_sizes(ffmpeg, name).await } else { Vec::new() };
             (
                 EncoderInfo {
                     name: (*name).to_owned(),
@@ -781,7 +797,7 @@ async fn detect_capabilities(ffmpeg: &Path, ffprobe: &Path) -> (Capabilities, bo
                     accel: *accel,
                     main10,
                     low_power,
-                    max_size,
+                    max_sizes,
                 },
                 ok,
             )
@@ -1455,18 +1471,20 @@ mod tests {
         path
     }
 
-    /// Rockchip's encoders are tried at 4K, then 1080p: the largest that
-    /// passes is theirs, none where 4K does (#306).
+    /// Rockchip's encoders are tried at 4K, then 1080p each way round:
+    /// none where 4K passes, else the 1080p sizes that pass (#306).
     #[cfg(unix)]
     #[tokio::test]
-    async fn rockchip_encoders_say_the_largest_size_they_encode() {
+    async fn rockchip_encoders_say_the_sizes_they_encode() {
         let dir = crate::testing::tempdir();
-        let rk3588 = ffmpeg_failing(dir.path(), "*s=7680x4320*");
-        assert_eq!(rkmpp_max_size(&rk3588, "h264_rkmpp").await, None);
-        let rk3568 = ffmpeg_failing(dir.path(), "*s=3840x2160*");
-        assert_eq!(rkmpp_max_size(&rk3568, "h264_rkmpp").await, Some((1920, 1080)));
-        let small = ffmpeg_failing(dir.path(), "*s=3840x2160*|*s=1920x1080*");
-        assert_eq!(rkmpp_max_size(&small, "h264_rkmpp").await, Some((320, 240)));
+        let sizes = |fails: &str| {
+            let ffmpeg = ffmpeg_failing(dir.path(), fails);
+            async move { rkmpp_max_sizes(&ffmpeg, "h264_rkmpp").await }
+        };
+        assert_eq!(sizes("*s=7680x4320*").await, []);
+        assert_eq!(sizes("*s=3840x2160*").await, [(1920, 1080), (1080, 1920)]);
+        assert_eq!(sizes("*s=3840x2160*|*s=1080x1920*").await, [(1920, 1080)]);
+        assert_eq!(sizes("*s=3840x2160*|*s=1920x1080*|*s=1080x1920*").await, [(320, 240)]);
     }
 
     /// A size's test failing once, as MPP short of memory at boot may, is
@@ -1476,15 +1494,27 @@ mod tests {
     async fn rockchip_size_tests_failing_once_are_tried_again() {
         use std::os::unix::fs::PermissionsExt;
         let dir = crate::testing::tempdir();
-        let (path, mark) = (dir.path().join("ffmpeg-once"), dir.path().join("failed"));
-        let script = format!(
-            "#!/bin/sh\ncase \"$*\" in\n  *s=3840x2160*) [ -e '{0}' ] || {{ touch '{0}'; exit 1; }} ;;\nesac\nexit 0\n",
-            mark.display()
-        );
-        std::fs::write(&path, script).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        assert_eq!(rkmpp_max_size(&path, "hevc_rkmpp").await, None, "4K, at the second try");
+        let once = |size: &str, name: &str| {
+            let (path, mark) = (dir.path().join(format!("ffmpeg-{name}")), dir.path().join(format!("failed-{name}")));
+            let script = format!(
+                "#!/bin/sh\ncase \"$*\" in\n  *s={size}*) [ -e '{0}' ] || {{ touch '{0}'; exit 1; }} ;;\nesac\nexit 0\n",
+                mark.display()
+            );
+            std::fs::write(&path, script).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            (path, mark)
+        };
+        let (ffmpeg, mark) = once("3840x2160", "uhd");
+        assert_eq!(rkmpp_max_sizes(&ffmpeg, "hevc_rkmpp").await, [], "4K, at the second try");
         assert!(mark.exists());
+        let (ffmpeg, _) = once("1080x1920", "portrait");
+        let ffmpeg = {
+            // 4K failing every time, portrait once.
+            let script = std::fs::read_to_string(&ffmpeg).unwrap().replace("esac", "  *s=3840x2160*) exit 1 ;;\nesac");
+            std::fs::write(&ffmpeg, script).unwrap();
+            ffmpeg
+        };
+        assert_eq!(rkmpp_max_sizes(&ffmpeg, "hevc_rkmpp").await, [(1920, 1080), (1080, 1920)]);
     }
 
     #[test]
@@ -1496,7 +1526,7 @@ mod tests {
             accel,
             main10,
             low_power: false,
-            max_size: None,
+            max_sizes: Vec::new(),
         };
         // As detection lists them: hardware first, Rockchip's HEVC 8-bit only.
         let ff = Ffmpeg {
@@ -1640,7 +1670,7 @@ mod tests {
             accel,
             main10: false,
             low_power: false,
-            max_size: None,
+            max_sizes: Vec::new(),
         }
     }
 
