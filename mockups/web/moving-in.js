@@ -82,7 +82,7 @@
   if (params.get('moving') === 'plan') { Object.assign(M, { state: 'planning', looked: true, forgot: false }); mock.confirmed = true; }
   if (params.get('moving') === 'running') { Object.assign(M, { state: 'running', scene: 'going', at: 4 }); mock.confirmed = true; }
   if (params.has('moving')) { params.delete('moving'); history.replaceState(null, '', location.pathname + (params.size ? '?' + params : '') + location.hash); }
-  const save = () => { try { const { flash, ...kept } = M; sessionStorage.setItem('bosh-moving', JSON.stringify(kept)); } catch {} };
+  const save = () => { try { const { flash, ...kept } = M; kept.typed = Object.fromEntries(Object.entries(M.typed).filter(([k]) => !/pin/.test(k))); sessionStorage.setItem('bosh-moving', JSON.stringify(kept)); } catch {} };
   const typed = id => esc(M.typed[id] || '');
 
   const at = '#settings/moving-in';
@@ -302,11 +302,12 @@
     const left = [...LIBS.filter(l => M.off[l.id] || fateOf(l) === 'ask').map(l => `${esc(l.name)}${fateOf(l) === 'ask' && !M.off[l.id] ? ": Bosh doesn't know where its folder is" : ', left out'}`), 'Photos: Bosh has no photos', ...PEOPLE.filter(p => !c.people.includes(p)).map(p => `${esc(p.name)}${M.becomes[p.id] === 'out' ? ', left out' : `: Plex asks for ${esc(p.name)}'s PIN`}`), `${and(FRIENDS)}: friends, not Home`];
     // Moving in again: after a finished move it catches up; after a stopped one it picks up.
     const again = M.catching, pickUp = again && M.state === 'running';
+    const still = RUN.slice(M.at);
     const comes = pickUp ? [
-      ['mvPlayed', "Robin's and Kids' watch history, which hadn't come yet"],
-      ['mvStack', 'Then collections and playlists, matches and edits, labels and markers, and recording rules'],
+      M.at <= 4 ? ['mvPlayed', "Robin's and Kids' watch history, which hadn't come yet"] : null,
+      ['mvStack', (M.at <= 4 ? 'Then ' : 'Still to do: ') + and(still.filter(s => s.id !== 'history').map(s => s.name.toLowerCase())).replace(/, labels, dates added and markers/, ', labels, dates added and markers,')],
       ['mvTag', 'What came before the stop stays, and nothing comes twice'],
-    ] : again ? [
+    ].filter(Boolean) : again ? [
       ['mvPlayed', '38 plays and 6 newly watched since November 23, and 4 resume points further on'],
       ['mvStack', '1 new playlist (Alex: Rainy Sunday), and 3 titles added to Plex collections'],
       ['mvPen', '2 posters chosen in Plex since'],
@@ -321,14 +322,14 @@
     ].filter(Boolean);
     const time = newLibs.length ? `About 40 minutes, most of it reading ${and(newLibs.map(l => esc(l.name)))}'s files. What everyone watched in the libraries already here comes over in the first few minutes.` : 'About 15 minutes.';
     return `${A.areaHead('moving-in', { title: pickUp ? 'Pick up the move' : again ? 'Catch up with Plex' : 'Check, then move in', back: [at, 'Moving in'] })}${again ? '' : stepper('check')}${flash()}${forgotNotice()}
-      <p class="area-sub mv-lede">${pickUp ? `It stopped at 3:36 PM, on watch history. Your choices hold.` : again ? `What's new on ${esc(PLEX.name)} since you moved in on November 23. Your earlier choices hold.` : `What Bosh found on ${esc(PLEX.name)}, before anything is written.`}</p>
+      <p class="area-sub mv-lede">${pickUp ? `It stopped at 3:36 PM, on ${esc(RUN[M.at].name.toLowerCase())}. Your choices hold.` : again ? `What's new on ${esc(PLEX.name)} since you moved in on November 23. Your earlier choices hold.` : `What Bosh found on ${esc(PLEX.name)}, before anything is written.`}</p>
       <section class="mv-sum" aria-labelledby="mv-comes-h"><h2 id="mv-comes-h">${pickUp ? 'Still to come' : again ? 'New since last time' : 'Comes over'}</h2>
         <ul class="mv-sum-list">${comes.map(([i, t]) => `<li>${svg(i)}<span>${t}</span></li>`).join('')}</ul></section>
       ${again ? '' : `<section class="mv-sum" aria-labelledby="mv-stays-h"><h2 id="mv-stays-h">Stays behind</h2>
         <ul class="mv-sum-list quiet">${left.map(t => `<li>${svg('minus')}<span>${t}</span></li>`).join('')}</ul></section>`}
       <section class="mv-first" aria-labelledby="mv-first-h"><h2 id="mv-first-h" class="adm-sr">What happens</h2>
         <ul class="mv-sum-list">
-          ${pickUp ? '' : `<li>${svg('mvArchive')}<span><strong>Bosh backs up this server first</strong>, in a minute or so, so ${again ? 'this' : 'the move'} can be undone.</span></li>`}
+          ${again ? '' : `<li>${svg('mvArchive')}<span><strong>Bosh backs up this server first</strong>, in a minute or so, so the move can be undone.</span></li>`}
           <li>${svg('shield')}<span><strong>Plex isn't changed.</strong> Bosh only reads it, and it keeps playing for everyone while the move runs.</span></li>
           <li>${svg('clock')}<span>${pickUp ? 'About 12 minutes.' : again ? 'About 2 minutes.' : time} Closing this page doesn't stop it, and a restart doesn't lose it.</span></li>
         </ul></section>
@@ -489,8 +490,8 @@
   function signedIn({ looked = true } = {}) {
     const resume = M.resume; M.resume = false;
     if (resume) { M.scene = 'going'; M.flash = 'Signed in with Plex again. The move goes on from where it was.'; save(); go(at); return; }
+    if (M.catching) { M.forgot = false; save(); go(`${at}/plan/check`); return; }
     if (M.forgot) { M.forgot = false; M.flash = 'Signed in with Plex again. Your choices are kept.'; save(); go(`${at}/plan/check`); A.say(M.flash); return; }
-    if (M.catching) { save(); go(`${at}/plan/check`); return; }
     M.state = 'planning'; M.server = 'ds920';
     if (!looked) { M.looked = false; save(); go(`${at}/plan/libraries`); return; }
     save(); go(`${at}/server`);
@@ -503,14 +504,15 @@
     if (sub !== 'connect') M.resume = false;
     if (M.catching && sub !== 'connect' && !(sub === 'plan' && sub2 === 'check')) M.catching = false;
     save();
-    if (jumpTo && sub === 'report') { const el = document.getElementById(jumpTo); jumpTo = ''; el?.scrollIntoView(); el?.querySelector('h2')?.setAttribute('tabindex', '-1'); el?.querySelector('h2')?.focus({ preventScroll: true }); }
+    // After index.html's hashchange handler, which scrolls to the top and focuses main.
+    if (jumpTo && sub === 'report') { const id = jumpTo; jumpTo = ''; setTimeout(() => { const el = document.getElementById(id), h = el?.querySelector('h2'); el?.scrollIntoView(); h?.setAttribute('tabindex', '-1'); h?.focus({ preventScroll: true }); }); }
     // Plex's window answers after a moment (the mock's choice of how).
     if (sub === 'connect' && !sub2) timer = A.later(() => {
       if (!location.hash.startsWith(`${at}/connect`)) return;
       if (M.signin === 'refused' || M.signin === 'unreachable') { go(`${at}/connect/${M.signin}`); return; }
       signedIn();
     }, 1800);
-    if (sub === 'plan' && M.state !== 'never' && M.state !== 'running' && !M.looked) timer = A.later(() => {
+    if (sub === 'plan' && !M.catching && M.state !== 'never' && M.state !== 'running' && !M.looked) timer = A.later(() => {
       if (!location.hash.startsWith(`${at}/plan`)) return;
       M.looked = true; save(); route(); A.say(`Found 7 libraries and 5 people on ${PLEX.name}.`);
     }, 1800);
@@ -552,7 +554,7 @@
     if (t.closest('[data-mv-trynow]')) { const b = t.closest('[data-mv-trynow]'); b.innerHTML = `${svg('busy', 'spin')}Asking Plex…`; b.setAttribute('aria-disabled', 'true'); A.later(() => { M.scene = 'going'; M.flash = 'Plex answered. The move goes on from where it was.'; save(); redraw('h1'); }, 900); return; }
     if (t.closest('[data-mv-again]')) { M.catching = true; save(); go(`${at}/connect`); return; }
     // Undoing is restoring the backup made first, with the question every restore asks.
-    if (t.closest('[data-mv-undo]')) { go('#settings/backups'); window.boshAreas.backups?.restore('b-1123m'); return; }
+    if (t.closest('[data-mv-undo]')) { addEventListener('hashchange', () => setTimeout(() => window.boshAreas.backups?.restore('b-1123m')), { once: true }); go('#settings/backups'); return; }
     const jump = t.closest('[data-mv-jump]');
     if (jump) { const el = document.getElementById(jump.dataset.mvJump); el?.scrollIntoView(); const h = el?.querySelector('h2'); h?.setAttribute('tabindex', '-1'); h?.focus({ preventScroll: true }); return; }
     const to = t.closest('[data-mv-jump-to]');
@@ -608,7 +610,7 @@
       const b = f.querySelector('.btn'); b.innerHTML = `${svg('busy', 'spin')}Checking…`; b.setAttribute('aria-disabled', 'true');
       A.later(() => {
         if (input.value === '0000') { b.textContent = 'Check with Plex'; b.removeAttribute('aria-disabled'); return bad(input, `Plex says that isn't ${PEOPLE.find(p => p.id === id).name}'s PIN.`); }
-        M.pins[id] = 'checked'; save(); redraw(`[data-mv-pin-clear="${id}"]`);
+        M.pins[id] = 'checked'; delete M.typed[`mv-pin-${id}`]; save(); redraw(`[data-mv-pin-clear="${id}"]`);
       }, 800);
     }
   });
@@ -686,8 +688,8 @@
     if (v === 'planning') Object.assign(M, { state: 'planning', looked: true, forgot: false, again: false, signin: M.signin === 'none' ? 'works' : M.signin });
     if (v === 'looking') Object.assign(M, { state: 'planning', looked: false, forgot: false, again: false });
     if (v === 'forgot') Object.assign(M, { state: 'planning', looked: true, forgot: true, again: false });
-    if (v === 'running') Object.assign(M, { state: 'running', scene: group.querySelector('#mv-mock-run').value, at: Number(group.querySelector('#mv-mock-at').value) });
-    if (v.startsWith('done')) Object.assign(M, { state: 'done', done: v === 'done-clean' ? 'clean' : 'problems', again: v === 'done-again' });
+    if (v === 'running') Object.assign(M, { forgot: false, state: 'running', scene: group.querySelector('#mv-mock-run').value, at: Number(group.querySelector('#mv-mock-at').value) });
+    if (v.startsWith('done')) Object.assign(M, { forgot: false, state: 'done', done: v === 'done-clean' ? 'clean' : 'problems', again: v === 'done-again' });
     if (v === 'again') Object.assign(M, { state: 'done', done: 'clean', looked: true, forgot: false, again: false, catching: true });
     save();
     if (location.hash === a.getAttribute('href')) { e.preventDefault(); route(); }
