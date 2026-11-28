@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use live::Seeing;
-use live::tuning::{Busy, ChannelRow, EndReason, Gone, Plays, TuneError, Tuning, Viewer, Watch};
+use live::tuning::{Busy, ChannelRow, EndReason, Ending, Gone, Plays, TuneError, Tuning, Viewer, Watch};
 use playback::{Client, ClientKind, PlayState, StopNote};
 use tokio::sync::{broadcast, mpsc};
 use tokio_util::sync::CancellationToken;
@@ -156,6 +156,10 @@ pub enum StopReason {
     Recording { channel: String },
     /// The profile may no longer watch the channel.
     NotAllowed,
+    /// It changed channel on the device, and the channel it changed to
+    /// didn't start: the device is stopped rather than left on a stream
+    /// that no longer plays.
+    ChangeFailed { to: String },
 }
 
 impl StopReason {
@@ -168,6 +172,7 @@ impl StopReason {
             Self::Stopped(_) => "stopped",
             Self::Recording { .. } => "recording",
             Self::NotAllowed => "not_allowed",
+            Self::ChangeFailed { .. } => "change_failed",
         }
     }
 
@@ -265,6 +270,12 @@ impl Casting {
     /// Whether a newer cast than `cast_id` is starting on the device.
     fn newer_starting(&self, key: &str, cast_id: u64) -> bool {
         self.state().pending.get(key).is_some_and(|(id, _)| *id != cast_id)
+    }
+
+    /// The channel the cast of `session` is changing to on its device, while
+    /// it is.
+    fn changing_to(&self, session: Uuid) -> Option<String> {
+        self.state().changing.get(&session).cloned()
     }
 
     /// Whether a newer cast than `cast_id` plays on the device.
@@ -402,6 +413,9 @@ impl Casting {
             take_over: cast.take_over,
             replaces,
         };
+        // The device's own channel cast changing channel waits, should its
+        // media or viewer end meanwhile, to see whether this one plays.
+        let _changing = Changing::mark(self, replaces, &key, caster.profile, &channel.name);
         let watching = match tuning.watch(watch).await {
             Ok(watching) => watching,
             Err(TuneError::NoConnectionFree(busy)) => return Err(ChannelError::NoConnectionFree { channel, busy }),
@@ -593,6 +607,40 @@ impl Casting {
     }
 }
 
+/// A channel cast changing channel on its device, marked until the change
+/// plays or fails: its follower waits on it should the old one end
+/// meanwhile.
+struct Changing {
+    casting: Casting,
+    session: Option<Uuid>,
+}
+
+impl Changing {
+    /// Marks `replaces` changing to `to`, when it's `profile`'s channel cast
+    /// on the device of `key`.
+    fn mark(casting: &Casting, replaces: Option<Uuid>, key: &str, profile: Uuid, to: &str) -> Self {
+        let session = replaces.filter(|old| {
+            let mut state = casting.state();
+            let on_device = state.sessions.get(old).is_some_and(|live| {
+                live.channel.is_some() && live.device.key() == key && live.caster.profile == profile
+            });
+            if on_device {
+                state.changing.insert(*old, to.to_owned());
+            }
+            on_device
+        });
+        Changing { casting: casting.clone(), session }
+    }
+}
+
+impl Drop for Changing {
+    fn drop(&mut self) {
+        if let Some(old) = self.session {
+            self.casting.state().changing.remove(&old);
+        }
+    }
+}
+
 /// Follows a channel cast until it ends: its viewer kept while the device
 /// plays, commands passed on, and the device stopped when its viewer ends
 /// in Bosh, its caster told why.
@@ -621,6 +669,85 @@ enum Over {
     Left(StopReason, bool),
 }
 
+/// What a cast waiting on a newer one or its own change of channel is.
+struct Followed {
+    caster: Caster,
+    session: Uuid,
+    key: String,
+    cast_id: u64,
+}
+
+/// What a cast hears while it waits.
+struct Waiting<'a> {
+    endings: &'a mut broadcast::Receiver<Ending>,
+    commands: &'a mut mpsc::Receiver<Control>,
+    commanded: &'a mut bool,
+}
+
+/// How waiting on a newer cast, or on the cast's own change of channel,
+/// came out.
+enum Settled {
+    /// Stopped or superseded meanwhile.
+    Over(Over),
+    /// Its viewer ended meanwhile, by other than its change.
+    Ended(Gone),
+    /// The newer cast plays.
+    Newer,
+    /// Nothing newer plays: the channel it was changing to, if it was, and
+    /// whether its viewer has ended.
+    Failed { to: Option<String>, ended: bool },
+}
+
+/// Waits until no newer cast is starting on the device and the cast's own
+/// change of channel, if any, has played or failed: its viewer kept, and a
+/// stop or its ending heard, meanwhile.
+async fn settle(
+    casting: &Casting,
+    tuning: &Tuning,
+    f: &Followed,
+    superseded: &CancellationToken,
+    stop: &CancellationToken,
+    waiting: &mut Waiting<'_>,
+    mut ended: bool,
+) -> Settled {
+    let mut to = casting.changing_to(f.session);
+    let mut settle = tokio::time::interval(SETTLE_EVERY);
+    loop {
+        let changing = casting.changing_to(f.session);
+        if changing.is_some() {
+            to = changing;
+        } else if !casting.newer_starting(&f.key, f.cast_id) {
+            return if casting.newer_playing(&f.key, f.cast_id) {
+                Settled::Newer
+            } else {
+                Settled::Failed { to, ended }
+            };
+        }
+        tokio::select! {
+            biased;
+            () = superseded.cancelled() => return Settled::Over(Over::Superseded),
+            () = stop.cancelled() => return Settled::Over(Over::Stopped),
+            ending = waiting.endings.recv() => match ending {
+                // Its change took its place: it waits on, ended.
+                Ok(ending) if ending.session == f.session && ending.reason == EndReason::Replaced && to.is_some() => ended = true,
+                Ok(ending) if ending.session == f.session => return Settled::Ended(Gone::Ended(ending.reason)),
+                Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+                Err(broadcast::error::RecvError::Closed) => return Settled::Over(Over::Why(StopReason::Lost, ended)),
+            },
+            command = waiting.commands.recv(), if *waiting.commanded => match command {
+                Some(Control::Stop) => return Settled::Over(Over::Stopped),
+                Some(_) => {}
+                None => *waiting.commanded = false,
+            },
+            _ = settle.tick() => {
+                if !ended && let Err(gone) = tuning.keep(f.caster.profile, f.session, None) {
+                    return Settled::Ended(gone);
+                }
+            }
+        }
+    }
+}
+
 impl ChannelFollowing {
     async fn follow(
         self,
@@ -631,6 +758,7 @@ impl ChannelFollowing {
         stop: CancellationToken,
     ) {
         let ChannelFollowing { casting, tuning, caster, session, device, channel, cast_id } = self;
+        let following = Followed { caster, session, key: device.key(), cast_id };
         let mut endings = tuning.endings();
         let mut ask = tokio::time::interval(ASK_EVERY);
         player.ask_volume().await;
@@ -654,6 +782,20 @@ impl ChannelFollowing {
                     break Over::Stopped;
                 }
                 ending = endings.recv() => match ending {
+                    // Replaced by its own change of channel, which hasn't
+                    // played yet: whether it does says what this one was.
+                    Ok(ending) if ending.session == session && ending.reason == EndReason::Replaced
+                        && casting.changing_to(session).is_some() =>
+                    {
+                        let mut waiting = Waiting { endings: &mut endings, commands: &mut commands, commanded: &mut commanded };
+                        break match settle(&casting, &tuning, &following, &superseded, &stop, &mut waiting, true).await {
+                            Settled::Over(over) => over,
+                            Settled::Ended(gone) => ended_why(gone),
+                            Settled::Newer => Over::Superseded,
+                            Settled::Failed { to: Some(to), .. } => Over::Why(StopReason::ChangeFailed { to }, true),
+                            Settled::Failed { to: None, .. } => Over::Why(StopReason::Lost, true),
+                        };
+                    }
                     Ok(ending) if ending.session == session => {
                         break ended_why(Gone::Ended(ending.reason));
                     }
@@ -696,40 +838,17 @@ impl ChannelFollowing {
                     // as it loads: once it plays, it takes the device; should
                     // it not, this one was lost.
                     Some(Event::Ended(_)) | None => {
-                        let key = device.key();
-                        // Its viewer kept, and a stop or its ending heard, meanwhile.
-                        let mut settle = tokio::time::interval(SETTLE_EVERY);
-                        let waited = loop {
-                            if !casting.newer_starting(&key, cast_id) {
-                                break None;
-                            }
-                            tokio::select! {
-                                biased;
-                                () = superseded.cancelled() => break Some(Over::Superseded),
-                                () = stop.cancelled() => break Some(Over::Stopped),
-                                ending = endings.recv() => match ending {
-                                    Ok(ending) if ending.session == session => break Some(ended_why(Gone::Ended(ending.reason))),
-                                    Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
-                                    Err(broadcast::error::RecvError::Closed) => break Some(Over::Why(StopReason::Lost, false)),
-                                },
-                                command = commands.recv(), if commanded => match command {
-                                    Some(Control::Stop) => break Some(Over::Stopped),
-                                    Some(_) => {}
-                                    None => commanded = false,
-                                },
-                                _ = settle.tick() => {
-                                    if let Err(gone) = tuning.keep(caster.profile, session, None) {
-                                        break Some(ended_why(gone));
-                                    }
-                                }
-                            }
-                        };
-                        break match waited {
+                        let mut waiting = Waiting { endings: &mut endings, commands: &mut commands, commanded: &mut commanded };
+                        break match settle(&casting, &tuning, &following, &superseded, &stop, &mut waiting, false).await {
+                            Settled::Over(over) => over,
                             // Its media has ended: the device is left, not stopped.
-                            Some(Over::Why(reason, ended)) => Over::Left(reason, ended),
-                            Some(over) => over,
-                            None if casting.newer_playing(&key, cast_id) => Over::Superseded,
-                            None => Over::Left(StopReason::Lost, false),
+                            Settled::Ended(gone) => match ended_why(gone) {
+                                Over::Why(reason, ended) => Over::Left(reason, ended),
+                                over => over,
+                            },
+                            Settled::Newer => Over::Superseded,
+                            Settled::Failed { to: Some(to), ended } => Over::Left(StopReason::ChangeFailed { to }, ended),
+                            Settled::Failed { to: None, ended } => Over::Left(StopReason::Lost, ended),
                         };
                     }
                 },

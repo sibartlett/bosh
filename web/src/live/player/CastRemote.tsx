@@ -666,9 +666,9 @@ function StoppedCard(props: {
         : stopped.by ? t("cast.stopped.takenOverBy", { by: stopped.by }) : t("cast.stopped.takenOverSomeone");
       const line = stopped.taken_channel
         ? stopped.by_you
-          ? t("cast.stopped.takenOverLineYou", { device, channel: stopped.taken_channel })
-          : t("cast.stopped.takenOverLineBy", { device, by: stopped.by ?? t("busy.someone"), channel: stopped.taken_channel })
-        : t("cast.stopped.takenOverLine", { device });
+          ? t("cast.stopped.takenOverLineYou", { name, device, channel: stopped.taken_channel })
+          : t("cast.stopped.takenOverLineBy", { name, device, by: stopped.by ?? t("busy.someone"), channel: stopped.taken_channel })
+        : t("cast.stopped.takenOverLine", { name, device });
       return (
         <Card icon="swap" title={title} pill={props.pill}>
           <p>{line}</p>
@@ -724,6 +724,21 @@ function StoppedCard(props: {
           </div>
         </Card>
       );
+    case "change_failed": {
+      const to = stopped.changed_to ?? t("cast.stopped.anotherChannel");
+      return (
+        <Card icon="offline" title={t("cast.stopped.changeFailed", { to, device })} pill={props.pill}>
+          <p>{t("cast.stopped.changeFailedLine", { name, device, to })}</p>
+          <div className="p-card-actions">
+            <button type="button" className="p-action p-first" onClick={props.onAgain}>
+              <PIcon name="cast" />
+              {t("cast.stopped.watchOn", { channel: channelLabel(stopped.channel), device })}
+            </button>
+            {guide}
+          </div>
+        </Card>
+      );
+    }
     case "recording":
       return (
         <EndedCard

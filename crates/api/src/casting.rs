@@ -635,6 +635,9 @@ pub(crate) async fn send_stops(
             cast::StopReason::Recording { channel } => {
                 data.insert("taken_channel".into(), channel.into());
             }
+            cast::StopReason::ChangeFailed { to } => {
+                data.insert("changed_to".into(), to.into());
+            }
             cast::StopReason::Stopped(note) => {
                 data.insert("stopped_by".into(), note.by.into());
                 data.insert("message".into(), note.message.into());

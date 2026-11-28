@@ -1837,15 +1837,21 @@ the device plays from live with no pause or seek. The mock's **Live TV
   - **taken over**: by whoever may take it, which, from an administrator,
     is only themselves elsewhere: "You took over the connection on the
     Living Room TV" ("Simon took over the connection" to anyone else),
-    "Kitchen TV stopped. You're watching Cinema Classics there…", Watch
-    7.1 Seven on Kitchen TV and The guide;
+    "Seven stopped on Kitchen TV, because you took its connection for
+    Cinema Classics.", Watch 7.1 Seven on Kitchen TV and The guide;
   - **taken back**: "The channel's provider needed the connection", no
     one at the source named, Choose another channel and The guide;
   - **off air**: "Racing Live went off air", Next channel on Kitchen TV
     and The guide;
   - **the device lost** (turned off, another app took its screen, nothing
     fetched for 45 seconds): "Kitchen TV stopped playing", "Bosh lost
-    touch with it…", Play on Kitchen TV again, Watch here and The guide.
+    touch with it…", Play on Kitchen TV again, Watch here and The guide;
+  - **a change of channel that didn't start**, where its one connection
+    had gone to the new channel: "Nine didn't start on Kitchen TV",
+    "Seven stopped on Kitchen TV: its connection went to Nine, which
+    didn't start, so the device was stopped.", Watch 7.1 Seven on Kitchen
+    TV and The guide. Casting's row says "Nine didn't start, and it
+    couldn't go back".
 
   Casting's Now playing keeps the row, "Stopped · You took over its
   connection on the Living Room TV" in `caution`, wrapping, never cut, with a Dismiss ×, until it's dismissed or the

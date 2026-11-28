@@ -144,8 +144,9 @@ pub enum EventType {
     /// `taken_channel`, and `taken_on`, the device, when it's by them),
     /// `taken_back`, `off_air`, `lost` (turned off,
     /// another app took it, or nothing fetched), `stopped` (with
-    /// `stopped_by` and `message`), `recording` (with `taken_channel`) or
-    /// `not_allowed`. The web client's remote says why.
+    /// `stopped_by` and `message`), `recording` (with `taken_channel`),
+    /// `not_allowed`, or `change_failed` (with `changed_to`: the channel it
+    /// changed to didn't start, and the device is stopped). The web client's remote says why.
     CastStopped,
     /// A recording started, ended or was deleted (to its profile and the
     /// administrators): its `recording` id and `state` (`recording`,

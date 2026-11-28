@@ -32,6 +32,8 @@ export function stoppedWhy(stopped: CastStopped, t: (key: string, options?: Reco
     case "off_air":
     case "not_allowed":
       return t(`devices.channel.why.${stopped.reason}`, { name: stopped.channel.name });
+    case "change_failed":
+      return stopped.changed_to ? t("devices.channel.why.change_failed", { to: stopped.changed_to }) : t("devices.channel.why.other");
     case "stopped":
       return stopped.stopped_by ? t("devices.channel.why.stopped", { by: stopped.stopped_by }) : t("devices.channel.why.other");
     default:

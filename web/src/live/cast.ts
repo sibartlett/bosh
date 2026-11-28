@@ -150,10 +150,12 @@ export interface CastStopped {
   device: string;
   device_name: string;
   channel: CastChannel;
-  reason: "taken_over" | "taken_back" | "off_air" | "lost" | "stopped" | "recording" | "not_allowed" | string;
+  reason: "taken_over" | "taken_back" | "off_air" | "lost" | "stopped" | "recording" | "not_allowed" | "change_failed" | string;
   by?: string | null;
   by_you?: boolean;
   taken_channel?: string | null;
+  /** The channel it changed to, which didn't start (`change_failed`). */
+  changed_to?: string | null;
   /** The device it was taken on, when it was by this profile. */
   taken_on?: string | null;
   stopped_by?: string | null;

@@ -208,8 +208,9 @@ test("no connection free for the device: its card, and one Take over casts at on
 });
 
 test.each([
-  [{ reason: "taken_over", by: "Simon", by_you: false, taken_channel: "Cinema Classics" }, "Simon took over the connection", "Kitchen TV stopped. Simon is watching Cinema Classics there.", "Watch 101 Seven on Kitchen TV"],
-  [{ reason: "taken_over", by: "Sam", by_you: true, taken_channel: "Cinema Classics", taken_on: "Living Room TV" }, "You took over the connection on Living Room TV", "Kitchen TV stopped. You're watching Cinema Classics there.", "Watch 101 Seven on Kitchen TV"],
+  [{ reason: "taken_over", by: "Simon", by_you: false, taken_channel: "Cinema Classics" }, "Simon took over the connection", "Seven stopped on Kitchen TV, because Simon took its connection for Cinema Classics.", "Watch 101 Seven on Kitchen TV"],
+  [{ reason: "taken_over", by: "Sam", by_you: true, taken_channel: "Cinema Classics", taken_on: "Living Room TV" }, "You took over the connection on Living Room TV", "Seven stopped on Kitchen TV, because you took its connection for Cinema Classics.", "Watch 101 Seven on Kitchen TV"],
+  [{ reason: "change_failed", changed_to: "Nine" }, "Nine didn't start on Kitchen TV", "Seven stopped on Kitchen TV: its connection went to Nine, which didn't start, so the device was stopped.", "Watch 101 Seven on Kitchen TV"],
   [{ reason: "taken_back" }, "The channel's provider needed the connection", "Kitchen TV stopped. Seven came from a server that shares its channels with this one, and it needed the connection for its own home. No other feed of Seven is free.", "Choose another channel"],
   [{ reason: "off_air" }, "Seven went off air", "Kitchen TV stopped, as none of Seven's feeds is playing.", "Next channel on Kitchen TV"],
   [{ reason: "lost" }, "Kitchen TV stopped playing", "Bosh lost touch with it: it may have been turned off, or another app took over its screen. Seven is still on.", "Play on Kitchen TV again"],
@@ -254,7 +255,7 @@ test("the cast menu lists the channel with channel up, down and Stop, says why a
   const menu = await screen.findByRole("dialog", { name: "Casting and remote control" });
   expect(await within(menu).findByRole("link", { name: /^Open the remote for Kitchen TV/ })).toBeTruthy();
   expect(within(menu).getAllByText("101 Seven", { exact: false }).length).toBeGreaterThan(0);
-  await userEvent.click(within(menu).getByRole("button", { name: "Channel up on Kitchen TV" }));
+  await userEvent.click(within(menu).getByRole("button", { name: /^Channel up on Kitchen TV/ }));
   expect(await within(menu).findByText(/No connection free for Nine, so Kitchen TV stays on Seven\./)).toBeTruthy();
   expect(within(menu).getByRole("link", { name: "Who's using them" }).getAttribute("href")).toBe("/live/watch/ch102?on=t-kitchen");
   await userEvent.click(within(menu).getByRole("button", { name: "Stop Seven on Kitchen TV" }));
@@ -390,4 +391,18 @@ test("in the player's cast panel, the device Play goes to already takes the chan
   await userEvent.click(within(panel).getByRole("button", { name: /Kitchen TV/ }));
   await waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/cast/channel")).toBe(true));
   expect(at.current).toBe("/live/watch/ch101?on=t-kitchen");
+});
+
+test("a change of channel that didn't start, its connection gone, leaves a stopped row saying so", async () => {
+  const sockets = remoteSockets();
+  const stream = events();
+  signedIn();
+  start("/live");
+  const socket = await connected(sockets, [playing(kitchen), den]);
+  await userEvent.click(await screen.findByRole("button", { name: "Casting and remote control" }));
+  const menu = await screen.findByRole("dialog", { name: "Casting and remote control" });
+  await vi.waitFor(() => expect(stream.opened.length).toBeGreaterThan(0));
+  stream.send("cast_stopped", { session: "c1", device: "t-kitchen", device_name: "Kitchen TV", channel: seven, reason: "change_failed", changed_to: "Nine" });
+  socket.say({ type: "target", target: kitchen });
+  expect(await within(menu).findByText("Stopped · Nine didn't start, and it couldn't go back")).toBeTruthy();
 });

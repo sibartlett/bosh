@@ -106,7 +106,8 @@
         "stopped": "Stopped by {{by}}",
         "recording": "A recording needed its connection",
         "not_allowed": "{{name}} isn't allowed now",
-        "other": "It stopped"
+        "other": "It stopped",
+        "change_failed": "{{to}} didn't start, and it couldn't go back"
       },
       "upTo": "Channel up on {{name}}: {{channel}}",
       "downTo": "Channel down on {{name}}: {{channel}}",

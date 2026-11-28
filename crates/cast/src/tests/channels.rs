@@ -236,10 +236,18 @@ impl Setup {
 
     /// A fake Cast device the server finds.
     async fn device(&self) -> (Found, Sent, super::cast_device::Say) {
-        let (address, sent, say, _) = fake_device().await;
+        let (tv, sent, say, _) = self.device_and_knobs().await;
+        (tv, sent, say)
+    }
+
+    /// A device, with what it does set by the test.
+    async fn device_and_knobs(
+        &self,
+    ) -> (Found, Sent, super::cast_device::Say, std::sync::Arc<super::cast_device::Knobs>) {
+        let (address, sent, say, knobs) = fake_device().await;
         let tv = Found { name: "Kitchen TV".into(), ..cast_device(address, "Chromecast") };
         self.seen.devices.lock().unwrap().push(tv.clone());
-        (tv, sent, say)
+        (tv, sent, say, knobs)
     }
 
     /// `who` watching `channel` in a browser of theirs.
@@ -582,4 +590,27 @@ async fn at_its_streams_limit_a_channel_cast_to_another_device_moves_there() {
     next(&mut kitchen_sent, "STOP").await;
     s.casts_become(1).await;
     assert_eq!(s.tuning.sessions_of(ALEX.profile).len(), 1);
+}
+
+#[tokio::test]
+async fn a_change_of_channel_on_one_connection_that_doesnt_start_stops_the_device_and_says_why() {
+    let s = setup().await;
+    s.provider("Antenna", &["Alpha", "Bravo"], 1).await;
+    let alpha = s.channel("Alpha").await;
+    let (tv, mut sent, _say, knobs) = s.device_and_knobs().await;
+    let mut told = s.casting.channels_stopped();
+    let first = s.cast(&sam(), &tv, alpha).await.unwrap();
+    next(&mut sent, "LOAD").await;
+
+    // Up to Bravo takes Alpha's one connection, and the device refuses it.
+    knobs.refuse.store(1, std::sync::atomic::Ordering::SeqCst);
+    assert!(s.casting.step_channel(sam(), &tv.key(), true, None).await.is_err());
+    let stop = stopped(&mut told).await;
+    assert_eq!(stop.session, first.session);
+    assert_eq!(stop.reason, StopReason::ChangeFailed { to: "Bravo".into() });
+    assert_eq!(stop.channel.name, "Alpha");
+    // Not left on a stream that no longer plays.
+    next(&mut sent, "STOP").await;
+    s.casts_become(0).await;
+    assert!(s.tuning.sessions_of(SAM.profile).is_empty());
 }

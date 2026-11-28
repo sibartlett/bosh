@@ -247,6 +247,12 @@ A cast is a playback session like any other
   connection.
 - A connection taken back or taken over stops the device, and the caster's
   web client says why.
+- A change of channel that doesn't start, where the old channel's one
+  connection went to the new one, stops the device rather than leave it
+  on a stream that no longer plays, and the caster's web client says so.
+  The old channel isn't put back: its connection has gone, and a device
+  that refused one channel is as likely to refuse it again. With a
+  connection to spare the old channel never stopped, and plays on.
 
 As built (`crates/cast/src/channels.rs`; `POST /cast/channel` and
 `POST /cast/channel/step`, the `cast_stopped` event):
@@ -275,7 +281,9 @@ As built (`crates/cast/src/channels.rs`; `POST /cast/channel` and
   `taken_on`, the device, for the caller's own doing elsewhere), taken for a recording, the channel goes
   off air, an administrator stops it, the profile is no longer allowed,
   or the device is lost: it says it ended, it stops answering, or nothing
-  has fetched the stream for 45 seconds. `taken_back` is in the event for
+  has fetched the stream for 45 seconds. A change of channel that didn't
+  start, its old channel ended for it, stops the device as
+  `change_failed` (with `changed_to`). `taken_back` is in the event for
   when paired servers share Live TV (phase 2); nothing sends it yet.
 - Only the caster's profile sees the channel in the cast menu's targets,
   and only it can change channel or volume there.
