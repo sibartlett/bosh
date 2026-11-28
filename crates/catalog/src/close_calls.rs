@@ -9,7 +9,7 @@ use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
 
 use crate::matched::{CloseCall, MatchCandidate, owners_copies};
-use crate::{Catalog, CatalogError};
+use crate::{Catalog, CatalogError, Metadata, Written, now_ms};
 
 /// The most close calls the list reads; the rest are counted.
 pub const CLOSE_CALLS_AT_MOST: usize = 100;
@@ -119,29 +119,226 @@ impl Catalog {
     }
 }
 
-/// Keeps `close` as `work`'s close call, matched by `provider` at `now`.
+/// What settles a close call without the copy's runtime: decided again
+/// once the probe has read it ([`Catalog::close_calls_to_revisit`]).
+const WITHOUT_RUNTIME: [&str; 4] = ["votes", "popularity", "order", "year"];
+
+/// Keeps `close` as `work`'s close call, matched by `provider` at `now`,
+/// for a work searched for as `asked` (its title and year as its files'
+/// names say). One settled without the runtime while none of its copies
+/// has a duration is kept to decide again once one has.
 pub(crate) async fn record(
     tx: &mut Transaction<'static, Sqlite>,
     work: Uuid,
     provider: &str,
     close: &CloseCall,
+    asked: (&str, Option<i64>),
     now: i64,
 ) -> Result<(), CatalogError> {
     let chosen = close.chosen.to_json().to_string();
     let runners_up = Value::Array(close.runners_up.iter().map(MatchCandidate::to_json).collect()).to_string();
+    let revisit = WITHOUT_RUNTIME.contains(&close.settled.as_str())
+        && !sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM copies WHERE work_id = ?1 AND duration IS NOT NULL) AS "x!: bool""#,
+            work
+        )
+        .fetch_one(&mut **tx)
+        .await?;
+    let (asked_title, asked_year) = asked;
     sqlx::query!(
-        "INSERT INTO match_close_calls (work_id, decided, provider, settled, chosen, runners_up)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+        "INSERT INTO match_close_calls (work_id, decided, provider, settled, chosen, runners_up, asked_title,
+             asked_year, revisit)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
          ON CONFLICT (work_id) DO UPDATE SET decided = excluded.decided, provider = excluded.provider,
-             settled = excluded.settled, chosen = excluded.chosen, runners_up = excluded.runners_up",
+             settled = excluded.settled, chosen = excluded.chosen, runners_up = excluded.runners_up,
+             asked_title = excluded.asked_title, asked_year = excluded.asked_year, revisit = excluded.revisit",
         work,
         now,
         provider,
         close.settled,
         chosen,
-        runners_up
+        runners_up,
+        asked_title,
+        asked_year,
+        revisit
     )
     .execute(&mut **tx)
     .await?;
     Ok(())
+}
+
+/// A close call to decide again, now its copy's runtime is known.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Revisit {
+    pub work: Uuid,
+    /// The work's revision as it was read.
+    pub revision: i64,
+    /// What it was searched for as: its title and year as its files'
+    /// names say.
+    pub title: String,
+    pub year: Option<i64>,
+    /// The provider matched, and its id for the candidate taken.
+    pub provider: String,
+    pub chosen: String,
+}
+
+/// What deciding a close call again found of the movie it was matched to.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Rechecked<'a> {
+    /// Nothing more is known: it stays as it is, not decided again.
+    Kept,
+    /// It's the same one: a sure match now (`None`, off the list), or a
+    /// close call still, as this one.
+    Confirmed(Option<&'a CloseCall>),
+}
+
+impl Catalog {
+    /// Of `library`'s movies, after `after` in the order of their ids, up to
+    /// `limit` close calls settled without the copy's runtime while the
+    /// probe was yet to read its files, which it now has: to decide again.
+    pub async fn close_calls_to_revisit(
+        &self,
+        library: Uuid,
+        after: Option<Uuid>,
+        limit: u32,
+    ) -> Result<Vec<Revisit>, CatalogError> {
+        let limit = i64::from(limit);
+        let rows = sqlx::query!(
+            r#"SELECT w.id AS "id!: Uuid", w.revision, c.asked_title AS "title!: String", c.asked_year, c.provider,
+                      c.chosen
+               FROM match_close_calls c JOIN works w ON w.id = c.work_id
+               JOIN library_works lw ON lw.work_id = w.id AND lw.library_id = ?1
+               WHERE c.revisit = 1 AND c.asked_title IS NOT NULL AND w.kind = 'movie' AND w.origin = 'provider'
+                 AND (?2 IS NULL OR w.id > ?2)
+                 AND EXISTS (SELECT 1 FROM copies p WHERE p.work_id = w.id AND p.duration IS NOT NULL)
+               ORDER BY w.id LIMIT ?3"#,
+            library,
+            after,
+            limit
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|row| {
+                let chosen =
+                    serde_json::from_str::<Value>(&row.chosen).ok().as_ref().and_then(MatchCandidate::from_json)?;
+                Some(Revisit {
+                    work: row.id,
+                    revision: row.revision,
+                    title: row.title,
+                    year: row.asked_year,
+                    provider: row.provider,
+                    chosen: chosen.id,
+                })
+            })
+            .collect())
+    }
+
+    /// Writes what deciding `work`'s close call again found, if the work is
+    /// still at `revision` and its close call still waits for it: `false`
+    /// if not (changed, fixed, or said to be right meanwhile).
+    pub async fn close_call_rechecked(
+        &self,
+        work: Uuid,
+        revision: i64,
+        rechecked: Rechecked<'_>,
+    ) -> Result<bool, CatalogError> {
+        let mut tx = self.db.write().await?;
+        if !to_revisit(&mut tx, work, revision).await? {
+            return Ok(false);
+        }
+        match rechecked {
+            Rechecked::Kept => {
+                sqlx::query!("UPDATE match_close_calls SET revisit = 0 WHERE work_id = ?1", work)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+            Rechecked::Confirmed(None) => {
+                sqlx::query!("DELETE FROM match_close_calls WHERE work_id = ?1", work).execute(&mut *tx).await?;
+            }
+            Rechecked::Confirmed(Some(close)) => {
+                let chosen = close.chosen.to_json().to_string();
+                let runners_up =
+                    Value::Array(close.runners_up.iter().map(MatchCandidate::to_json).collect()).to_string();
+                sqlx::query!(
+                    "UPDATE match_close_calls SET settled = ?2, chosen = ?3, runners_up = ?4, revisit = 0
+                     WHERE work_id = ?1",
+                    work,
+                    close.settled,
+                    chosen,
+                    runners_up
+                )
+                .execute(&mut *tx)
+                .await?;
+            }
+        }
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    /// Deciding `work`'s close call again, now its copy's runtime is known,
+    /// found another movie: the work becomes it, as matching would have
+    /// made it with the runtime known, if the work is still at `revision`
+    /// and its close call waits for it. Its ids and the provider's fields
+    /// are replaced (what the owner set stays), and `close` is kept as its
+    /// close call, or none when it's sure now. Not the owner's choice: a
+    /// work another already has an id of is left as it is, not decided
+    /// again, for the owner to check.
+    pub async fn rematch_close_call(
+        &self,
+        work: Uuid,
+        revision: i64,
+        provider: &str,
+        found: &Metadata,
+        close: Option<&CloseCall>,
+        asked: (&str, Option<i64>),
+    ) -> Result<Written, CatalogError> {
+        let now = now_ms(&self.context);
+        let mut tx = self.db.write().await?;
+        if !to_revisit(&mut tx, work, revision).await? {
+            return Ok(Written::Stale);
+        }
+        for (id_provider, value) in &found.ids {
+            let other = sqlx::query_scalar!(
+                r#"SELECT work_id AS "w!: Uuid" FROM work_ids
+                   WHERE provider = ?1 AND kind = 'movie' AND value = ?2 AND work_id != ?3"#,
+                id_provider,
+                value,
+                work
+            )
+            .fetch_optional(&mut *tx)
+            .await?;
+            if let Some(other) = other {
+                tracing::info!(%work, %other, "a close call decided again is another work's: kept for the owner");
+                sqlx::query!("UPDATE match_close_calls SET revisit = 0 WHERE work_id = ?1", work)
+                    .execute(&mut *tx)
+                    .await?;
+                tx.commit().await?;
+                return Ok(Written::KeptApart);
+            }
+        }
+        sqlx::query!("DELETE FROM work_ids WHERE work_id = ?1", work).execute(&mut *tx).await?;
+        sqlx::query!("DELETE FROM match_close_calls WHERE work_id = ?1", work).execute(&mut *tx).await?;
+        let seq = crate::next_seq(&mut tx).await?;
+        crate::matched::apply(&mut tx, &self.context, work, "movie", provider, found, true, seq, now).await?;
+        if let Some(close) = close {
+            record(&mut tx, work, provider, close, asked, now).await?;
+        }
+        tx.commit().await?;
+        Ok(Written::Matched)
+    }
+}
+
+/// Whether `work` is still at `revision`, matched, with a close call that
+/// waits to be decided again.
+async fn to_revisit(tx: &mut Transaction<'static, Sqlite>, work: Uuid, revision: i64) -> Result<bool, CatalogError> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM works w JOIN match_close_calls c ON c.work_id = w.id
+               WHERE w.id = ?1 AND w.revision = ?2 AND w.origin = 'provider' AND c.revisit = 1) AS "x!: bool""#,
+        work,
+        revision
+    )
+    .fetch_one(&mut **tx)
+    .await?)
 }

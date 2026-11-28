@@ -311,6 +311,70 @@ async fn a_tie_waits_for_the_probe_for_a_while() {
     assert_eq!(tmdb_of(&s, other).await.as_deref(), Some("1022796"), "by votes, then");
 }
 
+#[tokio::test]
+async fn a_close_call_settled_by_votes_is_decided_again_once_the_runtime_comes() {
+    let s = setup().await;
+    let disneys = s.add("Wish", Some(2023), &[]).await;
+    assert_eq!(s.run().await.held, 1);
+    // The probe comes after the wait: votes settle it, for now.
+    s.clock.advance(metadata::WAIT_FOR_PROBE);
+    assert_eq!(s.run().await.matched, 1);
+    assert_eq!(tmdb_of(&s, disneys).await.as_deref(), Some("1022796"));
+    let calls = s.catalog.close_calls(None).await.unwrap();
+    assert_eq!((calls.total, calls.items[0].call.settled.as_str()), (1, "votes"));
+    let asked = s.fake.requests();
+    assert_eq!(s.run().await, Matched::default(), "not before the probe has read it");
+    assert_eq!(s.fake.requests(), asked);
+
+    // Its file is the short film's length: it's that one, as it would have
+    // been with the runtime known.
+    probed(&s, disneys, 13).await;
+    let matched = s.run().await;
+    assert_eq!((matched.matched, matched.revisited), (1, 1), "{matched:?}");
+    assert_eq!(tmdb_of(&s, disneys).await.as_deref(), Some("1136496"));
+    let facts = s.catalog.work_facts(&[disneys]).await.unwrap().remove(&disneys).unwrap();
+    assert_eq!(facts.ids, vec![("tmdb".into(), "1136496".into())], "the ids are the new one's alone");
+    let calls = s.catalog.close_calls(None).await.unwrap();
+    let call = &calls.items[0].call;
+    assert_eq!(
+        (call.settled.as_str(), call.chosen.id.as_str(), call.chosen.runtime_agrees),
+        ("runtime", "1136496", Some(true))
+    );
+    let ruled_out = call.runners_up.iter().find(|c| c.id == "1022796").unwrap();
+    assert_eq!((ruled_out.runtime, ruled_out.runtime_agrees), (Some(95), Some(false)), "ruled out by its runtime");
+
+    // Decided once: not again.
+    let asked = s.fake.requests();
+    assert_eq!(s.run().await, Matched::default());
+    assert_eq!(s.fake.requests(), asked);
+}
+
+#[tokio::test]
+async fn a_close_call_the_runtime_agrees_with_stays_and_says_so() {
+    let s = setup().await;
+    let wish = s.add("Wish", Some(2023), &[]).await;
+    assert_eq!(s.run().await.held, 1);
+    s.clock.advance(metadata::WAIT_FOR_PROBE);
+    assert_eq!(s.run().await.matched, 1);
+    probed(&s, wish, 94).await;
+    let matched = s.run().await;
+    assert_eq!((matched.matched, matched.revisited), (0, 1), "{matched:?}");
+    assert_eq!(tmdb_of(&s, wish).await.as_deref(), Some("1022796"));
+    let calls = s.catalog.close_calls(None).await.unwrap();
+    assert_eq!(calls.items[0].call.settled, "runtime", "settled by its runtime now");
+
+    // One the owner says is right before the probe comes isn't decided again.
+    let other = s.add("Beast", Some(2026), &[]).await;
+    assert_eq!(s.run().await.held, 1);
+    s.clock.advance(metadata::WAIT_FOR_PROBE);
+    assert_eq!(s.run().await.matched, 1);
+    assert_eq!(tmdb_of(&s, other).await.as_deref(), Some("1180221"));
+    assert!(s.catalog.close_call_right(other).await.unwrap().is_some());
+    probed(&s, other, 146).await;
+    assert_eq!(s.run().await, Matched::default());
+    assert_eq!(tmdb_of(&s, other).await.as_deref(), Some("1180221"), "the owner's say stays");
+}
+
 /// Gives the work's copies a duration, as the probe would.
 async fn probed(s: &Setup, work: Uuid, minutes: i64) {
     let mut tx = s.db.write().await.unwrap();

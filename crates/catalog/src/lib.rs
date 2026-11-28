@@ -46,7 +46,7 @@ pub use attention::{
     LibraryCounts, LocationFacts, PROBLEMS_AT_MOST, ProblemFile, ProblemList, RetryProbe, WAITING_AT_MOST, Waiting,
     WaitingList,
 };
-pub use close_calls::{CLOSE_CALLS_AT_MOST, CloseCallList, Closed};
+pub use close_calls::{CLOSE_CALLS_AT_MOST, CloseCallList, Closed, Rechecked, Revisit};
 pub use edits::{ArtworkOption, EDITABLE, Edit, FieldValue, Replaced};
 pub use filtered::{GenreCount, WatchStatus, WorksFilter};
 pub use labels::{LABEL_AT_MOST, LABELS_AT_MOST, WorkChecked, clean_labels};

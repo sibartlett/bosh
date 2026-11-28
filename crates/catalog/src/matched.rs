@@ -95,6 +95,9 @@ pub struct MatchCandidate {
     pub votes: Option<i64>,
     /// Its runtime in minutes, where it was asked for.
     pub runtime: Option<i64>,
+    /// Whether that runtime is near the copy's duration, where both were
+    /// known when it was decided: one that isn't was ruled out by it.
+    pub runtime_agrees: Option<bool>,
 }
 
 /// How long a work's copies are, as far as the probe has read them.
@@ -164,6 +167,9 @@ impl MatchCandidate {
         if let Some(runtime) = self.runtime {
             entry.insert("runtime".into(), runtime.into());
         }
+        if let Some(agrees) = self.runtime_agrees {
+            entry.insert("runtime_agrees".into(), agrees.into());
+        }
         Value::Object(entry)
     }
 
@@ -200,6 +206,7 @@ impl MatchCandidate {
                 .collect(),
             votes: entry.get("votes").and_then(Value::as_i64),
             runtime: entry.get("runtime").and_then(Value::as_i64),
+            runtime_agrees: entry.get("runtime_agrees").and_then(Value::as_bool),
         })
     }
 }
@@ -432,7 +439,8 @@ impl Catalog {
                 let seq = next_seq(&mut tx).await?;
                 apply(&mut tx, &self.context, work.id, &work.kind, provider, found, false, seq, now).await?;
                 if let Some(close) = close {
-                    crate::close_calls::record(&mut tx, work.id, provider, close, now).await?;
+                    let asked = (work.title.as_str(), work.year);
+                    crate::close_calls::record(&mut tx, work.id, provider, close, asked, now).await?;
                 }
                 Written::Matched
             }

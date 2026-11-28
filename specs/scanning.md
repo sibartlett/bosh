@@ -509,7 +509,14 @@ A copy's work is decided by the first of these that answers:
   duration yet: a tie with a file the probe is yet to read (not tried, or
   to be tried again) waits for it, up to 30 minutes after that file's copy
   arrived, without asking the provider again meanwhile, then is settled
-  without the runtime. A `.strm` copy, probed at its first play, doesn't wait.
+  without the runtime. Settled so (by votes, popularity, the provider's
+  order, or taken by its title alone by the year), it's decided again
+  once the probe has read the copy, as it would have been with the
+  runtime known: the same movie stays (a sure match now, or a close call
+  settled by the runtime), and another is matched instead, unless another
+  work already has it (then it's left for the owner to check). A close
+  call the owner fixed or said is right isn't. A `.strm` copy, probed at
+  its first play, doesn't wait.
 - **Remakes and namesakes** ("Dune" 1984 and 2021) are told apart by the
   year. Without a year, the only candidate with the same title is taken;
   namesakes wait for a match unless the runtime singles one out, or one
@@ -634,7 +641,11 @@ match ([web.md](web.md#a-works-page)): `/metadata/candidates`,
   says one is right; they're kept apart from the attempts
   (`match_close_calls`), and Fix the match's write of a match chosen by
   hand clears the work's. Each candidate also keeps its vote count, and
-  its runtime where it was asked for.
+  its runtime where it was asked for, with whether it agreed with the
+  copy's (`runtime_agrees`): one it ruled out isn't counted among those
+  the votes, popularity or order were against, and shows its runtime as
+  what set it apart. A close call settled without the runtime keeps what
+  the work was searched for as, to be decided again.
 - **Shows**: Fix the match searches TMDB's shows (`kind=show` on
   `/metadata/candidates`) and takes a TheTVDB id too; choosing one
   fetches the show and writes its seasons over the match before (their

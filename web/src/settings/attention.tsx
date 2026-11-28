@@ -264,7 +264,10 @@ export function settledText(item: CloseCall): string {
 function settledHow(item: CloseCall): string {
   const { chosen, runners_up: others } = item;
   // Taken by its title alone, every year two or more off scores the same: those as far off as it went on.
-  const alike = others.filter((other) => other.score === chosen.score && (other.years_off ?? 0) === (chosen.years_off ?? 0));
+  // One the runtime ruled out never got as far as the votes.
+  const alike = others.filter(
+    (other) => other.score === chosen.score && (other.years_off ?? 0) === (chosen.years_off ?? 0) && other.runtime_agrees !== false,
+  );
   const shown = count(alike.length);
   switch (item.settled) {
     case "score":
@@ -342,7 +345,10 @@ function CloseCalls() {
 
 /** What tells a runner-up apart, by what settled the close call: its votes or runtime. */
 function runnerUpFact(item: CloseCall, candidate: Candidate): string | null {
-  if (item.settled === "runtime" && candidate.runtime != null) return translate("settings:attention.close.runtime", { minutes: candidate.runtime });
+  // Its runtime set it apart, whatever settled the rest.
+  if ((item.settled === "runtime" || candidate.runtime_agrees === false) && candidate.runtime != null) {
+    return translate("settings:attention.close.runtime", { minutes: candidate.runtime });
+  }
   if ((item.settled === "votes" || item.settled === "popularity" || item.settled === "order") && candidate.votes != null) {
     return translate("settings:attention.close.votes", { count: candidate.votes, shown: count(candidate.votes) });
   }
