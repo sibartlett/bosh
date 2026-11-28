@@ -16772,7 +16772,24 @@
               "string",
               "null"
             ],
-            "description": "Why it's damaged."
+            "description": "Why it's damaged, in English with what SQLite said in it, for logs\nand tools: clients word `problem_reason`."
+          },
+          "problem_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it's damaged, as a code the client words: `unreadable`,\n`inconsistent`, `not_bosh`, `undescribed` or `newer`. More may come."
+          },
+          "problem_values": {
+            "type": "object",
+            "description": "What goes in the problem's words, by name: `said`, what SQLite or\nthe system said, as it said it, or `version`, the newer version\nthat made it.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
           },
           "size": {
             "type": "integer",
@@ -16877,11 +16894,11 @@
               "string",
               "null"
             ],
-            "description": "Why, as a code the client words: `no_folder`, `folder_unusable`,\n`cant_write`, `check_failed`, `database`, `uploads`, `no_keys`,\n`busy` or `other`. More may come. None for a failure from before\ncodes were kept."
+            "description": "Why, as a code the client words: `no_folder`, `folder_unusable`,\n`cant_write`, `upload_unreadable`, `check_failed`, `database`,\n`uploads`, `no_keys`, `busy` or `other`. More may come. None for a\nfailure from before codes were kept."
           },
           "reason_values": {
             "type": "object",
-            "description": "What goes in the reason's words, by name: `folder` or `path`, and\n`said`, what the system said, as it said it.",
+            "description": "What goes in the reason's words, by name: `folder` or `path`, and\n`said`, what the system said, as it said it. `check_failed` has\n`problem`, a damaged backup's code (`problem_reason`), and `said`\nonly where SQLite said something.",
             "additionalProperties": {
               "type": "string"
             },

@@ -27,10 +27,41 @@ pub fn uploads(catalog: Catalog) -> UploadsFn {
     Arc::new(move || {
         let catalog = catalog.clone();
         Box::pin(async move {
-            let hashes = catalog.uploaded_pictures().await.map_err(|err| err.to_string())?;
+            let hashes = catalog.uploaded_pictures().await?;
             Ok(hashes.iter().filter_map(|hash| Upload::blob(hash)).collect())
         })
     })
+}
+
+/// Gives `context` the server's time zone as the server reads it at start
+/// (the one set, else the host's), for a backup made before the server
+/// has (or without it: `bosh backup`, `bosh restore`): its rotation keeps
+/// the server's days and weeks. A database whose schema has no zone yet
+/// is the host's. Answers why the zone couldn't be read, when it couldn't
+/// (the host's is given then), for the caller to say.
+pub async fn use_server_zone(context: &Context, db: &Db) -> Result<(), String> {
+    let has_zone: Result<bool, sqlx::Error> = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'server_time_zone')",
+    )
+    .fetch_one(db.read())
+    .await;
+    let zone = match has_zone {
+        Ok(false) => Ok(context::Zone::host()),
+        Ok(true) => {
+            accounts::Accounts::new(context.clone(), db.clone()).time_zone().await.map_err(|err| err.to_string())
+        }
+        Err(err) => Err(err.to_string()),
+    };
+    match zone {
+        Ok(zone) => {
+            context.set_zone(zone);
+            Ok(())
+        }
+        Err(err) => {
+            context.set_zone(context::Zone::host());
+            Err(format!("the server's time zone can't be read, so backups rotate by the host's: {err}"))
+        }
+    }
 }
 
 /// Open the data folder's database and bring its schema up to date, backing
@@ -52,6 +83,9 @@ pub async fn open(data: &Path, context: &Context, keys: KeyPair) -> Result<Db, O
                 }))
             })
         });
+        if let Err(why) = use_server_zone(context, &db).await {
+            tracing::warn!("{why}");
+        }
         let backups = Backups::new(context.clone(), db.clone(), data, Some(keys), lenient);
         let to: PathBuf = backups.back_up(Kind::BeforeUpgrade).await.map_err(OpenError::Backup)?;
         tracing::info!(backup = %to.display(), "Backed up the database before upgrading it");
@@ -74,5 +108,24 @@ mod tests {
         db.close().await;
         assert!(dir.path().join(FILE_NAME).exists());
         assert!(!dir.path().join("backups").exists());
+    }
+
+    #[tokio::test]
+    async fn a_backup_made_without_the_server_rotates_by_its_time_zone() {
+        let dir = tempfile::tempdir().unwrap();
+        let context = Context::new(Arc::new(ManualClock::at_unix_secs(0)), Arc::new(SeededRandom::new(1)));
+        let db = Db::open(&dir.path().join(FILE_NAME)).await.unwrap();
+        // Before the zone's table: the host's, and nothing to say.
+        assert_eq!(use_server_zone(&context, &db).await, Ok(()));
+        assert_eq!(context.zone().name(), context::Zone::host().name());
+        db.migrate().await.unwrap();
+        // One that isn't the host's, whatever the host's is.
+        let set = if context::Zone::host().name() == "Pacific/Chatham" { "Asia/Tokyo" } else { "Pacific/Chatham" };
+        let mut tx = db.write().await.unwrap();
+        sqlx::query("UPDATE server_time_zone SET name = ?1 WHERE id = 1").bind(set).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(use_server_zone(&context, &db).await, Ok(()));
+        assert_eq!(context.zone().name(), set);
+        db.close().await;
     }
 }

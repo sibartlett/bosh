@@ -193,7 +193,7 @@ async fn server() -> Server {
         Some(blobs),
         seer,
         &[5; 32],
-        i18n::ServerLanguage::default(),
+        i18n::ServerLanguage::new(),
     )
     .with_live(tuning)
     .with_recordings(recordings.clone());

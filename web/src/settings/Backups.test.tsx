@@ -138,12 +138,16 @@ test("a failure's reason is worded here, with the folder and what the system sai
     { at: day(26), kind: "daily", error: "can't use the backups folder /mnt/b: No space", reason: "folder_unusable", reason_values: { folder: "/mnt/b", said: "No space left on device (os error 28)" } },
     { at: day(25), kind: "manual", error: "the backups folder /mnt/b isn't there", reason: "no_folder", reason_values: { folder: "/mnt/b" } },
     { at: day(24), kind: "daily", error: "a reason from a newer server", reason: "something_new", reason_values: {} },
+    { at: day(23), kind: "daily", error: "can't read the upload", reason: "upload_unreadable", reason_values: { path: "/data/blobs/ab/abc", said: "Is a directory (os error 21)" } },
+    { at: day(22), kind: "manual", error: "this file isn't a Bosh backup", reason: "check_failed", reason_values: { problem: "not_bosh" } },
   ];
   signedIn({ "GET /api/v1/server/backups": () => ({ status: 200, body: page({ last_good: day(20), failures }) }) });
   start("/settings/backups");
   expect(await screen.findByText(/Bosh can't use the backups folder \/mnt\/b: No space left on device \(os error 28\)/)).toBeTruthy();
   expect(screen.getByText(/The backups folder \/mnt\/b isn't there\. Mount it, or choose another\./)).toBeTruthy();
   expect(screen.getByText(/A reason from a newer server/), "one not known here, by the server's words").toBeTruthy();
+  expect(screen.getByText(/An upload couldn't be read at \/data\/blobs\/ab\/abc: Is a directory \(os error 21\)/)).toBeTruthy();
+  expect(screen.getByText(/The backup didn't open when it was checked\.$/), "nothing said: no colon left hanging").toBeTruthy();
 });
 
 test("the passphrase is set twice over, 12 characters at least; without one, backups say they leave the keys out", async () => {

@@ -58,6 +58,12 @@ impl Zone {
         jiff::Timestamp::from_millisecond(ms).unwrap_or(jiff::Timestamp::MAX).to_zoned_datetime(self.tz.clone()).date()
     }
 
+    /// The day, in this zone, `ms` milliseconds after 1970: days since
+    /// 1970-01-01 here (a Thursday).
+    pub fn day_at(&self, ms: i64) -> i64 {
+        self.date_at(ms).duration_since(jiff::civil::date(1970, 1, 1)).as_secs().div_euclid(86_400)
+    }
+
     /// When `date` reaches `minutes` after midnight here, as milliseconds
     /// after 1970. A time a clock change skips is taken as the clocks go
     /// forward (02:30 is 03:30); one it repeats, the first time.
@@ -117,6 +123,9 @@ mod tests {
         let ms = 1_796_068_800_000;
         assert_eq!(london.date_at(ms), jiff::civil::date(2026, 11, 30));
         assert_eq!(tokyo.date_at(ms), jiff::civil::date(2026, 12, 1));
+        assert_eq!(tokyo.day_at(ms), london.day_at(ms) + 1);
+        assert_eq!(Zone::utc().day_at(0), 0);
+        assert_eq!(Zone::utc().day_at(-1), -1, "the day before 1970");
         // 03:00 in London in summer is 02:00 UTC.
         let summer = jiff::civil::date(2026, 7, 1);
         assert_eq!(london.at(summer, 180), Zone::utc().at(summer, 120));

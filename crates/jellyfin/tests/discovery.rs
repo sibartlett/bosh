@@ -58,7 +58,7 @@ async fn server() -> Server {
         None,
         seer,
         &[5; 32],
-        i18n::ServerLanguage::default(),
+        i18n::ServerLanguage::new(),
     );
     Server { _dir: dir, jellyfin, accounts, clock }
 }

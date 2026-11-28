@@ -637,8 +637,11 @@ export function failedBecause(failure: BackupFailure): string {
       return translate("backups:failed.reasons.folderUnusable", { folder: values.folder ?? "", said });
     case "cant_write":
       return translate("backups:failed.reasons.cantWrite", { path: values.path ?? "", said });
+    case "upload_unreadable":
+      return translate("backups:failed.reasons.uploadUnreadable", { path: values.path ?? "", said });
     case "check_failed":
-      return translate("backups:failed.reasons.checkFailed", { said });
+      // Nothing said where the check found it isn't a backup at all.
+      return said ? translate("backups:failed.reasons.checkFailed", { said }) : translate("backups:failed.reasons.checkFailedPlain");
     case "database":
       return translate("backups:failed.reasons.database", { said });
     case "uploads":

@@ -61,15 +61,112 @@ const BUSY_WAIT: Duration = Duration::from_secs(5);
 #[derive(Debug, thiserror::Error)]
 pub enum FileError {
     #[error("this file isn't a Bosh backup, or it's damaged: {0}")]
-    Damaged(String),
+    Damaged(Damage),
     #[error("this backup is from a newer version of Bosh{}: update this server first", version.as_deref().map(|v| format!(" ({v})")).unwrap_or_default())]
     Newer { version: Option<String> },
     #[error("can't write the backup at {0}: {1}")]
     Write(PathBuf, #[source] io::Error),
+    /// A step of putting the checked backup in place: saving, making it
+    /// private, naming it.
+    #[error("can't write the backup at {0}: {1}: {2}")]
+    Finishing(PathBuf, &'static str, #[source] io::Error),
+    /// An uploaded file, to put in the backup, that couldn't be read.
+    #[error("can't read the upload at {0} to back it up: {1}")]
+    ReadUpload(PathBuf, #[source] io::Error),
     #[error(transparent)]
     Db(#[from] db::DbError),
     #[error("the backup at {0} couldn't be read or written: {1}")]
     Sql(PathBuf, #[source] sqlx::Error),
+}
+
+/// Why a file isn't a backup this version can read: a stable code
+/// (`unreadable`, `inconsistent`, `not_bosh`, `undescribed`) and what
+/// SQLite or the system said, as it said it, where it said anything.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Damage {
+    /// SQLite couldn't open or read it: what SQLite, the system or sqlx
+    /// said.
+    Unreadable(String),
+    /// The integrity check found it inconsistent: its first findings.
+    Inconsistent(String),
+    /// A SQLite database, but not Bosh's.
+    NotBosh,
+    /// A backup's table that doesn't say what it holds.
+    Undescribed,
+}
+
+impl Damage {
+    /// SQLite's or the system's own words, under what sqlx wrapped them
+    /// in; sqlx's own trouble (a value it couldn't decode, which names the
+    /// column) as sqlx says it.
+    fn from_sql(err: &sqlx::Error) -> Self {
+        match err {
+            sqlx::Error::Database(db) => Self::Unreadable(db.message().to_owned()),
+            sqlx::Error::Io(io) => Self::Unreadable(io.to_string()),
+            err => Self::Unreadable(err.to_string()),
+        }
+    }
+
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Unreadable(_) => "unreadable",
+            Self::Inconsistent(_) => "inconsistent",
+            Self::NotBosh => "not_bosh",
+            Self::Undescribed => "undescribed",
+        }
+    }
+
+    /// What SQLite, the system or sqlx said, as it said it.
+    pub fn said(&self) -> Option<&str> {
+        match self {
+            Self::Unreadable(said) | Self::Inconsistent(said) => Some(said),
+            Self::NotBosh | Self::Undescribed => None,
+        }
+    }
+}
+
+impl std::fmt::Display for Damage {
+    /// In English, for logs and tools.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unreadable(said) | Self::Inconsistent(said) => f.write_str(said),
+            Self::NotBosh => f.write_str("it isn't a Bosh database"),
+            Self::Undescribed => f.write_str("it doesn't say what it is"),
+        }
+    }
+}
+
+/// What the system or the database itself said, under what the server
+/// (or sqlx) wrapped it in.
+pub(crate) fn innermost(err: &(dyn std::error::Error + 'static)) -> String {
+    let mut inner = err;
+    while let Some(source) = inner.source() {
+        inner = source;
+    }
+    inner.to_string()
+}
+
+impl FileError {
+    /// Why a backup can't be read or restored, as a code the client words
+    /// (`unreadable`, `inconsistent`, `not_bosh`, `undescribed`, `newer`),
+    /// with what goes in the words: `said`, what SQLite or the system said,
+    /// or `version`, the newer version that made it.
+    pub fn problem(&self) -> crate::Reason {
+        let reason = crate::Reason::new;
+        match self {
+            Self::Damaged(damage) => match damage.said() {
+                Some(said) => reason(damage.code()).with("said", said),
+                None => reason(damage.code()),
+            },
+            Self::Newer { version: Some(version) } => reason("newer").with("version", version),
+            Self::Newer { version: None } => reason("newer"),
+            Self::Write(_, err) | Self::Finishing(_, _, err) | Self::ReadUpload(_, err) => {
+                reason("unreadable").with("said", err)
+            }
+            Self::Db(err) => reason("unreadable").with("said", innermost(err)),
+            Self::Sql(_, err) => reason("unreadable").with("said", innermost(err)),
+        }
+    }
 }
 
 /// What a backup holds and says of itself.
@@ -137,7 +234,7 @@ async fn open_read(path: &Path) -> Result<SqliteConnection, FileError> {
         .immutable(true)
         .busy_timeout(BUSY_WAIT)
         .disable_statement_logging();
-    options.connect().await.map_err(|err| FileError::Damaged(err.to_string()))
+    options.connect().await.map_err(|err| FileError::Damaged(Damage::from_sql(&err)))
 }
 
 /// Opens a database file to change it, with its rollback journal in
@@ -225,8 +322,8 @@ pub async fn write_staged(
     crate::fs::backup_file(&partial).map_err(failed)?;
     let info = write_partial(&source, &partial, checking).await?;
     let (from, dir, name) = (partial.clone(), dir.to_owned(), name.to_owned());
-    let to = tokio::task::spawn_blocking(move || -> io::Result<PathBuf> {
-        let step = |what: &'static str| move |err: io::Error| io::Error::new(err.kind(), format!("{what}: {err}"));
+    let to = tokio::task::spawn_blocking(move || -> Result<PathBuf, (&'static str, io::Error)> {
+        let step = |what: &'static str| move |err: io::Error| (what, err);
         // Opened to write: Windows flushes only a handle that can write.
         std::fs::OpenOptions::new().write(true).open(&from).and_then(|f| f.sync_all()).map_err(step("saving it"))?;
         make_private(&from).map_err(step("making it private"))?;
@@ -239,9 +336,8 @@ pub async fn write_staged(
         Ok(to)
     })
     .await
-    .map_err(io::Error::other)
-    .and_then(|r| r)
-    .map_err(failed)?;
+    .map_err(|err| failed(io::Error::other(err)))?
+    .map_err(|(step, err)| FileError::Finishing(partial.clone(), step, err))?;
     guard.partial = None;
     Ok((to, info))
 }
@@ -431,7 +527,7 @@ async fn fill(conn: &mut SqliteConnection, source: &Source<'_>, path: &Path) -> 
             Ok(bytes) => bytes,
             // Gone since it was listed, or never fetched: nothing to keep.
             Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
-            Err(err) => return Err(FileError::Write(file, err)),
+            Err(err) => return Err(FileError::ReadUpload(file, err)),
         };
         let hash = hex(&Sha256::digest(&bytes));
         // A blob whose bytes aren't its name is damaged: it isn't kept.
@@ -487,14 +583,14 @@ pub async fn check(path: &Path, thorough: bool) -> Result<Checked, FileError> {
 }
 
 async fn check_conn(conn: &mut SqliteConnection, path: &Path, thorough: bool) -> Result<Checked, FileError> {
-    let damaged = |err: sqlx::Error| FileError::Damaged(err.to_string());
+    let damaged = |err: sqlx::Error| FileError::Damaged(Damage::from_sql(&err));
     let pragma = if thorough { "PRAGMA integrity_check" } else { "PRAGMA quick_check" };
     let check: Vec<String> = sqlx::query_scalar(pragma).fetch_all(&mut *conn).await.map_err(damaged)?;
     if check != ["ok"] {
-        return Err(FileError::Damaged(check.into_iter().take(5).collect::<Vec<_>>().join("; ")));
+        return Err(FileError::Damaged(Damage::Inconsistent(check.into_iter().take(5).collect::<Vec<_>>().join("; "))));
     }
     if !has_table(conn, "_sqlx_migrations").await.map_err(damaged)? {
-        return Err(FileError::Damaged("it isn't a Bosh database".into()));
+        return Err(FileError::Damaged(Damage::NotBosh));
     }
     let backup = has_table(conn, "bosh_backup").await.map_err(damaged)?;
     let (format, version): (i64, Option<String>) = if backup {
@@ -502,7 +598,7 @@ async fn check_conn(conn: &mut SqliteConnection, path: &Path, thorough: bool) ->
             .fetch_optional(&mut *conn)
             .await
             .map_err(damaged)?
-            .ok_or_else(|| FileError::Damaged("it doesn't say what it is".into()))?;
+            .ok_or_else(|| FileError::Damaged(Damage::Undescribed))?;
         (row.try_get(0).map_err(damaged)?, row.try_get(1).map_err(damaged)?)
     } else {
         (FORMAT, None)
@@ -531,16 +627,16 @@ async fn check_conn(conn: &mut SqliteConnection, path: &Path, thorough: bool) ->
 pub async fn read(path: &Path) -> Result<Info, FileError> {
     let mut conn = open_read(path).await?;
     let result = async {
-        let damaged = |err: sqlx::Error| FileError::Damaged(err.to_string());
+        let damaged = |err: sqlx::Error| FileError::Damaged(Damage::from_sql(&err));
         if !has_table(&mut conn, "_sqlx_migrations").await.map_err(damaged)? {
-            return Err(FileError::Damaged("it isn't a Bosh database".into()));
+            return Err(FileError::Damaged(Damage::NotBosh));
         }
         if has_table(&mut conn, "bosh_backup").await.map_err(damaged)? {
             let row = sqlx::query("SELECT format, version FROM bosh_backup WHERE id = 1")
                 .fetch_optional(&mut conn)
                 .await
                 .map_err(damaged)?
-                .ok_or_else(|| FileError::Damaged("it doesn't say what it is".into()))?;
+                .ok_or_else(|| FileError::Damaged(Damage::Undescribed))?;
             let format: i64 = row.try_get(0).map_err(damaged)?;
             if format > FORMAT {
                 return Err(FileError::Newer { version: row.try_get(1).map_err(damaged)? });
@@ -555,7 +651,7 @@ pub async fn read(path: &Path) -> Result<Info, FileError> {
 
 /// What a backup says of itself, and what it holds.
 async fn read_info(conn: &mut SqliteConnection, path: &Path) -> Result<Info, FileError> {
-    let damaged = |err: sqlx::Error| FileError::Damaged(err.to_string());
+    let damaged = |err: sqlx::Error| FileError::Damaged(Damage::from_sql(&err));
     let mut info = Info {
         version: None,
         made: 0,
@@ -573,7 +669,7 @@ async fn read_info(conn: &mut SqliteConnection, path: &Path) -> Result<Info, Fil
                 .fetch_optional(&mut *conn)
                 .await
                 .map_err(damaged)?
-                .ok_or_else(|| FileError::Damaged("it doesn't say what it is".into()))?;
+                .ok_or_else(|| FileError::Damaged(Damage::Undescribed))?;
         info.version = Some(row.try_get(0).map_err(damaged)?);
         info.made = row.try_get(1).map_err(damaged)?;
         info.kind = Kind::parse(row.try_get::<&str, _>(2).map_err(damaged)?);
@@ -872,5 +968,37 @@ mod tests {
         ] {
             assert_eq!(safe_relative(&bad), None, "{bad}");
         }
+    }
+
+    /// The table as SQLite keeps it in `path`'s schema: its comments out,
+    /// its spacing one space.
+    async fn schema_of(path: &Path, table: &str) -> String {
+        let mut conn = SqliteConnectOptions::new().filename(path).read_only(true).connect().await.unwrap();
+        let sql: String = sqlx::query_scalar("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?1")
+            .bind(table)
+            .fetch_one(&mut conn)
+            .await
+            .unwrap();
+        let uncommented: Vec<&str> = sql.lines().map(|line| line.split("--").next().unwrap_or_default()).collect();
+        let spaced = uncommented.join(" ").split_whitespace().collect::<Vec<_>>().join(" ");
+        spaced.replace("( ", "(").replace(" )", ")")
+    }
+
+    #[tokio::test]
+    async fn the_ended_sessions_table_is_made_as_its_migration_makes_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let migrated = dir.path().join("migrated.db");
+        let db = Db::open(&migrated).await.unwrap();
+        db.migrate().await.unwrap();
+        db.close().await;
+        let carried = dir.path().join("carried.db");
+        let mut conn = SqliteConnectOptions::new().filename(&carried).create_if_missing(true).connect().await.unwrap();
+        sqlx::query(ENDED_SESSIONS).execute(&mut conn).await.unwrap();
+        conn.close().await.unwrap();
+        assert_eq!(
+            schema_of(&carried, "ended_sessions").await,
+            schema_of(&migrated, "ended_sessions").await,
+            "`ENDED_SESSIONS` and the migration that makes `ended_sessions` differ: change both"
+        );
     }
 }

@@ -35,7 +35,7 @@ async fn server_with(keys: Option<KeyPair>, uploads: Vec<Upload>) -> Server {
     let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(3)));
     let listed = Arc::new(move || {
         let uploads = uploads.clone();
-        Box::pin(async move { Ok(uploads) }) as backups::BoxFuture<'static, Result<Vec<Upload>, String>>
+        Box::pin(async move { Ok(uploads) }) as backups::BoxFuture<'static, Result<Vec<Upload>, backups::UploadsError>>
     });
     let backups = Backups::new(context, db.clone(), dir.path(), keys, listed);
     Server { dir, db, clock, backups }
@@ -288,7 +288,23 @@ async fn damaged_cut_short_and_newer_backups_are_refused() {
 
     let text = made.with_file_name("text.backup");
     std::fs::write(&text, "not a database at all").unwrap();
-    assert!(matches!(backups::file::check(&text, true).await, Err(FileError::Damaged(_))));
+    let not_one = backups::file::check(&text, true).await.unwrap_err();
+    assert!(matches!(not_one, FileError::Damaged(_)));
+    // Why, as a code, with SQLite's own words beside it and not the
+    // server's (nor sqlx's) wrapping.
+    let problem = not_one.problem();
+    assert_eq!(problem.code, "unreadable", "{problem:?}");
+    let said = &problem.values["said"];
+    assert!(said.contains("not a database") && !said.contains("returned from database"), "{said}");
+
+    // A SQLite database that isn't Bosh's: a code, and nothing said.
+    let other = made.with_file_name("other.backup");
+    let mut conn =
+        sqlx::sqlite::SqliteConnectOptions::new().filename(&other).create_if_missing(true).connect().await.unwrap();
+    sqlx::query("CREATE TABLE notes (text TEXT)").execute(&mut conn).await.unwrap();
+    drop(conn);
+    let problem = backups::file::check(&other, true).await.unwrap_err().problem();
+    assert_eq!((problem.code.as_str(), problem.values.is_empty()), ("not_bosh", true));
 
     let newer = copy_of(&made, "newer.backup");
     let mut conn = sqlx::sqlite::SqliteConnectOptions::new().filename(&newer).connect().await.unwrap();
@@ -302,7 +318,12 @@ async fn damaged_cut_short_and_newer_backups_are_refused() {
     sqlx::query("UPDATE bosh_backup SET version = '9.0.0'").execute(&mut conn).await.unwrap();
     drop(conn);
     match backups::file::check(&newer, true).await {
-        Err(FileError::Newer { version }) => assert_eq!(version.as_deref(), Some("9.0.0")),
+        Err(err @ FileError::Newer { .. }) => {
+            let FileError::Newer { version } = &err else { unreachable!() };
+            assert_eq!(version.as_deref(), Some("9.0.0"));
+            let problem = err.problem();
+            assert_eq!((problem.code.as_str(), problem.values["version"].as_str()), ("newer", "9.0.0"));
+        }
         other => panic!("{other:?}"),
     }
 
@@ -322,7 +343,9 @@ async fn damaged_cut_short_and_newer_backups_are_refused() {
     std::fs::rename(&text, made.with_file_name("bosh-2000-01-01-0000.backup")).unwrap();
     let listed = s.backups.list().await.unwrap();
     let old = listed.iter().find(|l| l.name == "bosh-2000-01-01-0000.backup").unwrap();
-    assert!(old.info.is_err());
+    let problem = old.info.as_ref().unwrap_err();
+    assert_eq!(problem.reason.code, "unreadable", "the list says why as a code");
+    assert!(problem.error.starts_with("this file isn't a Bosh backup"), "and in English: {}", problem.error);
     assert_eq!(old.kept_as, backups::KeptAs::LeftAlone);
 }
 
@@ -662,4 +685,18 @@ async fn many_asked_for_backups_never_make_the_daily_one_due_again() {
     }
     assert_eq!(s.backups.runs(100).await.unwrap().len(), 51, "the newest 50, and the last daily one");
     assert!(!s.backups.daily_due().await.unwrap(), "the last daily run is kept");
+}
+
+#[tokio::test]
+async fn an_upload_that_cant_be_read_is_said_as_one() {
+    let hash = "ab".repeat(32);
+    let s = server_with(Some(keys()), vec![Upload::blob(&hash).unwrap()]).await;
+    // A folder where the upload's file should be: there, and unreadable.
+    let upload = s.dir.path().join("blobs").join(&hash[..2]).join(&hash);
+    std::fs::create_dir_all(&upload).unwrap();
+    let err = s.backups.back_up(Kind::Manual).await.unwrap_err();
+    let reason = err.reason();
+    assert_eq!(reason.code, "upload_unreadable", "{err}");
+    assert_eq!(reason.values["path"], upload.display().to_string());
+    assert!(reason.values.contains_key("said"));
 }

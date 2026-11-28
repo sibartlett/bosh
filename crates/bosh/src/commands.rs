@@ -54,6 +54,9 @@ pub fn backup(flags: &Flags, to: Option<&Path>) -> Result<(), RunError> {
             db.close().await;
             return Err(database::OpenError::Db(err).into());
         }
+        if let Err(why) = database::use_server_zone(&context, &db).await {
+            eprintln!("bosh: {why}");
+        }
         let catalog = catalog::Catalog::new(context.clone(), db.clone());
         let backups = Backups::new(context.clone(), db.clone(), &data, keys, database::uploads(catalog));
         let made = match &to {
@@ -105,6 +108,9 @@ pub fn restore(
         if back_up_first && current.exists() {
             let db = Db::open(&current).await.map_err(database::OpenError::Db)?;
             let existing = DataFolder::existing_keys(&data)?.map(|keys| keys.pair());
+            if let Err(why) = database::use_server_zone(&context, &db).await {
+                eprintln!("bosh: {why}");
+            }
             let catalog = catalog::Catalog::new(context.clone(), db.clone());
             let backups = Backups::new(context.clone(), db.clone(), &data, existing, database::uploads(catalog));
             let prepared = backups.prepare_restore(&file, &checked, keys, true).await;

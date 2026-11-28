@@ -304,7 +304,7 @@ fn a_summary_says_each_limit() {
         lines,
         [
             "Only Kids Movies.",
-            "Works for 9 and under, going up to 10 on 2027-03-01. The limit ends at 21.",
+            "Works for 9 and under, going up to 10 on March 1, 2027. The limit ends at 21.",
             "No unrated works, unless a label shows them.",
             "Never anything labeled Scary.",
             "Also works labeled Family Night, whatever their rating.",
@@ -339,4 +339,20 @@ fn doing_more_is_any_of_what_a_profile_may_do_past_seeing() {
     assert!(Doing::of(&teen, None).more_than(&Doing::of(&fewer, None)));
     assert!(Doing::everything().more_than(&Doing::of(&teen, None)));
     assert!(!Doing::of(&teen, None).more_than(&Doing::of(&teen, None)));
+}
+
+#[test]
+fn a_birthday_limits_dates_are_written_as_the_editor_writes_them() {
+    let age = |month, year| {
+        let limits = Limits { age: Some(AgeLimit::Birthday { month, year }), ..Limits::default() };
+        summary(&limits, &[], NOW).into_iter().find(|l| l.kind == LineKind::Age).unwrap().text
+    };
+    // Turning 21 next month: the day the limit ends.
+    assert_eq!(age(12, 2005).render("en"), "Works for 20 and under, until December 1, 2026, when the limit ends.");
+    assert_eq!(
+        age(1, 2016).render("en"),
+        "Works for 10 and under, going up to 11 on January 1, 2027. The limit ends at 21."
+    );
+    // In a language the server hasn't, English's words.
+    assert_eq!(age(1, 2016).render("de"), age(1, 2016).render("en"));
 }
