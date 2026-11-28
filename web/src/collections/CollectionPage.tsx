@@ -79,7 +79,7 @@ function Collection_({ id, me }: { id: string; me: Me }) {
   const player = usePlayList();
   // Ordering shows every work, so each can be moved.
   useEffect(() => {
-    // A page that fails stops it: Try again (the page's notice) asks once more.
+    // A page that fails stops it: the notice above the list asks once more.
     if (ordering && works.hasNextPage && !works.isFetchingNextPage && !works.isFetchNextPageError) void works.fetchNextPage();
   }, [ordering, works.hasNextPage, works.isFetchingNextPage, works.isFetchNextPageError]);
   // On a TV, Play has focus first (DESIGN.md#states).
@@ -126,8 +126,8 @@ function Collection_({ id, me }: { id: string; me: Me }) {
       try {
         const answer = await change.collection(id, { sort: "custom" });
         client.setQueryData(collectionQuery(id).queryKey, answer);
-        // Every order's pages are read anew: the custom one cached before is the old order.
-        await client.resetQueries({ queryKey: ["collection-works", id] });
+        // The custom order cached before is the old one: read anew when shown.
+        client.removeQueries({ queryKey: ["collection-works", id, "custom"] });
       } catch (error) {
         setNote({ text: (error as Error).message });
         return;
@@ -226,6 +226,7 @@ function Collection_({ id, me }: { id: string; me: Me }) {
         ))}
       {works.data && items.length > 0 && ordering && (
         <>
+          <Stale className="mb-4" error={works.isFetchNextPageError ? works.error : null} retry={() => void works.fetchNextPage()} />
           <div className="cl-order-head">
             <p>{library?.kind === "shows" ? t("order.howShows") : t("order.howMovies")}</p>
             <Button kind="primary" onClick={() => setOrdering(false)}>

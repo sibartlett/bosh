@@ -54,11 +54,8 @@ export function usePlayList() {
         if (!plays) continue;
         // In its own order the server carries on through the source; in
         // another (a page sorted by title), the rest go in Up next as shown.
-        // Up next can't take a whole show, so a list of shows carries on in
-        // the source's own order instead.
-        const rest = queueable(works.slice(i + 1));
-        if (ownOrder || (rest.length === 0 && i + 1 < works.length)) open(plays.id, { title: plays.title, resume: true, from: { kind: source.kind, id: source.id, at: i } });
-        else open(plays.id, { title: plays.title, resume: true, then: rest });
+        if (ownOrder) open(plays.id, { title: plays.title, resume: true, from: { kind: source.kind, id: source.id, at: i } });
+        else open(plays.id, { title: plays.title, resume: true, then: queueable(works.slice(i + 1)) });
         return true;
       }
       return false;
