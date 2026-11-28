@@ -1106,7 +1106,10 @@ as an unknown one does.
 - **The dashboard**, over the last 24 hours (by hour), 7 days or 30 days
   (by day): sessions by how they play; the transcoder's video conversions
   against its limit, with the share converted by hardware; what the network
-  sent, at home and away, and what was relayed; the processor, the
+  sent, at home and away (what was relayed comes with pairing), beside
+  **Sending now**: who Bosh is sending to over the last 10 seconds, by
+  profile and device or else by address, as Activity shows profiles; the
+  processor, the
   computer's and Bosh's; with Live TV (phase 3), its connections in use
   at most, by provider, against each one's limit. What each pairing uses
   comes with pairing (phases 2 and 4), said as to come until then. Each chart has a line saying what
