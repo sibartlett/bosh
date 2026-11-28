@@ -763,8 +763,11 @@ From Plex in version 1 (LIB-9; Jellyfin is only sketched, LIB-10;
 [moving-in.md](moving-in.md)). Nothing moves
 in from Pley: the two servers stay separate.
 
-- Plex: each Plex Home user becomes a profile of one account; managed users
-  keep their restrictions as limits where they map. Friends the Plex server
+- Plex: each Plex Home user becomes a profile of one account (or joins a
+  profile already named so); managed users keep their restrictions as
+  limits where they map. A Home member with a Plex account of their own
+  may instead become an account of their own, made by the move as an
+  administrator makes one, with a link to choose a password. Friends the Plex server
   shares with don't come over; they are invited afresh.
 - Jellyfin, only sketched (moving in from Jellyfin isn't planned): each user
   becomes an account with one main profile; an administrator can merge

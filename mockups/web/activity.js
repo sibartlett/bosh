@@ -433,10 +433,12 @@
         <section class="tasks-sec" aria-labelledby="t-coming"><h2 id="t-coming">Coming up</h2><ul class="coming">${TASKS.coming.slice(1).map(([t, w]) => `<li><time>${t}</time><span>${esc(w)}</span></li>`).join('')}</ul></section>`);
     }
     const waitingTotal = TASKS.classes.reduce((t, c) => t + c.kinds.reduce((u, k) => u + k.n, 0), 0);
-    const running = `<section class="tasks-sec" aria-labelledby="t-run"><h2 id="t-run">Running now <small>${TASKS.running.length}</small></h2>
-      <ul class="task-list">${TASKS.running.map(r => `<li class="task"><span class="task-name"><strong>${esc(r.kind)}</strong><small>${esc(r.subject)}</small></span>
+    // A move from Plex runs as its own job while it's under way (moving-in.js); it's stopped where it's run.
+    const runningNow = [window.boshMovingIn?.task(), ...TASKS.running].filter(Boolean);
+    const running = `<section class="tasks-sec" aria-labelledby="t-run"><h2 id="t-run">Running now <small>${runningNow.length}</small></h2>
+      <ul class="task-list">${runningNow.map(r => `<li class="task"><span class="task-name"><strong>${esc(r.kind)}</strong><small>${esc(r.subject)}</small></span>
         <span class="task-why">${r.pct != null ? `<progress class="scan-bar" max="100" value="${r.pct}" aria-label="${esc(r.kind)}: ${r.pct}%"></progress><span class="num">${r.pct}%</span>` : r.count ? `<progress class="scan-bar" max="${r.count[1]}" value="${r.count[0]}" aria-label="${esc(r.kind)}: ${r.count[0]} of ${r.count[1]}"></progress><span class="num">${r.count[0].toLocaleString('en-US')} of ${r.count[1].toLocaleString('en-US')}</span>` : `${svg('busy', 'spin')}<span>Using ${esc(r.holds)}</span>`}</span>
-        <span class="task-act"><button type="button" class="btn quiet" data-job-cancel="${r.id}"${r.pct != null || r.count ? ` data-job-pct="${r.pct ?? Math.round(r.count[0] / r.count[1] * 100)}"` : ''} aria-label="Cancel ${esc(r.kind)}: ${esc(r.subject)}">Cancel</button></span></li>`).join('')}</ul>
+        <span class="task-act">${r.link ? `<a class="btn quiet" href="${r.link}" aria-label="Open ${esc(r.kind)}">Open</a>` : `<button type="button" class="btn quiet" data-job-cancel="${r.id}"${r.pct != null || r.count ? ` data-job-pct="${r.pct ?? Math.round(r.count[0] / r.count[1] * 100)}"` : ''} aria-label="Cancel ${esc(r.kind)}: ${esc(r.subject)}">Cancel</button>`}</span></li>`).join('')}</ul>
     </section>`;
     const classes = `<section class="tasks-sec" aria-labelledby="t-wait"><h2 id="t-wait">In line <small>${plural(waitingTotal, 'job')}</small></h2>
       <p class="sec-line">In order: what someone is waiting on first, then deadlines, new files, upkeep, and what can wait for quiet. Playback comes before all of it.</p>

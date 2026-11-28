@@ -396,7 +396,7 @@ and balance; numbers that change in place (times, counts) are tabular.
 - **Content** (`main`): at most 1480px, `space-gutter` padding.
 - **Settings**: a side list of its areas beside the area, in four groups
   named in small muted sentence case (no uppercase): Media (Libraries,
-  Playback, Live TV), People (Users, Sharing), This server (Server,
+  Moving in, Playback, Live TV), People (Users, Sharing), This server (Server,
   Network, Connections, Servers, Other apps), Upkeep (Automation,
   Notifications, Backups, Logs). An area's title is `heading` size. A
   count is shown once: Libraries' tabs carry the match and problem counts,
@@ -410,7 +410,8 @@ and balance; numbers that change in place (times, counts) are tabular.
   size, a line on what's happening now ("It's reading your 2 libraries
   now, about 9 minutes for a first look"), and Go to Home; Home doesn't
   open by itself. With no library yet, Add a library leads and Go to Home
-  follows.
+  follows. After bringing a Plex server over, **Choose what comes over** leads
+  ([Moving in](#moving-in)).
 - **Sign-in** (`signin.html#signin`): the form on a `paper` card, centered
   on the whole window, over one of the server's backdrops run full-bleed
   behind the logo. The backdrop is blurred heavily (36px) so it reads as
@@ -1914,6 +1915,147 @@ cards, as Activity's tasks are.
   AM."); its counts match this row's to go. Make them now here runs the
   kind's backlog; Run now there runs one job.
 
+### Moving in
+
+Settings → Moving in (`index.html#settings/moving-in`, phase 1c), an area
+of its own in the Media group, after Libraries: bringing a Plex server
+over ([moving-in.md](specs/moving-in.md)). Plex is named here, since it's
+what the household moves from; a tool that drew on posters is "a tool".
+Built from Settings' pieces (switch rows, notices, facts, pills, the
+Background work rows); the mock's **Moving in (phase 1c)** group reaches
+every state below.
+
+- **Before anything**: the area's line, then "From Plex, without starting
+  again" at `subheading` with two sentences (everyone keeps their place;
+  Bosh only reads Plex), three numbered `sunken` tiles (Sign in with Plex,
+  Check what was found, Move in: one line each on what happens), **Sign
+  in with Plex** (primary, the move icon) and "Use a server address and
+  token instead" (quiet), then two lists side by side: **Comes over**
+  (filled dots) and **Stays behind** (hollow dots, `ink-soft`). One list on
+  phones.
+- **Signing in** (`…/connect`): a `sunken` panel with a spinner chip,
+  "Allow Bosh in Plex's window", what to do there, **Open Plex's sign-in
+  again** and Cancel, and a line for a blocked window that links the token
+  form; it goes on by itself once Plex says yes. **The token form**
+  (`…/connect/token`): the address (mono) and the token (password with
+  Show), whose hint says where Plex shows it and that it's never kept.
+  Plex refusing it is the token field's error
+  (`…/connect/refused`); Plex out of reach is a `trouble` notice with the
+  offline icon above the form, never `danger`, saying what to check
+  (`…/connect/unreachable`).
+- **Choosing the server** (`…/server`): radio rows for the account's own
+  servers ("Yours"), one not answering at plex.tv's addresses saying so
+  and asking for its address in a field under the list once chosen; shared
+  servers drawn dashed and not choosable ("Only its owner can bring it
+  over"). An account that owns none gets an empty state with the reason
+  and **Sign in with another Plex account**.
+- **The steps of choosing**, across the top of each page from here: Plex,
+  Libraries, People, What to bring, Check and move in, as setup's marks
+  (a number in a ring; `primary` with `on-night` for the current one; a
+  `tint` tick, and a link back, for one done). On phones, "Step 2 of 5:
+  Libraries". Each page ends with Back (quiet) and the next step
+  (primary) under a hairline; full width, the primary on top, on phones.
+- **Looking through Plex** (the dry run, first time on Libraries): a
+  `sunken` panel, "Nothing is written while Bosh looks: you choose first",
+  and its checks ticked off (libraries read, folders being found, people,
+  what each watched), `aria-busy`.
+- **Libraries** (`…/plan/libraries`): a line naming how the two see the
+  files ("Plex `/data/media`, Bosh `/volume1/media`") and what needs a
+  look, then a card per Plex library: its kind's icon, name and count, a
+  pill, and **Bring it** (a switch). A library **already here** is one line:
+  "Into Movies, which has its files", with Plex's paths and the check
+  (20 of 20 by name and size) small and `muted`. **New**: the Plex and
+  Bosh paths in a `sunken` pair, and "Found by Bosh: all 1,212 of Plex's
+  files are there" in `primary-strong`. **Check this** (`caution-soft`
+  pill, the card's edge mixed toward `caution`): the split in words and a
+  Goes into select. **Where is it?**: the question as the field's label
+  ("Plex sees `/data/anime`. Where does this server see it?") with
+  **Check**; a wrong folder is the field's error, naming a show Plex has
+  in it to look for. **Stays behind** (Photos): dashed, no switch. Left
+  out: the card goes flat with "Left out. Nothing in it comes over, and
+  nobody's history of it." On phones, the pill and the switch share a
+  line under the name.
+- **People** (`…/plan/people`): a card per Home user with the avatar,
+  name and what they are on Plex ("Managed user, Plex's Teen"), then
+  **Becomes**, a select: a profile of yours, into a profile here with the
+  same name, an account of their own (members with a Plex account), or
+  Leave out; a hint only for the choices that need one. Their limits as
+  one quiet row of icons and words (up to age 11 from Plex's Older kid,
+  the libraries Plex shared, a label never shown). A PIN-protected user
+  asks for **their Plex PIN** with **Check with Plex** (a `caution` "Needs
+  a PIN" pill until it's checked); checked, "…checked with Plex. It
+  becomes the profile's PIN." with Change. Your own row offers **Give your
+  profile a PIN…**, optional. Friends are one line under the list, with
+  Users linked for inviting them.
+- **What to bring** (`…/plan/bring`): Background work's hairline rows, a
+  `tint-soft` icon chip, a switch, and under it what was found in counts
+  (watched, resume points, ratings, plays; collections and smart ones,
+  playlists; matches, edits, chosen posters; recording rules), then
+  **Always comes** (labels, dates added, markers) as a line.
+- **Check, then move in** (`…/plan/check`): **Comes over** and **Stays
+  behind** as icon lists built from the choices, then a `sunken` block of
+  what happens: the backup first, Plex not changed, how long (naming the
+  libraries whose files it reads). **Move in now**. If Bosh restarted
+  while choosing, a `trouble` notice with a key asks to sign in with Plex
+  again, choices kept, and Move in now is disabled with why under it.
+- **Under way** (`#settings/moving-in` while it runs): **Stop** in the
+  area's head (it asks, not danger-colored: what came stays); a summary
+  ("DS920 → Simon's server", started, time left, that Plex keeps
+  playing), the whole move's bar and "4 of 9 steps done"; then the steps
+  as a vertical line of marks: ticks (`tint`) with what each brought, the
+  current one (`primary`, a spinner) with its detail in a `sunken` box
+  (a library's files read with time left; titles found; for watch history
+  a row per person, ticked, reading with a bar, or next), the rest with a
+  clock in `muted`. **Waiting for Plex** and **restarted, needs the
+  sign-in** are `trouble` notices at the top (offline icon; key icon with
+  **Sign in with Plex**), the current mark outlined; **Stopped** says what
+  stayed and offers **Move in again** and the report.
+- **Elsewhere while it runs**: Home shows administrators one `sunken` line
+  above the rows, as the first scan does ("Moving in from Plex", the step,
+  time left, a bar, **See how it's going**; waiting or signed out, the
+  reason and the action), and a profile whose history is coming one quiet
+  line ("What you watched on Plex is on its way."); the indicator lists
+  the move (and whether it waits); Activity → Tasks lists it under Running
+  now with **Open** in place of Cancel, since it's stopped where it's run.
+- **When it ends** (`#settings/moving-in`): a `tint-soft` banner with a
+  `primary` tick ("Moved in from Plex", when, **See everything that came
+  over**), or a `sunken` one with a `caution` alert ("Moved in, but for a
+  few things"); **Each person** as cards ("412 watched, 23 in progress,
+  18 ratings, 4 playlists"), one left out or incomplete edged in `caution`
+  with why and what to do; **What didn't come over** with links into the
+  report; **Still using Plex?** with what moving in again brings and keeps;
+  **Undo the move…** (danger, quiet), whose question says the backup's time
+  and that everything since is replaced, then goes to Backups' restore.
+  After a catch-up: "Caught up with Plex" and what came, and **Undo the
+  catch-up…**, which says which run it undoes and what it keeps ("It
+  undoes today's catch-up and everything done here since; what came over
+  on November 23 stays") and restores the catch-up's own backup; the
+  whole move is undone from Backups.
+- **The report** (`…/report`, kept a week): a jump line, then People (each
+  card with its limits and what couldn't be kept), Libraries (a table of
+  titles found and not found, then a fold of the titles not found with
+  why and what to do, and Copy the list), Collections and playlists,
+  Matches and edits, Recording rules, How long each step took.
+- **Moving in again** (`…/plan/check` after **Move in again**, which signs
+  in first): "Catch up with Plex", **New since last time**, and the same
+  what-happens block, its backup "so the catch-up can be undone on its
+  own"; no steps, since the earlier choices hold. Picking up a stopped
+  move (the same page, "Pick up the move") lists what's still to come
+  from the step it stopped on, naming the people chosen on People, and
+  makes no backup of its own.
+- **Backups** lists each run's backup in its own group, **Before moving
+  in** ("Before moving in from Plex", "Before catching up with Plex"),
+  each kept a month.
+- **At first start** (`signin.html#setup/start`): **Bring over my Plex
+  server** sits beside Start fresh. Choosing it puts **Your Plex server**
+  in Libraries' place in setup's steps (`#setup/plex`: Sign in with Plex,
+  or an address and token; `…/waiting`; `…/server`), with Start fresh
+  instead at its foot. Playback then says Bosh is looking through Plex
+  meanwhile, and the end of setup leads with **Choose what comes over**,
+  which opens Libraries above, Go to Home second.
+- **Limited profiles and members** never see the area: Settings answers
+  as it does for anyone who isn't an administrator.
+
 ### The candidate list
 
 Used by Needs a match and a work's Fix the match
@@ -2744,7 +2886,9 @@ What the mockup uses, and the rules for the client:
      `HowItPlays`, `UpNext`, `MiniPlayer`, `KeyboardHelp`.
   6. Settings, loaded on demand: `SettingsNav`, `LibrariesSettings`,
      `CandidateList`, `FilesWithProblems`, `PlaybackSettings`,
-     `ServerSettings`, `ConnectionsSettings` (TMDB only), `ConfirmAdmin`.
+     `ServerSettings`, `ConnectionsSettings` (TMDB only), `ConfirmAdmin`;
+     with phase 1c, `MovingIn` (its steps, `PlexFolderQuestion`, `MoveRun`,
+     `MoveReport`).
   7. Activity, loaded on demand: `ActivityTabs`, `StatStrip`,
      `SessionCard` (with `HowItPlays`' table shared with the player),
      `StopDialog`, `ServerPanel`, `Sparkline`, `MeterList`, `ChartCard`

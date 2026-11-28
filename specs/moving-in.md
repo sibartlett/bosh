@@ -33,7 +33,7 @@ Contents: [What comes over](#what-comes-over) ·
 |---|---|---|
 | Movie, show and music libraries | Libraries: one that already has the files, or a new one made from Plex's folders | Per library |
 | The signed-in Plex account | The administrator moving in, with Plex's name where none is set | Always |
-| Plex Home users | Profiles of the administrator's account, with their pictures, PINs (typed, checked by Plex) and limits | Per person |
+| Plex Home users | Profiles of the administrator's account, with their pictures, PINs (typed, checked by Plex) and limits; or joined to a profile already here with the same name; or, for a Home member with a Plex account of their own, an account of their own | Per person |
 | Watched state, resume points, ratings | People's data on works ([catalog.md](catalog.md#peoples-data)) | Watch history |
 | Each play, with its device | History | Watch history |
 | Collections, with their order and labels | Collections | Collections and playlists |
@@ -66,8 +66,15 @@ Contents: [What comes over](#what-comes-over) ·
 
 On a new server, after the administrator's account and the server's name,
 language and country, the first-run setup asks how to start: **Bring over
-my Plex server**, or start fresh. Later it is under Settings → Libraries →
-Move in from Plex.
+my Plex server**, or start fresh. Bringing it over signs in with Plex and
+chooses the server inside setup (steps 1 and 2, in Libraries' place); the
+server looks through Plex while setup's last step runs, and setup's end
+offers **Choose what comes over**, which opens steps 3 to 6 in Settings →
+Moving in, an area of its own in Settings' Media group, where it is
+afterward too ([DESIGN.md](../DESIGN.md#moving-in)).
+
+Nothing is written until step 6: the steps between are a dry run of what
+was found.
 
 1. **Sign in with Plex.** Plex's sign-in page opens in a window (Plex's
    PIN flow); the administrator allows the server there. A Plex token can
@@ -82,15 +89,23 @@ Move in from Plex.
    into the one with most), or *New* (a library made from Plex's folders,
    with Plex's name). Any library can be left out.
 4. **People.** Each Home user, with the profile and limits they'll get. Any
-   can be left out. The administrator's profile may be given a PIN here, so
+   can be left out. A profile of the administrator's account already
+   named as the Home user is offered to join (it keeps its own limits and
+   gains Plex's history); a Home member with a Plex account of their own
+   can instead become an account of their own, made by the move with a
+   link to choose a password, as an administrator makes one
+   ([accounts.md](accounts.md#moving-in)). The administrator's profile may be given a PIN here, so
    the Home users can't switch to it; it's optional
    ([accounts.md](accounts.md#switching-profile)). A protected Home user's
    Plex PIN can be typed for their profile to keep it.
 5. **What to bring.** Watch history, collections and playlists, matches
    and edits, recording rules: each on at first.
-6. **Move in.** The web client goes to Home, which shows the move's
-   progress ([below](#progress-and-the-report)). Closing the page doesn't
-   stop it.
+6. **Check, then move in.** What comes over and what stays behind, from
+   what was found, and what happens first: a backup of this server, made
+   before anything is written, so the move can be undone. Moving in shows
+   its progress in Settings → Moving in, and Home shows it to
+   administrators ([below](#progress-and-the-report)). Closing the page
+   doesn't stop it.
 
 ## Finding Plex's folders
 
@@ -267,21 +282,42 @@ The move turns it into a [smart rule](catalog.md#smart-rules):
 
 ## Progress and the report
 
-- **While it runs**, Home shows the move: which step it's on, how far it
-  has come, each library's scan (files found, then read, with time left
-  once the pace can be told), then the titles found in it, and the steps
-  checked off with what each brought. **Stop** keeps what came over.
-- **When it ends**, Home says how it went, and **See what came over** opens
-  the report for a week: per library, titles found and not found (listed);
-  per person, the profile, its limits and what couldn't be kept, watched
-  titles, resume points, ratings, plays and playlists; collections made,
-  smart ones translated, and those brought as ordinary collections, with
-  why; matches and edits brought; how long each step took.
+- **While it runs**, Settings → Moving in shows the move: which step it's
+  on, how far it has come, each new library's scan (files found, then
+  read, with time left once the pace can be told), the titles found, each
+  person's history as it's read, and the steps checked off with what each
+  brought. **Stop** keeps what came over. Home shows administrators one
+  line above the rows (the step, time left, and the way to Moving in),
+  and the administrator's indicator lists the move.
+- **When it ends**, Moving in says how it went, with each person's sum
+  and what didn't come over, and **See everything that came over** opens
+  the report for a week: per library, titles found and not found (listed,
+  with why and what to do); per person, the profile, its limits and what
+  couldn't be kept, watched titles, resume points, ratings, plays and
+  playlists; collections made, smart ones translated, and those brought
+  as ordinary collections, with why; matches and edits brought; recording
+  rules; how long each step took.
 - The move runs as Upkeep jobs in the server's queue
-  ([overview.md](overview.md#work-and-the-scheduler)): after a restart it
-  goes on from where it was, and if Plex can't be reached it waits,
-  saying so, until Plex answers or the administrator stops it; **Move in
-  again** picks up a stopped move.
+  ([overview.md](overview.md#work-and-the-scheduler)), listed in Activity →
+  Tasks as one job that opens Moving in: after a restart it is kept, and
+  since the Plex sign-in is forgotten with the restart
+  ([Security](#security)), it waits for the administrator to sign in with
+  Plex again (Home, the indicator and Moving in say so), while what needs
+  no Plex (reading new libraries' files) goes on; then it goes on from
+  where it was. If Plex can't be reached it waits, saying so and asking
+  every minute, until Plex answers or the administrator stops it; **Move
+  in again** picks up a stopped move.
+- **Profiles whose history is coming** see one line on Home while it is
+  ("What you watched on Plex is on its way"), and nothing of the move's
+  workings.
+- **Undoing the move** restores the backup made before it, with the same
+  question as any restore ([ops.md](ops.md#backups)): it replaces
+  everything since, not only what came from Plex. That backup is kept a
+  month, listed in Backups as Before moving in. After a catch-up
+  ([below](#moving-in-again)), Undo restores the catch-up's own backup
+  instead, and says so: it undoes that catch-up and everything since,
+  and what came over before it stays. An earlier run is undone by
+  restoring its backup in Backups.
 
 ## Moving in again
 
@@ -297,6 +333,10 @@ anything away:
   set here, gaining Plex's new labels.
 - Each move starts by signing in to Plex again: the sign-in is kept in
   memory only, and forgotten when the move ends or the server restarts.
+- Each catch-up makes its own backup first, as the first move does (Before
+  catching up with Plex, kept a month), so it can be undone on its own;
+  Undo in Moving in uses the latest run's backup. Picking up a stopped
+  move makes none: the stopped move's backup still stands for it.
 
 ## The API
 
