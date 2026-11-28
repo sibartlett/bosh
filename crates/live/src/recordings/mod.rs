@@ -387,6 +387,9 @@ pub(crate) struct Inner {
     changes: broadcast::Sender<RecordingChange>,
     /// Recordings under way, by id: how each is to stop.
     running: Mutex<HashMap<Uuid, Arc<AtomicU8>>>,
+    /// Recordings being removed: canceled before their want is dropped,
+    /// so not put back meanwhile.
+    removing: Mutex<HashMap<Uuid, usize>>,
     /// One working out of the schedule at a time.
     scheduling: tokio::sync::Mutex<()>,
     /// One import names and moves its file at a time.
@@ -435,6 +438,7 @@ impl Recordings {
             timings,
             changes: broadcast::channel(256).0,
             running: Mutex::new(HashMap::new()),
+            removing: Mutex::new(HashMap::new()),
             scheduling: tokio::sync::Mutex::new(()),
             importing: tokio::sync::Mutex::new(()),
             dirty: AtomicBool::new(true),
@@ -726,6 +730,11 @@ impl Recordings {
     /// recorded loses its file and its copy. Its rule doesn't record the
     /// program again.
     pub async fn remove_recording(&self, asker: &Asker, id: Uuid) -> Result<(), LiveError> {
+        let _removing = Removing::new(&self.0, id);
+        self.remove_now(asker, id).await
+    }
+
+    async fn remove_now(&self, asker: &Asker, id: Uuid) -> Result<(), LiveError> {
         let view = self.recording(asker, id).await?;
         let inner = &self.0;
         match view.state {
@@ -733,7 +742,7 @@ impl Recordings {
                 // Unless it started meanwhile: then it's stopped as one
                 // under way.
                 if !inner.cancel_waiting(id).await? {
-                    return Box::pin(self.remove_recording(asker, id)).await;
+                    return Box::pin(self.remove_now(asker, id)).await;
                 }
                 if let Some(want) = inner.want_of(id).await? {
                     let _ = inner.catalog.drop_want(want).await;
@@ -762,6 +771,67 @@ impl Recordings {
             _ => inner.delete_recorded(id).await?,
         }
         Ok(())
+    }
+
+    /// Undoes a skip or a stop: a recording `asker` sees, taken off the
+    /// schedule or stopped ([`Recordings::remove_recording`]), is forgotten,
+    /// so its rule may record the program again, and the schedule is worked
+    /// out again. Only one canceled, whose rule is still there, whose
+    /// program hasn't ended, and whose stop has finished (its want dropped).
+    /// Answers the recording the schedule has for the program now, if it
+    /// put one back (a stopped one records the rest); `None` when it didn't,
+    /// or when the schedule couldn't be worked out now and waits for the
+    /// next tick: the schedule's change event says when it's back.
+    pub async fn restore_recording(&self, asker: &Asker, id: Uuid) -> Result<Option<RecordingView>, LiveError> {
+        let view = self.recording(asker, id).await?;
+        let not_skipped = || invalid("id", "liveTv.invalid.notSkipped");
+        let inner = &self.0;
+        if view.state != RecordingState::Canceled || view.program_stop <= inner.live.now() {
+            return Err(not_skipped());
+        }
+        // Its stop is still finishing: its want isn't dropped yet.
+        let stopping = inner.running.lock().unwrap_or_else(PoisonError::into_inner).contains_key(&id)
+            || inner.removing.lock().unwrap_or_else(PoisonError::into_inner).contains_key(&id);
+        if stopping {
+            return Err(invalid("id", "liveTv.invalid.stillStopping"));
+        }
+        let Some(rule) = view.rule else { return Err(not_skipped()) };
+        let Some(key) = sqlx::query_scalar!("SELECT program_key FROM live_recordings WHERE id = ?1", id)
+            .fetch_optional(inner.live.0.db.read())
+            .await?
+        else {
+            return Err(not_skipped());
+        };
+        let mut tx = inner.live.0.db.write().await?;
+        let gone = sqlx::query!("DELETE FROM live_recordings WHERE id = ?1 AND state = 'canceled'", id)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+        tx.commit().await?;
+        if gone == 0 {
+            return Err(not_skipped());
+        }
+        inner.changed(id, view.profile, RecordingState::Deleted);
+        // The skip is gone either way: a schedule that can't be worked out
+        // now is worked out at the next tick, not refused.
+        if let Err(err) = self.schedule().await {
+            tracing::warn!("the schedule can't be worked out after a recording was put back: {err}");
+            self.reschedule_soon();
+            return Ok(None);
+        }
+        let again = sqlx::query_scalar!(
+            r#"SELECT id AS "id: Uuid" FROM live_recordings
+               WHERE rule_id = ?1 AND program_key = ?2 AND state IN ('scheduled', 'conflict', 'recording')
+               ORDER BY start LIMIT 1"#,
+            rule,
+            key
+        )
+        .fetch_optional(inner.live.0.db.read())
+        .await?;
+        match again {
+            Some(again) => Ok(inner.views(asker, &[again]).await?.into_iter().next()),
+            None => Ok(None),
+        }
     }
 
     /// Works the schedule out again now, to the end even if what asked
@@ -1058,6 +1128,32 @@ impl Inner {
 }
 
 /// The path of `id`'s file while it records.
+/// A recording being removed, while this is held: however the removal
+/// ends, its request dropped included. Counted, as two may remove it.
+struct Removing<'a> {
+    inner: &'a Inner,
+    id: Uuid,
+}
+
+impl<'a> Removing<'a> {
+    fn new(inner: &'a Inner, id: Uuid) -> Self {
+        *inner.removing.lock().unwrap_or_else(PoisonError::into_inner).entry(id).or_default() += 1;
+        Self { inner, id }
+    }
+}
+
+impl Drop for Removing<'_> {
+    fn drop(&mut self) {
+        let mut removing = self.inner.removing.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(count) = removing.get_mut(&self.id) {
+            *count -= 1;
+            if *count == 0 {
+                removing.remove(&self.id);
+            }
+        }
+    }
+}
+
 pub(crate) fn partial_path(folder: &Path, id: Uuid) -> PathBuf {
     folder.join(".partial").join(format!("{id}.ts"))
 }

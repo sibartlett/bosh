@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT program_key FROM live_recordings WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "program_key",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "program_key"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c316eadcd1abb979b0728d06640c263ef7825a2826b7781dde36924b41811db2"
+}

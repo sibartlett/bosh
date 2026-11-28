@@ -18,12 +18,19 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use context::{Context, ManualClock, SystemRandom};
-use integrations::{Connections, Registry, Role, SecretKey};
+use integrations::Connections;
+use integrations::{
+    BoxFuture, Config, Connection, ConnectionContext, Health, Integration, OpenError, Opened, Registry, Role,
+    RoleHandle, SecretKey, Secrets,
+};
 use live::tuning::{
     Allowed, Delivery, EndReason, Gone, Plays, Report, Timings, TuneError, Tuning, Viewer, Watch, Watching,
 };
-use live::{Filter, Live, ProviderChange, Seeing};
+use live::{ConnectionHolder, ConnectionUse, Filter, Live, ProviderChange, Seeing};
 use live_api::ts::{self, fake};
+use live_api::{
+    ConnectionStatus, FeedId, LiveCapabilities, LiveProvider, LiveResult, Quality, Tuned, provider_handle, provider_of,
+};
 use playback::{Client, PlayState};
 use uuid::Uuid;
 
@@ -105,6 +112,89 @@ async fn stream(State(feeds): State<Shared>, Path(name): Path<String>) -> Respon
     ([("content-type", "video/mp2t")], Body::from_stream(body)).into_response()
 }
 
+/// The connections [`Says`] says its provider has.
+const SAYS: u32 = 4;
+
+/// Times a [`Says`] provider was asked its connections.
+static SAYS_ASKED: AtomicUsize = AtomicUsize::new(0);
+
+/// An M3U playlist whose provider says how many connections it has, as an
+/// Xtream server does.
+struct Says;
+
+impl Integration for Says {
+    fn id(&self) -> &'static str {
+        "says"
+    }
+
+    fn roles(&self) -> &'static [Role] {
+        &[Role::LiveProvider]
+    }
+
+    fn config_schema(&self) -> schemars::Schema {
+        live_m3u::M3u.config_schema()
+    }
+
+    fn address(&self, config: &Config, secrets: &Secrets) -> Option<url::Url> {
+        live_m3u::M3u.address(config, secrets)
+    }
+
+    fn open<'a>(
+        &'a self,
+        cx: ConnectionContext,
+        config: Config,
+        secrets: Secrets,
+    ) -> BoxFuture<'a, Result<Opened, OpenError>> {
+        Box::pin(async move {
+            let opened = live_m3u::M3u.open(cx, config, secrets).await?;
+            let inner = provider_of(opened.connection.as_ref()).expect("a provider");
+            let capabilities = LiveCapabilities { limit_known: true, ..*inner.capabilities() };
+            let provider = Arc::new(SaysProvider { inner, capabilities });
+            Ok(Opened { connection: Arc::new(SaysConnection(provider)), summary: opened.summary })
+        })
+    }
+}
+
+struct SaysConnection(Arc<SaysProvider>);
+
+impl Connection for SaysConnection {
+    fn health(&self) -> BoxFuture<'_, Health> {
+        Box::pin(std::future::ready(Health::Online))
+    }
+
+    fn role(&self, role: Role) -> Option<RoleHandle> {
+        (role == Role::LiveProvider).then(|| provider_handle(self.0.clone()))
+    }
+}
+
+struct SaysProvider {
+    inner: Arc<dyn LiveProvider>,
+    capabilities: LiveCapabilities,
+}
+
+impl LiveProvider for SaysProvider {
+    fn capabilities(&self) -> &LiveCapabilities {
+        &self.capabilities
+    }
+
+    fn lineup(&self) -> BoxFuture<'_, LiveResult<live_api::Lineup>> {
+        self.inner.lineup()
+    }
+
+    /// A slow answer, as a far server's is.
+    fn connections(&self) -> BoxFuture<'_, LiveResult<ConnectionStatus>> {
+        SAYS_ASKED.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            Ok(ConnectionStatus { limit: Some(SAYS), in_use: None, subscription: None })
+        })
+    }
+
+    fn tune<'a>(&'a self, feed: &'a FeedId, quality: Option<Quality>) -> BoxFuture<'a, LiveResult<Tuned>> {
+        self.inner.tune(feed, quality)
+    }
+}
+
 struct Setup {
     _dir: tempfile::TempDir,
     clock: Arc<ManualClock>,
@@ -141,6 +231,7 @@ async fn setup() -> Setup {
     db.migrate().await.unwrap();
     let mut registry = Registry::new();
     registry.register(Arc::new(live_m3u::M3u)).unwrap();
+    registry.register(Arc::new(Says)).unwrap();
     let connections = Connections::new(
         Context::system(),
         db.clone(),
@@ -168,9 +259,14 @@ impl Setup {
     }
 
     async fn serve_list(&self, name: &str, text: &str) -> Uuid {
+        self.serve_as("m3u", name, text).await
+    }
+
+    /// A provider of `integration`'s serving the playlist `text`.
+    async fn serve_as(&self, integration: &str, name: &str, text: &str) -> Uuid {
         self.feeds.lists.lock().unwrap().insert(name.into(), text.into());
         let connections = self.live.connections();
-        let m3u = connections.registry().get("m3u").unwrap().clone();
+        let m3u = connections.registry().get(integration).unwrap().clone();
         let settings = serde_json::json!({ "address": format!("{}/{name}.m3u", self.base) });
         let info = connections.store().create(m3u.as_ref(), name, &[Role::LiveProvider], settings).await.unwrap();
         connections.open(info.id).await.unwrap();
@@ -343,7 +439,9 @@ async fn no_connection_free_says_what_holds_them_and_who_may_take_one_over() {
             by: "Owner".into(),
             by_profile: owner.profile,
             channel: "Films".into(),
-            device: "Device 3".into()
+            device: "Device 3".into(),
+            provider: "a".into(),
+            limit: 1,
         }
     );
     assert!(matches!(s.tuning.stream(&held.key, None), Err(Gone::Ended(EndReason::TakenOver { .. }))));
@@ -537,14 +635,20 @@ async fn a_tuner_lingers_20_seconds_and_stops_at_once_on_purpose() {
     // A player that goes quiet: its session ends after 20 s, then its tuner.
     let watching = s.watch(&sam, news, 1).await.unwrap();
     s.later(Duration::from_secs(10)).await;
-    s.tuning.report(sam.profile, watching.session, Report { state: PlayState::Playing, behind_ms: None }).unwrap();
+    s.tuning
+        .report(sam.profile, watching.session, Report { state: PlayState::Playing, behind_ms: None, small: None })
+        .unwrap();
     s.later(Duration::from_secs(15)).await;
     assert_eq!(s.tuning.sessions(), 1, "a report keeps it");
     s.later(Duration::from_secs(6)).await;
     assert_eq!(s.tuning.sessions(), 0);
     assert_eq!(ended.recv().await.unwrap().reason, EndReason::Gone);
     assert!(matches!(
-        s.tuning.report(sam.profile, watching.session, Report { state: PlayState::Playing, behind_ms: None }),
+        s.tuning.report(
+            sam.profile,
+            watching.session,
+            Report { state: PlayState::Playing, behind_ms: None, small: None }
+        ),
         Err(Gone::Ended(EndReason::Gone))
     ));
     assert_eq!(s.tuning.tuners(), 1, "the tuner lingers");
@@ -862,4 +966,87 @@ async fn buffers_left_behind_are_taken_away_without_holding_the_start() {
     assert!(cache.is_dir(), "the folder itself stays");
     // Nothing there, nothing to do.
     let _again = Tuning::new(s.live.clone(), dir.path().join("none"), None, timings());
+}
+
+#[tokio::test]
+async fn a_player_says_when_it_plays_in_the_small_player() {
+    let s = setup().await;
+    let p = s.provider("a", &[("News", "news.uk"), ("Films", "films.uk")]).await;
+    s.limit(p, 1, 0).await;
+    let (news, films) = (s.channel("News").await, s.channel("Films").await);
+    let (sam, kid) = (viewer(1, false, "Sam"), viewer(2, false, "Kid"));
+    let watching = s.watch(&sam, news, 1).await.unwrap();
+    let small_now = || async {
+        let Err(TuneError::NoConnectionFree(busy)) = s.watch(&kid, films, 2).await else { panic!("a connection free") };
+        let activity = s.tuning.activity().await;
+        assert_eq!(activity[0].small, busy[0].viewers[0].small, "Activity says it as the busy card does");
+        busy[0].viewers[0].small
+    };
+    assert!(!small_now().await);
+
+    let mut changes = s.tuning.changes();
+    let report = |small| Report { state: PlayState::Playing, behind_ms: None, small };
+    s.tuning.report(sam.profile, watching.session, report(Some(true))).unwrap();
+    assert_eq!(changes.recv().await.unwrap().session(), watching.session, "a change Activity hears");
+    assert!(small_now().await, "the small player, said after it started");
+    s.tuning.report(sam.profile, watching.session, report(None)).unwrap();
+    assert!(small_now().await, "left out, it stays");
+    s.tuning.report(sam.profile, watching.session, report(Some(false))).unwrap();
+    assert!(!small_now().await);
+}
+
+#[tokio::test]
+async fn providers_say_their_own_limit_and_who_holds_each_connection() {
+    let s = setup().await;
+    let a = s.provider("a", &[("News", "news.uk"), ("Films", "films.uk"), ("Kids", "kids.uk")]).await;
+    s.limit(a, 3, 0).await;
+    let b = s
+        .serve_as("says", "b", &format!("#EXTM3U\n#EXTINF:-1 tvg-id=\"sport.uk\",Sport\n{}/s/Sport.ts\n", s.base))
+        .await;
+    let (news, films, kids) = (s.channel("News").await, s.channel("Films").await, s.channel("Kids").await);
+    let (sam, kim) = (viewer(1, false, "Sam"), viewer(2, false, "Kim"));
+    s.watch(&sam, news, 1).await.unwrap();
+    s.watch(&kim, news, 2).await.unwrap();
+    s.watch(&sam, news, 3).await.unwrap();
+    // Another profile of the same name is another viewer.
+    s.watch(&viewer(5, false, "Kim"), news, 5).await.unwrap();
+    let _recording = s.tuning.record(films).await.unwrap();
+    // Left, it lingers: no one watches it.
+    let kids_watched = s.watch(&kim, kids, 4).await.unwrap();
+    s.tuning.leave(kim.profile, kids_watched.session, false).unwrap();
+
+    // A provider's own limit is never waited on: null until asked.
+    let before = SAYS_ASKED.load(Ordering::SeqCst);
+    let mut providers = s.live.providers().await.unwrap();
+    s.tuning.fill(&mut providers);
+    assert_eq!(providers.iter().find(|p| p.id == b).unwrap().own_limit, None, "not yet asked");
+    for _ in 0..200 {
+        s.tuning.fill(&mut providers);
+        if providers.iter().any(|p| p.id == b && p.own_limit.is_some()) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(SAYS_ASKED.load(Ordering::SeqCst) - before, 1, "asked once, though listed while it answered");
+    let of = |id: Uuid| providers.iter().find(|p| p.id == id).unwrap();
+    let uses = |channel: &str, holder, viewers: &[&str]| ConnectionUse {
+        channel: Some(channel.into()),
+        holder,
+        viewers: viewers.iter().map(|v| (*v).to_owned()).collect(),
+    };
+    assert_eq!(
+        of(a).in_use,
+        [
+            uses("Films", ConnectionHolder::Recording, &[]),
+            uses("Kids", ConnectionHolder::Idle, &[]),
+            uses("News", ConnectionHolder::Viewers, &["Kim", "Kim", "Sam"]),
+        ]
+    );
+    assert_eq!((of(a).own_limit, of(a).connection_limit), (None, Some(3)), "an M3U playlist says none");
+    assert_eq!((of(b).own_limit, of(b).connection_limit), (Some(i64::from(SAYS)), None));
+    assert!(of(b).in_use.is_empty());
+    // Its own is what's used, with none set by hand.
+    assert_eq!(s.tuning.limit(b, None).await, SAYS);
+    assert_eq!(s.tuning.limit(b, Some(2)).await, 2);
+    assert_eq!(s.tuning.limit(a, None).await, 1, "one, where neither says");
 }

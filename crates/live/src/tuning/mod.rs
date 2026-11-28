@@ -38,7 +38,7 @@ use feeds::FeedRow;
 pub use feeds::{ChannelRow, Now};
 use tuner::{Tuner, TunerState};
 
-use crate::{Live, Seeing};
+use crate::{ConnectionHolder, ConnectionUse, Live, Seeing};
 
 /// How long tuning waits, and how often it tries.
 #[derive(Debug, Clone, Copy)]
@@ -200,6 +200,9 @@ pub struct Report {
     pub state: PlayState,
     /// How far behind live it plays, in milliseconds: what it paused.
     pub behind_ms: Option<u64>,
+    /// It plays in the small player (live.md#the-small-player), or no
+    /// longer does; `None` leaves it as it was.
+    pub small: Option<bool>,
 }
 
 /// Why a session ended.
@@ -210,8 +213,9 @@ pub enum EndReason {
     /// Its player went quiet.
     Gone,
     /// Someone took its connection over (live.md#taking-over-among-local-viewers):
-    /// their profile's name, its id, and the device they took it on.
-    TakenOver { by: String, by_profile: Uuid, channel: String, device: String },
+    /// their profile's name, its id, and the device they took it on, with
+    /// the provider whose connections were all in use and its limit.
+    TakenOver { by: String, by_profile: Uuid, channel: String, device: String, provider: String, limit: u32 },
     /// An administrator stopped it in Activity.
     Stopped(StopNote),
     /// Every feed of its channel failed.
@@ -357,8 +361,10 @@ struct State {
     sessions: HashMap<Uuid, Session>,
     /// Sessions ended, by id and key, so their player learns why.
     ended: VecDeque<(Uuid, String, Uuid, EndReason, Duration)>,
-    /// Each provider's limit, and when it was asked.
-    limits: HashMap<Uuid, (u32, Duration)>,
+    /// Each provider's own limit, where it says, and when it was asked.
+    limits: HashMap<Uuid, (Option<u32>, Duration)>,
+    /// Providers whose limit is being asked in the background.
+    asking: std::collections::HashSet<Uuid>,
     /// Recordings holding each tuner (wave 3's hook).
     recordings: HashMap<Uuid, usize>,
     /// Viewers and recordings joining each tuner, not yet holding it: it
@@ -416,6 +422,7 @@ impl Tuning {
                 sessions: HashMap::new(),
                 ended: VecDeque::new(),
                 limits: HashMap::new(),
+                asking: std::collections::HashSet::new(),
                 recordings: HashMap::new(),
                 joining: HashMap::new(),
                 retrying: None,
@@ -749,8 +756,11 @@ impl Tuning {
                 return Err(gone_by_id(&state, profile, id));
             };
             session.last_seen = now;
-            let changed = session.state != report.state;
+            let changed = session.state != report.state || report.small.is_some_and(|small| small != session.small);
             session.state = report.state;
+            if let Some(small) = report.small {
+                session.small = small;
+            }
             if let Some(behind) = report.behind_ms {
                 session.reported_behind = behind;
             }
@@ -880,6 +890,51 @@ impl Tuning {
     /// else its own where it says, else 1.
     pub async fn limit(&self, provider: Uuid, set: Option<i64>) -> u32 {
         self.0.provider_limit(provider, set).await
+    }
+
+    /// Each provider's own limit, where it says, and its connections in
+    /// use now, with who holds each, filled into `providers`. The limit is
+    /// the one last asked, never waited on: one not yet known, or due
+    /// again, is asked in the background, and null until it's known.
+    pub fn fill(&self, providers: &mut [crate::ProviderView]) {
+        for provider in providers {
+            provider.own_limit = self.0.known_limit(provider.id).map(i64::from);
+            provider.in_use = self.in_use(provider.id);
+        }
+    }
+
+    /// A provider's connections in use now, and who holds each: its
+    /// tuners', by channel, and a background retry's last.
+    pub fn in_use(&self, provider: Uuid) -> Vec<ConnectionUse> {
+        let state = self.0.state();
+        let mut tuners: Vec<&Arc<Tuner>> = state.tuners.values().filter(|t| t.provider() == Some(provider)).collect();
+        tuners.sort_by(|a, b| (&a.channel.name, a.id).cmp(&(&b.channel.name, b.id)));
+        let mut out: Vec<ConnectionUse> = tuners
+            .into_iter()
+            .map(|t| {
+                // Each profile once, by its id: two may share a name.
+                let mut watching: Vec<(&str, Uuid)> = Vec::new();
+                for s in state.sessions.values().filter(|s| s.tuner.id == t.id) {
+                    if !watching.iter().any(|(_, p)| *p == s.viewer.profile) {
+                        watching.push((&s.viewer.name, s.viewer.profile));
+                    }
+                }
+                watching.sort_unstable();
+                let viewers: Vec<String> = watching.into_iter().map(|(name, _)| name.to_owned()).collect();
+                let holder = if state.recordings.contains_key(&t.id) {
+                    ConnectionHolder::Recording
+                } else if !viewers.is_empty() || state.joining.contains_key(&t.id) {
+                    ConnectionHolder::Viewers
+                } else {
+                    ConnectionHolder::Idle
+                };
+                ConnectionUse { channel: Some(t.channel.name.clone()), holder, viewers }
+            })
+            .collect();
+        if state.retrying == Some(provider) {
+            out.push(ConnectionUse { channel: None, holder: ConnectionHolder::Retry, viewers: Vec::new() });
+        }
+        out
     }
 
     /// Claims a connection for a local recording of `channel` (wave 3's
@@ -1170,9 +1225,13 @@ impl Drop for Joining {
     }
 }
 
-/// The provider a limit is asked of.
-struct FeedProvider {
-    provider: Uuid,
+/// A provider's limit asked in the background, while this is held.
+struct Asking<'a>(&'a Inner, Uuid);
+
+impl Drop for Asking<'_> {
+    fn drop(&mut self) {
+        self.0.state().asking.remove(&self.1);
+    }
 }
 
 /// Takes away what a stop that didn't finish left in `cache`: the folders
@@ -1327,26 +1386,57 @@ impl Inner {
     }
 
     /// A provider's connections: `set` by hand, else its own where it
-    /// says (asked at most once a [`Timings::limit_for`]), else 1.
+    /// says, else 1.
     async fn provider_limit(&self, provider_id: Uuid, set: Option<i64>) -> u32 {
         if let Some(limit) = set.filter(|l| *l > 0) {
             return u32::try_from(limit).unwrap_or(u32::MAX);
         }
-        let feed = FeedProvider { provider: provider_id };
+        self.own_limit(provider_id).await.unwrap_or(1).max(1)
+    }
+
+    /// A provider's own limit as last asked, without asking: asked in the
+    /// background when it isn't known or is due again.
+    fn known_limit(self: &Arc<Self>, provider_id: Uuid) -> Option<u32> {
         let now = self.now();
-        if let Some((limit, at)) = self.state().limits.get(&feed.provider).copied()
+        let cached = {
+            let mut state = self.state();
+            let cached = state.limits.get(&provider_id).copied();
+            let due = cached.is_none_or(|(_, at)| now.saturating_sub(at) >= self.timings.limit_for);
+            // One ask at a time: a slow provider isn't asked again meanwhile.
+            if due && state.asking.insert(provider_id) {
+                let inner = self.clone();
+                tokio::spawn(async move {
+                    // Let go however the ask ends.
+                    let _asking = Asking(&inner, provider_id);
+                    inner.own_limit(provider_id).await;
+                });
+            }
+            cached
+        };
+        cached.and_then(|(limit, _)| limit)
+    }
+
+    /// A provider's own limit, where it says: asked at most once a
+    /// [`Timings::limit_for`], and `None` while it can't be asked.
+    async fn own_limit(&self, provider_id: Uuid) -> Option<u32> {
+        let now = self.now();
+        if let Some((limit, at)) = self.state().limits.get(&provider_id).copied()
             && now.saturating_sub(at) < self.timings.limit_for
         {
             return limit;
         }
-        let mut limit = 1;
-        if let Some(provider) = self.provider(feed.provider)
+        let mut limit = None;
+        if let Some(provider) = self.provider(provider_id)
             && provider.capabilities().limit_known
             && let Ok(Ok(status)) = tokio::time::timeout(self.timings.tune_wait, provider.connections()).await
         {
-            limit = status.limit.unwrap_or(1).max(1);
+            limit = status.limit;
         }
-        self.state().limits.insert(feed.provider, (limit, now));
+        // An answer asked for later, already kept, isn't overwritten.
+        let mut state = self.state();
+        if state.limits.get(&provider_id).is_none_or(|(_, at)| *at <= now) {
+            state.limits.insert(provider_id, (limit, now));
+        }
         limit
     }
 
@@ -1518,11 +1608,13 @@ impl Inner {
         let max_height = watch.and_then(|w| w.plays.max_height);
         // Each provider's decision, once.
         let mut decisions: HashMap<Uuid, (Decision, Holding)> = HashMap::new();
+        let mut limits: HashMap<Uuid, u32> = HashMap::new();
         for feed in &feeds {
             if decisions.contains_key(&feed.provider) || self.provider(feed.provider).is_none() {
                 continue;
             }
             let limit = self.limit_of(feed).await;
+            limits.insert(feed.provider, limit);
             // Only a session of the asking profile's own gives way.
             let replaced = watch.and_then(|w| {
                 let old = w.replaces?;
@@ -1592,6 +1684,8 @@ impl Inner {
                 by_profile: viewer.profile,
                 channel: channel.name.clone(),
                 device: watch.map(|w| w.client.device.clone()).unwrap_or_default(),
+                provider: taken.state().provider_name.clone(),
+                limit: limits.get(&feeds[index].provider).copied().unwrap_or(1),
             };
             self.end_where(|s| s.tuner.id == taken.id, &reason);
             self.halt(&taken).await;

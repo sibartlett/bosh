@@ -39,6 +39,7 @@ db.workspace = true
 jiff.workspace = true
 live-m3u.workspace = true
 live-xmltv.workspace = true
+schemars.workspace = true
 sources-local.workspace = true
 sqlx.workspace = true
 futures-util.workspace = true

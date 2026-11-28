@@ -133,15 +133,19 @@ pub enum EventType {
     PlaybackStopped,
     /// One of the profile's live sessions ended other than by its player
     /// (sent to that profile alone): its `session` id and `reason`
-    /// (`taken_over`, with `by`, the profile's name who took it, and
-    /// `channel`; `recording`, with `channel`; `offline`; `not_allowed`).
+    /// (`taken_over`, with `by`, the profile's name who took it,
+    /// `channel`, and `provider` and `provider_limit`, the provider whose
+    /// connections were all in use and how many it has; `recording`, with
+    /// `channel`; `offline`; `not_allowed`).
     /// The player stops and says why.
     LiveSessionEnded,
     /// A Live TV channel the profile cast stopped other than by its own
     /// doing (sent to that profile alone): its live `session`, the
     /// `device` (its id as a target of the device menu, and `device_name`), the `channel` (`id`, `name`,
     /// `number`) and `reason`: `taken_over` (with `by`, `by_you`,
-    /// `taken_channel`, and `taken_on`, the device, when it's by them),
+    /// `taken_channel`, `taken_on`, the device, when it's by them, and
+    /// `provider` and `provider_limit` when every connection of the
+    /// provider was in use, not a move at the streams limit),
     /// `taken_back`, `off_air`, `lost` (turned off,
     /// another app took it, or nothing fetched), `stopped` (with
     /// `stopped_by` and `message`), `recording` (with `taken_channel`),

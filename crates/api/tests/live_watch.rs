@@ -2,8 +2,9 @@
 //! read, reported and stopped; a profile limited to its groups refused a
 //! channel outside them; No connection free, saying what holds each, and
 //! taking one over; Recently watched; a profile's streams limit; a session
-//! ended once its profile's groups no longer have its channel; and a
-//! provider's address never sent.
+//! ended once its profile's groups no longer have its channel; a player
+//! saying it's in the small player; the providers' connections in use; and
+//! a provider's address never sent.
 
 #![allow(clippy::unwrap_used)]
 
@@ -299,6 +300,8 @@ async fn no_connection_free_says_what_holds_it_and_an_administrator_takes_it_ove
     assert_eq!(ended["details"]["reason"], "taken_over");
     assert_eq!(ended["details"]["by"], "Owner");
     assert_eq!(ended["details"]["channel"], "CBeebies");
+    // And whose connections were all in use: the taken-over card's line.
+    assert_eq!((&ended["details"]["provider"], &ended["details"]["provider_limit"]), (&json!("IPTV"), &json!(1)));
 
     // A member can't take an administrator's, nor see who holds it.
     let (status, full) = s.watch("sam", &news, 1, None).await;
@@ -351,4 +354,35 @@ async fn a_channel_no_longer_in_the_profiles_groups_ends_though_its_player_never
     let (status, ended) = s.report("kid", &watching["session"]).await;
     assert_eq!(status, StatusCode::GONE);
     assert_eq!(ended["details"]["reason"], "not_allowed");
+}
+
+#[tokio::test]
+async fn a_report_says_the_small_player_and_administrators_see_who_holds_each_connection() {
+    let s = server().await;
+    let (cbeebies, news) = (s.channel("CBeebies").await, s.channel("News 24").await);
+    let (_, sams) = s.watch("sam", &news, 1, None).await;
+    let small = || async {
+        let (status, full) = s.watch("kid", &cbeebies, 2, None).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{full}");
+        full["details"]["connections"][0]["viewers"][0]["small"].clone()
+    };
+    assert_eq!(small().await, false);
+    let uri = format!("/api/v1/live/sessions/{}/report", sams["session"].as_str().unwrap());
+    let (status, _) = s.json("sam", Method::POST, &uri, Some(json!({ "state": "playing", "small": true }))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(small().await, true, "said after it started");
+    s.report("sam", &sams["session"]).await;
+    assert_eq!(small().await, true, "left out, it stays");
+
+    let (status, providers) = s.json("owner", Method::GET, "/api/v1/live/providers", None).await;
+    assert_eq!(status, StatusCode::OK, "{providers}");
+    let provider = &providers["items"][0];
+    assert_eq!(provider["connection_limit"], 1);
+    assert_eq!(provider["own_limit"], Value::Null, "an M3U playlist says none");
+    assert_eq!(provider["in_use"], json!([{ "channel": "News 24", "holder": "viewers", "viewers": ["Sam"] }]));
+    let id = provider["id"].as_str().unwrap();
+    let uri = format!("/api/v1/live/providers/{id}");
+    let (status, changed) = s.json("owner", Method::PATCH, &uri, Some(json!({ "reserve": 0 }))).await;
+    assert_eq!(status, StatusCode::OK, "{changed}");
+    assert_eq!(changed["in_use"][0]["viewers"], json!(["Sam"]), "a change answers it too");
 }

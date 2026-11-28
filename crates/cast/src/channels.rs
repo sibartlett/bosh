@@ -142,7 +142,9 @@ pub enum StopReason {
     /// Someone took its connection over: their name, whether it was the
     /// caster themselves elsewhere, and what they watch.
     /// `on`, the device it was taken on, said only to whoever took it.
-    TakenOver { by: String, you: bool, channel: String, on: Option<String> },
+    /// `limited`, the provider whose connections were all in use and its
+    /// limit; none for a channel moved at the profile's streams limit.
+    TakenOver { by: String, you: bool, channel: String, on: Option<String>, limited: Option<(String, u32)> },
     /// The provider took its connection back (live.md#taken-back).
     TakenBack,
     /// Every feed of its channel failed.
@@ -182,10 +184,11 @@ impl StopReason {
         Some(match reason {
             EndReason::Left | EndReason::Replaced => return None,
             EndReason::Gone => Self::Lost,
-            EndReason::TakenOver { by, by_profile, channel, device } => {
+            EndReason::TakenOver { by, by_profile, channel, device, provider, limit } => {
                 let you = *by_profile == caster;
                 let on = (you && !device.is_empty()).then(|| device.clone());
-                Self::TakenOver { by: by.clone(), you, channel: channel.clone(), on }
+                let limited = Some((provider.clone(), *limit));
+                Self::TakenOver { by: by.clone(), you, channel: channel.clone(), on, limited }
             }
             EndReason::Stopped(note) => Self::Stopped(note.clone()),
             EndReason::Offline => Self::OffAir,
@@ -574,6 +577,7 @@ impl Casting {
                 you: true,
                 channel: channel.name.clone(),
                 on: Some(device.name.clone()),
+                limited: None,
             };
             let mut state = self.state();
             for session in &moved_from {

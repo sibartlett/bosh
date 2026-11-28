@@ -283,4 +283,5 @@ async fn live_tv_through_the_api_within_each_profiles_limits() {
 
     let (status, settings) = s.get("owner", "/api/v1/live/settings").await;
     assert_eq!((status, settings["days_ahead"].as_i64()), (StatusCode::OK, Some(7)));
+    assert_eq!(settings["recordings_folder_set"], false, "{settings}");
 }

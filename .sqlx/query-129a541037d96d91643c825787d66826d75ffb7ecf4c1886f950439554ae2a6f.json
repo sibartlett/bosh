@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id: Uuid\" FROM live_recordings\n               WHERE rule_id = ?1 AND program_key = ?2 AND state IN ('scheduled', 'conflict', 'recording')\n               ORDER BY start LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "129a541037d96d91643c825787d66826d75ffb7ecf4c1886f950439554ae2a6f"
+}
