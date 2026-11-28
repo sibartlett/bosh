@@ -194,7 +194,7 @@ view.addEventListener('click', e => {
 
 // ---- An empty server ----
 function emptyNav() {
-  paintDestinations(mock.admin ? `<a href="#settings/libraries/new" class="nav-add">${draw(paths.plus)}Add a library</a>` : '<p class="nav-none">None yet</p>');
+  paintDestinations(mock.admin ? `<a href="#settings/libraries/new" class="nav-add">${draw(paths.plus)}<span class="rail-name">Add a library</span></a>` : '<p class="nav-none"><span class="rail-name">None yet</span></p>');
 }
 if (state === 'empty') {
   for (const list of [films, shows, accessibleLibraries, playlists, collections]) list.length = 0;

@@ -17,70 +17,80 @@
   if (choice !== 'expanded' && choice !== 'collapsed') choice = null;
   const collapsed = () => (choice ? choice === 'collapsed' : narrow.matches);
 
-  let toggle = null;
+  let toggle = null, rail = null;
   const apply = () => {
     if (collapsed()) root.dataset.rail = 'collapsed'; else delete root.dataset.rail;
     if (!toggle) return;
     const open = !collapsed();
     toggle.setAttribute('aria-expanded', String(open));
-    toggle.querySelector('.rail-name').textContent = open ? 'Collapse sidebar' : 'Expand sidebar';
+    toggle.querySelector('.rail-verb').textContent = open ? 'Collapse' : 'Expand';
   };
   apply();
-  narrow.addEventListener('change', () => { if (!choice) apply(); });
+  narrow.addEventListener('change', () => { if (!choice) { apply(); settled(); } });
 
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
   let moving;
-  function set(next, remember = true) {
-    if (!reduce.matches) {
-      root.dataset.railMoving = '';
-      clearTimeout(moving);
-      moving = setTimeout(() => delete root.dataset.railMoving, 260);
-    }
+  function set(next) {
+    hideTip();
     choice = next;
     try {
-      if (next && remember) localStorage.setItem(key, next);
-      else if (!next) localStorage.removeItem(key);
+      if (next) localStorage.setItem(key, next); else localStorage.removeItem(key);
     } catch {}
+    clearTimeout(moving);
+    if (reduce.matches) { delete root.dataset.railMoving; apply(); settled(); return; }
+    root.dataset.railMoving = '';
     apply();
-    hideTip();
+    moving = setTimeout(() => { delete root.dataset.railMoving; settled(); }, 220);
+  }
+  // Once the column has its new width: what draws to the page's width (the
+  // Activity charts) redraws, as for a window resize, and keyboard focus in
+  // the sidebar gets its label if it wants one now. The client would watch
+  // its own size instead (a ResizeObserver).
+  function settled() {
+    dispatchEvent(new Event('resize'));
+    const el = document.activeElement;
+    if (rail?.contains(el) && wants(el) && el.matches(':focus-visible')) showTip(el); else hideTip();
   }
 
-  // The label beside an icon: on hover after a moment, at once on keyboard
-  // focus, and at once while moving from one icon to the next. Only while
-  // collapsed, except for the control itself, which is an icon in both.
-  let tip, tipFor = null, showing = false, wait;
+  // The label beside an icon, only while collapsed: on hover after a
+  // moment, then at once moving from one icon to the next; at once on
+  // keyboard focus. Escape puts it away until the pointer leaves that icon.
+  let tip = null, tipFor = null, showing = false, dismissed = null, wait;
   function hideTip() {
     clearTimeout(wait);
     if (tip) tip.hidden = true;
     tipFor = null;
   }
   function tipText(el) {
-    if (el === toggle) {
-      return `${el.querySelector('.rail-name').textContent}<kbd>[</kbd>`;
-    }
     const name = el.querySelector('.rail-name')?.textContent || el.getAttribute('aria-label') || '';
-    return name.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+    const safe = name.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+    return el === toggle ? `${safe}<kbd>[</kbd>` : safe;
   }
   function wants(el) {
-    if (!el || root.classList.contains('tv') || innerWidth <= 680) return false;
-    return collapsed() && Boolean(el.closest('.rail')) && (el === toggle || el.matches('a[href]'));
+    if (!el || !rail || root.classList.contains('tv') || innerWidth <= 680) return false;
+    return collapsed() && rail.contains(el) && (el === toggle || el.matches('a[href]'));
+  }
+  function place(el) {
+    const r = el.getBoundingClientRect(), edge = rail.getBoundingClientRect().right;
+    tip.style.left = `${edge + 8}px`;
+    tip.style.top = `${r.top + r.height / 2}px`;
   }
   function showTip(el) {
-    if (!tip) return;
+    if (!tip || !el.textContent.trim()) return;
     tip.innerHTML = tipText(el);
-    const r = el.getBoundingClientRect(), rail = el.closest('.rail').getBoundingClientRect();
-    tip.style.left = `${rail.right + 8}px`;
-    tip.style.top = `${r.top + r.height / 2}px`;
+    place(el);
     tip.hidden = false;
     tipFor = el;
     showing = true;
   }
 
   function keyed(e) {
-    // AltGr types [ on many European layouts, and comes as Ctrl+Alt on Windows.
-    const altGr = e.getModifierState?.('AltGraph') || (e.ctrlKey && e.altKey);
-    if (e.key !== '[' || e.metaKey || (!altGr && (e.ctrlKey || e.altKey)) || e.defaultPrevented) return;
+    // The key as typed, so layouts that need AltGr (Ctrl+Alt on Windows) or
+    // Option on a Mac for [ still work; never with Cmd, or Ctrl alone.
+    if (e.key !== '[' || e.repeat || e.metaKey || (e.ctrlKey && !e.altKey) || e.defaultPrevented) return;
     if (e.target.closest?.('input,textarea,select,[contenteditable],dialog[open],[aria-modal="true"]')) return;
+    // An open menu is placed beside its button; moving the page would leave it behind.
+    if (document.querySelector('[popover]:popover-open, dialog[open]')) return;
     if (/^#(play|live\/watch)\//.test(location.hash)) return;
     if (root.classList.contains('tv') || innerWidth <= 680) return;
     e.preventDefault();
@@ -89,39 +99,40 @@
 
   document.addEventListener('DOMContentLoaded', () => {
     toggle = document.querySelector('.rail-toggle');
-    if (!toggle) return;
+    rail = document.querySelector('.rail');
+    if (!toggle || !rail) return;
     tip = document.createElement('div');
     tip.className = 'rail-tip';
     tip.setAttribute('aria-hidden', 'true');
     tip.hidden = true;
     document.body.append(tip);
     apply();
-    toggle.addEventListener('click', () => {
-      set(collapsed() ? 'expanded' : 'collapsed');
-      // A keyboard press keeps focus here; the label says what it does now.
-      setTimeout(() => { if (toggle.matches(':focus-visible')) showTip(toggle); }, 260);
-    });
+    toggle.addEventListener('click', () => set(collapsed() ? 'expanded' : 'collapsed'));
     document.addEventListener('keydown', keyed);
-    document.addEventListener('keydown', e => { if (e.key === 'Escape' && tipFor) hideTip(); });
+    document.addEventListener('keydown', e => {
+      if (e.key !== 'Escape' || !tipFor) return;
+      dismissed = tipFor; showing = false; hideTip();
+    });
 
-    const rail = document.querySelector('.rail');
     rail.addEventListener('pointerover', e => {
       if (e.pointerType === 'touch') return;
       const el = e.target.closest('a[href], button');
-      if (!wants(el)) { if (!el) hideTip(); return; }
+      if (el !== dismissed) dismissed = null;
+      if (!wants(el) || el === dismissed) { if (!el) hideTip(); return; }
       if (el === tipFor) return;
       clearTimeout(wait);
       if (showing) showTip(el); else wait = setTimeout(() => showTip(el), 350);
     });
-    rail.addEventListener('pointerleave', () => { hideTip(); showing = false; });
+    rail.addEventListener('pointerleave', () => { hideTip(); showing = false; dismissed = null; });
     rail.addEventListener('focusin', e => {
       const el = e.target.closest('a[href], button');
       if (wants(el) && el.matches(':focus-visible')) showTip(el); else hideTip();
     });
     rail.addEventListener('focusout', e => { if (!rail.contains(e.relatedTarget)) { hideTip(); showing = false; } });
-    addEventListener('scroll', hideTip, true);
-    addEventListener('resize', hideTip);
-    addEventListener('hashchange', hideTip);
+    // The nav scrolling a focused icon into view moves it: the label follows.
+    addEventListener('scroll', () => { if (tipFor) place(tipFor); }, true);
+    addEventListener('resize', () => { if (tipFor && !wants(tipFor)) hideTip(); });
+    addEventListener('hashchange', () => { hideTip(); showing = false; });
   });
 
   // The mockup's panel: forget the choice, to see the sidebar follow the window.

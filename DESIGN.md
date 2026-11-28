@@ -330,19 +330,24 @@ and balance; numbers that change in place (times, counts) are tabular.
     keeps its height on the screen whether open or not. Open, it reads
     "Collapse sidebar" in `sm` `muted` with its key (`[`) at the row's
     end (not on touch screens), quieter than the destinations above it;
+    in a sidebar narrower than about 230px, "Collapse" alone and no key
+    (the name keeps "sidebar");
     collapsed, it's the icon alone. The icon is a panel with a chevron
     pointing the way it will go; `well` on hover. Its name says what it
     does ("Collapse sidebar", "Expand sidebar"), with `aria-expanded` and
     `aria-controls` on the sidebar (an `aside` named "Sidebar"). **`[`**
-    does the same from anywhere but a field, a dialog or a player, with
-    AltGr where the layout needs it.
+    does the same from anywhere but a field, an open menu or dialog, or a
+    player, with AltGr or Option where the layout needs it; held down, it
+    doesn't repeat.
   - *Labels*: collapsed, a destination's name shows beside it on hover
     (after 350 ms, then at once moving down the list) and on keyboard
     focus (at once): a `raised` label with a `line` border and
     `shadow-md`, `sm` text, 8px from the sidebar's edge; the control's
     adds its key (`[`). The names stay
     in the links for screen readers; the label is drawn only
-    (`aria-hidden`). Escape hides it.
+    (`aria-hidden`). Escape hides it until the pointer leaves that icon.
+    Open, long names wrap as they always have; they're only kept to one
+    line while the sidebar moves.
   - *Kept*: in this browser (`bosh-sidebar` in local storage), like Light
     or dark: it depends on the window, not the person. Until someone
     chooses, it follows the window: collapsed below 1024px where the
@@ -1990,7 +1995,8 @@ What the mockup uses, and the rules for the client:
   empty search field shows a small `/` key on desktop (not on phones,
   touch screens or TVs).
 - **`[` collapses or expands the sidebar** on desk widths, from anywhere
-  but a field, a dialog or a player; focus stays where it was. The
+  but a field, an open menu or dialog, or a player; focus stays where it
+  was, and an icon in the sidebar with keyboard focus shows its label. The
   control's label shows the key.
 - **Order through the shell**: the sidebar (logo, Home, libraries,
   Settings, the collapse control), then the top bar (search, the indicator, casting, the user
