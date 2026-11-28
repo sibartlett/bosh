@@ -30,7 +30,7 @@ use axum::{Json, Router};
 use catalog::PeopleData;
 use i18n::Text;
 use live::recordings::{Asker, ProgramMark, RecordingState, RecordingView, RuleKind};
-use live::tuning::{Delivery, EndReason, Ending, Gone, Plays, Report, StreamsLimit, TuneError, Tuning, Viewer, Watch};
+use live::tuning::{Delivery, EndReason, Ending, Gone, Plays, Report, TuneError, Tuning, Viewer, Watch};
 use live::{AppChannel, AppChannelQuery, AppChannels, AppProgram, Kind, ProgramKinds, ProgramQuery, Seeing};
 use playback::PlayState;
 use serde::Serialize;
@@ -1348,10 +1348,7 @@ async fn open(
         tracing::error!("a profile's limits can't be read for its streams: {err}");
         NotOpened::Err(JfError::Internal)
     })?;
-    let streams = StreamsLimit {
-        most: usize::try_from(effective.playing.streams).unwrap_or(usize::MAX),
-        plays: jellyfin.inner.playback.streams_of(token.profile, device),
-    };
+    let streams = usize::try_from(effective.playing.streams).unwrap_or(usize::MAX);
     let watch = Watch {
         viewer: Viewer {
             account: token.account,

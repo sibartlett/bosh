@@ -82,10 +82,10 @@ impl live::tuning::Allowed for LiveAllowed {
     fn seeing<'a>(
         &'a self,
         profile: Uuid,
-        admin: bool,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Option<Seeing>, String>> + Send + 'a>> {
         Box::pin(async move {
-            let effective = self.0.effective(profile, admin).await.map_err(|err| err.to_string())?;
+            // The household says whether it's an administrator now.
+            let effective = self.0.effective(profile, false).await.map_err(|err| err.to_string())?;
             Ok(effective.live.watch.then_some(Seeing { profile, groups: effective.live.groups }))
         })
     }

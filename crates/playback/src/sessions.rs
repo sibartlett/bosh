@@ -128,6 +128,13 @@ pub trait OtherStreams: Send + Sync + 'static {
     fn streams_of(&self, profile: Uuid, device: Uuid) -> Vec<Uuid>;
 }
 
+/// Plays count with Live TV's sessions against a profile's streams.
+impl OtherStreams for Playback {
+    fn streams_of(&self, profile: Uuid, device: Uuid) -> Vec<Uuid> {
+        Playback::streams_of(self, profile, device)
+    }
+}
+
 /// Whether a file being sent was cut off: its session ended because the
 /// profile's limits no longer let it through (accounts.md#limits). Other
 /// ends leave a response already being sent to run on.

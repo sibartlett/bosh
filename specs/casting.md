@@ -276,7 +276,9 @@ As built (`crates/cast/src/channels.rs`; `POST /cast/channel` and
   the same channel cast to another device moves: it stops once this plays,
   and `cast_stopped` tells its caster as `taken_over` by them (`by_you`),
   `taken_on` the device it moved to. A film cast at the limit takes the
-  place of the device's channel the same way.
+  place of the device's channel as it does a film cast there before it:
+  the channel's viewer ends as the film starts, its caster told nothing,
+  the device being theirs to play the film on.
 - `take_over` takes a connection and casts in one call, by the same rules
   as watching.
 - The cast stops, and `cast_stopped` says why (to the caster's profile

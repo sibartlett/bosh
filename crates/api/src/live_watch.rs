@@ -15,8 +15,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use live::tuning::{
-    Busy, ChannelRow, Delivery, EndReason, Ending, Gone, Now, Report, SessionState, StreamsLimit, TuneError, Tuning,
-    Viewer, Watch,
+    Busy, ChannelRow, Delivery, EndReason, Ending, Gone, Now, Report, SessionState, TuneError, Tuning, Viewer, Watch,
 };
 use playback::PlayState;
 use serde::{Deserialize, Serialize};
@@ -331,14 +330,7 @@ pub(crate) async fn watch(
     // Its channels and plays count together against its streams, but the
     // film on the device, which this ends.
     let effective = take!(crate::profile_limits::effective(&state, &caller).await);
-    let streams = StreamsLimit {
-        most: usize::try_from(effective.playing.streams).unwrap_or(usize::MAX),
-        plays: state.playback.get().map(|p| p.streams_of(caller.profile, body.device)).unwrap_or_default(),
-    };
-    // One thing plays on a device: its film ends.
-    if let Some(playback) = state.playback.get() {
-        playback.end_device(caller.profile, body.device).await;
-    }
+    let streams = usize::try_from(effective.playing.streams).unwrap_or(usize::MAX);
     crate::history::describe_browser(&state, &headers, body.device).await;
     let request = Watch {
         viewer: Viewer { account: caller.account, profile: caller.profile, admin: caller.admin, name },
@@ -359,6 +351,10 @@ pub(crate) async fn watch(
         Ok(watching) => watching,
         Err(err) => return tune_error(err, &caller),
     };
+    // One thing plays on a device: its film ends, once the channel plays.
+    if let Some(playback) = state.playback.get() {
+        playback.end_device(caller.profile, body.device).await;
+    }
     let session = match tuning.state_of(caller.profile, watching.session) {
         Ok(session) => session,
         Err(err) => return gone(err),

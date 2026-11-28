@@ -351,6 +351,7 @@ impl Api {
         playback.set_queue_listener(Arc::new(move |session| targets.session_changed(session)));
         if let Some(tuning) = self.state.tuning.get() {
             playback.set_other_streams(Arc::new(tuning.clone()));
+            tuning.set_plays(Arc::new(playback.clone()));
         }
         // Set once, as the API is made.
         let _ = self.state.playback.set(playback);
@@ -392,6 +393,7 @@ impl Api {
         // Its channels count with its plays against its streams.
         if let Some(playback) = self.state.playback.get() {
             playback.set_other_streams(Arc::new(tuning.clone()));
+            tuning.set_plays(Arc::new(playback.clone()));
         }
         // Set once, as the API is made.
         let _ = self.state.tuning.set(tuning);

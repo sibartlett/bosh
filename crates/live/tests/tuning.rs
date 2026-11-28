@@ -20,8 +20,7 @@ use axum::routing::get;
 use context::{Context, ManualClock, SystemRandom};
 use integrations::{Connections, Registry, Role, SecretKey};
 use live::tuning::{
-    Allowed, Delivery, EndReason, Gone, Plays, Report, StreamsLimit, Timings, TuneError, Tuning, Viewer, Watch,
-    Watching,
+    Allowed, Delivery, EndReason, Gone, Plays, Report, Timings, TuneError, Tuning, Viewer, Watch, Watching,
 };
 use live::{Filter, Live, ProviderChange, Seeing};
 use live_api::ts::{self, fake};
@@ -713,31 +712,52 @@ async fn a_session_counts_against_its_profiles_streams_with_its_plays() {
     s.limit(p, 3, 0).await;
     let (news, films) = (s.channel("News").await, s.channel("Films").await);
     let sam = viewer(1, false, "Sam");
-    let limited = |device: u128, channel: Uuid, most: usize, plays: Vec<Uuid>| Watch {
-        streams: Some(StreamsLimit { most, plays }),
-        ..watch(&sam, channel, device)
-    };
+    let limited =
+        |device: u128, channel: Uuid, most: usize| Watch { streams: Some(most), ..watch(&sam, channel, device) };
+    // A film plays on device 9, read as each session starts.
     let film = Uuid::from_u128(900);
-    let first = s.tuning.watch(limited(1, news, 2, Vec::new())).await.unwrap();
+    s.tuning.set_plays(Arc::new(Films(vec![(sam.profile, Uuid::from_u128(9), film)])));
+    let first = s.tuning.watch(limited(1, news, 3)).await.unwrap();
 
     // A channel and a film are two: a third is refused, naming them.
-    let Err(TuneError::StreamsLimit(holding)) = s.tuning.watch(limited(2, films, 2, vec![film])).await else {
+    let Err(TuneError::StreamsLimit(holding)) = s.tuning.watch(limited(2, films, 2)).await else {
         panic!("over the limit")
     };
     assert_eq!(holding, vec![first.session, film]);
     assert!(s.tuning.stream(&first.key, None).is_ok(), "what plays goes on");
     assert_eq!(s.tuning.tuners(), 1, "no tuner started for it");
+    // The film on the device it starts on doesn't count: it ends.
+    s.tuning.watch(limited(9, films, 2)).await.unwrap();
 
     // The channel on the device it starts on doesn't count: it ends.
-    let changed = s.tuning.watch(limited(1, films, 1, Vec::new())).await.unwrap();
-    // Nor does the session it replaces.
-    let moved = Watch { replaces: Some(changed.session), ..limited(2, films, 1, Vec::new()) };
-    s.tuning.watch(moved).await.unwrap();
+    let changed = s.tuning.watch(limited(1, films, 3)).await.unwrap();
+    // Nor does the session it replaces, nor that one while it goes on.
+    let moved = s.tuning.watch(Watch { replaces: Some(changed.session), ..limited(2, news, 3) }).await.unwrap();
+    assert_eq!(s.tuning.sessions_of(sam.profile).len(), 3, "the one replaced goes on");
 
-    // What playback counts: the sessions but the one on the device.
-    assert_eq!(s.tuning.streams_of(sam.profile, Uuid::from_u128(1)).len(), 1);
+    // What playback counts: the sessions but the one on the device and the
+    // one giving way.
+    assert_eq!(
+        s.tuning.streams_of(sam.profile, Uuid::from_u128(2)),
+        vec![
+            s.tuning
+                .sessions_of(sam.profile)
+                .into_iter()
+                .find(|id| *id != moved.session && *id != changed.session)
+                .unwrap()
+        ]
+    );
     assert_eq!(s.tuning.streams_of(sam.profile, Uuid::from_u128(3)).len(), 2);
     assert!(s.tuning.streams_of(Uuid::from_u128(5), Uuid::from_u128(3)).is_empty());
+}
+
+/// Plays, as the test sets them: each with its device.
+struct Films(Vec<(Uuid, Uuid, Uuid)>);
+
+impl playback::OtherStreams for Films {
+    fn streams_of(&self, profile: Uuid, device: Uuid) -> Vec<Uuid> {
+        self.0.iter().filter(|(p, d, _)| *p == profile && *d != device).map(|(.., s)| *s).collect()
+    }
 }
 
 /// What each profile sees of Live TV, as the test sets it.
@@ -748,7 +768,6 @@ impl Allowed for Access {
     fn seeing<'a>(
         &'a self,
         profile: Uuid,
-        _admin: bool,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Option<Seeing>, String>> + Send + 'a>> {
         let now = self.0.lock().unwrap().get(&profile).cloned().unwrap_or(Ok(Some(Seeing { profile, groups: None })));
         Box::pin(std::future::ready(now))
