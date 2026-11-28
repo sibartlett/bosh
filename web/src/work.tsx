@@ -133,12 +133,6 @@ function Loaded({ work }: { work: WorkDetail }) {
               <Icon name={kindIcon(work.library?.kind ?? "movies")} />
             </span>
           )}
-          {work.date && (
-            <dl>
-              <dt>{t("released")}</dt>
-              <dd>{longDate(work.date)}</dd>
-            </dl>
-          )}
         </div>
         <div className="sheet-main">
           <div className="sheet-info">
@@ -210,6 +204,13 @@ function Loaded({ work }: { work: WorkDetail }) {
             </section>
           )}
         </div>
+        {/* After the title and the story, as a screen reader reads it; drawn under the poster, or last on a phone. */}
+        {work.date && (
+          <dl className="side-facts">
+            <dt>{t("released")}</dt>
+            <dd>{longDate(work.date)}</dd>
+          </dl>
+        )}
       </div>
       <Credits work={work} />
       {admin && work.copies.some((c) => (c.files ?? []).length > 0) && <CopiesAndFiles copies={work.copies} />}
@@ -241,6 +242,19 @@ export function Unmatched({ work, waiting }: { work: WorkDetail; waiting: boolea
       </Notice>
     );
   }
+  // A show's notice ends in one sentence, linked (DESIGN.md#a-shows-seasons-and-episodes,
+  // "A show waiting for its match"; the mockup's #show/nm-severance).
+  if (work.kind === "show") {
+    return (
+      <Notice tone="trouble" icon="match" live={false} title={t("unmatched.notMatched")} className="page-flash">
+        <p>
+          {t("unmatched.fromFolder", { what })}
+          {work.available && ` ${t("unmatched.playsLikeAny")}`}{" "}
+          <Trans t={t} i18nKey="unmatched.chooseHere" components={{ page: <Link className="underline underline-offset-2" to="/settings/libraries/match" /> }} />
+        </p>
+      </Notice>
+    );
+  }
   return (
     <Notice
       tone="trouble"
@@ -251,7 +265,7 @@ export function Unmatched({ work, waiting }: { work: WorkDetail; waiting: boolea
       action={<Link to="/settings/libraries/match">{t("unmatched.seeIt")}</Link>}
     >
       <p>
-        {work.kind === "show" ? t("unmatched.fromFolder", { what }) : t("unmatched.fromFile", { what })}
+        {t("unmatched.fromFile", { what })}
         {work.available && ` ${t("unmatched.playsLikeAny")}`}
         {` ${t("unmatched.chooseFromMore")}`}
       </p>

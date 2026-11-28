@@ -88,11 +88,14 @@ export const sessionsQuery = {
   refetchInterval: SESSIONS_AGAIN_MS,
 } as const;
 
-/** The queue; with `kind`, the next few of that kind's jobs too. */
-export function jobsQuery(kind: string | null) {
+/**
+ * The queue; with `shown`, the next few of that kind's jobs in that class
+ * too (a kind may wait in two classes, each its own row).
+ */
+export function jobsQuery(shown: { kind: string; class: ClassName } | null) {
   return {
-    queryKey: ["activity", "jobs", kind],
-    queryFn: () => call(api.GET("/api/v1/jobs", { params: { query: kind ? { kind } : {} } })),
+    queryKey: ["activity", "jobs", shown?.kind ?? null, shown?.class ?? null],
+    queryFn: () => call(api.GET("/api/v1/jobs", { params: { query: shown ? { kind: shown.kind, class: shown.class } : {} } })),
     refetchInterval: JOBS_AGAIN_MS,
     // Opening a kind's jobs keeps the queue shown while they come.
     placeholderData: (previous: Jobs | undefined) => previous,

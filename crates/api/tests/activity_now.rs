@@ -472,3 +472,32 @@ async fn a_stop_extends_administration_only_once_its_made() {
     assert_eq!(status, StatusCode::NO_CONTENT);
     assert!(until().await > confirmed, "a stop made is use");
 }
+
+#[tokio::test]
+async fn a_kinds_jobs_asked_for_with_a_class_are_only_that_classs() {
+    let s = server().await;
+    let (sam, _, _) = household(&s).await;
+    s.jobs.queue(KIND, "a", Class::Idle, false).await.unwrap();
+    s.jobs.queue(KIND, "b", Class::Idle, false).await.unwrap();
+    s.jobs.queue(KIND, "c", Class::Waiting, false).await.unwrap();
+
+    let (status, queue) = s.call(Method::GET, &format!("/api/v1/jobs?kind={KIND}"), &sam, None).await;
+    assert_eq!(status, StatusCode::OK, "{queue}");
+    assert_eq!(queue["kind"]["total"], 3, "without a class, every class's");
+    assert!(queue["kind"]["class"].is_null());
+
+    let (status, queue) = s.call(Method::GET, &format!("/api/v1/jobs?kind={KIND}&class=idle"), &sam, None).await;
+    assert_eq!(status, StatusCode::OK, "{queue}");
+    assert_eq!(queue["kind"]["class"], "idle");
+    assert_eq!(queue["kind"]["total"], 2);
+    let items = queue["kind"]["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2);
+    assert!(items.iter().all(|j| j["class"] == "idle"), "{items:?}");
+
+    let (_, queue) = s.call(Method::GET, &format!("/api/v1/jobs?kind={KIND}&class=waiting"), &sam, None).await;
+    assert_eq!(queue["kind"]["total"], 1);
+    assert_eq!(queue["kind"]["items"][0]["class"], "waiting");
+
+    let (status, _) = s.call(Method::GET, &format!("/api/v1/jobs?kind={KIND}&class=soonish"), &sam, None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "a class that isn't one");
+}

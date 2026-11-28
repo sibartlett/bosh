@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render } from "@testing-library/react";
 import { Fragment, StrictMode, useLayoutEffect } from "react";
 import { vi } from "vitest";
-import { MemoryRouter, useLocation } from "react-router";
+import { MemoryRouter, useLocation, useNavigate } from "react-router";
 import { App } from "./App";
 import { forgetRemote } from "./remote/socket";
 
@@ -30,10 +30,13 @@ export function serve(routes: Record<string, Handler>) {
 }
 
 /** Where the client is, as its address bar would show it, and the addresses it has shown since it started. */
-export const at: { current: string; state: unknown; visited: string[] } = { current: "", state: null, visited: [] };
+export const at: { current: string; state: unknown; visited: string[]; navigate: (to: string) => void } = { current: "", state: null, visited: [], navigate: () => {} };
 
 function Where() {
   const location = useLocation();
+  // Follows a link from outside the page under test, as one in the shell would.
+  const navigate = useNavigate();
+  at.navigate = (to) => void navigate(to);
   const path = location.pathname + location.search;
   at.current = path;
   at.state = location.state;

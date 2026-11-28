@@ -12,12 +12,13 @@ import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "react-router";
 import { Failure, workQuery, type WorkDetail } from "../api";
 import { Picture } from "../browse";
+import { showFolder, useFolders } from "../folders";
 import { duration, timeLeft } from "../format";
 import { NothingHere } from "../nothingHere";
 import { FromTheStart, PlayButton } from "../play";
 import { isAdmin, useSetCurrentLibrary } from "../shell";
 import { Icon, kindIcon, Notice, Problem, Skeleton } from "../ui";
-import { useWaiting } from "../waiting";
+import { needsMatchQuery, useWaiting } from "../waiting";
 import { BackLink, Credits, longDate, MoreMenu, PlaybackLine, shownCopy, Unmatched, useMe, type Chosen, type Flash, type Note } from "../work";
 import { arrives, episodeCode, lastOf, numberFrom, rowTitle, SPECIALS, type ShowDetail } from "./episodes";
 import { Episodes } from "./Seasons";
@@ -73,6 +74,11 @@ function Loaded({ work, show, season, episode }: { work: WorkDetail; show: ShowD
   const known = useWaiting(admin)(show.id);
   const waiting = unidentified && known === true;
   const count = counts(show);
+  // Its folder, for administrators: the scanner's, from its first file.
+  const folders = useFolders(admin);
+  const needsMatch = useQuery({ ...needsMatchQuery, enabled: admin && unidentified });
+  const firstFile = waiting ? needsMatch.data?.items.find((item) => item.id === show.id)?.path : undefined;
+  const folder = admin && firstFile ? showFolder(firstFile, folders) : null;
 
   // Next up, as the server has it, and what's coming once the profile is caught up.
   const plays = show.next ?? null;
@@ -181,43 +187,6 @@ function Loaded({ work, show, season, episode }: { work: WorkDetail; show: ShowD
               </span>
             </span>
           )}
-          <dl>
-            {show.first_aired && (
-              <>
-                <dt>{t("side.firstAired")}</dt>
-                <dd>{longDate(show.first_aired)}</dd>
-              </>
-            )}
-            {unidentified
-              ? count.episodes > 0 && (
-                  <>
-                    <dt>{t("side.episodes")}</dt>
-                    <dd>{t("side.episodeCount", { count: count.episodes })}</dd>
-                  </>
-                )
-              : count.here > 0 && (
-                  <>
-                    <dt>{t("side.watched")}</dt>
-                    <dd>
-                      {t("side.watchedOf", {
-                        watched: count.watched,
-                        count: count.here,
-                      })}
-                    </dd>
-                  </>
-                )}
-            {count.missing > 0 && (
-              <>
-                <dt>{t("side.inLibrary")}</dt>
-                <dd>
-                  {t("side.inLibraryOf", {
-                    here: count.here,
-                    count: count.here + count.missing,
-                  })}
-                </dd>
-              </>
-            )}
-          </dl>
         </div>
         <div className="sheet-main">
           <div className="sheet-info">
@@ -273,7 +242,7 @@ function Loaded({ work, show, season, episode }: { work: WorkDetail; show: ShowD
               }
             />
             {playsDetail.data && playsDetail.data.copies.length > 0 && (
-              <PlaybackLine work={playsDetail.data} chosen={chosen} plays={pin && pinned ? pinned.id : "best"} onChoose={setChosen} admin={admin} folders={[]} />
+              <PlaybackLine work={playsDetail.data} chosen={chosen} plays={pin && pinned ? pinned.id : "best"} onChoose={setChosen} admin={admin} folders={folders} />
             )}
             {caughtUp && <p className="next-note">{caughtUp}</p>}
             <p className="work-note" role="status">
@@ -302,6 +271,58 @@ function Loaded({ work, show, season, episode }: { work: WorkDetail; show: ShowD
             </section>
           )}
         </div>
+        {/* After the title and the story, as a screen reader reads it; drawn under the poster, or last on a phone. */}
+        <dl className="side-facts">
+          {folder && (
+            <>
+              <dt>{t("side.folder")}</dt>
+              <dd className="side-path">
+                {/* Long paths break after their separators. */}
+                {folder.match(/[^\\/]*[\\/]?/g)?.filter(Boolean).map((part, i) => (
+                  <span key={i}>
+                    {part}
+                    <wbr />
+                  </span>
+                ))}
+              </dd>
+            </>
+          )}
+          {show.first_aired && (
+            <>
+              <dt>{t("side.firstAired")}</dt>
+              <dd>{longDate(show.first_aired)}</dd>
+            </>
+          )}
+          {unidentified
+            ? count.episodes > 0 && (
+                <>
+                  <dt>{t("side.episodes")}</dt>
+                  <dd>{t("side.episodeCount", { count: count.episodes })}</dd>
+                </>
+              )
+            : count.here > 0 && (
+                <>
+                  <dt>{t("side.watched")}</dt>
+                  <dd>
+                    {t("side.watchedOf", {
+                      watched: count.watched,
+                      count: count.here,
+                    })}
+                  </dd>
+                </>
+              )}
+          {count.missing > 0 && (
+            <>
+              <dt>{t("side.inLibrary")}</dt>
+              <dd>
+                {t("side.inLibraryOf", {
+                  here: count.here,
+                  count: count.here + count.missing,
+                })}
+              </dd>
+            </>
+          )}
+        </dl>
       </div>
       {shown !== null && <Episodes show={show} season={shown} episode={episode} admin={admin} />}
       <Credits work={{ id: show.id, title: show.title, credits: show.credits }} />

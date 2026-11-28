@@ -530,13 +530,22 @@ progress::-moz-progress-bar {
   --inset: clamp(12px, 2vw, 30px);
   display: grid;
   grid-template-columns: clamp(125px, 16vw, 220px) minmax(0, 1fr);
+  /* The poster, then the side facts under it, beside the main column:
+     what the main column runs past the poster goes to the second row. */
+  grid-template-rows: auto 1fr;
   column-gap: clamp(20px, 3vw, 48px);
   padding: 0 var(--inset);
   margin: 0 0 var(--space-section);
   align-items: start;
 }
 .sheet-side {
+  grid-column: 1;
+  grid-row: 1;
   min-width: 0;
+}
+.film-sheet > .side-facts {
+  grid-column: 1;
+  grid-row: 2;
 }
 .sheet-poster {
   display: block;
@@ -562,6 +571,8 @@ progress::-moz-progress-bar {
   height: auto;
 }
 .sheet-main {
+  grid-column: 2;
+  grid-row: 1 / span 2;
   min-width: 0;
 }
 .sheet-info {
@@ -897,6 +908,7 @@ progress::-moz-progress-bar {
   }
   .film-sheet {
     grid-template-columns: 96px minmax(0, 1fr);
+    grid-template-rows: none;
     padding: 0;
   }
   .sheet-info h1 {
@@ -919,10 +931,11 @@ progress::-moz-progress-bar {
     padding-top: 12px;
   }
   .sheet-main > :not(.sheet-info),
-  .sheet-side dl {
+  .film-sheet > .side-facts {
     grid-column: 1 / -1;
+    grid-row: auto;
   }
-  .sheet-side dl {
+  .film-sheet > .side-facts {
     order: 1;
     margin-top: 16px;
     padding-top: 12px;
@@ -933,6 +946,11 @@ progress::-moz-progress-bar {
 @container (max-width: 600px) {
   .sheet-actions .play-group {
     width: 100%;
+  }
+  /* More is alone on its row, with a touch target's height: the playback
+     line under it needs no more room than the row's gap. */
+  .sheet-actions .play-line {
+    margin-top: 0;
   }
   .sheet-actions .split-play {
     width: 100%;

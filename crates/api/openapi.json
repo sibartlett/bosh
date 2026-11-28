@@ -4265,6 +4265,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "class",
+            "in": "query",
+            "description": "With `kind`, only its jobs waiting in this class: a kind may wait\nin two.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ClassName"
+            }
           }
         ],
         "responses": {
@@ -4274,6 +4283,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/JobsAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The query isn't one: a `class` that isn't a class",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -20942,6 +20961,17 @@
           "total"
         ],
         "properties": {
+          "class": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ClassName",
+                "description": "The class they wait in, when one was asked for."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "items": {
             "type": "array",
             "items": {

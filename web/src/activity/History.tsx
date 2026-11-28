@@ -2,8 +2,8 @@
 // across the server the viewer may see, newest first, by day; filtered by
 // profile, library and device (the address keeps them); Show earlier
 // plays; and at the foot how long plays are kept, with a link to change
-// it. A row: the time, a 16:9 still, the title with its year or episode
-// and library, who, the device with how it played, and how long with
+// it. A row: the time, a 16:9 still, the title (a link to the work) with
+// its year or episode and library, who, the device with how it played, and how long with
 // Finished or where it stopped.
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useRef } from "react";
@@ -179,7 +179,12 @@ function Row({ play }: { play: Play }) {
       <time dateTime={play.started}>{date(new Date(play.started), { hour: "numeric", minute: "2-digit" })}</time>
       {work.picture ? <img className="hist-thumb" src={work.picture.address} alt="" loading="lazy" /> : <span className="hist-thumb" aria-hidden="true" />}
       <span className="hist-what">
-        <strong>{title}</strong>
+        {/* The work's page; an episode's opens its row on its show's page, in the show's order. */}
+        <strong>
+          <Link className="hist-title" to={`/works/${work.id}`}>
+            {title}
+          </Link>
+        </strong>
         {about && <small>{about}</small>}
       </span>
       <span className="hist-who">

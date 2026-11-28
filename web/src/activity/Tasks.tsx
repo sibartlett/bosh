@@ -16,8 +16,8 @@ import { CLASSES, jobsQuery, kindName, resourceWords, subjectWords, timeOf, type
 export function Tasks() {
   const { t } = useTranslation("activity");
   // The row whose jobs are listed, one at a time: its class and kind, as a kind may wait in two classes.
-  const [shown, setShown] = useState<{ class: string; kind: string } | null>(null);
-  const jobs = useQuery(jobsQuery(shown?.kind ?? null));
+  const [shown, setShown] = useState<Shown>(null);
+  const jobs = useQuery(jobsQuery(shown));
   if (jobs.isPending) {
     return (
       <div className="flex flex-col gap-3" aria-busy="true">
@@ -93,7 +93,7 @@ function Running({ data }: { data: Jobs }) {
   );
 }
 
-type Shown = { class: string; kind: string } | null;
+type Shown = { class: ClassName; kind: string } | null;
 
 function InLine({ data, shown, onShow, total }: { data: Jobs; shown: Shown; onShow: (row: Shown) => void; total: number }) {
   const { t } = useTranslation("activity");
@@ -124,7 +124,7 @@ function InLine({ data, shown, onShow, total }: { data: Jobs; shown: Shown; onSh
                   <KindRow
                     key={k.kind}
                     waiting={k}
-                    jobs={open && data.kind?.kind === k.kind ? data.kind : null}
+                    jobs={open && data.kind?.kind === k.kind && data.kind.class === k.class ? data.kind : null}
                     open={open}
                     onToggle={() => onShow(open ? null : { class: k.class, kind: k.kind })}
                   />

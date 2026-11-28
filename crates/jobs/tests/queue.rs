@@ -644,7 +644,7 @@ async fn the_overview_says_what_waits_and_why() {
             (Class::Idle, "test.step", jobs::Why::Playback),
         ]
     );
-    let (listed, total) = jobs.of_kind("test.step", 1).await.unwrap();
+    let (listed, total) = jobs.of_kind("test.step", None, 1).await.unwrap();
     assert_eq!(total, 2);
     assert_eq!(listed[0].subject, "a1", "in the order they'll run");
 }
@@ -667,5 +667,5 @@ async fn a_paused_kind_whose_jobs_wait_out_failures_still_shows_to_be_resumed() 
     let why: Vec<_> = overview.waiting.iter().map(|k| (k.kind.as_str(), k.count, k.why.clone())).collect();
     assert_eq!(why, [("test.step", 1, jobs::Why::Paused)], "its row is where it's resumed");
     assert_eq!(overview.retrying_total, 0, "counted once, with its row");
-    assert_eq!(jobs.of_kind("test.step", 5).await.unwrap().1, 1, "and listed under it");
+    assert_eq!(jobs.of_kind("test.step", None, 5).await.unwrap().1, 1, "and listed under it");
 }

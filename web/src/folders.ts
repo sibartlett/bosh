@@ -43,3 +43,23 @@ export function useFolders(enabled: boolean, fresh = false): readonly Folder[] {
   });
   return details.flatMap((detail) => detail.data?.locations ?? []);
 }
+
+/** A season's folder, as the scanner knows one: `Season 01`, `Series 2`, `S03`, `Staffel 1`, `Specials`. */
+const SEASON_FOLDER = /^(?:(?:season|series|staffel|saison|temporada|stagione)[ ._-]*\d{1,4}|s\d{1,4}|specials)$/i;
+
+/**
+ * A show's folder, from one of its files' whole paths: the first folder
+ * in the file's location, unless that's a season's (the location is the
+ * show), as the scanner names it. None until the file's location is
+ * known: a guess from the path alone could name another folder.
+ */
+export function showFolder(path: string, folders: readonly Folder[]): string | null {
+  const folder = folderOf(path, folders);
+  if (!folder) return null;
+  const sep = path.includes("/") ? "/" : "\\";
+  const root = folder.root.replace(/[\\/]+$/, "");
+  const [first, ...rest] = path.slice(root.length).split(/[\\/]/).filter(Boolean);
+  if (first && rest.length > 0 && !SEASON_FOLDER.test(first.trim())) return `${root}${sep}${first}`;
+  // A drive's root keeps its separator: `D:` alone is somewhere else.
+  return !root || root.endsWith(":") ? `${root}${sep}` : root;
+}

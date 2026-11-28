@@ -5,18 +5,24 @@
    tokens, as browse.css is. */
 
 /* ---- The sheet's side facts and byline ---- */
-.sheet-side dl {
+.side-facts {
   display: grid;
   gap: 2px;
   margin: 16px 0 0;
 }
-.sheet-side dt {
+.side-facts dt {
   font-size: var(--text-xs);
   color: var(--color-muted);
 }
-.sheet-side dd {
+.side-facts dd {
   margin: 0 0 8px;
   font-size: var(--text-base);
+}
+/* A folder in the side facts: a path, broken after its slashes. */
+.side-facts dd.side-path {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
 }
 .sheet-rating {
   padding: 0 6px;
@@ -769,7 +775,7 @@
 }
 
 @media (max-width: 680px) {
-  .sheet-side dd {
+  .side-facts dd {
     margin: 0;
     font-size: var(--text-sm);
   }
@@ -818,7 +824,10 @@
   font-size: var(--text-sm);
   color: var(--color-ink-soft);
 }
+/* Empty, it takes no row in the actions, nor the gap before one; it
+   stays in the page, as a live region must, to be heard when it speaks. */
 .work-note:empty {
+  position: absolute;
   margin: 0;
 }
 .work-note .link-button {
