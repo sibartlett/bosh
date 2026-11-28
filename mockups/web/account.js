@@ -29,7 +29,7 @@
       { id: 'a2', kind: 'jellyfin', name: 'Infuse', by: 'Living Room Apple TV', profile: 'simon', scopes: 'A Jellyfin app', approved: 'Approved by Simon with Quick Connect', first: '2026-10-14T20:00', last: '2026-11-23T21:10' },
       { id: 'a3', kind: 'jellyfin', name: 'Swiftfin', by: "Alex's iPad", profile: 'alex', scopes: 'A Jellyfin app', approved: 'Approved by Simon with Quick Connect', first: '2026-10-22T08:00', last: '2026-11-20T16:45' },
       { id: 'a4', kind: 'password', name: 'Home Assistant', by: 'App password', profile: 'simon', scopes: 'Signs in to Jellyfin apps', approved: 'Simon', first: '2026-11-02T11:30', last: '2026-11-24T06:00' },
-      { id: 'a5', kind: 'tool', name: 'Kometa', by: 'Tool token · the Plex-compatible API', profile: 'simon', scopes: 'See libraries, manage metadata', approved: 'Simon', first: '2026-10-30T22:00', last: '2026-11-24T03:00', recent: false },
+      { id: 'a5', kind: 'tool', name: 'Library sync', by: 'Tool token · the Plex-compatible API', profile: 'simon', scopes: 'See libraries, manage metadata', approved: 'Simon', first: '2026-10-30T22:00', last: '2026-11-24T03:00', recent: false },
     ],
     newPassword: null,
     flash: '',
@@ -240,7 +240,7 @@
       ['grant', 'Apps', 'Apps that asked to use your account, and you approved.'],
       ['jellyfin', 'Jellyfin apps', 'Signed in with Quick Connect or a password. Each profile is its own Jellyfin user.'],
       ['password', 'App passwords', 'For apps that ask only for a name and password. Each works in Jellyfin apps only, for one profile.'],
-      ...(isAdmin() ? [['tool', 'Tool tokens', 'For tools like Kometa. Only administrators make them; a password change leaves them signed in.']] : []),
+      ...(isAdmin() ? [['tool', 'Tool tokens', 'For tools that manage your libraries. Only administrators make them; a password change leaves them signed in.']] : []),
     ];
     const row = x => `<li id="app-${x.id}"><span class="app-icon">${svg(x.kind === 'tool' ? 'chip' : x.kind === 'password' ? 'key' : x.kind === 'jellyfin' ? 'tv' : 'phone')}</span><span class="sess-text"><strong>${esc(x.name)}</strong><small>${esc(x.by)} · as ${esc(profiles[x.profile]?.name || 'Simon')} · ${esc(x.scopes)}</small><small>${x.kind === 'jellyfin' ? esc(x.approved) : `Approved by ${esc(x.approved)}`} · first ${A.when(x.first)} · last used ${A.when(x.last)}</small></span><button type="button" class="btn secondary small" data-app-end="${x.id}" aria-label="End ${esc(x.name)}">End</button></li>`;
     return `${head('Apps and devices', isMain() ? 'Everything signed in to your account that isn\'t a browser.' : 'Everything signed in as you that isn\'t a browser.')}

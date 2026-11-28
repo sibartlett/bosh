@@ -37,6 +37,10 @@ the design they come out as:
   a picture) stay dark in both themes.
 - **Say what happened and what to do.** Every empty, waiting or failed
   state names the cause in a sentence and offers the one useful action.
+- **No other apps by name.** Messages never name third-party tools such as
+  Kometa: they say "a tool", or use the name the person gave it (a tool
+  token's name, "Library sync"). The specs may name them; they aren't
+  interface text.
 
 ## Tokens
 
@@ -826,11 +830,13 @@ collection is made.
     “Horror” or content rating is “R”" · "the person looking hasn’t
     watched it").
   - *A box set from TMDB*: Bosh adds each film of the set as it arrives,
-    and a link to the library's **Make collections from TMDB**, to leave
-    them to Kometa.
-  - *Kept by Kometa*: what you change here lasts until its next run. More
-    says it again where it matters: Edit and Change the order read
-    "Kometa puts it back at its next run".
+    and "To leave box sets to another tool, turn off **Make collections
+    from TMDB**", linked to the library's setting.
+  - *Kept by Library sync*, named as the administrator named the tool's
+    token ("Kept by another tool" without one): "A tool makes this
+    collection on its own schedule: what you change here lasts until its
+    next run." More says it again where it matters: Edit and Change the
+    order read "Library sync puts it back at its next run".
   - *Brought from Plex as a fixed list*: why ("its Plex filter used
     “Unmatched”, which Bosh doesn’t have", the move's own reason,
     [moving-in.md](specs/moving-in.md#smart-collections-and-playlists)),
@@ -861,8 +867,8 @@ has the room it needs and a phone gets the whole screen. Its title at
 
 - Name; for a collection, Category (the library's, and "A new category…",
   which opens a name field under the select; Save asks for the name there
-  if it's empty), with "Kometa’s label names it, unless you choose" on a
-  Kometa collection, and Summary
+  if it's empty), with "Library sync’s label names it, unless you choose"
+  on a collection a tool keeps, and Summary
   (optional). A box set says TMDB keeps which films and their order, and
   has no rule.
 - **What’s in it**, a segmented choice: *Titles you choose* or *Whatever a
@@ -887,7 +893,7 @@ has the room it needs and a phone gets the whole screen. Its title at
     is a box (`line-strong` edge, `radius-md`) on `sunken`, a group inside
     it on `paper`, so nesting reads by its edges and not by an indent that
     phones can't afford; its head is "Match [All | Any] of these" with ×.
-    The builder offers three levels; a deeper rule (from Plex, Kometa or
+    The builder offers three levels; a deeper rule (from Plex, a tool or
     the API, which take eight) is drawn the same, further in.
   - **Conditions about the person looking** (Watch state, Times watched,
     Last watched, Their rating, My List) sit on `tint-soft`, with a line

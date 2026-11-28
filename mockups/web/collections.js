@@ -60,7 +60,8 @@ const arrived = id => films.findIndex(f => f[0] === id);
 
 /* ---------- The sample collections ---------- */
 // kind: manual (by hand), smart (a rule), tmdb (a box set the server makes).
-// from: where it came from, for administrators (plex, kometa).
+// from: where it came from, for administrators (plex, or tool: a tool with a
+// token, by the name the administrator gave the token).
 // The rule is kept as data; `pick` stands in for the server evaluating it
 // for the profile looking, from films (which limits have already trimmed).
 const R = (match, items) => ({ match, items });
@@ -88,7 +89,7 @@ const sample = [
   { id: 'holiday-favorites', library: 'library', name: 'Holiday Favorites', category: 'Seasonal', kind: 'manual', from: 'plex', sort: 'custom',
     plexWhy: 'its Plex filter used “Unmatched”, which Bosh doesn’t have',
     items: ['film-344796733', 'film-581019360', 'film-1440401528', 'film-286621192', 'film-1592867461'] },
-  { id: 'trending', library: 'library', name: 'Trending This Week', category: 'Trending', kind: 'manual', from: 'kometa', sort: 'custom',
+  { id: 'trending', library: 'library', name: 'Trending This Week', category: 'Trending', kind: 'manual', from: 'tool', tool: 'Library sync', sort: 'custom',
     items: ['film-6821732138', 'film-1880810604', 'film-6793590242', 'film-6808034868', 'film-6791110621', 'film-6825120884'] },
   { id: 'animation', library: 'library', name: 'Animated Adventures', category: 'Family', kind: 'manual', sort: 'custom',
     items: ['film-6791110621', 'film-1338530881', 'film-1886871755', 'film-6779829484'] },
@@ -340,6 +341,9 @@ function ruleHtml(rule) {
 
 /* ---------- A collection's page ---------- */
 let editingOrder = null, note = null; // the id of the collection whose order is being changed
+// A tool is named as the administrator named its token, never by the app it
+// is (DESIGN.md → Principles); without a name, "another tool".
+const toolName = c => esc(c.tool || 'another tool');
 const sorts = { custom: 'Collection order', released: 'Release date', title: 'Title', added: 'Date added' };
 function collectionHeader(c, ids, sortedIds) {
   const years = ids.map(yearOf).filter(Boolean), span = years.length ? (Math.min(...years) === Math.max(...years) ? `${Math.min(...years)}` : `${Math.min(...years)}–${Math.max(...years)}`) : '';
@@ -349,9 +353,9 @@ function collectionHeader(c, ids, sortedIds) {
   const adminLine = !mock.admin ? '' : c.kind === 'smart'
     ? `<div class="cl-source">${ic('rule')}<div class="cl-source-body"><span class="cl-source-name">Updates itself${viewerRule(c) ? ' <span class="cl-viewer">' + ic('person', 'cl-icon tiny') + 'Different for each person</span>' : ''}</span>${ruleHtml(c.rule)}</div></div>`
     : c.kind === 'tmdb'
-      ? `<div class="cl-source">${ic('box')}<p><span class="cl-source-name">A box set from TMDB</span> Bosh adds each film of the set as it arrives in ${esc(lib.name)}. To leave box sets to Kometa, turn off <a href="#settings/libraries/${lib.id}">Make collections from TMDB</a>.</p></div>`
-      : c.from === 'kometa'
-        ? `<div class="cl-source">${ic('sync')}<p><span class="cl-source-name">Kept by Kometa</span> It makes this collection from its lists on its schedule: what you change here lasts until its next run.</p></div>`
+      ? `<div class="cl-source">${ic('box')}<p><span class="cl-source-name">A box set from TMDB</span> Bosh adds each film of the set as it arrives in ${esc(lib.name)}. To leave box sets to another tool, turn off <a href="#settings/libraries/${lib.id}">Make collections from TMDB</a>.</p></div>`
+      : c.from === 'tool'
+        ? `<div class="cl-source">${ic('sync')}<p><span class="cl-source-name">Kept by ${toolName(c)}</span> A tool makes this collection on its own schedule: what you change here lasts until its next run.</p></div>`
         : c.from === 'plex'
           ? `<div class="cl-source">${ic('info')}<p><span class="cl-source-name">Brought from Plex as a fixed list</span> It was smart in Plex, but ${esc(c.plexWhy)}, so it came as the films it held then. <a href="#collection/${c.id}/edit/rule">Give it a rule</a></p></div>`
           : '';
@@ -369,8 +373,8 @@ function collectionMore(c) {
   const lib = libOf(c), onHome = rows.home.includes(c.id), onLib = (rows[c.library] || []).includes(c.id);
   return `<button class="sheet-secondary sheet-more" popovertarget="cl-more">${ic('more')}More</button>
   <div class="flyout more-menu" id="cl-more" popover aria-label="More for ${esc(c.name)}"><div class="menu-top"><h2 class="menu-head">${esc(c.name)}</h2><button type="button" class="menu-done" popovertarget="cl-more" popovertargetaction="hide">Done</button></div>
-  <a href="#collection/${c.id}/edit">${ic('edit')}<span>Edit${c.kind === 'smart' ? ' the rule' : ''}<small>${c.from === 'kometa' ? 'Kometa puts it back at its next run' : c.kind === 'smart' ? 'Its name, category and rule' : c.kind === 'tmdb' ? 'Its name and category; TMDB keeps the films' : 'Its name, category and summary'}</small></span></a>
-  ${c.kind === 'manual' && c.sort === 'custom' ? `<button type="button" data-cl-order>${ic('grip')}<span>Change the order<small>${c.from === 'kometa' ? 'Kometa puts it back at its next run' : 'Drag, or move one at a time'}</small></span></button>` : ''}
+  <a href="#collection/${c.id}/edit">${ic('edit')}<span>Edit${c.kind === 'smart' ? ' the rule' : ''}<small>${c.from === 'tool' ? `${c.tool ? toolName(c) : 'The tool'} puts it back at its next run` : c.kind === 'smart' ? 'Its name, category and rule' : c.kind === 'tmdb' ? 'Its name and category; TMDB keeps the films' : 'Its name, category and summary'}</small></span></a>
+  ${c.kind === 'manual' && c.sort === 'custom' ? `<button type="button" data-cl-order>${ic('grip')}<span>Change the order<small>${c.from === 'tool' ? `${c.tool ? toolName(c) : 'The tool'} puts it back at its next run` : 'Drag, or move one at a time'}</small></span></button>` : ''}
   <hr><p class="menu-head">Show as a row on</p>
   <button type="button" role="menuitemcheckbox" aria-checked="${onHome}" data-cl-pin="home">${ic(onHome ? 'check' : 'home')}<span>Home<small>${onHome ? `Row ${rows.home.indexOf(c.id) + 1} of ${rows.home.length}, for everyone` : 'For everyone, after My List'}</small></span></button>
   <button type="button" role="menuitemcheckbox" aria-checked="${onLib}" data-cl-pin="${esc(c.library)}">${ic(onLib ? 'check' : 'library')}<span>${poss(lib.name)} home<small>${onLib ? `Row ${rows[c.library].indexOf(c.id) + 1} of ${rows[c.library].length}` : 'In Recommended'}</small></span></button>
@@ -659,7 +663,7 @@ function drawEditor({ what, item, lib, isNew }) {
       <label><input type="checkbox" data-d="home"${d.home ? ' checked' : ''}><span>Home<small>For everyone, after My List, in the order set from Home’s foot</small></span></label>
       <label><input type="checkbox" data-d="libHome"${d.libHome ? ' checked' : ''}><span>${poss(lib.name)} home<small>In Recommended, in the order set there</small></span></label></fieldset>` : '';
   const fields = `<div class="field"><label for="cl-name">Name</label><input id="cl-name" data-d="name" value="${esc(d.name)}" maxlength="100" autocomplete="off"${d.errors.name ? ' aria-invalid="true" aria-describedby="cl-name-err"' : ''}>${d.errors.name ? `<p class="field-error" id="cl-name-err">${A.svg('alert')}Give the ${label} a name.</p>` : ''}</div>
-    ${what === 'collection' ? `<div class="row"><div class="field grow"><label for="cl-cat">Category</label><select id="cl-cat" data-d="category">${[...new Set([...cats, d.category])].filter(c => c !== '__new').map(c => `<option${c === d.category ? ' selected' : ''}>${esc(c)}</option>`).join('')}<option value="__new"${d.category === '__new' ? ' selected' : ''}>A new category…</option></select><p class="hint">Collections are grouped by it in Collections.${item?.from === 'kometa' ? ' Kometa’s label names it, unless you choose.' : ''}</p></div></div>
+    ${what === 'collection' ? `<div class="row"><div class="field grow"><label for="cl-cat">Category</label><select id="cl-cat" data-d="category">${[...new Set([...cats, d.category])].filter(c => c !== '__new').map(c => `<option${c === d.category ? ' selected' : ''}>${esc(c)}</option>`).join('')}<option value="__new"${d.category === '__new' ? ' selected' : ''}>A new category…</option></select><p class="hint">Collections are grouped by it in Collections.${item?.from === 'tool' ? ` ${poss(item.tool || 'The tool')} label names it, unless you choose.` : ''}</p></div></div>
     ${d.category === '__new' ? `<div class="field cl-newcat"><label for="cl-newcat">The new category’s name</label><input id="cl-newcat" data-d="newCatName" value="${esc(d.newCatName)}" maxlength="50" autocomplete="off"${d.errors.newCat ? ' aria-invalid="true" aria-describedby="cl-newcat-err"' : ''}>${d.errors.newCat ? `<p class="field-error" id="cl-newcat-err">${A.svg('alert')}Name the new category, or choose one above.</p>` : ''}</div>` : ''}
     <div class="field"><label for="cl-sum">Summary <span class="optional">(optional)</span></label><textarea id="cl-sum" data-d="summary" rows="2" maxlength="500">${esc(d.summary)}</textarea></div>` : ''}`;
   const count = d.smart ? evaluate(d.rule, d.as) : [];
@@ -1026,7 +1030,7 @@ addMock('Collections and playlists', `
   <a href="${go('', '#collection/late-night')}">Late Night: smart, different for each person</a>
   <a href="${go('', '#collection/hunger-games')}">A box set from TMDB</a>
   <a href="${go('', '#collection/holiday-favorites')}">Brought from Plex as a fixed list</a>
-  <a href="${go('', '#collection/trending')}">Kept by Kometa</a>
+  <a href="${go('', '#collection/trending')}">Kept by a tool</a>
   <a href="${go('', '#collection/animation')}">By hand (More → Change the order)</a>
   <a href="${go('', '#collection/late-night/edit')}">The rule builder</a>
   <a href="${go('', '#collection/late-night/edit/check')}">The rule refused when saved</a>
