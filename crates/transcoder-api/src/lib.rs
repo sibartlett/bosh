@@ -593,10 +593,11 @@ impl EncoderInfo {
             || self.max_sizes.iter().any(|&(w, h)| width <= i64::from(w) && height <= i64::from(h))
     }
 
-    /// The largest frame it encodes, for saying so, landscape first:
-    /// `None` when it has no limit.
-    pub fn largest(&self) -> Option<(u32, u32)> {
-        self.max_sizes.iter().copied().max_by_key(|&(w, h)| (u64::from(w) * u64::from(h), w))
+    /// Its [`EncoderInfo::max_sizes`], for saying so: `1920×1080 or
+    /// 1080×1920`; `None` when it has no limit.
+    pub fn sizes(&self) -> Option<String> {
+        let said: Vec<String> = self.max_sizes.iter().map(|(w, h)| format!("{w}×{h}")).collect();
+        (!said.is_empty()).then(|| said.join(" or "))
     }
 }
 
@@ -1945,9 +1946,9 @@ mod tests {
         assert!(!rk3568.fits(1080, 1920), "portrait wasn't tested");
         let both = EncoderInfo { max_sizes: vec![(1920, 1080), (1080, 1920)], ..rk3568.clone() };
         assert!(both.fits(1080, 1920) && both.fits(1920, 1080) && !both.fits(1920, 1920));
-        assert_eq!(both.largest(), Some((1920, 1080)));
+        assert_eq!(both.sizes().as_deref(), Some("1920×1080 or 1080×1920"));
         let rk3588 = EncoderInfo { max_sizes: Vec::new(), ..rk3568 };
-        assert!(rk3588.fits(7680, 4320) && rk3588.largest().is_none());
+        assert!(rk3588.fits(7680, 4320) && rk3588.sizes().is_none());
         assert!(!serde_json::to_string(&rk3588).unwrap().contains("max_sizes"), "older servers read it as before");
     }
 

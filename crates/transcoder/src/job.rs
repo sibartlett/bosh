@@ -474,13 +474,20 @@ impl EncoderChoice {
 /// error naming a file, nor a timeout. FFmpeg runs at `-loglevel error`:
 /// these are its errors, not warnings.
 fn decoder_failed(lines: &[String], video: Option<i64>) -> bool {
-    const STREAM_SAYS: [&str; 3] = ["decoding error", "error while decoding", "opening decoder"];
+    const STREAM_SAYS: [&str; 5] = [
+        "decoding error",
+        "error while decoding",
+        "opening decoder",
+        "submitting packet to decoder",
+        "decode error rate",
+    ];
     let older = video.map(|i| format!("error while decoding stream #0:{i}:"));
-    lines.iter().any(|line| {
-        let line = line.to_ascii_lowercase();
+    lines.iter().any(|said| {
+        // As the job says the GPU's decoder gave up ([`crate::ffmpeg::hardware_decoder_failed`]).
+        let setup = crate::ffmpeg::hardware_decoder_failed(said);
+        let line = said.to_ascii_lowercase();
         let own = line.contains("[dec:") && line.contains("_rkmpp @");
         let stream = line.contains("[vist#") && STREAM_SAYS.iter().any(|said| line.contains(said));
-        let setup = line.contains("failed setup for format drm_prime");
         let mpp = line.contains("_rkmpp @") && line.contains("errinfo");
         own || stream || setup || mpp || older.as_ref().is_some_and(|older| line.contains(older))
     })
@@ -493,10 +500,13 @@ fn crashed(status: &std::io::Result<ExitStatus>) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::process::ExitStatusExt;
-        // SIGILL, SIGABRT, SIGFPE, SIGSEGV and SIGBUS, the same numbers on
-        // every Unix but the last.
-        let bus = if cfg!(any(target_os = "linux", target_os = "android")) { 7 } else { 10 };
-        status.as_ref().ok().and_then(|s| s.signal()).is_some_and(|sig| [4, 6, 8, 11, bus].contains(&sig))
+        #[cfg(target_os = "linux")]
+        let crashes = [libc::SIGILL, libc::SIGABRT, libc::SIGFPE, libc::SIGSEGV, libc::SIGBUS];
+        // macOS and the BSDs, where the transcoder doesn't link libc: the
+        // same signals, numbered as there.
+        #[cfg(not(target_os = "linux"))]
+        let crashes = [4, 6, 8, 11, 10];
+        status.as_ref().ok().and_then(|s| s.signal()).is_some_and(|sig| crashes.contains(&sig))
     }
     #[cfg(not(unix))]
     {
@@ -5935,6 +5945,9 @@ mod tests {
         assert!(!said("[h264_rkmpp @ 0x3] Failed to init MPP context: -1"));
         assert!(!said("[vost#0:0/h264_rkmpp @ 0x4] Error while opening encoder"));
         assert!(said("[dec:hevc @ 0x2] Failed setup for format drm_prime: hwaccel initialisation returned error."));
+        assert!(said("[dec:hevc @ 0x2] Invalid setup for format drm_prime: missing configuration."));
+        assert!(said("[vist#0:0/hevc @ 0x1] [dec:hevc @ 0x2] Error submitting packet to decoder: Invalid data found"));
+        assert!(said("[vist#0:0/hevc @ 0x1] Decode error rate 0.8 exceeds maximum 0.667"));
         assert!(!said("[vist#0:0/hevc @ 0x1] Error while processing the decoded data for stream #0:0"));
         assert!(!decoder_failed(&[], Some(0)));
     }

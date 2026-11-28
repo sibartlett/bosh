@@ -25,7 +25,7 @@ use crate::devices;
 use crate::util::{self, resolve_executable};
 
 /// Bump when detection logic changes so stale caches are ignored.
-const DETECTION_REVISION: u32 = 30;
+const DETECTION_REVISION: u32 = 31;
 
 pub struct Ffmpeg {
     pub ffmpeg: PathBuf,
@@ -196,8 +196,8 @@ impl Ffmpeg {
 fn encoder_names(caps: &Capabilities) -> String {
     caps.encoders
         .iter()
-        .map(|e| match (e.main10, e.largest()) {
-            (_, Some((w, h))) => format!("{} (up to {w}×{h})", e.name),
+        .map(|e| match (e.main10, e.sizes()) {
+            (_, Some(sizes)) => format!("{} (up to {sizes})", e.name),
             (true, None) => format!("{} (main10)", e.name),
             (false, None) => e.name.clone(),
         })

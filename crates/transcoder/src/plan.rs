@@ -871,10 +871,11 @@ impl Plan {
                     if !encoder.fits(width, height)
                         && let Some(software) = ff.software_encoder_for(vreq.codec, encoder.main10 && hdr.is_some())
                     {
-                        let (w, h) = encoder.largest().unwrap_or_default();
                         warnings.push(format!(
-                            "{} encodes up to {w}×{h}: encoding {width}×{height} with {}",
-                            encoder.name, software.name
+                            "{} encodes up to {}: encoding {width}×{height} with {}",
+                            encoder.name,
+                            encoder.sizes().unwrap_or_default(),
+                            software.name
                         ));
                         too_large = Some(std::mem::replace(&mut encoder, software.clone()));
                     }
@@ -3296,7 +3297,13 @@ mod tests {
         let plan = Plan::build(&req, &uhd, &ff, None).unwrap();
         let v = plan.video.as_ref().unwrap();
         assert_eq!((v.width, v.height, v.encoder.as_ref().unwrap().name.as_str()), (3840, 2160, "libx264"));
-        assert!(plan.warnings.iter().any(|w| w.contains("h264_rkmpp encodes up to 1920×1080")), "{:?}", plan.warnings);
+        assert!(
+            plan.warnings
+                .iter()
+                .any(|w| w.contains("h264_rkmpp encodes up to 1920×1080 or 1080×1920: encoding 3840×2160")),
+            "{:?}",
+            plan.warnings
+        );
         // MPP still decodes, RGA bringing its frames to x264.
         assert_eq!((v.pipeline, v.hw_decode.as_deref()), (Pipeline::Software, Some("rkmpp")));
         let args = args_string(&plan, 0, 2);

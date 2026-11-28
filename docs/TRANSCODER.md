@@ -924,7 +924,8 @@ the start-up test.
   boundaries. Tested at start-up into MPEG-TS and fMP4, then at 3840×2160;
   where that fails, at 1920×1080 and 1080×1920, each tried again before
   it's given up (4K too, where 1080p passed). Those that pass are the
-  encoder's `max_sizes` (RK3568's stop at 1080p). Larger output, a job's
+  encoder's `max_sizes` (RK3568's stop at 1080p). One that passes 4K is
+  taken to encode portrait 4K too, untested. Larger output, a job's
   or a live channel's, goes to the software encoder.
 - **Zero-copy.** SDR without burned-in subtitles stays on the chip:
   `-init_hw_device rkmpp=rk -hwaccel rkmpp -hwaccel_device rk
@@ -949,7 +950,7 @@ the start-up test.
 - **Failures.** An MPP decoder failing before the first segment, FFmpeg
   saying it was decoding the video that failed (its decoder's or input
   stream's errors, `-hwaccel rkmpp` not setting up, MPP's `errinfo` frame)
-  or crashing (`SIGSEGV`, `SIGBUS`, `SIGABRT`, not `SIGKILL`), hands
+  or crashing (`SIGSEGV`, `SIGBUS`, `SIGABRT`, `SIGILL`, `SIGFPE`, not `SIGKILL`), hands
   decoding to the CPU, not counted against the segment. Another failure (a read
   error, a share slow to answer) leaves MPP decoding, counted as on other
   GPUs. The hardware encoder failing next undoes it only after a crash. A conversion failing before
