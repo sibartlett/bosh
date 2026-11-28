@@ -954,7 +954,9 @@ impl JobManager {
         // Rockchip's encoder leaves out of its stream and Bosh writes in.
         // A remux asked for too: it is transcoded where it can't be made
         // (no keyframe index yet, a turned picture, subtitles burned in).
-        let rockchip = self.ff.caps.encoders.iter().any(|e| e.hardware && e.accel == transcoder_api::HwAccel::Rkmpp);
+        let rockchip = req.video.is_some()
+            && (self.ff.caps.h264_metadata || self.ff.caps.hevc_metadata)
+            && self.ff.caps.encoders.iter().any(|e| e.hardware && e.accel == transcoder_api::HwAccel::Rkmpp);
         let media = if rockchip { Arc::new(self.prober.with_sample_aspect(&input, &media, true).await) } else { media };
         let probed = probing.elapsed();
         let indexing = Instant::now();

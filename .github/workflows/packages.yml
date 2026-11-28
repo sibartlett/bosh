@@ -244,6 +244,11 @@ jobs:
             grep -qw "$name" <<<"$decoders" || fail "FFmpeg has no $name decoder"
           done
           grep -qw afbc <<<"$(ff -h decoder=h264_rkmpp)" || fail "FFmpeg's h264_rkmpp decoder isn't jellyfin-ffmpeg's"
+          # They write the pixel shape Rockchip's encoders leave out.
+          bsfs=$(ff -bsfs)
+          for name in h264_metadata hevc_metadata; do
+            grep -qx "$name" <<<"$bsfs" || fail "FFmpeg has no $name bitstream filter"
+          done
           labels=$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.licenses"}}' bosh:local)
           grep -q 'GPL-3.0-or-later' <<<"$labels" || fail "the arm64 image's license label doesn't say GPLv3: $labels"
       - name: Check the Rockchip add-on

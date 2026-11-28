@@ -66,7 +66,9 @@ fn pick_intel_node(nodes: &[(String, Option<String>)]) -> Option<String> {
 
 /// What detection's results depend on besides FFmpeg: the render nodes and
 /// their drivers, NVIDIA's driver, WSL's GPU, and Rockchip's video engines
-/// (MPP's and RGA's devices, which a Docker add-on hands over).
+/// (MPP's and RGA's devices and the DMA heaps, which a Docker add-on hands
+/// over, and whether MPP's and RGA's can be opened: their group joined
+/// later changes what passes).
 pub fn stamp() -> String {
     let nodes: Vec<String> =
         render_nodes().iter().map(|(node, driver)| format!("{node}={}", driver.as_deref().unwrap_or("?"))).collect();
@@ -75,14 +77,21 @@ pub fn stamp() -> String {
         .and_then(|text| text.lines().next().map(str::to_owned))
         .unwrap_or_default();
     let present = |path: &str| if std::path::Path::new(path).exists() { "1" } else { "0" };
+    // 2 where it opens (closed at once: no buffers, no session), 1 where
+    // it is there but this user may not open it, 0 where it isn't.
+    let opens = |path: &str| match std::fs::OpenOptions::new().read(true).write(true).open(path) {
+        Ok(_) => "2",
+        Err(_) => present(path),
+    };
     format!(
-        "{}|vaapi={}|nvidia={}:{nvidia}|dxg={}|rkmpp={}{}",
+        "{}|vaapi={}|nvidia={}:{nvidia}|dxg={}|rkmpp={}{}{}",
         nodes.join(","),
         vaapi_device(),
         present("/dev/nvidia0"),
         present("/dev/dxg"),
-        present("/dev/mpp_service"),
-        present("/dev/rga")
+        opens("/dev/mpp_service"),
+        opens("/dev/rga"),
+        present("/dev/dma_heap")
     )
 }
 

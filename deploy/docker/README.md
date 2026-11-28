@@ -116,6 +116,9 @@ converts on the processor.
   ARM64 boards such as the Raspberry Pi, Bosh converts on the processor.
   Its encoders take 8 bits: HDR is tone mapped on the processor (RGA
   brings RK3588's 10-bit frames to it) and HDR kept is x265's.
+- Docker won't start the container if a device it's handed is missing:
+  older vendor kernels (4.19, common on RK3568) have no `/dev/dma_heap`,
+  so leave it out there.
 - If `/dev/rga` or `/dev/dma_heap` belongs to another group than
   `/dev/mpp_service`, add that group too (`group_add` in
   `compose.override.yaml`, or `--group-add`).
