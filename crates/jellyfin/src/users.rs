@@ -610,31 +610,39 @@ fn weak_words(weak: accounts::WeakPassword) -> i18n::Text {
 /// doesn't), so without one it loads with its tag, which is keyed and only
 /// ever given to the account's tokens ([`crate::ids::Keys::picture_tag`]),
 /// and is none other's.
-async fn user_image(State(jellyfin): State<Jellyfin>, MaybeCaller(caller): MaybeCaller, q: Q) -> JfResult<Response> {
+async fn user_image(
+    State(jellyfin): State<Jellyfin>,
+    MaybeCaller(caller): MaybeCaller,
+    headers: HeaderMap,
+    q: Q,
+) -> JfResult<Response> {
     let profile = match (q.get("userId"), &caller) {
         (Some(id), _) => parse(id),
         (None, Some(caller)) => Some(caller.token.profile),
         (None, None) => None,
     };
-    picture_of(&jellyfin, caller.as_ref(), profile.ok_or(JfError::NotFound)?, q.get("tag")).await
+    picture_of(&jellyfin, caller.as_ref(), profile.ok_or(JfError::NotFound)?, &q, &headers).await
 }
 
 /// `/Users/{id}/Images/Primary`, as older apps ask.
 async fn user_image_of(
     State(jellyfin): State<Jellyfin>,
     MaybeCaller(caller): MaybeCaller,
+    headers: HeaderMap,
     Path(id): Path<String>,
     q: Q,
 ) -> JfResult<Response> {
-    picture_of(&jellyfin, caller.as_ref(), parse(&id).ok_or(JfError::NotFound)?, q.get("tag")).await
+    picture_of(&jellyfin, caller.as_ref(), parse(&id).ok_or(JfError::NotFound)?, &q, &headers).await
 }
 
 async fn picture_of(
     jellyfin: &Jellyfin,
     caller: Option<&Caller>,
     profile: uuid::Uuid,
-    tag: Option<&str>,
+    q: &Q,
+    headers: &HeaderMap,
 ) -> JfResult<Response> {
+    let tag = q.get("tag");
     let accounts = &jellyfin.inner.accounts;
     let picture = accounts.jellyfin_picture(None, profile).await?.ok_or(JfError::NotFound)?;
     let expected = hex(jellyfin.inner.keys.picture_tag(profile, picture.updated));
@@ -647,15 +655,19 @@ async fn picture_of(
     if !tagged && !mine {
         return Err(JfError::NotFound);
     }
-    Ok((
-        [
-            (header::CONTENT_TYPE, picture.content_type.to_owned()),
-            (header::CACHE_CONTROL, "private, max-age=86400".to_owned()),
-            (header::ETAG, format!("\"{expected}\"")),
-        ],
-        picture.bytes,
-    )
-        .into_response())
+    // At the size asked for, as a work's pictures are.
+    let asked = crate::pictures::Asked { ask: crate::pictures::ask(q), source: &expected, tagged, headers };
+    if let Some(unchanged) = asked.unchanged() {
+        return Ok(unchanged);
+    }
+    let made = match jellyfin.inner.blobs.as_ref().map(metadata::Blobs::resizer) {
+        Some(resizer) => resizer.bytes(picture.bytes, &asked.ask).await.map_err(|err| {
+            tracing::error!(%profile, "a profile's picture can't be made: {err}");
+            JfError::Internal
+        })?,
+        None => metadata::Made { bytes: picture.bytes, format: None, variant: None },
+    };
+    Ok(asked.served_as(made, picture.content_type))
 }
 
 /// What apps tell the server of themselves and their layouts, which it

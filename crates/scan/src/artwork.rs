@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 use catalog::ArtworkSidecar;
 use futures_util::StreamExt;
 use metadata::Blobs;
-use metadata::picture::{self, Format};
+use metadata::picture::Format;
 use sources_api::{Entry, Source, SourceError};
 
 use crate::episodes;
@@ -285,7 +285,14 @@ async fn read_picture(source: &dyn Source, blobs: &Blobs, entry: &Entry) -> Resu
         tracing::debug!(path = %entry.path, size = entry.size, "a picture is too big to read");
         return Ok(sidecar);
     }
-    match picture::read(&bytes) {
+    // Its headers read off the async threads: the EXIF's reader copies it.
+    let (bytes, seen) = tokio::task::spawn_blocking(move || {
+        let seen = metadata::resize::seen(&bytes);
+        (bytes, seen)
+    })
+    .await
+    .map_err(|err| ReadError::from(std::io::Error::other(err)))?;
+    match seen {
         Some((Format::Jpeg | Format::Png | Format::Webp, width, height)) => {
             sidecar.width = Some(i64::from(width));
             sidecar.height = Some(i64::from(height));

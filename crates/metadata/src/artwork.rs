@@ -33,7 +33,6 @@ use integrations::{Budget, Call, Limits, OutsideClient, OutsideError, Reach, Red
 use jobs::{BoxFuture, Claim, Class, Done, Handler, JobCx, JobError, Schedule};
 
 use crate::blobs::Blobs;
-use crate::picture;
 use crate::{Announcer, WorksChange};
 
 /// The job that fetches chosen pictures; its subject is empty.
@@ -363,10 +362,20 @@ async fn fetch_into(http: &OutsideClient, blobs: &Blobs, url: &str) -> Outcome {
             || status == StatusCode::REQUEST_TIMEOUT;
         return Outcome::Failed(if soon { Failure::now(why) } else { Failure::for_good(why) });
     }
-    let Some((_, width, height)) = picture::read(&answer.body) else {
+    // Its headers read off the async threads: the EXIF's reader copies it.
+    let body = answer.body;
+    let Ok((body, seen)) = tokio::task::spawn_blocking(move || {
+        let seen = crate::resize::seen(&body);
+        (body, seen)
+    })
+    .await
+    else {
+        return Outcome::Failed(Failure::now("its size couldn't be read"));
+    };
+    let Some((_, width, height)) = seen else {
         return Outcome::Failed(Failure::for_good("it isn't a JPEG, PNG, WebP or GIF that can be read"));
     };
-    match blobs.put(answer.body).await {
+    match blobs.put(body).await {
         Ok(hash) => Outcome::Kept { hash, width, height },
         Err(err) => Outcome::Failed(Failure {
             why: format!("the blob store can't be written: {err}"),

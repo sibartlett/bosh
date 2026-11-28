@@ -203,7 +203,8 @@ async fn detail(
     }))
 }
 
-/// A person's photo, as it was fetched: a JPEG, PNG, WebP or GIF.
+/// A person's photo, as it was fetched (a JPEG, PNG, WebP or GIF), or
+/// made smaller as `width` asks.
 #[utoipa::path(
     get,
     path = "/people/{id}/photo",
@@ -251,5 +252,5 @@ pub(crate) async fn photo(
             return ApiError::new(ErrorCode::Internal, "errors.internal").into_response();
         }
     };
-    serve_blob(&state, &headers, &picture.hash, query.ok().and_then(|Query(q)| q.v)).await
+    serve_blob(&state, &headers, &picture.hash, &PictureQuery::of(query)).await
 }

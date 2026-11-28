@@ -1,0 +1,1053 @@
+//! Pictures resized to the size an app asks for (api.md#media-addresses,
+//! jellyfin.md#pictures), decoded, resized and encoded in Rust
+//! (practices.md#rust): `image` reads and writes them, `fast_image_resize`
+//! scales them.
+//!
+//! - **Never larger**: a picture keeps its shape and is only ever made
+//!   smaller. Asked for no size, or for one it's already within, it's
+//!   served as it's stored.
+//! - **A few sizes**: the width worked out from what's asked is rounded up
+//!   to one of [`WIDTHS`], the quality to one of [`QUALITIES`] and a blur
+//!   to one of [`BLURS`], so each picture has few variants however it's
+//!   asked for.
+//! - **Bounded work**: at most [`AT_ONCE`] pictures are resized at a time,
+//!   on the processor pool; a picture's size is read from its header before
+//!   it's decoded, and one over [`MAX_PIXELS`] is served as it's stored
+//!   rather than decoded. Decoding has its own limits too.
+//! - **Kept in `cache/pictures/`** (ops.md#the-data-folder), by the
+//!   picture's SHA-256 and what was made of it, up to [`CACHE_LIMIT`] bytes:
+//!   past it the least recently served go first, and none is kept more
+//!   than 30 days after it was last served (ops.md#clean-up).
+//! - **Formats**: a picture with see-through parts is written as a PNG, any
+//!   other as a JPEG, unless `png` or `jpg` is asked for. WebP isn't
+//!   written: only lossless WebP can be in Rust, and it's larger than a
+//!   JPEG; a picture asked for as WebP comes as a JPEG or PNG, its
+//!   `Content-Type` saying which.
+
+use std::collections::HashMap;
+use std::fmt;
+use std::future::Future;
+use std::io::{self, Cursor, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::time::{Duration, SystemTime};
+
+use context::Context;
+use fast_image_resize as fir;
+use image::codecs::jpeg::JpegEncoder;
+use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+use image::metadata::Orientation;
+use image::{DynamicImage, ExtendedColorType, ImageDecoder, ImageEncoder, ImageReader, Limits, RgbImage, RgbaImage};
+use jobs::CpuPool;
+use tokio::sync::Semaphore;
+
+use crate::blobs::{hash_of, is_hash};
+use crate::picture::{self, Format};
+
+/// The widths a picture is made: what's asked for is rounded up to the
+/// next, each at most a quarter wider than the one before.
+pub const WIDTHS: &[u32] = &[160, 240, 320, 400, 480, 600, 720, 900, 1080, 1280, 1600, 1920, 2560, 3840];
+/// The qualities a JPEG is written at.
+pub const QUALITIES: &[u8] = &[60, 75, 90];
+/// The quality when none is asked for, as Jellyfin's.
+const QUALITY: u32 = 90;
+/// The blurs a picture is given, in pixels.
+pub const BLURS: &[u32] = &[5, 10, 20, 40];
+/// The most pixels a picture may have to be decoded: about 6000 by 4000,
+/// 96 MB as RGBA. Larger ones are served as they're stored.
+pub const MAX_PIXELS: u64 = 24_000_000;
+/// The longest side a picture may have to be decoded.
+const MAX_SIDE: u32 = 16_384;
+/// The most a decoder may allocate at once.
+const MAX_ALLOC: u64 = 192 << 20;
+/// Pictures resized at once: a few tens of MB each for a poster or a
+/// backdrop. At worst (a picture near [`MAX_PIXELS`], 16-bit, turned by its
+/// EXIF) the decoded picture and its copies can come to a few hundred MB
+/// each; only the decoded picture is held to [`MAX_ALLOC`].
+pub const AT_ONCE: usize = 2;
+/// The most bytes `cache/pictures/` holds.
+pub const CACHE_LIMIT: u64 = 1 << 30;
+/// How long a variant nobody asks for is kept.
+const KEPT: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+/// How stale a variant's time may be before serving it records the time
+/// again: once a day at most.
+const TOUCHED: Duration = Duration::from_secs(24 * 60 * 60);
+/// The most pictures whose size is remembered, so a variant already made
+/// is served without reading its picture.
+const SIZES_KEPT: usize = 20_000;
+
+/// What an app asks of a picture. Every size is a bound: none makes it
+/// larger, and its shape is kept.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Ask {
+    /// At most this wide (Jellyfin's `width`, which Jellyfin itself would
+    /// stretch to).
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub max_width: Option<u32>,
+    pub max_height: Option<u32>,
+    /// Large enough to cover this box, within the other bounds.
+    pub fill_width: Option<u32>,
+    pub fill_height: Option<u32>,
+    /// 1 to 100.
+    pub quality: Option<u32>,
+    pub format: Want,
+    /// A blur's radius, in pixels.
+    pub blur: Option<u32>,
+}
+
+/// The format asked for.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Want {
+    /// PNG for a picture with see-through parts, else JPEG.
+    #[default]
+    Any,
+    Jpeg,
+    Png,
+}
+
+impl Want {
+    /// As Jellyfin names formats (`Jpg`, `Png`, `Webp`…), in any case. Those
+    /// that aren't written are [`Want::Any`].
+    pub fn named(name: &str) -> Self {
+        match name.to_ascii_lowercase().as_str() {
+            "jpg" | "jpeg" => Self::Jpeg,
+            "png" => Self::Png,
+            _ => Self::Any,
+        }
+    }
+
+    fn letter(self) -> char {
+        match self {
+            Self::Any => 'a',
+            Self::Jpeg => 'j',
+            Self::Png => 'p',
+        }
+    }
+}
+
+impl Ask {
+    /// The `ETag` of what's made of the picture `source` names (its hash,
+    /// or another tag of its bytes): the same each time it's asked for the
+    /// same way, so an app holding it is answered without reading anything.
+    pub fn etag(&self, source: &str) -> String {
+        if self.is_plain() {
+            return format!("\"{source}\"");
+        }
+        let n = |v: Option<u32>| v.map_or(String::new(), |v| v.to_string());
+        format!(
+            "\"{source}-{}.{}.{}.{}.{}.{}.{}.{}.{}\"",
+            n(self.width),
+            n(self.height),
+            n(self.max_width),
+            n(self.max_height),
+            n(self.fill_width),
+            n(self.fill_height),
+            n(self.quality),
+            n(self.blur),
+            self.format.letter(),
+        )
+    }
+
+    /// Whether it asks for nothing that changes a picture.
+    fn is_plain(&self) -> bool {
+        [self.width, self.height, self.max_width, self.max_height, self.fill_width, self.fill_height, self.blur]
+            .iter()
+            .all(|v| v.is_none_or(|v| v == 0))
+    }
+}
+
+/// Whether a request's `If-None-Match` values name `etag`: compared weakly,
+/// as `If-None-Match` is.
+pub fn unchanged<'a>(if_none_match: impl IntoIterator<Item = &'a str>, etag: &str) -> bool {
+    if_none_match
+        .into_iter()
+        .flat_map(|v| v.split(','))
+        .map(str::trim)
+        .any(|tag| tag.strip_prefix("W/").unwrap_or(tag) == etag || tag == "*")
+}
+
+/// What's made of a picture of `width` by `height` for an [`Ask`]; `None`
+/// to serve it as it's stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Plan {
+    width: u32,
+    quality: u8,
+    blur: u32,
+    want: Want,
+}
+
+impl Plan {
+    /// Its name among a picture's variants.
+    fn name(&self) -> String {
+        format!("w{}-q{}-b{}-{}", self.width, self.quality, self.blur, self.want.letter())
+    }
+}
+
+fn plan(width: u32, height: u32, ask: &Ask) -> Option<Plan> {
+    if ask.is_plain() || width == 0 || height == 0 {
+        return None;
+    }
+    let given = |v: Option<u32>| v.filter(|v| *v > 0).map(f64::from);
+    let least = |a: Option<f64>, b: Option<f64>| match (a, b) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    };
+    let (w, h) = (f64::from(width), f64::from(height));
+    // Covering the fill box, if one is given; then within every bound;
+    // never larger.
+    let mut scale = match (given(ask.fill_width), given(ask.fill_height)) {
+        (None, None) => 1.0,
+        (fw, fh) => (fw.unwrap_or(0.0) / w).max(fh.unwrap_or(0.0) / h),
+    };
+    if let Some(most) = least(given(ask.width), given(ask.max_width)) {
+        scale = scale.min(most / w);
+    }
+    if let Some(most) = least(given(ask.height), given(ask.max_height)) {
+        scale = scale.min(most / h);
+    }
+    let scale = scale.min(1.0);
+    // Rounded, at least a pixel, at most the picture's.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let wanted = ((w * scale).round() as u32).clamp(1, width);
+    let snapped = WIDTHS.iter().copied().find(|step| *step >= wanted).unwrap_or(width).min(width);
+    let blur = ask.blur.filter(|b| *b > 0).map_or(0, |b| BLURS.iter().copied().find(|s| *s >= b).unwrap_or(40));
+    // As large as it is and not blurred, it's as it's stored, whatever
+    // format is asked for: apps take each of the four.
+    if snapped == width && blur == 0 {
+        return None;
+    }
+    let quality = match ask.quality.unwrap_or(QUALITY) {
+        ..=67 => QUALITIES[0],
+        68..=82 => QUALITIES[1],
+        _ => QUALITIES[2],
+    };
+    Some(Plan { width: snapped, quality, blur, want: ask.format })
+}
+
+/// A picture to serve.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Made {
+    pub bytes: Vec<u8>,
+    /// What its bytes are; `None` for a stored picture that isn't one of
+    /// the formats (damaged in the data folder).
+    pub format: Option<Format>,
+    /// The variant's name; `None` when it's the picture as it's stored.
+    pub variant: Option<String>,
+}
+
+impl Made {
+    fn stored(bytes: Vec<u8>) -> Self {
+        Self { format: Format::of(&bytes), bytes, variant: None }
+    }
+
+    fn stored_arc(bytes: Arc<Vec<u8>>) -> Self {
+        Self::stored(Arc::try_unwrap(bytes).unwrap_or_else(|shared| shared.as_ref().clone()))
+    }
+}
+
+/// Makes and keeps resized pictures. Cheap to clone.
+#[derive(Clone)]
+pub struct Resizer {
+    inner: Arc<Inner>,
+}
+
+struct Inner {
+    /// The clock for the cache's ages; none without a cache.
+    context: Option<Context>,
+    /// `cache/pictures`; none keeps nothing.
+    cache: Option<PathBuf>,
+    /// The processor pool; none runs the work on Tokio's blocking threads,
+    /// as tests do.
+    cpu: Option<CpuPool>,
+    permits: Arc<Semaphore>,
+    limit: u64,
+    /// The bytes the cache holds, as far as is known.
+    used: AtomicU64,
+    /// The bytes ever written to it, so what's written while it's being
+    /// cleaned is counted.
+    written: AtomicU64,
+    /// When it was last cleaned, in seconds since 1970; 0 before the first
+    /// time, which counts what's there.
+    cleaned: AtomicU64,
+    pruning: AtomicBool,
+    /// The variants being made, so two requests for one make it once.
+    making: Mutex<HashMap<String, Weak<tokio::sync::Mutex<()>>>>,
+    /// Pictures' sizes as they're seen (turned as their EXIF says), by
+    /// their hash.
+    sizes: Mutex<HashMap<String, (u32, u32)>>,
+}
+
+impl fmt::Debug for Resizer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Resizer").field("cache", &self.inner.cache).field("limit", &self.inner.limit).finish()
+    }
+}
+
+impl Resizer {
+    /// One keeping its variants in `cache` (`<data>/cache/pictures`), made
+    /// on `cpu`.
+    pub fn new(context: Context, cache: impl Into<PathBuf>, cpu: CpuPool) -> Self {
+        Self::make(Some(context), Some(cache.into()), Some(cpu), CACHE_LIMIT)
+    }
+
+    /// One that keeps nothing, and works on Tokio's blocking threads: for
+    /// tests, and a blob store nobody gave one.
+    pub fn uncached() -> Self {
+        Self::make(None, None, None, 0)
+    }
+
+    /// The same, holding at most `limit` bytes.
+    #[must_use]
+    pub fn with_limit(self, limit: u64) -> Self {
+        let inner = &self.inner;
+        Self::make(inner.context.clone(), inner.cache.clone(), inner.cpu.clone(), limit)
+    }
+
+    fn make(context: Option<Context>, cache: Option<PathBuf>, cpu: Option<CpuPool>, limit: u64) -> Self {
+        let at_once = cpu.as_ref().map_or(AT_ONCE, |cpu| cpu.threads().clamp(1, AT_ONCE));
+        Self {
+            inner: Arc::new(Inner {
+                context,
+                cache,
+                cpu,
+                permits: Arc::new(Semaphore::new(at_once)),
+                limit,
+                used: AtomicU64::new(0),
+                written: AtomicU64::new(0),
+                cleaned: AtomicU64::new(0),
+                pruning: AtomicBool::new(false),
+                making: Mutex::new(HashMap::new()),
+                sizes: Mutex::new(HashMap::new()),
+            }),
+        }
+    }
+
+    /// `bytes`, made as `ask` asks: for a picture that isn't in the blob
+    /// store (a profile's, a channel's logo).
+    pub async fn bytes(&self, bytes: Vec<u8>, ask: &Ask) -> io::Result<Made> {
+        if ask.is_plain() {
+            return Ok(Made::stored(bytes));
+        }
+        // Hashed off the async threads, but not behind the processor
+        // pool's queue.
+        let (hash, bytes) = tokio::task::spawn_blocking(move || {
+            let hash = hash_of(&bytes);
+            (hash, bytes)
+        })
+        .await
+        .map_err(io::Error::other)?;
+        let made = self.made(&hash, ask, async { Ok(Some(bytes)) }).await?;
+        Ok(made.unwrap_or_else(|| Made::stored(Vec::new())))
+    }
+
+    /// The picture whose SHA-256 is `hash`, made as `ask` asks: from the
+    /// cache, or from what `load` reads (`None` when there's no picture).
+    pub async fn made<F>(&self, hash: &str, ask: &Ask, load: F) -> io::Result<Option<Made>>
+    where
+        F: Future<Output = io::Result<Option<Vec<u8>>>>,
+    {
+        let mut source = Source { load: Some(load), bytes: None };
+        if ask.is_plain() || !is_hash(hash) {
+            return Ok(source.take().await?.map(Made::stored_arc));
+        }
+        let known = self.inner.sizes.lock().unwrap_or_else(PoisonError::into_inner).get(hash).copied();
+        let (width, height) = match known {
+            Some(size) => size,
+            None => {
+                let Some(bytes) = source.get().await? else { return Ok(None) };
+                let Some(size) = self.run(move || seen_size(&bytes)).await? else {
+                    return Ok(source.take().await?.map(Made::stored_arc));
+                };
+                self.remember(hash, size);
+                size
+            }
+        };
+        let too_big = u64::from(width) * u64::from(height) > MAX_PIXELS || width.max(height) > MAX_SIDE;
+        let Some(plan) = plan(width, height, ask).filter(|_| !too_big) else {
+            return Ok(source.take().await?.map(Made::stored_arc));
+        };
+        let name = format!("{hash}-{}", plan.name());
+        if let Some(bytes) = self.kept(&name).await {
+            return Ok(Some(Made { format: Format::of(&bytes), bytes, variant: Some(name) }));
+        }
+        // Made once, however many ask at once.
+        let making = self.making(&name).lock_owned().await;
+        if let Some(bytes) = self.kept(&name).await {
+            return Ok(Some(Made { format: Format::of(&bytes), bytes, variant: Some(name) }));
+        }
+        let Some(bytes) = source.get().await? else { return Ok(None) };
+        // Made and kept by a task of its own, holding its turn to the end:
+        // a request given up on doesn't free its turn while the picture is
+        // still being made, and what it made is kept for the next.
+        let resizer = self.clone();
+        let task_name = name.clone();
+        // Given up on while still waiting its turn (the request, and so
+        // `_waiting`, dropped), it's never made; once its turn comes, it's
+        // made and kept.
+        let (_waiting, given_up) = tokio::sync::oneshot::channel::<()>();
+        let task = tokio::spawn(async move {
+            let _making = making;
+            let turn = tokio::select! {
+                biased;
+                turn = resizer.inner.permits.clone().acquire_owned() => turn.map_err(|e| e.to_string())?,
+                _ = given_up => return Err("given up on".to_owned()),
+            };
+            let made = resizer
+                .run(move || {
+                    let _turn = turn;
+                    render(&bytes, plan)
+                })
+                .await
+                // It panicked.
+                .map_err(|e| e.to_string())?
+                .map_err(|e| e.to_string())?;
+            resizer.keep(&task_name, &made.0).await;
+            Ok::<_, String>(made)
+        });
+        let made = task.await;
+        match made {
+            Ok(Ok((made, format))) => Ok(Some(Made { bytes: made, format: Some(format), variant: Some(name) })),
+            Ok(Err(err)) => {
+                // Served as it's stored, as before resizing was built.
+                tracing::warn!(hash, "a picture can't be resized, so it's served as it is: {err}");
+                Ok(source.take().await?.map(Made::stored_arc))
+            }
+            Err(err) => {
+                tracing::warn!(hash, "a picture can't be resized, so it's served as it is: {err}");
+                Ok(source.take().await?.map(Made::stored_arc))
+            }
+        }
+    }
+
+    fn remember(&self, hash: &str, size: (u32, u32)) {
+        let mut sizes = self.inner.sizes.lock().unwrap_or_else(PoisonError::into_inner);
+        if sizes.len() >= SIZES_KEPT {
+            sizes.clear();
+        }
+        sizes.insert(hash.to_owned(), size);
+    }
+
+    fn making(&self, name: &str) -> Arc<tokio::sync::Mutex<()>> {
+        let mut making = self.inner.making.lock().unwrap_or_else(PoisonError::into_inner);
+        making.retain(|_, lock| lock.strong_count() > 0);
+        if let Some(lock) = making.get(name).and_then(Weak::upgrade) {
+            return lock;
+        }
+        let lock = Arc::new(tokio::sync::Mutex::new(()));
+        making.insert(name.to_owned(), Arc::downgrade(&lock));
+        lock
+    }
+
+    async fn run<T, F>(&self, f: F) -> io::Result<T>
+    where
+        F: FnOnce() -> T + Send + 'static,
+        T: Send + 'static,
+    {
+        match &self.inner.cpu {
+            Some(cpu) => cpu.run(f).await.map_err(io::Error::other),
+            None => tokio::task::spawn_blocking(f).await.map_err(io::Error::other),
+        }
+    }
+
+    fn path_of(&self, name: &str) -> Option<PathBuf> {
+        let cache = self.inner.cache.as_ref()?;
+        // Names are a hash and the plan's letters and digits: never a path.
+        if !name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') || name.len() < 2 {
+            return None;
+        }
+        Some(cache.join(&name[..2]).join(name))
+    }
+
+    fn now(&self) -> Option<SystemTime> {
+        self.inner.context.as_ref().map(|c| c.clock().now())
+    }
+
+    /// A variant already made, if it's whole; its time is recorded again,
+    /// so the cache keeps what's served. One cut short (by a power cut) is
+    /// removed.
+    async fn kept(&self, name: &str) -> Option<Vec<u8>> {
+        let path = self.path_of(name)?;
+        let now = self.now()?;
+        self.clean_daily(now);
+        let read = tokio::task::spawn_blocking(move || {
+            let bytes = std::fs::read(&path).ok()?;
+            if !whole(&bytes) {
+                let _ = std::fs::remove_file(&path);
+                return None;
+            }
+            let stale = std::fs::metadata(&path)
+                .and_then(|m| m.modified())
+                .is_ok_and(|at| now.duration_since(at).is_ok_and(|age| age > TOUCHED));
+            if stale && let Ok(file) = std::fs::File::options().append(true).open(&path) {
+                let _ = file.set_modified(now);
+            }
+            Some(bytes)
+        });
+        read.await.ok().flatten()
+    }
+
+    /// Keeps a variant just made, written whole or not at all.
+    async fn keep(&self, name: &str, bytes: &[u8]) {
+        let Some(path) = self.path_of(name) else { return };
+        let len = bytes.len() as u64;
+        if len > self.inner.limit / 4 {
+            return;
+        }
+        let Some(now) = self.now() else { return };
+        let bytes = bytes.to_vec();
+        let written = tokio::task::spawn_blocking(move || write(&path, &bytes, now)).await.map_err(io::Error::other);
+        match written.and_then(|w| w) {
+            Ok(()) => {
+                self.inner.written.fetch_add(len, Ordering::Relaxed);
+                let used = self.inner.used.fetch_add(len, Ordering::Relaxed) + len;
+                if used > self.inner.limit {
+                    self.clean();
+                }
+            }
+            Err(err) => tracing::warn!("a resized picture can't be kept in the cache: {err}"),
+        }
+    }
+
+    /// Cleans the cache beside the requests when it hasn't been for a day,
+    /// as when the server starts.
+    fn clean_daily(&self, now: SystemTime) {
+        let secs = now.duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        if secs.saturating_sub(self.inner.cleaned.load(Ordering::Relaxed)) > TOUCHED.as_secs() {
+            self.clean();
+        }
+    }
+
+    /// Cleans the cache beside the requests, unless it's being cleaned.
+    fn clean(&self) {
+        if !self.inner.pruning.swap(true, Ordering::AcqRel) {
+            let resizer = self.clone();
+            tokio::spawn(async move { resizer.prune().await });
+        }
+    }
+
+    /// Removes variants not served in 30 days, then the least recently
+    /// served until the cache is a tenth under its limit.
+    async fn prune(&self) {
+        if let (Some(cache), Some(now)) = (self.inner.cache.clone(), self.now()) {
+            let secs = now.duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+            self.inner.cleaned.store(secs, Ordering::Relaxed);
+            let limit = self.inner.limit;
+            let before = self.inner.written.load(Ordering::Relaxed);
+            match tokio::task::spawn_blocking(move || prune(&cache, now, limit)).await {
+                // What was written meanwhile may be counted twice: the
+                // cache is cleaned a little early, never late.
+                Ok(left) => {
+                    let since = self.inner.written.load(Ordering::Relaxed).saturating_sub(before);
+                    self.inner.used.store(left + since, Ordering::Relaxed);
+                }
+                Err(err) => tracing::warn!("the picture cache can't be cleaned: {err}"),
+            }
+        }
+        self.inner.pruning.store(false, Ordering::Release);
+    }
+}
+
+/// A picture's format and size as it's seen: as its header says, turned as
+/// its EXIF says (a phone's photo is often stored on its side), as
+/// resizing turns it; `None` if its header can't be read. Nothing is
+/// decoded. What the catalog records of a picture's size.
+pub fn seen(bytes: &[u8]) -> Option<(Format, u32, u32)> {
+    let (format, width, height) = picture::read(bytes)?;
+    let turned = matches!(
+        orientation(bytes, format),
+        Some(Orientation::Rotate90 | Orientation::Rotate270 | Orientation::Rotate90FlipH | Orientation::Rotate270FlipH)
+    );
+    Some(if turned { (format, height, width) } else { (format, width, height) })
+}
+
+fn seen_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    seen(bytes).map(|(_, width, height)| (width, height))
+}
+
+/// How a picture's EXIF says to turn it, read from its headers.
+fn orientation(bytes: &[u8], format: Format) -> Option<Orientation> {
+    let mut decoder = reader(bytes, format).into_decoder().ok()?;
+    decoder.orientation().ok()
+}
+
+fn reader(bytes: &[u8], format: Format) -> ImageReader<Cursor<&[u8]>> {
+    let format = match format {
+        Format::Jpeg => image::ImageFormat::Jpeg,
+        Format::Png => image::ImageFormat::Png,
+        Format::Webp => image::ImageFormat::WebP,
+        Format::Gif => image::ImageFormat::Gif,
+    };
+    let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(MAX_SIDE);
+    limits.max_image_height = Some(MAX_SIDE);
+    limits.max_alloc = Some(MAX_ALLOC);
+    reader.limits(limits);
+    reader
+}
+
+/// Whether a variant is all there: a JPEG to its end marker, a PNG to its
+/// `IEND` chunk (the only formats written).
+fn whole(bytes: &[u8]) -> bool {
+    const IEND: &[u8] = b"\0\0\0\0IEND\xAE\x42\x60\x82";
+    match Format::of(bytes) {
+        Some(Format::Jpeg) => bytes.ends_with(&[0xFF, 0xD9]),
+        Some(Format::Png) => bytes.ends_with(IEND),
+        _ => false,
+    }
+}
+
+/// The bytes a picture is made from, read when they're first needed.
+struct Source<F> {
+    load: Option<F>,
+    bytes: Option<Option<Arc<Vec<u8>>>>,
+}
+
+impl<F: Future<Output = io::Result<Option<Vec<u8>>>>> Source<F> {
+    /// The bytes, shared.
+    async fn get(&mut self) -> io::Result<Option<Arc<Vec<u8>>>> {
+        if self.bytes.is_none() {
+            let load = self.load.take().ok_or_else(|| io::Error::other("a picture read twice"))?;
+            self.bytes = Some(load.await?.map(Arc::new));
+        }
+        Ok(self.bytes.clone().flatten())
+    }
+
+    async fn take(&mut self) -> io::Result<Option<Arc<Vec<u8>>>> {
+        self.get().await?;
+        Ok(self.bytes.take().flatten())
+    }
+}
+
+/// Writes a variant, its time the clock's.
+fn write(path: &Path, bytes: &[u8], now: SystemTime) -> io::Result<()> {
+    let folder = path.parent().ok_or_else(|| io::Error::other("a variant's path has no folder"))?;
+    std::fs::create_dir_all(folder)?;
+    let mut file = tempfile::Builder::new().prefix(".new-").tempfile_in(folder)?;
+    file.write_all(bytes)?;
+    file.as_file().set_modified(now)?;
+    // On the disk before it's renamed into place, so a power cut never
+    // leaves a variant cut short under its name.
+    file.as_file().sync_all()?;
+    match file.persist(path) {
+        Ok(_) => Ok(()),
+        // Windows won't rename over an open file: one already there is as
+        // good.
+        Err(_) if path.is_file() => Ok(()),
+        Err(err) => Err(err.error),
+    }
+}
+
+/// Cleans `cache` and answers the bytes left in it.
+fn prune(cache: &Path, now: SystemTime, limit: u64) -> u64 {
+    let mut kept = Vec::new();
+    let folders = std::fs::read_dir(cache).into_iter().flatten().flatten();
+    for entry in folders.flat_map(|folder| std::fs::read_dir(folder.path()).into_iter().flatten().flatten()) {
+        let Ok(meta) = entry.metadata() else { continue };
+        if !meta.is_file() {
+            continue;
+        }
+        let at = meta.modified().unwrap_or(now);
+        let old = now.duration_since(at).is_ok_and(|age| age > KEPT);
+        // A temporary file left by a write that stopped part way.
+        let left = entry.file_name().to_string_lossy().starts_with(".new-")
+            && now.duration_since(at).is_ok_and(|age| age > Duration::from_secs(3600));
+        if old || left {
+            let _ = std::fs::remove_file(entry.path());
+        } else {
+            kept.push((at, meta.len(), entry.path()));
+        }
+    }
+    let mut total: u64 = kept.iter().map(|(_, len, _)| len).sum();
+    if total > limit {
+        kept.sort_by_key(|(at, _, _)| *at);
+        let target = limit / 10 * 9;
+        for (_, len, path) in kept {
+            if total <= target {
+                break;
+            }
+            if std::fs::remove_file(&path).is_ok() {
+                total -= len;
+            }
+        }
+    }
+    total
+}
+
+/// Why a picture couldn't be made.
+#[derive(Debug, thiserror::Error)]
+enum RenderError {
+    #[error("it can't be read: {0}")]
+    Image(#[from] image::ImageError),
+    #[error("it can't be resized: {0}")]
+    Resize(#[from] fir::ResizeError),
+    #[error("it isn't a picture")]
+    NotOne,
+}
+
+/// Decodes, resizes, blurs and encodes a picture, on the processor pool.
+fn render(bytes: &[u8], plan: Plan) -> Result<(Vec<u8>, Format), RenderError> {
+    let format = Format::of(bytes).ok_or(RenderError::NotOne)?;
+    let mut decoder = reader(bytes, format).into_decoder()?;
+    // Turned as its EXIF says, as the EXIF isn't written again.
+    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    // Within what a decoder may allocate, the picture it decodes too.
+    let mut limits = Limits::default();
+    limits.max_alloc = Some(MAX_ALLOC);
+    limits.reserve(decoder.total_bytes())?;
+    let mut decoded = DynamicImage::from_decoder(decoder)?;
+    decoded.apply_orientation(orientation);
+    let alpha = decoded.color().has_alpha();
+    let source = if alpha {
+        DynamicImage::ImageRgba8(decoded.into_rgba8())
+    } else {
+        DynamicImage::ImageRgb8(decoded.into_rgb8())
+    };
+    // Its shape from what was decoded, which its header said.
+    let (w, h) = (source.width(), source.height());
+    let width = plan.width.min(w);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let height = ((f64::from(h) * f64::from(width) / f64::from(w)).round() as u32).clamp(1, h);
+    let mut made = if (width, height) == (w, h) {
+        source
+    } else {
+        let mut made =
+            if alpha { DynamicImage::new_rgba8(width, height) } else { DynamicImage::new_rgb8(width, height) };
+        let options = fir::ResizeOptions::new().resize_alg(fir::ResizeAlg::Convolution(fir::FilterType::Lanczos3));
+        fir::Resizer::new().resize(&source, &mut made, &options)?;
+        made
+    };
+    if plan.blur > 0 {
+        #[allow(clippy::cast_precision_loss)]
+        let sigma = plan.blur as f32;
+        made = match made {
+            // Blurred with its colors weighed by how much they show, so the
+            // see-through parts' color doesn't bleed in.
+            DynamicImage::ImageRgba8(mut rgba) => {
+                premultiply(&mut rgba, true);
+                let mut blurred = image::imageops::fast_blur(&rgba, sigma);
+                premultiply(&mut blurred, false);
+                DynamicImage::ImageRgba8(blurred)
+            }
+            other => other.fast_blur(sigma),
+        };
+    }
+    let see_through = made.as_rgba8().is_some_and(|rgba| rgba.pixels().any(|p| p.0[3] < u8::MAX));
+    let png = match plan.want {
+        Want::Png => true,
+        Want::Jpeg => false,
+        Want::Any => see_through,
+    };
+    let mut out = Vec::new();
+    if png {
+        let (color, raw) = match &made {
+            DynamicImage::ImageRgba8(rgba) if see_through => (ExtendedColorType::Rgba8, rgba.as_raw().as_slice()),
+            _ => {
+                made = DynamicImage::ImageRgb8(flat(made));
+                let raw = made.as_rgb8().map_or(&[][..], |rgb| rgb.as_raw().as_slice());
+                (ExtendedColorType::Rgb8, raw)
+            }
+        };
+        PngEncoder::new_with_quality(&mut out, CompressionType::Default, FilterType::Adaptive)
+            .write_image(raw, width, height, color)?;
+        Ok((out, Format::Png))
+    } else {
+        let rgb = flat(made);
+        JpegEncoder::new_with_quality(&mut out, plan.quality).encode_image(&rgb)?;
+        Ok((out, Format::Jpeg))
+    }
+}
+
+/// Weighs each pixel's color by how much it shows (`by` true), or takes
+/// that back.
+fn premultiply(picture: &mut RgbaImage, by: bool) {
+    for pixel in picture.pixels_mut() {
+        let [r, g, b, a] = pixel.0;
+        let a16 = u16::from(a);
+        let to = |c: u8| -> u8 {
+            let c = u16::from(c);
+            // Rounded each way, so faint edges keep their color.
+            let v = if by {
+                (c * a16 + 127) / 255
+            } else if a == 0 {
+                0
+            } else {
+                ((c * 255 + a16 / 2) / a16).min(255)
+            };
+            u8::try_from(v).unwrap_or(u8::MAX)
+        };
+        pixel.0 = [to(r), to(g), to(b), a];
+    }
+}
+
+/// The picture with no see-through parts: those laid on black.
+fn flat(picture: DynamicImage) -> RgbImage {
+    match picture {
+        DynamicImage::ImageRgb8(rgb) => rgb,
+        DynamicImage::ImageRgba8(rgba) => {
+            let mut rgb = RgbImage::new(rgba.width(), rgba.height());
+            for (to, from) in rgb.pixels_mut().zip(rgba.pixels()) {
+                let [r, g, b, a] = from.0;
+                let over = |c: u8| u8::try_from(u16::from(c) * u16::from(a) / 255).unwrap_or(u8::MAX);
+                to.0 = [over(r), over(g), over(b)];
+            }
+            rgb
+        }
+        other => other.into_rgb8(),
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use std::sync::atomic::AtomicUsize;
+
+    use image::{Rgb, Rgba};
+
+    use super::*;
+
+    /// A JPEG of `width` by `height`, in a gradient.
+    pub(crate) fn jpeg_of(width: u32, height: u32) -> Vec<u8> {
+        let picture = RgbImage::from_fn(width, height, |x, y| {
+            Rgb([u8::try_from(x % 256).unwrap(), u8::try_from(y % 256).unwrap(), 128])
+        });
+        let mut out = Vec::new();
+        JpegEncoder::new_with_quality(&mut out, 90).encode_image(&picture).unwrap();
+        out
+    }
+
+    /// A PNG of `width` by `height`, see-through on its left half if
+    /// `see_through`.
+    fn png_of(width: u32, height: u32, see_through: bool) -> Vec<u8> {
+        let picture = RgbaImage::from_fn(width, height, |x, _| {
+            // See-through black, as pictures usually have it.
+            if see_through && x < width / 2 { Rgba([0, 0, 0, 0]) } else { Rgba([200, 30, 30, 255]) }
+        });
+        let mut out = Vec::new();
+        PngEncoder::new(&mut out).write_image(picture.as_raw(), width, height, ExtendedColorType::Rgba8).unwrap();
+        out
+    }
+
+    fn ask(max_width: u32) -> Ask {
+        Ask { max_width: Some(max_width), ..Ask::default() }
+    }
+
+    #[test]
+    fn sizes_are_bounds_and_round_up_to_a_few_widths() {
+        let plain = Ask::default();
+        assert_eq!(plan(2000, 3000, &plain), None, "nothing asked");
+        assert_eq!(plan(2000, 3000, &ask(500)).map(|p| p.width), Some(600));
+        assert_eq!(plan(2000, 3000, &ask(480)).map(|p| p.width), Some(480));
+        assert_eq!(plan(2000, 3000, &ask(5000)), None, "never larger");
+        assert_eq!(plan(300, 450, &ask(290)), None, "rounded up past it: as it is");
+        // Height bounds it too: 300 high is 200 wide, rounded to 240.
+        let high = Ask { max_height: Some(300), ..Ask::default() };
+        assert_eq!(plan(2000, 3000, &high).map(|p| p.width), Some(240));
+        // Width and height together are both bounds; Jellyfin would
+        // stretch.
+        let both = Ask { width: Some(1000), height: Some(300), ..Ask::default() };
+        assert_eq!(plan(2000, 3000, &both).map(|p| p.width), Some(240));
+        // A fill box is covered: 400 by 400 from 2:3 is 400 wide.
+        let fill = Ask { fill_width: Some(400), fill_height: Some(400), ..Ask::default() };
+        assert_eq!(plan(2000, 3000, &fill).map(|p| p.width), Some(400));
+        let fill = Ask { fill_width: Some(400), fill_height: Some(900), ..Ask::default() };
+        assert_eq!(plan(2000, 3000, &fill).map(|p| p.width), Some(600));
+        // Within the bounds still.
+        let fill = Ask { fill_height: Some(900), max_width: Some(300), ..Ask::default() };
+        assert_eq!(plan(2000, 3000, &fill).map(|p| p.width), Some(320));
+        // Zero is none.
+        assert_eq!(plan(2000, 3000, &ask(0)), None);
+    }
+
+    #[test]
+    fn quality_and_blur_round_to_a_few() {
+        let at = |quality, blur| {
+            let p = plan(2000, 3000, &Ask { max_width: Some(400), quality, blur, ..Ask::default() }).unwrap();
+            (p.quality, p.blur)
+        };
+        assert_eq!(at(None, None), (90, 0));
+        assert_eq!(at(Some(96), Some(1)), (90, 5));
+        assert_eq!(at(Some(70), Some(18)), (75, 20));
+        assert_eq!(at(Some(10), Some(1000)), (60, 40));
+        // Blurred, a picture is made at its own size.
+        let blurred = Ask { blur: Some(20), ..Ask::default() };
+        assert_eq!(plan(300, 450, &blurred).map(|p| p.width), Some(300));
+    }
+
+    #[tokio::test]
+    async fn a_poster_is_made_smaller_as_a_jpeg_and_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let context = Context::new(
+            Arc::new(context::ManualClock::at_unix_secs(1_800_000_000)),
+            Arc::new(context::SeededRandom::new(1)),
+        );
+        let resizer = Resizer::new(context, dir.path().join("pictures"), CpuPool::new(2));
+        let poster = jpeg_of(1000, 1500);
+        let hash = hash_of(&poster);
+        let loads = Arc::new(AtomicUsize::new(0));
+        let load = || {
+            let loads = loads.clone();
+            let poster = poster.clone();
+            async move {
+                loads.fetch_add(1, Ordering::SeqCst);
+                Ok(Some(poster))
+            }
+        };
+        let made = resizer.made(&hash, &ask(300), load()).await.unwrap().unwrap();
+        assert_eq!(made.format, Some(Format::Jpeg));
+        assert_eq!(picture::read(&made.bytes).map(|(_, w, h)| (w, h)), Some((320, 480)));
+        assert_eq!(made.variant.as_deref(), Some(format!("{hash}-w320-q90-b0-a").as_str()));
+        assert!(dir.path().join("pictures").join(&hash[..2]).join(made.variant.as_ref().unwrap()).is_file());
+        // Asked again, it's the one kept, and the poster isn't read.
+        let again = resizer.made(&hash, &ask(310), load()).await.unwrap().unwrap();
+        assert_eq!(again, made);
+        assert_eq!(loads.load(Ordering::SeqCst), 1);
+        // Larger than it is: as it's stored.
+        let whole = resizer.made(&hash, &ask(4000), load()).await.unwrap().unwrap();
+        assert_eq!((whole.bytes, whole.variant), (poster.clone(), None));
+    }
+
+    #[tokio::test]
+    async fn a_logo_keeps_its_see_through_parts() {
+        let resizer = Resizer::uncached();
+        let logo = png_of(800, 310, true);
+        let made = resizer.bytes(logo.clone(), &ask(400)).await.unwrap();
+        assert_eq!(made.format, Some(Format::Png));
+        let decoded = image::load_from_memory(&made.bytes).unwrap();
+        assert_eq!((decoded.width(), decoded.height()), (400, 155));
+        assert_eq!(decoded.to_rgba8().get_pixel(10, 10).0[3], 0, "see-through still");
+        // Asked for as a JPEG, it's laid on black.
+        let jpeg = resizer.bytes(logo, &Ask { format: Want::Jpeg, ..ask(400) }).await.unwrap();
+        assert_eq!(jpeg.format, Some(Format::Jpeg));
+        // A PNG with nothing see-through is a JPEG, unless a PNG is asked
+        // for.
+        let opaque = png_of(800, 310, false);
+        assert_eq!(resizer.bytes(opaque.clone(), &ask(400)).await.unwrap().format, Some(Format::Jpeg));
+        let png = resizer.bytes(opaque, &Ask { format: Want::named("PNG"), ..ask(400) }).await.unwrap();
+        assert_eq!(png.format, Some(Format::Png));
+        assert_eq!(Want::named("Webp"), Want::Any);
+    }
+
+    #[tokio::test]
+    async fn what_cant_be_resized_is_served_as_it_is() {
+        let resizer = Resizer::uncached();
+        // A header saying it's huge: never decoded.
+        let mut huge = crate::picture::tests::png_of(20_000, 20_000);
+        huge.extend_from_slice(&[0; 64]);
+        let served = resizer.bytes(huge.clone(), &ask(400)).await.unwrap();
+        assert_eq!((served.bytes, served.variant), (huge, None));
+        // Cut short after its header: it can't be decoded.
+        let mut cut = jpeg_of(1000, 1500);
+        cut.truncate(400);
+        let served = resizer.bytes(cut.clone(), &ask(400)).await.unwrap();
+        assert_eq!(served.variant, None);
+        assert_eq!(served.bytes, cut);
+        // Not a picture.
+        let served = resizer.bytes(b"<svg/>".to_vec(), &ask(400)).await.unwrap();
+        assert_eq!((served.format, served.variant), (None, None));
+    }
+
+    /// `jpeg` with an EXIF block saying to turn it a quarter clockwise, as
+    /// a phone stores a photo taken upright.
+    fn on_its_side(jpeg: &[u8]) -> Vec<u8> {
+        let mut exif = b"Exif\0\0MM\0\x2A\0\0\0\x08\0\x01".to_vec();
+        // Orientation (0x0112), a SHORT, one of them: 6.
+        exif.extend_from_slice(&[0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0]);
+        let mut out = vec![0xFF, 0xD8, 0xFF, 0xE1];
+        out.extend_from_slice(&u16::try_from(exif.len() + 2).unwrap().to_be_bytes());
+        out.extend_from_slice(&exif);
+        out.extend_from_slice(&jpeg[2..]);
+        out
+    }
+
+    #[tokio::test]
+    async fn a_photo_stored_on_its_side_is_turned_and_bounded_as_its_seen() {
+        let resizer = Resizer::uncached();
+        // Stored 1500 wide and 1000 high; seen 1000 wide and 1500 high.
+        let photo = on_its_side(&jpeg_of(1500, 1000));
+        assert_eq!(seen_size(&photo), Some((1000, 1500)));
+        let made = resizer.bytes(photo, &ask(300)).await.unwrap();
+        assert_eq!(picture::read(&made.bytes).map(|(_, w, h)| (w, h)), Some((320, 480)));
+    }
+
+    #[tokio::test]
+    async fn a_see_through_picture_blurs_without_dark_edges() {
+        let resizer = Resizer::uncached();
+        let logo = png_of(800, 310, true);
+        let made = resizer.bytes(logo, &Ask { blur: Some(20), format: Want::Png, ..ask(400) }).await.unwrap();
+        let decoded = image::load_from_memory(&made.bytes).unwrap().to_rgba8();
+        // Where the logo fades out, its color is still its own.
+        let edge = decoded.pixels().find(|p| p.0[3] > 20 && p.0[3] < 200).unwrap();
+        assert!(edge.0[0] > 150, "{edge:?}");
+    }
+
+    #[tokio::test]
+    async fn a_variant_cut_short_is_made_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let context = Context::new(
+            Arc::new(context::ManualClock::at_unix_secs(1_800_000_000)),
+            Arc::new(context::SeededRandom::new(1)),
+        );
+        let resizer = Resizer::new(context, dir.path().join("pictures"), CpuPool::new(1));
+        let poster = jpeg_of(1000, 1500);
+        let made = resizer.bytes(poster.clone(), &ask(300)).await.unwrap();
+        let hash = hash_of(&poster);
+        let path = dir.path().join("pictures").join(&hash[..2]).join(made.variant.as_ref().unwrap());
+        let mut cut = std::fs::read(&path).unwrap();
+        cut.truncate(cut.len() / 2);
+        std::fs::write(&path, &cut).unwrap();
+        let again = resizer.bytes(poster, &ask(300)).await.unwrap();
+        assert_eq!(again.bytes, made.bytes);
+        assert_eq!(std::fs::read(&path).unwrap(), made.bytes, "kept whole again");
+    }
+
+    #[tokio::test]
+    async fn the_cache_keeps_to_its_limit_and_age() {
+        let dir = tempfile::tempdir().unwrap();
+        let clock = Arc::new(context::ManualClock::at_unix_secs(1_800_000_000));
+        let context = Context::new(clock.clone(), Arc::new(context::SeededRandom::new(1)));
+        let cache = dir.path().join("pictures");
+        // Room for five of the variants.
+        let one = Resizer::uncached().bytes(jpeg_of(1000, 1500), &ask(400)).await.unwrap().bytes.len() as u64;
+        let limit = one * 5;
+        let resizer = Resizer::new(context, &cache, CpuPool::new(1)).with_limit(limit);
+        let files = || {
+            std::fs::read_dir(&cache)
+                .unwrap()
+                .flatten()
+                .flat_map(|d| std::fs::read_dir(d.path()).unwrap().flatten())
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+        };
+        for n in 0..6 {
+            let poster = jpeg_of(1000 + n, 1500);
+            resizer.bytes(poster, &ask(400)).await.unwrap();
+            // Pruning runs beside the requests.
+            tokio::task::yield_now().await;
+            for _ in 0..1000 {
+                if !resizer.inner.pruning.load(Ordering::Acquire) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            assert!(!resizer.inner.pruning.load(Ordering::Acquire), "cleaned");
+        }
+        let total: u64 = files().len() as u64;
+        assert!((1..6).contains(&total), "some were removed: {total}");
+        assert!(resizer.inner.used.load(Ordering::Relaxed) <= limit);
+        // A new start, 31 days on: none is kept.
+        clock.advance(Duration::from_secs(31 * 24 * 60 * 60));
+        let context = Context::new(clock.clone(), Arc::new(context::SeededRandom::new(1)));
+        let fresh = Resizer::new(context, &cache, CpuPool::new(1));
+        fresh.clean();
+        for _ in 0..1000 {
+            if !fresh.inner.pruning.load(Ordering::Acquire) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(!fresh.inner.pruning.load(Ordering::Acquire), "cleaned");
+        assert!(files().is_empty(), "{:?}", files());
+    }
+}

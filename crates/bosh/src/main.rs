@@ -264,8 +264,14 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         // The parts register their jobs' handlers and schedules here as
         // they're built.
         let (health_check, health_schedule) = connections.health_check();
-        // Pictures are fetched into `blobs/`, and served from there.
-        let blobs = metadata::Blobs::new(folder.path().join("blobs"));
+        // The one pool for work that holds a processor: the queue's, and
+        // resizing pictures.
+        let cpu = jobs::CpuPool::for_this_computer();
+        // Pictures are fetched into `blobs/`, and served from there, made
+        // the size apps ask for and kept a while in `cache/pictures/`.
+        let resizer =
+            metadata::Resizer::new(context.clone(), folder.path().join("cache").join("pictures"), cpu.clone());
+        let blobs = metadata::Blobs::new(folder.path().join("blobs")).with_resizer(resizer);
         // A scan that finds new or changed files has them probed and its
         // library's works matched; pictures beside them go to `blobs/` too,
         // and a provider's chosen when one goes is fetched.
@@ -378,6 +384,7 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         let [live_due, live_refresh, live_guide] = live.handlers();
         let [daily_backup, backup_now] = backups::jobs::handlers(&backups);
         let jobs = jobs::Jobs::builder(context.clone(), db.clone())
+            .cpu(cpu)
             .handler(daily_backup)
             .handler(backup_now)
             .schedule(backups::jobs::schedule())

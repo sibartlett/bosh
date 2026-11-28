@@ -12544,7 +12544,7 @@
         "tags": [
           "libraries"
         ],
-        "summary": "A person's photo, as it was fetched: a JPEG, PNG, WebP or GIF.",
+        "summary": "A person's photo, as it was fetched (a JPEG, PNG, WebP or GIF), or\nmade smaller as `width` asks.",
         "operationId": "get_person_photo",
         "parameters": [
           {
@@ -12564,6 +12564,17 @@
             "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "width",
+            "in": "query",
+            "description": "The most pixels wide to make it: rounded up to one of a few widths,\nand never wider than the picture is. One that isn't a whole number\nof pixels is none, the picture served as it is.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
             }
           }
         ],
@@ -17280,6 +17291,17 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "width",
+            "in": "query",
+            "description": "The most pixels wide to make it: rounded up to one of a few widths,\nand never wider than the picture is. One that isn't a whole number\nof pixels is none, the picture served as it is.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            }
           }
         ],
         "responses": {
@@ -17335,7 +17357,7 @@
         "tags": [
           "libraries"
         ],
-        "summary": "A work's chosen picture of a kind: `poster`, `backdrop`, `logo`,\n`thumb`, `banner`, `disc` or `square`. Served as it was fetched: a JPEG,\nPNG, WebP or GIF.",
+        "summary": "A work's chosen picture of a kind: `poster`, `backdrop`, `logo`,\n`thumb`, `banner`, `disc` or `square`. Served as it was fetched (a JPEG,\nPNG, WebP or GIF), or made smaller as `width` asks: a JPEG, or a PNG for\na picture with see-through parts.",
         "operationId": "get_work_artwork",
         "parameters": [
           {
@@ -17364,6 +17386,17 @@
             "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "width",
+            "in": "query",
+            "description": "The most pixels wide to make it: rounded up to one of a few widths,\nand never wider than the picture is. One that isn't a whole number\nof pixels is none, the picture served as it is.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
             }
           }
         ],

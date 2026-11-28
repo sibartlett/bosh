@@ -135,6 +135,52 @@ fn png(width: u32, height: u32, mark: u8) -> Vec<u8> {
     png
 }
 
+/// A real JPEG of `width` by `height`, for pictures that are resized.
+fn jpeg(width: u32, height: u32) -> Vec<u8> {
+    let picture = image::RgbImage::from_fn(width, height, |x, y| image::Rgb([(x % 256) as u8, (y % 256) as u8, 90]));
+    let mut out = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 85).encode_image(&picture).unwrap();
+    out
+}
+
+/// A real PNG of `width` by `height`, see-through on its left half, as a
+/// logo is.
+fn logo_png(width: u32, height: u32) -> Vec<u8> {
+    use image::ImageEncoder;
+    let picture = image::RgbaImage::from_fn(width, height, |x, _| {
+        image::Rgba([240, 240, 240, if x < width / 2 { 0 } else { 255 }])
+    });
+    let mut out = Vec::new();
+    image::codecs::png::PngEncoder::new(&mut out)
+        .write_image(picture.as_raw(), width, height, image::ExtendedColorType::Rgba8)
+        .unwrap();
+    out
+}
+
+/// Makes `bytes` `work`'s chosen picture of `kind`.
+async fn choose(db: &db::Db, blobs: &metadata::Blobs, work: Uuid, kind: &str, bytes: Vec<u8>, id: u128) {
+    let hash = blobs.put(bytes).await.unwrap();
+    let mut tx = db.write().await.unwrap();
+    sqlx::query("UPDATE artwork SET chosen = 0 WHERE work_id = ?1 AND kind = ?2")
+        .bind(work)
+        .bind(kind)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO artwork (id, work_id, kind, source, blob, width, height, chosen)
+         VALUES (?1, ?2, ?3, 'local', ?4, 100, 100, 1)",
+    )
+    .bind(Uuid::from_u128(id))
+    .bind(work)
+    .bind(kind)
+    .bind(format!("blob:{hash}"))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
 /// A server with one account and a TV library of the files, scanned,
 /// probed and matched on a stand-in for TMDB, with pictures for
 /// Severance, its first season and its first episode.
@@ -1781,4 +1827,83 @@ async fn collections_and_playlists_are_box_sets_and_playlists() {
     let shared =
         s.send(Method::POST, &format!("/Playlists/{playlist}"), Some(json!({ "IsPublic": true })), Some(&token)).await;
     assert_eq!(shared.status(), StatusCode::BAD_REQUEST);
+}
+
+/// The size of a picture's bytes, as its header says.
+fn size_of(bytes: &[u8]) -> (u32, u32) {
+    let (_, width, height) = metadata::picture::read(bytes).unwrap();
+    (width, height)
+}
+
+/// Pictures at the size asked for, as Swiftfin asks (`imageSource`: the
+/// width at the screen's scale as `maxWidth`, `quality` and the tag), as
+/// jellyfin-web asks (`fillWidth` and `fillHeight`), and as a logo with
+/// `format=png`. Each width is rounded up to one of a few; none is made
+/// larger than it is.
+#[tokio::test]
+async fn pictures_come_at_the_size_asked_for() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let bluey = work(&s.db, "show", "Bluey").await;
+    let blobs = metadata::Blobs::new(s._dir.path().join("blobs"));
+    let poster = jpeg(2000, 3000);
+    choose(&s.db, &blobs, bluey, "poster", poster.clone(), 0xb000).await;
+    choose(&s.db, &blobs, bluey, "backdrop", jpeg(3840, 2160), 0xb001).await;
+    choose(&s.db, &blobs, bluey, "logo", logo_png(1600, 620), 0xb002).await;
+    let show = s.get(&token, &format!("/Users/{user}/Items/{}", hex(bluey))).await;
+    let tag = show["ImageTags"]["Primary"].as_str().unwrap().to_owned();
+    let id = hex(bluey);
+
+    // Swiftfin's poster, its image loader sending no token.
+    let uri = format!("/Items/{id}/Images/Primary?maxWidth=600&quality=90&tag={tag}");
+    let answer = s.send(Method::GET, &uri, None, None).await;
+    assert_eq!(answer.status(), StatusCode::OK);
+    assert_eq!(answer.headers()["content-type"], "image/jpeg");
+    assert_eq!(answer.headers()["cache-control"], "private, max-age=31536000, immutable", "its tag is today's");
+    let etag = answer.headers()["etag"].to_str().unwrap().to_owned();
+    let made = bytes(answer).await;
+    assert_eq!(size_of(&made), (600, 900));
+    assert!(made.len() < poster.len());
+    // Asked again with its `ETag`: the app has it.
+    let request = Request::get(&uri).header("if-none-match", &etag).body(Body::empty()).unwrap();
+    let again = s.router.clone().oneshot(request).await.unwrap();
+    assert_eq!(again.status(), StatusCode::NOT_MODIFIED);
+    assert_eq!(again.headers()["etag"], etag.as_str());
+    // Another size is another `ETag`.
+    let other = s.send(Method::GET, &format!("/Items/{id}/Images/Primary?maxWidth=300&tag={tag}"), None, None).await;
+    assert_ne!(other.headers()["etag"], etag.as_str());
+    // Rounded up to one of a few widths.
+    assert_eq!(size_of(&bytes(other).await), (320, 480));
+    // Without its tag, or with an old one, it's kept a day.
+    let old = s.send(Method::GET, &format!("/Items/{id}/Images/Primary?maxWidth=600&tag=0123"), None, None).await;
+    assert_eq!(old.headers()["cache-control"], "private, max-age=86400");
+
+    // jellyfin-web's: large enough to cover the box.
+    let uri = format!("/Items/{id}/Images/Primary?fillHeight=396&fillWidth=264&quality=96&tag={tag}");
+    assert_eq!(size_of(&bytes(s.send(Method::GET, &uri, None, None).await).await), (320, 480));
+    // The backdrop by its index, as Swiftfin asks on Apple TV.
+    let uri = format!("/Items/{id}/Images/Backdrop/0?maxWidth=1920&quality=90");
+    assert_eq!(size_of(&bytes(s.send(Method::GET, &uri, None, None).await).await), (1920, 1080));
+    // `maxHeight` bounds it too.
+    let uri = format!("/Items/{id}/Images/Backdrop?maxHeight=300");
+    assert_eq!(size_of(&bytes(s.send(Method::GET, &uri, None, None).await).await), (600, 338));
+    // The logo keeps its see-through parts, as a PNG.
+    let uri = format!("/Items/{id}/Images/Logo?maxWidth=500&format=png&quality=90");
+    let answer = s.send(Method::GET, &uri, None, None).await;
+    assert_eq!(answer.headers()["content-type"], "image/png");
+    let logo = image::load_from_memory(&bytes(answer).await).unwrap().to_rgba8();
+    assert_eq!(logo.dimensions(), (600, 233));
+    assert_eq!(logo.get_pixel(5, 5).0[3], 0);
+    // Blurred, as a background is.
+    let uri = format!("/Items/{id}/Images/Backdrop?blur=20&maxWidth=200");
+    assert_eq!(size_of(&bytes(s.send(Method::GET, &uri, None, None).await).await), (240, 135));
+    // Never larger than it is, nor without a size asked for: as it's
+    // stored.
+    for uri in [format!("/Items/{id}/Images/Primary?maxWidth=5000"), format!("/Items/{id}/Images/Primary?format=webp")]
+    {
+        assert_eq!(bytes(s.send(Method::GET, &uri, None, None).await).await, poster, "{uri}");
+    }
+    // `cropWhitespace` is taken and left alone.
+    let uri = format!("/Items/{id}/Images/Logo?maxWidth=500&cropWhitespace=true");
+    assert_eq!(s.send(Method::GET, &uri, None, None).await.status(), StatusCode::OK);
 }

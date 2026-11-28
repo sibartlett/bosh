@@ -628,7 +628,10 @@ As Pley's: after scans that removed something, once a day, and on demand
   file goes missing; [scanning.md](scanning.md#finding-changes)).
 - `cache/` by age, each kind with its own (resized pictures 30 days,
   converted subtitles 90, channel logos refreshed after 7), and oldest
-  first past a size where one is set.
+  first past a size where one is set. Resized pictures
+  (`cache/pictures/`) are kept to 1 GiB, the least recently served going
+  first, by the server as it makes them
+  ([jellyfin.md](jellyfin.md#pictures)).
 - `transcode/` is the transcoder's to prune
   ([playback.md](playback.md#the-transcoder)).
 

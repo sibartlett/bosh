@@ -1297,7 +1297,12 @@ async fn recommended(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> 
 /// isn't a channel. Apps load pictures without a token, as Jellyfin lets
 /// them: a channel's id opens its logo and nothing else. With a token, a
 /// channel its profile doesn't see has none.
-pub(crate) async fn logo(jellyfin: &Jellyfin, caller: &MaybeCaller, id: Uuid) -> JfResult<Option<Response>> {
+pub(crate) async fn logo(
+    jellyfin: &Jellyfin,
+    caller: &MaybeCaller,
+    id: Uuid,
+    q: &crate::client::Q,
+) -> JfResult<Option<Response>> {
     let Some(tuning) = jellyfin.tuning() else { return Ok(None) };
     let live = tuning.live();
     if !is_channel(tuning, id).await {
@@ -1310,11 +1315,9 @@ pub(crate) async fn logo(jellyfin: &Jellyfin, caller: &MaybeCaller, id: Uuid) ->
         }
     }
     let logo = live.logo(id).await.map_err(failed)?.ok_or(JfError::NotFound)?;
-    let mut response = HttpBody::from(logo.bytes).into_response();
-    let headers = response.headers_mut();
-    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(logo.content_type));
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=86400"));
-    Ok(Some(response))
+    // At the size asked for, as a work's pictures are.
+    let resizer = jellyfin.inner.blobs.as_ref().map(metadata::Blobs::resizer);
+    Ok(Some(crate::pictures::untagged(resizer, logo.bytes, logo.content_type, q).await?))
 }
 
 // ---- Playing ----

@@ -27,6 +27,7 @@ mod items;
 mod languages;
 mod lists;
 mod live_tv;
+mod pictures;
 mod play;
 mod profile;
 mod quick_connect;

@@ -67,6 +67,11 @@ notify = "9.0.0"
 # Which file system a location is on, to tell shares that send no events
 # (sources-local; already in the tree through cap-std).
 rustix = { version = "1.1.6", default-features = false, features = ["fs", "std"] }
+# Decoding, resizing and encoding pictures (metadata), in Rust:
+# practices.md names them, never libvips or ImageMagick. Lossy WebP needs
+# libwebp (C), so it isn't written.
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
+fast_image_resize = { version = "6.2.0", default-features = false, features = ["image"] }
 # Reading release names (scan).
 regex = "1.13.2"
 # Reading NFO files (scan) and XMLTV guides (live-xmltv): no DTDs, no
@@ -120,4 +125,21 @@ debug = "line-tables-only"
 opt-level = 3
 
 [profile.dev.package.blake2]
+opt-level = 3
+
+# Pictures decoded, resized and encoded unoptimized take seconds each;
+# tests resize many.
+[profile.dev.package.image]
+opt-level = 3
+
+[profile.dev.package.zune-jpeg]
+opt-level = 3
+
+[profile.dev.package.png]
+opt-level = 3
+
+[profile.dev.package.fdeflate]
+opt-level = 3
+
+[profile.dev.package.fast_image_resize]
 opt-level = 3

@@ -25,8 +25,9 @@ item details and changing the password ([Browsing](#browsing)). Live TV is built
 ([Live TV](#live-tv)). `AllowVideoStreamCopy=false` and
 `AllowAudioStreamCopy=false` convert what would be copied, and are in the
 `TranscodingUrl` ([Playing](#playing)). Favorites are My List and likes
-the profile's rating ([Watch state](#watch-state)). Not yet: seek previews and resized pictures, music, and the rest of
-phase 1c.
+the profile's rating ([Watch state](#watch-state)). Pictures come at the
+size apps ask for ([Pictures](#pictures)). Not yet: seek previews, music,
+and the rest of phase 1c.
 Meets JF-1 to JF-7 in the [overview](overview.md#jellyfin-compatible-api-jf).
 Starts from Pley's Jellyfin-compatible API (its `jellyfin` module and the
 Jellyfin part of its COMPATIBILITY.md), and adds Quick Connect, Live TV,
@@ -394,6 +395,50 @@ show or season are listed from the show, as [Shows](#shows) says.
   and the like wait for the catalog to know them.
 - **`/Localization/Cultures`**: the languages with a two-letter code,
   named in English, with their three-letter codes.
+
+## Pictures
+
+`/Items/{id}/Images/{type}` and `/Items/{id}/Images/{type}/0` (a work's,
+a person's, a channel's logo), `/UserImage` and `/Users/{id}/Images/Primary`
+come at the size asked for, resized by the server
+([practices.md](practices.md#rust), `metadata::resize`), as Jellyfin's
+apps ask for them a screen's worth at a time and full-size pictures are
+slow on an Apple TV.
+
+- **Sizes are bounds**: `maxWidth`, `maxHeight`, `width` and `height`
+  each bound the picture; `fillWidth` and `fillHeight` make it large
+  enough to cover that box, within the bounds. Its shape is always kept
+  (Jellyfin would stretch to a `width` and `height` given together) and
+  it's never made larger. Asked for no size, or one it's already within,
+  it's served as it's stored.
+- **A few widths**: the width worked out is rounded up to one of 160, 240,
+  320, 400, 480, 600, 720, 900, 1080, 1280, 1600, 1920, 2560 and 3840 (each
+  at most a quarter wider than the one before), `quality` to 60, 75 or 90
+  (90 when none is asked for), and `blur` to 5, 10, 20 or 40 pixels, so a
+  picture has few variants however apps ask.
+- **Formats**: a JPEG, or a PNG for a picture with see-through parts (a
+  logo); `format=png` or `format=jpg` asks for one (a see-through picture
+  as a JPEG is laid on black). WebP isn't written: only its lossless form
+  can be in Rust, and it's larger than a JPEG, so `format=webp` gets a
+  JPEG or PNG, its `Content-Type` saying which.
+- **`blur`** is done (on the resized picture, cheaply).
+  **`cropWhitespace`**, `backgroundColor`, `foregroundLayer`,
+  `percentPlayed`, `unplayedCount` and `addPlayedIndicator` are taken and
+  left alone.
+- **Caching**: asked for with its current `tag`, a picture is
+  `Cache-Control: private, max-age=31536000, immutable` (a changed picture
+  has a new tag); without it, or with an old one, `private,
+  max-age=86400`. Its `ETag` names the picture and what was asked of it;
+  `If-None-Match` with it is answered `304` without reading the picture.
+- **Bounded work**: at most two pictures are resized at once, on the
+  processor pool; a picture's size is read from its header first, and one
+  over 24 million pixels (or 16,384 on a side) is served as it's stored,
+  never decoded; one that can't be decoded is served as stored too. What's
+  made is kept in `cache/pictures/` ([ops.md](ops.md#clean-up)), shared
+  with the server's own API (`?width=` on its picture addresses).
+- **Not yet**: `/Persons/{name}/Images`, `/Genres/{name}/Images`,
+  `/Studios/{name}/Images` and the like by name: people's photos are
+  reached by their ids, and genres and studios have no pictures.
 
 ## Playing
 
@@ -1025,9 +1070,8 @@ so people get it without installing anything:
   is listed playing with no `NowPlayingItem`, and its queue leaves the
   work out, so its id isn't listed (pictures load by that id with no
   token). While what plays can't be read, every session is listed with
-  no `NowPlayingItem`. The picture
-  is served as it was fetched, whatever `format` and `MaxWidth` ask
-  (resizing comes later).
+  no `NowPlayingItem`. The picture comes as `MaxWidth` and `format` ask
+  ([Pictures](#pictures)).
 - **One server and account in Home Assistant**: Jellyfin answers
   `/DisplayPreferences/usersettings` with the same `Id` for every user on
   every server, so Home Assistant refuses a second Jellyfin server or
