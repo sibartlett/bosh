@@ -9,7 +9,12 @@
   },
   "loading": "Loading…",
   "skipToContent": "Skip to content",
-  "destinations": "Destinations",
+  "sidebar": {
+    "name": "Sidebar",
+    "collapse": "Collapse sidebar",
+    "expand": "Expand sidebar",
+    "collapseShort": "Collapse"
+  },
   "boshHome": "Bosh Home",
   "mainNavigation": "Main navigation",
   "home": "Home",
