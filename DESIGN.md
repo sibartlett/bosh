@@ -628,7 +628,16 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   the link, its focus ring goes round the row, and a quiet chevron at its
   end (`faint`, `ink` on hover) says so without a hover, for touch. For administrators, Copies and files is
   folded at the foot, its copies folded too; a number keeps its unit on
-  its line (`68.4&nbsp;Mbps`).
+  its line (`68.4&nbsp;Mbps`). Each copy's facts end with **Seek
+  previews**: "Made · 9 sheets, 3.2 MB"; "Being made now, since this page
+  opened · 62 %" with a small spinner (opening a title queues them in
+  Waiting, so an administrator looking usually sees them being made);
+  "In line behind another title someone opened"; "Couldn't be made" with
+  the transcoder's reason and **Try again**; "Off for Movies" with
+  Change, to the library's Edit page; "Waiting for its folder to come
+  back" when offline. Watchers see none of this: a work's page says
+  nothing about previews. The other kinds add their rows here as they're
+  built ("Intro: from its chapters").
 
 ### Person page
 
@@ -854,6 +863,29 @@ All on night (`index.html#play/film-1538251548/resume`), with black (`letterbox`
   picture in picture, full screen. Previous where there's a show or
   playlist; Next wherever the queue has something next, named for it
   ("Next: Project Hail Mary").
+- **The seek bar's preview** (`index.html#play/film-1538251548/resume/state-seeking`):
+  over the pointer, the finger dragging or, for the keyboard and a TV's
+  remote, the thumb, kept inside the bar's ends by half its width (not a
+  fixed 92px: the build's `SeekBar` assumes the old 184px). The picture
+  first, from the file's seek previews: 240px wide (160px on phones,
+  256px on a TV, from the server's one 320px width), its height from the
+  sheet's own shape, so a 2.39:1 film's is short and wide, never cropped
+  to 16:9; a 2px `on-night` border, `radius-sm`, `shadow-lg`, the
+  sheet's slice drawn as a scaled background
+  (`background-size: columns×100% rows×100%`, its position by the
+  thumbnail's column and row). Under it the time (semibold, tabular) and,
+  where there are chapters, the chapter's name (`text-xs`,
+  `on-night-soft`, one line with an ellipsis at the picture's width),
+  each on a small `night-raised` plate. On phones it shows only while a
+  finger drags, never on a tap; on a TV, while the bar has focus and
+  Left and Right seek, it sits over the thumb. **Before the file's
+  previews are made**
+  (`index.html#play/film-1538251548/resume/state-seeking-unmade`), and
+  for a copy of several parts, the picture is left out: no empty box, no
+  placeholder, no "being made" line; the time and chapter stand as they
+  are. Previews made while it plays arrive on the event stream and the
+  picture appears at the next look, unannounced. It's `aria-hidden`: the
+  slider's value text already says the time and chapter.
 - **The play-mode badge**: how it plays in a few words ("As it is",
   "Streamed", "Streamed · Audio converted", "Video converted", "Video and
   audio converted"), a `full`-cornered outline pill in `text-xs` semibold,
@@ -1495,6 +1527,102 @@ fill, `full` corners. A row that needs a look turns its fill and figure
 with a line on who holds them and the reserve, and a link to Providers;
 the dashboard adds **Live TV connections, by provider**, stacked columns
 in the three chart steps, a provider a step, its limit in the legend.
+
+### Background work
+
+`index.html#settings/libraries`, at the foot of the Libraries tab, under
+the library cards; built when seek previews are, and drawn with all four
+kinds (the mock's **Administration** group switches seek previews'
+state, and **First build: seek previews only**). Hairline rows, not
+cards, as Activity's tasks are.
+
+- **The head**: "Background work" at `subheading`, a line on what it is
+  ("…made from whole files when it bothers no one: never while something
+  plays, and one file at a time from each disk"), then **Quiet hours** on
+  a line with a clock: "2:00 AM to 6:00 AM, learned from when things
+  play. What's likely to be watched soon goes first, at any hour.", with
+  **Change** (quiet, `aria-expanded`). Change opens radio rows in place:
+  Learn quiet hours from when things play (the four quietest hours, at
+  least, and what they are now), or These hours, From and To selects on
+  the server's clock and named time zone; each choice saves on its own
+  (Saved beside Change). It's one setting for the server, so it sits
+  here, not on a library.
+- **A row per kind**, in the order they're built: **Seek previews**,
+  Intro and credits markers (shows libraries only), Chapter pictures,
+  Subtitle extraction. Three columns from 681px: the kind in semibold
+  with what it gives `muted` under it (32ch); what it's doing; one
+  action at the right. What it's doing is a line with an icon, then the
+  scan's bar (`accent`, `primary` once done) at 520px at most, then
+  "5,174 of 6,378 videos · 1,204 to go" with the space it takes at the
+  right, tabular. The counts are of the files it applies to: a kind for
+  shows counts episodes.
+- **States**, each in words, never color alone:
+  - *Never run*: a clock, "Not made yet. Starts at 2:00 AM, in quiet
+    hours, with what's likely to be watched soon." An empty bar, 0 of
+    6,378, no size. **Make them now**.
+  - *Making them*: a small spinner, "Making them for Home Alone 2 (1992),
+    38 %", and under it why now: "In quiet hours, until 6:00 AM" or
+    "Someone opened it, so it goes first, whatever the hour". No action:
+    it's already going.
+  - *Waiting*: why, with its icon: pause for playback ("Waiting while
+    something plays, and for a minute after. Quiet hours start at 2:00
+    AM.") or the processors being busy, a clock for quiet hours or a
+    first scan, "Waiting for the seek previews it's cut from" for chapter
+    pictures (no action: it can't go first). **Make them now**.
+  - *Paused* in Activity: pause, "Paused in Activity by Simon today at
+    7:12 PM" and **Resume it in Activity → Tasks** under it, a link:
+    pausing belongs to Tasks, so it's undone there.
+  - *Made now, as asked*: "Making them now, as you asked: …", and under
+    it "Until all 6,378 are done. It still waits while anything plays,
+    and takes one file at a time from each disk." **Back to quiet
+    hours** (quiet) replaces Make them now, and focus moves to it.
+  - *Done*: a `primary` check, "Up to date. New videos get them in quiet
+    hours, or at once when someone opens them." The full bar in
+    `primary`.
+  - *Failed files*: under a done or running row, a disclosure in
+    `danger` with the alert icon, "3 files couldn't be made"; open, a
+    `muted` line ("Bosh tries again when a file changes. Their videos
+    still play; the seek bar shows the time without a picture.") and a
+    hairline row per file: its path (`mono`), the reason as the
+    transcoder gave it, and **Try again**, which says "Trying again…"
+    and then what came of it in the row. Folded by default: they play,
+    so it's not a problem notice and adds nothing to the attention
+    badge.
+  - *Off for some libraries*: "Off for Kids Movies." in `ink-soft` under
+    the counts, which leave those libraries out.
+  - *Off in every library*: the row stays, `muted`, with a dash: "Off in
+    every library. Turn it on in a library's Edit page." No bar, no
+    action.
+- **First build**: only Seek previews' row, and a `.later-note` after it:
+  "Intro and credits markers, chapter pictures and subtitle extraction
+  come in later updates, each in its own row here." Each adds its row,
+  and its switch on the Edit page, when it's built.
+- **A library's own kinds**: its Edit page
+  (`index.html#settings/libraries/library`) gets **Background work**
+  after the form, before Remove this library: a line on what it is with
+  "See how it's going" (to the Libraries tab), and a switch per kind the
+  library can have (no markers for a movies library), each saving on its
+  own, its hint saying what it gives. Off, the hint says what was made is
+  kept ("Off. The 7.2 GB already made is kept, so it's back at once if
+  you turn it on.") and a quiet danger button offers **Remove 7.2 GB of
+  seek previews…**, which asks first (what it frees, that the media
+  folders aren't touched, what players do without, that they're made
+  again if turned back on). A library with `.strm` copies has one more
+  switch, **Also for .strm copies** (off: it reads whole streams), and a
+  metered location's line says it gets none unless allowed in its
+  folder's settings.
+- **Settings → Playback** loses "Extract text subtitles ahead of time":
+  its place is this section's Subtitle extraction, per library, and a
+  line in Subtitles says so with a link here.
+- **Phones**: the row stacks: the kind and its line, what it's doing,
+  the bar and counts, then the action at the left; the failed files'
+  rows put Try again under the reason.
+- **Activity → Tasks** shows the same work as jobs: Making seek previews
+  under Running now (its title and copy, why it's running, "a transcoder
+  slot"), and in Idle with its count and the same reason as here
+  ("Waiting for quiet: something is playing. Quiet hours start at 2:00
+  AM."); its counts match this row's to go. Make them now here runs the
+  kind's backlog; Run now there runs one job.
 
 ### The candidate list
 

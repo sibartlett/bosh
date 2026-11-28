@@ -113,7 +113,7 @@ the catalog's ids are UUIDv7. So:
 | Edited fields | `Field` elements with `locked="1"` |
 | Watched, progress, rating | `viewCount`, `viewOffset`, `userRating` (0 to 10) |
 | Intro and credits markers | `Marker` with `includeMarkers=1` |
-| Seek previews | BIF index at `/library/parts/{id}/indexes/sd`, cut from the server's previews |
+| Seek previews | Not offered ([below](#not-offered)): parts carry no `indexes` attribute |
 | Credits | `Role`, `Director`, `Writer`, `Producer` |
 | A profile's library order | Sections' order |
 
@@ -245,6 +245,16 @@ people apart ([jellyfin.md](jellyfin.md#activity-monitors)).
 - **plex.tv**: sign-in, claiming, sharing, remote access, watchlists, and
   tools that reach a server only through plex.tv (Overseerr in its Plex
   mode, Sonarr's and Radarr's Plex connection, PlexTraktSync).
+- **Seek previews**: Plex gives them as a BIF index
+  (`/library/parts/{id}/indexes/sd`, a part's `indexes="sd"`), which only
+  Plex's own players and Roku read: a file of separate JPEGs (Plex's are
+  320 pixels wide, every 2 seconds) with a table of their times. The
+  tools this API is for never read it, and the players use the Jellyfin
+  API's `Trickplay` ([jellyfin.md](jellyfin.md#trickplay)). If a tool
+  ever needs it, it's cut from the server's sheets: each thumbnail
+  decoded from its sheet and written as its own JPEG, in a BIF whose
+  header gives the interval in milliseconds, made once and kept beside
+  the sheets.
 - **Accounts**: listed, never made or changed.
 - **Live TV, audiobooks, podcasts, photos**, server and library
   preferences (`PUT` answers `403`), collection modes, theme music.

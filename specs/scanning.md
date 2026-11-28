@@ -778,9 +778,11 @@ For an identified work, in the library's language and country
 
 ## Background work
 
-None of this is built yet: no markers, seek previews, chapter pictures or
-subtitle extraction run, so Settings → Libraries has no Background work
-section until they do.
+None of this is built yet. Seek previews come first, with the Settings
+section, Activity's tasks and the Jellyfin and Plex APIs for them
+([Seek previews](#seek-previews)); markers, chapter pictures and subtitle
+extraction follow, each adding its row. Until seek previews run,
+Settings → Libraries has no Background work section.
 
 Work that reads whole files, done when it bothers no one, as Pley's
 library work is. It is the queue's Idle class, or Waiting when someone
@@ -811,6 +813,75 @@ opens a title ([overview.md](overview.md#work-and-the-scheduler)):
   the owner allows it for that location, since it reads whole files
   ([sources.md](sources.md#costs-and-limits)); copies on source servers
   take what their source made, where the pairing shares it.
+- **Each library chooses** which kinds it gets: every kind is on for a
+  new library, and turning one off stops its work there and keeps what
+  was made, so turning it on again shows it at once. Removing what was
+  made is a separate choice, which says how much space it frees. A
+  library's `.strm` copies get none unless it turns them on.
+- **Quiet hours** are learned (above), or the administrator's own: from
+  and to, on the server's clock. One choice for the whole server.
+- **Make them now**: an administrator can start a kind's backlog at once,
+  for every library that has it, rather than in quiet hours. It still
+  waits while anything plays and for a minute after, and keeps to one file
+  per disk, so it bothers no one watching; it ends when the backlog does,
+  when it's stopped (Back to quiet hours), or at a restart. Running one
+  job now is Activity → Tasks' Run now
+  ([overview.md](overview.md#work-and-the-scheduler)).
+- **Failures**: a file the transcoder can't read for this (it answers
+  `failed`, as for a broken stream) is marked with its reason and not tried
+  again until the file changes or an administrator says Try again. A
+  timeout, a transcoder that's away or a file that's offline is the
+  queue's retry instead, and isn't the file's failure.
+- **What Settings shows** for each kind: the files done of those it
+  applies to (videos in the libraries that have it on, without `.strm`
+  copies unless turned on, and without metered locations unless allowed),
+  what it's doing now or why it waits (playing, the processors busy, a
+  first scan or a move from Plex, quiet hours and when they start,
+  paused in Activity), how much space it takes, the libraries it's off
+  for, and the files that failed with their reasons. For administrators:
+  `GET /api/v1/libraries/background` with each kind's numbers and state,
+  `PUT /api/v1/libraries/background/hours`, `POST` and `DELETE
+  /api/v1/libraries/background/{kind}/now`, `GET
+  /api/v1/libraries/background/{kind}/failed` with `/{file}/retry`, and
+  each library's kinds in `PATCH /api/v1/libraries/{id}`
+  (`background: {previews: true, …, strm: false}`); `DELETE
+  /api/v1/libraries/{id}/background/{kind}` removes what was made for a
+  library with the kind off.
+
+### Seek previews
+
+- **What's made**: for each video file, a thumbnail every 2 to 10
+  seconds (the length divided by 360, kept to that range, in whole
+  seconds: about 360 for a film, more often for a short one), 320 pixels
+  wide with the height from the picture's shape (rounded to even, the
+  pixels' aspect applied), 10 by 10 to a JPEG sheet at FFmpeg's quality 7,
+  HDR and Dolby Vision tone-mapped as playback's picture is. The
+  transcoder makes them (`POST /v1/trickplay`); the server fetches each
+  sheet and keeps it in `generated/` by fingerprint
+  ([catalog.md](catalog.md#artwork), [ops.md](ops.md#the-data-folder)),
+  with the set's interval, size, count and the transcoder's
+  `trickplay_version`. A newer version makes them again, in quiet hours,
+  what's likely to be watched first.
+- **One width** for every client: 320 is what Jellyfin's apps and the web
+  player show, and a second width would double the space for little.
+- **Space**: about 0.4 to 0.5 MB a sheet, so about 3 to 4 MB for a
+  two-hour film (720 thumbnails, 8 sheets) and 1.5 to 2 MB for a
+  45-minute episode (386 thumbnails at 7 seconds, 4 sheets): about 30 GB
+  for 10,000 files. These are estimates; the build measures real files
+  and corrects them here, and Settings shows what's used.
+- **Which files**: videos, not music or books; not a recording until it's
+  imported; not `.strm` copies or metered locations unless allowed
+  (above). A file whose fingerprint another file shares uses the same
+  set.
+- **When**: in the Idle class, as above; a title someone opens (its page,
+  or playing it) is queued in Waiting, so the previews are usually made
+  by the time it plays.
+- **Gone** with the last file that has their fingerprint, or when the
+  administrator removes them for a library with seek previews off.
+- **Given** to the web player in the play answer
+  ([playback.md](playback.md#progress-and-markers)), to Jellyfin's apps
+  as `Trickplay` ([jellyfin.md](jellyfin.md#trickplay)), and to Plex's
+  apps as a BIF index ([plex.md](plex.md#seek-previews)).
 
 ## Progress
 
