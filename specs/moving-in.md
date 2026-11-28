@@ -313,7 +313,11 @@ The move turns it into a [smart rule](catalog.md#smart-rules):
 - **Undoing the move** restores the backup made before it, with the same
   question as any restore ([ops.md](ops.md#backups)): it replaces
   everything since, not only what came from Plex. That backup is kept a
-  month, listed in Backups as Before moving in.
+  month, listed in Backups as Before moving in. After a catch-up
+  ([below](#moving-in-again)), Undo restores the catch-up's own backup
+  instead, and says so: it undoes that catch-up and everything since,
+  and what came over before it stays. An earlier run is undone by
+  restoring its backup in Backups.
 
 ## Moving in again
 
@@ -329,6 +333,10 @@ anything away:
   set here, gaining Plex's new labels.
 - Each move starts by signing in to Plex again: the sign-in is kept in
   memory only, and forgotten when the move ends or the server restarts.
+- Each catch-up makes its own backup first, as the first move does (Before
+  catching up with Plex, kept a month), so it can be undone on its own;
+  Undo in Moving in uses the latest run's backup. Picking up a stopped
+  move makes none: the stopped move's backup still stands for it.
 
 ## The API
 

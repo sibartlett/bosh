@@ -93,6 +93,10 @@
   const and = list => list.length < 2 ? list.join('') : list.slice(0, -1).join(', ') + ' and ' + list.at(-1);
   const avatar = (p, size = 'mid') => `<span class="hh-avatar ${size} tone-${p.tone}" aria-hidden="true">${esc(p.name[0])}</span>`;
   const kindIcon = k => k === 'shows' ? 'tv' : k === 'photos' ? 'mvPhoto' : 'film';
+  // At step 4 (watch history) the sample has read Simon's and Alex's, if they're coming.
+  const historyDone = () => coming().filter(p => p.id === 'simon' || p.id === 'alex');
+  const notYet = () => coming().filter(p => !historyDone().includes(p));
+  const poss = n => esc(n) + (/s$/.test(n) ? "'" : "'s");
   const coming = () => PEOPLE.filter(p => M.becomes[p.id] !== 'out' && !(p.pin && !M.pins[p.id] && p.plex !== 'owner'));
   const fateOf = l => M.asked[l.id] ? 'new' : l.fate;
   const libsComing = () => LIBS.filter(l => fateOf(l) !== 'behind' && fateOf(l) !== 'ask' && !M.off[l.id]);
@@ -306,7 +310,7 @@
     const again = M.catching, pickUp = again && M.state === 'running';
     const still = RUN.slice(M.at);
     const comes = pickUp ? [
-      M.at === 4 ? ['mvPlayed', "Robin's and Kids' watch history, which hadn't come yet"] : null,
+      M.at === 4 && notYet().length ? ['mvPlayed', `${and(notYet().map(p => poss(p.name)))} watch history, which hadn't come yet`] : null,
       ['mvStack', (M.at === 4 ? 'Then ' : 'Still to do: ') + andS(still.filter(s => M.at !== 4 || s.id !== 'history').map(s => s.left))],
       ['mvTag', 'What came before the stop stays, and nothing comes twice'],
     ].filter(Boolean) : again ? [
@@ -331,7 +335,7 @@
         <ul class="mv-sum-list quiet">${left.map(t => `<li>${svg('minus')}<span>${t}</span></li>`).join('')}</ul></section>`}
       <section class="mv-first" aria-labelledby="mv-first-h"><h2 id="mv-first-h" class="adm-sr">What happens</h2>
         <ul class="mv-sum-list">
-          ${pickUp ? '' : `<li>${svg('mvArchive')}<span><strong>Bosh backs up this server first</strong>, in a minute or so${again ? '' : ', so the move can be undone'}.</span></li>`}
+          ${pickUp ? '' : `<li>${svg('mvArchive')}<span><strong>Bosh backs up this server first</strong>, in a minute or so${again ? ', so the catch-up can be undone on its own' : ', so the move can be undone'}.</span></li>`}
           <li>${svg('shield')}<span><strong>Plex isn't changed.</strong> Bosh only reads it, and it keeps playing for everyone while the move runs.</span></li>
           <li>${svg('clock')}<span>${pickUp ? (M.at <= 4 ? 'About 12 minutes.' : 'A few minutes.') : again ? 'About 2 minutes.' : time} Closing this page doesn't stop it, and a restart doesn't lose it.</span></li>
         </ul></section>
@@ -368,7 +372,7 @@
     const waiting = sc === 'waiting', signin = sc === 'signin';
     const done = M.at, total = RUN.length;
     const head = stopped
-      ? `<div class="notice trouble" role="status">${svg('pause')}<div><p><strong>Stopped by Simon at 3:36 PM.</strong> What came over stays: ${M.at ? andS([...RUN.slice(0, M.at).map(s => s.came), ...(M.at === 4 ? ["Simon's and Alex's watch history"] : [])]) : 'nothing yet'}. Moving in again picks up from here, bringing nothing twice.</p><div class="row-actions"><button type="button" class="btn primary" data-mv-again>${svg('mvMove')}Move in again</button><a class="btn quiet" href="${at}/report">See what came over</a></div></div></div>`
+      ? `<div class="notice trouble" role="status">${svg('pause')}<div><p><strong>Stopped by Simon at 3:36 PM.</strong> What came over stays: ${M.at ? andS([...RUN.slice(0, M.at).map(s => s.came), ...(M.at === 4 && historyDone().length ? [`${and(historyDone().map(p => poss(p.name)))} watch history`] : [])]) : 'nothing yet'}. Moving in again picks up from here, bringing nothing twice.</p><div class="row-actions"><button type="button" class="btn primary" data-mv-again>${svg('mvMove')}Move in again</button><a class="btn quiet" href="${at}/report">See what came over</a></div></div></div>`
       : waiting ? `<div class="notice trouble" role="status">${svg('offline')}<div><p><strong>Waiting for Plex.</strong> It stopped answering at ${PLEX.address} at 3:31 PM. Bosh asks again every minute and goes on from where it was; nothing is lost meanwhile. If Plex is restarting or updating, this carries on by itself.</p><div class="row-actions"><button type="button" class="btn secondary" data-mv-trynow>Try now</button></div></div></div>`
       : signin ? `<div class="notice trouble" role="status">${svg('mvKey')}<div><p><strong>Bosh restarted at 3:40 PM, and forgot the Plex sign-in, as it always does.</strong> The move is kept: sign in with Plex again and it goes on from where it was, bringing nothing twice. Reading Kids TV's files goes on meanwhile.</p><div class="row-actions"><button type="button" class="btn primary" data-mv-signin data-mv-resume>Sign in with Plex</button></div></div></div>`
       : '';
@@ -401,7 +405,7 @@
     return `${A.areaHead('moving-in')}${flash()}
       <div class="mv-done${problems ? ' has-problems' : ''}"><span class="mv-done-chip">${svg(problems ? 'alert' : 'check')}</span><div>
         <h2>${again ? 'Caught up with Plex' : problems ? 'Moved in, but for a few things' : 'Moved in from Plex'}</h2>
-        <p>${again ? 'Today at 9:04 PM: 38 plays, 6 newly watched and 1 new playlist came over. Nothing twice, and nothing here was taken away.' : `From ${esc(PLEX.name)}, November 23, 3:12 to 3:58 PM. ${problems ? "Most of it came over. What didn't is below, each with what to do; moving in again brings it without bringing anything twice." : 'Everything you chose came over.'}`}</p>
+        <p>${again ? 'Today at 9:04 AM: 38 plays, 6 newly watched and 1 new playlist came over. Nothing twice, and nothing here was taken away.' : `From ${esc(PLEX.name)}, November 23, 3:12 to 3:58 PM. ${problems ? "Most of it came over. What didn't is below, each with what to do; moving in again brings it without bringing anything twice." : 'Everything you chose came over.'}`}</p>
         <a class="btn secondary" href="${at}/report">See everything that came over</a></div></div>
       <section class="pb-section" aria-labelledby="mv-ppl-h"><div class="pb-head"><h2 id="mv-ppl-h">Each person</h2></div>
         <ul class="mv-who-cards">${people.map(p => personSum(p, { short: true })).join('')}</ul></section>
@@ -414,9 +418,11 @@
       <section class="pb-section" aria-labelledby="mv-again-h"><div class="pb-head"><h2 id="mv-again-h">Still using Plex?</h2></div>
         <p class="area-sub">Moving in again brings what's new since: plays, ratings, resume points, new playlists and collections${problems ? ", and what didn't come this time" : ''}. Nothing comes twice and nothing here is taken away: a title watched here stays watched, a later resume point stays, and what you changed here stays.</p>
         <div class="row-actions"><button type="button" class="btn primary" data-mv-again>${svg('mvMove')}Move in again</button></div></section>
-      <section class="pb-section" aria-labelledby="mv-undo-h"><div class="pb-head"><h2 id="mv-undo-h">Undo the move</h2></div>
-        <p class="area-sub">Restores the backup Bosh made just before moving in, on November 23 at 3:12 PM. It replaces everything since, not only what came from Plex. The report is kept for a week.</p>
-        <div class="row-actions"><button type="button" class="btn danger" data-mv-undo>${svg('mvUndo')}Undo the move…</button></div></section>`;
+      <section class="pb-section" aria-labelledby="mv-undo-h"><div class="pb-head"><h2 id="mv-undo-h">${again ? 'Undo the catch-up' : 'Undo the move'}</h2></div>
+        <p class="area-sub">${again
+          ? "Restores the backup Bosh made just before catching up, today at 9:02 AM. It undoes today's catch-up and everything done here since; what came over on November 23 stays. To undo the whole move, restore November 23's backup in Backups."
+          : 'Restores the backup Bosh made just before moving in, on November 23 at 3:12 PM. It replaces everything since, not only what came from Plex. The report is kept for a week.'}</p>
+        <div class="row-actions"><button type="button" class="btn danger" data-mv-undo="${again ? 'b-1124m' : 'b-1123m'}">${svg('mvUndo')}${again ? 'Undo the catch-up…' : 'Undo the move…'}</button></div></section>`;
   }
 
   // The report: a week, then gone. Per person, per library, collections,
@@ -556,7 +562,7 @@
     if (t.closest('[data-mv-trynow]')) { const b = t.closest('[data-mv-trynow]'); b.innerHTML = `${svg('busy', 'spin')}Asking Plex…`; b.setAttribute('aria-disabled', 'true'); A.later(() => { M.scene = 'going'; M.flash = 'Plex answered. The move goes on from where it was.'; save(); redraw('h1'); }, 900); return; }
     if (t.closest('[data-mv-again]')) { M.catching = true; save(); go(`${at}/connect`); return; }
     // Undoing is restoring the backup made first, with the question every restore asks.
-    if (t.closest('[data-mv-undo]')) { addEventListener('hashchange', () => setTimeout(() => window.boshAreas.backups?.restore('b-1123m')), { once: true }); go('#settings/backups'); return; }
+    if (t.closest('[data-mv-undo]')) { const id = t.closest('[data-mv-undo]').dataset.mvUndo; addEventListener('hashchange', () => setTimeout(() => window.boshAreas.backups?.restore(id)), { once: true }); go('#settings/backups'); return; }
     const jump = t.closest('[data-mv-jump]');
     if (jump) { const el = document.getElementById(jump.dataset.mvJump); el?.scrollIntoView(); const h = el?.querySelector('h2'); h?.setAttribute('tabindex', '-1'); h?.focus({ preventScroll: true }); return; }
     const to = t.closest('[data-mv-jump-to]');
@@ -622,6 +628,7 @@
   const running = () => M.state === 'running' && M.scene !== 'stopped';
   window.boshMovingIn = {
     running,
+    caughtUp: () => M.state === 'done' && M.again,
     attention() {
       if (M.state !== 'running') return [];
       if (M.scene === 'signin') return [{ kind: 'trouble', icon: 'mvKey', text: 'Moving in needs the Plex sign-in', sub: 'Bosh restarted and forgot it, as it always does', href: at }];

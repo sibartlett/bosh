@@ -2026,7 +2026,11 @@ every state below.
   report; **Still using Plex?** with what moving in again brings and keeps;
   **Undo the move…** (danger, quiet), whose question says the backup's time
   and that everything since is replaced, then goes to Backups' restore.
-  After a catch-up: "Caught up with Plex" and what came.
+  After a catch-up: "Caught up with Plex" and what came, and **Undo the
+  catch-up…**, which says which run it undoes and what it keeps ("It
+  undoes today's catch-up and everything done here since; what came over
+  on November 23 stays") and restores the catch-up's own backup; the
+  whole move is undone from Backups.
 - **The report** (`…/report`, kept a week): a jump line, then People (each
   card with its limits and what couldn't be kept), Libraries (a table of
   titles found and not found, then a fold of the titles not found with
@@ -2034,9 +2038,14 @@ every state below.
   Matches and edits, Recording rules, How long each step took.
 - **Moving in again** (`…/plan/check` after **Move in again**, which signs
   in first): "Catch up with Plex", **New since last time**, and the same
-  what-happens block; no steps, since the earlier choices hold.
-- **Backups** lists the move's backup in its own group, **Before moving
-  in**, kept a month.
+  what-happens block, its backup "so the catch-up can be undone on its
+  own"; no steps, since the earlier choices hold. Picking up a stopped
+  move (the same page, "Pick up the move") lists what's still to come
+  from the step it stopped on, naming the people chosen on People, and
+  makes no backup of its own.
+- **Backups** lists each run's backup in its own group, **Before moving
+  in** ("Before moving in from Plex", "Before catching up with Plex"),
+  each kept a month.
 - **At first start** (`signin.html#setup/start`): **Bring over my Plex
   server** sits beside Start fresh. Choosing it puts **Your Plex server**
   in Libraries' place in setup's steps (`#setup/plex`: Sign in with Plex,

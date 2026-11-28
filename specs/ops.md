@@ -244,7 +244,9 @@ Two places, each for its own kind of setting:
   and says why. Kept until the next upgrade's.
 - **Before moving in** from Plex ([moving-in.md](moving-in.md)): a
   checked backup, before anything is written, so the move can be undone;
-  if it can't be made, the move doesn't start and says why. Kept a month.
+  if it can't be made, the move doesn't start and says why. Each catch-up
+  (moving in again) makes its own, so it can be undone on its own; Undo
+  restores the latest. Each is kept a month.
 - **On demand**: Settings → Backups → Back up now, or
   `bosh backup`: kept apart from the daily ones until the next backup
   (the list's `kept_as` says `until_next_backup`).
