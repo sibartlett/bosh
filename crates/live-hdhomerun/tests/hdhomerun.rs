@@ -189,6 +189,7 @@ async fn the_tuner_passes_the_suite() {
     let id = setup.open().await;
     let provider = provider_of(setup.connections.get(id).unwrap().as_ref()).unwrap();
     assert!(provider.capabilities().limit_known);
+    assert!(provider.capabilities().tuner, "a tuner says it is one");
     live_api::conformance::run(&TunerFixture { fake: setup.fake.clone(), provider }).await;
 }
 

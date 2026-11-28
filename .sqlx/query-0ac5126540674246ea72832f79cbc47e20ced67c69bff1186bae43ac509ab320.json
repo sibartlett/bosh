@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT p.connection_id AS \"id: Uuid\", p.position, p.connection_limit, p.reserve, p.sort_groups,\n                      p.refresh_hours, p.large, p.choosing, p.subscription, p.expires, p.refreshed, p.refresh_error,\n                      (SELECT COUNT(*) FROM live_feeds f WHERE f.provider = p.connection_id\n                           AND f.missing_since IS NULL AND f.divider = 0) AS \"feeds!: i64\",\n                      (SELECT COUNT(*) FROM live_group_sources s WHERE s.provider = p.connection_id\n                           AND s.missing_since IS NULL) AS \"groups!: i64\",\n                      (SELECT COUNT(*) FROM live_group_sources s JOIN live_groups g ON g.id = s.group_id\n                           WHERE s.provider = p.connection_id AND g.is_new = 1) AS \"new_groups!: i64\"\n               FROM live_providers p ORDER BY p.position",
+  "query": "SELECT p.connection_id AS \"id: Uuid\", p.position, p.connection_limit, p.reserve, p.sort_groups,\n                      p.refresh_hours, p.large, p.choosing, p.subscription, p.expires, p.refreshed, p.refresh_error,\n                      p.tuner,\n                      (SELECT COUNT(*) FROM live_feeds f WHERE f.provider = p.connection_id\n                           AND f.missing_since IS NULL AND f.divider = 0) AS \"feeds!: i64\",\n                      (SELECT COUNT(*) FROM live_group_sources s WHERE s.provider = p.connection_id\n                           AND s.missing_since IS NULL) AS \"groups!: i64\",\n                      (SELECT COUNT(*) FROM live_group_sources s JOIN live_groups g ON g.id = s.group_id\n                           WHERE s.provider = p.connection_id AND g.is_new = 1) AS \"new_groups!: i64\"\n               FROM live_providers p ORDER BY p.position",
   "describe": {
     "columns": [
       {
@@ -136,20 +136,31 @@
         }
       },
       {
-        "name": "feeds!: i64",
+        "name": "tuner",
         "ordinal": 12,
         "type_info": "Integer",
-        "origin": "Expression"
+        "origin": {
+          "Table": {
+            "table": "live_providers",
+            "name": "tuner"
+          }
+        }
       },
       {
-        "name": "groups!: i64",
+        "name": "feeds!: i64",
         "ordinal": 13,
         "type_info": "Integer",
         "origin": "Expression"
       },
       {
-        "name": "new_groups!: i64",
+        "name": "groups!: i64",
         "ordinal": 14,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "new_groups!: i64",
+        "ordinal": 15,
         "type_info": "Integer",
         "origin": "Expression"
       }
@@ -172,8 +183,9 @@
       true,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "d81c40093353bb2c02b59c9a209b7b405d60a7ff32bb165ebeafdf76206f9ff0"
+  "hash": "0ac5126540674246ea72832f79cbc47e20ced67c69bff1186bae43ac509ab320"
 }

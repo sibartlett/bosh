@@ -9,6 +9,7 @@ use integrations::{Reach, Role};
 use live_api::{SubscriptionState, provider_of};
 use uuid::Uuid;
 
+use crate::jobs::backoff;
 use crate::names::clean_group;
 use crate::{GROUPS_AT_MOST, LARGE_CHANNELS, LARGE_GROUPS, Live, LiveError, MISSING_FOR};
 
@@ -16,6 +17,10 @@ use crate::{GROUPS_AT_MOST, LARGE_CHANNELS, LARGE_GROUPS, Live, LiveError, MISSI
 /// setting: `xmltv`'s.
 const GUIDE_INTEGRATION: &str = "xmltv";
 const GUIDE_ADDRESS: &str = "address";
+/// How long after a playlist's guide didn't open it's tried again, the
+/// first time; doubled each time after, up to [`HEADER_GUIDE_AGAIN_AT_MOST`].
+pub(crate) const HEADER_GUIDE_AGAIN: i64 = 6 * 3_600_000;
+pub(crate) const HEADER_GUIDE_AGAIN_AT_MOST: i64 = 7 * 86_400_000;
 
 /// What a refresh found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,10 +44,18 @@ impl Live {
                     LiveError::Provider(key) => key.clone(),
                     _ => "live.refresh_failed".to_owned(),
                 };
+                // Counted, so the next is tried later each time.
+                let now = self.now();
                 let mut tx = self.0.db.write().await?;
-                sqlx::query!("UPDATE live_providers SET refresh_error = ?2 WHERE connection_id = ?1", provider, key)
-                    .execute(&mut *tx)
-                    .await?;
+                sqlx::query!(
+                    "UPDATE live_providers SET refresh_error = ?2, failures = failures + 1, failed = ?3
+                     WHERE connection_id = ?1",
+                    provider,
+                    key,
+                    now
+                )
+                .execute(&mut *tx)
+                .await?;
                 tx.commit().await?;
                 Err(err)
             }
@@ -51,7 +64,7 @@ impl Live {
 
     async fn refresh_inner(&self, id: Uuid) -> Result<Refreshed, LiveError> {
         let known = sqlx::query!(
-            r#"SELECT refreshed, large, choosing, header_guide_offered,
+            r#"SELECT refreshed, large, choosing, header_guide_offered, header_guide_failures, header_guide_tried,
                       (SELECT COUNT(*) FROM live_feeds f WHERE f.provider = ?1 AND f.missing_since IS NULL)
                           AS "had!: i64"
                FROM live_providers WHERE connection_id = ?1"#,
@@ -264,11 +277,12 @@ impl Live {
             .await?;
 
         let (large_flag, choosing_flag) = (i64::from(large), i64::from(choosing));
+        let tuner = i64::from(provider.capabilities().tuner);
         // A lineup that came back empty is kept, and said so.
         let error = emptied.then_some("live.empty_lineup");
         sqlx::query!(
             "UPDATE live_providers SET refreshed = ?2, refresh_error = ?7, large = ?3, choosing = ?4,
-                 subscription = ?5, expires = ?6
+                 subscription = ?5, expires = ?6, tuner = ?8, failures = 0, failed = NULL
              WHERE connection_id = ?1",
             id,
             now,
@@ -276,7 +290,8 @@ impl Live {
             choosing_flag,
             subscription,
             expires,
-            error
+            error,
+            tuner
         )
         .execute(&mut *tx)
         .await?;
@@ -284,6 +299,9 @@ impl Live {
 
         if let Some(guide) = lineup.guide
             && known.header_guide_offered == 0
+            && known.header_guide_tried.is_none_or(|tried| {
+                tried + backoff(known.header_guide_failures, HEADER_GUIDE_AGAIN, HEADER_GUIDE_AGAIN_AT_MOST) <= now
+            })
         {
             self.add_header_guide(id, guide).await;
         }
@@ -295,21 +313,46 @@ impl Live {
 
     /// The guide a playlist names becomes a guide connection of its own, its
     /// address a secret as every guide's is. It's offered once: one that
-    /// doesn't open is tried again at the next refresh, and one an
-    /// administrator removes stays gone.
+    /// doesn't open is tried again at a later refresh, later each time
+    /// ([`HEADER_GUIDE_AGAIN`] doubled, up to [`HEADER_GUIDE_AGAIN_AT_MOST`]),
+    /// and one an administrator removes stays gone.
     async fn add_header_guide(&self, provider: Uuid, guide: url::Url) {
+        if !self.add_header_guide_inner(provider, guide).await {
+            let now = self.now();
+            let counted = async {
+                let mut tx = self.0.db.write().await?;
+                sqlx::query!(
+                    "UPDATE live_providers SET header_guide_failures = header_guide_failures + 1,
+                         header_guide_tried = ?2
+                     WHERE connection_id = ?1",
+                    provider,
+                    now
+                )
+                .execute(&mut *tx)
+                .await?;
+                tx.commit().await?;
+                Ok::<_, LiveError>(())
+            };
+            if let Err(err) = counted.await {
+                tracing::warn!(%provider, "a playlist's guide that wasn't added can't be counted: {err}");
+            }
+        }
+    }
+
+    /// Whether the playlist's guide was added.
+    async fn add_header_guide_inner(&self, provider: Uuid, guide: url::Url) -> bool {
         // A playlist set up with a public address can't name a guide on
         // the local network: the guide reaches no further than it.
         let reach = self.0.connections.reach(provider);
         let guide_reach = Reach::of(&guide).await;
         if !matches!((reach, guide_reach), (Some(Reach::Local), Ok(_)) | (Some(Reach::Public), Ok(Reach::Public))) {
             tracing::info!(%provider, "a playlist's guide is past its reach, and is left");
-            return;
+            return false;
         }
-        let Some(integration) = self.0.connections.registry().get(GUIDE_INTEGRATION).cloned() else { return };
+        let Some(integration) = self.0.connections.registry().get(GUIDE_INTEGRATION).cloned() else { return false };
         let name = match self.0.connections.store().get(provider).await {
             Ok(Some(info)) => info.name,
-            _ => return,
+            _ => return false,
         };
         let name: String = name.chars().take(integrations::NAME_AT_MOST.saturating_sub(8)).collect();
         let settings = serde_json::json!({ GUIDE_ADDRESS: guide.as_str() });
@@ -323,7 +366,7 @@ impl Live {
             Ok(info) => info,
             Err(err) => {
                 tracing::warn!(%provider, "a playlist's guide can't be added: {err}");
-                return;
+                return false;
             }
         };
         // One that doesn't open, or can't be kept on the provider, goes
@@ -337,7 +380,7 @@ impl Live {
         if let Err(err) = self.0.connections.open(info.id).await {
             tracing::info!(%provider, "a playlist's guide didn't open, and is left: {err}");
             forget().await;
-            return;
+            return false;
         }
         let kept = async {
             let mut tx = self.0.db.write().await?;
@@ -354,12 +397,13 @@ impl Live {
         if let Err(err) = kept.await {
             tracing::warn!(%provider, "a playlist's guide can't be kept: {err}");
             forget().await;
-            return;
+            return false;
         }
         // Taken up now, or at the next due check.
         if let Err(err) = self.adopt().await {
             tracing::warn!(%provider, "a playlist's guide isn't taken up yet: {err}");
         }
+        true
     }
 }
 

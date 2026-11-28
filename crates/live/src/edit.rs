@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use crate::build::{PIN_ALONE, PIN_HELD, PIN_NONE};
 use crate::names::{left_out_at_first, region_is};
-use crate::{Live, LiveError, NAME_AT_MOST, PAGE_AT_MOST, PINS_AT_MOST, invalid};
+use crate::{GROUPS_AT_MOST, Live, LiveError, NAME_AT_MOST, PAGE_AT_MOST, PINS_AT_MOST, invalid};
 
 /// A channel's state, for the editor's filter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -142,8 +142,10 @@ pub struct GroupEdit {
     pub providers: Vec<Uuid>,
 }
 
-/// The most groups [`Live::change_groups`] takes at once.
-pub const GROUPS_AT_ONCE: usize = 5_000;
+/// The most groups [`Live::change_groups`] takes at once: every group
+/// there can be ([`GROUPS_AT_MOST`]), so a change to many is never sent in
+/// parts, and is made whole or not at all.
+pub const GROUPS_AT_ONCE: usize = GROUPS_AT_MOST;
 
 /// A change to a group: what isn't sent stays.
 #[derive(Debug, Clone, Default, Deserialize, ToSchema)]
@@ -674,6 +676,12 @@ impl Live {
         )
         .execute(&mut *tx)
         .await?;
+        if hidden.is_some() {
+            // Shown or hidden by hand, for every provider's feeds in it.
+            sqlx::query!("UPDATE live_group_sources SET left_out = 0 WHERE group_id = ?1", id)
+                .execute(&mut *tx)
+                .await?;
+        }
         tx.commit().await?;
         if done.rows_affected() == 0 {
             return Err(LiveError::NotFound("group"));
@@ -713,6 +721,11 @@ impl Live {
             )
             .execute(&mut *tx)
             .await?;
+            if hidden.is_some() {
+                sqlx::query!("UPDATE live_group_sources SET left_out = 0 WHERE group_id = ?1", id)
+                    .execute(&mut *tx)
+                    .await?;
+            }
         }
         tx.commit().await?;
         self.rebuild().await
@@ -786,7 +799,7 @@ impl Live {
     /// starts with for a server in `country`.
     pub async fn choice(&self, provider: Uuid, country: Option<&str>) -> Result<Vec<ChoiceRegion>, LiveError> {
         let rows = sqlx::query!(
-            r#"SELECT g.id AS "id: Uuid", g.name, g.region, g.hidden,
+            r#"SELECT g.id AS "id: Uuid", g.name, g.region, g.hidden, s.left_out,
                       (SELECT COUNT(*) FROM live_feeds f WHERE f.provider = s.provider
                            AND f.source_group = s.source_name AND f.divider = 0 AND f.missing_since IS NULL)
                           AS "channels!: i64"
@@ -803,8 +816,13 @@ impl Live {
         for row in rows {
             let suggested = row.region.as_deref().zip(country).is_some_and(|(r, c)| region_is(r, c))
                 && !left_out_at_first(&row.name);
-            let group =
-                ChoiceGroup { id: row.id, name: row.name, channels: row.channels, chosen: row.hidden == 0, suggested };
+            let group = ChoiceGroup {
+                id: row.id,
+                name: row.name,
+                channels: row.channels,
+                chosen: row.hidden == 0 && row.left_out == 0,
+                suggested,
+            };
             match regions.iter_mut().find(|r| r.region == row.region) {
                 Some(region) => {
                     if let Some(same) = region.groups.iter_mut().find(|g| g.id == group.id) {
@@ -824,7 +842,9 @@ impl Live {
 
     /// Brings in `groups` of a provider: those of its groups chosen are
     /// shown, the rest hidden and kept, and none is new any more. A group
-    /// another provider lists too is only ever shown here, never hidden.
+    /// another provider lists too is left out for this provider only: it
+    /// stays as it was for the other, and this provider's feeds in it
+    /// aren't shown.
     pub async fn choose(&self, provider: Uuid, groups: &[Uuid]) -> Result<(), LiveError> {
         let own: Vec<Uuid> = sqlx::query_scalar!(
             r#"SELECT DISTINCT group_id AS "id: Uuid" FROM live_group_sources WHERE provider = ?1"#,
@@ -857,6 +877,15 @@ impl Live {
                 "UPDATE live_groups SET hidden = COALESCE(?2, hidden), is_new = 0 WHERE id = ?1",
                 group,
                 hidden
+            )
+            .execute(&mut *tx)
+            .await?;
+            let left_out = i64::from(hidden.is_none());
+            sqlx::query!(
+                "UPDATE live_group_sources SET left_out = ?3 WHERE provider = ?1 AND group_id = ?2",
+                provider,
+                group,
+                left_out
             )
             .execute(&mut *tx)
             .await?;

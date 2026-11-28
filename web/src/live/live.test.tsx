@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
 import { me, serve, start, type Handler } from "../testing";
 import { limitsServer } from "../limits/testing";
+import { everyPage } from "./data";
 
 const member = { account: { id: "a", name: "Sam" }, profile: { id: "p", name: "Sam", role: "member" } };
 
@@ -11,6 +12,7 @@ const provider = (more: Record<string, unknown> = {}) => ({
   id: "c-north",
   name: "Northwind IPTV",
   integration: "xtream",
+  tuner: false,
   position: 1,
   connection_limit: null,
   reserve: 0,
@@ -408,7 +410,7 @@ test("Schedules Direct's stations are matched to every tuner's channels, once ea
     }),
     "GET /api/v1/live/providers": () => ({
       status: 200,
-      body: { items: [provider({ id: "t-1", name: "Den tuner", integration: "hdhomerun" }), provider({ id: "t-2", name: "Attic tuner", integration: "hdhomerun" })] },
+      body: { items: [provider({ id: "t-1", name: "Den tuner", integration: "hdhomerun", tuner: true }), provider({ id: "t-2", name: "Attic tuner", integration: "hdhomerun", tuner: true })] },
     }),
     "GET /api/v1/live/lineup": (_, url) => {
       const items = byTuner[url.searchParams.get("provider") ?? ""] ?? [];
@@ -578,4 +580,18 @@ test("which channels Jellyfin apps list is chosen in Settings → Live TV", asyn
   await waitFor(() => expect(sent.filter((s) => s.route === "PUT /api/v1/live/settings").map((s) => s.body)).toEqual([{ jellyfin_channels: "favorites_and_pins" }]));
   expect(await screen.findByText("Saved. Jellyfin apps list only a profile’s Favorites and pinned groups.")).toBeTruthy();
   expect(screen.getByRole("radio", { name: "Only its Favorites and pinned groups" })).toHaveProperty("checked", true);
+});
+
+test("a tuner's lineup is read to its last page, past 5,000 channels", async () => {
+  const total = 5_201;
+  const asked: number[] = [];
+  const read = async (page: number) => {
+    asked.push(page);
+    const from = (page - 1) * 200;
+    return { items: Array.from({ length: Math.max(0, Math.min(200, total - from)) }, (_, i) => from + i), total };
+  };
+  const all = await everyPage(read, 200);
+  expect(all.length).toBe(total);
+  expect(asked.at(-1)).toBe(27);
+  expect(await everyPage(async () => ({ items: [1, 2], total: 2 }), 200)).toEqual([1, 2]);
 });

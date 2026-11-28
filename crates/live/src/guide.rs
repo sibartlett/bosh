@@ -77,10 +77,18 @@ impl Live {
                     LiveError::Provider(key) => key.clone(),
                     _ => "live.refresh_failed".to_owned(),
                 };
+                // Counted, so the next is tried later each time.
+                let now = self.now();
                 let mut tx = self.0.db.write().await?;
-                sqlx::query!("UPDATE live_guides SET refresh_error = ?2 WHERE connection_id = ?1", guide, key)
-                    .execute(&mut *tx)
-                    .await?;
+                sqlx::query!(
+                    "UPDATE live_guides SET refresh_error = ?2, failures = failures + 1, failed = ?3
+                     WHERE connection_id = ?1",
+                    guide,
+                    key,
+                    now
+                )
+                .execute(&mut *tx)
+                .await?;
                 tx.commit().await?;
                 Err(err)
             }
@@ -97,13 +105,12 @@ impl Live {
         // feeds of providers chosen from, in groups shown or on channels
         // shown, not every feed of a lineup of thousands.
         let feeds = sqlx::query!(
-            r#"SELECT DISTINCT f.guide_id, f.name, f.number, c.integration AS "integration?" FROM live_feeds f
+            r#"SELECT DISTINCT f.guide_id, f.name, f.number, p.tuner FROM live_feeds f
              JOIN live_providers p ON p.connection_id = f.provider AND p.choosing = 0
-             LEFT JOIN connections c ON c.id = f.provider
              LEFT JOIN live_group_sources s ON s.provider = f.provider AND s.source_name = f.source_group
              LEFT JOIN live_groups g ON g.id = s.group_id
              WHERE f.divider = 0 AND f.missing_since IS NULL
-               AND (COALESCE(g.hidden, 0) = 0 OR f.channel_id IN (SELECT id FROM live_channels WHERE shown = 1))"#
+               AND ((COALESCE(g.hidden, 0) = 0 AND COALESCE(s.left_out, 0) = 0) OR f.channel_id IN (SELECT id FROM live_channels WHERE shown = 1))"#
         )
         .fetch_all(self.0.db.read())
         .await?;
@@ -112,7 +119,7 @@ impl Live {
         // A tuner's channels, matched to the guide's stations by number,
         // then call sign (Schedules Direct's, a tuner's own guide).
         let mut stations: HashSet<String> = HashSet::new();
-        for feed in feeds.iter().filter(|f| f.integration.as_deref().is_some_and(is_tuner)) {
+        for feed in feeds.iter().filter(|f| f.tuner != 0) {
             if let Some((station, _)) = match_channel(&channels, feed.number.as_deref(), &feed.name) {
                 stations.insert(station.id.0.clone());
             }
@@ -133,6 +140,7 @@ impl Live {
                     || stations.contains(&c.id.0)
                     || ids.contains(&loose_id(&c.id.0))
                     || names.contains(&match_key(&c.name))
+                    || c.other_names.iter().any(|n| names.contains(&match_key(n)))
             })
             .map(|c| c.id.clone())
             .collect();
@@ -142,9 +150,12 @@ impl Live {
         for channel in &channels {
             let key = match_key(&channel.name);
             let numbers = serde_json::to_string(&channel.numbers).unwrap_or_else(|_| "[]".into());
+            let other_keys =
+                serde_json::to_string(&other_keys(&key, &channel.other_names)).unwrap_or_else(|_| "[]".into());
             sqlx::query!(
-                "INSERT INTO live_guide_channels (guide, channel, name, match_key, call_sign, numbers, affiliate)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                "INSERT INTO live_guide_channels (guide, channel, name, match_key, call_sign, numbers, affiliate,
+                                                  other_keys)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
                  ON CONFLICT (guide, channel) DO NOTHING",
                 id,
                 channel.id.0,
@@ -152,7 +163,8 @@ impl Live {
                 key,
                 channel.call_sign,
                 numbers,
-                channel.affiliate
+                channel.affiliate,
+                other_keys
             )
             .execute(&mut *tx)
             .await?;
@@ -190,9 +202,14 @@ impl Live {
 
         let mut tx = self.0.db.write().await?;
         sqlx::query!("DELETE FROM live_programs WHERE guide = ?1 AND seen != ?2", id, now).execute(&mut *tx).await?;
-        sqlx::query!("UPDATE live_guides SET refreshed = ?2, refresh_error = NULL WHERE connection_id = ?1", id, now)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query!(
+            "UPDATE live_guides SET refreshed = ?2, refresh_error = NULL, failures = 0, failed = NULL
+             WHERE connection_id = ?1",
+            id,
+            now
+        )
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
         self.rebuild().await?;
         // Its programs matched to works, those not yet matched tried again:
@@ -294,10 +311,16 @@ impl Live {
     }
 }
 
-/// The integrations that are tuners: their channels are matched to a
-/// guide's stations by number and call sign.
-pub(crate) fn is_tuner(integration: &str) -> bool {
-    integration == "hdhomerun"
+/// A guide channel's other names as match keys: each once, none empty, and
+/// not its name's own `key`.
+fn other_keys(key: &str, other_names: &[String]) -> Vec<String> {
+    let mut keys: Vec<String> = Vec::new();
+    for other in other_names.iter().map(|n| match_key(n)) {
+        if !other.is_empty() && other != key && !keys.contains(&other) {
+            keys.push(other);
+        }
+    }
+    keys
 }
 
 /// Why a guide couldn't be read, as a key the client words: the account's
@@ -308,5 +331,16 @@ fn guide_reason(err: &GuideError) -> String {
         GuideError::RateLimited => "live.limited".into(),
         GuideError::Unavailable(_) => "cant_connect".into(),
         GuideError::Malformed(_) => "live.malformed".into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_guide_channels_other_names_are_kept_once_as_keys() {
+        let others = ["BBC1".to_owned(), "BBC 1".to_owned(), "BBC One HD".to_owned(), "!!".to_owned()];
+        assert_eq!(other_keys(&match_key("BBC One"), &others), ["bbc1"], "its own name's, and empty, left out");
     }
 }

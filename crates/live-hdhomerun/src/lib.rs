@@ -148,7 +148,7 @@ impl Integration for Hdhomerun {
                 base,
                 http: cx.http,
                 guide_api: self.guide_api.clone(),
-                capabilities: LiveCapabilities { limit_known: true, ..Default::default() },
+                capabilities: LiveCapabilities { limit_known: true, tuner: true, ..Default::default() },
                 in_use: InUse::default(),
                 streams: tokio::sync::RwLock::new(HashMap::new()),
                 device: tokio::sync::RwLock::new(None),
@@ -387,6 +387,7 @@ impl GuideSource for Provider {
                     Some(GuideChannel {
                         id: GuideChannelId(number.clone()),
                         name: name.clone().unwrap_or_else(|| number.clone()),
+                        other_names: Vec::new(),
                         call_sign: name,
                         numbers: vec![number],
                         affiliate: c["Affiliate"].as_str().and_then(|a| bounded(a, NAME_AT_MOST)),

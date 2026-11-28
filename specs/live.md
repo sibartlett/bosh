@@ -265,11 +265,15 @@ Wave 1 settled these:
 - **One `GuideSource`.** The guide types are `live-api`'s as Schedules
   Direct built them: a guide's errors are `GuideError` (a provider's stay
   `LiveError`), moments are `jiff::Timestamp`s, and a `GuideChannel` has
-  one name with its call sign, numbers and affiliate. XMLTV's channels
-  keep their first name that isn't a number; their numbers are the rest.
-  A tuner's channels (`hdhomerun`) take their guide channel by
+  one name with its call sign, numbers and affiliate, and the other names
+  it goes by. XMLTV's channels show their first name that isn't a number,
+  keep their other names to match feeds by, and their numbers are the
+  rest. A tuner's channels (a provider whose capabilities say `tuner`,
+  as `hdhomerun`'s do) take their guide channel by
   `live_api::match_channel`, by number then call sign, in each guide in
-  order, and a guide's refresh asks for those stations too.
+  order, and a guide's refresh asks for those stations too. Two tuners'
+  channels merge only when their number and name both agree, so two
+  markets' channels on one number stay apart.
 - **A playlist's guide.** The XMLTV address an M3U playlist names becomes
   an `xmltv` connection of its own, its address a secret.
 - **Groups** are one per cleaned name and region, whichever provider lists
@@ -297,9 +301,17 @@ Wave 1 settled these:
   edit shows channels or gives one another guide channel.
 - **A playlist's guide** (`url-tvg`) becomes a guide connection once; one
   an administrator removes isn't made again, and one that doesn't open is
-  tried at the next refresh. It reaches no further than its playlist: one
+  tried at a later refresh: 6 hours on, then 12, doubling to a week. It reaches no further than its playlist: one
   set up with a public address can't name a guide on the local network. A connection's cache folder (a guide's copy)
   goes when the connection does.
+- **Failed refreshes** of a lineup or a guide are tried again 15 minutes
+  on, then 30, doubling to 12 hours, not at every due check.
+- **A large provider's choice** leaves out a group another provider lists
+  too for itself only: the group stays as it is for the other provider,
+  and the large provider's feeds in it aren't shown. Showing or hiding the
+  group by hand applies to every provider's feeds in it.
+- **A to Z** sorts by the rules of the server's language (Settings →
+  Server), else by Unicode's own order.
 - **Limits.** A profile's Live TV groups are `live_groups` in its limits
   (null for every group), within its main profile's as libraries are.
 - **Programs matched to works** after each guide refresh

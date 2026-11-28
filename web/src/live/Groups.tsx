@@ -45,16 +45,14 @@ function useGroupChange() {
   });
 }
 
-/** Many groups hidden, shown or marked seen: one call and one rebuild for each 5,000. */
+/** Many groups hidden, shown or marked seen: one call and one rebuild, made whole or not at all. */
 function useGroupsChange() {
   const client = useQueryClient();
   const say = useSay();
   return useMutation({
-    // The server takes 5,000 at a time.
+    // The server takes every group there can be at once.
     mutationFn: async ({ ids, ...change }: { ids: string[]; hidden?: boolean; seen?: boolean; said?: string }) => {
-      for (let at = 0; at < ids.length; at += BULK_AT_MOST) {
-        await call(api.POST("/api/v1/live/admin/groups/bulk", { body: { ids: ids.slice(at, at + BULK_AT_MOST), hidden: change.hidden, seen: change.seen } }));
-      }
+      await call(api.POST("/api/v1/live/admin/groups/bulk", { body: { ids, hidden: change.hidden, seen: change.seen } }));
     },
     onMutate: async ({ ids, hidden, seen }) => {
       await client.cancelQueries({ queryKey: adminGroupsQuery.queryKey });
@@ -76,8 +74,6 @@ function useGroupsChange() {
     onSettled: () => void client.invalidateQueries({ queryKey: liveKey }),
   });
 }
-
-const BULK_AT_MOST = 5_000;
 
 export function GroupsPage() {
   const flash = useFlash();

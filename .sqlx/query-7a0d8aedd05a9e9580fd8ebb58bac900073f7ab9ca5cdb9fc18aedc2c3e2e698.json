@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT f.provider AS \"provider: Uuid\", f.feed_id, f.name, f.number, f.source_group, f.logo,\n                      f.guide_id, f.quality, f.pinned, f.channel_id AS \"channel: Uuid\", f.missing_since,\n                      f.offline_since, f.unplayable_since, p.choosing, p.subscription,\n                      c.integration AS \"integration?\"\n               FROM live_feeds f JOIN live_providers p ON p.connection_id = f.provider\n               LEFT JOIN connections c ON c.id = f.provider\n               WHERE f.divider = 0\n               ORDER BY p.position, f.position",
+  "query": "SELECT f.provider AS \"provider: Uuid\", f.feed_id, f.name, f.number, f.source_group, f.logo,\n                      f.guide_id, f.quality, f.pinned, f.channel_id AS \"channel: Uuid\", f.missing_since,\n                      f.offline_since, f.unplayable_since, p.choosing, p.subscription, p.tuner,\n                      COALESCE(s.left_out, 0) AS \"left_out!: i64\"\n               FROM live_feeds f JOIN live_providers p ON p.connection_id = f.provider\n               LEFT JOIN live_group_sources s ON s.provider = f.provider AND s.source_name = f.source_group\n               WHERE f.divider = 0\n               ORDER BY p.position, f.position",
   "describe": {
     "columns": [
       {
@@ -169,15 +169,21 @@
         }
       },
       {
-        "name": "integration?",
+        "name": "tuner",
         "ordinal": 15,
-        "type_info": "Text",
+        "type_info": "Integer",
         "origin": {
           "Table": {
-            "table": "connections",
-            "name": "integration"
+            "table": "live_providers",
+            "name": "tuner"
           }
         }
+      },
+      {
+        "name": "left_out!: i64",
+        "ordinal": 16,
+        "type_info": "Integer",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -199,8 +205,9 @@
       true,
       false,
       true,
-      true
+      false,
+      false
     ]
   },
-  "hash": "669107c5532e8d225af1daf5d289000b2e33946d6ce32fa52c541dc70da0a01a"
+  "hash": "7a0d8aedd05a9e9580fd8ebb58bac900073f7ab9ca5cdb9fc18aedc2c3e2e698"
 }

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_guides SET refresh_error = ?2, failures = failures + 1, failed = ?3\n                     WHERE connection_id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "7dcda371e88484a4adf1c7ff3b54a2ef0a0e4bdf0aa46f278bc83d8d46b53525"
+}

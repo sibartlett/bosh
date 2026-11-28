@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO live_guide_channels (guide, channel, name, match_key, call_sign, numbers, affiliate,\n                                                  other_keys)\n                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)\n                 ON CONFLICT (guide, channel) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": []
+  },
+  "hash": "56b5248ddd879dde9e5ce368df1922af2fb3ffffa9403e566cf50d4ad95116a6"
+}

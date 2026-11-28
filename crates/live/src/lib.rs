@@ -316,6 +316,7 @@ impl Live {
         let rows = sqlx::query!(
             r#"SELECT p.connection_id AS "id: Uuid", p.position, p.connection_limit, p.reserve, p.sort_groups,
                       p.refresh_hours, p.large, p.choosing, p.subscription, p.expires, p.refreshed, p.refresh_error,
+                      p.tuner,
                       (SELECT COUNT(*) FROM live_feeds f WHERE f.provider = p.connection_id
                            AND f.missing_since IS NULL AND f.divider = 0) AS "feeds!: i64",
                       (SELECT COUNT(*) FROM live_group_sources s WHERE s.provider = p.connection_id
@@ -333,6 +334,7 @@ impl Live {
                 id: row.id,
                 name: info.name,
                 integration: info.integration,
+                tuner: row.tuner != 0,
                 position: row.position,
                 connection_limit: row.connection_limit,
                 reserve: row.reserve,
@@ -504,6 +506,9 @@ pub struct ProviderView {
     pub name: String,
     /// `m3u`, `xtream`, `hdhomerun`.
     pub integration: String,
+    /// Its feeds come from a tuner, as it says: its channels are matched to
+    /// a guide's stations by number and call sign.
+    pub tuner: bool,
     pub position: i64,
     /// The connections set by hand; null for the provider's own.
     pub connection_limit: Option<i64>,

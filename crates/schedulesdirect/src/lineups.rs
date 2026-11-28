@@ -384,6 +384,7 @@ impl Lineups {
                         .and_then(|n| bounded(n, TEXT_AT_MOST))
                         .or_else(|| call_sign.clone())
                         .unwrap_or_else(|| id.to_owned()),
+                    other_names: Vec::new(),
                     call_sign: None,
                     numbers: Vec::new(),
                     affiliate: None,

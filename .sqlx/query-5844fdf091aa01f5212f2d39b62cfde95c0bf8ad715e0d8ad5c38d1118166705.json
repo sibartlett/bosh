@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT g.id AS \"id: Uuid\", g.name, g.region, g.hidden,\n                      (SELECT COUNT(*) FROM live_feeds f WHERE f.provider = s.provider\n                           AND f.source_group = s.source_name AND f.divider = 0 AND f.missing_since IS NULL)\n                          AS \"channels!: i64\"\n               FROM live_group_sources s JOIN live_groups g ON g.id = s.group_id\n               WHERE s.provider = ?1 AND s.missing_since IS NULL ORDER BY s.position",
+  "query": "SELECT g.id AS \"id: Uuid\", g.name, g.region, g.hidden, s.left_out,\n                      (SELECT COUNT(*) FROM live_feeds f WHERE f.provider = s.provider\n                           AND f.source_group = s.source_name AND f.divider = 0 AND f.missing_since IS NULL)\n                          AS \"channels!: i64\"\n               FROM live_group_sources s JOIN live_groups g ON g.id = s.group_id\n               WHERE s.provider = ?1 AND s.missing_since IS NULL ORDER BY s.position",
   "describe": {
     "columns": [
       {
@@ -48,8 +48,19 @@
         }
       },
       {
-        "name": "channels!: i64",
+        "name": "left_out",
         "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_group_sources",
+            "name": "left_out"
+          }
+        }
+      },
+      {
+        "name": "channels!: i64",
+        "ordinal": 5,
         "type_info": "Integer",
         "origin": "Expression"
       }
@@ -62,8 +73,9 @@
       false,
       true,
       false,
+      false,
       false
     ]
   },
-  "hash": "92a7745449e73a791eed6580e5d206686cdb8adc42d82f4b02a8522eb1c1540e"
+  "hash": "5844fdf091aa01f5212f2d39b62cfde95c0bf8ad715e0d8ad5c38d1118166705"
 }
