@@ -65,18 +65,13 @@ export const ratingsQuery = {
   staleTime: Infinity,
 };
 
-/** A month of a year, January being 1. */
+/**
+ * A month of a year, January being 1. This month, as the server counts it
+ * (in its time zone, accounts.md#age-limits), comes with the limits:
+ * their `month`.
+ */
 export type Month = { year: number; month: number };
 
-/**
- * This month, as the server counts it: in its time zone, so a birthday's
- * age goes up as the month begins there (accounts.md#age-limits). The
- * limits' answer says it (`month`); counting it here would need the zone,
- * and a browser's own time zone database may not know the server's.
- */
-export function thisMonth(info: Pick<LimitsInfo, "month">): Month {
-  return info.month;
-}
 
 /** The age a rating is for, if the table knows it. */
 export function ratingAge(systems: readonly RatingSystem[], country: string, rating: string): number | null {

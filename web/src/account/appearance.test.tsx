@@ -216,16 +216,17 @@ test("a theme arrowed to is still saved when the page is left before it settles 
   await waitFor(() => expect(drawn().palette).toBe("plum"));
 });
 
-test("a theme arrowed to, then another choice before it settles: one change, and both said (#243)", async () => {
+test("themes arrowed through, then another choice before they settle: one change, and what was chosen said (#243)", async () => {
   const sent = household("simon", { simon: bosh, kids: bosh });
   const user = userEvent.setup();
   start("/account/profile");
   const section = await screen.findByRole("region", { name: "Appearance" });
   within(within(section).getByRole("group", { name: "Theme" })).getByRole("radio", { name: /^Bosh/ }).focus();
-  await user.keyboard("{ArrowRight}");
+  await user.keyboard("{ArrowRight}{ArrowRight}");
   await user.click(within(section).getByRole("radio", { name: "Larger" }));
-  await waitFor(() => expect(sent.filter((s) => s.route === `PATCH /api/v1/profiles/${SIMON}`).map((s) => s.body)).toEqual([{ appearance: { theme: "tide", size: "larger" } }]));
-  expect(await screen.findByText("Tide theme. Saved for Simon. Larger text. Saved for Simon.")).toBeTruthy();
+  await waitFor(() => expect(sent.filter((s) => s.route === `PATCH /api/v1/profiles/${SIMON}`).map((s) => s.body)).toEqual([{ appearance: { theme: "plum", size: "larger" } }]));
+  // Tide, passed over, isn't said.
+  expect(await screen.findByText("Plum theme. Saved for Simon. Larger text. Saved for Simon.")).toBeTruthy();
 });
 
 test("a theme still settling as the tab goes is sent as the page goes (#243)", async () => {

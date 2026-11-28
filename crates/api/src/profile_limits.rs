@@ -140,14 +140,7 @@ pub(crate) struct ProfileLimitsInfo {
     within: Option<MainLimits>,
     /// This month as limits read it, in the server's time zone: a
     /// birthday's age goes up as it begins (accounts.md#age-limits).
-    month: ThisMonth,
-}
-
-/// A month of a year, January being 1.
-#[derive(Serialize, ToSchema)]
-pub(crate) struct ThisMonth {
-    year: i64,
-    month: u8,
+    month: limits::Month,
 }
 
 /// The limits a profile's own stay within.
@@ -185,10 +178,7 @@ async fn limits_info(state: &AppState, viewer: &Viewer, asking: &Asking) -> Resu
         rating_unknown: rating_unknown(&limits),
         limits,
         within,
-        month: {
-            let now = state.seer.limits().now();
-            ThisMonth { year: now.year, month: now.month }
-        },
+        month: state.seer.limits().now(),
     })
 }
 

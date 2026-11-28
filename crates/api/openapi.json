@@ -21861,6 +21861,26 @@
         },
         "additionalProperties": false
       },
+      "Month": {
+        "type": "object",
+        "description": "A month: the year, and 1 to 12.",
+        "required": [
+          "year",
+          "month"
+        ],
+        "properties": {
+          "month": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 12,
+            "minimum": 1
+          },
+          "year": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "MoveBody": {
         "type": "object",
         "description": "Where an entry moves.",
@@ -23605,7 +23625,7 @@
             "description": "Its own limits, as set."
           },
           "month": {
-            "$ref": "#/components/schemas/ThisMonth",
+            "$ref": "#/components/schemas/Month",
             "description": "This month as limits read it, in the server's time zone: a\nbirthday's age goes up as it begins (accounts.md#age-limits)."
           },
           "profile": {
@@ -27742,25 +27762,6 @@
           "cocoa",
           "slate"
         ]
-      },
-      "ThisMonth": {
-        "type": "object",
-        "description": "A month of a year, January being 1.",
-        "required": [
-          "year",
-          "month"
-        ],
-        "properties": {
-          "month": {
-            "type": "integer",
-            "format": "int32",
-            "minimum": 0
-          },
-          "year": {
-            "type": "integer",
-            "format": "int64"
-          }
-        }
       },
       "TitleFound": {
         "type": "object",

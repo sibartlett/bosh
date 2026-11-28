@@ -69,23 +69,27 @@ export function AppearancePart({ profile }: { profile: Profile }) {
       });
   };
   // A choice arrowed to, drawn but not yet sent: arrowing through the
-  // choices sends only the one it settles on (#243).
-  const settling = useRef<{ what: Partial<Appearance>; said: string; release: () => void; timer: ReturnType<typeof setTimeout> } | null>(null);
+  // choices sends only the one it settles on (#243). What each part says,
+  // by part, so a part chosen again says only its latest.
+  type Saying = Partial<Record<keyof Appearance, string>>;
+  const settling = useRef<{ what: Partial<Appearance>; said: Saying; release: () => void; timer: ReturnType<typeof setTimeout> } | null>(null);
   const arrowed = useRef(false);
+  const words = (said: Saying) => Object.values(said).join(" ");
   const settle = () => {
     const waiting = settling.current;
     if (!waiting) return;
     settling.current = null;
     clearTimeout(waiting.timer);
-    send(waiting.what, waiting.said, waiting.release);
+    send(waiting.what, words(waiting.said), waiting.release);
   };
+  const stillMine = () => client.getQueryData<Me>(meQuery.queryKey)?.profile.id === profile.id;
   // Leaving the page sends what was settling, rather than lose it; but
   // only while this profile is still the one signed in (a switch or
   // signing out drops it: the server would refuse it from anyone else).
   const leave = () => {
     const waiting = settling.current;
     if (!waiting) return;
-    if (client.getQueryData<Me>(meQuery.queryKey)?.profile.id === profile.id) return settle();
+    if (stillMine()) return settle();
     settling.current = null;
     clearTimeout(waiting.timer);
     waiting.release();
@@ -95,18 +99,31 @@ export function AppearancePart({ profile }: { profile: Profile }) {
     leaveRef.current = leave;
   });
   useEffect(() => () => leaveRef.current(), []);
-  // The tab closed or reloaded: sent as the page goes.
+  // The tab hidden, closed or reloaded: sent as it goes, kept alive past
+  // the page. Behind a change still on its way, it waits its turn instead
+  // (sent alongside, it could land first and be undone).
   useEffect(() => {
     const going = () => {
       const waiting = settling.current;
       if (!waiting) return;
+      if (!stillMine() || savingFor(profile.id) > 1) return leaveRef.current();
       settling.current = null;
       clearTimeout(waiting.timer);
       void api.PATCH("/api/v1/profiles/{id}", { params: { path: { id: profile.id } }, body: { appearance: waiting.what }, keepalive: true });
       waiting.release();
+      // Should the page come back (the back button), it asks the server again.
+      if (savingFor(profile.id) === 0) setChosen(null);
+      void client.invalidateQueries({ queryKey: profileQuery(profile.id).queryKey });
+    };
+    const hidden = () => {
+      if (document.visibilityState === "hidden") going();
     };
     globalThis.addEventListener("pagehide", going);
-    return () => globalThis.removeEventListener("pagehide", going);
+    document.addEventListener("visibilitychange", hidden);
+    return () => {
+      globalThis.removeEventListener("pagehide", going);
+      document.removeEventListener("visibilitychange", hidden);
+    };
   }, [profile.id]);
   const save = (what: Partial<Appearance>, said: string) => {
     const byArrow = arrowed.current;
@@ -118,7 +135,7 @@ export function AppearancePart({ profile }: { profile: Profile }) {
     const release = holdLook(profile.id);
     setChosen(next);
     draw(next);
-    // One still settling goes with this one, as a single change, and both are said.
+    // One still settling goes with this one, as a single change, and each part is said.
     const waiting = settling.current;
     if (waiting) {
       settling.current = null;
@@ -126,9 +143,13 @@ export function AppearancePart({ profile }: { profile: Profile }) {
       waiting.release();
     }
     const all = { ...waiting?.what, ...what };
-    const both = waiting && Object.keys(waiting.what).some((key) => !(key in what)) ? `${waiting.said} ${said}` : said;
-    if (!byArrow) return send(all, both, release);
-    settling.current = { what: all, said: both, release, timer: setTimeout(settle, SETTLE_MS) };
+    const saying: Saying = { ...waiting?.said };
+    for (const key of Object.keys(what) as (keyof Appearance)[]) {
+      delete saying[key];
+      saying[key] = said;
+    }
+    if (!byArrow) return send(all, words(saying), release);
+    settling.current = { what: all, said: saying, release, timer: setTimeout(settle, SETTLE_MS) };
   };
   // Arrow keys move a radio group's choice as they go: those changes settle
   // first. The change comes in the same task as its key, so the mark goes after.

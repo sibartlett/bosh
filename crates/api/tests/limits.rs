@@ -52,6 +52,8 @@ struct Server {
     _movies_media: tempfile::TempDir,
     api: Api,
     db: db::Db,
+    context: Context,
+    clock: Arc<ManualClock>,
     kids: Uuid,
     movies: Uuid,
     toy_story: Uuid,
@@ -132,7 +134,8 @@ async fn server() -> Server {
     let dir = tempfile::tempdir().unwrap();
     let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
     db.migrate().await.unwrap();
-    let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(3)));
+    let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
+    let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(3)));
     let mut registry = integrations::Registry::new();
     registry.register(Arc::new(sources_local::Local)).unwrap();
     let connections = integrations::Connections::new(
@@ -225,13 +228,16 @@ async fn server() -> Server {
         connections.clone(),
         playback::Transcoders::new(),
     );
-    let api = Api::new(context, db.clone(), accounts, catalog, connections, jobs, Arc::new(As)).with_playback(playback);
+    let api = Api::new(context.clone(), db.clone(), accounts, catalog, connections, jobs, Arc::new(As))
+        .with_playback(playback);
     Server {
         _dir: dir,
         _kids_media: kids_media,
         _movies_media: movies_media,
         api,
         db,
+        context,
+        clock,
         kids,
         movies,
         toy_story,
@@ -587,11 +593,13 @@ async fn ratings_say_what_they_mean_and_a_limit_on_one_gone_says_so() {
 async fn limits_say_this_month_in_the_servers_time_zone() {
     let s = server().await;
     let limits = format!("/api/v1/profiles/{}/limits", KID.profile);
-    // The month as limits read it (the limits crate reads it in the
-    // server's zone): 1_795_000_000 is 2026-11-18.
+    // 8pm on November 30th in UTC: still November there, December in Auckland.
+    s.clock.set(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_796_068_800));
+    assert_eq!(s.get("sam", &limits).await.1["month"], json!({ "year": 2026, "month": 11 }));
+    s.context.set_zone(context::Zone::named("Pacific/Auckland").unwrap());
     let (status, read) = s.get("sam", &limits).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(read["month"], json!({ "year": 2026, "month": 11 }), "{read}");
+    assert_eq!(read["month"], json!({ "year": 2026, "month": 12 }), "{read}");
     assert!(read.get("time_zone").is_none(), "the zone itself isn't told: {read}");
 }
 
