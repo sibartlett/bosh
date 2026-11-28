@@ -741,7 +741,7 @@ function sampleState(s) {
   // time and chapter alone, no picture and no empty box).
   if (s === 'seeking' || s === 'seeking-unmade') {
     P.noPreviews = s === 'seeking-unmade'; play(at); P.playing = false; sync();
-    setTimeout(() => { const r = $('.p-bar').getBoundingClientRect(); const tv = document.documentElement.classList.contains('tv'); previewAt(r.left + r.width * (tv ? P.time / P.item.duration : 0.42)); P.time = P.time; }, 60);
+    setTimeout(() => { const r = $('.p-bar').getBoundingClientRect(); const tv = document.documentElement.classList.contains('tv'); previewAt(r.left + r.width * (tv ? P.time / P.item.duration : 0.42)); if (tv) $('.p-bar').classList.remove('hovering'); }, 60);
     return;
   }
   if (s === 'idle') { play(at); P.idle = true; sync(); return; }
@@ -867,7 +867,12 @@ function previewAt(clientX) {
   const pv = $('.p-preview');
   pv.hidden = false;
   pv.querySelector('strong').textContent = fmt(t);
-  pv.querySelector('small').textContent = chapterAt(t).name;
+  // A chapter only numbered ("Chapter 6") says nothing the time doesn't: only names show.
+  const chName = chapterAt(t).name;
+  pv.querySelector('small').textContent = /^Chapter \d+$/.test(chName) ? '' : chName;
+  pv.querySelector('small').hidden = /^Chapter \d+$/.test(chName);
+  // A hairline on the bar where the pointer is, when it isn't the thumb.
+  bar.style.setProperty('--hover', `${f * 100}%`); bar.classList.add('hovering');
   pv.querySelector('.p-preview-art').hidden = Boolean(P.noPreviews);
   const previewImg = pv.querySelector('img');
   if (previewImg) previewImg.style.objectPosition = `${Math.round(f * 100)}% 50%`;
@@ -879,7 +884,7 @@ function previewAt(clientX) {
 }
 root.addEventListener('pointermove', e => { const bar = e.target.closest?.('.p-bar'); if (bar && !P.mini) previewAt(e.clientX); });
 root.addEventListener('pointerleave', e => { if (e.target === root) { const pv = $('.p-preview'); if (pv && !$('.p-bar.dragging')) pv.hidden = true; } }, true);
-root.addEventListener('pointerout', e => { if (e.target.closest?.('.p-bar') && !e.relatedTarget?.closest?.('.p-bar') && !$('.p-bar.dragging')) $('.p-preview').hidden = true; });
+root.addEventListener('pointerout', e => { if (e.target.closest?.('.p-bar') && !e.relatedTarget?.closest?.('.p-bar') && !$('.p-bar.dragging')) { $('.p-preview').hidden = true; $('.p-bar').classList.remove('hovering'); } });
 root.addEventListener('pointerdown', e => {
   const bar = e.target.closest('.p-bar');
   if (!bar || P.mini || !['playing', 'buffering'].includes(P.state)) return;
@@ -1070,8 +1075,8 @@ const links = [
   ['Small player', `#play/${film}/resume/state-mini`],
 ];
 const markers = [
-  ['Seek preview, with its picture', `#play/${film}/resume/state-seeking`],
-  ['Seek preview, before previews are made', `#play/${film}/resume/state-seeking-unmade`],
+  ['Seek preview, with its picture', `#play/${ep}/resume/state-seeking`],
+  ['Seek preview, before previews are made', `#play/${ep}/resume/state-seeking-unmade`],
   ['Episode, Skip intro', `#play/${ep}/resume/state-intro`],
   ['Episode, Up next', `#play/${ep}/resume/state-credits`],
   ['Playlist, Up next', `#play/film-344796733/start/pl-family-night/state-credits`],

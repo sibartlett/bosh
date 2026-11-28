@@ -837,8 +837,9 @@ opens a title ([overview.md](overview.md#work-and-the-scheduler)):
   copies unless turned on, and without metered locations unless allowed),
   what it's doing now or why it waits (playing, the processors busy, a
   first scan or a move from Plex, quiet hours and when they start,
-  paused in Activity), how much space it takes, the libraries it's off
-  for, and the files that failed with their reasons. For administrators:
+  paused in Activity), how long what's left should take at the pace of
+  the last week's quiet hours, how much space it takes, the libraries
+  it's off for, and the files that failed with their reasons. For administrators:
   `GET /api/v1/libraries/background` with each kind's numbers and state,
   `PUT /api/v1/libraries/background/hours`, `POST` and `DELETE
   /api/v1/libraries/background/{kind}/now`, `GET

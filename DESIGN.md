@@ -863,7 +863,7 @@ All on night (`index.html#play/film-1538251548/resume`), with black (`letterbox`
   picture in picture, full screen. Previous where there's a show or
   playlist; Next wherever the queue has something next, named for it
   ("Next: Project Hail Mary").
-- **The seek bar's preview** (`index.html#play/film-1538251548/resume/state-seeking`):
+- **The seek bar's preview** (`index.html#play/show-slow-horses/5/4/resume/state-seeking`):
   over the pointer, the finger dragging or, for the keyboard and a TV's
   remote, the thumb, kept inside the bar's ends by half its width (not a
   fixed 92px: the build's `SeekBar` assumes the old 184px). The picture
@@ -874,13 +874,16 @@ All on night (`index.html#play/film-1538251548/resume`), with black (`letterbox`
   sheet's slice drawn as a scaled background
   (`background-size: columns×100% rows×100%`, its position by the
   thumbnail's column and row). Under it the time (semibold, tabular) and,
-  where there are chapters, the chapter's name (`text-xs`,
+  where there are named chapters, the chapter's name (`text-xs`,
   `on-night-soft`, one line with an ellipsis at the picture's width),
-  each on a small `night-raised` plate. On phones it shows only while a
+  each on a small `night-raised` plate; chapters only numbered
+  ("Chapter 6", as many rips have) show no name, as the time says as
+  much. Where the pointer isn't the thumb, a 2px `on-night` hairline
+  marks its place on the bar, so the picture is tied to a point. On phones it shows only while a
   finger drags, never on a tap; on a TV, while the bar has focus and
   Left and Right seek, it sits over the thumb. **Before the file's
   previews are made**
-  (`index.html#play/film-1538251548/resume/state-seeking-unmade`), and
+  (`index.html#play/show-slow-horses/5/4/resume/state-seeking-unmade`), and
   for a copy of several parts, the picture is left out: no empty box, no
   placeholder, no "being made" line; the time and chapter stand as they
   are. Previews made while it plays arrive on the event stream and the
@@ -1543,7 +1546,8 @@ cards, as Activity's tasks are.
   play. What's likely to be watched soon goes first, at any hour.", with
   **Change** (quiet, `aria-expanded`). Change opens radio rows in place:
   Learn quiet hours from when things play (the four quietest hours, at
-  least, and what they are now), or These hours, From and To selects on
+  least, and what they are now), or These hours, with From and To
+  selects over all 24 hours (shown only once These hours is chosen) on
   the server's clock and named time zone; each choice saves on its own
   (Saved beside Change). It's one setting for the server, so it sits
   here, not on a library.
@@ -1554,8 +1558,15 @@ cards, as Activity's tasks are.
   action at the right. What it's doing is a line with an icon, then the
   scan's bar (`accent`, `primary` once done) at 520px at most, then
   "5,174 of 6,378 videos · 1,204 to go" with the space it takes at the
-  right, tabular. The counts are of the files it applies to: a kind for
-  shows counts episodes.
+  right, tabular; while there's work left, the time it should take at
+  the pace of the last week's quiet hours ("1,204 to go, about 2
+  nights"). The counts are of the files it applies to: a kind for shows
+  counts episodes.
+- **Found from the top**: the Libraries tab's head carries one `ink-soft`
+  line under its tabs, "Background work: 1,204 seek previews to go, from
+  2:00 AM." with **See Background work** (a link-styled button that
+  scrolls to the section and moves focus to its heading), since the
+  section sits under every library card.
 - **States**, each in words, never color alone:
   - *Never run*: a clock, "Not made yet. Starts at 2:00 AM, in quiet
     hours, with what's likely to be watched soon." An empty bar, 0 of
@@ -1566,9 +1577,11 @@ cards, as Activity's tasks are.
     it's already going.
   - *Waiting*: why, with its icon: pause for playback ("Waiting while
     something plays, and for a minute after. Quiet hours start at 2:00
-    AM.") or the processors being busy, a clock for quiet hours or a
-    first scan, "Waiting for the seek previews it's cut from" for chapter
-    pictures (no action: it can't go first). **Make them now**.
+    AM.") or the processors being busy, with no action, since Make them
+    now would wait just the same; a clock for quiet hours ("Waiting for
+    quiet hours, from 2:00 AM") or a first scan, with **Make them now**;
+    "Waiting for the seek previews it's cut from" for chapter pictures,
+    with no action, as it can't go first.
   - *Paused* in Activity: pause, "Paused in Activity by Simon today at
     7:12 PM" and **Resume it in Activity → Tasks** under it, a link:
     pausing belongs to Tasks, so it's undone there.
@@ -1579,12 +1592,16 @@ cards, as Activity's tasks are.
   - *Done*: a `primary` check, "Up to date. New videos get them in quiet
     hours, or at once when someone opens them." The full bar in
     `primary`.
-  - *Failed files*: under a done or running row, a disclosure in
-    `danger` with the alert icon, "3 files couldn't be made"; open, a
+  - *Failed files*: the state line says "Up to date, but for 3 files it
+    couldn't make." and under it a disclosure in `ink-soft` with the
+    alert icon in `caution` (never `danger`: they play), "3 files
+    couldn't be made: see which"; open, a
     `muted` line ("Bosh tries again when a file changes. Their videos
     still play; the seek bar shows the time without a picture.") and a
-    hairline row per file: its path (`mono`), the reason as the
-    transcoder gave it, and **Try again**, which says "Trying again…"
+    hairline row per file: its path (`mono`), the reason in plain words
+    ("The file looks damaged: its video couldn't be read."), the
+    transcoder's own words under it, small, `mono`, `muted` ("The
+    transcoder said: …"), and **Try again**, which says "Trying again…"
     and then what came of it in the row. Folded by default: they play,
     so it's not a problem notice and adds nothing to the attention
     badge.
@@ -1599,8 +1616,9 @@ cards, as Activity's tasks are.
   and its switch on the Edit page, when it's built.
 - **A library's own kinds**: its Edit page
   (`index.html#settings/libraries/library`) gets **Background work**
-  after the form, before Remove this library: a line on what it is with
-  "See how it's going" (to the Libraries tab), and a switch per kind the
+  after the form, before Remove this library: a line on what it is ("What
+  Bosh makes from the files in Movies…") with "See how it's going"
+  (underlined, to the Libraries tab), and a switch per kind the
   library can have (no markers for a movies library), each saving on its
   own, its hint saying what it gives. Off, the hint says what was made is
   kept ("Off. The 7.2 GB already made is kept, so it's back at once if
