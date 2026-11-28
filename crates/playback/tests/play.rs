@@ -16,8 +16,8 @@ use futures_util::TryStreamExt;
 use playback::profile::{DeviceProfile, Hdr, Hls, Segments, VideoDecoder};
 use playback::{
     Delivery, Limit, Lowered, Measures, Method, PlayError, PlayRequest, PlayState, Playback, Played, Prober, Quality,
-    QualityId, Reason, Report, Reported, StreamAnswer, StreamError, SubtitlesAsked, Transcoder, Transcoders,
-    Unplayable, Who,
+    QualityId, Reason, Report, Reported, StreamAnswer, StreamError, SubtitlesAsked, SubtitlesAt, Transcoder,
+    Transcoders, Unplayable, Who,
 };
 use reqwest::Url;
 use transcoder_api::OutputRange;
@@ -1001,6 +1001,90 @@ async fn text_subtitles_come_beside_the_file_as_webvtt_and_the_choice_is_kept() 
     assert_eq!(s.playback.play(sam_on(TV), off).await.unwrap().subtitles, None);
     assert_eq!(s.play(sam_on(TV), shows_webvtt()).await.unwrap().subtitles, None, "off is kept too");
     assert_eq!(s.play(Who { profile: ALEX, device: PHONE }, shows_webvtt()).await.unwrap().subtitles, None, "Sam's");
+}
+
+const ONE: &str = "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nOne\n\n";
+const TWO: &str = "00:00:03.000 --> 00:00:04.000\nTwo\n\n";
+
+/// Sets the track read out so far of files ending `end`.
+fn track(fake: &Fake, end: &str, text: &str, whole: bool) {
+    let mut tracks = fake.tracks.lock().unwrap();
+    tracks.retain(|(e, ..)| e != end);
+    tracks.push((end.into(), text.into(), whole));
+}
+
+/// Subtitles still being read are read on from what was given: the
+/// transcoder is asked for what's past it alone, and an older transcoder
+/// that sends them all has the rest left out here.
+#[tokio::test]
+async fn subtitles_being_read_are_read_on_from_what_was_given() {
+    for ignores_after in [false, true] {
+        let fake = Fake { ignores_after, ..Fake::new(TOKEN) };
+        let s = setup(Some(fake.clone())).await;
+        track(&fake, "Heat (1995).mkv", ONE, false);
+        let request = PlayRequest { subtitles: SubtitlesAsked::Track(2), ..s.request(shows_webvtt()) };
+        let played = s.playback.play(sam_on(TV), request).await.unwrap();
+
+        let first = s.playback.subtitles_on(&played.key, SubtitlesAt::default()).await.unwrap();
+        assert_eq!((first.text.as_str(), first.complete), (ONE, false));
+        assert_eq!(first.next, SubtitlesAt { part: 0, bytes: ONE.len() as u64 });
+        // Nothing new yet: nothing, from the same place.
+        let none = s.playback.subtitles_on(&played.key, first.next).await.unwrap();
+        assert_eq!((none.text.as_str(), none.next, none.complete), ("", first.next, false));
+
+        track(&fake, "Heat (1995).mkv", &format!("{ONE}{TWO}"), true);
+        let rest = s.playback.subtitles_on(&played.key, first.next).await.unwrap();
+        assert_eq!((rest.text.as_str(), rest.complete), (TWO, true), "ignoring after: {ignores_after}");
+        assert_eq!(rest.next, SubtitlesAt { part: 1, bytes: 0 });
+        let asked = fake.subtitles.lock().unwrap().last().cloned().unwrap();
+        assert_eq!(asked.after, ONE.len() as u64);
+
+        // An end that isn't where a cue ends is never taken.
+        let wrong = SubtitlesAt { part: 0, bytes: 3 };
+        if ignores_after {
+            assert!(matches!(s.playback.subtitles_on(&played.key, wrong).await, Err(StreamError::Unavailable(_))));
+        }
+    }
+}
+
+/// A copy of two parts has its parts' subtitles read one after the other:
+/// the second's come once the first's are whole, moved to where it starts.
+#[tokio::test]
+async fn subtitles_of_parts_are_read_one_part_after_the_other() {
+    let fake = Fake::new(TOKEN);
+    track(&fake, "cd1.mkv", ONE, false);
+    track(&fake, "cd2.mkv", ONE, true);
+    let s = two_parts(&fake).await;
+    let request = PlayRequest {
+        subtitles: SubtitlesAsked::Track(2),
+        ..s.request(DeviceProfile { subtitles: vec!["webvtt".into()], ..plays_it_all() })
+    };
+    let played = s.playback.play(sam_on(TV), request).await.unwrap();
+    let first = s.playback.subtitles_on(&played.key, SubtitlesAt::default()).await.unwrap();
+    assert_eq!((first.text.as_str(), first.complete), (ONE, false), "the second part's wait");
+    assert!(fake.subtitles.lock().unwrap().iter().all(|r| r.path.ends_with("cd1.mkv")), "nor asked for yet");
+
+    track(&fake, "cd1.mkv", &format!("{ONE}{TWO}"), true);
+    let rest = s.playback.subtitles_on(&played.key, first.next).await.unwrap();
+    assert_eq!(rest.text, format!("{TWO}\n01:00:01.000 --> 01:00:02.000\nOne\n\n"));
+    assert_eq!((rest.next, rest.complete), (SubtitlesAt { part: 2, bytes: 0 }, true));
+
+    // A first part's last cue that ends with one line end alone: a blank
+    // line before the next part's.
+    track(&fake, "cd1.mkv", "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nOne\n", true);
+    let joined = s.playback.subtitles_on(&played.key, SubtitlesAt::default()).await.unwrap();
+    assert_eq!(joined.text, "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nOne\n\n01:00:01.000 --> 01:00:02.000\nOne\n\n");
+
+    // The first part's unreadable for now: the header, and read again later.
+    fake.unreadable_subtitles.lock().unwrap().push("cd1.mkv".into());
+    let stuck = s.playback.subtitles_on(&played.key, SubtitlesAt::default()).await.unwrap();
+    assert_eq!(
+        (stuck.text.as_str(), stuck.next, stuck.complete, stuck.failed),
+        ("WEBVTT\n\n", SubtitlesAt::default(), false, true)
+    );
+    // Read past it, the second part's follow.
+    let past = s.playback.subtitles_on(&played.key, SubtitlesAt { part: 1, bytes: 0 }).await.unwrap();
+    assert_eq!((past.text.as_str(), past.complete), ("\n01:00:01.000 --> 01:00:02.000\nOne\n\n", true));
 }
 
 #[tokio::test]

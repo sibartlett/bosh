@@ -239,6 +239,20 @@ pub(crate) async fn parent_of(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) ->
     Ok(counts.get(&id).is_some_and(|n| *n > 0).then_some(Parent::Person(id)))
 }
 
+/// Of the movies, shows and episodes named by `ids`, those the catalog's
+/// query keeps for `q`'s filters (`Genres`, `PersonIds` and the like,
+/// which only it answers).
+pub(crate) async fn named_kept(jellyfin: &Jellyfin, caller: &Caller, q: &Q, ids: &[Uuid]) -> JfResult<HashSet<Uuid>> {
+    let Some(mut query) = works_query(jellyfin, caller, q, vec!["movie", "show", "episode"], None, None).await? else {
+        return Ok(HashSet::new());
+    };
+    query.only = Some(ids.to_vec());
+    query.offset = 0;
+    query.limit = catalog::QUERIED_AT_MOST;
+    let page = jellyfin.inner.catalog.query_works(&caller.limits.access, &query).await?;
+    Ok(page.items.into_iter().map(|w| w.id).collect())
+}
+
 /// The catalog's query for what `q` asks of `kinds` in `libraries` (every
 /// one seen for `None`) and `parent`; `None` when it can keep nothing: a
 /// filter the catalog has no data for (`IsKids`, `IsNews`, `IsSports`,
@@ -311,6 +325,7 @@ async fn works_query(
         name_before: q.get("NameLessThan").map(str::to_lowercase),
         name_from: q.get("NameStartsWithOrGreater").map(str::to_lowercase),
         except: ids("ExcludeItemIds").into_iter().take(EXCLUDED_AT_MOST).collect(),
+        only: None,
         search: q.get("SearchTerm").map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty()),
         profile: Some(caller.token.profile),
         sort,

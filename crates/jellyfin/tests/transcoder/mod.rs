@@ -15,8 +15,8 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use transcoder_api::{
-    API_VERSION, Capabilities, ErrorBody, JobCreated, JobRequest, Limits, SUBTITLES_COMPLETE_HEADER, SubtitleRequest,
-    TranscoderInfo, VideoPlan,
+    API_VERSION, Capabilities, ErrorBody, JobCreated, JobRequest, Limits, SUBTITLES_AFTER_HEADER,
+    SUBTITLES_COMPLETE_HEADER, SubtitleRequest, TranscoderInfo, VideoPlan,
 };
 
 pub const TOKEN: &str = "fake-transcoder-token";
@@ -150,7 +150,8 @@ async fn hold(headers: HeaderMap) -> Response {
 }
 
 /// A file's track 2 (the first time asked, partly read: its first cue
-/// only), or a subtitle file beside it (`.srt`), whole.
+/// only; then past what was read, as asked), or a subtitle file beside it
+/// (`.srt`), whole.
 async fn subtitles(State(fake): State<Fake>, headers: HeaderMap, Json(request): Json<SubtitleRequest>) -> Response {
     if !allows(&headers) {
         return error(StatusCode::UNAUTHORIZED, "unauthorized");
@@ -161,7 +162,8 @@ async fn subtitles(State(fake): State<Fake>, headers: HeaderMap, Json(request): 
         asked.push(request.clone());
         before
     };
-    let vtt = "WEBVTT\n\n00:00.000 --> 00:01.000\nHello\n";
+    // Whole cues, as the transcoder reads them out.
+    let vtt = "WEBVTT\n\n00:00.000 --> 00:01.000\nHello\n\n";
     if request.stream_index.is_none() && request.path.ends_with(".srt") {
         return ([("content-type", "text/vtt"), (SUBTITLES_COMPLETE_HEADER, "1")], format!("{vtt}\nBonjour\n"))
             .into_response();
@@ -172,6 +174,13 @@ async fn subtitles(State(fake): State<Fake>, headers: HeaderMap, Json(request): 
     if request.partial && !asked_before {
         return ([("content-type", "text/vtt"), (SUBTITLES_COMPLETE_HEADER, "0")], vtt.to_owned()).into_response();
     }
-    let whole = format!("{vtt}\n00:02.000 --> 00:03.000\nGoodbye\n");
+    let whole = format!("{vtt}00:02.000 --> 00:03.000\nGoodbye\n");
+    if request.partial {
+        // Past what was read before, as asked.
+        let after = usize::try_from(request.after).unwrap_or(usize::MAX).min(whole.len());
+        let said = request.after.to_string();
+        let headers = [("content-type", "text/vtt"), (SUBTITLES_COMPLETE_HEADER, "1"), (SUBTITLES_AFTER_HEADER, &said)];
+        return (headers, whole[after..].to_owned()).into_response();
+    }
     ([("content-type", "text/vtt"), (SUBTITLES_COMPLETE_HEADER, "1")], whole).into_response()
 }

@@ -100,3 +100,33 @@ test("Turned on, the page follows discovery until it answers", async () => {
   start("/settings/other-apps");
   expect(await screen.findByText("Another program has UDP port 7359.", undefined, { timeout: 3000 })).toBeTruthy();
 });
+
+test("Stuck catching up, the page asks each second for half a minute, then each half minute", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    let asked = 0;
+    serve({
+      "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+      "GET /api/v1/me": () => ({ status: 200, body: me }),
+      "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
+      // On, but discovery never catches up: its setting can't be read.
+      "GET /api/v1/other-apps/settings": () => {
+        asked += 1;
+        return { status: 200, body: { quick_connect: true, discovery: true, discovery_state: "off" } };
+      },
+    });
+    start("/settings/other-apps");
+    await waitFor(() => expect(asked).toBe(1));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(asked).toBeGreaterThanOrEqual(9);
+    await vi.advanceTimersByTimeAsync(25_000);
+    const quick = asked;
+    expect(quick).toBeGreaterThanOrEqual(25);
+    // A minute on: twice more, not sixty.
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(asked - quick).toBeGreaterThanOrEqual(1);
+    expect(asked - quick).toBeLessThanOrEqual(3);
+  } finally {
+    vi.useRealTimers();
+  }
+});

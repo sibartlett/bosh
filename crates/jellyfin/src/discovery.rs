@@ -40,7 +40,7 @@ const DATAGRAM_AT_MOST: usize = 512;
 /// How often a port another program has is tried again.
 const RETRY_EVERY: Duration = Duration::from_secs(60);
 /// How soon a setting that couldn't be read is read again.
-const READ_AGAIN_AFTER: Duration = Duration::from_secs(5);
+pub const READ_AGAIN_AFTER: Duration = Duration::from_secs(5);
 /// How long an answer may take (reading the server's name, finding its
 /// address): past it, the question goes unanswered.
 const ANSWER_WITHIN: Duration = Duration::from_secs(2);
@@ -53,6 +53,11 @@ const ALL_PER_SECOND: u64 = 5;
 /// second.
 const SOURCE_BURST: u64 = 3;
 const SOURCE_PER_SECOND: u64 = 1;
+/// Ways back to an app looked for (each a socket bound and connected), for
+/// answers or questions that get none: at most this many at once, then
+/// this many a second.
+const LOOKUP_BURST: u64 = 20;
+const LOOKUP_PER_SECOND: u64 = 10;
 /// Addresses whose answers are counted at most. Past it, addresses whose
 /// allowance is whole again are forgotten, and a new one waits if none is.
 const SOURCES_AT_MOST: usize = 256;
@@ -67,6 +72,13 @@ pub struct Options {
     pub http: SocketAddr,
     /// Whether a sender is on the local network, and so answered.
     pub local: fn(IpAddr) -> bool,
+    /// Whether HTTP's socket, on an IPv6 address, takes IPv6 alone
+    /// (`IPV6_V6ONLY`): then `[::]` takes no IPv4, and apps asking over
+    /// IPv4 couldn't reach it. Read with [`ipv6_only`].
+    pub ipv6_only: bool,
+    /// How soon a setting that couldn't be read is read again:
+    /// [`READ_AGAIN_AFTER`], or less in tests.
+    pub read_again_after: Duration,
 }
 
 impl Options {
@@ -74,8 +86,22 @@ impl Options {
     /// it (`playback::network::home`: private, link-local, unique-local
     /// and loopback addresses), for a server listening at `http`.
     pub fn new(http: SocketAddr) -> Self {
-        Self { port: PORT, http, local: playback::network::home }
+        Self {
+            port: PORT,
+            http,
+            local: playback::network::home,
+            ipv6_only: cfg!(windows),
+            read_again_after: READ_AGAIN_AFTER,
+        }
     }
+}
+
+/// Whether `listener` takes IPv6 alone (`IPV6_V6ONLY`), as the system
+/// set it: on by default on Windows, and on Linux with
+/// `net.ipv6.bindv6only=1`. False for an IPv4 socket, or one that can't
+/// say (then taken as both, as most systems' `[::]` is).
+pub fn ipv6_only(listener: &tokio::net::TcpListener) -> bool {
+    listener.local_addr().is_ok_and(|at| at.is_ipv6()) && socket2::SockRef::from(listener).only_v6().unwrap_or(false)
 }
 
 /// Whether discovery is answering.
@@ -130,7 +156,7 @@ impl Jellyfin {
     }
 
     async fn discover(self, options: Options, listening: watch::Sender<Listening>) {
-        let Some(at) = listen_address(options.http, options.port) else {
+        let Some(at) = listen_address(options.http, options.port, options.ipv6_only) else {
             tracing::info!(
                 http = %options.http,
                 "Jellyfin apps can't find this server by themselves: they look over IPv4, and it listens on an \
@@ -193,7 +219,7 @@ impl Jellyfin {
             // A setting that couldn't be read is read again soon; a port
             // that couldn't be listened on, now and then.
             let again_after = if read.is_err() {
-                Some(READ_AGAIN_AFTER)
+                Some(options.read_again_after)
             } else if on && socket.is_none() {
                 Some(RETRY_EVERY)
             } else {
@@ -261,14 +287,25 @@ impl Jellyfin {
         if !(options.local)(from.ip()) || !is_question(datagram) {
             return;
         }
-        if !limits.allow(from.ip(), self.inner.context.clock().elapsed()) {
+        if !limits.may(from.ip(), self.inner.context.clock().elapsed()) {
             tracing::debug!(%from, "a Jellyfin app looking for servers wasn't answered: too many questions");
             return;
         }
+        // Finding the way back is limited of itself, so questions that get
+        // no answer can't have it done without end.
+        if !limits.may_look(self.inner.context.clock().elapsed()) {
+            tracing::debug!(%from, "a Jellyfin app looking for servers wasn't answered: too many ways back looked for");
+            return;
+        }
+        // Counted for everyone only once there's an answer: a question with
+        // none spends its own address's allowance alone, so one address
+        // can't use up everyone's lookups.
         let Some(host) = host_for(options.http, from).await else {
             tracing::debug!(%from, "a Jellyfin app looking for servers wasn't answered: no address it can reach");
+            limits.spend_source(from.ip());
             return;
         };
+        limits.spend(from.ip());
         let answer = Answer {
             address: format!("http://{}", SocketAddr::new(host, options.http.port())),
             id: self.server_id(),
@@ -300,12 +337,13 @@ struct Answer {
 /// every IPv4 address, as broadcasts reach only a socket on every address
 /// (on Linux), and the answer names the server's own; or the loopback
 /// address alone, for a server listening there alone. None for an IPv6
-/// address alone, which apps asking over IPv4 couldn't reach; on Windows
-/// that's every IPv6 address too (`[::]`), whose sockets take no IPv4.
-fn listen_address(http: SocketAddr, port: u16) -> Option<SocketAddr> {
+/// address alone, which apps asking over IPv4 couldn't reach; that's every
+/// IPv6 address too (`[::]`) on a socket that takes IPv6 alone
+/// (`ipv6_only`: Windows', and Linux's with `bindv6only`).
+fn listen_address(http: SocketAddr, port: u16, ipv6_only: bool) -> Option<SocketAddr> {
     match http.ip().to_canonical() {
         IpAddr::V4(ip) if ip.is_loopback() => Some(SocketAddr::new(IpAddr::V4(ip), port)),
-        IpAddr::V6(ip) if !ip.is_unspecified() || cfg!(windows) => None,
+        IpAddr::V6(ip) if !ip.is_unspecified() || ipv6_only => None,
         _ => Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), port)),
     }
 }
@@ -384,6 +422,7 @@ async fn route_from(to: SocketAddr) -> Option<IpAddr> {
 struct Limits {
     all: Option<Bucket>,
     sources: HashMap<IpAddr, Bucket>,
+    lookups: Option<Bucket>,
 }
 
 #[derive(Clone, Copy)]
@@ -420,7 +459,18 @@ impl Bucket {
 
 impl Limits {
     /// Whether `source` may be answered at `now`; if so, counted.
+    #[cfg(test)]
     fn allow(&mut self, source: IpAddr, now: Duration) -> bool {
+        let may = self.may(source, now);
+        if may {
+            self.spend(source);
+        }
+        may
+    }
+
+    /// Whether `source` may be answered at `now`: [`Limits::spend`] counts
+    /// the answer once it's sent.
+    fn may(&mut self, source: IpAddr, now: Duration) -> bool {
         let all = self.all.get_or_insert(Bucket::full(ALL_BURST, now));
         all.fill(now, ALL_BURST, ALL_PER_SECOND);
         if !all.has_one() {
@@ -437,14 +487,35 @@ impl Limits {
         }
         let bucket = self.sources.entry(source).or_insert(Bucket::full(SOURCE_BURST, now));
         bucket.fill(now, SOURCE_BURST, SOURCE_PER_SECOND);
+        bucket.has_one()
+    }
+
+    /// Whether the way back to an app may be looked for at `now`; if so,
+    /// counted.
+    fn may_look(&mut self, now: Duration) -> bool {
+        let bucket = self.lookups.get_or_insert(Bucket::full(LOOKUP_BURST, now));
+        bucket.fill(now, LOOKUP_BURST, LOOKUP_PER_SECOND);
         if !bucket.has_one() {
             return false;
         }
         bucket.tokens -= 1000;
-        if let Some(all) = &mut self.all {
-            all.tokens -= 1000;
-        }
         true
+    }
+
+    /// Counts a question from `source` that got no answer: its own
+    /// allowance alone.
+    fn spend_source(&mut self, source: IpAddr) {
+        if let Some(bucket) = self.sources.get_mut(&source) {
+            bucket.tokens = bucket.tokens.saturating_sub(1000);
+        }
+    }
+
+    /// Counts an answer to `source`, which [`Limits::may`] allowed.
+    fn spend(&mut self, source: IpAddr) {
+        self.spend_source(source);
+        if let Some(all) = &mut self.all {
+            all.tokens = all.tokens.saturating_sub(1000);
+        }
     }
 }
 
@@ -465,10 +536,12 @@ mod tests {
 
     #[test]
     fn where_it_listens() {
-        let at = |http: &str| listen_address(http.parse().unwrap(), PORT);
+        let at = |http: &str| listen_address(http.parse().unwrap(), PORT, false);
         assert_eq!(at("0.0.0.0:2674"), Some("0.0.0.0:7359".parse().unwrap()));
-        let every_ipv6 = if cfg!(windows) { None } else { Some("0.0.0.0:7359".parse().unwrap()) };
-        assert_eq!(at("[::]:2674"), every_ipv6, "on Windows, IPv6 alone");
+        assert_eq!(at("[::]:2674"), Some("0.0.0.0:7359".parse().unwrap()), "both");
+        assert_eq!(listen_address("[::]:2674".parse().unwrap(), PORT, true), None, "IPv6 alone");
+        let ipv4 = listen_address("0.0.0.0:2674".parse().unwrap(), PORT, true);
+        assert_eq!(ipv4, Some("0.0.0.0:7359".parse().unwrap()), "IPv6 alone says nothing of IPv4");
         assert_eq!(at("[::ffff:127.0.0.1]:2674"), Some("127.0.0.1:7359".parse().unwrap()));
         assert_eq!(at("192.168.1.10:2674"), Some("0.0.0.0:7359".parse().unwrap()));
         assert_eq!(at("127.0.0.1:2674"), Some("127.0.0.1:7359".parse().unwrap()));
@@ -538,6 +611,45 @@ mod tests {
         let later = start + Duration::from_secs(10);
         let others = (0..20u8).filter(|n| limits.allow(IpAddr::V4(Ipv4Addr::new(10, 0, 0, *n)), later)).count();
         assert_eq!(others, 10, "everyone else's burst is whole again");
+    }
+
+    #[test]
+    fn a_question_not_answered_spends_nothing() {
+        let mut limits = Limits::default();
+        let one: IpAddr = "192.168.1.20".parse().unwrap();
+        let start = Duration::from_secs(100);
+        // Asked often, with no address to answer with: its own allowance
+        // alone is counted, never everyone's.
+        let unanswered = (0..20)
+            .filter(|_| {
+                limits.may(one, start) && {
+                    limits.spend_source(one);
+                    true
+                }
+            })
+            .count();
+        assert_eq!(unanswered, 3);
+        let others = (0..20u8).filter(|n| limits.allow(IpAddr::V4(Ipv4Addr::new(10, 0, 0, *n)), start)).count();
+        assert_eq!(others, 10, "everyone's burst is whole");
+        // Looking for the way back is limited of itself.
+        assert_eq!((0..40).filter(|_| limits.may_look(start)).count(), 20);
+        assert!(limits.may_look(start + Duration::from_millis(100)), "ten a second");
+    }
+
+    #[tokio::test]
+    async fn a_listener_says_whether_it_takes_ipv6_alone() {
+        let ipv4 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        assert!(!ipv6_only(&ipv4));
+        let socket = socket2::Socket::new(socket2::Domain::IPV6, socket2::Type::STREAM, None).unwrap();
+        let Ok(()) = socket.set_only_v6(true) else { return };
+        // Hosts without IPv6 can't bind it.
+        if socket.bind(&"[::1]:0".parse::<SocketAddr>().unwrap().into()).is_err() {
+            return;
+        }
+        socket.listen(1).unwrap();
+        socket.set_nonblocking(true).unwrap();
+        let alone = tokio::net::TcpListener::from_std(socket.into()).unwrap();
+        assert!(ipv6_only(&alone));
     }
 
     #[test]

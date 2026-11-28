@@ -951,9 +951,34 @@ async fn swiftfin_plays_with_subtitles_after_its_bitrate_test() {
     assert_eq!(vtt.status(), StatusCode::OK);
     assert_eq!(vtt.headers()["content-type"], "text/vtt; charset=utf-8");
     assert!(String::from_utf8(bytes(vtt).await).unwrap().contains("Bonjour"));
+    // As SubRip and ASS too, and from a place, as Jellyfin gives them:
+    // cues over before it left out, the rest moved back by it.
+    let srt = s.send(Method::GET, &url.replace("Stream.vtt", "Stream.srt"), None, None).await;
+    assert_eq!(srt.headers()["content-type"], "application/x-subrip; charset=utf-8");
+    let srt = String::from_utf8(bytes(srt).await).unwrap();
+    assert!(srt.starts_with("1\r\n00:00:00,000 --> 00:00:01,000\r\nHello\r\n\r\n"), "{srt}");
+    let ass = s.send(Method::GET, &url.replace("Stream.vtt", "Stream.ass"), None, None).await;
+    assert_eq!(ass.headers()["content-type"], "text/x-ssa; charset=utf-8");
+    let ass = String::from_utf8(bytes(ass).await).unwrap();
+    assert!(
+        ass.starts_with("[Script Info]") && ass.contains("Dialogue: 0,0:00:00.00,0:00:01.00,Default,,0,0,0,,Hello")
+    );
+    let half_a_second = url.replace("/0/", &format!("/{}/", 500 * TICKS_PER_MS));
+    let later = String::from_utf8(bytes(s.send(Method::GET, &half_a_second, None, None).await).await).unwrap();
+    assert!(later.starts_with("WEBVTT\n\n00:00:00.000 --> 00:00:00.500\nHello"), "{later}");
+    let past = url.replace("/0/", &format!("/{}/", 1000 * TICKS_PER_MS));
+    let past = String::from_utf8(bytes(s.send(Method::GET, &past, None, None).await).await).unwrap();
+    assert!(!past.contains("Hello"), "over before it: {past}");
+    let kept = format!("{half_a_second}?copyTimestamps=true");
+    let kept = String::from_utf8(bytes(s.send(Method::GET, &kept, None, None).await).await).unwrap();
+    assert!(kept.contains("00:00:00.000 --> 00:00:01.000\nHello"), "times kept: {kept}");
+    let short = format!("{}?startPositionTicks={}", url.replace("/0/Stream.vtt", "/Stream.srt"), 500 * TICKS_PER_MS);
+    let short = String::from_utf8(bytes(s.send(Method::GET, &short, None, None).await).await).unwrap();
+    assert!(short.starts_with("1\r\n00:00:00,000 --> 00:00:00,500\r\n"), "{short}");
     for gone in [
-        url.replace("Stream.vtt", "Stream.srt"),
-        url.replace("/0/", "/10000/"),
+        url.replace("Stream.vtt", "Stream.ttml"),
+        url.replace("/0/", "/soon/"),
+        url.replace("/0/", "/-1/"),
         format!("/Videos/{}/{source_id}/Subtitles/2/0/Stream.vtt", hex(first)),
     ] {
         assert_eq!(s.send(Method::GET, &gone, None, None).await.status(), StatusCode::NOT_FOUND, "{gone}");
@@ -1088,6 +1113,20 @@ async fn swiftfin_filters_sorts_and_searches_a_library() {
         ("audioLanguages=jpn", &[]),
     ] {
         assert_eq!(names(&s.items(&token, &shows(filter)).await), expected, "{filter}");
+    }
+
+    // Works named by `Ids` are kept by the filters only the catalog's query
+    // answers, as it keeps them.
+    let named = |filter: &str| format!("/Items?ids={},{}&sortBy=SortName&{filter}", hex(severance), hex(bluey));
+    for (filter, expected) in [
+        ("genres=Drama", &["Severance"][..]),
+        (&format!("genreIds={drama}"), &["Severance"]),
+        ("genres=Drama|Animation", &["Bluey", "Severance"]),
+        ("tags=Office", &["Severance"]),
+        ("genres=Western", &[]),
+        ("", &["Bluey", "Severance"]),
+    ] {
+        assert_eq!(names(&s.items(&token, &named(filter)).await), expected, "ids and {filter}");
     }
 
     // Counts: a double file's second episode isn't one, and a count alone

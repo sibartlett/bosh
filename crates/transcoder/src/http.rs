@@ -20,8 +20,8 @@ use tokio_util::io::ReaderStream;
 use transcoder_api::{
     BitrateChanged, BitrateRequest, ConversionStatus, CoverRequest, FileContainer, Fingerprint, FingerprintRequest,
     Frames, FramesRequest, HoldRequest, JobCreated, JobRequest, JobStatus, KeyframesRequest, MediaInfo,
-    PrefetchRequest, Prefetched, ProbeRequest, SUBTITLES_COMPLETE_HEADER, SubtitleRequest, TOKEN_ENV, ThumbnailRequest,
-    TranscoderInfo, TranscoderStatus, TrickplayInfo, TrickplayRequest,
+    PrefetchRequest, Prefetched, ProbeRequest, SUBTITLES_AFTER_HEADER, SUBTITLES_COMPLETE_HEADER, SubtitleRequest,
+    TOKEN_ENV, ThumbnailRequest, TranscoderInfo, TranscoderStatus, TrickplayInfo, TrickplayRequest,
 };
 
 use crate::convert::Conversions;
@@ -321,11 +321,13 @@ async fn cover(State(state): Shared, Json(req): Json<CoverRequest>) -> ApiResult
 async fn subtitles(State(state): Shared, Json(req): Json<SubtitleRequest>) -> ApiResult<Response> {
     if let (true, Some(index)) = (req.partial, req.stream_index) {
         let (text, complete) = state.extractor.subtitle_so_far(&req.path, index, Duration::from_secs(2)).await?;
+        let text = past(text, req.after)?;
         let complete = if complete { "1" } else { "0" };
         return Ok((
             [
-                (header::CONTENT_TYPE, "text/vtt; charset=utf-8"),
-                (HeaderName::from_static(SUBTITLES_COMPLETE_HEADER), complete),
+                (header::CONTENT_TYPE, "text/vtt; charset=utf-8".to_owned()),
+                (HeaderName::from_static(SUBTITLES_COMPLETE_HEADER), complete.to_owned()),
+                (HeaderName::from_static(SUBTITLES_AFTER_HEADER), req.after.to_string()),
             ],
             text,
         )
@@ -333,6 +335,23 @@ async fn subtitles(State(state): Shared, Json(req): Json<SubtitleRequest>) -> Ap
     }
     let text = state.extractor.subtitle(&req.path, req.stream_index).await?;
     Ok(([(header::CONTENT_TYPE, "text/vtt; charset=utf-8")], text).into_response())
+}
+
+/// WebVTT past its first `after` bytes, which must end a cue (or be
+/// none): those an earlier answer gave.
+fn past(mut text: String, after: u64) -> ApiResult<String> {
+    // Not there (the text was read again from the start, say): a conflict,
+    // which the caller asks again later.
+    let Ok(after) = usize::try_from(after) else {
+        return Err(ApiError::Conflict("the subtitles aren't that long".into()));
+    };
+    if after == 0 {
+        return Ok(text);
+    }
+    if after > text.len() || !text.is_char_boundary(after) || !text[..after].ends_with("\n\n") {
+        return Err(ApiError::Conflict("the subtitles read before don't end there".into()));
+    }
+    Ok(text.split_off(after))
 }
 
 async fn subtitles_matroska(State(state): Shared, Json(req): Json<SubtitleRequest>) -> ApiResult<Response> {
@@ -619,6 +638,19 @@ mod tests {
 
     use super::*;
     use crate::ffmpeg::Ffmpeg;
+
+    #[test]
+    fn subtitles_past_what_was_sent_start_after_a_cue() {
+        let text = "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nOne\n\n00:00:03.000 --> 00:00:04.000\nTwo\n\n";
+        assert_eq!(past(text.to_owned(), 0).unwrap(), text);
+        assert_eq!(past(text.to_owned(), 8).unwrap(), &text[8..]);
+        let first = text.find("00:00:03").unwrap();
+        assert_eq!(past(text.to_owned(), first as u64).unwrap(), "00:00:03.000 --> 00:00:04.000\nTwo\n\n");
+        assert_eq!(past(text.to_owned(), text.len() as u64).unwrap(), "");
+        for wrong in [3, 12, text.len() as u64 + 1, u64::MAX] {
+            assert!(matches!(past(text.to_owned(), wrong), Err(ApiError::Conflict(_))), "{wrong}");
+        }
+    }
 
     /// A transcoder whose FFmpeg is missing, on a free local port.
     async fn serve(dir: &std::path::Path, token: Option<&str>) -> SocketAddr {

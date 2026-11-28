@@ -37,7 +37,7 @@ use futures_util::{StreamExt, TryStreamExt};
 use i18n::Text;
 use playback::{
     Asked, Delivery, Limit, PlayError, PlayRequest, PlayState, Played, PlayedSubtitles, Report, StreamAnswer,
-    StreamError, SubtitlesAsked, Unplayable, Who,
+    StreamError, SubtitlesAsked, SubtitlesAt, Unplayable, Who,
 };
 use serde::Serialize;
 use sources_api::{Source, SourceError, SourcePath};
@@ -48,7 +48,7 @@ use crate::ids::{hex, parse, same};
 use crate::items::{MediaSource, TICKS_PER_MS, media_source};
 use crate::profile::{self, device_profile};
 use crate::sessions::{AppReport, AppReported};
-use crate::{Caller, Jellyfin, JfError, JfResult, MaybeCaller};
+use crate::{Caller, Jellyfin, JfError, JfResult, MaybeCaller, cues};
 
 /// Plays remembered at most; past that, the oldest are forgotten (their
 /// sessions have long ended).
@@ -76,6 +76,10 @@ const SUBTITLES_AT_MOST: usize = 16 * 1024 * 1024;
 const SUBTITLES_WAITED: u32 = 600;
 const SUBTITLES_READS: u32 = 3600;
 const SUBTITLES_EVERY: Duration = Duration::from_secs(1);
+/// Reads in a row a part of several can't be read in (five minutes, past a
+/// transcoder's restart) before its subtitles are passed over, so the next
+/// parts' show.
+const SUBTITLES_PART_FAILS: u32 = 300;
 
 pub(crate) fn routes() -> Router<Jellyfin> {
     // In two parts, each built in its own frame: Windows' main thread has
@@ -121,8 +125,6 @@ pub(crate) struct Play {
     /// a direct play started again.
     subtitles: Option<PlayedSubtitles>,
     shows: Vec<String>,
-    /// A copy of several parts, whose subtitles are joined from each's.
-    joined: bool,
     start_ms: i64,
     /// Where the last report put it.
     position_ms: i64,
@@ -304,7 +306,6 @@ async fn start(
         direct: played.method == playback::Method::Direct,
         subtitles: played.subtitles.clone(),
         shows,
-        joined: played.parts.len() > 1,
         start_ms: played.start_ms,
         position_ms: played.start_ms,
         paused: false,
@@ -1160,100 +1161,133 @@ async fn media_segments(_caller: Caller) -> Json<Segments> {
     Json(Segments { items: [], total_record_count: 0, start_index: 0 })
 }
 
-/// `/Videos/{id}/{mediaSourceId}/Subtitles/{index}/Stream.vtt`: the
+/// `/Videos/{id}/{mediaSourceId}/Subtitles/{index}/Stream.{format}`: the
 /// subtitles a play shows beside its stream, as `PlaybackInfo` gave their
-/// `DeliveryUrl`.
+/// `DeliveryUrl` (`vtt`), or as SubRip (`srt`) or ASS (`ass`), from
+/// `startPositionTicks` when it's said.
 async fn subtitles(
     State(jellyfin): State<Jellyfin>,
     caller: MaybeCaller,
     Path((id, source, index, file)): Path<(String, String, String, String)>,
+    q: Q,
     method: Method,
 ) -> JfResult<Response> {
-    subtitle_file(&jellyfin, caller, &id, &source, &index, &file, &method).await
+    let from = q.number("startPositionTicks").unwrap_or(0);
+    let asked = SubtitlesAsk { id: &id, source: &source, index: &index, file: &file, from, keep_times: keep_times(&q) };
+    subtitle_file(&jellyfin, caller, &asked, &method).await
 }
 
-/// The same, from a place (`{startTicks}`): only from the start, as the
-/// `DeliveryUrl` gives it.
+/// The same, from a place in the stream (`{startTicks}`).
 async fn subtitles_from(
     State(jellyfin): State<Jellyfin>,
     caller: MaybeCaller,
     Path((id, source, index, ticks, file)): Path<(String, String, String, String, String)>,
+    q: Q,
     method: Method,
 ) -> JfResult<Response> {
-    if ticks != "0" {
-        return Err(JfError::NotFound);
-    }
-    subtitle_file(&jellyfin, caller, &id, &source, &index, &file, &method).await
+    let from: i64 = ticks.parse().map_err(|_| JfError::NotFound)?;
+    let asked = SubtitlesAsk { id: &id, source: &source, index: &index, file: &file, from, keep_times: keep_times(&q) };
+    subtitle_file(&jellyfin, caller, &asked, &method).await
 }
 
-/// A play's subtitles beside its stream, whole, as WebVTT: the media
-/// source's id stands for the token it was given to, as it does for the
-/// stream. While the transcoder reads a track out, the cues read so far are
-/// sent and the rest follow as they're read (until
-/// [`SUBTITLES_WAITED`] reads bring none): apps load the file once. A
-/// copy of several parts has its parts' joined, each read out at once, so
-/// the cues of a later part come before an earlier one's yet to be read:
-/// those read are sent, and no more.
+/// Whether subtitles from a place keep their times (`copyTimestamps`), as
+/// Jellyfin's do, rather than start from it.
+fn keep_times(q: &Q) -> bool {
+    q.flag("copyTimestamps") == Some(true)
+}
+
+/// The subtitles asked for: the work, media source, track and file, and
+/// the place (ticks) they're from.
+struct SubtitlesAsk<'a> {
+    id: &'a str,
+    source: &'a str,
+    index: &'a str,
+    file: &'a str,
+    from: i64,
+    keep_times: bool,
+}
+
+/// A play's subtitles beside its stream, whole, in the format asked for:
+/// the media source's id stands for the token it was given to, as it does
+/// for the stream. While the transcoder reads a track out, the cues read so
+/// far are sent and the rest follow as they're read (until
+/// [`SUBTITLES_WAITED`] reads bring none): apps load the file once. A copy
+/// of several parts has its parts' read one after the other, so each part's
+/// follow the one before's.
 async fn subtitle_file(
     jellyfin: &Jellyfin,
     caller: MaybeCaller,
-    id: &str,
-    source: &str,
-    index: &str,
-    file: &str,
+    asked: &SubtitlesAsk<'_>,
     method: &Method,
 ) -> JfResult<Response> {
     // Paths are routed in lowercase.
-    if file != "stream.vtt" {
+    let format = cues::Format::of_file(asked.file).ok_or(JfError::NotFound)?;
+    if asked.from < 0 {
         return Err(JfError::NotFound);
     }
-    let work = parse(id).ok_or(JfError::NotFound)?;
-    let index: i64 = index.parse().map_err(|_| JfError::NotFound)?;
-    let (token, copy) = stream_caller(jellyfin, caller, Some(source), work).await?;
+    let work = parse(asked.id).ok_or(JfError::NotFound)?;
+    let index: i64 = asked.index.parse().map_err(|_| JfError::NotFound)?;
+    let (token, copy) = stream_caller(jellyfin, caller, Some(asked.source), work).await?;
     let play = jellyfin.plays().with_subtitles(token.id, work, copy, index).ok_or(JfError::NotFound)?;
     let playback = jellyfin.inner.playback.clone();
-    let (complete, length, body) = match playback.stream(&play.key, playback::SUBTITLES_FILE).await {
-        Ok(StreamAnswer::Subtitles { complete, length, body }) => (complete, length, body),
-        Ok(_) | Err(StreamError::NotFound | StreamError::Gone) => return Err(JfError::NotFound),
+    let first = match playback.subtitles_on(&play.key, SubtitlesAt::default()).await {
+        Ok(first) => first,
+        Err(StreamError::NotFound | StreamError::Gone) => return Err(JfError::NotFound),
         Err(StreamError::Unavailable(why)) => {
             tracing::warn!("a play's subtitles can't be read: {why}");
             return Err(JfError::Unavailable("play.streamNotMade".into()));
         }
     };
+    let mut writer = cues::Writer::new(format, asked.from / TICKS_PER_MS, asked.keep_times);
+    let mut text = writer.write(&first.text);
+    cut_to(&mut text, SUBTITLES_AT_MOST);
     let mut response = Response::new(HttpBody::empty());
     let headers = response.headers_mut();
-    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/vtt; charset=utf-8"));
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(format.content_type()));
+    if first.complete {
+        headers.insert(header::CONTENT_LENGTH, HeaderValue::from(text.len()));
+    }
     if *method == Method::HEAD {
-        let at_most = u64::try_from(SUBTITLES_AT_MOST).unwrap_or(u64::MAX);
-        if let Some(length) = length.filter(|l| complete && *l <= at_most) {
-            headers.insert(header::CONTENT_LENGTH, HeaderValue::from(length));
-        }
         return Ok(response);
     }
-    let first = read_at_most(body, SUBTITLES_AT_MOST).await?;
-    if !complete && play.joined {
-        tracing::warn!("a play's subtitles of several parts weren't all read yet: those read were sent");
-    }
-    if complete || play.joined {
-        headers.insert(header::CONTENT_LENGTH, HeaderValue::from(first.len()));
-        *response.body_mut() = HttpBody::from(first);
+    if first.complete {
+        *response.body_mut() = HttpBody::from(text);
         return Ok(response);
     }
-    let rest = Reading { playback, key: play.key, sent: first.clone(), idle: 0, reads: 0 };
-    let body = futures_util::stream::once(std::future::ready(Ok::<Bytes, io::Error>(Bytes::from(first))))
+    let sent = text.len();
+    let fails = u32::from(first.failed);
+    let rest = Reading { playback, key: play.key, at: first.next, writer, sent, idle: 0, reads: 0, fails };
+    let body = futures_util::stream::once(std::future::ready(Ok::<Bytes, io::Error>(Bytes::from(text))))
         .chain(futures_util::stream::unfold(Some(rest), read_on));
     *response.body_mut() = HttpBody::from_stream(body);
     Ok(response)
 }
 
-/// Subtitles being read out, as sent so far.
+/// `text` cut to `at_most` bytes, at a character, said in the log.
+fn cut_to(text: &mut String, at_most: usize) {
+    if text.len() > at_most {
+        tracing::warn!("a play's subtitles are longer than {at_most} bytes: the rest aren't sent");
+        let mut end = at_most;
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        text.truncate(end);
+    }
+}
+
+/// Subtitles being read out: where reading has got, and what's sent.
 struct Reading {
     playback: playback::Playback,
     key: String,
-    sent: Vec<u8>,
+    at: SubtitlesAt,
+    writer: cues::Writer,
+    /// The bytes sent.
+    sent: usize,
     /// Reads in a row that brought nothing new, and reads in all.
     idle: u32,
     reads: u32,
+    /// Reads in a row that stopped at a part that can't be read now.
+    fails: u32,
 }
 
 /// The cues read since those sent, once there are some; `None` once
@@ -1261,7 +1295,7 @@ struct Reading {
 async fn read_on(reading: Option<Reading>) -> Option<(Result<Bytes, io::Error>, Option<Reading>)> {
     let mut reading = reading?;
     loop {
-        if reading.sent.len() >= SUBTITLES_AT_MOST {
+        if reading.sent >= SUBTITLES_AT_MOST {
             return None;
         }
         if reading.idle >= SUBTITLES_WAITED || reading.reads >= SUBTITLES_READS {
@@ -1270,48 +1304,40 @@ async fn read_on(reading: Option<Reading>) -> Option<(Result<Bytes, io::Error>, 
         }
         reading.reads += 1;
         tokio::time::sleep(SUBTITLES_EVERY).await;
-        let (complete, body) = match reading.playback.stream(&reading.key, playback::SUBTITLES_FILE).await {
-            Ok(StreamAnswer::Subtitles { complete, body, .. }) => (complete, body),
-            // The session ended, or the transcoder went: what was sent stays.
-            _ => return None,
+        let read = match reading.playback.subtitles_on(&reading.key, reading.at).await {
+            Ok(read) => read,
+            // The transcoder can't read them now: asked again, as a read
+            // that brought nothing.
+            Err(StreamError::Unavailable(why)) => {
+                tracing::debug!("a play's subtitles can't be read on now: {why}");
+                reading.idle += 1;
+                continue;
+            }
+            // The session ended: what was sent stays.
+            Err(StreamError::NotFound | StreamError::Gone) => return None,
         };
-        let text = read_at_most(body, SUBTITLES_AT_MOST).await.ok()?;
-        // Read again from the start: what's new follows what was sent.
-        let Some(new) = text.strip_prefix(reading.sent.as_slice()) else {
-            tracing::warn!("a play's subtitles were read differently: those read first were sent");
-            return None;
-        };
-        let new = Bytes::copy_from_slice(new);
-        reading.idle = if new.is_empty() { reading.idle + 1 } else { 0 };
-        reading.sent = text;
-        if complete {
-            return Some((Ok(new), None));
+        // Reading moved on, though nothing may be sent of it yet (cues
+        // before the place asked for).
+        let moved = read.next != reading.at || !read.text.is_empty();
+        reading.at = read.next;
+        reading.fails = if read.failed { reading.fails + 1 } else { 0 };
+        if reading.fails >= SUBTITLES_PART_FAILS {
+            tracing::warn!(part = reading.at.part + 1, "a part's subtitles can't be read: the next part's are read");
+            reading.at = SubtitlesAt { part: reading.at.part + 1, bytes: 0 };
+            reading.fails = 0;
+        }
+        let mut new = reading.writer.write(&read.text);
+        cut_to(&mut new, SUBTITLES_AT_MOST - reading.sent);
+        // A part that can't be read is passed over by its own count.
+        reading.idle = if moved || read.failed { 0 } else { reading.idle + 1 };
+        reading.sent += new.len();
+        if read.complete {
+            return Some((Ok(Bytes::from(new)), None));
         }
         if !new.is_empty() {
-            return Some((Ok(new), Some(reading)));
+            return Some((Ok(Bytes::from(new)), Some(reading)));
         }
     }
-}
-
-/// A body's bytes, `at_most` of them.
-async fn read_at_most(
-    mut body: futures_util::stream::BoxStream<'static, Result<Bytes, io::Error>>,
-    at_most: usize,
-) -> JfResult<Vec<u8>> {
-    let mut read = Vec::new();
-    while let Some(chunk) = body.next().await {
-        let chunk = chunk.map_err(|err| {
-            tracing::warn!("a play's subtitles can't be read: {err}");
-            JfError::Unavailable("play.streamNotMade".into())
-        })?;
-        let room = at_most.saturating_sub(read.len());
-        read.extend_from_slice(&chunk[..chunk.len().min(room)]);
-        if read.len() >= at_most {
-            tracing::warn!("a play's subtitles are longer than {at_most} bytes: the rest aren't sent");
-            break;
-        }
-    }
-    Ok(read)
 }
 
 /// `/Playback/BitrateTest?size=`: `size` bytes (up to
@@ -1394,7 +1420,6 @@ mod tests {
             direct,
             subtitles: None,
             shows: Vec::new(),
-            joined: false,
             start_ms: 0,
             position_ms: 0,
             paused: false,

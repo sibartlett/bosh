@@ -24,6 +24,7 @@ struct Server {
     jellyfin: jellyfin::Jellyfin,
     accounts: accounts::Accounts,
     clock: Arc<ManualClock>,
+    db: db::Db,
 }
 
 async fn server() -> Server {
@@ -41,6 +42,7 @@ async fn server() -> Server {
         dir.path().join("cache/connections"),
     );
     let accounts = accounts::Accounts::new(context.clone(), db.clone());
+    let kept = db.clone();
     let catalog = catalog::Catalog::new(context.clone(), db.clone());
     let playback = playback::Playback::new(
         context.clone(),
@@ -60,7 +62,7 @@ async fn server() -> Server {
         &[5; 32],
         i18n::ServerLanguage::new(),
     );
-    Server { _dir: dir, jellyfin, accounts, clock }
+    Server { _dir: dir, jellyfin, accounts, clock, db: kept }
 }
 
 fn options(port: u16) -> Options {
@@ -274,4 +276,41 @@ async fn an_ipv6_address_alone_is_not_listened_for() {
     let s = server().await;
     let discovery = s.jellyfin.discovery(Options { port: 0, ..Options::new("[::1]:2674".parse().unwrap()) });
     until(&mut discovery.listening(), |l| *l == Listening::NotOnIpv4).await;
+}
+
+/// Runs `sql` on the server's database.
+async fn run(db: &db::Db, sql: &'static str) {
+    let mut tx = db.write().await.unwrap();
+    sqlx::query(sql).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// A setting that couldn't be read is read again a few seconds on, however
+/// many questions come meanwhile: they don't put the read off.
+#[tokio::test]
+async fn questions_dont_put_off_reading_the_setting_again() {
+    let s = server().await;
+    // The setting can't be read: discovery stays on, and reads it again soon.
+    run(&s.db, "ALTER TABLE jellyfin_settings RENAME TO jellyfin_settings_aside").await;
+    let discovery = s.jellyfin.discovery(Options { read_again_after: Duration::from_millis(250), ..options(0) });
+    let mut listening = discovery.listening();
+    let at = answering(&mut listening).await;
+    // It can be read again, and says off, though nothing says it changed.
+    run(&s.db, "ALTER TABLE jellyfin_settings_aside RENAME TO jellyfin_settings").await;
+    run(
+        &s.db,
+        "INSERT INTO jellyfin_settings (id, discovery) VALUES (1, 0) ON CONFLICT (id) DO UPDATE SET discovery = 0",
+    )
+    .await;
+
+    // Questions far more often than the read waits (a quarter of a second
+    // here): it's read again all the same, the wait never begun again.
+    let app = new_app().await;
+    let mut asked = 0;
+    while *listening.borrow() != Listening::Off {
+        assert!(asked < 100, "never read again: {:?}", *listening.borrow());
+        app.send_to(QUESTION, at).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        asked += 1;
+    }
 }

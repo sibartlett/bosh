@@ -11,6 +11,17 @@ use uuid::Uuid;
 
 use crate::{Access, Catalog, CatalogError, Library, WorkSummary};
 
+/// What changed in a library ([`Catalog::library_changes`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LibraryChanges {
+    /// New to it.
+    pub added: Vec<Uuid>,
+    /// Changed, or with a copy that changed.
+    pub updated: Vec<Uuid>,
+    /// Whether more changed than are listed.
+    pub more: bool,
+}
+
 impl Catalog {
     /// `library`'s top-level works (movies, shows…) that `access` sees,
     /// the latest to arrive first: the built-in Recently Added's rule.
@@ -177,6 +188,68 @@ impl Catalog {
         .into_iter()
         .map(|row| Library { id: row.id, name: row.name, kind: row.kind })
         .collect())
+    }
+
+    /// The catalog's change counter now (catalog.md#changes): what
+    /// [`Catalog::library_changes`] counts from.
+    pub async fn change_number(&self) -> Result<i64, CatalogError> {
+        Ok(sqlx::query_scalar!(r#"SELECT value AS "value!: i64" FROM catalog_seq WHERE id = 1"#)
+            .fetch_optional(self.db.read())
+            .await?
+            .unwrap_or(0))
+    }
+
+    /// The movies, shows, seasons and episodes in `library` that `access`
+    /// sees and that changed after change `since` (they, or a copy of
+    /// theirs), the latest first, `at_most` of them: those that first had a
+    /// copy here at `added_since` (ms) or after are added (a show or a
+    /// season: its first copy anywhere), the rest updated.
+    /// What left the library isn't kept, so isn't among them. `more` says
+    /// whether more changed.
+    pub async fn library_changes(
+        &self,
+        access: &Access,
+        library: Uuid,
+        since: i64,
+        added_since: i64,
+        at_most: u32,
+    ) -> Result<LibraryChanges, CatalogError> {
+        let rules = access.rules_json();
+        let rows = sqlx::query!(
+            r#"SELECT w.id AS "id!: Uuid",
+                      -- New to this library: a movie's or an episode's first copy here; a show or a
+                      -- season (whose `added` here is its newest episode's) first had one at all.
+                      IFNULL(CASE WHEN w.kind IN ('movie', 'episode') THEN v.added ELSE w.added END >= ?3, 0)
+                          AS "added!: bool"
+               FROM library_works v JOIN works w ON w.id = v.work_id
+               WHERE v.library_id = ?1 AND w.kind IN ('movie', 'show', 'season', 'episode')
+                 AND (w.seq > ?2 OR EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id AND c.seq > ?2))
+                 AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
+               ORDER BY w.seq DESC, w.id
+               LIMIT ?5"#,
+            library,
+            since,
+            added_since,
+            rules,
+            // One more, to know whether there are more.
+            i64::from(at_most) + 1
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        let mut changes = LibraryChanges::default();
+        let listed = usize::try_from(at_most).unwrap_or(usize::MAX);
+        changes.more = rows.len() > listed;
+        for row in rows.into_iter().take(listed) {
+            if row.added { changes.added.push(row.id) } else { changes.updated.push(row.id) }
+        }
+        Ok(changes)
     }
 
     /// The libraries `access` sees, in the shared order.
