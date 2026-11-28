@@ -378,8 +378,9 @@ pub struct QueueUndo {
     /// Play shuffled's: what it replaced.
     replaced: Option<Replaced>,
     /// A queue kept for a device: whether it was quiet, and when it was
-    /// left, before.
-    kept: Option<(bool, Option<Duration>)>,
+    /// left, before; and when this change left it, so only its own is put
+    /// back.
+    kept: Option<(bool, Option<Duration>, Duration)>,
 }
 
 #[derive(Debug)]
@@ -500,7 +501,7 @@ impl Queues {
             // what it's sent to play: nothing to say.
             queue.quiet = true;
             queue.left = Some(now);
-            undo.kept = Some(was);
+            undo.kept = Some((was.0, was.1, now));
         }
         Ok(undo)
     }
@@ -1125,6 +1126,19 @@ impl Playback {
         Ok(undo)
     }
 
+    /// What a change put in (`undo`) was for a command that went
+    /// unanswered, which may or may not have played: it stays, and a queue
+    /// it made quiet for an idle device is said by its next session.
+    pub fn queue_unanswered(&self, undo: QueueUndo) {
+        let (Some(key), Some((_, _, set))) = (undo.key, undo.kept) else { return };
+        let mut state = self.queues();
+        if let Some(queue) =
+            state.queues.all.iter_mut().find(|q| q.key == key && q.session.is_none() && q.left == Some(set))
+        {
+            queue.quiet = false;
+        }
+    }
+
     /// Takes out again what a change put in (`undo`): the entries it added
     /// that are still there, and Play shuffled's queue put back if nothing
     /// changed it since.
@@ -1145,7 +1159,12 @@ impl Playback {
                     queue.next.len() != before
                 }
             };
-            if let Some((quiet, left)) = undo.kept.filter(|_| queue.session.is_none()) {
+            // Unless something since left it again (another add, a
+            // session that took it up and ended).
+            if let Some((quiet, left, set)) = undo.kept
+                && queue.session.is_none()
+                && queue.left == Some(set)
+            {
                 queue.quiet = quiet;
                 queue.left = left;
             }

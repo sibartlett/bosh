@@ -918,3 +918,36 @@ async fn a_kept_queue_hides_what_limits_changed_meanwhile_hide() {
     assert_eq!(summary.count, 1);
     assert_eq!(summary.first.map(|e| e.work), Some(brazil));
 }
+
+#[tokio::test]
+async fn an_idle_players_queue_is_said_unless_what_was_put_in_is_meant_to_be_quiet() {
+    let s = server().await;
+    let [alien, brazil, fargo, heat, ronin] = s.films[..] else { unreachable!() };
+    let device: Uuid = DEVICE.parse().unwrap();
+    let everything = catalog::Access::everything();
+    let add = |work: Uuid| {
+        let access = everything.clone();
+        let playback = s.playback.clone();
+        async move { playback.queue_for_device(SAM.profile, device, "Pixel", &[work], access, playback::At::Next).await }
+    };
+    let session = s.play(alien, json!({})).await["session"].as_str().unwrap().to_owned();
+    s.add(&session, &[brazil], "last").await;
+    s.report(&session, 1_000, json!({ "state": "stopped" })).await;
+
+    // One add taken out after another was made: the other's stays quiet.
+    let first = add(fargo).await.unwrap();
+    s.clock.advance(Duration::from_secs(1));
+    drop(add(heat).await.unwrap());
+    s.playback.queue_undo(first);
+    let played = s.play(alien, json!({})).await;
+    assert_eq!(played["queue_kept"], json!(null), "{played}");
+    let session = played["session"].as_str().unwrap().to_owned();
+    assert_eq!(next(&s.queue(&session).await), [heat, brazil]);
+
+    // Put in for a play the device never answered: it stays, and is said.
+    s.report(&session, 1_000, json!({ "state": "stopped" })).await;
+    let unanswered = add(ronin).await.unwrap();
+    s.playback.queue_unanswered(unanswered);
+    let played = s.play(alien, json!({})).await;
+    assert_eq!(played["queue_kept"], 3, "{played}");
+}
