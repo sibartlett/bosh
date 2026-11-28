@@ -388,12 +388,13 @@ impl Casting {
     /// none while casting is off or no device can reach the server.
     pub(crate) async fn sync_targets(&self) {
         let Some(targets) = self.inner.targets.get() else { return };
+        let read_at = self.state().owners_read;
         let owners = crate::store::owners(&self.inner.db).await;
         let on = self.state().casting == Some(true) && self.inner.listening.reachable();
         let now = self.now();
         let mut state = self.state();
         if let Ok(owners) = owners {
-            state.owners = owners.into_iter().collect();
+            set_owners(&mut state, read_at, owners);
         }
         let mut listed: Vec<Found> = if on { state.kept.listed(now) } else { Vec::new() };
         // A device a cast plays or starts on stays, however long since a
@@ -435,6 +436,25 @@ impl Casting {
 /// its address, say).
 fn same_device(a: &Found, b: &Found) -> bool {
     a.protocol == b.protocol && a.address.ip() == b.address.ip()
+}
+
+/// Keeps the household's accounts as read when `owners_read` was
+/// `read_at`, unless a change of owner was noted since (a read that began
+/// before it may be from before it): then the read that change began
+/// stands. Tells remotes of every device listed when they changed, as who
+/// reaches each did.
+pub(crate) fn set_owners(state: &mut State, read_at: u64, owners: Vec<Uuid>) {
+    if state.owners_read != read_at {
+        return;
+    }
+    let owners: HashSet<Uuid> = owners.into_iter().collect();
+    if owners == state.owners {
+        return;
+    }
+    state.owners = owners;
+    for (_, registration) in state.registered.values() {
+        registration.changed();
+    }
 }
 
 /// Tells remotes the device of `key` changed, if it's listed.

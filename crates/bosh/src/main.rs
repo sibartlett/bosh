@@ -292,7 +292,7 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         // What can change works' ratings, and so who may see them, outside
         // the API: sessions playing what that keeps out end
         // (accounts.md#limits).
-        let ratings_changes = (matcher.changes(), refresher.changes(), scanner.changes());
+        let ratings_changes = (matcher.changes(), refresher.changes(), scanner.changes(), scanner.nfos_written());
         let transcoders = playback::Transcoders::new();
         let prober = playback::Prober::new(catalog.clone(), connections.clone(), transcoders.clone());
         let playback = playback::Playback::new(
@@ -412,9 +412,14 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
                 ..cast::Options::new(cast::Listening { address: listen, loopback: false })
             },
         );
+        // A change of owner changes who reaches the devices at once
+        // (casting.md#who-may-cast): followed from before they're loaded,
+        // so none is missed between.
+        let owner_changes = accounts.owner_changes();
         if let Err(err) = casting.load().await {
             tracing::error!("casting's settings can't be read, so casting is off for now: {err}");
         }
+        casting.follow_owners(owner_changes);
         // Channels cast as viewers of Live TV's (casting.md#live-tv).
         casting.serve_live(tuning.clone());
         let api = api::Api::new(
@@ -858,12 +863,14 @@ async fn send_works_changes(
 
 /// Ends the sessions playing what their profile's limits no longer let
 /// through, once matching, a refresh or a scan has changed works (their
-/// ratings among them). Changes that come together are checked once.
+/// ratings among them): a scan as soon as it has written its NFOs, and
+/// again as it ends. Changes that come together are checked once.
 async fn end_what_ratings_keep_out(
-    (mut matched, mut refreshed, mut scanned): (
+    (mut matched, mut refreshed, mut scanned, mut nfos): (
         tokio::sync::mpsc::UnboundedReceiver<metadata::WorksChange>,
         tokio::sync::mpsc::UnboundedReceiver<metadata::WorksChange>,
         tokio::sync::mpsc::UnboundedReceiver<scan::ScanChange>,
+        tokio::sync::mpsc::UnboundedReceiver<scan::NfosWritten>,
     ),
     api: api::Api,
 ) {
@@ -871,11 +878,17 @@ async fn end_what_ratings_keep_out(
         tokio::select! {
             Some(_) = matched.recv() => {}
             Some(_) = refreshed.recv() => {}
-            // A scan's end: an NFO's rating may have changed.
+            // An NFO's rating may have changed.
+            Some(_) = nfos.recv() => {}
+            // A scan's end, however it ended.
             Some(change) = scanned.recv() => if change.running { continue },
             else => return,
         }
-        while matched.try_recv().is_ok() || refreshed.try_recv().is_ok() || scanned.try_recv().is_ok() {}
+        while matched.try_recv().is_ok()
+            || refreshed.try_recv().is_ok()
+            || scanned.try_recv().is_ok()
+            || nfos.try_recv().is_ok()
+        {}
         api.end_what_isnt_seen().await;
     }
 }

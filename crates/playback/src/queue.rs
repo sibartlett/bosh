@@ -24,7 +24,7 @@ use std::time::Duration;
 use catalog::{Access, ListKind, QueueTitle};
 use uuid::Uuid;
 
-use crate::sessions::{FORGOTTEN_AFTER, PlayError, Playback};
+use crate::sessions::{FORGOTTEN_AFTER, LimitsUnread, Playback};
 
 /// Entries Up next holds at most.
 pub const QUEUE_AT_MOST: usize = 500;
@@ -849,8 +849,9 @@ impl Playback {
             Ok(Some(access)) => Ok(access),
             Ok(None) if self.limits_are_read() => Ok(Access::everything()),
             Ok(None) => Ok(kept),
-            Err(PlayError::Catalog(err)) => Err(QueueError::Catalog(err)),
-            Err(_) => Err(QueueError::NotFound),
+            Err(LimitsUnread(err)) => Err(QueueError::Catalog(catalog::CatalogError::Db(sqlx::Error::Protocol(
+                format!("the profile's limits can't be read: {err}"),
+            )))),
         }
     }
 

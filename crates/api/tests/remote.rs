@@ -689,6 +689,57 @@ async fn a_client_that_keeps_on_past_its_pace_is_closed() {
 }
 
 #[tokio::test]
+async fn a_socket_asking_whether_its_tab_is_still_there_carries_on_meanwhile() {
+    let server = server().await;
+    let tab = Uuid::from_u128(700);
+    let hello_from_tab = json!({ "type": "hello", "device": Uuid::from_u128(99), "tab": tab, "can": ["pause"] });
+    let mut left = connect(&server, "sam").await;
+    next(&mut left).await;
+    say(&mut left, hello_from_tab.clone()).await;
+    let id = next_of(&mut left, "announced").await["id"].clone();
+
+    // The tab connects again; its first socket, never read, doesn't answer
+    // the ping for up to 2 s. Meanwhile the new socket is still told of
+    // what changes.
+    let mut again = connect(&server, "sam").await;
+    next(&mut again).await;
+    say(&mut again, hello_from_tab).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let mut other = connect(&server, "sam-too").await;
+    next(&mut other).await;
+    let other_id = hello(&mut other, "Kitchen").await;
+    let first = next(&mut again).await;
+    assert_eq!((first["type"].clone(), first["target"]["id"].clone()), (json!("target"), json!(other_id)), "{first}");
+    // Told before it's announced: then, no answer, it takes the tab's place.
+    assert_eq!(next_of(&mut again, "announced").await["id"], id);
+}
+
+#[tokio::test]
+async fn a_socket_that_closes_while_asking_takes_no_tabs_place() {
+    let server = server().await;
+    let tab = Uuid::from_u128(800);
+    let hello_from_tab = json!({ "type": "hello", "device": Uuid::from_u128(99), "tab": tab, "can": ["pause"] });
+    let mut left = connect(&server, "sam").await;
+    next(&mut left).await;
+    say(&mut left, hello_from_tab.clone()).await;
+    let id = next_of(&mut left, "announced").await["id"].clone();
+
+    // It asks whether the first socket, never read, is still there, and
+    // closes meanwhile: its close is seen, and it announces nothing.
+    let mut again = connect(&server, "sam").await;
+    next(&mut again).await;
+    say(&mut again, hello_from_tab).await;
+    again.close(None).await.unwrap();
+    drop(again);
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    let listed = server.api.targets().list(&targets::Who { account: SAM.account, profile: SAM.profile });
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].id.to_string(), id.as_str().unwrap(), "the first socket's still");
+    let closed = tokio::time::timeout(Duration::from_millis(300), next_of(&mut left, "never")).await;
+    assert!(closed.is_err(), "not replaced: {closed:?}");
+}
+
+#[tokio::test]
 async fn a_duplicated_tabs_copy_is_closed_to_come_back_as_its_own() {
     let server = server().await;
     let tab = Uuid::from_u128(600);

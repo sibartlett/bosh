@@ -32,7 +32,7 @@
 //! and Jellyfin apps join as targets of their own (the `jellyfin` crate's),
 //! listed and controlled here like any other.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -100,6 +100,9 @@ const STILL_THERE_WITHIN: Duration = Duration::from_secs(2);
 const CODE_AT_MOST: usize = 32;
 /// Messages a client may send in a burst, and a second after.
 const BURST: f64 = 40.0;
+/// The client's messages kept while a `hello` asks whether its tab's
+/// socket is still there; past this, the socket closes.
+const HELD_AT_MOST: usize = 128;
 const PER_SECOND: f64 = 20.0;
 /// Messages refused for the pace before the socket is closed. Each refusal
 /// counts one, and `REFUSALS_FORGIVEN` a second are taken off with time, so
@@ -714,7 +717,9 @@ struct Remote {
     headers: HeaderMap,
     viewer: Viewer,
     who: Who,
-    /// The language its refusals are in, chosen as it opened.
+    /// The language its refusals and targets' words are in, chosen as it
+    /// opened and again, as a request's is, as its session switches
+    /// profile.
     language: Lang,
     /// This client as a player, once it said `hello`.
     player: Option<(Registration, Arc<SocketPlayer>)>,
@@ -739,7 +744,20 @@ enum Next {
     /// Says this, then carries on.
     Say(Box<RemoteOut>),
     Close(u16, &'static str),
+    /// Asks the socket that announced this `hello`'s tab whether it's
+    /// still there, carrying on meanwhile, then announces it or closes.
+    Ask(Box<Asking>),
 }
+
+/// A `hello` whose tab's id is taken, waiting to learn whether the socket
+/// that took it is still there.
+struct Asking {
+    hello: Hello,
+    stable: Uuid,
+}
+
+/// Whether the socket that took a tab's id answered.
+type Answered = std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send>>;
 
 impl Next {
     fn say(out: RemoteOut) -> Self {
@@ -786,28 +804,52 @@ impl Remote {
         if !send(&mut socket, &first).await {
             return;
         }
+        // A `hello` asking whether its tab's socket is still there: the
+        // client's messages wait, in order, until it's known (`held`); the
+        // rest carries on, a close and pongs among it.
+        let mut asking: Option<(Box<Asking>, Answered)> = None;
+        let mut held: VecDeque<Message> = VecDeque::new();
         loop {
             let me = self.player.as_ref().map(|(_, player)| player.clone());
-            let next = tokio::select! {
+            let waiting = if asking.is_none() { held.pop_front() } else { None };
+            let next = if let Some(message) = waiting {
+                match self.heard_from_client(message, me.as_ref(), &commands, &mut answers).await {
+                    Some(next) => next,
+                    None => return,
+                }
+            } else {
+                tokio::select! {
+                answered = async {
+                    match asking.as_mut() {
+                        Some((_, answered)) => answered.await,
+                        None => std::future::pending().await,
+                    }
+                } => match asking.take() {
+                    // A live tab's: this is its copy, closed to come back as
+                    // a tab of its own.
+                    Some(_) if answered => Next::Close(CLOSE_REPLACED, "Another tab has this tab's id."),
+                    // The socket it would replace may have gone meanwhile:
+                    // then it replaces none, and counts as a new player.
+                    Some((pending, _)) => {
+                        let replacing = self.state.targets.taken(pending.stable);
+                        self.announce(pending.hello, pending.stable, replacing, &commands)
+                    }
+                    None => Next::Carry,
+                },
                 message = socket.recv() => match message {
-                    Some(Ok(message)) => {
+                    Some(Ok(message @ (Message::Text(_) | Message::Binary(_)))) if asking.is_some() => {
                         self.silent = 0;
-                        // Only a pong answers the ping that asks whether it's
-                        // still there: a message the page sent before it went
-                        // doesn't.
-                        if let Some(player) = me.as_ref().filter(|_| matches!(message, Message::Pong(_))) {
-                            player.heard.notify_waiters();
-                        }
-                        match message {
-                            Message::Text(text) => self.message(&text, &commands, &mut answers).await,
-                            Message::Binary(_) => self.paced(None).unwrap_or_else(|| {
-                                Next::say(RemoteOut::error(self.language, None, ErrorCode::BadRequest, "remote.notText"))
-                            }),
-                            Message::Close(_) => return,
-                            // Pings are answered by the socket itself.
-                            Message::Ping(_) | Message::Pong(_) => Next::Carry,
+                        if held.len() >= HELD_AT_MOST {
+                            Next::Close(CLOSE_POLICY, "Too many messages.")
+                        } else {
+                            held.push_back(message);
+                            Next::Carry
                         }
                     }
+                    Some(Ok(message)) => match self.heard_from_client(message, me.as_ref(), &commands, &mut answers).await {
+                        Some(next) => next,
+                        None => return,
+                    },
                     None | Some(Err(_)) => return,
                 },
                 // A command its sender gave up waiting for isn't sent: the
@@ -853,6 +895,7 @@ impl Remote {
                 }
                 _ = check.tick() => self.checked(&mut socket).await,
                 () = async { let _ = stopping.wait_for(|&stop| stop).await; } => Next::Close(CLOSE_GOING_AWAY, "The server is stopping."),
+                }
             };
             for out in std::mem::take(&mut self.outbox) {
                 if !send(&mut socket, &out).await {
@@ -873,8 +916,39 @@ impl Remote {
                     // Dropping the registration takes the player off the list.
                     return;
                 }
+                Next::Ask(pending) => {
+                    let targets = self.state.targets.clone();
+                    let stable = pending.stable;
+                    let answered: Answered = Box::pin(async move { targets.answers(stable, STILL_THERE_WITHIN).await });
+                    asking = Some((pending, answered));
+                }
             }
         }
+    }
+
+    /// What the client sent; `None` when it closed.
+    async fn heard_from_client(
+        &mut self,
+        message: Message,
+        me: Option<&Arc<SocketPlayer>>,
+        commands: &mpsc::Sender<(u64, Command)>,
+        answers: &mut JoinSet<RemoteOut>,
+    ) -> Option<Next> {
+        self.silent = 0;
+        // Only a pong answers the ping that asks whether it's still there:
+        // a message the page sent before it went doesn't.
+        if let Some(player) = me.filter(|_| matches!(message, Message::Pong(_))) {
+            player.heard.notify_waiters();
+        }
+        Some(match message {
+            Message::Text(text) => self.message(&text, commands, answers).await,
+            Message::Binary(_) => self.paced(None).unwrap_or_else(|| {
+                Next::say(RemoteOut::error(self.language, None, ErrorCode::BadRequest, "remote.notText"))
+            }),
+            Message::Close(_) => return None,
+            // Pings are answered by the socket itself.
+            Message::Ping(_) | Message::Pong(_) => Next::Carry,
+        })
     }
 
     /// Every target this client sees, noted as shown.
@@ -935,6 +1009,10 @@ impl Remote {
             Err(()) => Next::Carry,
             Ok(Some(now)) if now.account == self.viewer.account => {
                 if now.profile != self.viewer.profile {
+                    // Chosen again, as a request's is: it doesn't go by the
+                    // profile yet (`language::choose`), but follows it once
+                    // it does.
+                    self.language = crate::language::choose(&self.state, &self.headers).await;
                     self.switch(now);
                 }
                 self.viewer = now;
@@ -1018,7 +1096,7 @@ impl Remote {
                         system: code(system).as_deref().and_then(System::of),
                         can,
                     };
-                    self.hello(hello, commands).await
+                    self.hello(hello, commands)
                 }
                 close => close,
             },
@@ -1072,7 +1150,7 @@ impl Remote {
         }
     }
 
-    async fn hello(&mut self, hello: Hello, commands: &mpsc::Sender<(u64, Command)>) -> Next {
+    fn hello(&mut self, hello: Hello, commands: &mpsc::Sender<(u64, Command)>) -> Next {
         if self.player.is_some() {
             return Next::say(RemoteOut::error(self.language, None, ErrorCode::Conflict, "remote.alreadyAnnounced"));
         }
@@ -1081,13 +1159,25 @@ impl Remote {
         // duplicated tab), closed to come back as a tab of its own; one
         // that doesn't is one the tab left, and is replaced. Without a tab,
         // the device's id while it's free.
-        // The ask holds this socket's loop for up to STILL_THERE_WITHIN,
-        // once, and only when its tab's id is taken.
+        // The ask takes up to STILL_THERE_WITHIN, only when its tab's id is
+        // taken; the socket carries on meanwhile (`run`).
         let stable = player_id(self.who.account, hello.device, hello.tab);
-        let replacing = hello.tab.is_some() && self.state.targets.taken(stable);
-        if replacing && self.state.targets.answers(stable, STILL_THERE_WITHIN).await {
-            return Next::Close(CLOSE_REPLACED, "Another tab has this tab's id.");
+        if hello.tab.is_some() && self.state.targets.taken(stable) {
+            return Next::Ask(Box::new(Asking { hello, stable }));
         }
+        self.announce(hello, stable, false, commands)
+    }
+
+    /// Announces this client as a player under `stable`, or a new id
+    /// where it has no tab and the device's is taken; `replacing` the
+    /// socket its tab left.
+    fn announce(
+        &mut self,
+        hello: Hello,
+        stable: Uuid,
+        replacing: bool,
+        commands: &mpsc::Sender<(u64, Command)>,
+    ) -> Next {
         let players =
             self.state.targets.list(&self.who).iter().filter(|l| l.description.kind == TargetKind::Player).count();
         if players >= PLAYERS_AT_MOST && !replacing {

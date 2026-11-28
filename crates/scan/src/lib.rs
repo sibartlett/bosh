@@ -112,6 +112,15 @@ pub struct Scanned {
     pub stopped: bool,
 }
 
+/// A scan wrote what NFOs say (a work's rating among it), by its location
+/// and the location's library: told as they're written, before the scan
+/// reads pictures and ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NfosWritten {
+    pub library: Uuid,
+    pub location: Uuid,
+}
+
 /// A scan starting or ending, by its location and the location's library.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ScanChange {
@@ -162,14 +171,25 @@ impl Progresses {
 /// Who's told of scans' starts and ends. Each listener has its own queue,
 /// without a limit, so none misses an end however far behind it falls:
 /// a missed end would leave a scan running for good.
-#[derive(Default)]
-struct Listeners(std::sync::Mutex<Vec<tokio::sync::mpsc::UnboundedSender<ScanChange>>>);
+struct Listeners<T = ScanChange>(std::sync::Mutex<Vec<tokio::sync::mpsc::UnboundedSender<T>>>);
 
-impl Listeners {
-    fn send(&self, change: ScanChange) {
+impl<T> Default for Listeners<T> {
+    fn default() -> Self {
+        Self(std::sync::Mutex::default())
+    }
+}
+
+impl<T: Copy> Listeners<T> {
+    fn send(&self, change: T) {
         let mut listeners = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         // One that's gone is let go.
         listeners.retain(|listener| listener.send(change).is_ok());
+    }
+
+    fn listen(&self) -> tokio::sync::mpsc::UnboundedReceiver<T> {
+        let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
+        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(sender);
+        receiver
     }
 }
 
@@ -231,6 +251,8 @@ pub struct Scanner {
     /// read.
     blobs: Option<metadata::Blobs>,
     listeners: Listeners,
+    /// Told as a scan has written what NFOs say.
+    nfos_written: Listeners<NfosWritten>,
     progresses: Progresses,
 }
 
@@ -256,6 +278,7 @@ impl Scanner {
             follow_ups,
             blobs,
             listeners: Listeners::default(),
+            nfos_written: Listeners::default(),
             progresses: Progresses::default(),
         })
     }
@@ -292,9 +315,14 @@ impl Scanner {
     /// Each scan's start and end from now on, of the kinds of library
     /// scanned, in order, none missed.
     pub fn changes(&self) -> tokio::sync::mpsc::UnboundedReceiver<ScanChange> {
-        let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
-        self.listeners.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(sender);
-        receiver
+        self.listeners.listen()
+    }
+
+    /// Each time a scan has written what NFOs say from now on, as soon as
+    /// it has: a rating an NFO changed is checked against what plays then
+    /// (accounts.md#limits), not once the scan ends.
+    pub fn nfos_written(&self) -> tokio::sync::mpsc::UnboundedReceiver<NfosWritten> {
+        self.nfos_written.listen()
     }
 
     /// Queues the follow-ups of a scan of `location`, as new files' work:
@@ -645,8 +673,17 @@ impl Scanner {
                     Some(read) => (Some(&read.sidecar), read.fields.as_ref()),
                     None => (None, None),
                 };
-                self.catalog.set_nfo(file, nfo, fields, &name_of).await?;
+                // Those written before one fails are told of too.
+                if let Err(err) = self.catalog.set_nfo(file, nfo, fields, &name_of).await {
+                    if scanned.nfos > 0 {
+                        self.nfos_written.send(NfosWritten { library: target.library, location });
+                    }
+                    return Err(err.into());
+                }
                 scanned.nfos += 1;
+            }
+            if scanned.nfos > 0 {
+                self.nfos_written.send(NfosWritten { library: target.library, location });
             }
         }
 

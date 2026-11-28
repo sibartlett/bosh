@@ -1304,6 +1304,23 @@ async fn a_changed_nfo_is_read_again_and_a_gone_one_leaves_its_fields_to_provide
 }
 
 #[tokio::test]
+async fn a_scan_says_once_it_has_written_what_nfos_say() {
+    let s = setup().await;
+    let mut written = s.scanner.nfos_written();
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.scan().await;
+    assert!(written.try_recv().is_err(), "no NFO, nothing to say");
+
+    s.text("Heat (1995)/Heat (1995).nfo", HEAT_NFO, OLD);
+    assert_eq!(s.scan().await.nfos, 1);
+    assert_eq!(written.try_recv().unwrap(), scan::NfosWritten { library: s.library, location: s.location });
+    assert!(written.try_recv().is_err(), "once a scan");
+
+    s.scan().await;
+    assert!(written.try_recv().is_err(), "an NFO that didn't change isn't written again");
+}
+
+#[tokio::test]
 async fn a_gone_nfo_leaves_an_owners_own_work_its_names_title() {
     let s = setup().await;
     s.file("Heat (1995)/Heat (1995).mkv", 300_000);

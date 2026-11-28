@@ -819,6 +819,61 @@ async fn devices_are_the_households_targets_and_go_when_casting_does() {
     assert!(s.targets.list(&who(SAM)).is_empty());
 }
 
+#[tokio::test]
+async fn a_change_of_owner_changes_who_reaches_the_devices_at_once() {
+    let s = setup().await;
+    let (owner_changed, changes) = tokio::sync::watch::channel(());
+    s.casting.follow_owners(changes);
+    let tv = cast_device("127.0.0.1:8009".parse().unwrap(), "Chromecast");
+    s.sees(vec![tv.clone()]);
+    s.casting.devices().await.unwrap();
+    assert!(listed(&s, SAM, &tv).await.is_some());
+    assert!(listed(&s, FRIEND, &tv).await.is_none());
+    let mut told = s.targets.changes();
+
+    // The friend's account is handed the server.
+    let mut tx = s.casting.inner.db.write().await.unwrap();
+    for (profile, role) in [(SAM.profile, 2), (FRIEND.profile, 1)] {
+        sqlx::query("UPDATE profiles SET role = ?2 WHERE id = ?1")
+            .bind(profile)
+            .bind(role)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    owner_changed.send_replace(());
+    let id = crate::menu::target_id(&tv.key());
+    let changed = tokio::time::timeout(Duration::from_secs(5), told.recv()).await.unwrap().unwrap();
+    assert_eq!(changed, targets::Change::Changed(id), "remotes are told");
+    assert!(listed(&s, FRIEND, &tv).await.is_some(), "the new owner's account reaches it");
+    assert!(listed(&s, SAM, &tv).await.is_none());
+
+    // A read begun before a change noted since isn't kept.
+    {
+        let mut state = s.casting.state();
+        let read_at = state.owners_read.wrapping_sub(1);
+        crate::menu::set_owners(&mut state, read_at, vec![SAM.account]);
+        assert_eq!(state.owners, [FRIEND.account].into_iter().collect());
+    }
+
+    // A change the sync finds by itself is told too.
+    let mut tx = s.casting.inner.db.write().await.unwrap();
+    for (profile, role) in [(FRIEND.profile, 2), (SAM.profile, 1)] {
+        sqlx::query("UPDATE profiles SET role = ?2 WHERE id = ?1")
+            .bind(profile)
+            .bind(role)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    while told.try_recv().is_ok() {}
+    s.casting.sync_targets().await;
+    assert_eq!(told.try_recv().unwrap(), targets::Change::Changed(id));
+    assert!(listed(&s, SAM, &tv).await.is_some());
+}
+
 /// With the catalog's own rule and real limits: a kid whose age limit hides
 /// the movie isn't shown what casts, and can't cast it (#131).
 #[tokio::test]

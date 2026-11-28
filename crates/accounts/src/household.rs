@@ -744,6 +744,7 @@ impl Accounts {
         }
         sqlx::query!("UPDATE accounts SET home = 1 WHERE id = ?1", target.account).execute(&mut *tx).await?;
         tx.commit().await?;
+        self.owner_changed();
         tracing::info!(from = %viewer.profile, to = %to, "ownership was handed over");
         Ok(())
     }

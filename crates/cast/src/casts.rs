@@ -869,6 +869,9 @@ fn play_error(err: PlayError) -> CastError {
         PlayError::NotFound | PlayError::Gone => CastError::NotFound,
         PlayError::NotPlayable(_) => CastError::NotCastable,
         PlayError::TooMany => CastError::TooMany(Duration::from_secs(1)),
+        PlayError::Unavailable(playback::Unplayable::LimitsUnreadable) => {
+            CastError::Failed("casting.failed.limitsUnreadable")
+        }
         PlayError::Unavailable(_) => CastError::Failed("casting.failed.cantPlayNow"),
         PlayError::LimitReached { limit: playback::Limit::NoConversion, .. } => {
             CastError::Failed("casting.failed.noConversion")

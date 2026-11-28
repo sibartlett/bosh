@@ -16,7 +16,8 @@ use futures_util::TryStreamExt;
 use playback::profile::{DeviceProfile, Hdr, Hls, Segments, VideoDecoder};
 use playback::{
     Delivery, Limit, Lowered, Measures, Method, PlayError, PlayRequest, PlayState, Playback, Played, Prober, Quality,
-    QualityId, Reason, Report, Reported, StreamAnswer, StreamError, SubtitlesAsked, Transcoder, Transcoders, Who,
+    QualityId, Reason, Report, Reported, StreamAnswer, StreamError, SubtitlesAsked, Transcoder, Transcoders,
+    Unplayable, Who,
 };
 use reqwest::Url;
 use transcoder_api::OutputRange;
@@ -1980,11 +1981,161 @@ async fn limits_changed_while_a_play_starts_end_it() {
     assert_eq!(s.playback.sessions(), 1, "the one that started before, on the TV");
     // Limits that can't be read refuse it too.
     *now.0.lock().unwrap() = Err("unreadable".into());
-    assert!(matches!(s.play(sam_on(PHONE), plays_it_all()).await, Err(PlayError::Catalog(_))));
+    let unread = s.play(sam_on(PHONE), plays_it_all()).await;
+    assert!(matches!(unread, Err(PlayError::Unavailable(Unplayable::LimitsUnreadable))), "its own reason: {unread:?}");
     // Refused, the device's own session plays on.
     *now.0.lock().unwrap() = Ok(catalog::Access::new(Some(Vec::new()), Vec::new()));
     assert!(matches!(s.play(sam_on(TV), plays_it_all()).await, Err(PlayError::NotFound)));
     assert_eq!(s.playback.sessions(), 1, "the TV's, left alone");
+}
+
+/// Limits read now that change once, as a play's session starts: the
+/// first `before` reads let everything through, and the change lands just
+/// after the last of them, before the session is held (`then` from there).
+struct ChangingAsItStarts {
+    playback: std::sync::OnceLock<Playback>,
+    reads: std::sync::atomic::AtomicUsize,
+    before: usize,
+    then: catalog::Access,
+}
+
+impl playback::LimitsNow for ChangingAsItStarts {
+    fn access<'a>(
+        &'a self,
+        _: Uuid,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<catalog::Access, String>> + Send + 'a>> {
+        let read = self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        if read + 1 == self.before {
+            // Saved as this read is answered: the API then checks what plays.
+            self.playback.get().unwrap().limits_changed();
+        }
+        let now = if read < self.before { catalog::Access::everything() } else { self.then.clone() };
+        Box::pin(std::future::ready(Ok(now)))
+    }
+}
+
+async fn changing_as_it_starts(then: catalog::Access) -> (Setup, Arc<ChangingAsItStarts>) {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    // The TV's first play reads them twice; the next, twice more before
+    // its session is held.
+    let limits = Arc::new(ChangingAsItStarts {
+        playback: std::sync::OnceLock::new(),
+        reads: std::sync::atomic::AtomicUsize::new(0),
+        before: 4,
+        then,
+    });
+    let _ = limits.playback.set(s.playback.clone());
+    s.playback.set_limits(limits.clone());
+    (s, limits)
+}
+
+#[tokio::test]
+async fn limits_changed_just_before_a_session_is_held_leave_the_devices_playing() {
+    let (s, limits) = changing_as_it_starts(catalog::Access::new(Some(Vec::new()), Vec::new())).await;
+    let first = s.play(sam_on(TV), plays_it_all()).await.unwrap();
+    // Played again on the TV, its limits change once both reads passed:
+    // read again, they refuse it before the TV's session is ended.
+    let refused = s.play(sam_on(TV), plays_it_all()).await;
+    assert!(matches!(refused, Err(PlayError::NotFound)), "{refused:?}");
+    assert_eq!(limits.reads.load(std::sync::atomic::Ordering::SeqCst), 5, "read again once");
+    assert_eq!(s.playback.sessions(), 1, "the TV's first, playing on");
+    assert!(s.playback.stream(&first.key, "file.mkv").await.is_ok(), "still the TV's");
+}
+
+#[tokio::test]
+async fn a_stream_its_limits_refuse_before_its_held_has_its_jobs_ended() {
+    let fake = Fake::new(TOKEN);
+    let s = setup(Some(fake.clone())).await;
+    let limits = Arc::new(ChangingAsItStarts {
+        playback: std::sync::OnceLock::new(),
+        reads: std::sync::atomic::AtomicUsize::new(0),
+        before: 2,
+        then: catalog::Access::new(Some(Vec::new()), Vec::new()),
+    });
+    let _ = limits.playback.set(s.playback.clone());
+    s.playback.set_limits(limits.clone());
+    // A browser's stream, its job started, then refused as its limits are
+    // read again.
+    let refused = s.play(sam_on(PHONE), browser()).await;
+    assert!(matches!(refused, Err(PlayError::NotFound)), "{refused:?}");
+    assert!(!fake.jobs.lock().unwrap().is_empty(), "its stream was started");
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !fake.running.lock().unwrap().is_empty() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("its jobs end");
+}
+
+#[tokio::test]
+async fn limits_changed_just_before_a_session_is_held_that_still_let_it_play() {
+    let (s, limits) = changing_as_it_starts(catalog::Access::everything()).await;
+    let first = s.play(sam_on(TV), plays_it_all()).await.unwrap();
+    let again = s.play(sam_on(TV), plays_it_all()).await.unwrap();
+    assert_eq!(limits.reads.load(std::sync::atomic::Ordering::SeqCst), 5, "read again once");
+    assert_eq!(s.playback.sessions(), 1, "the new one, in the first's place");
+    assert!(matches!(s.playback.stream(&first.key, "file.mkv").await, Err(StreamError::Gone)));
+    assert!(s.playback.stream(&again.key, "file.mkv").await.is_ok());
+}
+
+/// Limits read now that change as each read is answered, from the
+/// `from`th read on, and can't be read past `until` reads.
+struct ChangingAlways {
+    playback: std::sync::OnceLock<Playback>,
+    reads: std::sync::atomic::AtomicUsize,
+    from: usize,
+    until: usize,
+}
+
+impl playback::LimitsNow for ChangingAlways {
+    fn access<'a>(
+        &'a self,
+        _: Uuid,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<catalog::Access, String>> + Send + 'a>> {
+        let read = self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        if read >= self.from {
+            self.playback.get().unwrap().limits_changed();
+        }
+        let now = if read < self.until { Ok(catalog::Access::everything()) } else { Err("unreadable".into()) };
+        Box::pin(std::future::ready(now))
+    }
+}
+
+#[tokio::test]
+async fn limits_that_keep_changing_and_then_cant_be_read_refuse_the_play() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    // The first play reads them twice; the next once before it starts,
+    // three times as they keep changing, once more before it's held as it
+    // is, and then again once it runs.
+    let limits = Arc::new(ChangingAlways {
+        playback: std::sync::OnceLock::new(),
+        reads: std::sync::atomic::AtomicUsize::new(0),
+        from: 3,
+        until: 7,
+    });
+    let _ = limits.playback.set(s.playback.clone());
+    s.playback.set_limits(limits.clone());
+    s.play(sam_on(TV), plays_it_all()).await.unwrap();
+    let refused = s.play(sam_on(PHONE), plays_it_all()).await;
+    assert!(matches!(refused, Err(PlayError::Unavailable(Unplayable::LimitsUnreadable))), "{refused:?}");
+    assert_eq!(limits.reads.load(std::sync::atomic::Ordering::SeqCst), 8);
+    assert_eq!(s.playback.sessions(), 1, "the TV's alone: the phone's was ended");
+
+    // Unreadable before it's held: refused without holding it.
+    let limits = Arc::new(ChangingAlways {
+        playback: std::sync::OnceLock::new(),
+        reads: std::sync::atomic::AtomicUsize::new(0),
+        from: 0,
+        until: 1,
+    });
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let _ = limits.playback.set(s.playback.clone());
+    s.playback.set_limits(limits.clone());
+    let refused = s.play(sam_on(PHONE), plays_it_all()).await;
+    assert!(matches!(refused, Err(PlayError::Unavailable(Unplayable::LimitsUnreadable))), "{refused:?}");
+    assert_eq!(limits.reads.load(std::sync::atomic::Ordering::SeqCst), 2);
+    assert_eq!(s.playback.sessions(), 0);
 }
 
 #[tokio::test]
