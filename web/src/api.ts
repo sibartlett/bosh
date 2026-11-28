@@ -12,7 +12,7 @@ export type Library = components["schemas"]["LibraryInfo"];
 export type WorkInfo = components["schemas"]["WorkInfo"];
 /** A work as a card shows it: a list's, or what a search found. */
 export type WorkSummary = Pick<WorkInfo, "id" | "kind" | "title" | "year" | "available" | "poster"> &
-  Partial<Pick<WorkInfo, "watched" | "resume" | "backdrop" | "summary" | "origin" | "seasons" | "left" | "watched_episodes">>;
+  Partial<Pick<WorkInfo, "watched" | "resume" | "backdrop" | "summary" | "origin" | "seasons" | "left" | "watched_episodes" | "in_my_list">>;
 export type HomeRow = components["schemas"]["HomeRow"];
 export type WorkDetail = components["schemas"]["WorkDetail"];
 export type CopyInfo = components["schemas"]["CopyInfo"];

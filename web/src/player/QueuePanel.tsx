@@ -45,6 +45,7 @@ export function QueuePanel(props: {
             ownDevice={props.ownDevice}
             onPlay={props.onPlay}
             say={props.say}
+            night
           />
         ) : props.problem ? (
           <p className="q-hint" role="alert">

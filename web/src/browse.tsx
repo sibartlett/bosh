@@ -6,6 +6,7 @@ import { Link } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Me, WorkSummary } from "./api";
 import { useWaiting } from "./waiting";
+import { CardWithMenu, type CardHandlers } from "./collections/CardMenu";
 import { Icon, kindIcon, Skeleton } from "./ui";
 
 /** How often a page asks again while a library it shows is scanned. */
@@ -50,7 +51,7 @@ export function Picture(props: { src: string; className?: string; width?: number
  * administrators, who can match it; to others its details are on the way
  * (mockups/web/states.js, the placeholder entry).
  */
-export function PosterCard({ work, arriving = false }: { work: WorkSummary; arriving?: boolean }) {
+export function PosterCard({ work, arriving = false, menu = true }: { work: WorkSummary; arriving?: boolean; menu?: boolean }) {
   const { t } = useTranslation("browse");
   const me = useQueryClient().getQueryData<Me>(["me"]);
   const admin = !!me && me.profile.role !== "member";
@@ -74,8 +75,8 @@ export function PosterCard({ work, arriving = false }: { work: WorkSummary; arri
   const label = [work.title, work.year, seasons, ...states].filter((part) => part != null).join(", ");
   const place = share(work.resume);
   const look = ["entry", work.available ? null : "unavailable", arriving ? "arriving" : null].filter(Boolean).join(" ");
-  return (
-    <Link className={look} to={`/works/${work.id}`} aria-label={label}>
+  const card = (handlers: CardHandlers = {}) => (
+    <Link className={look} to={`/works/${work.id}`} aria-label={label} {...handlers}>
       <span className="cover">
         {work.poster ? (
           <Picture src={work.poster.address} width={work.poster.width} height={work.poster.height} />
@@ -120,6 +121,13 @@ export function PosterCard({ work, arriving = false }: { work: WorkSummary; arri
       </strong>
       {(work.year != null || note || seasons) && <small>{[work.year, seasons, note].filter((part) => part != null).join(" · ")}</small>}
     </Link>
+  );
+  // The ⋯ beside its caption, but for a card just found, which has no page to act on yet.
+  if (!menu || arriving) return card();
+  return (
+    <CardWithMenu work={work} label={work.title}>
+      {card}
+    </CardWithMenu>
   );
 }
 

@@ -18,7 +18,7 @@ import { i18n, t as translate } from "../i18n";
 import { useScanStatus, waitingEvery } from "../scanStatus";
 import type { components } from "../schema";
 import { librariesQuery, useLocationScansEnded, useScans } from "../shell";
-import { Badge, Button, buttonClass, cx, EmptyState, Field, FolderPicker, Icon, IconButton, kindIcon, Notice, Problem, Skeleton } from "../ui";
+import { Badge, Button, buttonClass, cx, EmptyState, Field, FolderPicker, Icon, IconButton, kindIcon, Notice, Problem, Skeleton, Switch } from "../ui";
 import { aboutFields, AreaHead, AskFirst, asError, Choose, fieldError, Section, useEdited, useFlash, useSay } from "./common";
 import { countryChoices, countryName, followsServer, languageChoices, languageName, withServers } from "./places";
 import { LibraryTabs } from "./attention";
@@ -604,7 +604,8 @@ function EditLibrary({ library }: { library: Detail }) {
   const serverCountry = library.country_follows ? library.country : server.data?.country;
   const [name, setName] = useEdited(library.name, sending);
   const [empty, setEmpty] = useState(false);
-  const [saved, setSaved] = useState<{ name?: boolean; place?: boolean; folders?: boolean }>({});
+  const [saved, setSaved] = useState<{ name?: boolean; place?: boolean; folders?: boolean; collections?: boolean }>({});
+  const [stopping, setStopping] = useState(false);
   const [adding, setAdding] = useState(false);
   const [takingAway, setTakingAway] = useState<{ id: string; root: string } | null>(null);
   const [removing, setRemoving] = useState(false);
@@ -616,7 +617,7 @@ function EditLibrary({ library }: { library: Detail }) {
 
   // The name, and the language and country, each with its own error and
   // "Saved"; one change at a time, in order.
-  const changeOf = (part: "name" | "place", words: string) => ({
+  const changeOf = (part: "name" | "place" | "collections", words: string) => ({
     scope: { id: `library-${library.id}` },
     mutationFn: (body: components["schemas"]["LibraryChangeRequest"]) =>
       call(api.PATCH("/api/v1/libraries/{id}", { params: { path: { id: library.id } }, body })),
@@ -639,6 +640,17 @@ function EditLibrary({ library }: { library: Detail }) {
   const place = useMutation(
     changeOf("place", scanned(library.kind) ? t("libraries.placeSaid") : t("libraries.saidSaved")),
   );
+  // Make collections from TMDB (DESIGN.md#collections-and-playlists): off removes the box sets made, so it asks first.
+  const boxSets = useMutation({
+    ...changeOf("collections", t("libraries.saidSaved")),
+    onSuccess: (answer: Detail) => {
+      client.setQueryData(key, answer);
+      void client.invalidateQueries({ queryKey: ["collections"] });
+      setSaved((s) => ({ ...s, collections: true }));
+      setStopping(false);
+      say(answer.make_collections_from_tmdb ? t("libraries.tmdbSaidOn") : t("libraries.tmdbSaidOff"));
+    },
+  });
   const addFolder = useMutation({
     onMutate: () => setSaved((s) => ({ ...s, folders: false })),
     mutationFn: (root: string) =>
@@ -731,6 +743,33 @@ function EditLibrary({ library }: { library: Detail }) {
         </div>
         {place.error && !aboutFields(place.error) && <Problem error={asError(place.error)} />}
       </Section>
+      {library.kind === "movies" && library.make_collections_from_tmdb != null && (
+        <Section id="library-collections" title={t("libraries.collectionsTitle")} saved={Boolean(saved.collections) && !boxSets.error}>
+          <Switch
+            label={t("libraries.tmdbSwitch")}
+            hint={t("libraries.tmdbHint")}
+            checked={library.make_collections_from_tmdb}
+            disabled={boxSets.isPending}
+            onChange={(on) => (on ? boxSets.mutate({ make_collections_from_tmdb: true }) : setStopping(true))}
+          />
+          {boxSets.error && !stopping && <Problem error={asError(boxSets.error)} />}
+          {stopping && (
+            <AskFirst
+              title={t("libraries.tmdbAsk.title", { name: library.name })}
+              confirm={t("libraries.tmdbAsk.confirm")}
+              busy={boxSets.isPending && t("libraries.tmdbAsk.busy")}
+              error={boxSets.error}
+              onConfirm={() => boxSets.mutate({ make_collections_from_tmdb: false })}
+              onCancel={() => {
+                setStopping(false);
+                boxSets.reset();
+              }}
+            >
+              {t("libraries.tmdbAsk.body")}
+            </AskFirst>
+          )}
+        </Section>
+      )}
       <Section id="library-folders" title={t("libraries.folders")} saved={saved.folders}>
         <ul aria-label={t("libraries.folders")} className="flex flex-col gap-1">
           {folders.map((folder) => (

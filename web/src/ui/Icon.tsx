@@ -95,6 +95,12 @@ const paths = {
   // The sidebar's control: a panel with a chevron the way it will go.
   sidebarCollapse: "M5.5 4h13A2.5 2.5 0 0 1 21 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5v-11A2.5 2.5 0 0 1 5.5 4z M9 4v16 M15.5 9.5 13 12l2.5 2.5",
   sidebarExpand: "M5.5 4h13A2.5 2.5 0 0 1 21 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5v-11A2.5 2.5 0 0 1 5.5 4z M9 4v16 M13 9.5l2.5 2.5-2.5 2.5",
+  // Shuffle: two crossing paths.
+  shuffle: "M4 7h3c4 0 6 10 10 10h3 M4 17h3c1.6 0 2.8-1.6 4-3.6 M13 9.6C14.2 8.1 15.4 7 17 7h3 M17.5 4.5 20 7l-2.5 2.5 M17.5 14.5 20 17l-2.5 2.5",
+  // One person: made for whoever is looking.
+  person: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4.5 20.5a7.5 7.5 0 0 1 15 0",
+  // A rule: a funnel.
+  rule: "M4 5h16l-6 7v6l-4 2v-8z",
   // A handle to drag by.
   grip: "M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01",
 } as const;

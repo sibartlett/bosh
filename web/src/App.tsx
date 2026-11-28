@@ -12,6 +12,10 @@ import { HomePage } from "./home";
 import { useLanguage, withWords, type Language } from "./i18n";
 import { LiveRoute, PlayerLayer, PlayerRoute } from "./player/layer";
 import { LibraryPage } from "./library";
+import { CollectionPage } from "./collections/CollectionPage";
+import { EditCollectionPage, EditPlaylistPage, NewCollectionPage, NewPlaylistPage } from "./collections/Editor";
+import { PlaylistPage, PlaylistsPage } from "./collections/Playlists";
+import { HomeRowsPage, LibraryRowsPage } from "./collections/RowsPage";
 import { MyListPage } from "./myList/MyListPage";
 import { PersonPage } from "./person";
 import { RemoteLink } from "./remote/RemoteLink";
@@ -120,6 +124,18 @@ function Pages() {
           path="/libraries/:id"
           element={<WithMe>{(me) => <LibraryPage me={me} />}</WithMe>}
         />
+        {/* A library's sections, its collections and playlists (DESIGN.md#collections-and-playlists). */}
+        <Route path="/libraries/:id/recommended" element={<WithMe>{(me) => <LibraryPage me={me} section="recommended" />}</WithMe>} />
+        <Route path="/libraries/:id/collections" element={<WithMe>{(me) => <LibraryPage me={me} section="collections" />}</WithMe>} />
+        <Route path="/libraries/:id/collections/new" element={<WithMe>{(me) => <NewCollectionPage me={me} />}</WithMe>} />
+        <Route path="/libraries/:id/rows" element={<WithMe>{(me) => <LibraryRowsPage me={me} />}</WithMe>} />
+        <Route path="/collections/:id" element={<WithMe>{(me) => <CollectionPage me={me} />}</WithMe>} />
+        <Route path="/collections/:id/edit" element={<WithMe>{(me) => <EditCollectionPage me={me} />}</WithMe>} />
+        <Route path="/rows/home" element={<WithMe>{(me) => <HomeRowsPage me={me} />}</WithMe>} />
+        <Route path="/playlists" element={<WithMe>{(me) => <PlaylistsPage me={me} />}</WithMe>} />
+        <Route path="/playlists/new" element={<WithMe>{(me) => <NewPlaylistPage me={me} />}</WithMe>} />
+        <Route path="/playlists/:id" element={<WithMe>{(me) => <PlaylistPage me={me} />}</WithMe>} />
+        <Route path="/playlists/:id/edit" element={<WithMe>{(me) => <EditPlaylistPage me={me} />}</WithMe>} />
         <Route path="/works/:id" element={<WorkPage />} />
         {/* A show on a season, or with an episode's row open: /works/{show}/season-5/episode-4. */}
         <Route path="/works/:id/:season" element={<WorkPage />} />

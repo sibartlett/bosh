@@ -46,7 +46,10 @@ export function useCurrentLibrary(): string | null {
  * itself ("page"), or the library a work's page belongs to ("true").
  */
 function useLibraryCurrent(): { id: string | null; current: (id: string) => "page" | "true" | undefined } {
-  const library = useMatch("/libraries/:id")?.params.id;
+  // A library's own page, or one of its sections (Recommended, Collections, its rows).
+  const exact = useMatch("/libraries/:id")?.params.id;
+  const section = useMatch("/libraries/:id/*")?.params.id;
+  const library = exact ?? section;
   const [ofPage] = useContext(PageLibrary);
   const id = library ?? ofPage;
   return { id, current: (of) => (of !== id ? undefined : library ? "page" : "true") };
@@ -249,6 +252,10 @@ function Sidebar(props: { libraries: Library[]; admin: boolean; collapsed: boole
         <NavLink to="/my-list" className={navItem}>
           <Icon name="myList" className="size-5" />
           <span className="rail-name">{t("myList")}</span>
+        </NavLink>
+        <NavLink to="/playlists" className={navItem}>
+          <Icon name="playlist" className="size-5" />
+          <span className="rail-name">{t("playlists")}</span>
         </NavLink>
         {live && (
           <NavLink to="/live" className={navItem}>
@@ -526,7 +533,7 @@ function BottomBar({ libraries, admin }: { libraries: Library[]; admin: boolean 
   useEffect(() => setOpen(false), [pathname]);
   const { id: currentId, current } = useLibraryCurrent();
   const { t } = useTranslation("shell");
-  const name = pathname === "/my-list" ? t("myList") : (libraries.find((l) => l.id === currentId)?.name ?? t("libraries"));
+  const name = pathname === "/my-list" ? t("myList") : pathname.startsWith("/playlists") ? t("playlists") : (libraries.find((l) => l.id === currentId)?.name ?? t("libraries"));
   return (
     <nav
       aria-label={t("mainNavigationPhones")}
@@ -551,6 +558,10 @@ function BottomBar({ libraries, admin }: { libraries: Library[]; admin: boolean 
           <Link to="/my-list" aria-current={pathname === "/my-list" ? "page" : undefined} className={menuItemClass}>
             <Icon name="myList" className="size-5" />
             {t("myList")}
+          </Link>
+          <Link to="/playlists" aria-current={pathname === "/playlists" ? "page" : undefined} className={menuItemClass}>
+            <Icon name="playlist" className="size-5" />
+            {t("playlists")}
           </Link>
           {libraries.length === 0 && <p className="px-3 py-2 text-muted">{t("noLibraries")}</p>}
           {libraries.map((library) => (

@@ -21,6 +21,13 @@ export interface Opened {
   replaces?: string;
   entry?: string;
   autoplayed?: boolean;
+  /**
+   * Played from a playlist or a collection (or a show), whose next titles
+   * the queue carries on with: its kind, id, and this title's place in it.
+   */
+  from?: { kind: "show" | "playlist" | "collection"; id: string; at?: number };
+  /** Titles to put in Up next once it plays, in order: a list shuffled. */
+  then?: string[];
 }
 
 /** The work playing, what opened it, and which opening this is: a new one starts afresh. */

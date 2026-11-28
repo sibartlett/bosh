@@ -1,0 +1,324 @@
+// Playlists (DESIGN.md#collections-and-playlists): the sidebar's Playlists,
+// one list of the profile's own, each a square cover, its name and how
+// many ("Updates itself · …" for a smart one), with New playlist at the
+// head; and a playlist's page: the square cover in the collection's place,
+// "Your playlist · 5 titles", Play, Shuffle and More (Rename, Make it
+// update itself, Delete the playlist), then its entries as the ordered
+// list, films, episodes and shows mixed. A smart playlist's entries are
+// numbered rows without Move or Remove, its rule in words above them.
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Link, useNavigate, useParams } from "react-router";
+import { Failure, type Me } from "../api";
+import { PlayMark } from "../browse";
+import { NothingHere } from "../nothingHere";
+import { Button, buttonClass, Dialog, EmptyState, Icon, Menu, Problem, Skeleton, Stale } from "../ui";
+import { PlaylistCover, titlesCount } from "./covers";
+import { change, entriesQuery, playlistQuery, playlistsQuery, refreshPlaylists, type Playlist } from "./data";
+import { OrderedList } from "./OrderedList";
+import { usePlayList } from "./playing";
+import { readRule, ruleWords } from "./rules";
+import { useSay } from "./say";
+import "./collections.css";
+
+function RowsSkeleton() {
+  return (
+    <ul className="pl-list" aria-busy="true">
+      {[0, 1, 2].map((n) => (
+        <li key={n} className="pl-row">
+          <Skeleton className="pl-cover" />
+          <span className="pl-row-text">
+            <Skeleton className="line-bone" />
+            <Skeleton className="line-bone short" />
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** A playlist's line: "5 titles", or "Updates itself · 5 titles". */
+function lineOf(playlist: Playlist, t: (key: "playlists.updatesItself", options: { line: string }) => string): string {
+  const titles = titlesCount(playlist.count);
+  return playlist.smart ? t("playlists.updatesItself", { line: titles }) : titles;
+}
+
+export function PlaylistsPage(_props: { me: Me }) {
+  const { t } = useTranslation("collections");
+  const list = useQuery(playlistsQuery);
+  const newLink = (kind: "primary" | "secondary") => (
+    <Link className={buttonClass(kind)} to="/playlists/new">
+      <Icon name="plus" />
+      {t("playlists.new")}
+    </Link>
+  );
+  return (
+    <div className="pl-page">
+      <div className="pl-page-head">
+        <h1>{t("playlists.title")}</h1>
+        {list.data && list.data.items.length > 0 && newLink("secondary")}
+      </div>
+      <Stale className="mb-4" error={list.isRefetchError ? list.error : null} retry={() => void list.refetch()} />
+      {list.error && !list.data ? (
+        <Problem error={list.error} retry={() => void list.refetch()} />
+      ) : !list.data ? (
+        <RowsSkeleton />
+      ) : list.data.items.length === 0 ? (
+        <EmptyState icon="playlist" title={t("playlists.emptyTitle")} action={newLink("primary")}>
+          {t("playlists.emptyBody")}
+        </EmptyState>
+      ) : (
+        <ul className="pl-list">
+          {list.data.items.map((playlist) => {
+            const line = lineOf(playlist, t);
+            return (
+              <li key={playlist.id}>
+                <Link className="pl-row" to={`/playlists/${playlist.id}`} aria-label={t("playlists.label", { title: playlist.title, line })}>
+                  <PlaylistCover playlist={playlist} />
+                  <span className="pl-row-text">
+                    <strong>
+                      <bdi>{playlist.title}</bdi>
+                    </strong>
+                    <small>
+                      {playlist.smart && <Icon name="rule" />}
+                      {line}
+                    </small>
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+export function PlaylistPage(props: { me: Me }) {
+  const { id = "" } = useParams();
+  return <Playlist_ key={id} id={id} me={props.me} />;
+}
+
+function Playlist_({ id }: { id: string; me: Me }) {
+  const { t } = useTranslation("collections");
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  const info = useQuery(playlistQuery(id));
+  const entries = useQuery(entriesQuery(id));
+  const player = usePlayList();
+  const { say, live } = useSay();
+  const [note, setNote] = useState<{ text: string; undo?: () => void } | null>(null);
+  if (info.error instanceof Failure && info.error.status === 404) return <NothingHere />;
+  if (info.error && !info.data) return <Problem error={info.error} retry={() => void info.refetch()} />;
+  const playlist = info.data;
+  if (!playlist)
+    return (
+      <div className="cl-page" aria-busy="true">
+        <div className="cl-head pl-head">
+          <Skeleton className="pl-cover big" />
+          <div className="cl-head-text">
+            <Skeleton className="title-bone" />
+            <Skeleton className="line-bone" />
+          </div>
+        </div>
+        <RowsSkeleton />
+      </div>
+    );
+  const rows = (entries.data?.items ?? []).map((entry) => ({ key: entry.id, work: entry.work }));
+  const works = rows.map((row) => row.work);
+  const name = playlist.title;
+  const rule = playlist.smart && playlist.rule ? readRule(playlist.rule) : null;
+  const words = rule ? ruleWords(rule) : null;
+  const refresh = () => Promise.all([entries.refetch(), refreshPlaylists(client)]);
+  const playAt = async (at: number) => {
+    if (!(await player.play({ kind: "playlist", id }, works, at))) setNote({ text: t("page.nothingToPlay") });
+  };
+  const line = titlesCount(playlist.count);
+  return (
+    <div className="cl-page pl-page-one">
+      {live}
+      <Link className="cl-back" to="/playlists">
+        <Icon name="left" />
+        {t("playlist.back")}
+      </Link>
+      <Stale className="cl-stale" error={info.isRefetchError ? info.error : entries.isRefetchError ? entries.error : null} retry={() => void refresh()} />
+      <div className="cl-head pl-head">
+        <div className="cl-head-art">
+          <PlaylistCover playlist={playlist} className="big" />
+        </div>
+        <div className="cl-head-text">
+          <h1>
+            <bdi>{name}</bdi>
+          </h1>
+          <p className="cl-facts">{playlist.smart ? t("playlist.yoursSmart", { line }) : t("playlist.yours", { line })}</p>
+          {words && (
+            <div className="cl-source">
+              <Icon name="rule" />
+              <div className="cl-words">
+                <span className="cl-rule-lead">{words.lead}</span>
+                {words.lines.length > 0 && (
+                  <ul className="cl-rule-list">
+                    {words.lines.map((text, i) => (
+                      <li key={i}>{text}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+          )}
+          <div className="cl-actions">
+            <button type="button" className="cl-play" aria-disabled={works.length === 0 || undefined} onClick={() => works.length > 0 && void playAt(0)}>
+              <PlayMark />
+              {t("page.play")}
+            </button>
+            <Button
+              kind="quiet"
+              icon="shuffle"
+              disabled={works.length < 2}
+              onClick={() => void player.shuffle(works).then((played) => !played && setNote({ text: t("page.nothingToPlay") }))}
+            >
+              {t("page.shuffle")}
+            </Button>
+            <PlaylistMore
+              playlist={playlist}
+              onDeleted={() => void navigate("/playlists", { replace: true, state: { flash: t("playlist.deleted", { name }) } })}
+            />
+          </div>
+          <p className="cl-note" role="status">
+            {note?.text}
+            {note?.undo && (
+              <button type="button" className="link-button" onClick={note.undo}>
+                {t("undo")}
+              </button>
+            )}
+          </p>
+        </div>
+      </div>
+      {entries.error && !entries.data && <Problem error={entries.error} retry={() => void entries.refetch()} />}
+      {!entries.data && !entries.error && <RowsSkeleton />}
+      {entries.data && rows.length === 0 &&
+        (playlist.smart ? (
+          <EmptyState icon="sliders" title={t("playlist.noMatch")} action={<Link className={buttonClass("secondary")} to={`/playlists/${id}/edit`}>{t("playlist.editRule")}</Link>}>
+            {t("playlist.noMatchHow")}
+          </EmptyState>
+        ) : (
+          <EmptyState icon="playlist" title={t("playlist.empty", { name })}>
+            {t("playlist.emptyHow")}
+          </EmptyState>
+        ))}
+      {rows.length > 0 && (
+        <OrderedList
+          label={t("playlist.listLabel", { name })}
+          rows={rows}
+          fixed={playlist.smart}
+          say={say}
+          onPlay={(at) => void playAt(at)}
+          onMove={async (key, to) => {
+            try {
+              await change.moveEntry(id, key, to);
+            } catch (error) {
+              setNote({ text: (error as Error).message });
+            }
+            await entries.refetch();
+          }}
+          onRemove={async (row, at) => {
+            try {
+              await change.removeEntry(id, row.key);
+              await refresh();
+              setNote({
+                text: t("playlist.removed", { title: row.work.title, name }),
+                undo: () =>
+                  void change.addEntries(id, [row.work.id], at).then(
+                    () => {
+                      setNote({ text: t("playlist.putBack", { title: row.work.title }) });
+                      void refresh();
+                    },
+                    (error: Error) => setNote({ text: error.message }),
+                  ),
+              });
+            } catch (error) {
+              setNote({ text: (error as Error).message });
+            }
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/** More on a playlist's page: Rename, Make it update itself (or Edit the rule), Delete the playlist. */
+function PlaylistMore({ playlist, onDeleted }: { playlist: Playlist; onDeleted: () => void }) {
+  const { t } = useTranslation("collections");
+  const client = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const back = () => {
+    setAsking(false);
+    trigger.current?.focus();
+  };
+  const remove = async () => {
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await change.deletePlaylist(playlist.id);
+      client.removeQueries({ queryKey: playlistQuery(playlist.id).queryKey });
+      void refreshPlaylists(client);
+      setAsking(false);
+      onDeleted();
+    } catch (error) {
+      setDeleteError((error as Error).message);
+    } finally {
+      setDeleting(false);
+    }
+  };
+  return (
+    <div className="more-group">
+      <button ref={trigger} type="button" className="sheet-secondary" aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen(!open)}>
+        <Icon name="more" />
+        {t("more.title")}
+      </button>
+      <Menu label={t("playlist.more", { name: playlist.title })} title={t("more.title")} open={open} onClose={() => setOpen(false)} trigger={trigger} className="more-menu">
+        <Link to={`/playlists/${playlist.id}/edit`} className="cl-menu-link" onClick={() => setOpen(false)}>
+          <Icon name="pencil" />
+          <span>{t("playlist.rename")}</span>
+        </Link>
+        <Link to={playlist.smart ? `/playlists/${playlist.id}/edit` : `/playlists/${playlist.id}/edit?rule=1`} className="cl-menu-link" onClick={() => setOpen(false)}>
+          <Icon name="rule" />
+          <span>{playlist.smart ? t("playlist.editRule") : t("playlist.makeSmart")}</span>
+        </Link>
+        <hr className="menu-rule" />
+        <button
+          type="button"
+          className="cl-danger"
+          onClick={() => {
+            setOpen(false);
+            setAsking(true);
+          }}
+        >
+          <Icon name="close" />
+          <span>{t("playlist.delete")}</span>
+        </button>
+      </Menu>
+      <Dialog
+        open={asking}
+        onClose={back}
+        title={t("playlist.deleteTitle", { name: playlist.title })}
+        description={t("playlist.deleteBody")}
+        actions={
+          <>
+            <Button onClick={back}>{t("delete.cancel")}</Button>
+            <Button kind="danger-fill" busy={deleting && t("delete.deleting")} onClick={() => void remove()}>
+              {t("playlist.deleteConfirm")}
+            </Button>
+          </>
+        }
+      >
+        {deleteError && <p className="text-sm text-danger">{deleteError}</p>}
+      </Dialog>
+    </div>
+  );
+}

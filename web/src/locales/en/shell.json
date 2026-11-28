@@ -19,6 +19,7 @@
   "mainNavigation": "Main navigation",
   "home": "Home",
   "myList": "My List",
+  "playlists": "Playlists",
   "libraries": "Libraries",
   "activity": "Activity",
   "activityPlaying_one": "{{count, number}} playing",

@@ -12,6 +12,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useNavigate, useOutletContext, useParams } from "react-router";
+import { InCollections, useWorkListItems } from "./collections/WorkItems";
 import { api, call, Failure, workQuery, type CopyInfo, type Me, type WorkDetail } from "./api";
 import type { components } from "./schema";
 import { folderOf, useFolders, type Folder } from "./folders";
@@ -217,6 +218,7 @@ function Loaded({ work }: { work: WorkDetail }) {
         )}
       </div>
       <Credits work={work} />
+      <InCollections work={work.id} libraryKind={work.library?.kind} />
       {admin && work.copies.some((c) => (c.files ?? []).length > 0) && <CopiesAndFiles copies={work.copies} />}
     </article>
   );
@@ -932,6 +934,7 @@ export function MoreMenu(props: {
   // Play next and Add to queue, while something plays where Play goes: films and episodes only.
   const target = useQueueTarget();
   const queueable = target && (work.kind === "movie" || work.kind === "episode") && work.available;
+  const lists = useWorkListItems({ work, admin: props.admin, trigger, menuOpen: open });
   return (
     <div className="more-group">
       <button ref={trigger} type="button" className="sheet-secondary" aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen(!open)}>
@@ -986,6 +989,7 @@ export function MoreMenu(props: {
             </span>
           </button>
         )}
+        {lists.items(() => setOpen(false))}
         {props.admin && (
           <>
             <p className="menu-head">{t("more.forAdmins")}</p>
@@ -1028,6 +1032,7 @@ export function MoreMenu(props: {
           </>
         )}
       </Menu>
+      {lists.pickers}
       <Dialog
         open={dialog === "fix"}
         onClose={close}
