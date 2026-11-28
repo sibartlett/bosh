@@ -13,6 +13,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  localStorage.removeItem("bosh-last-profile");
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -88,6 +89,57 @@ test("signing in to an account with several profiles asks who's watching, and a 
   await user.click(screen.getByRole("button", { name: "Kids" }));
   await waitFor(() => expect(at.current).toBe("/"));
   expect(switches(sent)).toEqual([{ profile: "p-kids", pin: null, playback: null }]);
+});
+
+test("Who's watching? marks the profile last chosen on this browser, after signing out too", async () => {
+  household(simon, switched, { "POST /api/v1/auth/sign-out": () => ({ status: 204 }) });
+  const user = userEvent.setup();
+  start("/profiles");
+  await screen.findByRole("button", { name: "Kids" });
+  // Nothing chosen here yet: nothing marked.
+  expect(screen.queryByText("Last used here")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Kids" }));
+  await waitFor(() => expect(at.current).toBe("/"));
+  cleanup();
+
+  household(simon, switched);
+  start("/profiles");
+  const kidsChoice = await screen.findByRole("button", { name: /^Kids,\s*Last used here$/ });
+  expect(within(kidsChoice).getByText("Last used here")).toBeTruthy();
+  expect(screen.getAllByText("Last used here")).toHaveLength(1);
+  // Choosing the profile already watching marks it too.
+  await user.click(screen.getByRole("button", { name: "Simon" }));
+  await waitFor(() => expect(at.current).toBe("/"));
+  cleanup();
+
+  household(simon, switched);
+  start("/profiles");
+  expect(await screen.findByRole("button", { name: /^Simon,\s*Last used here$/ })).toBeTruthy();
+});
+
+test("switching in the user menu is remembered as last used here", async () => {
+  household(simon, switched);
+  const user = userEvent.setup();
+  start("/");
+  await user.click(await screen.findByRole("button", { name: /User menu/ }));
+  await user.click(await screen.findByRole("button", { name: "Switch to Kids" }));
+  expect(await screen.findByText("Switched to Kids.")).toBeTruthy();
+  cleanup();
+
+  household(simon, switched);
+  start("/profiles");
+  expect(await screen.findByRole("button", { name: /^Kids,\s*Last used here$/ })).toBeTruthy();
+});
+
+test("the user menu shows the profile's picture, on its button and in the menu", async () => {
+  household({ ...simon, picture: "/api/v1/profiles/p-simon/picture" } as Who, switched);
+  const user = userEvent.setup();
+  start("/");
+  const button = await screen.findByRole("button", { name: /User menu/ });
+  expect(button.querySelector("img")?.getAttribute("src")).toBe("/api/v1/profiles/p-simon/picture");
+  await user.click(button);
+  const row = await screen.findByRole("link", { name: /Simon/ });
+  expect(row.querySelector("img")?.getAttribute("src")).toBe("/api/v1/profiles/p-simon/picture");
 });
 
 test("signing in to an account with one profile goes straight Home", async () => {

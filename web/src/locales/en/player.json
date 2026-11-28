@@ -44,6 +44,7 @@
     "noConversion": "This browser can't play the video of <name/> as it is, and this server doesn't convert video. Another device, such as a TV, may.",
     "turnOnConversion": "Turn on video conversion in Settings → Playback",
     "askOwner": "The person who runs this server can turn video conversion on.",
+    "askOwnerNamed": "{{owner}}, who runs this server, can turn video conversion on.",
     "unavailable": "{{name}} is unavailable",
     "unavailableBody": "Every copy is in a folder the server can't reach right now. Nothing has been removed: it plays again when the folder is back.",
     "tryAgain": "Try again",
@@ -63,6 +64,7 @@
     "keepsFailing": "The stream keeps failing.",
     "playAgainFrom": "Play again from {{at}}",
     "unavailableWatcher": "Its folder can't be reached right now. It plays again when the folder is back: the person who runs this server can bring it back.",
+    "unavailableWatcherNamed": "Its folder can't be reached right now. It plays again when the folder is back: {{owner}}, who runs this server, can bring it back.",
     "nothingHere": "Nothing here",
     "nothingHereBody": "This address doesn't lead to anything in your libraries.",
     "home": "Go to Home"

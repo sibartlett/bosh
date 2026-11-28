@@ -678,6 +678,7 @@ export function PlayerPage(props: {
         problem={visible(problemOf(error), !!info.data && !(info.error instanceof Failure && info.error.status === 404), error)}
         title={title}
         admin={admin}
+        owner={me?.server?.owner}
         onRetry={() => {
           failures.current = 0;
           setAsk(ask ? { ...ask } : firstAsk(opened));

@@ -375,7 +375,7 @@ export function Going(props: {
       if (stop.signal.aborted) return;
       client.setQueryData(setupQuery.queryKey, { needed: false, keys_needed: false });
       void client.invalidateQueries({ queryKey: ["server"] });
-      navigate("/sign-in", { replace: true, state: { signedOut: "restored" } });
+      navigate("/sign-in", { replace: true, state: { signedOut: "server_restored" } });
     });
     return () => {
       stop.abort();

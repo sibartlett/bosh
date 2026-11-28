@@ -322,7 +322,7 @@ export function RestoreScreen(props: { facts: BackupFacts | null; keys: boolean 
       // What was shown came from the server as it was.
       client.clear();
       dropLook();
-      navigate("/sign-in", { replace: true, state: { signedOut: "restored" } });
+      navigate("/sign-in", { replace: true, state: { signedOut: "server_restored" } });
     });
     return () => {
       stop.abort();

@@ -33,7 +33,6 @@ export function UserMenu({ me }: { me: Me }) {
   const picks = useQuery({ ...picksQuery, enabled: open });
   const admin = me.profile.role !== "member";
   const playing = useQuery({ ...playingQuery, enabled: open && admin });
-  const mine = picks.data?.find((p) => p.current);
   const signOut = useMutation({
     mutationFn: () => call(api.POST("/api/v1/auth/sign-out")),
     onSuccess: () => {
@@ -67,7 +66,7 @@ export function UserMenu({ me }: { me: Me }) {
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        <Face id={me.profile.id} name={name} className="size-10 text-lg" />
+        <Face id={me.profile.id} name={name} picture={me.profile.picture} className="size-10 text-lg" />
       </button>
       <p role="status" className="sr-only">
         {said}
@@ -75,7 +74,7 @@ export function UserMenu({ me }: { me: Me }) {
       <Menu label={t("userMenu")} open={open} onClose={() => setOpen(false)} trigger={trigger} className="wide:top-full wide:right-0 wide:mt-2 wide:w-72">
         {/* Who you are: the whole row opens Account. */}
         <Link to="/account" onClick={() => setOpen(false)} className="flex items-center gap-3 rounded-md px-2 py-2 text-ink no-underline hover:bg-well">
-          <Face id={me.profile.id} name={name} picture={mine?.picture} className="size-11 text-xl" />
+          <Face id={me.profile.id} name={name} picture={me.profile.picture} className="size-11 text-xl" />
           <span className="flex min-w-0 flex-1 flex-col">
             <strong className="truncate font-semibold">
               <span className="sr-only">{t("accountOf")}</span>

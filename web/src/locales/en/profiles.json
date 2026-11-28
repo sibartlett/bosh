@@ -4,6 +4,7 @@
     "on": "On {{server}}",
     "pageTitle": "Who's watching? · {{server}}",
     "asksPin": ", asks for a PIN",
+    "lastUsed": "Last used here",
     "signOut": "Sign out",
     "signingOut": "Signing out…"
   },

@@ -20,7 +20,7 @@ import { nowWatching, picksQuery, serverQuery, setupQuery, useSignIn, type Signe
 
 /** Why a session in use ended, by the reason the server gives. */
 function endedBecause(reason: unknown): [string, string] {
-  if (reason === "restored") return [t("signin:restored.undated"), t("signin:restored.signInAgain")];
+  if (reason === "server_restored") return [t("signin:restored.undated"), t("signin:restored.signInAgain")];
   if (reason === "password_changed") return [t("signin:ended.passwordChanged"), t("signin:ended.withNewOne")];
   if (reason === "signed_out_by_admin") return [t("signin:ended.byAdmin"), t("signin:ended.keepWatching")];
   return [t("signin:ended.anyway"), t("signin:ended.keepWatching")];

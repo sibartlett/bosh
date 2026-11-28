@@ -10,6 +10,7 @@ import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
 import { api, call, Failure, tryAgainIn } from "../api";
 import { date } from "../format";
+import { t } from "../i18n";
 import type { components } from "../schema";
 import { focusFirst, Rules } from "../setup/FirstAccount";
 import { Button, Field, Icon, Notice, Problem, Spinner } from "../ui";
@@ -106,13 +107,26 @@ function BackToSignIn() {
   );
 }
 
-/**
- * Why an invitation can't be used, as its screen: a wrong code, or one
- * used, withdrawn or expired (the server doesn't say which).
- */
+/** Why an invitation can't be used, as its screen's title and words: a wrong code, or one used, expired or withdrawn. */
+function unusableWords(error: Failure): [string, string] {
+  if (error.status === 404) return [t("signin:invite.wrongTitle"), t("signin:invite.wrong")];
+  const askNew = t("signin:invite.askNew");
+  switch (error.details.gone) {
+    case "used":
+      return [t("signin:invite.usedTitle"), `${t("signin:invite.used")} ${askNew}`];
+    case "expired":
+      return [t("signin:invite.expiredTitle"), `${t("signin:invite.expired")} ${askNew}`];
+    case "withdrawn":
+      return [t("signin:invite.withdrawnTitle"), askNew];
+    // An older server doesn't say which.
+    default:
+      return [t("signin:invite.goneTitle"), `${t("signin:invite.gone")} ${askNew}`];
+  }
+}
+
 function Unusable({ error }: { error: Failure }) {
   const { t } = useTranslation("signin");
-  const [title, body] = error.status === 404 ? [t("invite.wrongTitle"), t("invite.wrong")] : [t("invite.goneTitle"), `${t("invite.gone")} ${t("invite.askNew")}`];
+  const [title, body] = unusableWords(error);
   return (
     <Door screen="invite-unusable">
       <PageTitle />

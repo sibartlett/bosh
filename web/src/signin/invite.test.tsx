@@ -77,13 +77,25 @@ test("a password the server turns down is said beside its field, and crossed in 
 });
 
 test("a used, expired or withdrawn invitation says so, and offers sign-in", async () => {
-  // As the server answers: it doesn't say which.
+  // As an older server answers: it doesn't say which.
   invitations(() => ({ status: 409, body: { code: "conflict", message: "This invitation can't be used.", details: { reason: "invitation_gone" } } }));
   start(`/invite/${CODE}`);
   expect(await screen.findByRole("heading", { level: 1, name: "This invitation can't be used anymore" })).toBeTruthy();
   expect(screen.getByText(/used, withdrawn or it has expired.*Ask whoever sent it for a new one\./)).toBeTruthy();
   expect(screen.getByRole("link", { name: "Go to sign in" }).getAttribute("href")).toBe("/sign-in");
   expect(screen.queryByLabelText("Password")).toBeNull();
+});
+
+test.each([
+  ["used", "This invitation has been used", "Each invitation makes one account. If that was you, sign in with the name and password you chose. Ask whoever sent it for a new one."],
+  ["expired", "This invitation has expired", "Invitations work for a while, then stop. Ask whoever sent it for a new one."],
+  ["withdrawn", "This invitation was withdrawn", "Ask whoever sent it for a new one."],
+])("an invitation the server says was %s says which", async (gone, title, body) => {
+  invitations(() => ({ status: 409, body: { code: "conflict", message: "This invitation can't be used.", details: { reason: "invitation_gone", gone } } }));
+  start(`/invite/${CODE}`);
+  expect(await screen.findByRole("heading", { level: 1, name: title })).toBeTruthy();
+  expect(screen.getByText(body)).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Go to sign in" }).getAttribute("href")).toBe("/sign-in");
 });
 
 test("an invitation used up while its form was open says so on accepting", async () => {

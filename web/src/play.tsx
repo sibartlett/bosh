@@ -360,7 +360,7 @@ function Unavailable({ work }: { work: string }) {
           </>
         )}{" "}
         {/* Who can bring it back: an administrator is shown where, above. */}
-        {!admin && `${t("unavailable.whoBrings")} `}
+        {!admin && `${me?.server?.owner ? t("unavailable.whoBringsNamed", { owner: me.server.owner }) : t("unavailable.whoBrings")} `}
         {offline.length > 1 ? t("unavailable.nothingRemovedFolders") : t("unavailable.nothingRemovedFolder")}
       </p>
       <p role="status" className="text-sm">
