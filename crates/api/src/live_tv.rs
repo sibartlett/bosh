@@ -122,7 +122,7 @@ pub(crate) async fn list_providers(State(state): State<AppState>, headers: Heade
     let live = take!(admin_live(&state, &headers).await);
     match live.providers().await {
         Ok(mut items) => {
-            in_use(&state, &mut items).await;
+            in_use(&state, &mut items);
             Json(ProviderList { items }).into_response()
         }
         Err(err) => failed(err),
@@ -131,9 +131,9 @@ pub(crate) async fn list_providers(State(state): State<AppState>, headers: Heade
 
 /// Each provider's own limit and its connections in use, where the server
 /// tunes channels.
-async fn in_use(state: &AppState, providers: &mut [ProviderView]) {
+fn in_use(state: &AppState, providers: &mut [ProviderView]) {
     if let Some(tuning) = state.tuning.get() {
-        tuning.fill(providers).await;
+        tuning.fill(providers);
     }
 }
 
@@ -143,7 +143,7 @@ async fn provider_answer(
     provider: Result<ProviderView, LiveError>,
 ) -> Result<ProviderView, LiveError> {
     let mut provider = provider?;
-    in_use(state, std::slice::from_mut(&mut provider)).await;
+    in_use(state, std::slice::from_mut(&mut provider));
     Ok(provider)
 }
 

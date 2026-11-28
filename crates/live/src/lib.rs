@@ -543,7 +543,7 @@ pub struct ConnectionUse {
     /// The channel it plays; null for a background retry's.
     pub channel: Option<String>,
     pub holder: ConnectionHolder,
-    /// The profiles watching it, by name, each once.
+    /// The profiles watching it, by name, each profile once.
     pub viewers: Vec<String>,
 }
 

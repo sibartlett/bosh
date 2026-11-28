@@ -320,6 +320,17 @@ impl Setup {
         }
     }
 
+    /// Waits until no recording is under way, its stop finished.
+    async fn until_stopped(&self) {
+        for _ in 0..300 {
+            if self.recordings.under_way() == 0 {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("still under way");
+    }
+
     async fn until_state(&self, id: Uuid, state: RecordingState) {
         for _ in 0..300 {
             if self.state_of(id).await == state {
@@ -703,6 +714,7 @@ async fn a_skipped_or_stopped_recording_is_put_back_until_its_program_ends() {
     s.until_state(back.id, RecordingState::Recording).await;
     s.recordings.remove_recording(&sam(), back.id).await.unwrap();
     s.until_state(back.id, RecordingState::Canceled).await;
+    s.until_stopped().await;
     let again = s.recordings.restore_recording(&sam(), back.id).await.unwrap().expect("put back");
     s.at(71).await;
     s.until_state(again.id, RecordingState::Recording).await;

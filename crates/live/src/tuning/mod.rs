@@ -890,10 +890,12 @@ impl Tuning {
     }
 
     /// Each provider's own limit, where it says, and its connections in
-    /// use now, with who holds each, filled into `providers`.
-    pub async fn fill(&self, providers: &mut [crate::ProviderView]) {
+    /// use now, with who holds each, filled into `providers`. The limit is
+    /// the one last asked, never waited on: one not yet known, or due
+    /// again, is asked in the background, and null until it's known.
+    pub fn fill(&self, providers: &mut [crate::ProviderView]) {
         for provider in providers {
-            provider.own_limit = self.0.own_limit(provider.id).await.map(i64::from);
+            provider.own_limit = self.0.known_limit(provider.id).map(i64::from);
             provider.in_use = self.in_use(provider.id);
         }
     }
@@ -907,13 +909,15 @@ impl Tuning {
         let mut out: Vec<ConnectionUse> = tuners
             .into_iter()
             .map(|t| {
-                let mut viewers: Vec<String> = Vec::new();
+                // Each profile once, by its id: two may share a name.
+                let mut watching: Vec<(&str, Uuid)> = Vec::new();
                 for s in state.sessions.values().filter(|s| s.tuner.id == t.id) {
-                    if !viewers.contains(&s.viewer.name) {
-                        viewers.push(s.viewer.name.clone());
+                    if !watching.iter().any(|(_, p)| *p == s.viewer.profile) {
+                        watching.push((&s.viewer.name, s.viewer.profile));
                     }
                 }
-                viewers.sort();
+                watching.sort_unstable();
+                let viewers: Vec<String> = watching.into_iter().map(|(name, _)| name.to_owned()).collect();
                 let holder = if state.recordings.contains_key(&t.id) {
                     ConnectionHolder::Recording
                 } else if !viewers.is_empty() || state.joining.contains_key(&t.id) {
@@ -1376,6 +1380,18 @@ impl Inner {
             return u32::try_from(limit).unwrap_or(u32::MAX);
         }
         self.own_limit(provider_id).await.unwrap_or(1).max(1)
+    }
+
+    /// A provider's own limit as last asked, without asking: asked in the
+    /// background when it isn't known or is due again.
+    fn known_limit(self: &Arc<Self>, provider_id: Uuid) -> Option<u32> {
+        let now = self.now();
+        let cached = self.state().limits.get(&provider_id).copied();
+        if cached.is_none_or(|(_, at)| now.saturating_sub(at) >= self.timings.limit_for) {
+            let inner = self.clone();
+            tokio::spawn(async move { inner.own_limit(provider_id).await });
+        }
+        cached.and_then(|(limit, _)| limit)
     }
 
     /// A provider's own limit, where it says: asked at most once a

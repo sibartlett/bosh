@@ -24,7 +24,6 @@ serde.workspace = true
 serde_json.workspace = true
 sources-api.workspace = true
 sources-local.workspace = true
-schemars.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util", "rt", "sync", "time"] }
@@ -40,8 +39,8 @@ db.workspace = true
 jiff.workspace = true
 live-m3u.workspace = true
 live-xmltv.workspace = true
-sources-local.workspace = true
 schemars.workspace = true
+sources-local.workspace = true
 sqlx.workspace = true
 futures-util.workspace = true
 bytes.workspace = true

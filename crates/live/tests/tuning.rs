@@ -1001,13 +1001,24 @@ async fn providers_say_their_own_limit_and_who_holds_each_connection() {
     s.watch(&sam, news, 1).await.unwrap();
     s.watch(&kim, news, 2).await.unwrap();
     s.watch(&sam, news, 3).await.unwrap();
+    // Another profile of the same name is another viewer.
+    s.watch(&viewer(5, false, "Kim"), news, 5).await.unwrap();
     let _recording = s.tuning.record(films).await.unwrap();
     // Left, it lingers: no one watches it.
     let kids_watched = s.watch(&kim, kids, 4).await.unwrap();
     s.tuning.leave(kim.profile, kids_watched.session, false).unwrap();
 
+    // A provider's own limit is never waited on: null until asked.
     let mut providers = s.live.providers().await.unwrap();
-    s.tuning.fill(&mut providers).await;
+    s.tuning.fill(&mut providers);
+    assert_eq!(providers.iter().find(|p| p.id == b).unwrap().own_limit, None, "not yet asked");
+    for _ in 0..200 {
+        s.tuning.fill(&mut providers);
+        if providers.iter().any(|p| p.id == b && p.own_limit.is_some()) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     let of = |id: Uuid| providers.iter().find(|p| p.id == id).unwrap();
     let uses = |channel: &str, holder, viewers: &[&str]| ConnectionUse {
         channel: Some(channel.into()),
@@ -1019,7 +1030,7 @@ async fn providers_say_their_own_limit_and_who_holds_each_connection() {
         [
             uses("Films", ConnectionHolder::Recording, &[]),
             uses("Kids", ConnectionHolder::Idle, &[]),
-            uses("News", ConnectionHolder::Viewers, &["Kim", "Sam"]),
+            uses("News", ConnectionHolder::Viewers, &["Kim", "Kim", "Sam"]),
         ]
     );
     assert_eq!((of(a).own_limit, of(a).connection_limit), (None, Some(3)), "an M3U playlist says none");
