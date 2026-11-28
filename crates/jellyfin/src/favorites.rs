@@ -198,10 +198,12 @@ async fn change(jellyfin: &Jellyfin, caller: &Caller, id: &str, change: Change) 
     if !catalog.sees(&caller.limits.access, work).await? {
         return Err(JfError::NotFound);
     }
-    // A body sent back whole carries `Played` as it was: only a change
-    // marks, so a show's watched episodes aren't unmarked by a favorite.
+    // A body sent back whole with a favorite or a rating carries `Played`
+    // as it was: then only a change marks, so a part-watched show's
+    // episodes aren't unmarked by a favorite. `Played` alone always marks.
+    let others = change.favorite.is_some() || change.rating.is_some();
     let played = match change.played {
-        Some(played) if item_user_data(jellyfin, caller, work).await?.played() != played => Some(played),
+        Some(played) if !others || item_user_data(jellyfin, caller, work).await?.played() != played => Some(played),
         _ => None,
     };
     if let Some(favorite) = change.favorite {

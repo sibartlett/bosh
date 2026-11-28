@@ -3,7 +3,7 @@
 // list (`aria-pressed`); the rating is one star and its number ("★ 4½"),
 // or an outlined star and "Rate", and opens the five stars, a slider for
 // keys, a remote and a controller as much as a pointer.
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { WorkDetail } from "../api";
@@ -16,28 +16,44 @@ export function ListButton({ work, onProblem }: { work: WorkDetail; onProblem: (
   const { t } = useTranslation("myList");
   const client = useQueryClient();
   const listed = work.in_my_list;
-  const change = useMutation({
-    mutationFn: (to: boolean) => setListed(work.id, to),
-    onMutate: async (to) => {
-      // A read on its way would put back what was there.
-      await client.cancelQueries({ queryKey: ["work", work.id] });
-      patchWork(client, work.id, { in_my_list: to });
-    },
-    onSuccess: (state) => patchWork(client, work.id, { in_my_list: state.listed }),
-    onError: (error, to) => {
-      patchWork(client, work.id, { in_my_list: !to });
-      onProblem(error.message);
-    },
-    onSettled: () => void refreshList(client, work.id),
-  });
+  const latest = useRef(onProblem);
+  latest.current = onProblem;
+  // One change on its way at a time; a press meanwhile waits, and only the
+  // newest waiting is sent, so the last pressed is the one kept.
+  const busy = useRef(false);
+  const waiting = useRef<boolean | null>(null);
+  const send = async (to: boolean, from: boolean) => {
+    busy.current = true;
+    // A read on its way would put back what was there.
+    await client.cancelQueries({ queryKey: ["work", work.id] });
+    try {
+      await setListed(work.id, to);
+    } catch (error) {
+      if (waiting.current === null) patchWork(client, work.id, { in_my_list: from });
+      latest.current((error as Error).message);
+    }
+    const next = waiting.current;
+    waiting.current = null;
+    if (next !== null && next !== to) {
+      patchWork(client, work.id, { in_my_list: next });
+      return send(next, to);
+    }
+    busy.current = false;
+    void refreshList(client, work.id);
+  };
+  const press = () => {
+    const to = !listed;
+    patchWork(client, work.id, { in_my_list: to });
+    if (busy.current) waiting.current = to;
+    else void send(to, listed);
+  };
   return (
     <button
       type="button"
       className="sheet-secondary list-button"
       aria-pressed={listed}
       title={listed ? t("removeFrom", { title: work.title }) : t("addTo", { title: work.title })}
-      // One change at a time, so the last pressed is the one kept.
-      onClick={() => !change.isPending && change.mutate(!listed)}
+      onClick={press}
     >
       <Icon name={listed ? "check" : "plus"} />
       {listed ? t("inList") : t("add")}
@@ -89,6 +105,9 @@ function useWriter(work: string, onProblem: (message: string) => void) {
       return send(next.rating);
     }
     busy.current = false;
+    // A read in the meantime may have left an earlier rating: the last
+    // chosen stands until the work is read again.
+    patchWork(client, work, { rating: chosen.current ?? null });
     chosen.current = undefined;
     void refreshRating(client, work);
   };

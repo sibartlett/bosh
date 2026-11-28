@@ -814,13 +814,20 @@ pub(crate) async fn merge(
         )
         .fetch_one(&mut **tx)
         .await?;
-        // Where `into` has its own row, `from`'s place in My List (the
-        // earlier) and its rating (where `into` has none) carry to it.
+        // Where `into` has its own row, `from`'s marks carry to it: watched
+        // and its count where more, the latest watched, its place in My
+        // List (the earlier), and its rating, tracks and following where
+        // `into` has none.
         sqlx::query!(
             "UPDATE work_states AS i
-             SET listed = COALESCE(MIN(i.listed, f.listed), i.listed, f.listed),
+             SET watched = MAX(i.watched, f.watched),
+                 times_watched = MAX(i.times_watched, f.times_watched),
+                 last_watched = COALESCE(MAX(i.last_watched, f.last_watched), i.last_watched, f.last_watched),
+                 listed = COALESCE(MIN(i.listed, f.listed), i.listed, f.listed),
                  rated = CASE WHEN i.rating IS NULL THEN f.rated ELSE i.rated END,
-                 rating = IFNULL(i.rating, f.rating)
+                 rating = IFNULL(i.rating, f.rating),
+                 tracks = IFNULL(i.tracks, f.tracks),
+                 following = IFNULL(i.following, f.following)
              FROM work_states AS f
              WHERE i.work_id = ?2 AND i.profile_id = ?3 AND f.work_id = ?1 AND f.profile_id = ?3",
             from,
@@ -1244,7 +1251,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn a_merge_keeps_my_list_and_the_rating() {
+    async fn a_merge_keeps_the_marks_of_the_work_merged_away() {
         let dir = tempfile::tempdir().unwrap();
         let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
         db.migrate().await.unwrap();
@@ -1260,33 +1267,34 @@ mod tests {
             .await
             .unwrap();
         }
-        // In My List and rated on the copy merged away; watched on the other.
+        // Watched, in My List and rated on the one merged away; only in My
+        // List, later, on the other.
         sqlx::query(
-            "INSERT INTO work_states (profile_id, work_id, listed, rating, rated, seq) VALUES (?1, ?2, 100, 8, 101, 0)",
+            "INSERT INTO work_states (profile_id, work_id, watched, times_watched, last_watched, listed, rating, rated, seq)
+             VALUES (?1, ?2, 1, 2, 90, 100, 8, 101, 0)",
         )
         .bind(sam)
         .bind(from)
         .execute(&mut *tx)
         .await
         .unwrap();
-        sqlx::query(
-            "INSERT INTO work_states (profile_id, work_id, watched, times_watched, seq) VALUES (?1, ?2, 1, 1, 0)",
-        )
-        .bind(sam)
-        .bind(into)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
+        sqlx::query("INSERT INTO work_states (profile_id, work_id, listed, seq) VALUES (?1, ?2, 150, 0)")
+            .bind(sam)
+            .bind(into)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
         merge(&mut tx, from, into, 1, 200).await.unwrap();
         tx.commit().await.unwrap();
-        let kept: (Option<i64>, Option<i64>, Option<i64>, bool) = sqlx::query_as(
-            "SELECT listed, rating, rated, watched FROM work_states WHERE profile_id = ?1 AND work_id = ?2",
+        let kept: (Option<i64>, Option<i64>, Option<i64>, bool, i64, Option<i64>) = sqlx::query_as(
+            "SELECT listed, rating, rated, watched, times_watched, last_watched FROM work_states
+             WHERE profile_id = ?1 AND work_id = ?2",
         )
         .bind(sam)
         .bind(into)
         .fetch_one(db.read())
         .await
         .unwrap();
-        assert_eq!(kept, (Some(100), Some(8), Some(101), true));
+        assert_eq!(kept, (Some(100), Some(8), Some(101), true, 2, Some(90)));
     }
 }

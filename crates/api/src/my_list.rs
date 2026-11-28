@@ -198,7 +198,7 @@ pub(crate) async fn list(
     let bad = || ApiError::new(ErrorCode::BadRequest, "myList.badAfter").into_response();
     let bad_limit = || ApiError::new(ErrorCode::BadRequest, "myList.badLimit").into_response();
     let Ok(Query(query)) = query else {
-        return bad_limit();
+        return ApiError::new(ErrorCode::BadRequest, "myList.badQuery").into_response();
     };
     let limit = query.limit.unwrap_or(PAGE);
     if !(1..=PAGE_AT_MOST).contains(&limit) {

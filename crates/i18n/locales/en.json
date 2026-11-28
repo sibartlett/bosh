@@ -648,6 +648,7 @@
     "notARating": "The body isn't a rating.",
     "notKept": "The change couldn't be kept.",
     "badAfter": "That page's place can't be read: start from the first page.",
-    "badLimit": "`limit` must be a number from 1 to 200."
+    "badLimit": "`limit` must be a number from 1 to 200.",
+    "badQuery": "That page of My List can't be read: `limit` is a number, and each is given once."
   }
 }

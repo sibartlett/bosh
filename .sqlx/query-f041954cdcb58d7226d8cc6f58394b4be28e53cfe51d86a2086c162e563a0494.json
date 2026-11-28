@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE work_states AS i\n             SET watched = MAX(i.watched, f.watched),\n                 times_watched = MAX(i.times_watched, f.times_watched),\n                 last_watched = COALESCE(MAX(i.last_watched, f.last_watched), i.last_watched, f.last_watched),\n                 listed = COALESCE(MIN(i.listed, f.listed), i.listed, f.listed),\n                 rated = CASE WHEN i.rating IS NULL THEN f.rated ELSE i.rated END,\n                 rating = IFNULL(i.rating, f.rating),\n                 tracks = IFNULL(i.tracks, f.tracks),\n                 following = IFNULL(i.following, f.following)\n             FROM work_states AS f\n             WHERE i.work_id = ?2 AND i.profile_id = ?3 AND f.work_id = ?1 AND f.profile_id = ?3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "f041954cdcb58d7226d8cc6f58394b4be28e53cfe51d86a2086c162e563a0494"
+}
