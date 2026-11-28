@@ -305,7 +305,8 @@ so every rule that reads it compares ages.
   their main profile.
 - Invitations can be listed and withdrawn. They aren't sent by email: the
   administrator passes the link on however they like. An administrator's
-  invitation is withdrawn only by the owner, who alone makes them.
+  invitation is withdrawn only by the owner, who alone makes them; the
+  list offers no Withdraw on one to anyone else.
 - An administrator can also make an account directly, with a password the
   person changes when they first sign in.
 - The link holds a 16-character code (`/invite/XXXX-XXXX-XXXX-XXXX`),

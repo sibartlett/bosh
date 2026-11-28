@@ -79,6 +79,8 @@ function ServerForm(props: {
     onSuccess: (answer: Saved) => {
       client.setQueryData(serverSettingsQuery.queryKey, answer.settings);
       setSaved((s) => ({ ...s, place: true }));
+      // Who's signed in carries the server's country, where ratings start.
+      void client.invalidateQueries({ queryKey: ["me"], exact: true });
       const lines = refetched(answer, libraryNames(libraries.data?.items));
       // The notice only for what's looked up again; the rest is just said.
       setRefetch(answer.refetch.length > 0 ? lines : []);

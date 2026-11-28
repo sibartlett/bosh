@@ -1,10 +1,11 @@
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { limitsServer } from "../limits/testing";
 import { forgetShellShown } from "../shell/Shell";
-import { at, serve, start, type Handler } from "../testing";
+import { at, events, serve, start, type Handler } from "../testing";
 import { forgetLabelsOpened } from "../limits/Labels";
+import { i18n } from "../i18n";
 
 const SIMON_A = "a0000000-0000-4000-8000-000000000001";
 const JORDAN_A = "a0000000-0000-4000-8000-000000000002";
@@ -366,8 +367,6 @@ test("an invitation is made with its limits, and its link shown once", async () 
   await userEvent.type(await screen.findByLabelText("Who it's for (optional)"), "Grandma");
   const age = screen.getByRole("group", { name: "Age limit" });
   await userEvent.click(within(age).getByLabelText("An age"));
-  // No birthday on an invitation: it's set once they've joined.
-  expect(within(age).queryByLabelText("A birthday")).toBeNull();
   // Labels: collapsed with a summary while none are set.
   expect(screen.getByText("None", { selector: "span" })).toBeTruthy();
   const toggle = screen.getByRole("button", { name: "Add labels" });
@@ -410,4 +409,168 @@ test("sign-in and home: two-step and single sign-on wait for phase 1d; home is s
   expect(screen.queryByRole("switch", { name: "Marcus lives here" })).toBeNull();
   await userEvent.click(screen.getByRole("switch", { name: "Priya lives here" }));
   await waitFor(() => expect(sentTo(sent, `PATCH /api/v1/accounts/${PRIYA_A}`).map((s) => s.body)).toEqual([{ home: true }]));
+});
+
+test("an account playing something says Watching now instead of when it was last seen (#200)", async () => {
+  signedIn({}, ownerMe, [simonA, { ...jordanA, watching: 0 }, { ...priyaA, watching: 2 }, marcusA]);
+  start("/settings/users");
+  const list = await screen.findByRole("list", { name: "Accounts" });
+  const rows = within(list).getAllByRole("listitem").filter((li) => li.parentElement === list);
+  expect(within(rows[2]!).getByText("Watching now")).toBeTruthy();
+  expect(within(rows[2]!).queryByText(/^Seen /)).toBeNull();
+  // None playing, or not said: when it was last seen.
+  expect(within(rows[1]!).getByText(/^Seen /)).toBeTruthy();
+  expect(within(rows[0]!).getByText(/^Seen /)).toBeTruthy();
+  expect(screen.getAllByText("Watching now")).toHaveLength(1);
+});
+
+test("an invitation's age limit can be a birthday, and the list says the month and the age it comes to (#224)", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-11-25T12:00:00Z") });
+  try {
+    const born = { ...waiting, id: "i3", note: "Mila", limits: { ...waiting.limits, labels_hidden: [], age_limit: { kind: "birthday", month: 3, year: 2017 } } };
+    const grown = { ...waiting, id: "i4", note: "Ollie", limits: { ...waiting.limits, labels_hidden: [], age_limit: { kind: "birthday", month: 1, year: 2004 } } };
+    const sent = signedIn({
+      ...limitsServer("none").routes,
+      "GET /api/v1/invitations": () => ({ status: 200, body: [born, grown] }),
+      "POST /api/v1/invitations": (body) => ({
+        status: 201,
+        body: { code: "K7QM-3XRP-9TWD-H4NB", path: "/invite/K7QM-3XRP-9TWD-H4NB", invitation: { ...waiting, ...(body as object), expires: "2026-12-03T10:00:00Z" } },
+      }),
+    });
+    start("/settings/users/invitations");
+    expect(await screen.findByText("Member · Movies · Born March 2017: up to age 9 now")).toBeTruthy();
+    expect(screen.getByText("Member · Movies · Born January 2004: no age limit now, past 21")).toBeTruthy();
+    await userEvent.click(screen.getAllByRole("link", { name: "Invite someone" })[0]!);
+    const age = await screen.findByRole("group", { name: "Age limit" });
+    await userEvent.click(within(age).getByLabelText("A birthday"));
+    expect(screen.getByText(/The limit grows up with them/)).toBeTruthy();
+    // A month still to come this year moves the year back, and says so.
+    await userEvent.selectOptions(screen.getByLabelText("Year"), "2026");
+    await userEvent.selectOptions(screen.getByLabelText("Month"), "12");
+    expect((screen.getByLabelText("Year") as HTMLSelectElement).value).toBe("2025");
+    expect(await screen.findByText("The year moved to 2025, since December hasn't come yet this year.")).toBeTruthy();
+    await userEvent.selectOptions(screen.getByLabelText("Month"), "3");
+    await userEvent.selectOptions(screen.getByLabelText("Year"), "2017");
+    await userEvent.click(screen.getByRole("button", { name: "Make the invitation" }));
+    expect(await screen.findByText("This is the only time the link is shown.")).toBeTruthy();
+    expect((sentTo(sent, "POST /api/v1/invitations")[0]?.body as { limits: { age_limit: unknown } }).limits.age_limit).toEqual({ kind: "birthday", month: 3, year: 2017 });
+    expect(screen.getByText("Born March 2017: up to age 9 now")).toBeTruthy();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a new invitation's rating starts in the server's country, each rating with its meaning (#200, #222)", async () => {
+  const meant = { items: [{ country: "GB", ratings: [{ rating: "U", age: 0, meaning: "Suitable for all" }, { rating: "12A", age: 12, meaning: "Suitable for 12 and over" }] }, { country: "US", ratings: [{ rating: "G", age: 0, meaning: "General audiences" }] }] };
+  signedIn({ ...limitsServer("none").routes, "GET /api/v1/limits/ratings": () => ({ status: 200, body: meant }) }, { ...ownerMe, server: { country: "GB" } });
+  start("/settings/users/invitations/new");
+  const age = await screen.findByRole("group", { name: "Age limit" });
+  await userEvent.click(within(age).getByLabelText("A rating"));
+  expect((screen.getByLabelText("Ratings of") as HTMLSelectElement).value).toBe("GB");
+  expect(within(screen.getByLabelText("Up to")).getAllByRole("option").map((o) => o.textContent)).toEqual(["U: Suitable for all", "12A: Suitable for 12 and over"]);
+});
+
+test("withdrawing an invitation used meanwhile says so for the administrator, and the list moves it to used (#224)", async () => {
+  let list = [waiting];
+  signedIn({
+    "GET /api/v1/invitations": () => ({ status: 200, body: list }),
+    "DELETE /api/v1/invitations/i1": () => {
+      list = [{ ...waiting, state: "used", used: "2026-11-26T09:00:00Z", used_by: "sam" } as typeof waiting];
+      return {
+        status: 409,
+        body: {
+          code: "conflict",
+          message: "This invitation was used before it could be withdrawn, so it has made an account. To stop that account signing in, disable it on its page.",
+          details: { reason: "invitation_gone", gone: "used" },
+        },
+      };
+    },
+  });
+  start("/settings/users/invitations");
+  await userEvent.click(await screen.findByRole("button", { name: "Withdraw the invitation for Sam, next door" }));
+  const dialog = await screen.findByRole("dialog", { name: "Withdraw the invitation for Sam, next door?" });
+  await userEvent.click(within(dialog).getByRole("button", { name: "Withdraw it" }));
+  expect(await within(dialog).findByText(/used before it could be withdrawn/)).toBeTruthy();
+  expect(await screen.findByText("No invitation is waiting.")).toBeTruthy();
+  // Nothing's left to withdraw: only the way out.
+  expect(within(dialog).queryByRole("button", { name: "Withdraw it" })).toBeNull();
+  expect(within(dialog).getByRole("button", { name: "Close" })).toBeTruthy();
+});
+
+test("the copy line is worded as it's drawn, so a new language words it again (#206)", async () => {
+  const writeText = vi.fn(async () => undefined);
+  vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+  signedIn({
+    ...limitsServer("none").routes,
+    "POST /api/v1/invitations": (body) => ({
+      status: 201,
+      body: { code: "K7QM-3XRP-9TWD-H4NB", path: "/invite/K7QM-3XRP-9TWD-H4NB", invitation: { ...waiting, ...(body as object), expires: "2026-12-03T10:00:00Z" } },
+    }),
+  });
+  start("/settings/users/invitations/new");
+  await userEvent.click(await screen.findByRole("button", { name: "Make the invitation" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Copy" }));
+  expect(await screen.findByText("Copied.")).toBeTruthy();
+  // The client has only English, and the app holds the page to the
+  // profile's language: new words for it, and the language said again,
+  // stand in for another language.
+  const before = i18n.getResource("en", "users", "made.copied") as string;
+  try {
+    i18n.addResource("en", "users", "made.copied", "Copied it.");
+    await act(async () => {
+      await i18n.changeLanguage("en");
+    });
+    expect(screen.getByText("Copied it.")).toBeTruthy();
+  } finally {
+    i18n.addResource("en", "users", "made.copied", before);
+  }
+});
+
+test("Watching now follows playing as it starts and stops", async () => {
+  const stream = events();
+  let watching = 0;
+  signedIn({ "GET /api/v1/accounts": () => ({ status: 200, body: [simonA, { ...priyaA, watching }] }) }, ownerMe, [simonA, priyaA]);
+  start("/settings/users");
+  await screen.findByRole("list", { name: "Accounts" });
+  expect(screen.queryByText("Watching now")).toBeNull();
+  watching = 1;
+  stream.send("activity_session", {});
+  expect(await screen.findByText("Watching now")).toBeTruthy();
+  watching = 0;
+  stream.send("activity_session", {});
+  await waitFor(() => expect(screen.queryByText("Watching now")).toBeNull());
+});
+
+test("withdrawing an invitation that's gone, or the owner's to withdraw, offers only Close and asks for the list again", async () => {
+  for (const answer of [
+    { status: 404, body: { code: "not_found", message: "No such invitation." } },
+    { status: 403, body: { code: "forbidden", message: "Only the owner can do that.", details: { reason: "owner_only" } } },
+  ]) {
+    const sent = signedIn({ "GET /api/v1/invitations": () => ({ status: 200, body: [waiting] }), "DELETE /api/v1/invitations/i1": () => answer });
+    start("/settings/users/invitations");
+    await userEvent.click(await screen.findByRole("button", { name: "Withdraw the invitation for Sam, next door" }));
+    const dialog = await screen.findByRole("dialog", { name: "Withdraw the invitation for Sam, next door?" });
+    const asked = sentTo(sent, "GET /api/v1/invitations").length;
+    await userEvent.click(within(dialog).getByRole("button", { name: "Withdraw it" }));
+    expect(await within(dialog).findByText(answer.body.message)).toBeTruthy();
+    expect(within(dialog).queryByRole("button", { name: "Withdraw it" })).toBeNull();
+    await waitFor(() => expect(sentTo(sent, "GET /api/v1/invitations").length).toBeGreaterThan(asked));
+    cleanup();
+  }
+});
+
+test("an administrator's invitation offers Withdraw to the owner alone", async () => {
+  const admin = { ...waiting, id: "i5", note: "Alex, co-host", role: "administrator", limits: {} };
+  for (const [who, shown] of [
+    [jordanMe, false],
+    [ownerMe, true],
+  ] as const) {
+    signedIn({ "GET /api/v1/invitations": () => ({ status: 200, body: [waiting, admin] }) }, who);
+    start("/settings/users/invitations");
+    expect(await screen.findByText("Alex, co-host")).toBeTruthy();
+    // A member's invitation: anyone who administers withdraws it.
+    expect(screen.getByRole("button", { name: "Withdraw the invitation for Sam, next door" })).toBeTruthy();
+    expect(Boolean(screen.queryByRole("button", { name: "Withdraw the invitation for Alex, co-host" }))).toBe(shown);
+    cleanup();
+  }
 });

@@ -289,7 +289,7 @@ pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> R
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator, an administrator's invitation and not the owner (`owner_only`), or administration needs confirming", body = ApiError),
         (status = 404, description = "No such invitation", body = ApiError),
-        (status = 409, description = "`invitation_gone`: it was used", body = ApiError),
+        (status = 409, description = "`invitation_gone` (`gone`: `used`): it was used, which the message says in words for the administrator", body = ApiError),
     ),
     extensions(("x-access" = json!("admin_session"))),
 )]
@@ -300,6 +300,13 @@ pub(crate) async fn withdraw(State(state): State<AppState>, headers: HeaderMap, 
     };
     match state.accounts.withdraw_invitation(&viewer, id).await {
         Ok(invitation) => Json(InvitationView::from(invitation)).into_response(),
+        // The words sign-in gives ("Ask for another") are the invitee's:
+        // the administrator withdrawing it is told what's left to do.
+        Err(accounts::AccountsError::Conflict(accounts::Clash::InvitationGone(accounts::Gone::Used))) => {
+            ApiError::new(crate::error::ErrorCode::Conflict, "invitations.usedBeforeWithdrawn")
+                .with_details(serde_json::json!({ "reason": "invitation_gone", "gone": "used" }))
+                .into_response()
+        }
         Err(err) => error(err),
     }
 }

@@ -481,6 +481,7 @@
   "invitations": {
     "notFound": "That invitation code is wrong. Check the link you were sent.",
     "used": "This invitation has been used. Ask for another.",
+    "usedBeforeWithdrawn": "This invitation was used before it could be withdrawn, so it has made an account. To stop that account signing in, disable it on its page.",
     "expired": "This invitation has expired. Ask for another.",
     "withdrawn": "This invitation was withdrawn. Ask for another.",
     "unreadable": "This invitation can't be used: it was made by another version of Bosh. Ask for another.",

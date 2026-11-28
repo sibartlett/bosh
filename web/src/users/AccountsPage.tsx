@@ -201,7 +201,9 @@ function More(props: { value: Filter | null; choices: { value: Filter; label: st
 /**
  * An account's two lines: the name with a role pill and Two-step
  * (Disabled replaces both); under it, the sign-in name, how many
- * profiles, Home network, and when it was last seen. Its + Profile button
+ * profiles, Home network, and when it was last seen, or Watching now
+ * while any of its profiles plays (the server counts them, never says
+ * what). Its + Profile button
  * ends it.
  */
 /** `seen`: whether the viewer sees when it was last seen; not, nothing is said. */
@@ -218,6 +220,10 @@ function Row({ account, seen, onAdd }: { account: Account; seen: boolean; onAdd?
     account.home && !account.disabled ? <HomeNetwork key="home" /> : null,
     account.disabled ? (
       <span key="seen">{t("row.disabledSince", { when: when(account.disabled) })}</span>
+    ) : seen && account.watching ? (
+      <span key="seen" className="font-medium text-primary-strong">
+        {t("row.watching")}
+      </span>
     ) : seen ? (
       <span key="seen">{account.last_seen ? t("row.seen", { when: when(account.last_seen) }) : t("row.neverSeen")}</span>
     ) : null,

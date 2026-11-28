@@ -14,7 +14,7 @@ export function UsersArea({ me }: { me: Me }) {
   return (
     <Routes>
       <Route index element={<AccountsPage me={me} />} />
-      <Route path="invitations" element={<InvitationsPage />} />
+      <Route path="invitations" element={<InvitationsPage me={me} />} />
       <Route path="invitations/new" element={<NewInvitation me={me} />} />
       <Route path="sign-in" element={<SignInHome me={me} />} />
       <Route path="a/:account" element={<OneAccount me={me} />} />

@@ -243,6 +243,15 @@ async fn invitations_make_accounts_once() {
     let (_, list) = call(&s, Method::GET, "/api/v1/invitations", Some(&sam), None).await;
     assert_eq!(list[0]["state"], "used");
     assert_eq!(list[0]["used_by"], "priya");
+    // Withdrawing it now says so in words for the administrator, not the invitee's.
+    let withdraw = format!("/api/v1/invitations/{}", id(&list[0]));
+    let (status, body) = call(&s, Method::DELETE, &withdraw, Some(&sam), None).await;
+    assert_eq!((status, body["details"]["reason"].as_str()), (StatusCode::CONFLICT, Some("invitation_gone")));
+    assert_eq!(body["details"]["gone"], "used");
+    assert_eq!(
+        body["message"],
+        "This invitation was used before it could be withdrawn, so it has made an account. To stop that account signing in, disable it on its page."
+    );
 
     // A member can't make, list or withdraw them.
     assert_eq!(call(&s, Method::GET, "/api/v1/invitations", Some(&priya), None).await.0, StatusCode::FORBIDDEN);

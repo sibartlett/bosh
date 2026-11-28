@@ -1,5 +1,5 @@
 // Invitations (specs/accounts.md#invitations): a link that makes one
-// account, with the role, libraries, a fixed age limit and labels it
+// account, with the role, libraries, an age limit and labels it
 // starts with. Its link is shown once (DESIGN.md#shown-once); the list
 // keeps each as waiting, used, expired or withdrawn, and a waiting one
 // can be withdrawn.
@@ -7,13 +7,28 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
-import { api, call, type Library, type Me } from "../api";
+import { api, call, Failure, type Library, type Me } from "../api";
 import type { Account, Role } from "../account/data";
 import { Segmented } from "../account/parts";
 import { andList, date, when } from "../format";
 import { t as tText } from "../i18n";
 import { Labels, orList, quoted } from "../limits/Labels";
-import { AGE_AT_MOST, countryName, shownApply, labelsQuery, ratingFor, ratingsQuery, startingCountry, type RatingSystem, type ShowMode } from "../limits/data";
+import {
+  AGE_AT_MOST,
+  birthdayAge,
+  countryName,
+  shownApply,
+  labelsQuery,
+  ratingChoice,
+  ratingFor,
+  ratingsQuery,
+  startingCountry,
+  thisMonth,
+  useServerCountry,
+  type RatingSystem,
+  type ShowMode,
+} from "../limits/data";
+import { BirthdayPick } from "../limits/LimitsEditor";
 import { AreaHead, AskFirst, aboutFields, asError, Choose, fieldError, useFlash, useSay } from "../settings/common";
 import { librariesQuery } from "../shell/Shell";
 import { Badge, Button, buttonClass, cx, Field, Icon, Notice, NumberStepper, Problem, Skeleton, Switch } from "../ui";
@@ -30,13 +45,16 @@ function librariesText(ids: readonly string[] | null | undefined, libraries: rea
 }
 
 
-/** "No age limit", "Up to age 12", "Up to 15 (United Kingdom)". */
+/** "No age limit", "Up to age 12", "Up to 15 (United Kingdom)", "Born March 2017: up to age 9 now". */
 function ageText(limits: InvitationLimits): string {
   const age = limits.age_limit;
   if (!age) return tText("users:invitations.noAge");
   if (age.kind === "age") return tText("users:invitations.upToAge", { age: age.age });
-  // Made through the API until the form offers it: the server takes one now (#199).
-  if (age.kind === "birthday") return tText("limits:age.birthday");
+  if (age.kind === "birthday") {
+    const born = date(Date.UTC(age.year, age.month - 1, 1), { month: "long", year: "numeric", timeZone: "UTC" });
+    const now = birthdayAge(age.month, age.year);
+    return now === null ? tText("users:invitations.bornNoLimit", { born, most: AGE_AT_MOST }) : tText("users:invitations.bornUpTo", { born, age: now });
+  }
   return tText("users:invitations.upToRating", { rating: age.rating, country: countryName(age.country) });
 }
 
@@ -53,7 +71,7 @@ function labelsText(limits: InvitationLimits): string {
   return parts.join(" · ");
 }
 
-export function InvitationsPage() {
+export function InvitationsPage({ me }: { me: Me }) {
   const { t } = useTranslation(["users", "common", "limits"]);
   const invitations = useQuery(invitationsQuery);
   const libraries = useQuery(librariesQuery);
@@ -62,7 +80,11 @@ export function InvitationsPage() {
   const items = invitations.data ?? [];
   const waiting = items.filter((i) => i.state === "waiting");
   const done = items.filter((i) => i.state !== "waiting");
-  const row = (i: Invitation) => <Row key={i.id} invitation={i} libraries={libraries.data?.items ?? []} onWithdraw={() => setWithdrawing(i)} />;
+  // An administrator's invitation is the owner's alone to withdraw (the server says `owner_only` to anyone else).
+  const mayWithdraw = (i: Invitation) => i.role !== "administrator" || isOwner(me);
+  const row = (i: Invitation) => (
+    <Row key={i.id} invitation={i} libraries={libraries.data?.items ?? []} onWithdraw={mayWithdraw(i) ? () => setWithdrawing(i) : undefined} />
+  );
   return (
     <div className="flex flex-col gap-section" aria-busy={invitations.isPending || undefined}>
       <AreaHead
@@ -107,7 +129,7 @@ export function InvitationsPage() {
   );
 }
 
-function Row({ invitation: i, libraries, onWithdraw }: { invitation: Invitation; libraries: Library[]; onWithdraw: () => void }) {
+function Row({ invitation: i, libraries, onWithdraw }: { invitation: Invitation; libraries: Library[]; onWithdraw?: () => void }) {
   const { t } = useTranslation(["users", "common", "limits"]);
   const facts = [t(`common:roles.${i.role}`)];
   if (i.role === "member") {
@@ -145,7 +167,7 @@ function Row({ invitation: i, libraries, onWithdraw }: { invitation: Invitation;
       </div>
       <div className="flex items-center gap-2">{state}</div>
       <div>
-        {i.state === "waiting" && (
+        {i.state === "waiting" && onWithdraw && (
           <Button kind="quiet" onClick={onWithdraw} aria-label={i.note ? t("invitations.withdrawNamed", { note: i.note }) : undefined}>
             {t("invitations.withdraw")}
           </Button>
@@ -155,12 +177,21 @@ function Row({ invitation: i, libraries, onWithdraw }: { invitation: Invitation;
   );
 }
 
+/** An answer that trying again can't change: used meanwhile, gone, or the owner's to withdraw. */
+function cantWithdraw(error: unknown): boolean {
+  return error instanceof Failure && (error.reason === "invitation_gone" || error.reason === "owner_only" || error.status === 404);
+}
+
 function Withdraw({ invitation, onClose }: { invitation: Invitation; onClose: () => void }) {
   const { t } = useTranslation(["users", "common", "limits"]);
   const client = useQueryClient();
   const say = useSay();
   const withdraw = useMutation({
     mutationFn: () => call(api.DELETE("/api/v1/invitations/{id}", { params: { path: { id: invitation.id } } })),
+    // Used or gone meanwhile: the server says so, and the list is asked again.
+    onError: (error) => {
+      if (cantWithdraw(error)) void client.invalidateQueries({ queryKey: invitationsQuery.queryKey });
+    },
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: invitationsQuery.queryKey });
       say(t("invitations.withdrawn"));
@@ -173,6 +204,7 @@ function Withdraw({ invitation, onClose }: { invitation: Invitation; onClose: ()
       confirm={t("invitations.askConfirm")}
       busy={withdraw.isPending && t("invitations.withdrawing")}
       error={withdraw.error}
+      over={cantWithdraw(withdraw.error)}
       onConfirm={() => withdraw.mutate()}
       onCancel={() => {
         withdraw.reset();
@@ -189,16 +221,32 @@ type Draft = {
   role: Role;
   every: boolean;
   libraries: string[];
-  how: "none" | "rating" | "age";
+  how: "none" | "rating" | "age" | "birthday";
   country: string;
   rating: string;
   age: number;
+  month: number;
+  year: number;
   hidden: string[];
   shown: string[];
   show: ShowMode;
   home: boolean;
   days: number;
 };
+
+/** The age limit a draft makes. */
+function ageLimit(draft: Draft): InvitationLimits["age_limit"] {
+  switch (draft.how) {
+    case "none":
+      return null;
+    case "age":
+      return { kind: "age", age: draft.age };
+    case "birthday":
+      return { kind: "birthday", month: draft.month, year: draft.year };
+    case "rating":
+      return { kind: "rating", country: draft.country, rating: draft.rating };
+  }
+}
 
 /** Invite someone: what the new account starts with, and the link, shown once. */
 export function NewInvitation({ me }: { me: Me }) {
@@ -225,7 +273,7 @@ function Form(props: { me: Me; systems: RatingSystem[]; labels: string[]; librar
   const client = useQueryClient();
   const owner = isOwner(props.me);
   const accounts = useQuery(accountsQuery);
-  const country = startingCountry(props.systems);
+  const country = startingCountry(props.systems, null, useServerCountry());
   const [draft, setDraft] = useState<Draft>(() => ({
     note: "",
     role: "member",
@@ -238,6 +286,9 @@ function Form(props: { me: Me; systems: RatingSystem[]; labels: string[]; librar
       12,
     ) ?? "",
     age: 12,
+    // Twelve years ago this month, as a profile's birthday starts.
+    month: thisMonth().month,
+    year: thisMonth().year - 12,
     hidden: [],
     shown: [],
     show: "as_well",
@@ -255,7 +306,7 @@ function Form(props: { me: Me; systems: RatingSystem[]; labels: string[]; librar
       const limits: InvitationLimits | undefined = member
         ? {
             libraries: draft.every ? null : draft.libraries,
-            age_limit: draft.how === "none" ? null : draft.how === "age" ? { kind: "age", age: draft.age } : { kind: "rating", country: draft.country, rating: draft.rating },
+            age_limit: ageLimit(draft),
             labels_hidden: draft.hidden,
             labels_shown: draft.shown,
             show_mode: draft.show,
@@ -437,6 +488,7 @@ function InviteLibraries(props: { draft: Draft; libraries: Library[]; error?: st
 
 function InviteAge(props: { draft: Draft; systems: RatingSystem[]; error?: string; onChange: (change: Partial<Draft>) => void }) {
   const { t } = useTranslation(["users", "common", "limits"]);
+  const say = useSay();
   const { draft, systems } = props;
   const system = systems.find((s) => s.country === draft.country);
   return (
@@ -449,6 +501,7 @@ function InviteAge(props: { draft: Draft; systems: RatingSystem[]; error?: strin
           { value: "none", label: t("limits:age.none") },
           { value: "rating", label: t("limits:age.rating") },
           { value: "age", label: t("limits:age.age") },
+          { value: "birthday", label: t("limits:age.birthday") },
         ]}
       />
       {draft.how === "rating" && (
@@ -464,10 +517,7 @@ function InviteAge(props: { draft: Draft; systems: RatingSystem[]; error?: strin
           <Choose
             label={t("limits:age.upTo")}
             value={draft.rating}
-            choices={(system?.ratings ?? []).map((r) => ({
-              value: r.rating,
-              label: r.age === 0 ? t("limits:age.ratingAll", { rating: r.rating }) : t("limits:age.ratingAge", { rating: r.rating, age: r.age }),
-            }))}
+            choices={(system?.ratings ?? []).map((r) => ({ value: r.rating, label: ratingChoice(r) }))}
             onChange={(rating) => props.onChange({ rating })}
           />
         </div>
@@ -475,7 +525,22 @@ function InviteAge(props: { draft: Draft; systems: RatingSystem[]; error?: strin
       {draft.how === "age" && (
         <NumberStepper label={t("limits:age.ageLabel")} value={draft.age} min={0} max={AGE_AT_MOST} onChange={(age) => props.onChange({ age })} />
       )}
-      <p className="text-sm text-muted">{t("new.birthdayLater")}</p>
+      {draft.how === "birthday" && (
+        <BirthdayPick
+          value={{ how: "birthday", month: draft.month, year: draft.year }}
+          name=""
+          means={t("new.birthdayMeans")}
+          above={() => false}
+          main={null}
+          onChange={(value, words) => {
+            if (value.how !== "birthday") return;
+            props.onChange({ month: value.month, year: value.year });
+            // BirthdayPick moves the year only for a month still to come
+            // here (nothing above it): said in words for a form not yet saved.
+            if (words && value.year !== draft.year) say(t("new.yearMoved", { year: value.year, month: date(Date.UTC(2000, value.month - 1, 1), { month: "long", timeZone: "UTC" }) }));
+          }}
+        />
+      )}
       {props.error && (
         <p role="alert" className="flex items-center gap-1.5 text-sm text-danger">
           <Icon name="alert" className="size-4" />
@@ -491,16 +556,17 @@ function Made({ made, libraries }: { made: { link: string; invitation: Invitatio
   const { t } = useTranslation(["users", "common", "limits"]);
   const navigate = useNavigate();
   const id = useId();
-  const [copied, setCopied] = useState("");
+  // What happened, worded when drawn, so a change of language rewords it (#206).
+  const [copied, setCopied] = useState<"copied" | "byHand" | null>(null);
   const i = made.invitation;
   const copy = async () => {
     const field = document.getElementById(id) as HTMLInputElement | null;
     field?.select();
     try {
       await navigator.clipboard.writeText(made.link);
-      setCopied(t("made.copied"));
+      setCopied("copied");
     } catch {
-      setCopied(t("made.copyByHand"));
+      setCopied("byHand");
     }
   };
   return (
@@ -525,7 +591,7 @@ function Made({ made, libraries }: { made: { link: string; invitation: Invitatio
             </Button>
           </div>
           <p role="status" className="min-h-5 text-sm text-primary-strong">
-            {copied}
+            {copied === "copied" ? t("made.copied") : copied === "byHand" ? t("made.copyByHand") : ""}
           </p>
         </div>
         <Notice tone="trouble" icon="alert" live={false} title={t("made.once")}>

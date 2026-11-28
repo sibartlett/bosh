@@ -2,7 +2,7 @@ import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
-import { serve, start, type Handler } from "../testing";
+import { events, serve, start, type Handler } from "../testing";
 import { ageOf, birthdayAge, nextBirthday, ratingFor } from "./data";
 import { forgetLabelsOpened, labelsLine } from "./Labels";
 import { limitsServer, ratings } from "./testing";
@@ -41,7 +41,7 @@ const milaMe = { account: { id: PRIYA_A, name: "priya.n", password_change_needed
 const movies = { id: "l1", name: "Movies", kind: "movies", hidden: false };
 const kidsMovies = { id: "l2", name: "Kids Movies", kind: "movies", hidden: false };
 
-function signedIn(routes: Record<string, Handler>, who: unknown = owner, libraries = [movies, kidsMovies]) {
+function signedIn(routes: Record<string, Handler>, who: unknown = owner, libraries: unknown[] = [movies, kidsMovies]) {
   return serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: who }),
@@ -287,4 +287,61 @@ test("What … sees shows an age line as the server words it, dates and all (#20
   start(kidsPage);
   const panel = await screen.findByRole("complementary", { name: "What Kids sees" });
   expect(await within(panel).findByText(said)).toBeTruthy();
+});
+
+test("each library says how many works it has, as its kind counts them (#220)", async () => {
+  const server = limitsServer(KIDS);
+  signedIn(server.routes, owner, [
+    { ...movies, works: 214 },
+    { ...kidsMovies, works: 1 },
+    { id: "l3", name: "TV", kind: "shows", hidden: false, works: 1200 },
+    { id: "l4", name: "Home videos", kind: "videos", hidden: false },
+  ]);
+  start(kidsPage);
+  expect(await screen.findByText("214 movies")).toBeTruthy();
+  expect(screen.getByText("1 movie")).toBeTruthy();
+  expect(screen.getByText("1,200 shows")).toBeTruthy();
+  // Left out when the server couldn't count them.
+  const videos = screen.getByText("Home videos", { selector: "main span" }).parentElement!;
+  expect(videos.querySelector("small")).toBeNull();
+});
+
+test("a rating's choices say what each means, and a new one starts in the server's country (#222, #200)", async () => {
+  const server = limitsServer(KIDS);
+  const meant = {
+    items: ratings.items.map((system) => ({
+      ...system,
+      ratings: system.ratings.map((r) => ({ ...r, meaning: r.age === 0 ? "Suitable for all" : `Suitable for ${r.age} and over` })),
+    })),
+  };
+  const sent = signedIn({ ...server.routes, "GET /api/v1/limits/ratings": () => ({ status: 200, body: meant }) }, { ...owner, server: { country: "GB" } });
+  start(kidsPage);
+  const how = await screen.findByRole("group", { name: "Set it by" });
+  await userEvent.click(within(how).getByLabelText("A rating"));
+  // The server's country, not the browser's (the US).
+  await waitFor(() => expect(puts(sent).at(-1)?.age).toEqual({ how: "rating", country: "GB", rating: "12A" }));
+  const options = within(screen.getByLabelText("Up to")).getAllByRole("option").map((o) => o.textContent);
+  expect(options).toEqual(["U: Suitable for all", "PG: Suitable for 8 and over", "12A: Suitable for 12 and over", "15: Suitable for 15 and over", "18: Suitable for 18 and over"]);
+});
+
+test("without the server's country, a rating starts in the browser's", async () => {
+  const server = limitsServer(KIDS);
+  const sent = signedIn(server.routes, { ...owner, server: {} });
+  start(kidsPage);
+  await userEvent.click(within(await screen.findByRole("group", { name: "Set it by" })).getByLabelText("A rating"));
+  await waitFor(() => expect(puts(sent).at(-1)?.age).toEqual({ how: "rating", country: "US", rating: "PG" }));
+  // No meaning given: the age it's for.
+  expect(within(screen.getByLabelText("Up to")).getAllByRole("option")[0]?.textContent).toBe("G: all ages");
+});
+
+test("a library's count follows its works as they change", async () => {
+  const stream = events();
+  let works = 214;
+  const server = limitsServer(KIDS);
+  signedIn({ ...server.routes, "GET /api/v1/libraries": () => ({ status: 200, body: { items: [{ ...movies, works }, kidsMovies] } }) });
+  start(kidsPage);
+  expect(await screen.findByText("214 movies")).toBeTruthy();
+  works = 244;
+  stream.send("works_changed", { library: "l1" });
+  expect(await screen.findByText("244 movies")).toBeTruthy();
 });
