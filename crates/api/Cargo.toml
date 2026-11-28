@@ -16,6 +16,8 @@ catalog.workspace = true
 context.workspace = true
 db.workspace = true
 futures-util.workspace = true
+# Counting what each answer's body sends, its length kept (ops.md#metrics).
+http-body = "1.1.0"
 i18n.workspace = true
 integrations.workspace = true
 jobs.workspace = true

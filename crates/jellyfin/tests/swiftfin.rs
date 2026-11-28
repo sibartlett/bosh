@@ -19,6 +19,7 @@
 mod shapes;
 mod transcoder;
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -1329,4 +1330,38 @@ async fn a_retry_with_copies_turned_off_converts_them_and_says_so_in_its_address
     assert!(url.ends_with("?AllowAudioStreamCopy=false"), "{url}");
     assert_eq!(job.video.map(|v| v.mode), Some(VideoMode::Copy));
     assert_eq!(job.audio.map(|a| a.mode), Some(AudioMode::Transcode));
+}
+
+/// What an app is sent counts for its profile and device, its stream too,
+/// which it fetches without its token (Activity's network).
+#[tokio::test]
+async fn what_swiftfin_is_sent_counts_for_its_profile_and_device() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let episode = work(&s.db, "episode", "Good News About Hell").await;
+    let traffic = playback::Traffic::new();
+    let home: std::net::IpAddr = "192.168.1.30".parse().unwrap();
+
+    let (views, counter) =
+        traffic.open(Some(home), s.send(Method::GET, &format!("/UserViews?userId={user}"), None, Some(&token))).await;
+    assert_eq!(views.status(), StatusCode::OK);
+    counter.add(100);
+    let clients = traffic.clients(&HashMap::new());
+    drop(counter);
+    let (app, _) = clients.into_iter().next().unwrap();
+    let profile = app.profile.expect("its token's profile");
+    let device = app.device.clone().expect("its device");
+    assert_eq!((device.kind, device.name.as_str()), (playback::ClientKind::Jellyfin, "Apple TV"));
+    assert_eq!(device.app.as_deref(), Some("Swiftfin tvOS 1.3.0"));
+
+    let uri = format!("/Items/{}/PlaybackInfo?UserId={user}", hex(episode));
+    let info = json(s.send(Method::POST, &uri, Some(json!({})), Some(&token)).await).await;
+    let source = info["MediaSources"][0]["Id"].as_str().unwrap();
+    let play = info["PlaySessionId"].as_str().unwrap();
+    let stream = format!("/Videos/{}/stream?Static=true&MediaSourceId={source}&PlaySessionId={play}", hex(episode));
+    let (stream, counter) = traffic.open(Some(home), s.send(Method::GET, &stream, None, None)).await;
+    assert_eq!(stream.status(), StatusCode::OK);
+    counter.add(5);
+    // The session's profile and device, with no token: the app's line.
+    assert_eq!(traffic.clients(&HashMap::new()).get(&app), Some(&105), "{profile}");
 }

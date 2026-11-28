@@ -243,6 +243,12 @@ pub(crate) struct BucketView {
     memory_total: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     memory_bosh: Option<i64>,
+    /// Bytes Bosh sent its clients in it, at home and away from home; none
+    /// before they were counted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sent_home: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sent_away: Option<i64>,
 }
 
 impl From<&Bucket> for BucketView {
@@ -256,6 +262,8 @@ impl From<&Bucket> for BucketView {
             memory_used: b.memory_used,
             memory_total: b.memory_total,
             memory_bosh: b.memory_bosh,
+            sent_home: b.sent_home,
+            sent_away: b.sent_away,
         }
     }
 }
@@ -284,9 +292,9 @@ pub(crate) struct DashboardView {
 /// The dashboard over the last 24 hours (by hour) or 7 or 30 days (by day),
 /// in the server's time zone: sessions by how they play (for hours, the
 /// most at once; for days, the plays started), the video conversions at
-/// once against the limit and the share the hardware made, and the
-/// processor and memory, the computer's and Bosh's. Everyone's: the
-/// numbers are the whole server's.
+/// once against the limit and the share the hardware made, what Bosh sent
+/// at home and away, and the processor and memory, the computer's and
+/// Bosh's. Everyone's: the numbers are the whole server's.
 #[utoipa::path(
     get,
     path = "/activity/dashboard",

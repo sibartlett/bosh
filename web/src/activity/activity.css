@@ -27,7 +27,7 @@
 
 /* ---------- Dashboard ---------- */
 .dash-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-.dash-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:var(--space-grid)}
+.dash-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:var(--space-grid);align-items:start}
 .dash-grid>.wide{grid-column:1/-1}
 .chart{min-width:0;padding:18px 20px 14px;background:var(--color-raised);border:1px solid var(--color-line);border-radius:var(--radius-lg)}
 .chart h2{font:600 var(--text-md)/1.3 var(--font-sans)}
@@ -859,3 +859,11 @@
     0 0 0 4px var(--color-paper),
     0 0 0 8px var(--color-focus);
 }
+
+/* ---------- Sending now: the meter list, a line of who under each name ---------- */
+.act .send-meters li{gap:2px 12px}
+.act .send-meters .m-name{color:var(--color-ink);font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.act .send-meters .m-sub{grid-column:1/-1;min-width:0;font-size:var(--text-xs);color:var(--color-muted);text-wrap:pretty;overflow-wrap:anywhere}
+.act .send-stale{color:var(--color-ink-soft)}
+.act .send-meters .m-bar{margin-top:4px}
+.act .send-more{margin-top:12px}

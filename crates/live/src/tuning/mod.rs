@@ -504,6 +504,9 @@ impl Tuning {
         session.readers += 1;
         session.last_seen = now;
         session.last_read = now;
+        // Streams take no sign-in: what's sent counts for the session's
+        // profile and device (Activity's network).
+        playback::traffic::name(session.viewer.profile, || Some(playback::traffic::Device::from(&session.client)));
         if session.state != PlayState::Playing {
             session.state = PlayState::Playing;
             let _ = inner.changes.send(LiveChange::Changed { session: session.id, profile: session.viewer.profile });

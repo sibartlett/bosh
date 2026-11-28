@@ -170,6 +170,7 @@ dependencies = [
  "context",
  "db",
  "futures-util",
+ "http-body",
  "http-body-util",
  "i18n",
  "integrations",

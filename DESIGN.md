@@ -1316,10 +1316,12 @@ to play.
   what). Rows are hairlines, not cards.
 - **Dashboard**: a segmented choice (24 hours, 7 days, 30 days, named in
   full for screen readers), then [chart cards](#sparklines-and-charts):
-  streams by how they play across the width, then the transcoder, the
-  network two to a row from 940px, the processor across the width, and
-  then **Later phases** (Live TV by provider, paired servers) as later
-  notes under a small heading, not a card.
+  streams by how they play across the width, then two to a row from
+  940px the transcoder and memory, then [the network](#the-network) and
+  [Sending now](#sending-now) side by side, so what was sent over the
+  range sits beside who it's going to now; the processor across the
+  width, free space, and then **Later phases** (Live TV by provider,
+  paired servers) as later notes under a small heading, not a card.
 - **History**: at its foot, a `muted` line: "Plays are kept for a year.
   Change in Settings → Server." (Settings → Server → History is a select:
   3 months, 1 year, 2 years, Forever; shortening it asks first, naming how
@@ -1419,6 +1421,55 @@ Drawn from the dataviz method: one hue, ordered, validated.
   type scale on any screen. Under the pointer or with the arrow keys (the
   plot takes focus), a column tints or a crosshair stands, and a tip
   (`raised`, `shadow-md`) gives the hour or day, each series and the total.
+
+### The network
+
+A chart card of what Bosh sent its clients in each hour or day: every
+answer's body, the Jellyfin-compatible API's too, counted as it goes out.
+Columns stacked in two of the chart steps, **At home** in `chart-1` at the
+baseline and **Away from home** in `chart-3` on top (away is what costs
+the connection, so it's further from the page), with a legend of both.
+The axis is in GB, or MB while no bucket reaches 1 GB, in round steps.
+Its line names the busiest bucket and what share of the whole range went
+away: "Busiest at **9 PM**: **12 GB** sent. **9%** of everything sent went
+away from home." An hour or day before Bosh counted shows no column; a
+range with nothing sent says "Nothing was sent in this time." A range
+that starts before Bosh counted adds "Counted from **10 AM**: Bosh didn't
+count what it sent before.", so a missing column isn't read as nothing
+sent. The tip
+gives both and their total; Show as a table, a row a bucket.
+
+### Sending now
+
+A card beside the network: who Bosh is sending to now, over the last 10
+seconds, asked again every 10 seconds; the cards in its row align to
+their tops, so a long list doesn't stretch the network's. Its line counts them and adds them
+up ("To **3** clients, **14.2 Mbps** in all, over the last 10
+seconds."), then a [meter list](#the-meter-list) of up to six, the
+busiest first:
+
+- **The name**: the profile its sign-in named, in `ink` semibold; a client
+  with no sign-in by its address; the clients past what the server counts
+  apart (512) share one line, **Others**. A request with no sign-in from
+  an address a profile is signed in at counts for that profile, so a
+  household's web pages and its TV's player are one line.
+- **The figure**: its speed at the right in tabular figures, in Mbps, or
+  kbps under 1 Mbps, so nothing that's being sent reads as 0.
+- **Under the name**, `muted` `text-xs`, wrapping rather than cut short
+  (a tooltip is no use on a phone or a TV): the device as the session card
+  names it, a Jellyfin app's name and version, **At home** or **Away from
+  home**, and the address beside a profile.
+- **The bar**: its share of everything being sent, in `chart-2`, drawn for
+  the eye only (the figure carries it): a share isn't a ratio to a limit,
+  so it isn't a `meter`.
+
+Past six, a `muted` line: "And 4 more, slower." Nothing being sent says
+"Bosh isn't sending anything right now."; a list that can't be read says
+so and that Bosh tries again every 10 seconds, and once read, a later
+failure keeps the rows under "As of **10:41 PM**: Bosh couldn't read who
+it's sending to since." An administrator who isn't the
+owner sees the profiles Activity shows them and the clients with no
+sign-in, with nothing marking what's left out, as Now playing.
 
 ### The meter list
 

@@ -91,6 +91,7 @@
     "mb": "{{n}} MB",
     "gb": "{{n}} GB",
     "tb": "{{n}} TB",
-    "mbps": "{{n}} Mbps"
+    "mbps": "{{n}} Mbps",
+    "kbps": "{{n}} kbps"
   }
 }

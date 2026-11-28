@@ -1,9 +1,15 @@
 //! What every request and answer goes through: its request id and log
 //! span, the security headers and `no-store`, the answer while the server
-//! stops, and the time limit ([api.md](../../../specs/api.md#headers)).
+//! stops, the time limit, and what its body sends, counted ([api.md](../../../specs/api.md#headers)).
+
+use std::net::SocketAddr;
+use std::pin::Pin;
+use std::task::{Context, Poll};
 
 use accounts::{AccountsError, Ended, Forbid};
 use axum::Router;
+use axum::body::{Body, Bytes};
+use axum::extract::connect_info::ConnectInfo;
 use axum::extract::{MatchedPath, Request, State};
 use axum::http::{HeaderName, HeaderValue, Method, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
@@ -30,6 +36,52 @@ pub(crate) fn around(router: Router<AppState>, state: AppState) -> Router<AppSta
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .layer(middleware::from_fn_with_state(state, every_answer))
+}
+
+/// Counts what every answer's body sends, for whom its sign-in names or
+/// else the address it came from ([`playback::traffic`]), once the server
+/// reads its numbers.
+pub(crate) fn counted(router: Router, state: AppState) -> Router {
+    router.layer(middleware::from_fn_with_state(state, count_what_is_sent))
+}
+
+async fn count_what_is_sent(State(state): State<AppState>, request: Request, next: Next) -> Response {
+    let Some(machine) = state.machine.get() else { return next.run(request).await };
+    let address = request.extensions().get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip());
+    let (response, counter) = machine.traffic().open(address, next.run(request)).await;
+    response.map(|body| Body::new(Counted { inner: body, counter }))
+}
+
+/// A body that counts what it sends, its length and end as the body's.
+struct Counted {
+    inner: Body,
+    counter: playback::traffic::Counter,
+}
+
+impl http_body::Body for Counted {
+    type Data = Bytes;
+    type Error = axum::Error;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<http_body::Frame<Bytes>, axum::Error>>> {
+        let polled = Pin::new(&mut self.inner).poll_frame(cx);
+        if let Poll::Ready(Some(Ok(frame))) = &polled
+            && let Some(data) = frame.data_ref()
+        {
+            self.counter.add(u64::try_from(data.len()).unwrap_or(u64::MAX));
+        }
+        polled
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.inner.is_end_stream()
+    }
+
+    fn size_hint(&self) -> http_body::SizeHint {
+        self.inner.size_hint()
+    }
 }
 
 pub(crate) fn is_api(path: &str) -> bool {

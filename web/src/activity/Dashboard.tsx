@@ -1,18 +1,33 @@
 // Activity → Dashboard (specs/web.md#activity, DESIGN.md#activity): over
 // the last 24 hours (by hour), 7 days or 30 days (by day), sessions by
 // how they play, the transcoder's video conversions against its limit,
-// memory and the processor, the computer's and Bosh's; then free space,
-// a row per disk; then what comes later. The server's numbers are the
-// whole machine's, whoever is looking.
+// memory, what Bosh sent at home and away beside who it's sending to now,
+// and the processor, the computer's and Bosh's; then free space, a row per
+// disk; then what comes later. The server's numbers are the whole
+// machine's, whoever is looking; who it's sending to names only the
+// profiles Activity shows the viewer.
 import { useQuery } from "@tanstack/react-query";
 import { Trans, useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 import { Segmented } from "../account/parts";
-import { andList, date, decimal, duration, size } from "../format";
+import { andList, count, date, decimal, duration, size } from "../format";
 import { locale, t as word } from "../i18n";
 import { Icon, LaterBox, Notice, Problem, Skeleton } from "../ui";
 import { ChartCard, type Series } from "./Chart";
-import { dashboardQuery, RANGES, serverQuery, type Bucket, type Dashboard as DashboardData, type Disk, type Range } from "./data";
+import {
+  dashboardQuery,
+  deviceWords,
+  mbpsOf,
+  RANGES,
+  sendingQuery,
+  serverQuery,
+  timeOf,
+  type Bucket,
+  type Dashboard as DashboardData,
+  type Disk,
+  type Range,
+  type Sending,
+} from "./data";
 
 const b = { b: <b /> };
 
@@ -28,6 +43,11 @@ export function percent(value: number): string {
 /** Gigabytes, for memory's axis and figures. */
 function gigabytes(value: number): string {
   return word("common:size.gb", { n: decimal(value, Number.isInteger(value) || value >= 10 ? 0 : 1) });
+}
+
+/** Megabytes, for a network that sent little. */
+function megabytes(value: number): string {
+  return word("common:size.mb", { n: decimal(value, Number.isInteger(value) || value >= 10 ? 0 : 1) });
 }
 
 function average(values: (number | null | undefined)[]): number | null {
@@ -148,6 +168,26 @@ function Charts({ data, range, disks, disksError }: { data: DashboardData; range
   const cpuComputer = buckets.map((x) => x.cpu_computer ?? null);
   const cpuBosh = buckets.map((x) => x.cpu_bosh ?? null);
   const sampled = cpuComputer.some((v) => v != null);
+  // What Bosh sent, at home and away: gigabytes, or megabytes while the
+  // most in a bucket is under one.
+  const sentHome = buckets.map((x) => x.sent_home ?? null);
+  const sentAway = buckets.map((x) => x.sent_away ?? null);
+  const sentTotals = buckets.map((_, i) => (sentHome[i] ?? 0) + (sentAway[i] ?? 0));
+  const sentMost = Math.max(0, ...sentTotals);
+  const inGb = sentMost >= 1e9;
+  const unit = inGb ? 1e9 : 1e6;
+  const sentFormat = inGb ? gigabytes : megabytes;
+  const sentBusiest = sentTotals.indexOf(sentMost);
+  const sentAll = sentTotals.reduce((sum, v) => sum + v, 0);
+  const awayAll = sentAway.reduce<number>((sum, v) => sum + (v ?? 0), 0);
+  const sentStart = buckets[sentBusiest]?.start;
+  const sentWhen = !sentStart ? "" : range === "24h" ? date(new Date(sentStart), { hour: "numeric", timeZone }) : heads[sentBusiest];
+  const inUnit = (values: (number | null)[]) => values.map((v) => (v == null ? null : v / unit));
+  // Buckets before Bosh counted have no column, as one that sent nothing:
+  // said, where the range starts before counting did.
+  const firstCounted = buckets.findIndex((x) => x.sent_home != null || x.sent_away != null);
+  const countedFrom = firstCounted > 0 ? buckets[firstCounted]?.start : undefined;
+  const countedWhen = !countedFrom ? "" : range === "24h" ? date(new Date(countedFrom), { hour: "numeric", timeZone }) : heads[firstCounted];
   const usedAverage = average(memoryUsed);
   const boshMemoryAverage = average(memoryBosh);
   const cpuAverage = average(cpuComputer);
@@ -218,6 +258,41 @@ function Charts({ data, range, disks, disksError }: { data: DashboardData; range
           spoken={t("dashboard.memory.spoken", { range: spokenRange })}
         />
         <ChartCard
+          id="network"
+          title={t("dashboard.network.title")}
+          summary={
+            sentAll > 0 ? (
+              <>
+                <Trans
+                  t={t}
+                  i18nKey={range === "24h" ? "dashboard.network.busiestHour" : "dashboard.network.busiestDay"}
+                  values={{ when: sentWhen, amount: sentFormat(round(sentMost / unit)), share: percent((awayAll / sentAll) * 100) }}
+                  components={b}
+                />
+                {countedFrom && (
+                  <>
+                    {" "}
+                    <Trans t={t} i18nKey="dashboard.network.since" values={{ when: countedWhen }} components={b} />
+                  </>
+                )}
+              </>
+            ) : (
+              t("dashboard.network.none")
+            )
+          }
+          labels={labels}
+          heads={heads}
+          by={by}
+          stacks={[
+            { name: t("dashboard.network.home"), values: inUnit(sentHome), key: "k-1" },
+            { name: t("dashboard.network.away"), values: inUnit(sentAway), key: "k-3" },
+          ]}
+          max={Math.max(1, sentMost / unit)}
+          format={sentFormat}
+          spoken={t("dashboard.network.spoken", { range: spokenRange })}
+        />
+        <SendingNow />
+        <ChartCard
           id="processor"
           wide
           title={t("dashboard.processor.title")}
@@ -239,6 +314,76 @@ function Charts({ data, range, disks, disksError }: { data: DashboardData; range
         />
         <FreeSpace disks={disks} error={disksError} />
     </div>
+  );
+}
+
+/** Kilobits a second as the dashboard says them: "11.8 Mbps", or "12 kbps" under 1 Mbps. */
+function mbps(kbps: number): string {
+  return kbps < 1000 ? word("common:size.kbps", { n: count(kbps) }) : word("common:size.mbps", { n: mbpsOf(kbps) });
+}
+
+/** The rows shown at most; the rest are counted under them. */
+const SENDING_SHOWN = 6;
+
+/** Who a line is: its profile, else its address, else the clients past the most counted apart. */
+function sendingName(line: Sending): string {
+  return line.profile?.name ?? line.address ?? word("activity:dashboard.sending.others");
+}
+
+/** What's under a line's name: its device and app, where it is, and its address beside a profile. */
+function sendingAbout(line: Sending): string {
+  const device = line.device ? deviceWords(line.device) : null;
+  const app = line.device?.kind === "jellyfin" ? line.device.app : null;
+  const where = line.address == null ? word("activity:dashboard.sending.othersLine") : word(`activity:dashboard.sending.${line.home ? "home" : "away"}`);
+  return [device, app, where, line.profile ? line.address : null].filter(Boolean).join(" · ");
+}
+
+/** Who Bosh is sending to now, the busiest first, each with a bar of its share of it all. */
+function SendingNow() {
+  const { t } = useTranslation("activity");
+  const sending = useQuery(sendingQuery);
+  const items = sending.data?.items ?? [];
+  const all = items.reduce((sum, line) => sum + line.kbps, 0);
+  const shown = items.slice(0, SENDING_SHOWN);
+  return (
+    <section className="chart" aria-labelledby="c-sending">
+      <h2 id="c-sending">{t("dashboard.sending.title")}</h2>
+      {sending.isPending ? (
+        <Skeleton className="mt-3 h-24 w-full" />
+      ) : sending.error && !sending.data ? (
+        <p className="chart-line">{t("dashboard.sending.unread")}</p>
+      ) : items.length === 0 ? (
+        <p className="chart-line">{t("dashboard.sending.none")}</p>
+      ) : (
+        <>
+          <p className="chart-line">
+            {sending.error ? (
+              // A later ask failed: the rows are the last ones read, said so.
+              <span className="send-stale">
+                <Trans t={t} i18nKey="dashboard.sending.stale" values={{ time: timeOf(sending.dataUpdatedAt) }} components={b} />
+              </span>
+            ) : (
+              <Trans t={t} i18nKey="dashboard.sending.line" values={{ count: items.length, rate: mbps(all) }} components={b} />
+            )}
+          </p>
+          <ul className="meters send-meters" aria-label={t("dashboard.sending.title")}>
+            {shown.map((line) => (
+              <li key={`${line.profile?.id ?? ""}|${line.address ?? ""}|${line.device ? deviceWords(line.device) : ""}`}>
+                <span className="m-name" title={sendingName(line)}>
+                  {sendingName(line)}
+                </span>
+                <span className="m-fig">{mbps(line.kbps)}</span>
+                <span className="m-sub">{sendingAbout(line)}</span>
+                <span className="m-bar" aria-hidden="true">
+                  <span style={{ width: `${all > 0 ? Math.max(1, (line.kbps / all) * 100) : 0}%` }} />
+                </span>
+              </li>
+            ))}
+          </ul>
+          {items.length > shown.length && <p className="chart-line send-more">{t("dashboard.sending.more", { count: items.length - shown.length })}</p>}
+        </>
+      )}
+    </section>
   );
 }
 
@@ -333,7 +478,7 @@ function Later() {
     <section className="dash-later" aria-labelledby="c-later">
       <h2 id="c-later">{t("dashboard.later.title")}</h2>
       <div className="later-pair">
-        {(["network", "liveTv", "paired"] as const).map((note) => (
+        {(["liveTv", "paired"] as const).map((note) => (
           <LaterBox key={note} width="max-w-none">
             <Trans t={t} i18nKey={`dashboard.later.${note}`} components={{ b: <strong className="font-semibold text-ink-soft" /> }} />
           </LaterBox>

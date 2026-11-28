@@ -35,6 +35,7 @@ pub mod sessions;
 pub mod settings;
 pub mod sidecars;
 pub mod subtitles;
+pub mod traffic;
 pub mod transcoder;
 
 pub use automatic::{Downloaded, Lowered, Measures, Wait};
@@ -60,4 +61,5 @@ pub use sessions::{
     SubtitlesAsked, Unplayable, Who,
 };
 pub use settings::{PictureSubtitles, Settings, SettingsError};
+pub use traffic::Traffic;
 pub use transcoder::{Transcoder, TranscoderError, Transcoders};

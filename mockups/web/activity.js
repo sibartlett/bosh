@@ -473,12 +473,15 @@
     if (range === '24h') { const vi = video.indexOf(Math.max(...video)); video[vi] = Math.max(video[vi], 4); }
     const conv = range === '24h' ? video.map(v => Math.min(4, v)) : series(4, L.length, 2.6, .9).map(v => Math.min(4, Math.round(v)));
     conv[conv.indexOf(Math.max(...conv))] = 4; // the most at once in each hour or day; it reached the limit once
-    const home = evening(range, 2, range === '24h' ? 70 : 60), away = evening(range, 6, range === '24h' ? 24 : 20);
+    // What Bosh sent in each hour or day, in GB: at home, and away from home.
+    const gbOf = v => +(v * (range === '24h' ? .15 : 1.6)).toFixed(1);
+    const home = evening(range, 2, range === '24h' ? 70 : 60).map(gbOf), away = evening(range, 6, range === '24h' ? 24 : 20).map(v => gbOf(v * .3));
+    const memHost = series(11, L.length, 9.6, .4, .2), memBosh = series(5, L.length, 1.35, .08, .2);
     const cpuHost = range === '24h' ? L.map((_, i) => 10 + direct[i] * 2 + video[i] * 9) : series(12, L.length, 24, 6), cpuBosh = cpuHost.map((v, i) => Math.max(1, v * .62 - 2 + (i % 3)));
     // Live TV's connections at most, by provider, against each one's limit: Northwind's 2 were full once.
     const iptv = evening(range, 4, 2).map(v => Math.min(2, v)), hdhr = evening(range, 9, 2).map(v => Math.min(4, v)), m3u = L.map((_, i) => i === L.length - 4 ? 1 : 0);
     iptv[iptv.indexOf(Math.max(...iptv))] = 2;
-    return { L, direct, streamed, video, conv, home, away, cpuHost, cpuBosh, iptv, hdhr, m3u };
+    return { L, direct, streamed, video, conv, home, away, memHost, memBosh, cpuHost, cpuBosh, iptv, hdhr, m3u };
   }
 
   // A chart: columns (stacked) or a line over an area, one y axis, hover and keys.
@@ -540,14 +543,16 @@
     const total = d.L.map((_, i) => d.direct[i] + d.streamed[i] + d.video[i]);
     const busiest = total.indexOf(Math.max(...total));
     const unitWord = r === '24h' ? 'at once, at most' : 'plays';
-    const sent = d.L.map((_, i) => d.home[i] + d.away[i]);
+    const sent = d.L.map((_, i) => +(d.home[i] + d.away[i]).toFixed(1));
     const peak = sent.indexOf(Math.max(...sent));
     const awayShare = Math.round(d.away.reduce((a, b) => a + b, 0) / sent.reduce((a, b) => a + b, 0) * 100);
+    const gbFmt = v => `${v >= 10 || Number.isInteger(v) ? Math.round(v) : v.toFixed(1)} GB`;
     const avg = a => Math.round(a.reduce((x, y) => x + y, 0) / a.length);
     dashSeries = {
       streams: { L: d.L, unit: r === '24h' ? 'sessions' : 'plays', rows: [['As it is', z(d.direct), 'k-1'], ['Streamed, or audio converted', z(d.streamed), 'k-2'], ['Video converted', z(d.video), 'k-3']], kind: 'stack' },
       conv: { L: d.L, unit: '', rows: [['Converting video', z(d.conv), 'k-line3']], kind: 'line' },
-      net: { L: d.L, unit: 'Mbps', rows: [['At home', z(d.home), 'k-1'], ['Away from home', z(d.away), 'k-3']], kind: 'stack' },
+      net: { L: d.L, unit: 'GB', rows: [['At home', z(d.home), 'k-1'], ['Away from home', z(d.away), 'k-3']], kind: 'stack' },
+      mem: { L: d.L, unit: 'GB', rows: [['This computer', z(d.memHost), 'k-host'], ['Bosh', z(d.memBosh), 'k-line3']], kind: 'line' },
       cpu: { L: d.L, unit: '%', rows: [['This computer', z(d.cpuHost), 'k-host'], ['Bosh', z(d.cpuBosh), 'k-line3']], kind: 'line' },
       live: { L: d.L, unit: 'connections', rows: [['Northwind IPTV', z(d.iptv), 'k-1'], ['HDHomeRun FLEX 4K', z(d.hdhr), 'k-2'], ['Backup playlist', z(d.m3u), 'k-3']], kind: 'stack' },
     };
@@ -568,12 +573,19 @@
           ${plot('conv', { L: d.L, line: z(d.conv), max: 5, limit: { v: 4, label: 'Limit: 4' }, label: `Video conversions at once, ${RANGES[r].toLowerCase()}, against the limit of 4` })}
           ${table(d.L, [{ name: 'Converting video, at most', values: z(d.conv) }])}
         </section>
-        <section class="chart" aria-labelledby="c-net"><h2 id="c-net">The network</h2>
-          ${none || `<p class="chart-line">Peak <b>${sent[peak]} Mbps</b> ${r === '24h' ? 'at' : 'on'} <b>${d.L[peak]}</b>; <b>${awayShare}%</b> went away from home. Nothing was relayed.</p>`}
-          <ul class="legend"><li class="key k-1">At home</li><li class="key k-3">Away from home</li></ul>
-          ${plot('net', { L: d.L, stacks: [{ cls: 'c1', values: z(d.home) }, { cls: 'c3', values: z(d.away) }], max: Math.max(10, ...sent), label: `Megabits a second sent, at home and away, ${RANGES[r].toLowerCase()}` })}
-          ${table(d.L, [{ name: 'At home, Mbps', values: z(d.home) }, { name: 'Away, Mbps', values: z(d.away) }])}
+        <section class="chart" aria-labelledby="c-mem"><h2 id="c-mem">Memory</h2>
+          ${none || `<p class="chart-line">Bosh averaged <b>${(d.memBosh.reduce((a, b) => a + b, 0) / d.memBosh.length).toFixed(1)} GB</b>; the whole computer <b>${(d.memHost.reduce((a, b) => a + b, 0) / d.memHost.length).toFixed(1)} GB</b> of 16 GB.</p>`}
+          <ul class="legend"><li class="key k-host">This computer</li><li class="key">Bosh</li></ul>
+          ${plot('mem', { L: d.L, area: z(d.memHost), line: z(d.memBosh), max: 16, limit: { v: 16, label: '16 GB in all' }, fmt: v => v + ' GB', label: `Memory in use, this computer and Bosh, ${RANGES[r].toLowerCase()}` })}
+          ${table(d.L, [{ name: 'This computer', values: z(d.memHost), fmt: v => v.toFixed(1) + ' GB' }, { name: 'Bosh', values: z(d.memBosh), fmt: v => v.toFixed(1) + ' GB' }])}
         </section>
+        <section class="chart" aria-labelledby="c-net"><h2 id="c-net">The network</h2>
+          ${empty ? '<p class="chart-line">Nothing was sent in this time.</p>' : `<p class="chart-line">Busiest ${r === '24h' ? 'at' : 'on'} <b>${d.L[peak]}</b>: <b>${gbFmt(sent[peak])}</b> sent. <b>${awayShare}%</b> of everything sent went away from home.</p>`}
+          <ul class="legend"><li class="key k-1">At home</li><li class="key k-3">Away from home</li></ul>
+          ${plot('net', { L: d.L, stacks: [{ cls: 'c1', values: z(d.home) }, { cls: 'c3', values: z(d.away) }], max: Math.max(1, ...sent), fmt: v => v + ' GB', label: `What Bosh sent, at home and away from home, ${RANGES[r].toLowerCase()}` })}
+          ${table(d.L, [{ name: 'At home', values: z(d.home), fmt: gbFmt }, { name: 'Away from home', values: z(d.away), fmt: gbFmt }])}
+        </section>
+        ${sendingNow()}
         <section class="chart wide" aria-labelledby="c-cpu"><h2 id="c-cpu">The processor</h2>
           ${none || `<p class="chart-line">Bosh averaged <b>${avg(d.cpuBosh)}%</b>; the whole computer <b>${avg(d.cpuHost)}%</b>.</p>`}
           <ul class="legend"><li class="key k-host">This computer</li><li class="key">Bosh</li></ul>
@@ -594,6 +606,24 @@
       </section>`;
     return frame('dashboard', body);
   }
+  // Who Bosh is sending to now (DESIGN.md#sending-now): over the last 10
+  // seconds, the busiest first, each with its share of it all.
+  const SENDING = [
+    { who: 'priya', name: 'Priya', about: 'Living Room Apple TV · Swiftfin 1.3 · At home · 192.168.1.40', kbps: 11800 },
+    { who: 'alex', name: 'Alex', about: 'Firefox on Windows · At home · 192.168.1.23', kbps: 6200 },
+    { who: 'grandad', name: 'Grandad', about: 'Grandad’s iPad · Infuse 8.1 · Away from home · 81.2.69.160', kbps: 4000 },
+    { who: null, name: '198.51.100.9', about: 'Away from home', kbps: 180 },
+  ];
+  const rate = k => k < 1000 ? `${k} kbps` : `${(k / 1000).toFixed(1)} Mbps`;
+  function sendingNow() {
+    const rows = ACT.state === 'empty' ? [] : SENDING.filter(s => !s.who || sees(s.who));
+    const all = rows.reduce((t, s) => t + s.kbps, 0);
+    return `<section class="chart" aria-labelledby="c-sending"><h2 id="c-sending">Sending now</h2>
+      ${rows.length ? `<p class="chart-line">To <b>${rows.length}</b> ${rows.length === 1 ? 'client' : 'clients'}, <b>${rate(all)}</b>${rows.length === 1 ? '' : ' in all'}, over the last 10 seconds.</p>
+      <ul class="meters send-meters" aria-label="Sending now">${rows.map(s => `<li><span class="m-name" title="${esc(s.name)}">${esc(s.name)}</span><span class="m-fig">${rate(s.kbps)}</span><span class="m-sub">${esc(s.about)}</span><span class="m-bar" aria-hidden="true"><span style="width:${Math.max(1, s.kbps / all * 100)}%"></span></span></li>`).join('')}</ul>`
+      : '<p class="chart-line">Bosh isn’t sending anything right now.</p>'}
+    </section>`;
+  }
   function hover(plotEl, i) {
     const key = plotEl.dataset.plot, s = dashSeries[key]; if (!s) return;
     const n = s.L.length; i = Math.max(0, Math.min(n - 1, i)); plotEl.dataset.i = i;
@@ -601,7 +631,7 @@
     const { w, left, step, top, ih } = plotEl._geo, cx = left + i * step + step / 2;
     g.innerHTML = s.kind === 'stack' ? `<rect class="col-hover" x="${left + i * step}" y="${top}" width="${step}" height="${ih}"/>` : `<line class="cross" x1="${cx}" x2="${cx}" y1="${top}" y2="${top + ih}"/>`;
     const tip = plotEl.querySelector('.tip');
-    const fmt = v => s.unit === '%' ? Math.round(v) + '%' : `${Math.round(v)}${s.unit && s.unit !== 'sessions' && s.unit !== 'plays' ? ' ' + s.unit : ''}`;
+    const fmt = v => s.unit === '%' ? Math.round(v) + '%' : s.unit === 'GB' ? `${v >= 10 ? Math.round(v) : v.toFixed(1)} GB` : `${Math.round(v)}${s.unit && s.unit !== 'sessions' && s.unit !== 'plays' ? ' ' + s.unit : ''}`;
     tip.innerHTML = `<b>${s.L[i] === s.L[n - 1] && n === 24 ? 'This hour' : s.L[i]}</b>${s.rows.map(([name, v, k]) => `<div><span class="key ${k === 'k-line3' ? '' : k}">${esc(name)}</span><span>${fmt(v[i])}</span></div>`).join('')}${s.kind === 'stack' && s.rows.length > 1 ? `<div><span>Total</span><span>${fmt(s.rows.reduce((t, r) => t + r[1][i], 0))}</span></div>` : ''}`;
     tip.hidden = false;
     const box = plotEl.getBoundingClientRect(), px = cx / w * box.width;

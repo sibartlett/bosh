@@ -38,6 +38,18 @@ export const serverQuery = {
   refetchInterval: 60_000,
 };
 
+export type Sending = components["schemas"]["SendingTo"];
+
+/** How often who Bosh is sending to is asked: the server tallies it every 10 seconds. */
+export const SENDING_AGAIN_MS = 10_000;
+
+/** Who Bosh is sending to now, the busiest first. */
+export const sendingQuery = {
+  queryKey: ["activity", "sending"],
+  queryFn: () => call(api.GET("/api/v1/activity/sending")),
+  refetchInterval: SENDING_AGAIN_MS,
+} as const;
+
 /** History's filters, as the address has them: ids, or a device's name. */
 export type HistoryFilter = { profile?: string; library?: string; device?: string };
 
@@ -135,7 +147,11 @@ export function browserName(userAgent: string | null | undefined): string {
 
 /** The device a session plays on, as its card names it. */
 export function deviceName(session: Session): string {
-  const { device } = session;
+  return deviceWords(session.device);
+}
+
+/** A device as Activity names it: the browser, else its own name or its kind. */
+export function deviceWords(device: Session["device"]): string {
   if (device.kind === "browser") return browserName(device.user_agent);
   return device.name?.trim() || t(`activity:card.kinds.${device.kind}`);
 }
