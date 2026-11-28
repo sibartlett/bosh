@@ -412,6 +412,8 @@ impl Casting {
             plays: Plays { ts: false, video: vec!["h264".into()], audio: vec!["aac".into()], max_height: None },
             take_over: cast.take_over,
             replaces,
+            // Counted above, with what moves here.
+            streams: None,
         };
         // The device's own channel cast changing channel waits, should its
         // media or viewer end meanwhile, to see whether this one plays.
@@ -560,10 +562,19 @@ impl Casting {
             tuning.replaced(caster.profile, old);
         }
         if !moved_from.is_empty() {
-            let state = self.state();
+            // Its caster is told it moved, as a connection taken over by
+            // them on this device is told.
+            let moved = StopReason::TakenOver {
+                by: who.name.clone(),
+                you: true,
+                channel: channel.name.clone(),
+                on: Some(device.name.clone()),
+            };
+            let mut state = self.state();
             for session in &moved_from {
                 if let Some(live) = state.sessions.get(session) {
                     live.stop.cancel();
+                    state.moved.insert(*session, moved.clone());
                 }
             }
         }
@@ -925,9 +936,11 @@ impl ChannelFollowing {
                 let _ = tuning.leave(caster.profile, session, true);
                 None
             }
+            // Stopped as its channel moved to another device, its caster
+            // is told so; by its caster, or casting turned off, not.
             Over::Stopped => {
                 let _ = tuning.leave(caster.profile, session, true);
-                None
+                casting.state().moved.remove(&session)
             }
             Over::Left(reason, ended) => {
                 player.leave();
@@ -948,6 +961,7 @@ impl ChannelFollowing {
             let mut state = casting.state();
             state.sessions.remove(&session);
             state.changing.remove(&session);
+            state.moved.remove(&session);
             let key = device.key();
             if state.playing.get(&key).is_some_and(|(id, _)| *id == cast_id) {
                 state.playing.remove(&key);

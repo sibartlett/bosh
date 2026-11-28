@@ -119,6 +119,15 @@ pub trait LimitsNow: Send + Sync + 'static {
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<catalog::Access, String>> + Send + 'a>>;
 }
 
+/// A profile's streams that playback doesn't hold, counted with its plays
+/// against its streams limit: its Live TV sessions. Given as the server
+/// starts (`Api::with_tuning`); without it, plays alone count.
+pub trait OtherStreams: Send + Sync + 'static {
+    /// `profile`'s streams but the one on `device`, which a play starting
+    /// there ends.
+    fn streams_of(&self, profile: Uuid, device: Uuid) -> Vec<Uuid>;
+}
+
 /// Whether a file being sent was cut off: its session ended because the
 /// profile's limits no longer let it through (accounts.md#limits). Other
 /// ends leave a response already being sent to run on.
@@ -184,6 +193,8 @@ struct Inner {
     writing: tokio::sync::Mutex<()>,
     /// Profiles' limits now, read again as each session starts.
     limits: std::sync::OnceLock<Arc<dyn LimitsNow>>,
+    /// Profiles' streams outside playback, counted with their plays.
+    other_streams: std::sync::OnceLock<Arc<dyn OtherStreams>>,
     /// Sessions starting, changing, ending and stopped, for Activity.
     changes: tokio::sync::broadcast::Sender<LiveChange>,
     /// Profiles' autoplay, read as what plays next is named.
@@ -839,6 +850,7 @@ impl Playback {
                 state: Mutex::new(state),
                 writing: tokio::sync::Mutex::new(()),
                 limits: std::sync::OnceLock::new(),
+                other_streams: std::sync::OnceLock::new(),
                 changes: tokio::sync::broadcast::channel(CHANGES_KEPT).0,
                 autoplay: std::sync::OnceLock::new(),
                 queue_listener: std::sync::OnceLock::new(),
@@ -852,6 +864,26 @@ impl Playback {
         if self.inner.limits.set(limits).is_err() {
             tracing::warn!("playback's limits were set twice: the first stay");
         }
+    }
+
+    /// Counts `other` streams of each profile with its plays against its
+    /// streams limit, from now on: its Live TV sessions. Set once.
+    pub fn set_other_streams(&self, other: Arc<dyn OtherStreams>) {
+        if self.inner.other_streams.set(other).is_err() {
+            tracing::warn!("playback's other streams were set twice: the first stay");
+        }
+    }
+
+    /// `who`'s streams outside playback, but the one on its device.
+    fn other_streams(&self, who: Who) -> Vec<Uuid> {
+        self.inner.other_streams.get().map(|o| o.streams_of(who.profile, who.device)).unwrap_or_default()
+    }
+
+    /// `profile`'s plays but the one on `device`, which a channel starting
+    /// there ends: its streams, as Live TV counts them with its sessions.
+    pub fn streams_of(&self, profile: Uuid, device: Uuid) -> Vec<Uuid> {
+        let state = self.state();
+        others(&state, Who { profile, device }, None).filter(|s| s.profile == profile).map(|s| s.id).collect()
     }
 
     fn state(&self) -> std::sync::MutexGuard<'_, State> {
@@ -1378,7 +1410,8 @@ impl Playback {
     }
 
     fn check_streams(&self, who: Who, replaces: Option<Uuid>, streams: usize) -> Result<(), PlayError> {
-        streams_limit(&self.state(), who, replaces, streams)
+        let other = self.other_streams(who);
+        streams_limit(&self.state(), who, replaces, streams, &other)
     }
 
     /// The server's conversions; none to check without a transcoder, which
@@ -1844,13 +1877,14 @@ impl Playback {
             Stream::Files(_) => (self.inner.transcoders.current(), None),
             Stream::Hls { transcoder, jobs, .. } => (None, Some((transcoder.clone(), jobs.clone()))),
         };
+        let other = self.other_streams(who);
         let ended: Result<Vec<Ended>, PlayError> = {
             let now = self.now();
             let mut state = self.state();
             // Checked again with the session running, in one look with
             // holding it: two requests at once may both have passed.
             let limits =
-                streams_limit(&state, who, replaces, request.limits.streams).and_then(|()| match conversions {
+                streams_limit(&state, who, replaces, request.limits.streams, &other).and_then(|()| match conversions {
                     Some(conversions) if session.method.is_stream() => {
                         conversions_limit(&state, who, replaces, session.method, conversions)
                     }
@@ -2921,10 +2955,17 @@ fn is_live(state: &State, id: Uuid) -> bool {
     state.sessions.get(&id).is_some_and(|s| s.ended.is_none())
 }
 
-/// The profile's streams (playback.md#sessions): a session a new one ends
-/// doesn't count.
-fn streams_limit(state: &State, who: Who, replaces: Option<Uuid>, streams: usize) -> Result<(), PlayError> {
-    let own: Vec<Uuid> = others(state, who, replaces).filter(|s| s.profile == who.profile).map(|s| s.id).collect();
+/// The profile's streams (playback.md#sessions), its `other` ones (Live TV
+/// sessions) among them: a session a new one ends doesn't count.
+fn streams_limit(
+    state: &State,
+    who: Who,
+    replaces: Option<Uuid>,
+    streams: usize,
+    other: &[Uuid],
+) -> Result<(), PlayError> {
+    let mut own: Vec<Uuid> = others(state, who, replaces).filter(|s| s.profile == who.profile).map(|s| s.id).collect();
+    own.extend(other.iter().copied());
     if own.len() >= streams {
         return Err(PlayError::LimitReached { limit: Limit::Streams, sessions: own });
     }

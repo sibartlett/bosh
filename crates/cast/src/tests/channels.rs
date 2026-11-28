@@ -262,6 +262,7 @@ impl Setup {
             plays: Plays { ts: true, video: vec!["h264".into()], audio: vec!["aac".into()], max_height: None },
             take_over,
             replaces: None,
+            streams: None,
         };
         self.tuning.watch(watch).await.map(|w| w.session)
     }
@@ -576,7 +577,8 @@ async fn at_its_streams_limit_a_channel_cast_to_another_device_moves_there() {
     let (kitchen, mut kitchen_sent, _k) = s.device().await;
     let (den, mut den_sent, _d) = s.device().await;
     s.rules.0.lock().unwrap().insert(ALEX.profile, LiveLimit { streams: 1, ..LiveLimit::none() });
-    s.cast(&alex(), &kitchen, seven).await.unwrap();
+    let mut told = s.casting.channels_stopped();
+    let first = s.cast(&alex(), &kitchen, seven).await.unwrap();
     next(&mut kitchen_sent, "LOAD").await;
 
     // Another channel is another stream: refused.
@@ -590,6 +592,34 @@ async fn at_its_streams_limit_a_channel_cast_to_another_device_moves_there() {
     next(&mut kitchen_sent, "STOP").await;
     s.casts_become(1).await;
     assert_eq!(s.tuning.sessions_of(ALEX.profile).len(), 1);
+    // The kitchen's caster is told why: they took it to the den.
+    let stop = stopped(&mut told).await;
+    assert_eq!(stop.session, first.session);
+    assert_eq!(stop.channel.name, "Seven");
+    let moved = StopReason::TakenOver { by: "Alex".into(), you: true, channel: "Seven".into(), on: Some(den.name) };
+    assert_eq!(stop.reason, moved);
+}
+
+#[tokio::test]
+async fn a_film_cast_at_the_streams_limit_takes_the_place_of_the_devices_channel() {
+    let s = setup().await;
+    s.provider("Antenna", &["Seven"], 1).await;
+    let seven = s.channel("Seven").await;
+    let (tv, mut sent, _say) = s.device().await;
+    let mut told = s.casting.channels_stopped();
+    let started = s.cast(&sam(), &tv, seven).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    // A film's play counts the channel among the profile's streams.
+    let playback = s.casting.inner.playback.clone();
+    playback.set_other_streams(Arc::new(s.tuning.clone()));
+    assert_eq!(s.tuning.streams_of(SAM.profile, Uuid::from_u128(77)), vec![started.session]);
+    // At the limit, the device's channel makes room: its viewer ends, and
+    // the device is left to the film, its caster told nothing.
+    assert!(!s.casting.make_room(&tv.key(), &[Uuid::from_u128(5)]).await, "not one holding it");
+    assert!(s.casting.make_room(&tv.key(), &[started.session]).await);
+    assert!(s.tuning.sessions_of(SAM.profile).is_empty());
+    s.casts_become(0).await;
+    assert!(tokio::time::timeout(Duration::from_millis(300), told.recv()).await.is_err());
 }
 
 #[tokio::test]

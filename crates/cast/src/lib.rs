@@ -351,6 +351,9 @@ pub(crate) struct State {
     /// Channel casts changing channel on their device, by their session:
     /// the change, until the cast's follower has read how it came out.
     changing: HashMap<Uuid, channels::Change>,
+    /// Channel casts stopped as their channel moved to another device at
+    /// the streams limit, by their session: why, for their caster.
+    moved: HashMap<Uuid, channels::StopReason>,
     /// What AirPlay casts' subtitled playlists are made of, by their
     /// stream's key, while they start and play.
     subtitled: HashMap<String, casts::Subbed>,

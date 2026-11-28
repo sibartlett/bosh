@@ -566,6 +566,41 @@ impl Casting {
         let report = Report { position_ms, state: PlayState::Stopped, measures: Default::default(), touched: false };
         let _ = self.inner.playback.report(profile, session, report).await;
     }
+
+    /// Ends the cast playing on the device of `key` when its session is
+    /// among those holding the limit a new one reached: a film's session,
+    /// or a channel's viewer. Whether it did.
+    pub(crate) async fn make_room(&self, key: &str, holding: &[Uuid]) -> bool {
+        let old = {
+            let state = self.state();
+            state.sessions.iter().find(|(id, live)| live.device.key() == key && holding.contains(id)).map(
+                |(id, live)| {
+                    (
+                        *id,
+                        live.caster.profile,
+                        live.position_ms,
+                        state.playing.get(key).map(|(_, token)| token.clone()),
+                        live.channel.is_some(),
+                    )
+                },
+            )
+        };
+        let Some((session, profile, position_ms, token, channel)) = old else { return false };
+        let tuning = self.inner.tuning.get();
+        if channel && tuning.is_none() {
+            return false;
+        }
+        // The old cast's follower leaves the device to this one.
+        if let Some(token) = token {
+            token.cancel();
+        }
+        match tuning {
+            // A channel's viewer, ended now so the limit has room.
+            Some(tuning) if channel => tuning.replaced(profile, session),
+            _ => self.end_session(profile, session, position_ms).await,
+        }
+        true
+    }
 }
 
 /// Why a cast to a device can't play, when connecting to it failed with
@@ -735,7 +770,9 @@ impl Attempt<'_> {
             tracing::warn!("a cast device can't be named for History: {err}");
         }
         let played = match playback.play(who, request.clone()).await {
-            Err(PlayError::LimitReached { sessions, .. }) if self.make_room(&sessions).await => {
+            Err(PlayError::LimitReached { sessions, .. })
+                if self.casting.make_room(&self.device.key(), &sessions).await =>
+            {
                 playback.play(who, request).await
             }
             played => played,
@@ -745,32 +782,6 @@ impl Attempt<'_> {
         *self.started.lock().unwrap_or_else(PoisonError::into_inner) =
             Some((played.session, played.start_ms, played.key.clone()));
         Ok(played)
-    }
-
-    /// Ends the cast playing on the device when its session is among those
-    /// holding the limit a new one reached: whether it did.
-    async fn make_room(&self, holding: &[Uuid]) -> bool {
-        let key = self.device.key();
-        let old = {
-            let state = self.casting.state();
-            state.sessions.iter().find(|(id, live)| live.device.key() == key && holding.contains(id)).map(
-                |(id, live)| {
-                    (
-                        *id,
-                        live.caster.profile,
-                        live.position_ms,
-                        state.playing.get(&key).map(|(_, token)| token.clone()),
-                    )
-                },
-            )
-        };
-        let Some((session, profile, position_ms, token)) = old else { return false };
-        // The old cast's follower leaves the device to this one.
-        if let Some(token) = token {
-            token.cancel();
-        }
-        self.casting.end_session(profile, session, position_ms).await;
-        true
     }
 
     /// Loads the session into the device's player.

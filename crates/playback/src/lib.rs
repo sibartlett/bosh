@@ -56,9 +56,9 @@ pub use queue::{
     QueueKind, QueueListener, QueueSummary, QueueView, Queued, SourceKind, SourceRef, SourceView, WhatsNext,
 };
 pub use sessions::{
-    Change, Cut, Limit, LimitsNow, PlayError, PlayLimits, PlayRequest, PlayState, Playback, Played, PlayedPart,
-    PlayedQuality, PlayedSubtitles, Report, Reported, SUBTITLES_FILE, StreamAnswer, StreamError, SubtitleTrack,
-    SubtitlesAsked, Unplayable, Who,
+    Change, Cut, Limit, LimitsNow, OtherStreams, PlayError, PlayLimits, PlayRequest, PlayState, Playback, Played,
+    PlayedPart, PlayedQuality, PlayedSubtitles, Report, Reported, SUBTITLES_FILE, StreamAnswer, StreamError,
+    SubtitleTrack, SubtitlesAsked, Unplayable, Who,
 };
 pub use settings::{PictureSubtitles, Settings, SettingsError};
 pub use traffic::Traffic;

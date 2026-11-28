@@ -6872,6 +6872,16 @@
               }
             }
           },
+          "429": {
+            "description": "The profile plays as many streams as its limit lets it, its channels and plays together (`limit_reached`, `details.limit`: `streams`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "503": {
             "description": "The server has no Live TV, or the channel is offline (`details.reason`: `offline`)",
             "content": {

@@ -273,7 +273,10 @@ As built (`crates/cast/src/channels.rs`; `POST /cast/channel` and
   channel, unless that one connection had to be let go for it.
 - The streams limit doesn't count what the cast takes the place of: the
   session it replaces and a film cast to the same device. At the limit,
-  the same channel cast to another device moves: it stops once this plays.
+  the same channel cast to another device moves: it stops once this plays,
+  and `cast_stopped` tells its caster as `taken_over` by them (`by_you`),
+  `taken_on` the device it moved to. A film cast at the limit takes the
+  place of the device's channel the same way.
 - `take_over` takes a connection and casts in one call, by the same rules
   as watching.
 - The cast stops, and `cast_stopped` says why (to the caster's profile

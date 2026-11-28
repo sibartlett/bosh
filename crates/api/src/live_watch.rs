@@ -15,7 +15,8 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use live::tuning::{
-    Busy, ChannelRow, Delivery, EndReason, Ending, Gone, Now, Report, SessionState, TuneError, Tuning, Viewer, Watch,
+    Busy, ChannelRow, Delivery, EndReason, Ending, Gone, Now, Report, SessionState, StreamsLimit, TuneError, Tuning,
+    Viewer, Watch,
 };
 use playback::PlayState;
 use serde::{Deserialize, Serialize};
@@ -235,6 +236,10 @@ pub(crate) fn tune_error(err: TuneError, caller: &Caller) -> Response {
                 .with_details(serde_json::json!({ "connections": busy }))
                 .into_response()
         }
+        // As a play over the limit says it.
+        TuneError::StreamsLimit(sessions) => ApiError::new(ErrorCode::LimitReached, "play.limit.streams")
+            .with_details(serde_json::json!({ "limit": "streams", "sessions": sessions }))
+            .into_response(),
         TuneError::NotYours => ApiError::new(ErrorCode::Forbidden, "liveTv.notYours").into_response(),
         TuneError::NoTranscoder => ApiError::new(ErrorCode::NotPlayable, "liveTv.noTranscoder").into_response(),
         TuneError::Live(err) => failed(err),
@@ -296,6 +301,7 @@ fn stream_address(key: &str, delivery: Delivery) -> String {
         (status = 404, description = "No such channel the profile sees", body = ApiError),
         (status = 409, description = "No connection free: `details.connections` says what holds each", body = ApiError),
         (status = 422, description = "The device plays no raw stream and there's no transcoder", body = ApiError),
+        (status = 429, description = "The profile plays as many streams as its limit lets it, its channels and plays together (`limit_reached`, `details.limit`: `streams`)", body = ApiError),
         (status = 503, description = "The server has no Live TV, or the channel is offline (`details.reason`: `offline`)", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
@@ -322,6 +328,13 @@ pub(crate) async fn watch(
         Ok(None) => return ApiError::unauthorized().into_response(),
         Err(err) => return crate::auth::error(err),
     };
+    // Its channels and plays count together against its streams, but the
+    // film on the device, which this ends.
+    let effective = take!(crate::profile_limits::effective(&state, &caller).await);
+    let streams = StreamsLimit {
+        most: usize::try_from(effective.playing.streams).unwrap_or(usize::MAX),
+        plays: state.playback.get().map(|p| p.streams_of(caller.profile, body.device)).unwrap_or_default(),
+    };
     // One thing plays on a device: its film ends.
     if let Some(playback) = state.playback.get() {
         playback.end_device(caller.profile, body.device).await;
@@ -340,6 +353,7 @@ pub(crate) async fn watch(
         plays: body.profile.live_plays(),
         take_over: body.take_over,
         replaces: None,
+        streams: Some(streams),
     };
     let watching = match tuning.watch(request).await {
         Ok(watching) => watching,

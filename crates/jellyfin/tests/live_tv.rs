@@ -712,6 +712,34 @@ async fn zapping_keeps_one_connection_and_with_none_free_the_app_is_told() {
 }
 
 #[tokio::test]
+async fn a_channel_counts_against_the_profiles_streams_and_the_app_is_told() {
+    let s = server().await;
+    // Sam's a member here: an administrator's limits cap nothing.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE profiles SET role = 3").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let (web, user) = s.sign_in(WEB).await;
+    let (swiftfin, _) = s.sign_in(SWIFTFIN).await;
+    s.capabilities(SWIFTFIN, &swiftfin).await;
+    let mut socket = socket(&s, &swiftfin).await;
+    s.limits
+        .set(Uuid::parse_str(&user).unwrap(), limits::Limits { streams: 1, ..limits::Limits::default() })
+        .await
+        .unwrap();
+    let bbc = s.channel("BBC One").await;
+    let first = s.play(WEB, &web, &user, &bbc).await;
+    assert!(first["MediaSources"][0]["LiveStreamId"].is_string(), "{first}");
+
+    // Another device is a second stream, though it joins the same tuner.
+    let answer = s.play(SWIFTFIN, &swiftfin, &user, &bbc).await;
+    assert_eq!(answer["ErrorCode"], "NoCompatibleStream");
+    let message = next(&mut socket).await;
+    assert_eq!(message["Data"]["Arguments"]["Text"], "Too many streams play at once.", "{message}");
+    assert_eq!(s.tuning.sessions(), 1);
+    let _ = socket.close(None).await;
+}
+
+#[tokio::test]
 async fn a_connection_taken_over_stops_the_app_and_says_who() {
     let s = server().await;
     let (token, user) = s.sign_in(SWIFTFIN).await;
@@ -738,6 +766,7 @@ async fn a_connection_taken_over_stops_the_app_and_says_who() {
         plays: Plays { ts: true, video: vec!["h264".into()], audio: vec!["aac".into()], max_height: None },
         take_over,
         replaces: None,
+        streams: None,
     };
     let Err(live::tuning::TuneError::NoConnectionFree(busy)) = s.tuning.watch(watch(None)).await else {
         panic!("one connection, in use")

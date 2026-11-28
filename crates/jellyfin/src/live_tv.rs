@@ -30,7 +30,7 @@ use axum::{Json, Router};
 use catalog::PeopleData;
 use i18n::Text;
 use live::recordings::{Asker, ProgramMark, RecordingState, RecordingView, RuleKind};
-use live::tuning::{Delivery, EndReason, Ending, Gone, Plays, Report, TuneError, Tuning, Viewer, Watch};
+use live::tuning::{Delivery, EndReason, Ending, Gone, Plays, Report, StreamsLimit, TuneError, Tuning, Viewer, Watch};
 use live::{AppChannel, AppChannelQuery, AppChannels, AppProgram, Kind, ProgramKinds, ProgramQuery, Seeing};
 use playback::PlayState;
 use serde::Serialize;
@@ -1342,6 +1342,16 @@ async fn open(
     let me = jellyfin.inner.accounts.me(token.account, token.profile).await.map_err(|e| NotOpened::Err(e.into()))?;
     let me = me.ok_or(NotOpened::Err(JfError::Unauthorized))?;
     let device = jellyfin.inner.keys.device(token.id, &token.device_id);
+    // Its channels and plays count together against its streams, but the
+    // film on the device, which this ends.
+    let effective = jellyfin.inner.seer.effective(token.profile, token.role.is_admin()).await.map_err(|err| {
+        tracing::error!("a profile's limits can't be read for its streams: {err}");
+        NotOpened::Err(JfError::Internal)
+    })?;
+    let streams = StreamsLimit {
+        most: usize::try_from(effective.playing.streams).unwrap_or(usize::MAX),
+        plays: jellyfin.inner.playback.streams_of(token.profile, device),
+    };
     let watch = Watch {
         viewer: Viewer {
             account: token.account,
@@ -1357,12 +1367,17 @@ async fn open(
         plays,
         take_over: None,
         replaces: None,
+        streams: Some(streams),
     };
     let watching = match tuning.watch(watch).await {
         Ok(watching) => watching,
         Err(TuneError::NotFound) => return Err(NotOpened::Err(JfError::NotFound)),
         Err(TuneError::NoConnectionFree(_)) => {
             tell(jellyfin, token.id, "jellyfin.liveNoConnectionFree", headers).await;
+            return Err(NotOpened::Playback);
+        }
+        Err(TuneError::StreamsLimit(_)) => {
+            tell(jellyfin, token.id, "jellyfin.tooManyStreams", headers).await;
             return Err(NotOpened::Playback);
         }
         Err(TuneError::Offline | TuneError::NoTranscoder | TuneError::NotYours) => return Err(NotOpened::Playback),
