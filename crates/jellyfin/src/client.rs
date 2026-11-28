@@ -159,6 +159,35 @@ impl Q {
             .collect()
     }
 
+    /// A list of names: values joined by `|` (names may hold commas, so
+    /// Jellyfin joins them so), or the parameter repeated.
+    pub(crate) fn names(&self, name: &str) -> Vec<String> {
+        self.0
+            .iter()
+            .filter(|(k, _)| k.eq_ignore_ascii_case(name))
+            .flat_map(|(_, v)| v.split('|'))
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// What the query asks of `names` alone: a hash of those parameters,
+    /// in any order of names (a name's values in theirs), in any case.
+    pub(crate) fn identity(&self, names: &[&str]) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut asked: Vec<(String, &str)> = self
+            .0
+            .iter()
+            .filter(|(k, _)| names.iter().any(|n| k.eq_ignore_ascii_case(n)))
+            .map(|(k, v)| (k.to_ascii_lowercase(), v.as_str()))
+            .collect();
+        asked.sort_by(|a, b| a.0.cmp(&b.0));
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        asked.hash(&mut hasher);
+        hasher.finish()
+    }
+
     pub(crate) fn flag(&self, name: &str) -> Option<bool> {
         self.get(name).map(|v| v.eq_ignore_ascii_case("true") || v == "1")
     }

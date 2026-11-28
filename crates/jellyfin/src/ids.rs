@@ -60,6 +60,19 @@ impl Keys {
         self.id(&[b"program", channel.as_bytes(), &start.to_be_bytes()])
     }
 
+    /// The id of a genre or a studio (`kind`) named `name`, in lower case:
+    /// the same each time, as their names are.
+    pub(crate) fn name_id(&self, kind: &str, name: &str) -> Uuid {
+        self.id(&[b"name", kind.as_bytes(), name.as_bytes()])
+    }
+
+    /// The tag of `profile`'s picture set at `updated`: keyed, so only who
+    /// was given it (a token of the profile's account) can load the picture
+    /// without a token.
+    pub(crate) fn picture_tag(&self, profile: Uuid, updated: i64) -> Uuid {
+        self.id(&[b"profile picture", profile.as_bytes(), &updated.to_be_bytes()])
+    }
+
     /// The Live TV view's id.
     pub(crate) fn live_view(&self) -> Uuid {
         self.id(&[b"live tv view"])

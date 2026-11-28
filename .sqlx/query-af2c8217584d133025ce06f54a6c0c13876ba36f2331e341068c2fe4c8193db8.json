@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT c.id AS \"id: Uuid\", c.name, c.number, c.group_id AS \"group_id: Uuid\", c.offline,\n                      c.logo_url AS \"logo?: String\",\n                      EXISTS (SELECT 1 FROM live_favorites f WHERE f.profile_id = ?1 AND f.channel_id = c.id)\n                          AS \"favorite!: bool\"\n               FROM live_channels c\n               WHERE c.shown = 1\n                 AND (?2 IS NULL OR hex(c.group_id) IN (SELECT value FROM json_each(?2)))\n                 AND (?3 IS NULL OR hex(c.group_id) IN (SELECT value FROM json_each(?3)))\n                 AND (?4 IS NULL OR (c.id IN (SELECT channel_id FROM live_favorites WHERE profile_id = ?1)) = ?4)\n                 AND (?5 IS NULL\n                      OR c.id IN (SELECT channel_id FROM live_favorites WHERE profile_id = ?1)\n                      OR hex(c.group_id) IN (SELECT value FROM json_each(?5)))\n               ORDER BY CASE WHEN ?6 = 1\n                             AND c.id IN (SELECT channel_id FROM live_favorites WHERE profile_id = ?1)\n                        THEN 0 ELSE 1 END, c.rank\n               LIMIT ?7 OFFSET ?8",
+  "query": "SELECT c.id AS \"id: Uuid\", c.name, c.number, c.group_id AS \"group_id: Uuid\", c.offline,\n                      c.logo_url AS \"logo?: String\",\n                      EXISTS (SELECT 1 FROM live_favorites f WHERE f.profile_id = ?1 AND f.channel_id = c.id)\n                          AS \"favorite!: bool\"\n               FROM live_channels c\n               WHERE c.shown = 1\n                 AND (?2 IS NULL OR hex(c.group_id) IN (SELECT value FROM json_each(?2)))\n                 AND (?3 IS NULL OR hex(c.group_id) IN (SELECT value FROM json_each(?3)))\n                 AND (?4 IS NULL OR (c.id IN (SELECT channel_id FROM live_favorites WHERE profile_id = ?1)) = ?4)\n                 AND (?5 IS NULL\n                      OR c.id IN (SELECT channel_id FROM live_favorites WHERE profile_id = ?1)\n                      OR hex(c.group_id) IN (SELECT value FROM json_each(?5)))\n                 AND (?9 IS NULL OR instr(lower(c.name), ?9) > 0 OR c.number = ?9)\n               ORDER BY CASE WHEN ?6 = 1\n                             AND c.id IN (SELECT channel_id FROM live_favorites WHERE profile_id = ?1)\n                        THEN 0 ELSE 1 END, c.rank\n               LIMIT ?7 OFFSET ?8",
   "describe": {
     "columns": [
       {
@@ -77,7 +77,7 @@
       }
     ],
     "parameters": {
-      "Right": 8
+      "Right": 9
     },
     "nullable": [
       false,
@@ -89,5 +89,5 @@
       false
     ]
   },
-  "hash": "97ff1555635998073f69345bcd2e64213ffa54b2a368ad834d58361f61a2b431"
+  "hash": "af2c8217584d133025ce06f54a6c0c13876ba36f2331e341068c2fe4c8193db8"
 }

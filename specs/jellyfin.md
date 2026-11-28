@@ -175,6 +175,19 @@ Jellyfin user to the apps:
   to an administrator's token, which lists every profile (for Seerr's
   import; [Seerr](#seerr)). A user id
   in a path (`/Users/{id}/Items`) must be the token's.
+- **The profile's picture** is its user's (`PrimaryImageTag`; `/UserImage?userId=` and `/Users/{id}/Images/Primary`). With a
+  token, any profile of its account's shows. Apps' image loaders send no
+  token, so without one it loads with its `tag`, which is keyed and given
+  only to the account's tokens: a profile's id alone opens nothing.
+- **Changing the password** (`POST /Users/Password`, `{"CurrentPw",
+  "NewPw"}`): the password is the account's, not a profile's, so only a
+  token for the account's main profile changes it, with the current one,
+  by the same rules and sign-in limits as the web client
+  ([accounts.md](accounts.md#passwords)). Everything else signed in to
+  the account ends (its sessions, its other Jellyfin tokens, its app
+  passwords and Quick Connect requests); the token it was changed from
+  stays. Another profile is refused (403), a wrong current password is
+  403 and a weak new one 400, as Jellyfin answers them.
 
 ### Profiles on the sign-in screen
 
@@ -294,8 +307,9 @@ same limits as the server's own API: an episode is seen where its show is.
   `SeriesThumbImageTag`, `ParentBackdropImageTags`, `ParentLogoImageTag`
   and `ParentThumbImageTag`, with the show's id.
 - **`/Shows/NextUp`**, with `SeriesId`, `ParentId`, `NextUpDateCutoff`,
-  `DisableFirstEpisode` and `EnableResumable`, by
-  [catalog.md](catalog.md#next-up)'s rules, answered by the catalog's
+  `DisableFirstEpisode`, `EnableResumable` and `EnableRewatching`, by
+  [catalog.md](catalog.md#next-up)'s rules (with `EnableRewatching=false`,
+  a show gone through again is left out), answered by the catalog's
   Next up (`catalog::next_up`), so it agrees with the web's Continue
   Watching and the queue: after the episode watched last, the next one
   here not watched; going through again goes on to the next one;
@@ -315,6 +329,65 @@ same limits as the server's own API: an episode is seen where its show is.
 - **Not yet**: missing episodes shown among the others (Jellyfin's
   `DisplayMissingEpisodes`), `AirsBefore…`, `/Shows/Upcoming` (with the
   calendar), and a show taken off Continue Watching leaving Next up.
+
+## Browsing
+
+Browsing movies, shows and episodes (`/Items` across a library, or
+everywhere, with `Recursive` or `IncludeItemTypes`) runs as one catalog
+query (`Catalog::query_works`), its filters, sort and page in it and the
+profile's limits in it as everywhere else. Seasons and the children of a
+show or season are listed from the show, as [Shows](#shows) says.
+
+- **Filters**: `Genres`, `GenreIds`, `Studios`, `StudioIds`, `Tags`,
+  `Years`, `OfficialRatings` (an episode's, else its show's),
+  `AudioLanguages` and `SubtitleLanguages` (a track in a copy in a library
+  the profile sees; a show's, any episode's), `PersonIds` (credited in
+  it), `NameStartsWith`, `NameLessThan`, `NameStartsWithOrGreater` (by
+  sort title), `ExcludeItemIds`, `SearchTerm`, `IsMovie` and `IsSeries`.
+  Names are joined by `|` or the parameter repeated, as Jellyfin takes
+  them (a name may hold a comma). A genre asked for by name and by id (or
+  as the parent) keeps what has both.
+  Watch-state filters (`IsPlayed`, `IsResumable`, `IsFavorite`,
+  `Filters=`) apply to what the query found. A filter the catalog has no
+  data for answers none, never everything: `IsKids`, `IsNews` and
+  `IsSports` set true; `Tags` for a profile that doesn't see labels.
+- **Tags are labels**, for the profiles that see them (administrators,
+  main profiles, and profiles not members: as the web client shows them).
+- **Genre and studio ids** are keyed hashes of their names, so the same
+  name has the same id everywhere and a `GenreIds` filter or a genre as
+  `ParentId` finds it again.
+- **Sorts**: `SortName`, `ProductionYear`, `PremiereDate`, `DateCreated`,
+  `CommunityRating` (the audience rating), `CriticRating`, `Runtime`,
+  `PlayCount`, `DatePlayed`, `IsPlayed`, `IsUnplayed`, `OfficialRating`
+  (by the age it's for), `Studio`, `IsFolder`, `IsFavoriteOrLiked`,
+  `ParentIndexNumber`, `IndexNumber`, and `Random`. Another is by name.
+  `Random` is a shuffle kept for the token and what it asks: a page past
+  the first follows the same order, whatever else the app shuffles
+  meanwhile, so paging doesn't repeat titles, nor does asking again with
+  what's been shown in `ExcludeItemIds`, as Swiftfin's shuffle does.
+- **`/Items/Filters2`** and **`/Items/Filters`**: the genres, tags (as
+  above), years, age ratings and audio and subtitle languages of what the
+  profile sees within the `ParentId` (a library, or every one) and
+  `IncludeItemTypes`. Languages are named in English.
+- **Fields**: `Genres` and `GenreItems`, `Studios`, `People` (with their
+  ids, roles and photos' tags), `Taglines`, `OfficialRating` and
+  `CommunityRating`, as `Fields` asks; an item opened by id has them all.
+- **People**: `/Persons?searchTerm=` finds the people credited in works
+  the profile sees; a person opens as a `Person` item, with their photo,
+  and `PersonIds` lists their films and shows. A person in nothing the
+  profile sees isn't there.
+- **`/Items/{id}/Similar`**: works of the same kind in the item's
+  libraries, by what they share (a collection, a director or creator, the
+  first five of the cast, genres, years near), in one query.
+- **Search** by `IncludeItemTypes`, as Swiftfin searches each type:
+  movies, shows, episodes, and (for profiles that watch Live TV) channels
+  and programs. `BoxSet` answers none.
+- **Not yet**: extras and trailers (`SpecialFeatures`, `LocalTrailers`,
+  `RemoteTrailers`) and collections (`BoxSet`) answer none, since the
+  catalog has none yet; `IsKids` and the like wait for the catalog to
+  know them.
+- **`/Localization/Cultures`**: the languages with a two-letter code,
+  named in English, with their three-letter codes.
 
 ## Playing
 

@@ -22,7 +22,7 @@ use uuid::Uuid;
 
 use crate::client::Q;
 use crate::ids::parse;
-use crate::items::{Item, Listed, QueryResult, build, check_user, page_limit, wants_sources};
+use crate::items::{Fields, Item, Listed, QueryResult, build, check_user, page_limit};
 use crate::{Caller, Jellyfin, JfError, JfResult};
 
 /// The most shows Next up looks through.
@@ -233,7 +233,7 @@ async fn page(jellyfin: &Jellyfin, caller: &Caller, listed: Vec<Listed>, q: &Q) 
     let total = listed.len();
     let start = usize::try_from(q.number("StartIndex").unwrap_or(0)).unwrap_or(0).min(total);
     let page: Vec<Listed> = listed.into_iter().skip(start).take(page_limit(q)).collect();
-    let items = build(jellyfin, caller, page, wants_sources(q)).await?;
+    let items = build(jellyfin, caller, page, Fields::of(q)).await?;
     Ok(Json(QueryResult::new(items, total, start)))
 }
 
@@ -324,6 +324,9 @@ pub(crate) struct NextUpAsk {
     pub(crate) first_episode: bool,
     /// An episode played part of may be next up (`EnableResumable`).
     pub(crate) resumable: bool,
+    /// An episode seen already may be next up, going through a show again
+    /// (catalog.md#next-up); not with `enableRewatching=false`.
+    pub(crate) rewatching: bool,
 }
 
 /// Next up for the caller (catalog.md#next-up): each show's next
@@ -361,6 +364,9 @@ pub(crate) async fn next_up(jellyfin: &Jellyfin, caller: &Caller, ask: NextUpAsk
         if !ask.resumable && tree.data.get(&next.row.id).is_some_and(|d| d.resume.is_some()) {
             continue;
         }
+        if !ask.rewatching && episodes.iter().any(|e| e.id == id && e.watched) {
+            continue;
+        }
         found.push((at.unwrap_or(0), episode_listed(next)));
     }
     found.sort_by_key(|f| std::cmp::Reverse(f.0));
@@ -390,7 +396,8 @@ fn next_of(episodes: &[ShowEpisode], first_episode: bool) -> Option<(Option<i64>
 /// `/Shows/NextUp`: Next up, paged. With `SeriesId`, that show's alone (a
 /// show not started has its first episode, unless `DisableFirstEpisode`);
 /// with `ParentId`, a library's shows; with `NextUpDateCutoff`, shows
-/// watched since then.
+/// watched since then; with `enableRewatching=false`, none gone through
+/// again.
 async fn next_up_route(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResult<Json<QueryResult<Item>>> {
     if let Some(user) = q.get("userId") {
         check_user(&caller, user)?;
@@ -407,6 +414,7 @@ async fn next_up_route(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -
         cutoff: q.get("NextUpDateCutoff").and_then(parse_date),
         first_episode: q.flag("DisableFirstEpisode") != Some(true),
         resumable: q.flag("EnableResumable") != Some(false),
+        rewatching: q.flag("enableRewatching") != Some(false),
     };
     let listed = next_up(&jellyfin, &caller, ask).await?;
     page(&jellyfin, &caller, listed, &q).await

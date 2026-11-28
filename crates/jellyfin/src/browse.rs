@@ -1,0 +1,606 @@
+//! Browsing by what the catalog knows of works (jellyfin.md#browsing):
+//! `/Items` across libraries, a library, a genre, a studio or a person,
+//! with its filters and sorts in the catalog's query (`catalog::WorksQuery`),
+//! access included, so a page and its count never hold what the profile
+//! doesn't see; the filters there are to choose from (`/Items/Filters`,
+//! `/Items/Filters2`); works like a work (`/Items/{id}/Similar`); people
+//! (`/Persons`, and a person as an item); and `/Items`' search of Live TV.
+//!
+//! Genres and studios have ids here, as Jellyfin's do: keyed from their
+//! names, and found again among the names the profile sees.
+//!
+//! A random order is shuffled here from a seed kept for the token and
+//! what it asks (all but the page and `ExcludeItemIds`): a first page (no
+//! `StartIndex`) takes a new one, and the pages after it keep it, so paging
+//! a shuffled library doesn't repeat titles, whatever else the app shuffles
+//! meanwhile; and `ExcludeItemIds` keeps out what an app has already.
+
+use std::collections::{HashMap, HashSet};
+
+use axum::extract::{Path, State};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use axum::{Json, Router};
+use catalog::{Library, Queried, WorksQuery, WorksSort};
+use serde::Serialize;
+use uuid::Uuid;
+
+use crate::client::Q;
+use crate::ids::{hex, parse};
+use crate::items::{self, Fields, Item, Listed, QueryResult, check_user, page_limit};
+use crate::{Caller, Jellyfin, JfError, JfResult};
+
+/// Ids `ExcludeItemIds` takes at most.
+const EXCLUDED_AT_MOST: usize = 10_000;
+/// Works like a work, unless `Limit` says.
+const LIKE: u32 = 12;
+/// People a search lists at most.
+const PEOPLE_AT_MOST: u32 = 200;
+/// Shuffles remembered; past that, the least recently used is forgotten.
+const SEEDS_AT_MOST: usize = 4096;
+/// Shuffles remembered for one token; past that, its least recently used
+/// is forgotten, so no token pushes out the others'.
+const SEEDS_A_TOKEN: usize = 16;
+/// What makes one listing another, for its shuffle: what it lists, not how
+/// it's shown nor which page.
+const LISTING: &[&str] = &[
+    "ParentId",
+    "UserId",
+    "IncludeItemTypes",
+    "ExcludeItemTypes",
+    "MediaTypes",
+    "Recursive",
+    "Ids",
+    "Genres",
+    "GenreIds",
+    "Studios",
+    "StudioIds",
+    "Tags",
+    "Years",
+    "OfficialRatings",
+    "AudioLanguages",
+    "SubtitleLanguages",
+    "PersonIds",
+    "NameStartsWith",
+    "NameLessThan",
+    "NameStartsWithOrGreater",
+    "SearchTerm",
+    "IsMovie",
+    "IsSeries",
+    "IsMissing",
+    "IsPlayed",
+    "IsFavorite",
+    "IsResumable",
+    "Filters",
+];
+
+pub(crate) fn routes() -> Router<Jellyfin> {
+    Router::new()
+        .route("/items/filters", get(filters_legacy))
+        .route("/items/filters2", get(filters))
+        .route("/items/{id}/similar", get(similar))
+        .route("/persons", get(persons))
+}
+
+/// The seeds of shuffles, by token and what it asked, each with when it
+/// was last used (a count).
+#[derive(Default)]
+pub(crate) struct Seeds {
+    seeds: HashMap<(Uuid, u64), (u64, u64)>,
+    used: u64,
+}
+
+impl Jellyfin {
+    /// The seed of `token`'s shuffle of what `asked` stands for: a new one
+    /// when `fresh`, or when it has none.
+    fn seed(&self, token: Uuid, asked: u64, fresh: bool) -> u64 {
+        let mut seeds = self.inner.seeds.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        seeds.used += 1;
+        let used = seeds.used;
+        if !fresh && let Some((seed, at)) = seeds.seeds.get_mut(&(token, asked)) {
+            *at = used;
+            return *seed;
+        }
+        if !seeds.seeds.contains_key(&(token, asked)) {
+            let oldest = |of_token: bool| {
+                seeds
+                    .seeds
+                    .iter()
+                    .filter(|((t, _), _)| !of_token || *t == token)
+                    .min_by_key(|(_, (_, at))| *at)
+                    .map(|(key, _)| *key)
+            };
+            let full = if seeds.seeds.keys().filter(|(t, _)| *t == token).count() >= SEEDS_A_TOKEN {
+                oldest(true)
+            } else if seeds.seeds.len() >= SEEDS_AT_MOST {
+                oldest(false)
+            } else {
+                None
+            };
+            if let Some(key) = full {
+                seeds.seeds.remove(&key);
+            }
+        }
+        let seed = self.inner.context.random().u64();
+        seeds.seeds.insert((token, asked), (seed, used));
+        seed
+    }
+
+    /// The id of a genre or a studio (`kind`) by its name, whatever its
+    /// case.
+    pub(crate) fn name_id(&self, kind: &str, name: &str) -> String {
+        hex(self.inner.keys.name_id(kind, &name.to_lowercase()))
+    }
+}
+
+/// `works` in the order the seed shuffles them (Fisher–Yates, with
+/// SplitMix64).
+pub(crate) fn shuffle<T>(works: &mut [T], seed: u64) {
+    let mut state = seed;
+    let mut next = move || {
+        state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    };
+    for i in (1..works.len()).rev() {
+        let j = usize::try_from(next() % (i as u64 + 1)).unwrap_or(0);
+        works.swap(i, j);
+    }
+}
+
+/// The token's shuffle seed for a request: a new shuffle on a first page.
+pub(crate) fn seed_for(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> u64 {
+    let asked = q.identity(LISTING);
+    jellyfin.seed(caller.token.id, asked, q.number("StartIndex").unwrap_or(0) <= 0)
+}
+
+/// What `SortBy` and `SortOrder` ask for, as the catalog sorts: the first
+/// sort named, and whether it's descending. A sort with nothing near it
+/// here (`VideoBitRate`) is by name.
+pub(crate) fn sort_of(q: &Q) -> (WorksSort, bool) {
+    let descending = q.list("SortOrder").first().is_some_and(|o| o.to_ascii_lowercase().starts_with("desc"));
+    let first = q.list("SortBy").first().map(|s| s.to_ascii_lowercase());
+    let sort = match first.as_deref() {
+        Some("productionyear") => WorksSort::Year,
+        Some("premieredate" | "startdate" | "airtime") => WorksSort::Released,
+        Some("datecreated" | "datelastcontentadded") => WorksSort::Added,
+        Some("communityrating") => WorksSort::AudienceRating,
+        Some("criticrating") => WorksSort::CriticRating,
+        Some("runtime") => WorksSort::Runtime,
+        Some("playcount") => WorksSort::TimesWatched,
+        Some("dateplayed" | "seriesdateplayed") => WorksSort::LastPlayed,
+        // Not played first, as a boolean sorts; `IsUnplayed`, played first.
+        Some("isplayed") => WorksSort::Watched,
+        Some("isunplayed") => return (WorksSort::Watched, !descending),
+        Some("officialrating") => WorksSort::AgeRating,
+        Some("studio") => WorksSort::Studio,
+        Some("isfolder") => WorksSort::Folders,
+        Some("isfavoriteorliked") => WorksSort::Listed,
+        Some("parentindexnumber" | "indexnumber" | "airedepisodeorder") => WorksSort::Place,
+        Some("random") => WorksSort::Random,
+        _ => WorksSort::Name,
+    };
+    (sort, descending)
+}
+
+/// The catalog's kinds `IncludeItemTypes`, `IsMovie` and `IsSeries` leave
+/// of `kinds`.
+fn kept_kinds(q: &Q, kinds: Vec<&'static str>) -> Vec<&'static str> {
+    kinds
+        .into_iter()
+        .filter(|k| match q.flag("IsMovie") {
+            Some(movie) => (*k == "movie") == movie,
+            None => true,
+        })
+        .filter(|k| match q.flag("IsSeries") {
+            Some(series) => matches!(*k, "show" | "episode") == series,
+            None => true,
+        })
+        .collect()
+}
+
+/// Whether the caller's profile sees labels, which are its account's to
+/// read: an administrator's, or a main profile's (as the server's own API
+/// has it).
+async fn sees_labels(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<bool> {
+    if caller.token.role.is_admin() {
+        return Ok(true);
+    }
+    let me = jellyfin.inner.accounts.me(caller.token.account, caller.token.profile).await?;
+    Ok(me.is_some_and(|me| me.main || me.role != accounts::Role::Member))
+}
+
+/// The names among those of `kind` the caller sees whose ids are `ids`.
+async fn names_of(jellyfin: &Jellyfin, caller: &Caller, kind: &str, ids: &[Uuid]) -> JfResult<Vec<String>> {
+    let wanted: HashSet<String> = ids.iter().map(|id| hex(*id)).collect();
+    let names = jellyfin.inner.catalog.tag_names(&caller.limits.access, kind).await?;
+    Ok(names.into_iter().filter(|name| wanted.contains(&jellyfin.name_id(kind, name))).collect())
+}
+
+/// What a parent that isn't a library or a work stands for: a genre, a
+/// studio, or a person the caller sees.
+pub(crate) enum Parent {
+    Genre(String),
+    Studio(String),
+    Person(Uuid),
+}
+
+/// The genre, studio or person `id` is, among those the caller sees.
+pub(crate) async fn parent_of(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResult<Option<Parent>> {
+    if let Some(genre) = names_of(jellyfin, caller, "genre", &[id]).await?.pop() {
+        return Ok(Some(Parent::Genre(genre)));
+    }
+    if let Some(studio) = names_of(jellyfin, caller, "studio", &[id]).await?.pop() {
+        return Ok(Some(Parent::Studio(studio)));
+    }
+    let counts = jellyfin.inner.catalog.people_counts(&caller.limits.access, &[id]).await?;
+    Ok(counts.get(&id).is_some_and(|n| *n > 0).then_some(Parent::Person(id)))
+}
+
+/// The catalog's query for what `q` asks of `kinds` in `libraries` (every
+/// one seen for `None`) and `parent`; `None` when it can keep nothing: a
+/// filter the catalog has no data for (`IsKids`, `IsNews`, `IsSports`,
+/// labels the profile doesn't see), or names nothing the caller sees.
+async fn works_query(
+    jellyfin: &Jellyfin,
+    caller: &Caller,
+    q: &Q,
+    kinds: Vec<&'static str>,
+    libraries: Option<Vec<Uuid>>,
+    parent: Option<&Parent>,
+) -> JfResult<Option<WorksQuery>> {
+    let kinds = kept_kinds(q, kinds);
+    if kinds.is_empty() || ["IsKids", "IsNews", "IsSports"].iter().any(|f| q.flag(f) == Some(true)) {
+        return Ok(None);
+    }
+    let ids = |name: &str| -> Vec<Uuid> { q.list(name).iter().filter_map(|id| parse(id)).collect() };
+    // Each filter of a kind is a group the works must match one of: by
+    // name, by id, and the parent, all of them.
+    let mut genres = vec![q.names("Genres")];
+    let mut studios = vec![q.names("Studios")];
+    for (kind, name, groups) in [("genre", "GenreIds", &mut genres), ("studio", "StudioIds", &mut studios)] {
+        if q.list(name).is_empty() {
+            continue;
+        }
+        let named = names_of(jellyfin, caller, kind, &ids(name)).await?;
+        if named.is_empty() {
+            return Ok(None);
+        }
+        groups.push(named);
+    }
+    let mut people = vec![ids("PersonIds")];
+    if !q.list("PersonIds").is_empty() && people[0].is_empty() {
+        return Ok(None);
+    }
+    match parent {
+        Some(Parent::Genre(genre)) => genres.push(vec![genre.clone()]),
+        Some(Parent::Studio(studio)) => studios.push(vec![studio.clone()]),
+        Some(Parent::Person(person)) => people.push(vec![*person]),
+        None => {}
+    }
+    for groups in [&mut genres, &mut studios] {
+        groups.retain(|g| !g.is_empty());
+    }
+    people.retain(|g| !g.is_empty());
+    let labels = q.names("Tags");
+    if !labels.is_empty() && !sees_labels(jellyfin, caller).await? {
+        return Ok(None);
+    }
+    let years: Vec<i64> = q.list("Years").iter().filter_map(|y| y.parse().ok()).collect();
+    if !q.list("Years").is_empty() && years.is_empty() {
+        return Ok(None);
+    }
+    let lower = |name: &str| q.list(name).iter().map(|l| l.to_lowercase()).collect::<Vec<_>>();
+    let (sort, descending) = sort_of(q);
+    let offset = u32::try_from(q.number("StartIndex").unwrap_or(0)).unwrap_or(0);
+    let limit = u32::try_from(page_limit(q)).unwrap_or(u32::MAX);
+    Ok(Some(WorksQuery {
+        kinds: kinds.into_iter().map(str::to_owned).collect(),
+        libraries,
+        people,
+        studios,
+        genres,
+        labels,
+        years,
+        ratings: q.names("OfficialRatings"),
+        audio_languages: lower("AudioLanguages"),
+        subtitle_languages: lower("SubtitleLanguages"),
+        name_starts_with: q.get("NameStartsWith").map(catalog::sort_title).filter(|s| !s.is_empty()),
+        name_before: q.get("NameLessThan").map(str::to_lowercase),
+        name_from: q.get("NameStartsWithOrGreater").map(str::to_lowercase),
+        except: ids("ExcludeItemIds").into_iter().take(EXCLUDED_AT_MOST).collect(),
+        search: q.get("SearchTerm").map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty()),
+        profile: Some(caller.token.profile),
+        sort,
+        descending,
+        offset,
+        limit,
+    }))
+}
+
+/// A work the catalog found, as listed.
+fn listed(found: Queried) -> Listed {
+    Listed {
+        id: found.id,
+        kind: found.kind,
+        title: found.title,
+        sort_key: found.sort_title.clone(),
+        sort_title: found.sort_title,
+        year: found.year,
+        library: found.library,
+        season: None,
+        episode: None,
+        count: None,
+    }
+}
+
+/// Whether the catalog's query can answer `/Items` for these kinds: movies,
+/// shows and episodes here, and nothing missing asked for.
+pub(crate) fn answers(q: &Q, kinds: &[&str]) -> bool {
+    !kinds.is_empty()
+        && kinds.iter().all(|k| matches!(*k, "movie" | "show" | "episode"))
+        && q.flag("IsMissing") != Some(true)
+}
+
+/// `/Items` by the catalog's query: `kinds` in `libraries` (every one
+/// seen for `None`) or of `parent`, filtered and sorted there, and paged
+/// there too unless a watch-state filter (`Filters`, `IsPlayed`,
+/// `IsResumable`, `IsFavorite`) or a random order leaves that to here.
+pub(crate) async fn query(
+    jellyfin: &Jellyfin,
+    caller: &Caller,
+    q: &Q,
+    kinds: Vec<&'static str>,
+    libraries: Option<Vec<Uuid>>,
+    parent: Option<&Parent>,
+) -> JfResult<Json<QueryResult<Item>>> {
+    let start = usize::try_from(q.number("StartIndex").unwrap_or(0)).unwrap_or(0);
+    let Some(mut query) = works_query(jellyfin, caller, q, kinds, libraries, parent).await? else {
+        return Ok(Json(QueryResult::new(Vec::new(), 0, 0)));
+    };
+    let traits = items::Traits::of(q);
+    let random = query.sort == WorksSort::Random;
+    if traits.any() {
+        query.offset = 0;
+        query.limit = catalog::QUERIED_AT_MOST;
+    }
+    let page = jellyfin.inner.catalog.query_works(&caller.limits.access, &query).await?;
+    let fields = Fields::of(q);
+    if !traits.any() && !random {
+        let total = usize::try_from(page.total).unwrap_or(0);
+        let items = items::build(jellyfin, caller, page.items.into_iter().map(listed).collect(), fields).await?;
+        return Ok(Json(QueryResult::new(items, total, start.min(total))));
+    }
+    let mut works: Vec<Listed> = page.items.into_iter().map(listed).collect();
+    traits.keep(jellyfin, caller, &mut works).await?;
+    if random {
+        shuffle(&mut works, seed_for(jellyfin, caller, q));
+    }
+    let total = works.len();
+    let start = start.min(total);
+    let page: Vec<Listed> = works.into_iter().skip(start).take(page_limit(q)).collect();
+    let items = items::build(jellyfin, caller, page, fields).await?;
+    Ok(Json(QueryResult::new(items, total, start)))
+}
+
+/// The kinds a library's or the libraries' filters are of: those asked
+/// for, else what a library holds at its top.
+fn filter_kinds(q: &Q, library: Option<&Library>) -> Vec<String> {
+    let asked = items::kinds(q);
+    let kinds: Vec<&str> = match (asked, library) {
+        (Some(kinds), _) => kinds,
+        (None, Some(library)) if library.kind == "shows" => vec!["show"],
+        (None, Some(_)) => vec!["movie"],
+        (None, None) => vec!["movie", "show"],
+    };
+    kinds.into_iter().filter(|k| matches!(*k, "movie" | "show" | "episode")).map(str::to_owned).collect()
+}
+
+/// The filters there are among what `ParentId` (a library, or every one
+/// seen) holds of `IncludeItemTypes`; none for another parent.
+async fn query_filters(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfResult<catalog::QueryFilters> {
+    if let Some(user) = q.get("UserId") {
+        check_user(caller, user)?;
+    }
+    let libraries = items::libraries(jellyfin, caller).await?;
+    let library = match q.get("ParentId") {
+        Some(parent) => {
+            let parent = parse(parent).ok_or(JfError::NotFound)?;
+            match libraries.iter().find(|l| l.id == parent) {
+                Some(library) => Some(library),
+                None => return Ok(catalog::QueryFilters::default()),
+            }
+        }
+        None => None,
+    };
+    let kinds = filter_kinds(q, library);
+    if kinds.is_empty() {
+        return Ok(catalog::QueryFilters::default());
+    }
+    let scope = library.map(|l| vec![l.id]);
+    let mut filters = jellyfin.inner.catalog.query_filters(&caller.limits.access, &kinds, scope.as_deref()).await?;
+    if !sees_labels(jellyfin, caller).await? {
+        filters.labels.clear();
+    }
+    Ok(filters)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct NameValue {
+    name: String,
+    value: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct QueryFiltersDto {
+    genres: Vec<items::NameId>,
+    tags: Vec<String>,
+    audio_languages: Vec<NameValue>,
+    subtitle_languages: Vec<NameValue>,
+}
+
+/// A language code with its English name, where it's known.
+fn language(code: String) -> NameValue {
+    NameValue { name: crate::languages::name_of(&code).map_or_else(|| code.clone(), str::to_owned), value: code }
+}
+
+/// `/Items/Filters2`: the genres, labels (as `Tags`, for a profile that
+/// sees them) and audio and subtitle languages there are to filter by.
+async fn filters(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResult<Json<QueryFiltersDto>> {
+    let filters = query_filters(&jellyfin, &caller, &q).await?;
+    Ok(Json(QueryFiltersDto {
+        genres: filters.genres.iter().map(|g| items::NameId::new(&jellyfin, "genre", g)).collect(),
+        tags: filters.labels,
+        audio_languages: filters.audio_languages.into_iter().map(language).collect(),
+        subtitle_languages: filters.subtitle_languages.into_iter().map(language).collect(),
+    }))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct QueryFiltersLegacy {
+    genres: Vec<String>,
+    tags: Vec<String>,
+    official_ratings: Vec<String>,
+    years: Vec<i64>,
+}
+
+/// `/Items/Filters`: the genres, labels, age ratings and years there are
+/// to filter by.
+async fn filters_legacy(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResult<Json<QueryFiltersLegacy>> {
+    let filters = query_filters(&jellyfin, &caller, &q).await?;
+    Ok(Json(QueryFiltersLegacy {
+        genres: filters.genres,
+        tags: filters.labels,
+        official_ratings: filters.ratings,
+        years: filters.years,
+    }))
+}
+
+/// `/Items/{id}/Similar`: movies or shows like a movie or show the caller
+/// sees, from the catalog's More like this; none for anything else.
+async fn similar(
+    State(jellyfin): State<Jellyfin>,
+    caller: Caller,
+    Path(id): Path<String>,
+    q: Q,
+) -> JfResult<Json<QueryResult<Item>>> {
+    if let Some(user) = q.get("UserId") {
+        check_user(&caller, user)?;
+    }
+    let id = parse(&id).ok_or(JfError::NotFound)?;
+    let limit = q.number("Limit").and_then(|n| u32::try_from(n).ok()).filter(|n| *n > 0).unwrap_or(LIKE);
+    let like = jellyfin.inner.catalog.works_like(&caller.limits.access, id, limit).await?;
+    let works: Vec<Listed> =
+        like.into_iter().filter(|w| matches!(w.kind.as_str(), "movie" | "show")).map(listed).collect();
+    let items = items::build(&jellyfin, &caller, works, Fields::of(&q)).await?;
+    Ok(Json(QueryResult::all(items)))
+}
+
+/// A person the caller sees through their works, as an item: none for one
+/// in no work the profile sees.
+pub(crate) async fn person(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResult<Option<Item>> {
+    let catalog = &jellyfin.inner.catalog;
+    let counts = catalog.people_counts(&caller.limits.access, &[id]).await?;
+    if counts.get(&id).is_none_or(|n| *n == 0) {
+        return Ok(None);
+    }
+    let Some(person) = catalog.person(id).await? else { return Ok(None) };
+    Ok(Some(items::person_item(jellyfin, &person)))
+}
+
+/// `/Persons`: people whose names have the words of `SearchTerm`,
+/// credited in works the caller sees, the most credited first; none
+/// without a search.
+async fn persons(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResult<Response> {
+    if let Some(user) = q.get("UserId") {
+        check_user(&caller, user)?;
+    }
+    let start = usize::try_from(q.number("StartIndex").unwrap_or(0)).unwrap_or(0);
+    let Some(term) = q.get("SearchTerm").map(str::trim).filter(|t| !t.is_empty()) else {
+        return Ok(Json(QueryResult::<Item>::new(Vec::new(), 0, 0)).into_response());
+    };
+    let found = jellyfin.inner.catalog.find_people(&caller.limits.access, term, PEOPLE_AT_MOST).await?;
+    let total = found.len();
+    let start = start.min(total);
+    let items: Vec<Item> = found
+        .into_iter()
+        .skip(start)
+        .take(page_limit(&q))
+        .map(|p| {
+            let detail = catalog::PersonDetail {
+                id: p.id,
+                name: p.name,
+                biography: None,
+                born: None,
+                died: None,
+                birthplace: None,
+                photo: p.photo,
+            };
+            items::person_item(&jellyfin, &detail)
+        })
+        .collect();
+    Ok(Json(QueryResult::new(items, total, start)).into_response())
+}
+
+/// `/Items`' search of Live TV: with `IncludeItemTypes` only `TvChannel`
+/// or only `LiveTvProgram` (`Program`) and a `SearchTerm`, channels or
+/// programs on now or later whose name has it, for a profile that watches
+/// Live TV. `None` for any other request.
+pub(crate) async fn live_search(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfResult<Option<Response>> {
+    let asked: Vec<String> = q.list("IncludeItemTypes").iter().map(|t| t.to_ascii_lowercase()).collect();
+    let programs = match asked.as_slice() {
+        [one] if one == "tvchannel" => false,
+        [one] if matches!(one.as_str(), "livetvprogram" | "program" | "tvprogram") => true,
+        _ => return Ok(None),
+    };
+    // Those named by `Ids` are found as `/Items` finds them.
+    if !q.list("Ids").is_empty() {
+        return Ok(None);
+    }
+    let start = u32::try_from(q.number("StartIndex").unwrap_or(0)).unwrap_or(0);
+    let limit = u32::try_from(page_limit(q)).unwrap_or(u32::MAX);
+    let term = q.get("SearchTerm").map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty());
+    let Some(term) = term else {
+        return Ok(Some(Json(QueryResult::<Item>::new(Vec::new(), 0, 0)).into_response()));
+    };
+    Ok(Some(crate::live_tv::search(jellyfin, caller, programs, term, start, limit).await?.into_response()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn swiftfins_sorts_are_the_catalogs() {
+        let sort = |by: &str, order: &str| sort_of(&Q::from_pairs(&[("sortBy", by), ("sortOrder", order)]));
+        assert_eq!(sort("CommunityRating", "Descending"), (WorksSort::AudienceRating, true));
+        assert_eq!(sort("Random", "Ascending"), (WorksSort::Random, false));
+        assert_eq!(sort("Runtime,SortName", "Ascending"), (WorksSort::Runtime, false));
+        assert_eq!(sort("PlayCount", "Descending"), (WorksSort::TimesWatched, true));
+        assert_eq!(sort("DatePlayed", "Descending"), (WorksSort::LastPlayed, true));
+        assert_eq!(sort("IsUnplayed", "Ascending"), (WorksSort::Watched, true));
+        assert_eq!(sort("SortName", "Ascending"), (WorksSort::Name, false));
+        assert_eq!(sort("VideoBitRate", "Ascending"), (WorksSort::Name, false));
+    }
+
+    #[test]
+    fn a_shuffle_is_its_seeds() {
+        let mut one: Vec<u32> = (0..50).collect();
+        let mut two = one.clone();
+        shuffle(&mut one, 7);
+        shuffle(&mut two, 7);
+        assert_eq!(one, two, "the same seed, the same order");
+        assert_ne!(one, (0..50).collect::<Vec<_>>());
+        let mut three: Vec<u32> = (0..50).collect();
+        shuffle(&mut three, 8);
+        assert_ne!(one, three);
+        let mut sorted = one.clone();
+        sorted.sort_unstable();
+        assert_eq!(sorted, (0..50).collect::<Vec<_>>(), "every one, once");
+    }
+}

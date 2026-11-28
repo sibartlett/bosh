@@ -285,6 +285,7 @@ mod tests {
             include_str!("people.rs"),
             include_str!("played.rs"),
             include_str!(concat!("profile_libraries", ".rs")),
+            include_str!(concat!("queried", ".rs")),
             include_str!(concat!("queued", ".rs")),
             include_str!("scanned.rs"),
             include_str!(concat!("show_pages", ".rs")),

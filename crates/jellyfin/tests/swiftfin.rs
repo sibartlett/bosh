@@ -2,10 +2,12 @@
 //! replayed as it makes them: a TV library's shows, a show's seasons and a
 //! season's episodes, an episode's pictures, playing it and its place in
 //! Continue Watching, Next up, marking it played, Latest grouped by show,
-//! and a limited profile kept from a show its limits hide; and playing as
-//! its player does: the bitrate test it makes first, subtitles of the
-//! file's and beside it (shown from the file, beside the stream, or drawn
-//! in, by its two players' profiles), and the intro and credits it skips.
+//! and a limited profile kept from a show its limits hide; a library's
+//! filters, sorts, people, similar titles and search; the user's password,
+//! picture and languages; and playing as its player does: the bitrate test
+//! it makes first, subtitles of the file's and beside it (shown from the
+//! file, beside the stream, or drawn in, by its two players' profiles), and
+//! the intro and credits it skips.
 //!
 //! As of Swiftfin's `main` (its `SeasonLibrary`, `EpisodeLibrary`,
 //! `NextUpLibrary`, `ResumeItemsLibrary`, `LatestInLibrary`,
@@ -83,6 +85,9 @@ fn severance() -> FakeShow {
     FakeShow {
         status: "Returning Series",
         rating: "TV-MA",
+        genres: &["Drama", "Comedy"],
+        cast: &[(1001, "Adam Scott", "Mark Scout"), (1002, "Britt Lower", "Helly R.")],
+        creators: &[(1003, "Dan Erickson")],
         seasons: vec![
             FakeSeason { number: 0, episodes: vec![FakeEpisode::new(1, "Main Title", "2022-02-01")] },
             FakeSeason {
@@ -105,6 +110,8 @@ fn severance() -> FakeShow {
 fn bluey() -> FakeShow {
     FakeShow {
         rating: "TV-Y",
+        genres: &["Animation", "Comedy"],
+        cast: &[(1004, "Dave McCormack", "Bandit")],
         seasons: vec![FakeSeason {
             number: 1,
             episodes: vec![
@@ -1000,4 +1007,273 @@ async fn swiftfin_plays_with_subtitles_after_its_bitrate_test() {
     let segments = s.get(&token, &uri).await;
     shapes::check("MediaSegmentDtoQueryResult", &segments);
     assert_eq!(segments["Items"], json!([]));
+}
+
+/// Runs `sql` on the server's database, binding `id`.
+async fn run(db: &db::Db, sql: &'static str, id: Uuid) {
+    let mut tx = db.write().await.unwrap();
+    sqlx::query(sql).bind(id).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn swiftfin_filters_sorts_and_searches_a_library() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let library = hex(s.library);
+    let severance = work(&s.db, "show", "Severance").await;
+    let bluey = work(&s.db, "show", "Bluey").await;
+    // An Italian subtitle on Severance's first episode, and a label on it.
+    let first = work(&s.db, "episode", "Good News About Hell").await;
+    run(
+        &s.db,
+        "INSERT INTO file_tracks (file_id, stream, kind, codec, language)
+         SELECT cp.file_id, 9, 'subtitle', 'subrip', 'ita' FROM copy_parts cp JOIN copies c ON c.id = cp.copy_id
+         WHERE c.work_id = ?1",
+        first,
+    )
+    .await;
+    run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Office')", severance).await;
+
+    // The filters (`FilterViewModel`): genres, tags and languages from
+    // Filters2, ratings and years from the legacy route.
+    let uri = format!("/Items/Filters2?userId={user}&parentId={library}&includeItemTypes=Series&isRecursive=true");
+    let filters = s.get(&token, &uri).await;
+    shapes::check("QueryFilters", &filters);
+    let genres: Vec<&str> = filters["Genres"].as_array().unwrap().iter().map(|g| g["Name"].as_str().unwrap()).collect();
+    assert_eq!(genres, ["Animation", "Comedy", "Drama"]);
+    filters["Genres"].as_array().unwrap().iter().for_each(|g| shapes::check("NameGuidPair", g));
+    assert_eq!(filters["Tags"], json!(["Office"]));
+    let audio = &filters["AudioLanguages"].as_array().unwrap()[0];
+    shapes::check("NameValuePair", audio);
+    assert_eq!((audio["Name"].as_str(), audio["Value"].as_str()), (Some("English"), Some("eng")));
+    let subtitles: Vec<&str> =
+        filters["SubtitleLanguages"].as_array().unwrap().iter().map(|l| l["Value"].as_str().unwrap()).collect();
+    assert_eq!(subtitles, ["eng", "fre", "ita"]);
+    let drama = filters["Genres"][2]["Id"].as_str().unwrap().to_owned();
+    let legacy = s.get(&token, &format!("/Items/Filters?userId={user}&parentId={library}")).await;
+    shapes::check("QueryFiltersLegacy", &legacy);
+    assert_eq!(legacy["OfficialRatings"], json!(["TV-MA", "TV-Y"]));
+    assert_eq!(legacy["Years"], json!([2018, 2022]));
+
+    // Each filter, pushed down, as Swiftfin's library sends them.
+    let shows = |filter: &str| {
+        format!(
+            "/Items?enableUserData=true&fields={FIELDS}&includeItemTypes=Series&recursive=true&parentId={library}\
+             &sortBy=SortName&sortOrder=Ascending&{filter}"
+        )
+    };
+    for (filter, expected) in [
+        ("genres=Drama", &["Severance"][..]),
+        ("genres=Drama|Animation", &["Bluey", "Severance"]),
+        ("genres=Drama&genres=Animation", &["Bluey", "Severance"]),
+        (&format!("genreIds={drama}"), &["Severance"]),
+        // A genre by id and by name: both.
+        (&format!("genreIds={drama}&genres=Animation"), &[]),
+        ("genreIds=nonsense", &[]),
+        ("tags=Office", &["Severance"]),
+        ("years=2018", &["Bluey"]),
+        ("officialRatings=TV-Y", &["Bluey"]),
+        ("audioLanguages=eng", &["Bluey", "Severance"]),
+        ("subtitleLanguages=ita", &["Severance"]),
+        ("nameStartsWith=s", &["Severance"]),
+        ("nameLessThan=c", &["Bluey"]),
+        ("nameStartsWithOrGreater=c", &["Severance"]),
+        (&format!("excludeItemIds={}", hex(bluey)), &["Severance"]),
+        ("isSeries=true", &["Bluey", "Severance"]),
+        ("isMovie=true", &[]),
+        ("isKids=true", &[]),
+        ("genres=Western", &[]),
+        ("audioLanguages=jpn", &[]),
+    ] {
+        assert_eq!(names(&s.items(&token, &shows(filter)).await), expected, "{filter}");
+    }
+
+    // Counts: a double file's second episode isn't one, and a count alone
+    // (`Limit=0`) is the count.
+    for limit in [0, 2] {
+        let uri = format!("/Items?parentId={library}&recursive=true&includeItemTypes=Episode&limit={limit}");
+        let answer = s.get(&token, &uri).await;
+        assert_eq!(answer["TotalRecordCount"], 5, "{uri}");
+        assert_eq!(answer["Items"].as_array().unwrap().len(), limit);
+    }
+
+    // Sorts: by rating, by year, and random pages that don't repeat with
+    // what's been shown left out, as the shuffle queue asks.
+    let uri = shows("").replace("sortBy=SortName&sortOrder=Ascending", "sortBy=ProductionYear&sortOrder=Descending");
+    assert_eq!(names(&s.items(&token, &uri).await), ["Severance", "Bluey"]);
+    let uri = format!(
+        "/Items?recursive=true&parentId={library}&includeItemTypes=Episode,Movie,Video,MusicVideo,Trailer\
+         &isMissing=false&sortBy=Random&limit=2&userId={user}"
+    );
+    let mut seen: Vec<String> = Vec::new();
+    loop {
+        let excluded = if seen.is_empty() { String::new() } else { format!("&excludeItemIds={}", seen.join(",")) };
+        let page = s.items(&token, &format!("{uri}{excluded}")).await;
+        if page.is_empty() {
+            break;
+        }
+        for item in page {
+            let id = item["Id"].as_str().unwrap().to_owned();
+            assert!(!seen.contains(&id), "{id} again");
+            seen.push(id);
+        }
+    }
+    assert_eq!(seen.len(), 5, "every episode with a file, a double file once");
+    // A show every episode here of is played sorts as played.
+    let xylophone = work(&s.db, "episode", "Magic Xylophone").await;
+    s.send(Method::POST, &format!("/UserPlayedItems/{}", hex(xylophone)), None, Some(&token)).await;
+    let uri = shows("").replace("sortBy=SortName&sortOrder=Ascending", "sortBy=IsPlayed&sortOrder=Descending");
+    assert_eq!(names(&s.items(&token, &uri).await), ["Bluey", "Severance"]);
+    let uri = shows("").replace("sortBy=SortName&sortOrder=Ascending", "sortBy=IsPlayed&sortOrder=Ascending");
+    assert_eq!(names(&s.items(&token, &uri).await), ["Severance", "Bluey"]);
+    let one = s.items(&token, "/Items?includeItemTypes=Series&recursive=true&sortBy=Random&limit=1").await;
+    assert_eq!(one.len(), 1);
+
+    // Fields: genres, studios, people with their ids, and the rating.
+    let uri = format!("/Users/{user}/Items/{}?fields=People,Genres,Studios,Taglines", hex(severance));
+    let opened = s.get(&token, &uri).await;
+    check_item(&opened);
+    assert_eq!(opened["Genres"], json!(["Drama", "Comedy"]));
+    assert_eq!(opened["GenreItems"][0]["Id"], drama.as_str());
+    assert_eq!(opened["OfficialRating"], "TV-MA");
+    let people = opened["People"].as_array().unwrap();
+    people.iter().for_each(|p| shapes::check("BaseItemPerson", p));
+    let adam = people.iter().find(|p| p["Name"] == "Adam Scott").unwrap();
+    assert_eq!((adam["Type"].as_str(), adam["Role"].as_str()), (Some("Actor"), Some("Mark Scout")));
+    assert!(people.iter().any(|p| p["Name"] == "Dan Erickson" && p["Type"] == "Creator"));
+    let adam = adam["Id"].as_str().unwrap().to_owned();
+
+    // People: found by name, opened, and their films and shows.
+    let found = s.items(&token, "/Persons?searchTerm=adam&limit=20&startIndex=0").await;
+    assert_eq!(names(&found), ["Adam Scott"]);
+    assert_eq!(found[0]["Type"], "Person");
+    let person = s.get(&token, &format!("/Users/{user}/Items/{adam}")).await;
+    check_item(&person);
+    assert_eq!((person["Name"].as_str(), person["Type"].as_str()), (Some("Adam Scott"), Some("Person")));
+    let uri = format!("/Items?personIds={adam}&recursive=true&includeItemTypes=Movie,Series,Episode&userId={user}");
+    assert_eq!(names(&s.items(&token, &uri).await), ["Severance"]);
+    assert!(s.items(&token, "/Persons?searchTerm=nobody").await.is_empty());
+
+    // More like it: Bluey shares a genre.
+    let similar = s.items(&token, &format!("/Items/{}/Similar?limit=12&userId={user}", hex(severance))).await;
+    assert_eq!(names(&similar), ["Bluey"]);
+    // Extras and trailers: the catalog has none.
+    for path in ["SpecialFeatures", "LocalTrailers"] {
+        let none = s.get(&token, &format!("/Users/{user}/Items/{}/{path}", hex(severance))).await;
+        assert_eq!(none, json!([]), "{path}");
+    }
+
+    // Search, type by type, as Swiftfin's search page sends it.
+    let search = |kind: &str, term: &str| {
+        format!(
+            "/Items?includeItemTypes={kind}&searchTerm={term}&recursive=true&limit=20&enableUserData=true\
+             &fields={FIELDS}&userId={user}"
+        )
+    };
+    assert_eq!(names(&s.items(&token, &search("Series", "sev")).await), ["Severance"]);
+    assert_eq!(names(&s.items(&token, &search("Episode", "loop")).await), ["Half Loop"]);
+    for kind in ["Movie", "BoxSet", "TvChannel", "LiveTvProgram"] {
+        assert!(s.items(&token, &search(kind, "sev")).await.is_empty(), "{kind}");
+    }
+
+    // A member profile doesn't see labels: the Tags filter answers none,
+    // and the filters list none.
+    let profile = Uuid::parse_str(&user).unwrap();
+    run(&s.db, "UPDATE profiles SET role = 3, main = 0 WHERE id = ?1", profile).await;
+    assert!(s.items(&token, &shows("tags=Office")).await.is_empty());
+    let filters = s.get(&token, &format!("/Items/Filters2?parentId={library}")).await;
+    assert_eq!(filters["Tags"], json!([]));
+    // An age limit hides Severance from every filter and its person.
+    let kids = limits::Limits { age: Some(limits::AgeLimit::Age { age: 12 }), ..limits::Limits::default() };
+    s.limits.set(profile, kids).await.unwrap();
+    for filter in ["genres=Drama", "subtitleLanguages=ita", "officialRatings=TV-MA"] {
+        assert!(s.items(&token, &shows(filter)).await.is_empty(), "{filter}");
+    }
+    let legacy = s.get(&token, &format!("/Items/Filters?parentId={library}")).await;
+    assert_eq!(legacy["OfficialRatings"], json!(["TV-Y"]));
+    let filters = s.get(&token, &format!("/Items/Filters2?parentId={library}")).await;
+    assert!(filters["SubtitleLanguages"].as_array().unwrap().iter().all(|l| l["Value"] != "ita"));
+    assert!(s.items(&token, "/Persons?searchTerm=adam").await.is_empty());
+    let hidden = s.send(Method::GET, &format!("/Items/{adam}"), None, Some(&token)).await;
+    assert_eq!(hidden.status(), StatusCode::NOT_FOUND);
+    let uri = format!("/Items?personIds={adam}&recursive=true&includeItemTypes=Series");
+    assert!(s.items(&token, &uri).await.is_empty());
+    assert!(s.items(&token, &format!("/Items/{}/Similar", hex(bluey))).await.is_empty());
+}
+
+#[tokio::test]
+async fn swiftfin_changes_the_password_and_reads_the_rest_of_its_settings() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let (other, _) = s.sign_in().await;
+
+    // Languages, the user's picture, the splash screen, Next up without
+    // rewatching.
+    let cultures = s.get(&token, "/Localization/Cultures").await;
+    let cultures = cultures.as_array().unwrap();
+    cultures.iter().for_each(|c| shapes::check("CultureDto", c));
+    let french = cultures.iter().find(|c| c["TwoLetterISOLanguageName"] == "fr").unwrap();
+    assert_eq!(french["ThreeLetterISOLanguageNames"], json!(["fre", "fra"]));
+    let me = s.get(&token, &format!("/Users/{user}")).await;
+    shapes::check("UserDto", &me);
+    assert!(me.get("PrimaryImageTag").is_none(), "no picture");
+    let picture = s.send(Method::GET, &format!("/UserImage?userId={user}"), None, Some(&token)).await;
+    assert_eq!(picture.status(), StatusCode::NOT_FOUND);
+    let profile = Uuid::parse_str(&user).unwrap();
+    let face = png(256, 256, 9);
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("INSERT INTO profile_pictures (profile_id, bytes, content_type, updated) VALUES (?1, ?2, 'image/png', 1795000000000)")
+        .bind(profile)
+        .bind(&face)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let me = s.get(&token, "/Users/Me").await;
+    let tag = me["PrimaryImageTag"].as_str().unwrap();
+    let picture = s.send(Method::GET, &format!("/UserImage?userId={user}&tag={tag}"), None, Some(&token)).await;
+    assert_eq!(picture.status(), StatusCode::OK);
+    assert_eq!(bytes(picture).await, face);
+    // Its image loader sends no token: the tag it was given opens it, and
+    // nothing else does.
+    let picture = s.send(Method::GET, &format!("/UserImage?userId={user}&tag={tag}"), None, None).await;
+    assert_eq!(bytes(picture).await, face);
+    for uri in [format!("/UserImage?userId={user}"), format!("/UserImage?userId={user}&tag=1795000000000")] {
+        assert_eq!(s.send(Method::GET, &uri, None, None).await.status(), StatusCode::NOT_FOUND, "{uri}");
+    }
+    let stranger = format!("/UserImage?userId={}", hex(Uuid::from_u128(7)));
+    assert_eq!(s.send(Method::GET, &stranger, None, Some(&token)).await.status(), StatusCode::NOT_FOUND);
+    let splash = s.send(Method::GET, "/Branding/Splashscreen", None, Some(&token)).await;
+    assert_eq!(splash.status(), StatusCode::NOT_FOUND, "its branding says there's none");
+    assert!(s.items(&token, "/Shows/NextUp?enableRewatching=false&limit=20").await.is_empty());
+
+    // The password (`UpdateUserPassword`): the current one first, the new
+    // one by the server's rules.
+    let change = |current: &str, new: &str| json!({ "CurrentPw": current, "NewPw": new });
+    let uri = format!("/Users/Password?userId={user}");
+    let wrong = s.send(Method::POST, &uri, Some(change("wrong password", "a new long password")), Some(&token)).await;
+    assert_eq!(wrong.status(), StatusCode::FORBIDDEN);
+    let weak = s.send(Method::POST, &uri, Some(change(PASSWORD, "short")), Some(&token)).await;
+    assert_eq!(weak.status(), StatusCode::BAD_REQUEST);
+    let elsewhere = format!("/Users/Password?userId={}", hex(Uuid::from_u128(7)));
+    let refused = s.send(Method::POST, &elsewhere, Some(change(PASSWORD, "a new long password")), Some(&token)).await;
+    assert_eq!(refused.status(), StatusCode::NOT_FOUND);
+    let changed = s.send(Method::POST, &uri, Some(change(PASSWORD, "a new long password")), Some(&token)).await;
+    assert_eq!(changed.status(), StatusCode::NO_CONTENT);
+    // This app stays signed in; every other ends.
+    assert_eq!(s.send(Method::GET, "/Users/Me", None, Some(&token)).await.status(), StatusCode::OK);
+    assert_eq!(s.send(Method::GET, "/Users/Me", None, Some(&other)).await.status(), StatusCode::UNAUTHORIZED);
+    let old = json!({ "Username": "sam", "Pw": PASSWORD });
+    let signed = s.send(Method::POST, "/Users/AuthenticateByName", Some(old), None).await;
+    assert_eq!(signed.status(), StatusCode::UNAUTHORIZED);
+    let new = json!({ "Username": "sam", "Pw": "a new long password" });
+    let signed = s.send(Method::POST, "/Users/AuthenticateByName", Some(new), None).await;
+    assert_eq!(signed.status(), StatusCode::OK);
+
+    // A profile that isn't the account's main one can't change it.
+    run(&s.db, "UPDATE profiles SET main = 0 WHERE id = ?1", profile).await;
+    let refused =
+        s.send(Method::POST, &uri, Some(change("a new long password", "another long one")), Some(&token)).await;
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
 }

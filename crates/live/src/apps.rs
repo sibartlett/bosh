@@ -157,6 +157,9 @@ pub struct AppChannelQuery {
     pub offset: u32,
     /// At most [`APP_CHANNELS_AT_MOST`].
     pub limit: u32,
+    /// Only channels whose name has this in it, in lower case, or whose
+    /// number it is.
+    pub search: Option<String>,
 }
 
 /// A channel, as an app lists it.
@@ -257,6 +260,8 @@ pub struct ProgramQuery {
     pub offset: u32,
     /// At most [`APP_PROGRAMS_AT_MOST`].
     pub limit: u32,
+    /// Only programs whose title has this in it, in lower case.
+    pub search: Option<String>,
 }
 
 /// Ids as SQLite's `hex()` writes them, as JSON, for `json_each`.
@@ -311,6 +316,7 @@ impl Live {
                  AND (?5 IS NULL
                       OR c.id IN (SELECT channel_id FROM live_favorites WHERE profile_id = ?1)
                       OR hex(c.group_id) IN (SELECT value FROM json_each(?5)))
+                 AND (?9 IS NULL OR instr(lower(c.name), ?9) > 0 OR c.number = ?9)
                ORDER BY CASE WHEN ?6 = 1
                              AND c.id IN (SELECT channel_id FROM live_favorites WHERE profile_id = ?1)
                         THEN 0 ELSE 1 END, c.rank
@@ -322,7 +328,8 @@ impl Live {
             chosen,
             first,
             limit,
-            offset
+            offset,
+            query.search
         )
         .fetch_all(self.0.db.read())
         .await?;
@@ -334,12 +341,14 @@ impl Live {
                  AND (?4 IS NULL OR (c.id IN (SELECT channel_id FROM live_favorites WHERE profile_id = ?1)) = ?4)
                  AND (?5 IS NULL
                       OR c.id IN (SELECT channel_id FROM live_favorites WHERE profile_id = ?1)
-                      OR hex(c.group_id) IN (SELECT value FROM json_each(?5)))"#,
+                      OR hex(c.group_id) IN (SELECT value FROM json_each(?5)))
+                 AND (?6 IS NULL OR instr(lower(c.name), ?6) > 0 OR c.number = ?6)"#,
             seeing.profile,
             groups,
             kinds,
             favorites,
-            chosen
+            chosen,
+            query.search
         )
         .fetch_one(self.0.db.read())
         .await?;
@@ -487,6 +496,7 @@ impl Live {
                                        OR p.episode_id IS NOT NULL)
                                       AND NOT EXISTS (SELECT 1 FROM json_each(p.categories) a, json_each(?11) b
                                                       WHERE lower(a.value) LIKE b.value)) = ?18)
+                 AND (?22 IS NULL OR instr(lower(p.title), ?22) > 0)
                ORDER BY CASE WHEN ?19 = 1 THEN j.key ELSE 0 END, p.start, j.key
                LIMIT ?20 OFFSET ?21"#,
             ids,
@@ -509,7 +519,8 @@ impl Live {
             kinds.series,
             by_channel,
             limit,
-            offset
+            offset,
+            query.search
         )
         .fetch_all(self.0.db.read())
         .await?;
@@ -539,7 +550,8 @@ impl Live {
                  AND (?18 IS NULL OR ((p.season IS NOT NULL OR p.episode IS NOT NULL OR p.series_id IS NOT NULL
                                        OR p.episode_id IS NOT NULL)
                                       AND NOT EXISTS (SELECT 1 FROM json_each(p.categories) a, json_each(?11) b
-                                                      WHERE lower(a.value) LIKE b.value)) = ?18)"#,
+                                                      WHERE lower(a.value) LIKE b.value)) = ?18)
+                 AND (?19 IS NULL OR instr(lower(p.title), ?19) > 0)"#,
                     ids,
                     groups,
                     query.min_start,
@@ -557,7 +569,8 @@ impl Live {
                     kids,
                     kinds.sports,
                     sports,
-                    kinds.series
+                    kinds.series,
+                    query.search
                 )
                 .fetch_one(self.0.db.read())
                 .await?,

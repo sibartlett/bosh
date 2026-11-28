@@ -653,7 +653,7 @@ impl Accounts {
                 sqlx::query!("UPDATE accounts SET disabled = 1, disabled_at = ?2 WHERE id = ?1", id, now)
                     .execute(&mut *tx)
                     .await?;
-                end_everything(&mut tx, id, None).await?;
+                end_everything(&mut tx, id, None, None).await?;
             }
             Some(false) => {
                 sqlx::query!("UPDATE accounts SET disabled = 0, disabled_at = NULL WHERE id = ?1", id)
@@ -704,7 +704,7 @@ impl Accounts {
         sqlx::query!("UPDATE accounts SET password_hash = ?2, password_change_needed = 1 WHERE id = ?1", id, hash)
             .execute(&mut *tx)
             .await?;
-        end_everything(&mut tx, id, None).await?;
+        end_everything(&mut tx, id, None, None).await?;
         tx.commit().await?;
         tracing::info!(account = %id, by = %viewer.account, "an administrator set an account's password");
         Ok(())
@@ -1075,7 +1075,7 @@ impl Accounts {
         self.may_sign_out(viewer, account).await?;
         let keep = (viewer.account == account).then_some(viewer.session);
         let mut tx = self.inner.db.write().await?;
-        end_everything(&mut tx, account, keep).await?;
+        end_everything(&mut tx, account, keep, None).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -1125,7 +1125,7 @@ impl Accounts {
         .execute(&mut *tx)
         .await?;
         if sign_out_elsewhere {
-            end_everything(&mut tx, viewer.account, Some(viewer.session)).await?;
+            end_everything(&mut tx, viewer.account, Some(viewer.session), None).await?;
         } else {
             sqlx::query!(
                 "UPDATE sessions SET confirmed_until = 0 WHERE account_id = ?1 AND id != ?2",
@@ -1170,14 +1170,21 @@ pub(crate) enum Reach {
     Administrator,
 }
 
-/// Ends `account`'s sessions (but `keep`), its Jellyfin tokens and its
-/// app passwords (accounts.md#apps-and-tools). Tool tokens, when they
-/// come, are never ended here.
-async fn end_everything(tx: &mut Tx, account: Uuid, keep: Option<Uuid>) -> Result<(), AccountsError> {
+/// Ends `account`'s sessions (but `keep`), its Jellyfin tokens (but
+/// `keep_token`) and its app passwords (accounts.md#apps-and-tools). Tool
+/// tokens, when they come, are never ended here.
+pub(crate) async fn end_everything(
+    tx: &mut Tx,
+    account: Uuid,
+    keep: Option<Uuid>,
+    keep_token: Option<Uuid>,
+) -> Result<(), AccountsError> {
     sqlx::query!("DELETE FROM sessions WHERE account_id = ?1 AND (?2 IS NULL OR id != ?2)", account, keep)
         .execute(&mut **tx)
         .await?;
-    sqlx::query!("DELETE FROM jellyfin_tokens WHERE account_id = ?1", account).execute(&mut **tx).await?;
+    sqlx::query!("DELETE FROM jellyfin_tokens WHERE account_id = ?1 AND (?2 IS NULL OR id != ?2)", account, keep_token)
+        .execute(&mut **tx)
+        .await?;
     sqlx::query!("DELETE FROM app_passwords WHERE account_id = ?1", account).execute(&mut **tx).await?;
     // An app approved but not signed in yet would sign in after it.
     sqlx::query!("DELETE FROM quick_connect_requests WHERE account_id = ?1", account).execute(&mut **tx).await?;

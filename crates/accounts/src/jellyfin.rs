@@ -348,6 +348,77 @@ impl Accounts {
         tx.commit().await?;
         Ok(())
     }
+
+    /// A profile's picture for the Jellyfin-compatible API, by its id, as
+    /// Jellyfin serves users' pictures to apps' image loaders, which send no
+    /// token. With `account` (a token's), only that account's profiles; none
+    /// for any other, as if it had none.
+    pub async fn jellyfin_picture(
+        &self,
+        account: Option<Uuid>,
+        profile: Uuid,
+    ) -> Result<Option<crate::household::Picture>, AccountsError> {
+        let row = sqlx::query!(
+            "SELECT pp.bytes, pp.updated FROM profile_pictures pp JOIN profiles p ON p.id = pp.profile_id
+             WHERE pp.profile_id = ?1 AND (?2 IS NULL OR p.account_id = ?2)",
+            profile,
+            account
+        )
+        .fetch_optional(self.inner.db.read())
+        .await?;
+        Ok(row.and_then(|row| {
+            let content_type = crate::household::picture_type(&row.bytes)?;
+            Some(crate::household::Picture { bytes: row.bytes, content_type, updated: row.updated })
+        }))
+    }
+
+    /// Changes the account's own password from a Jellyfin token, as
+    /// [`Accounts::change_password`] does from the web client: from its main
+    /// profile only (a profile is a Jellyfin user, and the password is the
+    /// account's), with the current one, by the same rules and sign-in
+    /// limits. Everything else signed in to the account ends: its sessions,
+    /// its other Jellyfin tokens, its app passwords and its Quick Connect
+    /// requests; `token` stays.
+    pub async fn jellyfin_change_password(
+        &self,
+        token: &TokenViewer,
+        current: &str,
+        new: &str,
+        device: &Device,
+    ) -> Result<(), AccountsError> {
+        let row = sqlx::query!(
+            r#"SELECT a.name, p.main AS "main: bool"
+               FROM profiles p JOIN accounts a ON a.id = p.account_id
+               WHERE p.id = ?1 AND a.id = ?2"#,
+            token.profile,
+            token.account
+        )
+        .fetch_optional(self.inner.db.read())
+        .await?
+        .ok_or(AccountsError::NotFound)?;
+        if !row.main {
+            return Err(AccountsError::Forbidden(Forbid::MainProfileOnly));
+        }
+        crate::check_password(new, &row.name)?;
+        self.own_password(token.account, current, device).await?;
+        let hash = self.inner.passwords.hash(new, self.random()).await?;
+        let mut tx = self.inner.db.write().await?;
+        sqlx::query!(
+            "UPDATE accounts SET password_hash = ?2, password_change_needed = 0 WHERE id = ?1",
+            token.account,
+            hash
+        )
+        .execute(&mut *tx)
+        .await?;
+        // A token made with an app password stays though the app password
+        // ends, which would end it with it.
+        sqlx::query!("UPDATE jellyfin_tokens SET app_password_id = NULL WHERE id = ?1", token.id)
+            .execute(&mut *tx)
+            .await?;
+        crate::household::end_everything(&mut tx, token.account, None, Some(token.id)).await?;
+        tx.commit().await?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]

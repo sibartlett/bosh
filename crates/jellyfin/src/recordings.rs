@@ -848,7 +848,7 @@ async fn recordings(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> J
     let listed = crate::items::named(&jellyfin, &caller, &works).await?;
     let total = listed.len();
     let page = listed.into_iter().skip(start).take(limit).collect();
-    let items = crate::items::build(&jellyfin, &caller, page, false).await?;
+    let items = crate::items::build(&jellyfin, &caller, page, crate::items::Fields::default()).await?;
     Ok(Json(QueryResult::new(items, total, start)).into_response())
 }
 
@@ -900,7 +900,7 @@ async fn recording(
     };
     let work = work.ok_or(JfError::NotFound)?;
     let listed = crate::items::named(&jellyfin, &caller, &[work]).await?;
-    let item = crate::items::build(&jellyfin, &caller, listed, true).await?.into_iter().next();
+    let item = crate::items::build(&jellyfin, &caller, listed, crate::items::Fields::all()).await?.into_iter().next();
     Ok(Json(item.ok_or(JfError::NotFound)?).into_response())
 }
 
