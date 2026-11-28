@@ -52,7 +52,7 @@ pub(crate) struct JobsAnswer {
 }
 
 /// A job's class.
-#[derive(Serialize, ToSchema, Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Serialize, Deserialize, ToSchema, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum ClassName {
     Waiting,
@@ -70,6 +70,18 @@ impl From<Class> for ClassName {
             Class::New => Self::New,
             Class::Upkeep => Self::Upkeep,
             Class::Idle => Self::Idle,
+        }
+    }
+}
+
+impl From<ClassName> for Class {
+    fn from(c: ClassName) -> Self {
+        match c {
+            ClassName::Waiting => Self::Waiting,
+            ClassName::Live => Self::Live,
+            ClassName::New => Self::New,
+            ClassName::Upkeep => Self::Upkeep,
+            ClassName::Idle => Self::Idle,
         }
     }
 }
@@ -174,6 +186,8 @@ pub(crate) struct ComingView {
 #[derive(Serialize, ToSchema)]
 pub(crate) struct KindJobs {
     kind: String,
+    /// The class they wait in, when one was asked for.
+    class: Option<ClassName>,
     items: Vec<JobView>,
     /// How many wait in all.
     total: u64,
@@ -184,6 +198,9 @@ pub(crate) struct KindJobs {
 pub(crate) struct JobsQuery {
     /// A kind whose jobs waiting to list.
     kind: Option<String>,
+    /// With `kind`, only its jobs waiting in this class: a kind may wait
+    /// in two.
+    class: Option<ClassName>,
 }
 
 /// Libraries and locations by id, to say what a job is for.
@@ -307,9 +324,10 @@ pub(crate) async fn list(
     };
     let subjects = Subjects::read(&state).await;
     let kind = match query.kind.filter(|k| !k.is_empty() && k.len() <= KIND_NAME_AT_MOST) {
-        Some(kind) => match state.jobs.of_kind(&kind, KIND_AT_MOST).await {
+        Some(kind) => match state.jobs.of_kind(&kind, query.class.map(Class::from), KIND_AT_MOST).await {
             Ok((items, total)) => Some(KindJobs {
                 kind,
+                class: query.class,
                 items: items.into_iter().filter(|j| !hidden(j)).map(|j| job_view(j, &subjects)).collect(),
                 total,
             }),

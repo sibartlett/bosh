@@ -426,23 +426,33 @@ pub(crate) async fn retrying(db: &Db, limit: i64) -> Result<(Vec<JobInfo>, u64),
 
 /// A kind's jobs waiting (not waiting out a failure, unless the kind is
 /// paused, as [`waiting_counts`] counts them), in the order they'll run,
-/// at most `limit`; and how many there are.
-pub(crate) async fn of_kind(db: &Db, kind: &str, now: i64, limit: i64) -> Result<(Vec<JobInfo>, u64), DbError> {
+/// at most `limit`; and how many there are. With `class`, only that
+/// class's: a kind may wait in two, each its own row.
+pub(crate) async fn of_kind(
+    db: &Db,
+    kind: &str,
+    in_class: Option<Class>,
+    now: i64,
+    limit: i64,
+) -> Result<(Vec<JobInfo>, u64), DbError> {
+    let in_class = in_class.map(Class::number);
     let rows = sqlx::query!(
         r#"SELECT id AS "id: Uuid", kind, subject, class, soon, queued, attempts, last_error, running, not_before
-           FROM jobs WHERE kind = ?1 AND running = 0
+           FROM jobs WHERE kind = ?1 AND running = 0 AND (?4 IS NULL OR class = ?4)
              AND (attempts = 0 OR kind IN (SELECT kind FROM job_kinds_paused))
            ORDER BY not_before > ?3, class, soon DESC, queued, id LIMIT ?2"#,
         kind,
         limit,
-        now
+        now,
+        in_class
     )
     .fetch_all(db.read())
     .await?;
     let total = sqlx::query_scalar!(
-        r#"SELECT count(*) AS "n!: i64" FROM jobs WHERE kind = ?1 AND running = 0
+        r#"SELECT count(*) AS "n!: i64" FROM jobs WHERE kind = ?1 AND running = 0 AND (?2 IS NULL OR class = ?2)
              AND (attempts = 0 OR kind IN (SELECT kind FROM job_kinds_paused))"#,
-        kind
+        kind,
+        in_class
     )
     .fetch_one(db.read())
     .await?;

@@ -447,8 +447,9 @@ impl Jobs {
     /// A kind's jobs waiting, in the order they'll run, at most `limit`, and
     /// how many there are. A paused kind's jobs waiting out a failure are
     /// among them, after those ready (`attempts` and `last_error` say so).
-    pub async fn of_kind(&self, kind: &str, limit: u32) -> Result<(Vec<JobInfo>, u64), DbError> {
-        store::of_kind(&self.inner.db, kind, self.now(), i64::from(limit)).await
+    /// With `class`, only that class's jobs of the kind.
+    pub async fn of_kind(&self, kind: &str, class: Option<Class>, limit: u32) -> Result<(Vec<JobInfo>, u64), DbError> {
+        store::of_kind(&self.inner.db, kind, class, self.now(), i64::from(limit)).await
     }
 
     /// The queue as Activity → Tasks shows it (web.md#activity): what runs

@@ -33,6 +33,7 @@
     "inLibrary": "In the library",
     "inLibraryOf_one": "{{here, number}} of {{count, number}} aired episode",
     "inLibraryOf_other": "{{here, number}} of {{count, number}} aired episodes",
+    "folder": "Folder",
     "episodes": "Episodes",
     "episodeCount_one": "{{count, number}} episode",
     "episodeCount_other": "{{count, number}} episodes"

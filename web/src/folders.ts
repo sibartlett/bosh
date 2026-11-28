@@ -43,3 +43,26 @@ export function useFolders(enabled: boolean, fresh = false): readonly Folder[] {
   });
   return details.flatMap((detail) => detail.data?.locations ?? []);
 }
+
+/** A season's folder, as the scanner knows one: `Season 01`, `Series 2`, `S03`, `Staffel 1`, `Specials`. */
+const SEASON_FOLDER = /^(?:(?:season|series|staffel|saison|temporada|stagione)[ ._-]*\d{1,4}|s\d{1,4}|specials)$/i;
+
+/**
+ * A show's folder, from one of its files' whole paths: the first folder
+ * in the file's location, unless that's a season's (the location is the
+ * show), as the scanner names it. Without the locations, the file's
+ * folder, out of a season's.
+ */
+export function showFolder(path: string, folders: readonly Folder[]): string {
+  const sep = path.includes("/") ? "/" : "\\";
+  const folder = folderOf(path, folders);
+  if (folder) {
+    const root = folder.root.replace(/[\\/]+$/, "");
+    const [first, ...rest] = path.slice(root.length).split(/[\\/]/).filter(Boolean);
+    // A file straight in the location, or in a season's folder there: the location is the show.
+    return first && rest.length > 0 && !SEASON_FOLDER.test(first.trim()) ? `${root}${sep}${first}` : root || sep;
+  }
+  const dirs = path.split(/[\\/]/).slice(0, -1);
+  if (dirs.length > 1 && SEASON_FOLDER.test((dirs.at(-1) ?? "").trim())) dirs.pop();
+  return dirs.join(sep) || sep;
+}

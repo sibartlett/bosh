@@ -4265,6 +4265,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "class",
+            "in": "query",
+            "description": "With `kind`, only its jobs waiting in this class: a kind may wait\nin two.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ClassName"
+            }
           }
         ],
         "responses": {
@@ -20942,6 +20951,17 @@
           "total"
         ],
         "properties": {
+          "class": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ClassName",
+                "description": "The class they wait in, when one was asked for."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "items": {
             "type": "array",
             "items": {

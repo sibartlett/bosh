@@ -1,6 +1,6 @@
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { at, me, serve, start, type Handler } from "../testing";
 
 // The player isn't tested here.
@@ -347,6 +347,7 @@ test("a show waiting for its match says its details are on their way to watchers
   start("/works/s1");
   expect(await screen.findByText("Waiting for its details.")).toBeTruthy();
   expect(screen.getByText("Episodes", { selector: "dt" }).nextElementSibling?.textContent).toBe("5 episodes");
+  expect(screen.queryByText("Folder", { selector: "dt" })).toBeNull();
 });
 
 test("an administrator fixes a show's match among shows", async () => {
@@ -506,4 +507,193 @@ test("the second of two episodes in one file opens their row", async () => {
   const pair = await screen.findByRole("button", { name: /1–2 Last Stop \/ From Upshott with Love/ });
   expect(pair.getAttribute("aria-expanded")).toBe("true");
   await waitFor(() => expect(document.activeElement).toBe(pair));
+});
+
+test("following a link to the episode already in the address brings its row into view again", async () => {
+  signedIn();
+  const scrolled = vi.fn();
+  // jsdom has none: one stands in for this test alone.
+  Element.prototype.scrollIntoView = scrolled;
+  onTestFinished(() => void delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView);
+  start("/works/s1/season-1/episode-2");
+
+  const open = await screen.findByRole("button", { name: /2 Work Drinks/ });
+  await waitFor(() => expect(document.activeElement).toBe(open));
+  await waitFor(() => expect(scrolled).toHaveBeenCalledTimes(1));
+  // The viewer scrolls away and focuses something else.
+  screen.getByRole("heading", { level: 1, name: "Slow Horses" }).closest("article")?.querySelector<HTMLElement>("a,button")?.focus();
+  expect(document.activeElement).not.toBe(open);
+
+  act(() => at.navigate("/works/s1/season-1/episode-2"));
+  await waitFor(() => expect(scrolled).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(document.activeElement).toBe(open));
+});
+
+const waitingSeverance = {
+  id: "s1",
+  library: { id: "l2", name: "TV Shows" },
+  title: "Severence",
+  path: "/volume1/media/TV/Severence/Season 1/Severence.S01E01.mkv",
+  parsed: { title: "Severence" },
+  files: 5,
+  alike: 0,
+  tried: "2026-11-24T09:31:00Z",
+  candidates: [],
+};
+const tvLibrary = (roots: string[]) => ({
+  status: 200,
+  body: {
+    ...tv,
+    language: "en",
+    country: "US",
+    language_follows: true,
+    country_follows: true,
+    locations: roots.map((root, i) => ({ id: `o${i}`, root, connection: "c", reachable: true, files: 1, watched: true, walk_every_hours: 24, last_scanned: null, offline_since: null })),
+  },
+});
+
+test("to an administrator, a show waiting for its match names its folder and ends in one linked sentence", async () => {
+  signedIn({
+    "GET /api/v1/works/s1": () => ({ status: 200, body: { ...showWork, origin: "unidentified", title: "Severence" } }),
+    "GET /api/v1/shows/s1": () => ({ status: 200, body: { ...show, origin: "unidentified", title: "Severence" } }),
+    "GET /api/v1/libraries/needs-match": () => ({ status: 200, body: { total: 1, items: [waitingSeverance] } }),
+    "GET /api/v1/libraries/l2": () => tvLibrary(["/volume1/media/TV"]),
+  });
+  start("/works/s1");
+
+  expect(await screen.findByText("Not matched yet.")).toBeTruthy();
+  const said = screen.getByText(/Bosh couldn't tell which show this is/);
+  expect(said.textContent).toBe(
+    "Bosh couldn't tell which show this is, so it shows the name from its folder. It plays like any other. Choose the match from More, or with the others in Needs a match.",
+  );
+  expect(within(said).getByRole("link", { name: "Needs a match" }).getAttribute("href")).toBe("/settings/libraries/match");
+  expect(screen.queryByRole("link", { name: "See it in Needs a match" })).toBeNull();
+  expect(screen.getByText("Named from its folder")).toBeTruthy();
+  const folder = screen.getByText("Folder", { selector: "dt" }).nextElementSibling;
+  expect(folder?.textContent).toBe("/volume1/media/TV/Severence");
+  expect(screen.getByText("Episodes", { selector: "dt" }).nextElementSibling?.textContent).toBe("5 episodes");
+});
+
+test("a show's folder is the scanner's: the first in its location, never a season's", async () => {
+  const { showFolder } = await import("../folders");
+  const at = (root: string) => [{ id: "o", root }] as never;
+  expect(showFolder("/tv/Severence/Season 1/S01E01.mkv", at("/tv"))).toBe("/tv/Severence");
+  expect(showFolder("/tv/Severence/S01E01.mkv", at("/tv/"))).toBe("/tv/Severence");
+  // The location is the show: its files straight in it, or in its season folders.
+  expect(showFolder("/tv/Severence/Season 1/S01E01.mkv", at("/tv/Severence"))).toBe("/tv/Severence");
+  expect(showFolder("/tv/S01E01.mkv", at("/tv"))).toBe("/tv");
+  // Without the locations: the file's folder, out of a season's.
+  expect(showFolder("/tv/Severence/Specials/S00E01.mkv", [])).toBe("/tv/Severence");
+  expect(showFolder("/tv/Severence/S01E01.mkv", [])).toBe("/tv/Severence");
+  expect(showFolder("D:\\TV\\Severence\\Staffel 2\\S02E01.mkv", [])).toBe("D:\\TV\\Severence");
+});
+
+test("a show that can't be had says why, with Try again", async () => {
+  let fail = true;
+  signedIn({
+    "GET /api/v1/shows/s1": () => (fail ? { status: 500, body: { code: "internal", message: "The show couldn't be read." } } : { status: 200, body: show }),
+  });
+  const user = userEvent.setup();
+  start("/works/s1");
+
+  expect(await screen.findByText("The show couldn't be read.")).toBeTruthy();
+  fail = false;
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Slow Horses" })).toBeTruthy();
+});
+
+test("a season that can't be had says why in its place, with Try again, and not that nothing's here", async () => {
+  let fail = true;
+  signedIn({
+    "GET /api/v1/shows/s1/seasons/1": () => (fail ? { status: 500, body: { code: "internal", message: "The season couldn't be read." } } : { status: 200, body: seasonOne }),
+  });
+  const user = userEvent.setup();
+  start("/works/s1/season-1");
+
+  expect(await screen.findByText("The season couldn't be read.")).toBeTruthy();
+  expect(screen.queryByText("None of its episodes are in the library.")).toBeNull();
+  fail = false;
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByRole("button", { name: /1 Failure's Contagious/ })).toBeTruthy();
+});
+
+test("with none of its episodes here, the page says so once, and nothing contradicts it", async () => {
+  signedIn({
+    "GET /api/v1/shows/s1": () => ({
+      status: 200,
+      body: { ...show, seasons: [season(1, { copied: 0, available: 0, missing: 3 })], episodes: 0, watched_episodes: 0, next: null },
+    }),
+    "GET /api/v1/shows/s1/seasons/1": () => ({ status: 200, body: { ...seasonOne, episodes: seasonOne.episodes.map((e) => ({ ...e, state: "missing", copies: 0, available: false, watched: false, resume: null })) } }),
+  });
+  start("/works/s1");
+
+  expect(await screen.findByText("None of its episodes are in the library.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /^(Play|Resume)/ })).toBeNull();
+  expect(screen.queryByText(/caught up|watched every episode/)).toBeNull();
+});
+
+test("an episode's toggle that fails says why, and can be pressed again", async () => {
+  const sent = signedIn({ "PUT /api/v1/works/e2/watched": () => ({ status: 500, body: { code: "internal", message: "The mark wasn't kept." } }) });
+  const user = userEvent.setup();
+  start("/works/s1/season-1");
+
+  const toggle = await screen.findByRole("button", { name: "Watched: S1 E2, Work Drinks" });
+  await user.click(toggle);
+  expect(await screen.findByText("The mark wasn't kept.")).toBeTruthy();
+  await waitFor(() => expect((toggle as HTMLButtonElement).disabled).toBe(false));
+  await user.click(toggle);
+  await waitFor(() => expect(sent.filter((s) => s.route === "PUT /api/v1/works/e2/watched")).toHaveLength(2));
+});
+
+test("Mark season that fails says why, and the season can be marked again", async () => {
+  const sent = signedIn({ "PUT /api/v1/shows/s1/seasons/1/watched": () => ({ status: 500, body: { code: "internal", message: "The marks weren't kept." } }) });
+  const user = userEvent.setup();
+  start("/works/s1/season-1");
+
+  const mark = await screen.findByRole("button", { name: "Mark season 1 as watched" });
+  await user.click(mark);
+  expect(await screen.findByText("The marks weren't kept.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  await waitFor(() => expect((mark as HTMLButtonElement).disabled).toBe(false));
+  await user.click(mark);
+  await waitFor(() => expect(sent.filter((s) => s.route === "PUT /api/v1/shows/s1/seasons/1/watched")).toHaveLength(2));
+});
+
+test("Mark all as watched that fails says why, with no Undo", async () => {
+  signedIn({ "PUT /api/v1/shows/s1/watched": () => ({ status: 500, body: { code: "internal", message: "The marks weren't kept." } }) });
+  const user = userEvent.setup();
+  start("/works/s1");
+
+  await user.click(await screen.findByRole("button", { name: "More" }));
+  await user.click(screen.getByRole("button", { name: /Mark all as watched/ }));
+  expect(await screen.findByText("The marks weren't kept.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+});
+
+test("Undo of Mark all that fails says why", async () => {
+  signedIn({
+    "PUT /api/v1/shows/s1/watched": (body) =>
+      (body as { restore?: string }).restore
+        ? { status: 409, body: { code: "conflict", message: "Those marks have changed since." } }
+        : { status: 200, body: { episodes: [{ id: "e1", watched: true }], undo: "u2" } },
+  });
+  const user = userEvent.setup();
+  start("/works/s1");
+
+  await user.click(await screen.findByRole("button", { name: "More" }));
+  await user.click(screen.getByRole("button", { name: /Mark all as watched/ }));
+  await user.click(await screen.findByRole("button", { name: "Undo" }));
+  expect(await screen.findByText("Those marks have changed since.")).toBeTruthy();
+});
+
+test("two episodes in one file are marked with one mark, and both are asked for again", async () => {
+  const sent = signedIn({ "PUT /api/v1/works/e4/watched": marked });
+  const user = userEvent.setup();
+  start("/works/s1/season-2");
+
+  await user.click(await screen.findByRole("button", { name: "Watched: S2 E1–2, Last Stop / From Upshott with Love" }));
+  await waitFor(() => expect(sent.some((s) => s.route === "PUT /api/v1/works/e4/watched")).toBe(true));
+  // The server marks the second with the first: the client sends one.
+  expect(sent.filter((s) => s.route.startsWith("PUT")).map((s) => [s.route, s.body])).toEqual([["PUT /api/v1/works/e4/watched", { watched: true }]]);
+  expect(await screen.findByText("S2 E1–2, Last Stop / From Upshott with Love: watched.")).toBeTruthy();
 });

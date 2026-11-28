@@ -23,7 +23,8 @@
     "fromFolder": "Bosh couldn't tell which {{what}} this is, so it shows the name from its folder.",
     "fromFile": "Bosh couldn't tell which {{what}} this is, so it shows the name from its file.",
     "playsLikeAny": "It plays like any other.",
-    "chooseFromMore": "Choose the match from More."
+    "chooseFromMore": "Choose the match from More.",
+    "chooseHere": "Choose the match from More, or with the others in <page>Needs a match</page>."
   },
   "notYetRead": "Not yet read",
   "copies": {

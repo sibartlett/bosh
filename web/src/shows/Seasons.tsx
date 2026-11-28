@@ -11,7 +11,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { workQuery } from "../api";
 import { Picture, PlayMark, share } from "../browse";
 import { timeLeft } from "../format";
@@ -104,9 +104,11 @@ function Season({ show, number, episode, admin }: { show: ShowDetail; number: nu
   const [busy, setBusy] = useState(false);
   const markButton = useRef<HTMLButtonElement>(null);
   // The row an address opens is in view and focused, once drawn: the
-  // page's own, or one followed later (a link, back). One opened by its
-  // title stays where it is.
+  // page's own, or one followed later (a link, back), even to the address
+  // already shown (a new visit has a new key). One opened by its title
+  // stays where it is.
   const toggled = useRef(false);
+  const visit = useLocation().key;
   const loaded = !!season.data;
   useEffect(() => {
     if (toggled.current) {
@@ -123,7 +125,7 @@ function Season({ show, number, episode, admin }: { show: ShowDetail; number: nu
       row.querySelector<HTMLElement>(".ep-open")?.focus({ preventScroll: true });
     });
     // Drawn again with new data (`loaded` stays true), the page stays where it is.
-  }, [episode, loaded, show.id, number]);
+  }, [episode, loaded, show.id, number, visit]);
   if (season.error && !season.data) return <Problem error={season.error} retry={() => void season.refetch()} />;
   if (!season.data) return <Spinner />;
   const episodes = season.data.episodes;

@@ -684,3 +684,14 @@ test("a watcher is told who runs the server by name, where the server says", asy
     ),
   ).toBeTruthy();
 });
+
+test("a screen reader reads a film's title and story before its side facts", async () => {
+  signedIn();
+  start("/works/w1");
+  const title = await screen.findByRole("heading", { level: 1, name: "Tenet" });
+  const released = screen.getByText("Released", { selector: "dt" });
+  // In the page's order, as it's read: the title first.
+  expect(title.compareDocumentPosition(released) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const story = document.querySelector(".sheet-story");
+  if (story) expect(story.compareDocumentPosition(released) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});

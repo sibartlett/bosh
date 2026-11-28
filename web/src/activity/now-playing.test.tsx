@@ -206,7 +206,7 @@ test("Tasks shows the queue by class, pauses and resumes a kind, and lists a kin
         waiting,
         kind:
           url.searchParams.get("kind") === "metadata.match"
-            ? { kind: "metadata.match", total: 38, items: [{ ...queue.retrying[0], id: "j2", kind: "metadata.match", subject: { library: "Movies", path: "The Beast (2026)" }, attempts: 0, error: null, next: null }] }
+            ? { kind: "metadata.match", class: "new", total: 38, items: [{ ...queue.retrying[0], id: "j2", kind: "metadata.match", subject: { library: "Movies", path: "The Beast (2026)" }, attempts: 0, error: null, next: null }] }
             : null,
       },
     }),
@@ -241,6 +241,38 @@ test("Tasks shows the queue by class, pauses and resumes a kind, and lists a kin
 
   // Paused, its jobs can't run now: Run now goes.
   await waitFor(() => expect(within(identify).queryByRole("button", { name: /^Run now/ })).toBeNull());
+});
+
+test("a kind waiting in two classes lists only the jobs of the row opened", async () => {
+  const job = (id: string, cls: string, path: string) => ({ ...queue.retrying[0], id, kind: "metadata.match", class: cls, subject: { library: "Movies", path }, attempts: 0, error: null, next: null });
+  const asked: string[] = [];
+  signedIn({
+    "GET /api/v1/jobs": (_, url) => {
+      asked.push(url.search);
+      const cls = url.searchParams.get("class");
+      return {
+        status: 200,
+        body: {
+          ...queue,
+          waiting: [
+            { class: "waiting", kind: "metadata.match", count: 1, why: "ready", paused: null },
+            { class: "new", kind: "metadata.match", count: 38, why: "turn", resource: "metadata.match", paused: null },
+          ],
+          kind:
+            url.searchParams.get("kind") === "metadata.match"
+              ? { kind: "metadata.match", class: cls, total: cls === "waiting" ? 1 : 38, items: [cls === "waiting" ? job("jw", "waiting", "Asked For (2026)") : job("jn", "new", "Just Arrived (2026)")] }
+              : null,
+        },
+      };
+    },
+  });
+  start("/activity/tasks");
+  const waitingClass = (await screen.findByRole("heading", { level: 3, name: /^Waiting/ })).closest(".cls") as HTMLElement;
+  const row = within(waitingClass).getByText("Identifying works").closest("li") as HTMLElement;
+  await userEvent.click(within(row).getByRole("button", { name: "Jobs" }));
+  expect(await within(row).findByRole("button", { name: "Run now: Movies, Asked For (2026)" })).toBeTruthy();
+  expect(screen.queryByText(/Just Arrived/)).toBeNull();
+  expect(asked).toContain("?kind=metadata.match&class=waiting");
 });
 
 test("cancelling a running job asks once more", async () => {
