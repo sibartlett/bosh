@@ -314,7 +314,47 @@ and balance; numbers that change in place (times, counts) are tabular.
 - **Sidebar** (`.rail`), from 681px: `clamp(170px, 17vw, 245px)` wide,
   sticky, `sunken`. The logo; Home; My List; Libraries, listing the
   profile's libraries and Playlists; Settings at the foot, marked like the
-  rest when current (`tint`).
+  rest when current (`tint`), and under it the control that collapses
+  the sidebar.
+- **Collapsing the sidebar** (desk widths only, from 681px): the sidebar
+  folds to its icons, 72px wide, and the page takes the room (Live TV's
+  guide shows more of the evening; Settings keeps its own side list,
+  which is part of the page).
+  - *Collapsed*: the app icon (34px) in place of the logo, still Home;
+    each destination a 44px square with its 20px icon, current ones
+    `tint` as before; "Libraries" becomes a hairline (`line`); a library
+    whose icon another shares adds its initial (a 15px `primary` badge
+    at its corner, as on the TV); Settings and the control at the foot,
+    as squares.
+  - *The control*: the last row of the sidebar, under Settings, so it
+    keeps its height on the screen whether open or not. Open, it reads
+    "Collapse sidebar" in `sm` `muted` with its key (`[`) at the row's
+    end (not on touch screens), quieter than the destinations above it;
+    collapsed, it's the icon alone. The icon is a panel with a chevron
+    pointing the way it will go; `well` on hover. Its name says what it
+    does ("Collapse sidebar", "Expand sidebar"), with `aria-expanded` and
+    `aria-controls` on the sidebar (an `aside` named "Sidebar"). **`[`**
+    does the same from anywhere but a field, a dialog or a player, with
+    AltGr where the layout needs it.
+  - *Labels*: collapsed, a destination's name shows beside it on hover
+    (after 350 ms, then at once moving down the list) and on keyboard
+    focus (at once): a `raised` label with a `line` border and
+    `shadow-md`, `sm` text, 8px from the sidebar's edge; the control's
+    adds its key (`[`). The names stay
+    in the links for screen readers; the label is drawn only
+    (`aria-hidden`). Escape hides it.
+  - *Kept*: in this browser (`bosh-sidebar` in local storage), like Light
+    or dark: it depends on the window, not the person. Until someone
+    chooses, it follows the window: collapsed below 1024px where the
+    pointer hovers (so the names can show), expanded from there and on
+    touch screens, which have no hover to show them. A choice holds at
+    every width.
+  - *Moving*: the column eases between widths in 200 ms
+    (`cubic-bezier(.16, 1, .3, 1)`); the names go at once when it closes
+    and the widening sidebar uncovers them when it opens. Under reduced
+    motion it changes at once. The first draw never moves.
+  - Not on phones (the bottom bar) or TV browsers, which keep their own
+    icon sidebar that opens when focus reaches it, and have no control.
 - **Top bar** (`.toolbar`): 60px (52 on phones), sticky, `paper`. Search
   on the left; on the right the administrator's indicator, casting and
   remote control, then the user menu, always last.
@@ -377,7 +417,8 @@ and balance; numbers that change in place (times, counts) are tabular.
 | Width | What changes |
 |---|---|
 | to 680px | Bottom bar; one column for pages; a work's poster beside its title, not above; full-width buttons in sign-in and setup; the player full screen; menus become sheets from the bottom; Settings lists its areas as a page of its own, in the same groups as its side list |
-| 681px and up | Sidebar; grids fill the width (`minmax(165px, 1fr)`) |
+| 681px and up | Sidebar, which collapses to its icons (72px) by its control or `[`; grids fill the width (`minmax(165px, 1fr)`) |
+| 681 to 1023px | With a mouse or trackpad, the sidebar starts collapsed until someone chooses ([Collapsing the sidebar](#the-shell)) |
 | to 900px | A work's credits drop to one column |
 | 1310px and up | Library grids hold six posters |
 | TV browsers | Samsung's and LG's (by their browser's name, or the mockup's switch): text a step larger (`2xs` 13px to `lg` 20px, titles unchanged); a 1920-wide screen lays out as 1280, half as large again; the sidebar keeps to its icons (88px), a library whose icon another shares adding its initial, and opens over the page when focus reaches it, on the page you're in (Left from a film lands on Movies, never on the logo); no casting (the cast menu and Play's ▾ are hidden: it's the TV; From the start, which the ▾ holds elsewhere, is a button of its own); the Home hero is shorter, its title a step smaller and its story two lines, so Continue Watching shows on the first screen; Continue Watching's × appears only on the card with focus, as the queue's Move and Remove appear only on the row with focus; Who's watching? takes the whole screen (no sidebar or Light or dark) in one row of 120px faces. See [Focus and keyboard](#focus-and-keyboard) |
@@ -1923,7 +1964,7 @@ What the mockup uses, and the rules for the client:
 | What | Duration and easing |
 |---|---|
 | Hover and pressed colors | 150 ms |
-| Menus and panels opening, controls showing and hiding | 200 ms |
+| Menus and panels opening, controls showing and hiding; the sidebar collapsing or expanding | 200 ms |
 | Screens entering (sign-in, setup), cards arriving, the small player | 300–500 ms, `cubic-bezier(.16, 1, .3, 1)` |
 | Pictures fading in over their color | 450–600 ms, ease-out |
 | Progress bars | 400 ms ease-out, or linear while time runs |
@@ -1948,8 +1989,11 @@ What the mockup uses, and the rules for the client:
 - **`/` goes to search** from anywhere but a field or the player; the
   empty search field shows a small `/` key on desktop (not on phones,
   touch screens or TVs).
+- **`[` collapses or expands the sidebar** on desk widths, from anywhere
+  but a field, a dialog or a player; focus stays where it was. The
+  control's label shows the key.
 - **Order through the shell**: the sidebar (logo, Home, libraries,
-  Settings), then the top bar (search, the indicator, casting, the user
+  Settings, the collapse control), then the top bar (search, the indicator, casting, the user
   menu), then the page. On phones, the page, then the bottom bar. After a
   route change, focus goes to `main` (or the page's `h1`), without
   scrolling.
@@ -2011,7 +2055,7 @@ What the mockup uses, and the rules for the client:
   In the sidebar at 118px wide, 100px on phones.
 - **The icon** ([`brand/icon.svg`](mockups/web/brand/icon.svg)): the ticket
   on `primary` with rounded corners, for the favicon. The phone's Home
-  link and the TV's sidebar draw it in the page, in the theme
+  link, the TV's sidebar and the collapsed sidebar draw it in the page, in the theme
   ([Themes](#themes)): quieter in dark. **The app icons** come as two sets, declared separately in
   [`manifest.webmanifest`](mockups/web/manifest.webmanifest):
   `app-icon-any.svg` is the icon as drawn, rounded with clear corners, for
