@@ -746,11 +746,13 @@ impl Live {
         let mut tx = self.0.db.write().await?;
         for id in others {
             // Merged by hand: what the group it's merged into shows applies,
-            // and what its provider chose there, if it lists that group.
+            // and what its provider chose there, if it still lists that
+            // group; what the provider chose to bring in stays in.
             sqlx::query!(
-                "UPDATE live_group_sources SET group_id = ?2, left_out = COALESCE(
+                "UPDATE live_group_sources SET group_id = ?2, left_out = CASE WHEN left_out = 0 THEN 0 ELSE COALESCE(
                      (SELECT MIN(t.left_out) FROM live_group_sources t
-                      WHERE t.provider = live_group_sources.provider AND t.group_id = ?2), 0)
+                      WHERE t.provider = live_group_sources.provider AND t.group_id = ?2
+                        AND t.missing_since IS NULL), 0) END
                  WHERE group_id = ?1",
                 id,
                 into

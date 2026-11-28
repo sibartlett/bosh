@@ -273,7 +273,9 @@ Wave 1 settled these:
   `live_api::match_channel`, by number then call sign, in each guide in
   order, and a guide's refresh asks for those stations too. Two tuners'
   channels merge only when their number and name both agree, so two
-  markets' channels on one number stay apart.
+  markets' channels on one number stay apart; a tuner's own guide is
+  matched only to its own channels, and a tuner's guide id (its number)
+  matches by id only there.
 - **A playlist's guide.** The XMLTV address an M3U playlist names becomes
   an `xmltv` connection of its own, its address a secret.
 - **Groups** are one per cleaned name and region, whichever provider lists
@@ -301,15 +303,20 @@ Wave 1 settled these:
   edit shows channels or gives one another guide channel.
 - **A playlist's guide** (`url-tvg`) becomes a guide connection once; one
   an administrator removes isn't made again, and one that doesn't open is
-  tried at a later refresh: 6 hours on, then 12, doubling to a week. It reaches no further than its playlist: one
+  tried at a later refresh: 6 hours on, then 12, doubling to a week. A
+  playlist that names another guide (another scheme, host, port or path;
+  not only another query) has it tried at once. It reaches no further than its playlist: one
   set up with a public address can't name a guide on the local network. A connection's cache folder (a guide's copy)
   goes when the connection does.
 - **Failed refreshes** of a lineup or a guide are tried again 15 minutes
   on, then 30, doubling to 12 hours, not at every due check.
 - **A large provider's choice** leaves out a group another provider lists
   too for itself only: the group stays as it is for the other provider,
-  and the large provider's feeds in it aren't shown. Showing or hiding the
-  group by hand applies to every provider's feeds in it.
+  and the large provider's feeds in it count for nothing (shown, tuned,
+  named) while their channel is in it. Showing or hiding the group by hand
+  applies to every provider's feeds in it, and a channel moved to another
+  group by hand counts them again. A shared group the provider starts
+  listing after its choice comes in left out.
 - **A to Z** sorts by the rules of the server's language (Settings →
   Server), else by Unicode's own order.
 - **Limits.** A profile's Live TV groups are `live_groups` in its limits

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_group_sources SET group_id = ?2, left_out = CASE WHEN left_out = 0 THEN 0 ELSE COALESCE(\n                     (SELECT MIN(t.left_out) FROM live_group_sources t\n                      WHERE t.provider = live_group_sources.provider AND t.group_id = ?2\n                        AND t.missing_since IS NULL), 0) END\n                 WHERE group_id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "04921c26c613f2fbb7ce08ce02f9bddbbf43274ce730597f04f129585d8a6f68"
+}

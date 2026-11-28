@@ -504,6 +504,10 @@ async fn a_shared_group_left_out_of_a_large_choice_hides_only_that_providers_fee
     setup.live.change_channel(moved.id, change).await.unwrap();
     assert!(setup.names(&everyone(), &Filter::default()).await.contains(&"Big Sport".to_owned()));
 
+    // A group it chose, merged into one it left out, stays in.
+    setup.live.merge_groups(&[sport, first_group]).await.unwrap();
+    assert!(setup.names(&everyone(), &Filter::default()).await.contains(&"Channel 0".to_owned()));
+
     // Shown by hand, it's shown for every provider.
     let change = live::GroupChange { hidden: Some(false), ..Default::default() };
     setup.live.change_group(sport, change).await.unwrap();

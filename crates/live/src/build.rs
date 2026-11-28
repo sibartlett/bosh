@@ -318,9 +318,12 @@ impl GuideIndex {
     ) -> Option<(Uuid, String)> {
         for guide in &self.order {
             let fits = |provider: &Uuid| !tuners.contains(guide) || provider == guide;
+            // A tuner's guide id is its number, another market's too: it
+            // matches by id only in the tuner's own guide.
+            let fits_id = |provider: &Uuid| fits(provider) && (!tuners.contains(provider) || provider == guide);
             let found = keys
                 .iter()
-                .filter(|(p, _)| fits(p))
+                .filter(|(p, _)| fits_id(p))
                 .find_map(|(_, k)| self.by_id.get(guide)?.get(k).cloned())
                 .or_else(|| names.iter().filter(|(p, _)| fits(p)).find_map(|(_, n)| self.named(guide, &match_key(n))))
                 .or_else(|| {
@@ -830,6 +833,8 @@ mod tests {
         assert_eq!(index.choose(&[], &[], &wls, &tuners), Some((guide, "19651".to_owned())), "its own");
         let by_id = [(other, "19651".to_owned())];
         assert_eq!(index.choose(&by_id, &[], &[], &tuners), None, "nor by id");
+        let other_tuner: HashSet<Uuid> = [other].into_iter().collect();
+        assert_eq!(index.choose(&by_id, &[], &[], &other_tuner), None, "a tuner's number, by id, only in its own");
         assert_eq!(index.choose(&by_id, &[], &[], &none), Some((guide, "19651".to_owned())), "another guide by id");
     }
 
