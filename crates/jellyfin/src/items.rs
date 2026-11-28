@@ -35,6 +35,41 @@ const PAGE: u32 = 200;
 const WALK_AT_MOST: usize = 100_000;
 /// The most items one answer lists.
 const LIMIT_AT_MOST: usize = 2000;
+/// What `/Items` filters on that only works have: channels and programs
+/// named by `Ids` never match it.
+const WORKS_ONLY: &[&str] = &[
+    "Filters",
+    "IsFavorite",
+    "IsPlayed",
+    "IsResumable",
+    "SearchTerm",
+    "NameStartsWith",
+    "NameStartsWithOrGreater",
+    "NameLessThan",
+    "Genres",
+    "GenreIds",
+    "Years",
+    "PersonIds",
+    "Person",
+    "PersonTypes",
+    "Studios",
+    "StudioIds",
+    "Tags",
+    "OfficialRatings",
+    "ParentId",
+    "AlbumIds",
+    "ArtistIds",
+    "MinCommunityRating",
+    "MinCriticRating",
+    "MinPremiereDate",
+    "MaxPremiereDate",
+    "HasSubtitles",
+    "HasTrailer",
+    "IsHd",
+    "Is4K",
+    "VideoTypes",
+    "SeriesStatus",
+];
 /// Continue Watching's length.
 const RESUME_AT_MOST: u32 = 50;
 /// Latest's length, unless `Limit` says, and its most.
@@ -645,13 +680,12 @@ async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
         works = named(&jellyfin, &caller, &ids).await?;
         // The rest may be Live TV's, if they're the kinds asked for and
         // nothing is asked of them they can't be: favorites, watch state,
-        // a search.
+        // a search, what only works have.
         let asked: Vec<String> = q.list("IncludeItemTypes").iter().map(|t| t.to_ascii_lowercase()).collect();
         let excluded: Vec<String> = q.list("ExcludeItemTypes").iter().map(|t| t.to_ascii_lowercase()).collect();
-        let filtered = ["Filters", "IsFavorite", "IsPlayed", "IsResumable", "SearchTerm", "NameStartsWith"]
-            .iter()
-            .any(|name| q.get(name).is_some())
-            || q.flag("IsMissing") == Some(true);
+        let filtered = WORKS_ONLY.iter().any(|name| q.get(name).is_some())
+            || q.flag("IsMissing") == Some(true)
+            || q.list("MediaTypes").iter().any(|t| !t.eq_ignore_ascii_case("video"));
         let live_asked = !filtered
             && (asked.is_empty() || asked.iter().any(|t| t == "tvchannel" || t == "program"))
             && !(excluded.iter().any(|t| t == "tvchannel") && excluded.iter().any(|t| t == "program"));

@@ -68,9 +68,10 @@ const BITRATE_TEST_UNSAID: u64 = 102_400;
 /// The bytes it sends, again and again: made once, and not compressible,
 /// so a proxy that compresses doesn't make the line seem faster.
 const BITRATE_CHUNK: usize = 64 * 1024;
-/// The most subtitle text sent to an app, and how long the rest is waited
-/// for, read again every [`SUBTITLES_EVERY`], while the transcoder reads a
-/// track out: apps load a subtitle file once.
+/// The most subtitle text sent to an app, and how many reads in a row,
+/// every [`SUBTITLES_EVERY`] while the transcoder reads a track out, may
+/// bring nothing new before the rest is given up: apps load a subtitle
+/// file once.
 const SUBTITLES_AT_MOST: usize = 16 * 1024 * 1024;
 const SUBTITLES_WAITED: u32 = 600;
 const SUBTITLES_EVERY: Duration = Duration::from_secs(1);
@@ -119,6 +120,8 @@ pub(crate) struct Play {
     /// a direct play started again.
     subtitles: Option<PlayedSubtitles>,
     shows: Vec<String>,
+    /// A copy of several parts, whose subtitles are joined from each's.
+    joined: bool,
     start_ms: i64,
     /// Where the last report put it.
     position_ms: i64,
@@ -300,6 +303,7 @@ async fn start(
         direct: played.method == playback::Method::Direct,
         subtitles: played.subtitles.clone(),
         shows,
+        joined: played.parts.len() > 1,
         start_ms: played.start_ms,
         position_ms: played.start_ms,
         paused: false,
@@ -351,8 +355,8 @@ fn subtitles_asked(index: Option<i64>) -> SubtitlesAsked {
 
 /// A play of the file as it is, from the resume point: nothing else, so a
 /// copy that can't be played so starts nothing, and ends none of the
-/// device's sessions. The subtitles are those of the play it goes on
-/// with, shown as they were, or those asked for.
+/// device's sessions. The subtitles are those asked for, else those of
+/// the play it goes on with, shown as they were.
 fn direct_request(
     work: Uuid,
     copy: Option<Uuid>,
@@ -360,13 +364,14 @@ fn direct_request(
     named: Option<&Play>,
     asked: Option<i64>,
 ) -> PlayRequest {
-    let (profile, subtitles) = match named {
+    let (profile, shown) = match named {
         Some(play) => (
             playback::DeviceProfile { subtitles: play.shows.clone(), ..playback::DeviceProfile::default() },
             play.subtitles.as_ref().map_or(SubtitlesAsked::Off, |s| SubtitlesAsked::Track(s.track)),
         ),
-        None => (profile::as_they_are(), if asked.is_some() { subtitles_asked(asked) } else { SubtitlesAsked::Off }),
+        None => (profile::as_they_are(), SubtitlesAsked::Off),
     };
+    let subtitles = if asked.is_some() { subtitles_asked(asked) } else { shown };
     PlayRequest {
         work,
         copy,
@@ -499,6 +504,8 @@ struct Showable {
     beside: bool,
     burn_text: bool,
     burn_pictures: bool,
+    /// fMP4 segments, as well as MPEG-TS ones.
+    fmp4: bool,
 }
 
 /// What the transcoder running now could do, for a profile whose limits
@@ -515,6 +522,7 @@ fn showable(jellyfin: &Jellyfin, conversion: bool) -> Showable {
         burn_pictures: converts
             && caps.subtitle_burn_image
             && settings.picture_subtitles == playback::PictureSubtitles::Burn,
+        fmp4: caps.fmp4_segments,
     }
 }
 
@@ -540,7 +548,12 @@ fn deliver_subtitles(
     for stream in source.media_streams.iter_mut().filter(|s| s.kind == "Subtitle") {
         let text = stream.is_text_subtitle_stream;
         let beside = text && showable.beside && profile.shows_subtitles("webvtt");
-        let burned = profile.hls.is_some() && if text { showable.burn_text } else { showable.burn_pictures };
+        // Drawn into a stream the app takes, as playback decides it.
+        let streams = profile.hls.as_ref().is_some_and(|hls| {
+            hls.segments.contains(&playback::profile::Segments::Ts)
+                || (showable.fmp4 && hls.segments.contains(&playback::profile::Segments::Fmp4))
+        });
+        let burned = streams && if text { showable.burn_text } else { showable.burn_pictures };
         let (method, url) = match shown.filter(|s| s.track == stream.index).map(|s| s.delivery) {
             Some(Delivery::Embedded) => ("Embed", None),
             Some(Delivery::Beside) => {
@@ -1150,8 +1163,10 @@ async fn subtitles_from(
 /// A play's subtitles beside its stream, whole, as WebVTT: the media
 /// source's id stands for the token it was given to, as it does for the
 /// stream. While the transcoder reads a track out, the cues read so far are
-/// sent and the rest follow as they're read (for up to
-/// [`SUBTITLES_WAITED`] reads): apps load the file once.
+/// sent and the rest follow as they're read (until
+/// [`SUBTITLES_WAITED`] reads bring none): apps load the file once. A
+/// copy of several parts has its parts' joined, each read out at once, so
+/// they're sent once all are read.
 async fn subtitle_file(
     jellyfin: &Jellyfin,
     caller: MaybeCaller,
@@ -1182,7 +1197,8 @@ async fn subtitle_file(
     let headers = response.headers_mut();
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/vtt; charset=utf-8"));
     if *method == Method::HEAD {
-        if let Some(length) = length.filter(|_| complete) {
+        let at_most = u64::try_from(SUBTITLES_AT_MOST).unwrap_or(u64::MAX);
+        if let Some(length) = length.filter(|l| complete && *l <= at_most) {
             headers.insert(header::CONTENT_LENGTH, HeaderValue::from(length));
         }
         return Ok(response);
@@ -1193,19 +1209,25 @@ async fn subtitle_file(
         *response.body_mut() = HttpBody::from(first);
         return Ok(response);
     }
-    let rest = Reading { playback, key: play.key, sent: first.clone(), reads: 0 };
+    let joined = play.joined;
+    let first = if joined { Vec::new() } else { first };
+    let rest = Reading { playback, key: play.key, joined, read: first.clone(), sent: first.len(), idle: 0 };
     let body = futures_util::stream::once(std::future::ready(Ok::<Bytes, io::Error>(Bytes::from(first))))
         .chain(futures_util::stream::unfold(Some(rest), read_on));
     *response.body_mut() = HttpBody::from_stream(body);
     Ok(response)
 }
 
-/// Subtitles being read out, as sent so far.
+/// Subtitles being read out: the text last read, and how much of it was
+/// sent (none of a joined track's, till all of it is read).
 struct Reading {
     playback: playback::Playback,
     key: String,
-    sent: Vec<u8>,
-    reads: u32,
+    joined: bool,
+    read: Vec<u8>,
+    sent: usize,
+    /// Reads in a row that brought nothing new.
+    idle: u32,
 }
 
 /// The cues read since those sent, once there are some; `None` once
@@ -1213,11 +1235,10 @@ struct Reading {
 async fn read_on(reading: Option<Reading>) -> Option<(Result<Bytes, io::Error>, Option<Reading>)> {
     let mut reading = reading?;
     loop {
-        if reading.reads >= SUBTITLES_WAITED || reading.sent.len() >= SUBTITLES_AT_MOST {
+        if reading.idle >= SUBTITLES_WAITED || reading.read.len() >= SUBTITLES_AT_MOST {
             tracing::warn!("a play's subtitles weren't all read in time: those read were sent");
-            return None;
+            return reading.joined.then(|| (Ok(Bytes::from(std::mem::take(&mut reading.read))), None));
         }
-        reading.reads += 1;
         tokio::time::sleep(SUBTITLES_EVERY).await;
         let (complete, body) = match reading.playback.stream(&reading.key, playback::SUBTITLES_FILE).await {
             Ok(StreamAnswer::Subtitles { complete, body, .. }) => (complete, body),
@@ -1225,13 +1246,22 @@ async fn read_on(reading: Option<Reading>) -> Option<(Result<Bytes, io::Error>, 
             _ => return None,
         };
         let text = read_at_most(body, SUBTITLES_AT_MOST).await.ok()?;
+        reading.idle = if text.len() > reading.read.len() { 0 } else { reading.idle + 1 };
+        if reading.joined {
+            reading.read = text;
+            if complete {
+                return Some((Ok(Bytes::from(std::mem::take(&mut reading.read))), None));
+            }
+            continue;
+        }
         // Read again from the start: what's new follows what was sent.
-        let Some(new) = text.strip_prefix(reading.sent.as_slice()) else {
+        let Some(new) = text.strip_prefix(&reading.read[..reading.sent]) else {
             tracing::warn!("a play's subtitles were read differently: those read first were sent");
             return None;
         };
         let new = Bytes::copy_from_slice(new);
-        reading.sent = text;
+        reading.sent = text.len();
+        reading.read = text;
         if complete {
             return Some((Ok(new), None));
         }
@@ -1255,6 +1285,7 @@ async fn read_at_most(
         let room = at_most.saturating_sub(read.len());
         read.extend_from_slice(&chunk[..chunk.len().min(room)]);
         if read.len() >= at_most {
+            tracing::warn!("a play's subtitles are longer than {at_most} bytes: those before were sent");
             break;
         }
     }
@@ -1341,6 +1372,7 @@ mod tests {
             direct,
             subtitles: None,
             shows: Vec::new(),
+            joined: false,
             start_ms: 0,
             position_ms: 0,
             paused: false,

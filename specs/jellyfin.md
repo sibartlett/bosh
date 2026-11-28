@@ -353,7 +353,8 @@ same limits as the server's own API: an episode is seen where its show is.
   `DeliveryUrl`, `/Videos/{id}/{mediaSourceId}/Subtitles/{index}/0/Stream.vtt`,
   which the media source's id opens without a token; while the transcoder
   reads a track out, the cues read so far come first and the rest follow
-  in the same answer, as apps load the file once) or
+  in the same answer, as apps load the file once; a copy of several
+  parts sends its joined track once every part's is read) or
   `Encode` (drawn in); the others `Embed` where the player shows them from
   the file it plays, else `Encode`, so the app asks `PlaybackInfo` again
   with the track, as every app does for subtitles drawn in, where the

@@ -507,15 +507,22 @@ async fn swiftfin_plays_a_program_on_its_channel() {
     // Programs too, in the order asked; neither when other kinds are.
     let both = s.items(SWIFTFIN, &token, &format!("/Items?ids={program_id},{bbc}")).await;
     assert_eq!(names(&both), ["EastEnders", "BBC One"]);
-    for asked in
-        ["includeItemTypes=Movie", "excludeItemTypes=TvChannel,Program", "filters=IsFavorite", "searchTerm=bbc"]
-    {
+    for asked in [
+        "includeItemTypes=Movie",
+        "excludeItemTypes=TvChannel,Program",
+        "filters=IsFavorite",
+        "searchTerm=bbc",
+        "genres=Drama",
+        "mediaTypes=Audio",
+    ] {
         let uri = format!("/Items?ids={bbc}&{asked}");
         assert!(s.items(SWIFTFIN, &token, &uri).await.is_empty(), "{uri}");
     }
     let channels =
         s.items(SWIFTFIN, &token, &format!("/Items?ids={bbc},{program_id}&includeItemTypes=TvChannel")).await;
     assert_eq!(names(&channels), ["BBC One"]);
+    let videos = s.items(SWIFTFIN, &token, &format!("/Items?ids={bbc}&mediaTypes=Video")).await;
+    assert_eq!(names(&videos), ["BBC One"]);
 
     // Opened, the channel has the media source it plays from
     // (`MediaPlaybackConfiguration.mediaSource(in:)`).

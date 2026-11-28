@@ -37,6 +37,7 @@ fn codec(name: &str) -> String {
         "vtt" | "webvtt" => "webvtt".into(),
         "pgs" | "pgssub" => "hdmv_pgs_subtitle".into(),
         "dvdsub" | "vobsub" => "dvd_subtitle".into(),
+        "dvbsub" => "dvb_subtitle".into(),
         other => other.to_owned(),
     }
 }
