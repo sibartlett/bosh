@@ -488,6 +488,74 @@ async fn swiftfin_lists_the_channels_and_the_guide() {
 }
 
 #[tokio::test]
+async fn swiftfin_plays_a_program_on_its_channel() {
+    let s = server().await;
+    let (token, user) = s.sign_in(SWIFTFIN).await;
+    let bbc = s.channel("BBC One").await;
+    let on_now = s.items(SWIFTFIN, &token, "/LiveTv/Programs/Recommended?isAiring=true").await;
+    let program = on_now.iter().find(|p| p["Name"] == "EastEnders").unwrap();
+    let program_id = program["Id"].as_str().unwrap();
+    assert_eq!(program["ChannelId"], bbc.as_str());
+
+    // A program plays on its channel, which Swiftfin finds by `Ids`
+    // (`BaseItemDto.getChannel`), as `/LiveTv/Channels` gives it.
+    let found = s.items(SWIFTFIN, &token, &format!("/Items?ids={bbc}")).await;
+    assert_eq!(found.len(), 1);
+    assert_eq!((found[0]["Id"].as_str(), found[0]["Type"].as_str()), (Some(bbc.as_str()), Some("TvChannel")));
+    assert_eq!(found[0]["ChannelType"], "TV");
+    assert_eq!(found[0]["CurrentProgram"]["Name"], "EastEnders");
+    // Programs too, in the order asked; neither when other kinds are.
+    let both = s.items(SWIFTFIN, &token, &format!("/Items?ids={program_id},{bbc}")).await;
+    assert_eq!(names(&both), ["EastEnders", "BBC One"]);
+    assert!(s.items(SWIFTFIN, &token, &format!("/Items?ids={bbc}&includeItemTypes=Movie")).await.is_empty());
+    let channels =
+        s.items(SWIFTFIN, &token, &format!("/Items?ids={bbc},{program_id}&includeItemTypes=TvChannel")).await;
+    assert_eq!(names(&channels), ["BBC One"]);
+
+    // Opened, the channel has the media source it plays from
+    // (`MediaPlaybackConfiguration.mediaSource(in:)`).
+    let channel = s.get(SWIFTFIN, &token, &format!("/Items/{bbc}?userId={user}")).await;
+    check_item(&channel);
+    let source = &channel["MediaSources"][0];
+    shapes::check("MediaSourceInfo", source);
+    assert_eq!(source["RequiresOpening"], true);
+    assert_eq!(source["IsInfiniteStream"], true);
+    let listed = s.items(SWIFTFIN, &token, &format!("/Items?ids={bbc}&fields=MediaSources")).await;
+    assert_eq!(listed[0]["MediaSources"][0]["Id"], source["Id"]);
+
+    // `PlaybackInfo` as Swiftfin posts it for a channel: opened at once,
+    // no media source named.
+    let body = json!({
+        "AutoOpenLiveStream": true,
+        // Its mpv player's, which plays MPEG-TS as it is.
+        "DeviceProfile": {
+            "DirectPlayProfiles": [{
+                "Type": "Video", "Container": "mkv,mov,mp4,mpegts,ts", "VideoCodec": "h264,hevc,mpeg2video",
+                "AudioCodec": "aac,ac3,eac3,mp2,mp3"
+            }],
+            "TranscodingProfiles": [{ "Type": "Video", "Protocol": "hls", "Container": "mp4", "VideoCodec": "h264", "AudioCodec": "aac" }],
+            "SubtitleProfiles": [{ "Format": "subrip", "Method": "Embed" }, { "Format": "vtt", "Method": "External" }]
+        },
+        "MaxStreamingBitrate": 40_000_000,
+        "UserId": user,
+        "AudioStreamIndex": -1,
+        "SubtitleStreamIndex": -1,
+    });
+    let answer = s.send(SWIFTFIN, Some(&token), Method::POST, &format!("/Items/{bbc}/PlaybackInfo"), Some(body)).await;
+    assert_eq!(answer.status(), StatusCode::OK);
+    let info = json_of(answer).await;
+    shapes::check("PlaybackInfoResponse", &info);
+    assert!(info["PlaySessionId"].is_string(), "{info}");
+    let live_stream = info["MediaSources"][0]["LiveStreamId"].as_str().unwrap().to_owned();
+    assert_eq!(s.tuning.sessions(), 1);
+    let closed = s
+        .send(SWIFTFIN, Some(&token), Method::POST, &format!("/LiveStreams/Close?liveStreamId={live_stream}"), None)
+        .await;
+    assert_eq!(closed.status(), StatusCode::NO_CONTENT);
+    assert_eq!(s.tuning.sessions(), 0);
+}
+
+#[tokio::test]
 async fn a_channel_plays_and_stopping_frees_its_connection_at_once() {
     let s = server().await;
     let (token, user) = s.sign_in(WEB).await;
@@ -713,6 +781,8 @@ async fn a_profiles_limits_keep_channels_from_it() {
         let answer = s.send(SWIFTFIN, Some(&token), Method::GET, &uri, None).await;
         assert_eq!(answer.status(), StatusCode::NOT_FOUND, "{uri}");
     }
+    let named = s.items(SWIFTFIN, &token, &format!("/Items?ids={bbc},{cbeebies}")).await;
+    assert_eq!(names(&named), ["CBeebies"], "named, only those it sees");
     let uri = format!("/Items/{bbc}/PlaybackInfo?UserId={user}");
     let body = json!({ "DeviceProfile": web_profile(), "AutoOpenLiveStream": true });
     let answer = s.send(SWIFTFIN, Some(&token), Method::POST, &uri, Some(body)).await;

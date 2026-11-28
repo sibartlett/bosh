@@ -236,11 +236,16 @@ pub(crate) const MODELS: &[(&str, &[Field])] = &[
         ],
     ),
     (
+        "MediaSegmentDtoQueryResult",
+        &[("Items", "array", None), ("StartIndex", "number", None), ("TotalRecordCount", "number", None)],
+    ),
+    (
         "MediaSourceInfo",
         &[
             ("Bitrate", "number", None),
             ("Container", "string", None),
             ("DefaultAudioStreamIndex", "number", None),
+            ("DefaultSubtitleStreamIndex", "number", None),
             ("ETag", "string", None),
             ("Formats", "array", None),
             ("GenPtsInput", "bool", None),
@@ -285,6 +290,7 @@ pub(crate) const MODELS: &[(&str, &[Field])] = &[
             ("Channels", "number", None),
             ("Codec", "string", None),
             ("DeliveryMethod", "string", Some("SubtitleDeliveryMethod")),
+            ("DeliveryUrl", "string", None),
             ("DisplayTitle", "string", None),
             ("Height", "number", None),
             ("Index", "number", None),

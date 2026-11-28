@@ -13,11 +13,18 @@
 //! ended while the app was paused, or an app that never asked
 //! `PlaybackInfo`) starts one, so progress is always kept by playback's
 //! rules.
+//!
+//! Subtitles are the session's: the track `SubtitleStreamIndex` names (or
+//! the server's choice) shows as playback decides, from the file, beside
+//! the stream as WebVTT at its `DeliveryUrl`, or drawn in; another track is
+//! chosen by asking `PlaybackInfo` again, as apps do for subtitles drawn
+//! in.
 
 use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 use axum::body::Body as HttpBody;
 use axum::extract::{Path, State};
@@ -25,10 +32,12 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
-use futures_util::TryStreamExt;
+use bytes::Bytes;
+use futures_util::{StreamExt, TryStreamExt};
 use i18n::Text;
 use playback::{
-    Asked, Limit, PlayError, PlayRequest, PlayState, Played, Report, StreamAnswer, StreamError, Unplayable, Who,
+    Asked, Delivery, Limit, PlayError, PlayRequest, PlayState, Played, PlayedSubtitles, Report, StreamAnswer,
+    StreamError, SubtitlesAsked, Unplayable, Who,
 };
 use serde::Serialize;
 use sources_api::{Source, SourceError, SourcePath};
@@ -51,18 +60,42 @@ const SOURCES_AT_MOST: usize = 65_536;
 /// resume point, is from before it went there.
 const BEFORE_RESUMING_MS: i64 = 5_000;
 
+/// The most bytes `/Playback/BitrateTest` sends: Swiftfin's largest test.
+const BITRATE_TEST_AT_MOST: u64 = 10_000_000;
+/// The bytes it sends, again and again: made once, and not compressible,
+/// so a proxy that compresses doesn't make the line seem faster.
+const BITRATE_CHUNK: usize = 64 * 1024;
+/// The most subtitle text read for an app, and how long it's waited for
+/// while the transcoder reads a track out: apps load a subtitle file once.
+const SUBTITLES_AT_MOST: usize = 16 * 1024 * 1024;
+const SUBTITLES_WAITED: u32 = 60;
+const SUBTITLES_EVERY: Duration = Duration::from_secs(1);
+
 pub(crate) fn routes() -> Router<Jellyfin> {
+    // In two parts, each built in its own frame: Windows' main thread has
+    // a small stack.
+    playing_routes().merge(stream_routes())
+}
+
+fn playing_routes() -> Router<Jellyfin> {
     Router::new()
         .route("/items/{id}/playbackinfo", get(playback_info).post(playback_info))
-        .route("/videos/{id}/hls1/{key}/{file}", get(hls))
-        .route("/videos/{id}/{file}", get(video_file).head(video_file))
-        .route("/items/{id}/download", get(download).head(download))
+        .route("/playback/bitratetest", get(bitrate_test))
         .route("/videos/activeencodings", delete(stop_encodings))
         .route("/sessions/playing", post(playing))
         .route("/sessions/playing/progress", post(progress))
         .route("/sessions/playing/stopped", post(stopped))
         .route("/sessions/playing/ping", post(ping))
         .route("/mediasegments/{id}", get(media_segments))
+}
+
+fn stream_routes() -> Router<Jellyfin> {
+    Router::new()
+        .route("/videos/{id}/hls1/{key}/{file}", get(hls))
+        .route("/videos/{id}/{file}", get(video_file).head(video_file))
+        .route("/videos/{id}/{source}/subtitles/{index}/{file}", get(subtitles).head(subtitles))
+        .route("/videos/{id}/{source}/subtitles/{index}/{ticks}/{file}", get(subtitles_from).head(subtitles_from))
+        .route("/items/{id}/download", get(download).head(download))
 }
 
 /// A play started through this API: what its `PlaySessionId` names.
@@ -78,6 +111,10 @@ pub(crate) struct Play {
     key: String,
     entry: String,
     direct: bool,
+    /// The subtitles that show, and the formats the app showed itself, for
+    /// a direct play started again.
+    subtitles: Option<PlayedSubtitles>,
+    shows: Vec<String>,
     start_ms: i64,
     /// Where the last report put it.
     position_ms: i64,
@@ -140,6 +177,22 @@ impl Plays {
             .rev()
             .filter_map(|id| self.plays.get(id))
             .find(|p| p.token == token && p.work == work && (!direct || p.direct))
+            .cloned()
+    }
+
+    /// The token's latest play of `work` (in `copy`, if named) whose
+    /// subtitles beside the stream are track `index`.
+    fn with_subtitles(&self, token: Uuid, work: Uuid, copy: Option<Uuid>, index: i64) -> Option<Play> {
+        self.order
+            .iter()
+            .rev()
+            .filter_map(|id| self.plays.get(id))
+            .find(|p| {
+                p.token == token
+                    && p.work == work
+                    && copy.is_none_or(|c| c == p.copy)
+                    && p.subtitles.as_ref().is_some_and(|s| s.track == index && s.delivery == Delivery::Beside)
+            })
             .cloned()
     }
 
@@ -208,6 +261,7 @@ async fn start(
 ) -> Result<(Play, Played), PlayError> {
     let device = device_of(jellyfin, token);
     let work = request.work;
+    let shows = request.profile.subtitles.clone();
     let request = PlayRequest {
         limits: playback::PlayLimits {
             access: effective.access,
@@ -240,6 +294,8 @@ async fn start(
         key: played.key.clone(),
         entry: played.entry.clone(),
         direct: played.method == playback::Method::Direct,
+        subtitles: played.subtitles.clone(),
+        shows,
         start_ms: played.start_ms,
         position_ms: played.start_ms,
         paused: false,
@@ -267,9 +323,8 @@ fn original() -> PlayRequest {
         quality: Some(playback::Quality::Original),
         choose_quality: false,
         address: None,
-        // Jellyfin's subtitle endpoints aren't built: none shows, and
-        // nothing is kept.
-        subtitles: playback::SubtitlesAsked::Off,
+        // The app's choice, set where it makes one; nothing is kept.
+        subtitles: SubtitlesAsked::Off,
         choose_subtitles: false,
         direct_only: false,
         // Set from the token as it starts.
@@ -280,14 +335,39 @@ fn original() -> PlayRequest {
     }
 }
 
+/// What `SubtitleStreamIndex` asks: a track, or none at `-1`; left out,
+/// the server's choice.
+fn subtitles_asked(index: Option<i64>) -> SubtitlesAsked {
+    match index {
+        Some(index) if index >= 0 => SubtitlesAsked::Track(index),
+        Some(_) => SubtitlesAsked::Off,
+        None => SubtitlesAsked::Unasked,
+    }
+}
+
 /// A play of the file as it is, from the resume point: nothing else, so a
 /// copy that can't be played so starts nothing, and ends none of the
-/// device's sessions.
-fn direct_request(work: Uuid, copy: Option<Uuid>, start_ms: Option<i64>) -> PlayRequest {
+/// device's sessions. The subtitles are those of the play it goes on
+/// with, shown as they were, or those asked for.
+fn direct_request(
+    work: Uuid,
+    copy: Option<Uuid>,
+    start_ms: Option<i64>,
+    named: Option<&Play>,
+    asked: Option<i64>,
+) -> PlayRequest {
+    let (profile, subtitles) = match named {
+        Some(play) => (
+            playback::DeviceProfile { subtitles: play.shows.clone(), ..playback::DeviceProfile::default() },
+            play.subtitles.as_ref().map_or(SubtitlesAsked::Off, |s| SubtitlesAsked::Track(s.track)),
+        ),
+        None => (profile::as_they_are(), if asked.is_some() { subtitles_asked(asked) } else { SubtitlesAsked::Off }),
+    };
     PlayRequest {
         work,
         copy,
-        profile: playback::DeviceProfile::default(),
+        profile,
+        subtitles,
         start_ms,
         audio: None,
         asked: Some(Asked::Direct),
@@ -330,9 +410,10 @@ pub(crate) async fn copy_named(
 /// it chose comes back as the one media source, played as it is
 /// (`SupportsDirectPlay`), or with a `TranscodingUrl` to the session's HLS
 /// stream. `MaxStreamingBitrate`, `MaxWidth`, `MaxHeight`, `StartTimeTicks`,
-/// `AudioStreamIndex`, `MediaSourceId`, and `EnableDirectPlay=false` and
-/// `AllowVideoStreamCopy=false` (a converted stream) apply, from the body
-/// or the query.
+/// `AudioStreamIndex`, `SubtitleStreamIndex`, `MediaSourceId`, and
+/// `EnableDirectPlay=false` and `AllowVideoStreamCopy=false` (a converted
+/// stream) apply, from the body or the query. Each subtitle track says how
+/// it comes ([`deliver_subtitles`]).
 async fn playback_info(
     State(jellyfin): State<Jellyfin>,
     caller: Caller,
@@ -355,6 +436,8 @@ async fn playback_info(
         Some(source) => copy_named(&jellyfin, &caller.token, work, source).await?,
         None => None,
     };
+    // Jellyfin's SDKs write `null` for an index left out.
+    let subtitles = subtitles_asked(number("SubtitleStreamIndex"));
     let device_profile_body = body.get("DeviceProfile");
     let asked = profile::Asked {
         max_bitrate: number("MaxStreamingBitrate").filter(|b| *b > 0),
@@ -369,14 +452,16 @@ async fn playback_info(
     } else {
         None
     };
+    let profile = profile.unwrap_or_else(profile::as_they_are);
     let request = PlayRequest {
         work,
         copy,
-        profile: profile.unwrap_or_default(),
+        profile: profile.clone(),
         start_ms: number("StartTimeTicks").map(|t| (t / TICKS_PER_MS).max(0)),
         audio: number("AudioStreamIndex").filter(|i| *i >= 0),
         asked: how,
         replaces: None,
+        subtitles,
         ..original()
     };
     let (play, played) = match start(&jellyfin, &caller.token, caller.limits.clone(), request, None).await {
@@ -396,8 +481,52 @@ async fn playback_info(
     if let Some(audio) = played.audio {
         source.default_audio_stream_index = Some(audio);
     }
+    deliver_subtitles(&mut source, work, &played, &profile, play.direct);
     Ok(Json(PlaybackInfoResponse { media_sources: vec![source], play_session_id: Some(play.id), error_code: None })
         .into_response())
+}
+
+/// How each subtitle track comes to the app (`DeliveryMethod`): the one
+/// that shows as the session sends it (`Embed` from the file, `External`
+/// beside the stream at its `DeliveryUrl`, `Encode` drawn in), and the
+/// others as choosing one would have them: from the file the player plays
+/// as it is (`Embed`), else by asking `PlaybackInfo` again with its
+/// `SubtitleStreamIndex` (`Encode`, which every app does for it), or not at
+/// all (`Drop`) where nothing could show them. The one that shows is the
+/// default, so an app that left the choice to the server shows it as
+/// chosen.
+fn deliver_subtitles(
+    source: &mut MediaSource,
+    work: Uuid,
+    played: &Played,
+    profile: &playback::DeviceProfile,
+    direct: bool,
+) {
+    let shown = played.subtitles.as_ref();
+    let source_id = source.id.clone();
+    for stream in source.media_streams.iter_mut().filter(|s| s.kind == "Subtitle") {
+        let (method, url) = match shown.filter(|s| s.track == stream.index).map(|s| s.delivery) {
+            Some(Delivery::Embedded) => ("Embed", None),
+            Some(Delivery::Beside) => {
+                ("External", Some(format!("/Videos/{}/{source_id}/Subtitles/{}/0/Stream.vtt", hex(work), stream.index)))
+            }
+            Some(Delivery::Burned) => ("Encode", None),
+            None if direct
+                && !stream.is_external
+                && stream.probe_codec != "webvtt"
+                && profile.shows_subtitles(&stream.probe_codec) =>
+            {
+                ("Embed", None)
+            }
+            None if profile.hls.is_some() || (stream.is_text_subtitle_stream && profile.shows_subtitles("webvtt")) => {
+                ("Encode", None)
+            }
+            None => ("Drop", None),
+        };
+        stream.delivery_method = Some(method);
+        stream.delivery_url = url;
+    }
+    source.default_subtitle_stream_index = shown.map(|s| s.track);
 }
 
 /// Why playing can't start, as `PlaybackInfo` says it: Jellyfin's
@@ -417,14 +546,13 @@ fn play_info_error(err: PlayError) -> JfResult<Response> {
 }
 
 /// Who opens a stream: the caller's token, or the token a media source's
-/// id was given to, while it still works.
+/// id (`source`) was given to, while it still works.
 async fn stream_caller(
     jellyfin: &Jellyfin,
     caller: MaybeCaller,
-    q: &Q,
+    source: Option<&str>,
     work: Uuid,
 ) -> JfResult<(accounts::TokenViewer, Option<Uuid>)> {
-    let source = q.get("MediaSourceId");
     if let Some(Caller { token, .. }) = caller.0 {
         // One this sign-in wasn't given leaves the copy to the server.
         let copy = match source {
@@ -496,7 +624,7 @@ async fn direct_file(
     headers: &HeaderMap,
 ) -> JfResult<Response> {
     let work = parse(id).ok_or(JfError::NotFound)?;
-    let (token, copy) = stream_caller(jellyfin, caller, q, work).await?;
+    let (token, copy) = stream_caller(jellyfin, caller, q.get("MediaSourceId"), work).await?;
     let named_id = q.get("PlaySessionId");
     if let Some(answer) = alive_stream(jellyfin, &token, work, copy, named_id, method, headers).await {
         return answer;
@@ -511,7 +639,8 @@ async fn direct_file(
     // never asked `PlaybackInfo`.
     let named = named_id.and_then(|id| jellyfin.plays().named(id, token.id, Some(work)));
     let copy = copy.or(named.as_ref().map(|play| play.copy));
-    let request = direct_request(work, copy, named.as_ref().map(|play| play.position_ms));
+    let asked = q.number("SubtitleStreamIndex");
+    let request = direct_request(work, copy, named.as_ref().map(|play| play.position_ms), named.as_ref(), asked);
     let effective = jellyfin.limits_of(&token).await?;
     let (play, _) = match start(jellyfin, &token, effective, request, named.as_ref()).await {
         Ok(started) => started,
@@ -636,7 +765,7 @@ async fn serve(answer: StreamAnswer, method: &Method, headers: &HeaderMap) -> Jf
         StreamAnswer::File { source, path, size, content_type, cut } => {
             file(source, &path, size, content_type, cut, method, headers).await
         }
-        // Jellyfin's apps get no subtitles yet (`original`).
+        // Subtitles are read whole, at their own address.
         StreamAnswer::Subtitles { .. } => Err(JfError::NotFound),
     }
 }
@@ -949,9 +1078,141 @@ struct Segments {
     start_index: usize,
 }
 
-/// `/MediaSegments/{id}`: none yet. Intro and credits markers come later.
+/// `/MediaSegments/{id}`: a work's intro and credits markers, as `Intro`
+/// and `Outro`. The catalog keeps none yet (playback.md#progress-and-markers),
+/// so there are none, which apps take as nothing to skip.
 async fn media_segments(_caller: Caller) -> Json<Segments> {
     Json(Segments { items: [], total_record_count: 0, start_index: 0 })
+}
+
+/// `/Videos/{id}/{mediaSourceId}/Subtitles/{index}/Stream.vtt`: the
+/// subtitles a play shows beside its stream, as `PlaybackInfo` gave their
+/// `DeliveryUrl`.
+async fn subtitles(
+    State(jellyfin): State<Jellyfin>,
+    caller: MaybeCaller,
+    Path((id, source, index, file)): Path<(String, String, String, String)>,
+    method: Method,
+) -> JfResult<Response> {
+    subtitle_file(&jellyfin, caller, &id, &source, &index, &file, &method).await
+}
+
+/// The same, from a place (`{startTicks}`): only from the start, as the
+/// `DeliveryUrl` gives it.
+async fn subtitles_from(
+    State(jellyfin): State<Jellyfin>,
+    caller: MaybeCaller,
+    Path((id, source, index, ticks, file)): Path<(String, String, String, String, String)>,
+    method: Method,
+) -> JfResult<Response> {
+    if ticks != "0" {
+        return Err(JfError::NotFound);
+    }
+    subtitle_file(&jellyfin, caller, &id, &source, &index, &file, &method).await
+}
+
+/// A play's subtitles beside its stream, whole, as WebVTT: the media
+/// source's id stands for the token it was given to, as it does for the
+/// stream. While the transcoder reads a track out, the rest is waited for
+/// (up to [`SUBTITLES_WAITED`] seconds): apps load the file once.
+async fn subtitle_file(
+    jellyfin: &Jellyfin,
+    caller: MaybeCaller,
+    id: &str,
+    source: &str,
+    index: &str,
+    file: &str,
+    method: &Method,
+) -> JfResult<Response> {
+    // Paths are routed in lowercase.
+    if file != "stream.vtt" {
+        return Err(JfError::NotFound);
+    }
+    let work = parse(id).ok_or(JfError::NotFound)?;
+    let index: i64 = index.parse().map_err(|_| JfError::NotFound)?;
+    let (token, copy) = stream_caller(jellyfin, caller, Some(source), work).await?;
+    let play = jellyfin.plays().with_subtitles(token.id, work, copy, index).ok_or(JfError::NotFound)?;
+    let mut text = Vec::new();
+    for attempt in 1..=SUBTITLES_WAITED {
+        let (complete, body) = match jellyfin.inner.playback.stream(&play.key, playback::SUBTITLES_FILE).await {
+            Ok(StreamAnswer::Subtitles { complete, body, .. }) => (complete, body),
+            Ok(_) | Err(StreamError::NotFound | StreamError::Gone) => return Err(JfError::NotFound),
+            Err(StreamError::Unavailable(why)) => {
+                tracing::warn!("a play's subtitles can't be read: {why}");
+                return Err(JfError::Unavailable("play.streamNotMade".into()));
+            }
+        };
+        text = read_at_most(body, SUBTITLES_AT_MOST).await?;
+        if complete || attempt == SUBTITLES_WAITED {
+            break;
+        }
+        tokio::time::sleep(SUBTITLES_EVERY).await;
+    }
+    let length = text.len();
+    let mut response = Response::new(if *method == Method::HEAD { HttpBody::empty() } else { HttpBody::from(text) });
+    let headers = response.headers_mut();
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/vtt; charset=utf-8"));
+    headers.insert(header::CONTENT_LENGTH, HeaderValue::from(length));
+    Ok(response)
+}
+
+/// A body's bytes, `at_most` of them.
+async fn read_at_most(
+    mut body: futures_util::stream::BoxStream<'static, Result<Bytes, io::Error>>,
+    at_most: usize,
+) -> JfResult<Vec<u8>> {
+    let mut read = Vec::new();
+    while let Some(chunk) = body.next().await {
+        let chunk = chunk.map_err(|err| {
+            tracing::warn!("a play's subtitles can't be read: {err}");
+            JfError::Unavailable("play.streamNotMade".into())
+        })?;
+        let room = at_most.saturating_sub(read.len());
+        read.extend_from_slice(&chunk[..chunk.len().min(room)]);
+        if read.len() >= at_most {
+            break;
+        }
+    }
+    Ok(read)
+}
+
+/// `/Playback/BitrateTest?size=`: `size` bytes (up to
+/// [`BITRATE_TEST_AT_MOST`]), which apps time to choose their bitrate.
+/// The same bytes, made once, are sent again and again.
+async fn bitrate_test(_caller: Caller, q: Q) -> Response {
+    static CHUNK: OnceLock<Bytes> = OnceLock::new();
+    let chunk = CHUNK.get_or_init(|| {
+        // xorshift: bytes no compression shrinks.
+        let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
+        let bytes: Vec<u8> = (0..BITRATE_CHUNK)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                state.to_le_bytes()[0]
+            })
+            .collect();
+        Bytes::from(bytes)
+    });
+    let size = q.number("size").and_then(|n| u64::try_from(n).ok()).unwrap_or(0).min(BITRATE_TEST_AT_MOST);
+    let chunk = chunk.clone();
+    let whole = chunk.len() as u64;
+    let body = futures_util::stream::unfold(size, move |left| {
+        let chunk = chunk.clone();
+        async move {
+            if left == 0 {
+                return None;
+            }
+            let take = usize::try_from(left.min(whole)).unwrap_or(BITRATE_CHUNK);
+            Some((Ok::<Bytes, io::Error>(chunk.slice(..take)), left - take as u64))
+        }
+    });
+    let mut response = Response::new(HttpBody::from_stream(body));
+    let headers = response.headers_mut();
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/octet-stream"));
+    headers.insert(header::CONTENT_LENGTH, HeaderValue::from(size));
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
 }
 
 #[cfg(test)]
@@ -992,6 +1253,8 @@ mod tests {
             key: format!("key-{id}"),
             entry: "file.mp4".into(),
             direct,
+            subtitles: None,
+            shows: Vec::new(),
             start_ms: 0,
             position_ms: 0,
             paused: false,

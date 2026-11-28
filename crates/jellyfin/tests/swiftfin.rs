@@ -2,7 +2,10 @@
 //! replayed as it makes them: a TV library's shows, a show's seasons and a
 //! season's episodes, an episode's pictures, playing it and its place in
 //! Continue Watching, Next up, marking it played, Latest grouped by show,
-//! and a limited profile kept from a show its limits hide.
+//! and a limited profile kept from a show its limits hide; and playing as
+//! its player does: the bitrate test it makes first, subtitles of the
+//! file's and beside it (shown from the file, beside the stream, or drawn
+//! in, by its two players' profiles), and the intro and credits it skips.
 //!
 //! As of Swiftfin's `main` (its `SeasonLibrary`, `EpisodeLibrary`,
 //! `NextUpLibrary`, `ResumeItemsLibrary`, `LatestInLibrary`,
@@ -12,6 +15,7 @@
 #![allow(clippy::unwrap_used)]
 
 mod shapes;
+mod transcoder;
 
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
@@ -53,6 +57,8 @@ const FILES: &[&str] = &[
     "Severance (2022)/Specials/Severance S00E01.mp4",
     "Bluey (2018)/Season 01/Bluey S01E01.mp4",
 ];
+/// The subtitle file beside the first episode.
+const SIDECAR: &str = "Severance (2022)/Season 01/Severance S01E01.fr.srt";
 
 struct Server {
     _dir: tempfile::TempDir,
@@ -63,6 +69,7 @@ struct Server {
     db: db::Db,
     library: Uuid,
     bytes: Vec<u8>,
+    transcoder: transcoder::Fake,
     /// Pictures put in the blob store, by what they are.
     still: Vec<u8>,
     logo: Vec<u8>,
@@ -162,6 +169,8 @@ async fn server() -> Server {
         let file = std::fs::File::options().write(true).open(&file).unwrap();
         file.set_modified(UNIX_EPOCH + Duration::from_secs(1_700_000_000)).unwrap();
     }
+    // French subtitles beside the first episode.
+    std::fs::write(media.path().join(SIDECAR), "1\n00:00:00,000 --> 00:00:01,000\nBonjour\n").unwrap();
     let added = catalog
         .add_library(NewLibrary {
             name: "TV Shows".into(),
@@ -184,6 +193,24 @@ async fn server() -> Server {
                 kind: StreamKind::Audio,
                 codec: "aac".into(),
                 channels: Some(2),
+                language: Some("eng".into()),
+                ..MediaStream::default()
+            },
+            // English subtitles as text, French as pictures.
+            MediaStream {
+                index: 2,
+                kind: StreamKind::Subtitle,
+                codec: "subrip".into(),
+                language: Some("eng".into()),
+                text_based: Some(true),
+                ..MediaStream::default()
+            },
+            MediaStream {
+                index: 3,
+                kind: StreamKind::Subtitle,
+                codec: "hdmv_pgs_subtitle".into(),
+                language: Some("fre".into()),
+                text_based: Some(false),
                 ..MediaStream::default()
             },
         ],
@@ -245,13 +272,13 @@ async fn server() -> Server {
     }
 
     let jobs = jobs::Jobs::builder(context.clone(), db.clone()).build();
-    let playback = playback::Playback::new(
-        context.clone(),
-        db.clone(),
-        catalog.clone(),
-        connections.clone(),
-        playback::Transcoders::new(),
-    );
+    let fake = transcoder::Fake::default();
+    let address = fake.clone().serve().await;
+    let url = url::Url::parse(&format!("http://{address}/")).unwrap();
+    let transcoders =
+        playback::Transcoders::fixed(playback::Transcoder::connect(url, transcoder::TOKEN).await.unwrap());
+    let playback =
+        playback::Playback::new(context.clone(), db.clone(), catalog.clone(), connections.clone(), transcoders);
     let profile_limits = limits::ProfileLimits::new(context.clone(), db.clone());
     let api = Api::new(
         context.clone(),
@@ -284,6 +311,7 @@ async fn server() -> Server {
         db,
         library: added.library.id,
         bytes,
+        transcoder: fake,
         still,
         logo,
         limits: profile_limits,
@@ -759,4 +787,215 @@ async fn a_limited_profile_doesnt_see_the_episodes_of_a_show_its_limits_hide() {
     s.limits.set(profile, limits::Limits::default()).await.unwrap();
     let resume = s.items(&token, "/UserItems/Resume").await;
     assert_eq!(names(&resume), ["Good News About Hell"]);
+}
+
+/// Swiftfin's device profile for its mpv player (`MediaPlayerType+MPV`),
+/// with its subtitle profiles: `dolby_vision`, as it sends them for a
+/// Dolby Vision file (only text beside the stream, the rest drawn in).
+fn mpv_profile(dolby_vision: bool) -> Value {
+    let subtitles = if dolby_vision {
+        json!([
+            { "Format": "subrip", "Method": "External" }, { "Format": "vtt", "Method": "External" },
+            { "Format": "dvbsub", "Method": "Encode" }, { "Format": "dvdsub", "Method": "Encode" },
+            { "Format": "pgssub", "Method": "Encode" }, { "Format": "vtt", "Method": "Encode" },
+            { "Format": "xsub", "Method": "Encode" }
+        ])
+    } else {
+        let embed = ["ass", "cc_dec", "dvbsub", "dvdsub", "mov_text", "mpl2", "pgssub", "ssa", "subrip", "vtt", "xsub"];
+        let mut profiles: Vec<Value> = embed.iter().map(|f| json!({ "Format": f, "Method": "Embed" })).collect();
+        for format in ["subrip", "ass", "ssa", "vtt"] {
+            profiles.push(json!({ "Format": format, "Method": "External" }));
+        }
+        for format in ["dvbsub", "dvdsub", "pgssub", "vtt", "xsub"] {
+            profiles.push(json!({ "Format": format, "Method": "Encode" }));
+        }
+        Value::Array(profiles)
+    };
+    json!({
+        "DirectPlayProfiles": [{
+            "Type": "Video",
+            "Container": "avi,flv,m4v,mkv,mov,mp4,mpegts,ts,3g2,3gp,webm",
+            "VideoCodec": "h264,hevc,mpeg2video,mpeg4,vc1,vp8,vp9",
+            "AudioCodec": "aac,ac3,alac,dts,eac3,flac,mp3,opus,truehd,vorbis"
+        }],
+        "TranscodingProfiles": [{
+            "Type": "Video", "Protocol": "hls", "Container": "mp4", "Context": "Streaming",
+            "VideoCodec": "h264,hevc,vp9", "AudioCodec": "aac,ac3,alac,dts,eac3,flac,mp3,opus,truehd",
+            "MaxAudioChannels": "8", "MinSegments": 2, "BreakOnNonKeyFrames": true
+        }],
+        "SubtitleProfiles": subtitles
+    })
+}
+
+/// Swiftfin's device profile for AVPlayer (`MediaPlayerType+AVPlayer`): it
+/// shows WebVTT only in a stream's playlist.
+fn avplayer_profile() -> Value {
+    json!({
+        "DirectPlayProfiles": [{
+            "Type": "Video", "Container": "mp4,m4v,mov", "VideoCodec": "h264,mpeg4,hevc",
+            "AudioCodec": "aac,ac3,alac,eac3,flac"
+        }],
+        "TranscodingProfiles": [{
+            "Type": "Video", "Protocol": "hls", "Container": "mp4", "Context": "Streaming",
+            "VideoCodec": "hevc,h264", "AudioCodec": "aac,ac3,alac,eac3,flac", "MaxAudioChannels": "8",
+            "MinSegments": 2, "BreakOnNonKeyFrames": true
+        }],
+        "SubtitleProfiles": [
+            { "Format": "cc_dec", "Method": "Embed" }, { "Format": "ttml", "Method": "Embed" },
+            { "Format": "dvbsub", "Method": "Encode" }, { "Format": "dvdsub", "Method": "Encode" },
+            { "Format": "pgssub", "Method": "Encode" }, { "Format": "xsub", "Method": "Encode" },
+            { "Format": "vtt", "Method": "Hls" }
+        ]
+    })
+}
+
+/// A media source's subtitle tracks, by index: how each comes, and where.
+fn subtitle_tracks(source: &Value) -> Vec<(i64, Option<&str>, Option<&str>)> {
+    let streams = source["MediaStreams"].as_array().unwrap();
+    streams
+        .iter()
+        .filter(|s| s["Type"] == "Subtitle")
+        .map(|s| (s["Index"].as_i64().unwrap(), s["DeliveryMethod"].as_str(), s["DeliveryUrl"].as_str()))
+        .collect()
+}
+
+impl Server {
+    /// `PlaybackInfo` as Swiftfin's `MediaPlayerItemResolver` asks it: a
+    /// POST with its profile, the bitrate it measured and the tracks chosen.
+    async fn playback_info(
+        &self,
+        token: &str,
+        user: &str,
+        item: Uuid,
+        source: &str,
+        profile: Value,
+        subtitles: i64,
+    ) -> Value {
+        let body = json!({
+            "AutoOpenLiveStream": true,
+            "DeviceProfile": profile,
+            "MaxStreamingBitrate": 40_000_000,
+            "UserId": user,
+            "AudioStreamIndex": 1,
+            "SubtitleStreamIndex": subtitles,
+            "MediaSourceId": source,
+        });
+        let uri = format!("/Items/{}/PlaybackInfo", hex(item));
+        let info = self.send(Method::POST, &uri, Some(body), Some(token)).await;
+        assert_eq!(info.status(), StatusCode::OK);
+        let info = json(info).await;
+        shapes::check("PlaybackInfoResponse", &info);
+        let source = &info["MediaSources"][0];
+        shapes::check("MediaSourceInfo", source);
+        source["MediaStreams"].as_array().unwrap().iter().for_each(|s| shapes::check("MediaStream", s));
+        info
+    }
+}
+
+#[tokio::test]
+async fn swiftfin_plays_with_subtitles_after_its_bitrate_test() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let first = work(&s.db, "episode", "Good News About Hell").await;
+
+    // The bitrate test, made before each play with its bitrate on Auto
+    // (the default): the bytes asked for, up to Swiftfin's largest test.
+    let test = s.send(Method::GET, "/Playback/BitrateTest?size=5000000", None, Some(&token)).await;
+    assert_eq!(test.status(), StatusCode::OK);
+    assert_eq!(test.headers()["content-type"], "application/octet-stream");
+    assert_eq!(bytes(test).await.len(), 5_000_000);
+    let most = s.send(Method::GET, "/Playback/BitrateTest?size=100000000", None, Some(&token)).await;
+    assert_eq!(most.headers()["content-length"], "10000000");
+    assert_eq!(bytes(most).await.len(), 10_000_000);
+    let anonymous = s.send(Method::GET, "/Playback/BitrateTest?size=1000", None, None).await;
+    assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
+
+    // Opened, its subtitles: the file's English text and French pictures,
+    // and the French file beside it.
+    let opened = s.get(&token, &format!("/Items/{}?userId={user}", hex(first))).await;
+    check_item(&opened);
+    let source = &opened["MediaSources"][0];
+    let source_id = source["Id"].as_str().unwrap().to_owned();
+    let streams: Vec<&Value> =
+        source["MediaStreams"].as_array().unwrap().iter().filter(|s| s["Type"] == "Subtitle").collect();
+    assert_eq!(streams.len(), 3, "{source}");
+    assert_eq!((streams[0]["Index"].as_i64(), streams[0]["Codec"].as_str()), (Some(2), Some("srt")));
+    assert_eq!(streams[1]["Codec"], "pgssub");
+    let beside = streams[2]["Index"].as_i64().unwrap();
+    assert!(beside >= 1000 && streams[2]["IsExternal"] == true && streams[2]["Language"] == "fr", "{}", streams[2]);
+    assert_eq!(streams[2]["IsTextSubtitleStream"], true);
+
+    // mpv plays the file as it is: the file beside it, chosen, comes
+    // beside the stream; the file's own show from it.
+    let info = s.playback_info(&token, &user, first, &source_id, mpv_profile(false), beside).await;
+    let played = &info["MediaSources"][0];
+    assert_eq!(played["SupportsDirectPlay"], true);
+    assert!(played.get("TranscodingUrl").is_none());
+    assert_eq!(played["DefaultSubtitleStreamIndex"], beside);
+    let tracks = subtitle_tracks(played);
+    assert_eq!((tracks[0].1, tracks[1].1), (Some("Embed"), Some("Embed")), "{tracks:?}");
+    let url = format!("/Videos/{}/{source_id}/Subtitles/{beside}/0/Stream.vtt", hex(first));
+    assert_eq!(tracks[2], (beside, Some("External"), Some(url.as_str())));
+    // Loaded as mpv loads it, by its address alone.
+    let vtt = s.send(Method::GET, &url, None, None).await;
+    assert_eq!(vtt.status(), StatusCode::OK);
+    assert_eq!(vtt.headers()["content-type"], "text/vtt; charset=utf-8");
+    assert!(String::from_utf8(bytes(vtt).await).unwrap().contains("Bonjour"));
+    for gone in [
+        url.replace("Stream.vtt", "Stream.srt"),
+        url.replace("/0/", "/10000/"),
+        format!("/Videos/{}/{source_id}/Subtitles/2/0/Stream.vtt", hex(first)),
+    ] {
+        assert_eq!(s.send(Method::GET, &gone, None, None).await.status(), StatusCode::NOT_FOUND, "{gone}");
+    }
+    // A media source this server never gave stands for no one.
+    let unknown = format!("/Videos/{}/{}/Subtitles/{beside}/0/Stream.vtt", hex(first), "0".repeat(32));
+    assert_eq!(s.send(Method::GET, &unknown, None, None).await.status(), StatusCode::UNAUTHORIZED);
+    // It plays, and reports as Swiftfin does.
+    let play = info["PlaySessionId"].as_str().unwrap().to_owned();
+    let stream = format!("/Videos/{}/stream?Static=true&MediaSourceId={source_id}&PlaySessionId={play}", hex(first));
+    assert_eq!(bytes(s.send(Method::GET, &stream, None, None).await).await, s.bytes);
+    for path in ["/Sessions/Playing", "/Sessions/Playing/Progress", "/Sessions/Playing/Stopped"] {
+        let report = json!({
+            "ItemId": hex(first), "MediaSourceId": source_id, "PlaySessionId": play, "PositionTicks": 60_000 * TICKS_PER_MS,
+            "IsPaused": false, "AudioStreamIndex": 1, "SubtitleStreamIndex": beside, "PlayMethod": "DirectPlay",
+            "CanSeek": true, "IsMuted": false
+        });
+        assert_eq!(s.send(Method::POST, path, Some(report), Some(&token)).await.status(), StatusCode::NO_CONTENT);
+    }
+
+    // For a Dolby Vision file, mpv takes text only beside the stream: the
+    // file's English comes so, read whole once the transcoder has read it
+    // all; the pictures would be drawn in, so choosing them asks again.
+    let info = s.playback_info(&token, &user, first, &source_id, mpv_profile(true), 2).await;
+    let tracks = subtitle_tracks(&info["MediaSources"][0]);
+    let url = format!("/Videos/{}/{source_id}/Subtitles/2/0/Stream.vtt", hex(first));
+    assert_eq!(tracks[0], (2, Some("External"), Some(url.as_str())));
+    assert_eq!(tracks[1].1, Some("Encode"));
+    let vtt = String::from_utf8(bytes(s.send(Method::GET, &url, None, Some(&token)).await).await).unwrap();
+    assert!(vtt.contains("Hello") && vtt.contains("Goodbye"), "whole: {vtt}");
+
+    // AVPlayer shows WebVTT only in a stream's playlist: the English text
+    // chosen is drawn in, by a converted stream.
+    let info = s.playback_info(&token, &user, first, &source_id, avplayer_profile(), 2).await;
+    let played = &info["MediaSources"][0];
+    assert_eq!(played["SupportsDirectPlay"], false);
+    assert!(played["TranscodingUrl"].as_str().unwrap().starts_with(&format!("/videos/{}/hls1/", hex(first))));
+    assert_eq!(played["DefaultSubtitleStreamIndex"], 2);
+    assert_eq!(subtitle_tracks(played)[0], (2, Some("Encode"), None));
+    let jobs = s.transcoder.jobs.lock().unwrap().clone();
+    assert_eq!(jobs.last().unwrap().1.subtitle.as_ref().and_then(|b| b.stream_index), Some(2));
+    // None chosen, it plays as it is, and a track chosen asks again.
+    let info = s.playback_info(&token, &user, first, &source_id, avplayer_profile(), -1).await;
+    let played = &info["MediaSources"][0];
+    assert_eq!(played["SupportsDirectPlay"], true);
+    assert!(played.get("DefaultSubtitleStreamIndex").is_none());
+    assert!(subtitle_tracks(played).iter().all(|t| t.1 == Some("Encode")), "{played}");
+
+    // Intro and credits to skip, as its player asks: the catalog keeps no
+    // markers yet, so none.
+    let uri = format!("/MediaSegments/{}?includeSegmentTypes=Intro&includeSegmentTypes=Outro", hex(first));
+    let segments = s.get(&token, &uri).await;
+    shapes::check("MediaSegmentDtoQueryResult", &segments);
+    assert_eq!(segments["Items"], json!([]));
 }

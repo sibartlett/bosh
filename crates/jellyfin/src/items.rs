@@ -243,6 +243,8 @@ pub(crate) struct MediaSource {
     pub(crate) transcoding_container: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) default_audio_stream_index: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) default_subtitle_stream_index: Option<i64>,
 }
 
 /// A track of a media source.
@@ -250,9 +252,12 @@ pub(crate) struct MediaSource {
 #[serde(rename_all = "PascalCase")]
 pub(crate) struct Stream {
     #[serde(rename = "Type")]
-    kind: &'static str,
-    index: i64,
+    pub(crate) kind: &'static str,
+    pub(crate) index: i64,
     codec: String,
+    /// FFprobe's name for its codec, which playback's profiles use.
+    #[serde(skip)]
+    pub(crate) probe_codec: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     language: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -262,8 +267,8 @@ pub(crate) struct Stream {
     is_forced: bool,
     is_hearing_impaired: bool,
     is_interlaced: bool,
-    is_external: bool,
-    is_text_subtitle_stream: bool,
+    pub(crate) is_external: bool,
+    pub(crate) is_text_subtitle_stream: bool,
     supports_external_stream: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     profile: Option<String>,
@@ -293,7 +298,9 @@ pub(crate) struct Stream {
     #[serde(skip_serializing_if = "Option::is_none")]
     sample_rate: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    delivery_method: Option<&'static str>,
+    pub(crate) delivery_method: Option<&'static str>,
+    #[serde(rename = "DeliveryUrl", skip_serializing_if = "Option::is_none")]
+    pub(crate) delivery_url: Option<String>,
 }
 
 /// A library kind's Jellyfin `CollectionType`: movies and shows so far.
@@ -617,8 +624,9 @@ pub(crate) async fn named(jellyfin: &Jellyfin, caller: &Caller, ids: &[Uuid]) ->
 /// `IsFavorite`), `IsPlayed`, `IsMissing`, `SearchTerm`,
 /// `NameStartsWith`, `SortBy` (`SortName`, `ProductionYear`,
 /// `PremiereDate`, `DateCreated`, `DatePlayed`), `SortOrder`,
-/// `StartIndex` and `Limit`.
-async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResult<Json<QueryResult<Item>>> {
+/// `StartIndex` and `Limit`. Channels and programs named by `Ids` come
+/// too, as `/LiveTv/Channels` and `/LiveTv/Programs` give them.
+async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResult<Json<QueryResult<Listing>>> {
     if let Some(user) = q.get("userId") {
         check_user(&caller, user)?;
     }
@@ -629,10 +637,20 @@ async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
     let access = &caller.limits.access;
     let libraries = libraries(&jellyfin, &caller).await?;
     let mut works: Vec<Listed> = Vec::new();
+    let mut ids: Vec<Uuid> = Vec::new();
+    let mut live = HashMap::new();
     if !q.list("Ids").is_empty() {
-        let ids: Vec<Uuid> = q.list("Ids").iter().filter_map(|id| parse(id)).take(LIMIT_AT_MOST).collect();
+        ids = q.list("Ids").iter().filter_map(|id| parse(id)).take(LIMIT_AT_MOST).collect();
         // In the order asked.
         works = named(&jellyfin, &caller, &ids).await?;
+        // The rest may be Live TV's, if they're the kinds asked for.
+        let asked: Vec<String> = q.list("IncludeItemTypes").iter().map(|t| t.to_ascii_lowercase()).collect();
+        let live_asked = asked.is_empty() || asked.iter().any(|t| t == "tvchannel" || t == "program");
+        let rest: Vec<Uuid> = ids.iter().filter(|id| !works.iter().any(|w| w.id == **id)).copied().collect();
+        if live_asked && !rest.is_empty() {
+            live = crate::live_tv::named(&jellyfin, &caller, &rest, wants_sources(&q)).await?;
+            live.retain(|_, item| asked.is_empty() || asked.iter().any(|t| t.eq_ignore_ascii_case(item.kind())));
+        }
     } else if let Some(parent) = q.get("ParentId") {
         let parent = parse(parent).ok_or(JfError::NotFound)?;
         if let Some(library) = libraries.iter().find(|l| l.id == parent) {
@@ -653,7 +671,7 @@ async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
         let mut seen = HashSet::new();
         works.retain(|w| seen.insert(w.id));
     } else {
-        let items: Vec<Item> = libraries.iter().map(|l| view(&jellyfin, l)).collect();
+        let items: Vec<Listing> = libraries.iter().map(|l| Listing::Work(Box::new(view(&jellyfin, l)))).collect();
         return Ok(Json(QueryResult::all(items)));
     }
     works.retain(|w| LISTED_KINDS.contains(&w.kind.as_str()) && wants(kinds, &w.kind));
@@ -733,11 +751,43 @@ async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
     if q.get("SortOrder").is_some_and(|o| o.to_ascii_lowercase().starts_with("desc")) {
         works.reverse();
     }
+    if !live.is_empty() {
+        // With works, those named are all built, then paged: they're few.
+        let built = build(&jellyfin, &caller, works, wants_sources(&q)).await?;
+        let mut listed: Vec<(Uuid, Listing)> = built
+            .into_iter()
+            .filter_map(|item| parse(&item.id).map(|id| (id, Listing::Work(Box::new(item)))))
+            .chain(live.into_iter().map(|(id, item)| (id, Listing::Live(Box::new(item)))))
+            .collect();
+        // In the order asked, unless a sort is: the works' then, Live TV's
+        // after.
+        if sorts.is_empty() {
+            listed.sort_by_key(|(id, _)| ids.iter().position(|i| i == id));
+        } else {
+            listed.sort_by_key(|(_, item)| matches!(item, Listing::Live(_)));
+        }
+        let total = listed.len();
+        let start = usize::try_from(q.number("StartIndex").unwrap_or(0)).unwrap_or(0).min(total);
+        let page = listed.into_iter().skip(start).take(page_limit(&q)).map(|(_, item)| item).collect();
+        return Ok(Json(QueryResult::new(page, total, start)));
+    }
     let total = works.len();
     let start = usize::try_from(q.number("StartIndex").unwrap_or(0)).unwrap_or(0).min(total);
     let page: Vec<Listed> = works.into_iter().skip(start).take(page_limit(&q)).collect();
-    let items = build(&jellyfin, &caller, page, wants_sources(&q)).await?;
+    let items = build(&jellyfin, &caller, page, wants_sources(&q))
+        .await?
+        .into_iter()
+        .map(|item| Listing::Work(Box::new(item)))
+        .collect();
     Ok(Json(QueryResult::new(items, total, start)))
+}
+
+/// An item `/Items` lists: a work, a view, or Live TV's channel or program.
+#[derive(Serialize, Debug)]
+#[serde(untagged)]
+pub(crate) enum Listing {
+    Work(Box<Item>),
+    Live(Box<crate::live_tv::LiveItem>),
 }
 
 /// A movie library's movies by name, as it pages them, read only as far
@@ -750,7 +800,7 @@ async fn plain_movies(
     library: Uuid,
     kinds: Option<&[&str]>,
     q: &Q,
-) -> JfResult<Option<Json<QueryResult<Item>>>> {
+) -> JfResult<Option<Json<QueryResult<Listing>>>> {
     let plain =
         ["SearchTerm", "NameStartsWith", "Filters", "IsPlayed", "IsFavorite"].iter().all(|name| q.get(name).is_none())
             && q.flag("IsResumable") != Some(true)
@@ -770,7 +820,11 @@ async fn plain_movies(
         return Ok(None);
     }
     let page: Vec<Listed> = works.into_iter().skip(start).take(limit).collect();
-    let items = build(jellyfin, caller, page, wants_sources(q)).await?;
+    let items = build(jellyfin, caller, page, wants_sources(q))
+        .await?
+        .into_iter()
+        .map(|item| Listing::Work(Box::new(item)))
+        .collect();
     Ok(Some(Json(QueryResult::new(items, total, start.min(total)))))
 }
 
@@ -794,7 +848,7 @@ async fn user_items(
     caller: Caller,
     Path(user): Path<String>,
     q: Q,
-) -> JfResult<Json<QueryResult<Item>>> {
+) -> JfResult<Json<QueryResult<Listing>>> {
     check_user(&caller, &user)?;
     items(State(jellyfin), caller, q).await
 }
@@ -1361,7 +1415,12 @@ pub(crate) fn media_source(
     let id = jellyfin.inner.keys.media_source(caller.token.id, copy.id);
     jellyfin.plays().source_given(&id, caller.token.id, work, copy.id);
     let part = copy.parts.first();
-    let info: Option<MediaInfo> = part.and_then(|p| p.probe.as_deref()).and_then(|p| serde_json::from_str(p).ok());
+    let mut info: Option<MediaInfo> = part.and_then(|p| p.probe.as_deref()).and_then(|p| serde_json::from_str(p).ok());
+    // The subtitle files beside it are tracks too, numbered as playback
+    // numbers them.
+    if let (Some(info), Some(part)) = (info.as_mut(), part) {
+        playback::sidecars::join(info, &part.subtitles);
+    }
     let streams = info.as_ref().map(|i| i.streams.iter().map(stream).collect()).unwrap_or_default();
     let file_name = part.and_then(|p| p.path.rsplit('/').next()).unwrap_or(title).to_owned();
     let stem = file_name.rsplit_once('.').map_or(file_name.as_str(), |(stem, _)| stem).to_owned();
@@ -1399,6 +1458,7 @@ pub(crate) fn media_source(
         transcoding_url: None,
         transcoding_container: None,
         default_audio_stream_index: info.as_ref().and_then(|i| i.default_audio()).map(|s| s.index),
+        default_subtitle_stream_index: None,
     }
 }
 
@@ -1486,6 +1546,7 @@ fn stream(s: &MediaStream) -> Stream {
         },
         index: s.index,
         codec: codec_name(&s.codec),
+        probe_codec: s.codec.clone(),
         language: s.language.clone(),
         title: s.title.clone(),
         display_title: stream_title(s),
@@ -1496,11 +1557,11 @@ fn stream(s: &MediaStream) -> Stream {
             t.contains("sdh") || t.contains("hearing")
         }),
         is_interlaced: s.interlaced.unwrap_or(false),
-        is_external: false,
+        is_external: s.external,
         is_text_subtitle_stream: text,
-        // Subtitles as files of their own come with phase 1c: until then
-        // they play from the file.
-        supports_external_stream: false,
+        // Text is sent beside the stream as WebVTT, where the app takes it
+        // (`PlaybackInfo` says how each track comes).
+        supports_external_stream: text,
         profile: s.profile.clone(),
         level: s.level.map(|l| l as f64),
         width: s.width,
@@ -1520,7 +1581,10 @@ fn stream(s: &MediaStream) -> Stream {
         channels: s.channels,
         channel_layout: s.channel_layout.clone(),
         sample_rate: s.sample_rate,
-        delivery_method: (s.kind == StreamKind::Subtitle).then_some("Embed"),
+        // Listed, a track of the file's shows from it; how a file beside it
+        // comes is for `PlaybackInfo` to say.
+        delivery_method: (s.kind == StreamKind::Subtitle && !s.external).then_some("Embed"),
+        delivery_url: None,
     }
 }
 

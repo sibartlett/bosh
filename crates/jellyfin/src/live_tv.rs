@@ -397,6 +397,17 @@ pub(crate) struct LiveItem {
     backdrop_image_tags: [(); 0],
     #[serde(skip_serializing_if = "Option::is_none")]
     current_program: Option<Box<LiveItem>>,
+    /// A channel's, opened by id: what `PlaybackInfo` gives before it's
+    /// opened. Swiftfin plays a channel from it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    media_sources: Option<Vec<LiveSource>>,
+}
+
+impl LiveItem {
+    /// Jellyfin's `Type`: `TvChannel` or `Program`.
+    pub(crate) fn kind(&self) -> &'static str {
+        self.kind
+    }
 }
 
 /// A channel's watch state, only whether it's a favorite; a program's,
@@ -830,8 +841,9 @@ async fn channels(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfR
     Ok(Json(QueryResult::new(items, total, usize::try_from(offset).unwrap_or(0))))
 }
 
-/// A channel the caller sees, with what's on now.
-async fn seen_channel(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResult<Option<LiveItem>> {
+/// A channel the caller sees, with what's on now, and its media source
+/// when `sources`.
+async fn seen_channel(jellyfin: &Jellyfin, caller: &Caller, id: Uuid, sources: bool) -> JfResult<Option<LiveItem>> {
     let (Some(tuning), Some(seeing)) = (jellyfin.tuning(), seeing(caller)) else { return Ok(None) };
     let live = tuning.live();
     let Some(channel) = live.app_channel(&seeing, id).await.map_err(failed)? else { return Ok(None) };
@@ -839,7 +851,11 @@ async fn seen_channel(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResul
     let on_now: Vec<&AppProgram> = now.values().collect();
     let extras = extras(jellyfin, caller, &on_now).await?;
     let on = now.remove(&id).map(|p| program_item(jellyfin, &p, &extras));
-    Ok(Some(channel_item(jellyfin, &channel, on)))
+    let mut item = channel_item(jellyfin, &channel, on);
+    if sources {
+        item.media_sources = Some(vec![source(jellyfin, caller.token.id, &channel, None)]);
+    }
+    Ok(Some(item))
 }
 
 /// `/LiveTv/Channels/{id}`.
@@ -853,7 +869,7 @@ async fn channel(
         check_user(&caller, user)?;
     }
     let id = parse(&id).ok_or(JfError::NotFound)?;
-    seen_channel(&jellyfin, &caller, id).await?.map(Json).ok_or(JfError::NotFound)
+    seen_channel(&jellyfin, &caller, id, false).await?.map(Json).ok_or(JfError::NotFound)
 }
 
 /// A program the caller sees, by the id it was listed with.
@@ -892,13 +908,42 @@ async fn program(
     seen_program(&jellyfin, &caller, id).await?.map(Json).ok_or(JfError::NotFound)
 }
 
-/// A channel, a program or the Live TV view the caller sees, for
+/// A channel, with its media source, or a program the caller sees, for
 /// `/Items/{id}`; `None` when `id` is none of them.
 pub(crate) async fn item(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResult<Option<Response>> {
-    if let Some(channel) = seen_channel(jellyfin, caller, id).await? {
+    if let Some(channel) = seen_channel(jellyfin, caller, id, true).await? {
         return Ok(Some(Json(channel).into_response()));
     }
     Ok(seen_program(jellyfin, caller, id).await?.map(|p| Json(p).into_response()))
+}
+
+/// The channels and programs among `ids` the caller sees, for `/Items`
+/// with `Ids` (Swiftfin finds a program's channel so), channels with their
+/// media source when `sources`. At most [`live::APP_CHANNELS_AT_MOST`] are
+/// looked for.
+pub(crate) async fn named(
+    jellyfin: &Jellyfin,
+    caller: &Caller,
+    ids: &[Uuid],
+    sources: bool,
+) -> JfResult<HashMap<Uuid, LiveItem>> {
+    let mut found = HashMap::new();
+    let Some(tuning) = jellyfin.tuning() else { return Ok(found) };
+    if seeing(caller).is_none() {
+        return Ok(found);
+    }
+    let at_most = usize::try_from(live::APP_CHANNELS_AT_MOST).unwrap_or(usize::MAX);
+    for id in ids.iter().take(at_most) {
+        // A program's id is one this API listed, held in memory.
+        if let Some(program) = seen_program(jellyfin, caller, *id).await? {
+            found.insert(*id, program);
+        } else if is_channel(tuning, *id).await
+            && let Some(channel) = seen_channel(jellyfin, caller, *id, sources).await?
+        {
+            found.insert(*id, channel);
+        }
+    }
+    Ok(found)
 }
 
 /// The kinds a request asks programs to be, or not to be.

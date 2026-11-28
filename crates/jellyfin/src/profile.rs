@@ -254,13 +254,39 @@ pub(crate) fn device_profile(profile: Option<&Value>, asked: Asked) -> Option<De
             out.audio_channels = out.audio_channels.min(n.max(1));
         }
     }
+    // Subtitles: those it shows from the file (`Embed`), and WebVTT beside
+    // the stream (`External`), which is how the server sends text. Those it
+    // takes only in the stream's playlist (`Hls`) aren't offered: the
+    // server's streams name none, so text it chose is burned in instead,
+    // as for a format it can't show (`Encode`).
     for p in array(field(profile, "SubtitleProfiles")) {
         let method = text(field(p, "Method")).unwrap_or_default();
-        if method.eq_ignore_ascii_case("embed") || method.eq_ignore_ascii_case("hls") {
-            names(field(p, "Format")).iter().for_each(|f| push_new(&mut out.subtitles, codec(f)));
+        for format in names(field(p, "Format")).iter().map(|f| codec(f)) {
+            let webvtt = format == "webvtt";
+            let shown = if method.eq_ignore_ascii_case("embed") {
+                !webvtt
+            } else {
+                method.eq_ignore_ascii_case("external") && webvtt
+            };
+            if shown {
+                push_new(&mut out.subtitles, format);
+            }
         }
     }
     Some(out.bounded())
+}
+
+/// Subtitle formats a player that sends no profile shows itself, taken to
+/// be all of them, WebVTT beside the file too: such players (built on mpv
+/// or VLC, Infuse) read subtitles from the file and load a file's beside it.
+const EVERY_SUBTITLE: &[&str] =
+    &["subrip", "ass", "ssa", "webvtt", "mov_text", "hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle"];
+
+/// The profile of an app that sent none: it plays files as they are
+/// (they're asked for so), showing their subtitles itself.
+pub(crate) fn as_they_are() -> DeviceProfile {
+    DeviceProfile { subtitles: EVERY_SUBTITLE.iter().map(|s| (*s).to_owned()).collect(), ..DeviceProfile::default() }
+        .bounded()
 }
 
 /// The profile's first HLS video transcoding profile.
@@ -332,7 +358,15 @@ mod tests {
             2,
             "every codec's limit is"
         );
-        assert_eq!(out.subtitles, ["subrip"]);
+        assert_eq!(out.subtitles, ["subrip", "webvtt"], "WebVTT beside");
+        let hls_only = json!({
+            "DirectPlayProfiles": [{ "Type": "Video", "Container": "mp4" }],
+            "SubtitleProfiles": [
+                { "Format": "vtt", "Method": "Hls" }, { "Format": "srt", "Method": "External" },
+                { "Format": "pgssub", "Method": "Encode" }, { "Format": "vtt", "Method": "Embed" }
+            ]
+        });
+        assert!(device_profile(Some(&hls_only), Asked::default()).unwrap().subtitles.is_empty(), "nothing beside");
     }
 
     #[test]
