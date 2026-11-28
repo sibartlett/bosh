@@ -96,8 +96,9 @@ Rules:
   new one. Every text token is measured on every surface it can meet,
   not only where the mockup draws them together. The closest on `tint`
   in Bosh's palette: `muted` 4.52:1 in light and 4.54:1 in dark (#9bac9f),
-  `media-meta` 4.54:1 in light (#5c615c). `accent` on `tint` (4.12:1 in
-  light) doesn't pass yet and isn't drawn there.
+  `media-meta` 4.54:1 in light (#5c615c). `accent` doesn't pass on
+  `tint` in light, in Bosh's palette (4.12:1) or in Tide, Plum and
+  Cocoa, nor on Bosh's `tint-soft` (4.46:1), and isn't drawn on either.
 - `faint` is never text. `muted` is the faintest text.
 - `record` is a mark, never text alone and never a problem: a red dot
   always has words beside it ("Recording", "Records tonight at 9:00 PM").
