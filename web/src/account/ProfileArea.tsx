@@ -95,6 +95,8 @@ function WhoPart({ profile }: { profile: Profile }) {
       client.setQueryData<Profile>(profileQuery(profile.id).queryKey, (was) => answer ?? (was && { ...was, picture: null }));
       void client.invalidateQueries({ queryKey: profileQuery(profile.id).queryKey });
       void client.invalidateQueries({ queryKey: ["account"] });
+      // The user menu draws who's watching from it.
+      void client.invalidateQueries({ queryKey: ["me"] });
       setSaved(true);
       say(chosen ? t("profile.pictureSaid") : t("profile.pictureRemovedSaid"));
     },

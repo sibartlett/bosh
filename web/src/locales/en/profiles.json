@@ -5,6 +5,7 @@
     "pageTitle": "Who's watching? · {{server}}",
     "asksPin": ", asks for a PIN",
     "lastUsed": "Last used here",
+    "lastUsedSeparator": ", ",
     "signOut": "Sign out",
     "signingOut": "Signing out…"
   },

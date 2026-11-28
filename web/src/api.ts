@@ -132,7 +132,7 @@ export async function call<T>(request: Promise<{ data?: T; error?: unknown; resp
   // A proxy in front of the server that couldn't reach it, rather than the
   // server's own answer, which always says what went wrong.
   if ([502, 503, 504].includes(response.status) && typeof body.code !== "string") throw unreachable();
-  const details = (body.details && typeof body.details === "object" ? body.details : undefined) as
+  const details = (body.details && typeof body.details === "object" && !Array.isArray(body.details) ? body.details : undefined) as
     | ({ fields?: Record<string, string>; reason?: unknown } & Record<string, unknown>)
     | undefined;
   const message = body.message ?? t("server.answered", { status: response.status });

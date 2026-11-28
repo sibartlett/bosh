@@ -90,7 +90,7 @@ export function WhoIsWatchingPage() {
                   </span>
                   {pick.id === lastUsed && (
                     <span className="who-note">
-                      <span className="sr-only">, </span>
+                      <span className="sr-only">{t("who.lastUsedSeparator")}</span>
                       {t("who.lastUsed")}
                     </span>
                   )}

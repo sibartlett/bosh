@@ -64,7 +64,7 @@ export function HomePage({ me }: { me: Me }) {
         <h1 className="sr-only">{t("title")}</h1>
         {stale}
         <EmptyState icon="libraries" title={t("noLibraries.title")} action={isAdmin(me) && <AddLibrary kind="primary" />}>
-          {isAdmin(me) ? t("noLibraries.admin") : t("noLibraries.member")}
+          {isAdmin(me) ? t("noLibraries.admin") : me.server?.owner ? t("noLibraries.memberNamed", { owner: me.server.owner }) : t("noLibraries.member")}
         </EmptyState>
       </div>
     );
