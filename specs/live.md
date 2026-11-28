@@ -12,10 +12,12 @@ programs matched to works, recording rules, the schedule and its
 conflicts, and recordings imported into libraries ([As built:
 recordings](#as-built-recordings)). Built in the web client: the guide,
 the player with the pause buffer and the small player, and recordings,
-their rules and the schedule ([web.md](web.md#live-tv)). To come: casting
-channels, recordings on the calendar and their notifications, Plex's
-recording rules moved in, sharing with paired servers, and Live TV
-through sources.
+their rules and the schedule ([web.md](web.md#live-tv)). To come: for phase 3,
+casting channels, recordings on the calendar and their notifications,
+Plex's recording rules moved in, and sharing with paired servers; Live
+TV through sources; and the gaps the sections below list as not yet,
+such as a live session counting toward the streams limit and recordings
+in Activity.
 Meets LIVE-1 to LIVE-6 in the [overview](overview.md#live-tv-live). Starts
 from Pley's Live TV (its `livetv` module and the Live TV part of its API
 doc), and changes how providers combine.

@@ -81,13 +81,14 @@ Synology; none is written up in `bench-results/` yet
   watch state, the Jellyfin-compatible API's first slice; then the
   household, backups and restoring, and the web client's Settings, Users
   and Account pages.
-- **1b2, Shows**: scanned and matched on TMDB (#259); played in order,
+- **1b2, Shows**: designed (#253); scanned and matched on TMDB (#259); played in order,
   with Next up, Continue Watching, season and show marks and limits by
   episode (#268); their pages in the web client (#266); and in Jellyfin's
   apps, with Next up, resume and Latest grouped by show (#265). The
-  playback queue came with them: on the server, with autoplay and
-  Jellyfin's `PlayNext`, `PlayLast` and `PlayShuffle` (#256, #264), and in
-  the web client's player and cast menu (#262). Follow-ups: #261, #267,
+  playback queue came with them: designed (#247); on the server, with
+  autoplay and Jellyfin's `PlayNext`, `PlayLast` and `PlayShuffle` (#256),
+  another session's queue following Activity's rules (#264); and in the
+  web client's player and cast menu (#262). Follow-ups: #261, #267,
   #269, #270, #258, #263.
 - **1b3, Activity**: designed (#238); Now playing, Stop with a message and
   Tasks (#248); the Dashboard, History and the server's numbers (#249).
@@ -102,6 +103,8 @@ Built ahead of its phase:
   sender (#113; planned for 1c and 1e). **Remote control**: playback
   targets and the remote control socket, with the web client as a player
   and as a remote (#114), and a TV layout driven by the remote (#190).
+- **The words** of the server and the web client in catalogs, ready for
+  other languages, still English only (#119, #140, #202, #203).
 - **App passwords** and Account → Apps and devices (#242; planned for
   1d), and Home Assistant's calls to the Jellyfin-compatible API tested in
   CI (#240; its check is 1e's).

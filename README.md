@@ -4,7 +4,7 @@ A self-hosted media server in Rust, under the AGPL ([LICENSING.md](LICENSING.md)
 that learns from Pley, Plex and Jellyfin. Bosh is a working name.
 
 It isn't ready for others yet: phases 1a to 1b3 (movies, the household,
-shows, and Activity) are built and wait on their checks by hand, Live TV
+shows, and Activity) are built and wait on their checks by hand, most of Live TV
 is built ahead of its phase, and phase 1c (leaving Plex) is next. The
 first public release is phase 1d. The order of work, and where it stands, is in
 [PLAN.md](PLAN.md), and what it is and must do in [specs/](specs/), starting

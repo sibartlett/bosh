@@ -98,8 +98,9 @@ scan among them: they show on the next refresh); My List, ratings,
 collections, playlists; "Starring" and the best
 match's works under People in search; candidates' posters (the page's
 policy loads pictures only from the server); uploading artwork;
-splitting copies, merging works and editions; sorts
-and the alphabet bar; virtualized grids;
+splitting copies, merging works and editions; sorts,
+the other filters (year, resolution, dynamic range, from the browse
+description), saved views and the alphabet bar; virtualized grids;
 choosing a player moving what plays here there; Now playing for players
 other than the one chosen, and its seek, tracks and volume; the bar
 under a work's Play saying where it plays now; the administrator's
@@ -540,7 +541,7 @@ reports what it sees and does what the server answers.
   Horses"). With autoplay off, the same card without the count, waiting;
   after three titles in a row played on their own, "Still watching?"
   ([playback.md](playback.md#the-queue)).
-- **The queue** (designed with phase 1b2; [playback.md](playback.md#the-queue)):
+- **The queue** (built with phase 1b2; [playback.md](playback.md#the-queue)):
   a Queue button in the control bar, with Up next's count on it, opens a
   panel beside the picture: what plays now; **Up next**, the titles added
   by hand, each with its still, title and who added it from another

@@ -3,8 +3,8 @@
 Status: **draft**. Expect changes. Covers what's built so far: watching
 locations and the scheduled walks, scanning, search, play sessions and
 resume, subtitles, copies of several parts, movies' NFOs, the Synology
-package, shows, Activity, Live TV, and the Jellyfin API's shows, Live TV,
-discovery and players. None has been run yet: [Waiting](#waiting) lists
+package, shows, Activity, Live TV, and the Jellyfin API's first slice,
+shows, Live TV, discovery and players. None has been run yet: [Waiting](#waiting) lists
 them.
 
 CI builds and tests on Linux and Windows, and on macOS when run by hand
@@ -600,9 +600,10 @@ isn't a release platform)
 
 ## Waiting
 
-Every check above waits on the owner, who runs them on the reference
-machines; none is written up in `bench-results/` yet (2026-11-28). For
-the phases built:
+Every check above but FRE-1 (which waits for someone building on
+FreeBSD) waits on the owner, who runs them on the reference machines;
+none is written up in `bench-results/` yet (2026-11-28). For the phases
+built:
 
 - **1a and 1b**: SYN-1 to SYN-5, MAC-1, SHR-1 to SHR-5 and CLI-1 to
   CLI-7; and, on the secondary machines before a release, LIN-1 to LIN-4,
