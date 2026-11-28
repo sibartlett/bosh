@@ -15,34 +15,38 @@ import "./myList.css";
 export function ListButton({ work, onProblem }: { work: WorkDetail; onProblem: (message: string) => void }) {
   const { t } = useTranslation("myList");
   const client = useQueryClient();
-  const listed = work.in_my_list;
   const latest = useRef(onProblem);
   latest.current = onProblem;
   // One change on its way at a time; a press meanwhile waits, and only the
-  // newest waiting is sent, so the last pressed is the one kept.
+  // newest waiting is sent, so the last pressed is the one kept. What was
+  // last pressed shows while they're on their way, whatever a read of the
+  // work in the meantime says.
   const busy = useRef(false);
   const waiting = useRef<boolean | null>(null);
-  const send = async (to: boolean, from: boolean) => {
+  const chosen = useRef<boolean | null>(null);
+  const listed = chosen.current ?? work.in_my_list;
+  /** Sends `to`, the server holding `held`; then the newest waiting, if it differs from what it holds. */
+  const send = async (to: boolean, held: boolean) => {
     busy.current = true;
     // A read on its way would put back what was there.
     await client.cancelQueries({ queryKey: ["work", work.id] });
+    let holds = held;
     try {
-      await setListed(work.id, to);
+      holds = (await setListed(work.id, to)).listed;
     } catch (error) {
-      if (waiting.current === null) patchWork(client, work.id, { in_my_list: from });
       latest.current((error as Error).message);
     }
     const next = waiting.current;
     waiting.current = null;
-    if (next !== null && next !== to) {
-      patchWork(client, work.id, { in_my_list: next });
-      return send(next, to);
-    }
+    if (next !== null && next !== holds) return send(next, holds);
     busy.current = false;
+    chosen.current = null;
+    patchWork(client, work.id, { in_my_list: holds });
     void refreshList(client, work.id);
   };
   const press = () => {
     const to = !listed;
+    chosen.current = to;
     patchWork(client, work.id, { in_my_list: to });
     if (busy.current) waiting.current = to;
     else void send(to, listed);
@@ -93,9 +97,11 @@ function useWriter(work: string, onProblem: (message: string) => void) {
   latest.current = onProblem;
   const send = async (rating: number | null) => {
     busy.current = true;
+    let kept = true;
     try {
       await setRating(work, rating);
     } catch (error) {
+      kept = false;
       latest.current((error as Error).message);
     }
     const next = waiting.current;
@@ -106,8 +112,8 @@ function useWriter(work: string, onProblem: (message: string) => void) {
     }
     busy.current = false;
     // A read in the meantime may have left an earlier rating: the last
-    // chosen stands until the work is read again.
-    patchWork(client, work, { rating: chosen.current ?? null });
+    // chosen, kept, stands until the work is read again.
+    if (kept) patchWork(client, work, { rating: chosen.current ?? null });
     chosen.current = undefined;
     void refreshRating(client, work);
   };

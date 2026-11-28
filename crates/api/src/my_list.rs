@@ -155,7 +155,7 @@ pub(crate) async fn rate(
 #[into_params(parameter_in = Query)]
 pub(crate) struct MyListQuery {
     /// How many to list, 1 to 200; 50 unless asked.
-    limit: Option<u32>,
+    limit: Option<i64>,
     /// A page's `next`: the page after it.
     after: Option<String>,
 }
@@ -200,10 +200,10 @@ pub(crate) async fn list(
     let Ok(Query(query)) = query else {
         return ApiError::new(ErrorCode::BadRequest, "myList.badQuery").into_response();
     };
-    let limit = query.limit.unwrap_or(PAGE);
-    if !(1..=PAGE_AT_MOST).contains(&limit) {
+    let Some(limit) = u32::try_from(query.limit.unwrap_or(PAGE.into())).ok().filter(|l| (1..=PAGE_AT_MOST).contains(l))
+    else {
         return bad_limit();
-    }
+    };
     let after = match query.after.as_deref().map(read_after) {
         Some(Some(after)) => Some(after),
         Some(None) => return bad(),

@@ -814,19 +814,20 @@ pub(crate) async fn merge(
         )
         .fetch_one(&mut **tx)
         .await?;
-        // Where `into` has its own row, `from`'s marks carry to it: watched
-        // and its count where more, the latest watched, its place in My
-        // List (the earlier), and its rating, tracks and following where
+        // Where `into` has its own row, `from`'s marks carry to it: watched,
+        // its plays added, the latest watched, its place in My List (the
+        // earlier), and its rating, tracks, edition and following where
         // `into` has none.
         sqlx::query!(
             "UPDATE work_states AS i
              SET watched = MAX(i.watched, f.watched),
-                 times_watched = MAX(i.times_watched, f.times_watched),
+                 times_watched = i.times_watched + f.times_watched,
                  last_watched = COALESCE(MAX(i.last_watched, f.last_watched), i.last_watched, f.last_watched),
                  listed = COALESCE(MIN(i.listed, f.listed), i.listed, f.listed),
                  rated = CASE WHEN i.rating IS NULL THEN f.rated ELSE i.rated END,
                  rating = IFNULL(i.rating, f.rating),
                  tracks = IFNULL(i.tracks, f.tracks),
+                 edition_key = IFNULL(i.edition_key, f.edition_key),
                  following = IFNULL(i.following, f.following)
              FROM work_states AS f
              WHERE i.work_id = ?2 AND i.profile_id = ?3 AND f.work_id = ?1 AND f.profile_id = ?3",
@@ -1267,8 +1268,8 @@ mod tests {
             .await
             .unwrap();
         }
-        // Watched, in My List and rated on the one merged away; only in My
-        // List, later, on the other.
+        // Watched twice, in My List and rated on the one merged away;
+        // watched once and in My List, later, on the other.
         sqlx::query(
             "INSERT INTO work_states (profile_id, work_id, watched, times_watched, last_watched, listed, rating, rated, seq)
              VALUES (?1, ?2, 1, 2, 90, 100, 8, 101, 0)",
@@ -1278,7 +1279,7 @@ mod tests {
         .execute(&mut *tx)
         .await
         .unwrap();
-        sqlx::query("INSERT INTO work_states (profile_id, work_id, listed, seq) VALUES (?1, ?2, 150, 0)")
+        sqlx::query("INSERT INTO work_states (profile_id, work_id, watched, times_watched, listed, seq) VALUES (?1, ?2, 1, 1, 150, 0)")
             .bind(sam)
             .bind(into)
             .execute(&mut *tx)
@@ -1295,6 +1296,6 @@ mod tests {
         .fetch_one(db.read())
         .await
         .unwrap();
-        assert_eq!(kept, (Some(100), Some(8), Some(101), true, 2, Some(90)));
+        assert_eq!(kept, (Some(100), Some(8), Some(101), true, 3, Some(90)), "plays add up");
     }
 }
