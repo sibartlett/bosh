@@ -337,7 +337,8 @@ and balance; numbers that change in place (times, counts) are tabular.
     does ("Collapse sidebar", "Expand sidebar"), with `aria-expanded` and
     `aria-controls` on the sidebar (an `aside` named "Sidebar"). **`[`**
     does the same from anywhere but a field, an open menu or dialog, or a
-    player, with AltGr or Option where the layout needs it; held down, it
+    player, with AltGr (or Option on a Mac) where the layout needs it, never
+    with Cmd, Ctrl or (off a Mac) Alt alone; held down, it
     doesn't repeat.
   - *Labels*: collapsed, a destination's name shows beside it on hover
     (after 350 ms, then at once moving down the list) and on keyboard

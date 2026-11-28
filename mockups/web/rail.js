@@ -29,18 +29,33 @@
   narrow.addEventListener('change', () => { if (!choice) { apply(); settled(); } });
 
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
-  let moving;
+  const mac = /Mac/.test(navigator.platform);
+  let moving, ended = null;
   function set(next) {
     hideTip();
+    showing = false;
     choice = next;
     try {
       if (next) localStorage.setItem(key, next); else localStorage.removeItem(key);
     } catch {}
     clearTimeout(moving);
+    if (ended) document.body.removeEventListener('transitionend', ended);
+    ended = null;
     if (reduce.matches) { delete root.dataset.railMoving; apply(); settled(); return; }
     root.dataset.railMoving = '';
     apply();
-    moving = setTimeout(() => { delete root.dataset.railMoving; settled(); }, 220);
+    // Done when the column's transition ends, or a little after it should
+    // have, whichever comes first.
+    const done = () => {
+      clearTimeout(moving);
+      document.body.removeEventListener('transitionend', ended);
+      ended = null;
+      delete root.dataset.railMoving;
+      settled();
+    };
+    ended = e => { if (e.target === document.body && e.propertyName === 'grid-template-columns') done(); };
+    document.body.addEventListener('transitionend', ended);
+    moving = setTimeout(done, 400);
   }
   // Once the column has its new width: what draws to the page's width (the
   // Activity charts) redraws, as for a window resize, and keyboard focus in
@@ -61,9 +76,9 @@
     if (tip) tip.hidden = true;
     tipFor = null;
   }
+  const nameOf = el => (el.querySelector('.rail-name')?.textContent || el.getAttribute('aria-label') || '').trim();
   function tipText(el) {
-    const name = el.querySelector('.rail-name')?.textContent || el.getAttribute('aria-label') || '';
-    const safe = name.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+    const safe = nameOf(el).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
     return el === toggle ? `${safe}<kbd>[</kbd>` : safe;
   }
   function wants(el) {
@@ -76,7 +91,7 @@
     tip.style.top = `${r.top + r.height / 2}px`;
   }
   function showTip(el) {
-    if (!tip || !el.textContent.trim()) return;
+    if (!tip || !nameOf(el)) return;
     tip.innerHTML = tipText(el);
     place(el);
     tip.hidden = false;
@@ -86,11 +101,14 @@
 
   function keyed(e) {
     // The key as typed, so layouts that need AltGr (Ctrl+Alt on Windows) or
-    // Option on a Mac for [ still work; never with Cmd, or Ctrl alone.
-    if (e.key !== '[' || e.repeat || e.metaKey || (e.ctrlKey && !e.altKey) || e.defaultPrevented) return;
+    // Option on a Mac for [ still work; never with Cmd, Ctrl alone, or Alt
+    // alone off a Mac (those belong to the browser).
+    const altGr = e.getModifierState?.('AltGraph') || (e.ctrlKey && e.altKey) || (mac && e.altKey && !e.ctrlKey);
+    if (e.key !== '[' || e.repeat || e.metaKey || e.defaultPrevented) return;
+    if (!altGr && (e.ctrlKey || e.altKey)) return;
     if (e.target.closest?.('input,textarea,select,[contenteditable],dialog[open],[aria-modal="true"]')) return;
     // An open menu is placed beside its button; moving the page would leave it behind.
-    if (document.querySelector('[popover]:popover-open, dialog[open]')) return;
+    if (document.querySelector('[popover]:popover-open, dialog[open], [aria-modal="true"]:not([hidden])')) return;
     if (/^#(play|live\/watch)\//.test(location.hash)) return;
     if (root.classList.contains('tv') || innerWidth <= 680) return;
     e.preventDefault();
@@ -123,15 +141,25 @@
       clearTimeout(wait);
       if (showing) showTip(el); else wait = setTimeout(() => showTip(el), 350);
     });
+    rail.addEventListener('pointerenter', () => { dismissed = null; });
     rail.addEventListener('pointerleave', () => { hideTip(); showing = false; dismissed = null; });
     rail.addEventListener('focusin', e => {
       const el = e.target.closest('a[href], button');
       if (wants(el) && el.matches(':focus-visible')) showTip(el); else hideTip();
     });
-    rail.addEventListener('focusout', e => { if (!rail.contains(e.relatedTarget)) { hideTip(); showing = false; } });
-    // The nav scrolling a focused icon into view moves it: the label follows.
-    addEventListener('scroll', () => { if (tipFor) place(tipFor); }, true);
-    addEventListener('resize', () => { if (tipFor && !wants(tipFor)) hideTip(); });
+    rail.addEventListener('focusout', e => {
+      if (e.target === dismissed) dismissed = null;
+      if (!rail.contains(e.relatedTarget)) { hideTip(); showing = false; }
+    });
+    // The label follows its icon when the nav scrolls it into view, or the
+    // window's height moves the foot; it goes when the icon is out of sight.
+    const follow = () => {
+      if (!tipFor) return;
+      const r = tipFor.getBoundingClientRect(), box = (tipFor.closest('nav') || rail).getBoundingClientRect();
+      if (!wants(tipFor) || r.bottom <= box.top || r.top >= box.bottom) hideTip(); else place(tipFor);
+    };
+    addEventListener('scroll', follow, true);
+    addEventListener('resize', follow);
     addEventListener('hashchange', () => { hideTip(); showing = false; });
   });
 
