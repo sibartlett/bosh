@@ -477,6 +477,31 @@ Against the Synology unless the results say otherwise.
   sees only their group's channels. Note Swiftfin's version.
 - Covers: [jellyfin.md: Live TV](jellyfin.md#live-tv).
 
+**CLI-9 · Recording from Jellyfin apps**
+- Set up: as CLI-8, with a shows and a movies library; Swiftfin on the
+  iPhone, and Jellyfin Media Player on the Mac (jellyfin-web inside);
+  a member profile whose limits don't record.
+- Do: in Swiftfin, open a program starting in a few minutes and record
+  it (if this version of Swiftfin has no record button, note it and do
+  this step in Jellyfin Media Player). In Jellyfin Media Player, record a
+  series from one of its episodes, give it a minute's padding in its
+  editor, and cancel one of its episodes; record a program on another
+  channel at the same time as the first (the provider has one
+  connection). Wait until the first has recorded, then play it from
+  Recordings and from its show in the library, and delete it. Sign in as
+  the member profile.
+- Pass: the guide marks each program as it's recorded (the red dot), and
+  as recording while it records. The schedule lists the series' episodes
+  with their padding; the canceled one leaves it and the series stays.
+  The program in conflict shows it (note how each app shows a timer in
+  conflict), and once its time passes it shows as failed, without an
+  error. The finished recording is under Recordings and in its show,
+  plays from the start, and once deleted is gone from both and from the
+  recordings folder. The web client's rules and schedule agree. The
+  member sees no record buttons and no recordings. Note the apps'
+  versions.
+- Covers: [jellyfin.md: Live TV](jellyfin.md#live-tv).
+
 ## Other systems
 
 **FRE-1 · FreeBSD isn't watched** (only when someone builds it there; it

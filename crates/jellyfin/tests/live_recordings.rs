@@ -1,0 +1,707 @@
+//! Recording Live TV as Jellyfin's apps do it (jellyfin.md#live-tv), their
+//! calls replayed as they make them, over an M3U playlist, its XMLTV guide
+//! and MPEG-TS feeds served locally, the clock moved on by hand: a timer
+//! made from a program's defaults and canceled, a series timer and its
+//! episodes, programs marked with their timers, a conflict shown as the
+//! timers' status (moved, or missed), a recording under way, a finished
+//! recording listed, playing and deleted like any item, and what a
+//! profile that doesn't record, a member and an administrator each see.
+//!
+//! As of jellyfin-web's `recordinghelper`, `recordingcreator`,
+//! `recordingeditor`, `seriesrecordingeditor` and `livetvschedule`, and
+//! Swiftfin's calls through Jellyfin's Swift SDK (`createTimer`,
+//! `getTimers`, `getRecordings`, `cancelTimer`), with the SDK's names for
+//! the parameters.
+
+#![allow(clippy::unwrap_used)]
+
+mod shapes;
+
+use std::fmt::Write as _;
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::Router;
+use axum::body::Body;
+use axum::extract::Path;
+use axum::http::{Method, Request, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use catalog::{NewLibrary, NewLocation, Probed};
+use context::{Clock, Context, ManualClock, SystemRandom};
+use http_body_util::BodyExt;
+use integrations::{Connections, Registry, Role, SecretKey};
+use live::recordings::{Asker, NewRule, RecordTimings, Recordings, RuleKind};
+use live::tuning::{Timings, Tuning};
+use live::{Live, ProviderChange, Seeing};
+use serde_json::{Value, json};
+use tower::ServiceExt;
+use transcoder_api::{MediaInfo, MediaStream, StreamKind};
+use uuid::Uuid;
+
+const PASSWORD: &str = "correct horse battery";
+const SWIFTFIN: &str = r#"MediaBrowser Client="Swiftfin iOS", Device="iPhone", DeviceId="iphone-1", Version="1.3.0""#;
+const WEB: &str = r#"MediaBrowser Client="Jellyfin Web", Device="Firefox", DeviceId="firefox-1", Version="10.11.0""#;
+/// The clock's start: 2027-01-15, 08:00 UTC.
+const T0: i64 = 1_800_000_000_000;
+const MINUTE: i64 = 60_000;
+
+/// The guide, from 08:00: EastEnders' second episode at 08:10 (again at
+/// 10:10) and its third at 09:10, then a film, on BBC One; football on
+/// Sky Sports and Bluey on CBeebies at 08:10.
+const GUIDE: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<tv>
+<channel id="bbc1.uk"><display-name>BBC One</display-name></channel>
+<channel id="skysports.uk"><display-name>Sky Sports</display-name></channel>
+<channel id="cbeebies.uk"><display-name>CBeebies</display-name></channel>
+<programme start="20270115081000 +0000" stop="20270115084000 +0000" channel="bbc1.uk"><title>EastEnders</title><sub-title>Episode 2</sub-title><desc>In the Square.</desc><category>Drama</category><episode-num system="xmltv_ns">0.1.</episode-num></programme>
+<programme start="20270115091000 +0000" stop="20270115094000 +0000" channel="bbc1.uk"><title>EastEnders</title><sub-title>Episode 3</sub-title><category>Drama</category><episode-num system="xmltv_ns">0.2.</episode-num></programme>
+<programme start="20270115101000 +0000" stop="20270115104000 +0000" channel="bbc1.uk"><title>EastEnders</title><sub-title>Episode 2</sub-title><desc>In the Square.</desc><category>Drama</category><episode-num system="xmltv_ns">0.1.</episode-num></programme>
+<programme start="20270115110000 +0000" stop="20270115130000 +0000" channel="bbc1.uk"><title>The Great Escape</title><category>Movie</category><date>1963</date></programme>
+<programme start="20270115081000 +0000" stop="20270115084000 +0000" channel="skysports.uk"><title>Football Live</title><category>Sports</category></programme>
+<programme start="20270115081000 +0000" stop="20270115084000 +0000" channel="cbeebies.uk"><title>Bluey</title><category>Children</category></programme>
+</tv>
+"#;
+
+async fn playlist(axum::extract::State(base): axum::extract::State<String>) -> String {
+    let mut text = format!("#EXTM3U url-tvg=\"{base}/guide.xml\"\n");
+    for (name, id, group, number) in [
+        ("BBC One", "bbc1.uk", "UK| Entertainment", "1"),
+        ("Sky Sports", "skysports.uk", "UK| Sport", "401"),
+        ("CBeebies", "cbeebies.uk", "UK| Kids", "201"),
+    ] {
+        let key: String = name.chars().filter(char::is_ascii_alphanumeric).collect();
+        let _ = writeln!(
+            text,
+            "#EXTINF:-1 tvg-id=\"{id}\" tvg-chno=\"{number}\" group-title=\"{group}\",{name}\n{base}/s/{key}.ts"
+        );
+    }
+    text
+}
+
+async fn guide() -> Response {
+    ([("content-type", "application/xml")], GUIDE).into_response()
+}
+
+/// A feed: a picture's packets every 20 ms, for as long as it's read.
+async fn feed(Path(_name): Path<String>) -> Response {
+    let body = futures_util::stream::unfold(0u8, |n| async move {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        let chunk = live_api::ts::fake::gop(n, 3);
+        Some((Ok::<_, std::io::Error>(axum::body::Bytes::from(chunk)), n.wrapping_add(1)))
+    });
+    ([("content-type", "video/mp2t")], Body::from_stream(body)).into_response()
+}
+
+struct Server {
+    _dir: tempfile::TempDir,
+    router: Router,
+    clock: Arc<ManualClock>,
+    db: db::Db,
+    live: Live,
+    catalog: catalog::Catalog,
+    recordings: Recordings,
+    limits: limits::ProfileLimits,
+    shows: Uuid,
+}
+
+async fn server() -> Server {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let feeds = Router::new()
+        .route("/list.m3u", get(playlist))
+        .route("/guide.xml", get(guide))
+        .route("/s/{name}", get(feed))
+        .with_state(base.clone());
+    tokio::spawn(async move { axum::serve(listener, feeds).await });
+
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let clock = Arc::new(ManualClock::at_unix_secs(u64::try_from(T0 / 1000).unwrap()));
+    let context = Context::new(clock.clone(), Arc::new(SystemRandom));
+    let mut registry = Registry::new();
+    registry.register(Arc::new(live_m3u::M3u)).unwrap();
+    registry.register(Arc::new(live_xmltv::Xmltv)).unwrap();
+    registry.register(Arc::new(sources_local::Local)).unwrap();
+    let connections =
+        Connections::new(context.clone(), db.clone(), registry, SecretKey::derive(&[3; 32]), dir.path().join("cache"));
+    let blobs = metadata::Blobs::new(dir.path().join("blobs"));
+    let live = Live::with(context.clone(), db.clone(), connections.clone(), Some(blobs.clone()), Vec::new());
+    let m3u = connections.registry().get("m3u").unwrap().clone();
+    let settings = json!({ "address": format!("{base}/list.m3u") });
+    let info = connections.store().create(m3u.as_ref(), "IPTV", &[Role::LiveProvider], settings).await.unwrap();
+    connections.open(info.id).await.unwrap();
+    live.adopt().await.unwrap();
+    live.refresh(info.id).await.unwrap();
+    // One connection: two channels recording at once is a conflict.
+    let change = ProviderChange { connection_limit: Some(1), reserve: Some(0), ..ProviderChange::default() };
+    live.change_provider(info.id, change).await.unwrap();
+    for guide in live.guides().await.unwrap() {
+        live.refresh_guide(guide.id).await.unwrap();
+    }
+    let timings = Timings {
+        tune_wait: Duration::from_secs(3),
+        first_bytes: Duration::from_secs(3),
+        sweep_every: Duration::from_secs(3600),
+        retry_every: Duration::from_secs(3600),
+        ..Timings::default()
+    };
+    let tuning = Tuning::new(live.clone(), dir.path().join("cache/live"), None, timings);
+
+    let accounts = accounts::Accounts::new(context.clone(), db.clone());
+    let device = accounts::Device { user_agent: "test".into(), address: None };
+    let code = accounts.setup_code().await.unwrap().unwrap();
+    accounts.setup(&code, "sam", PASSWORD, None, &device).await.unwrap();
+    let catalog = catalog::Catalog::new(context.clone(), db.clone());
+    let local = sources_local::this_computer(&connections).await.unwrap();
+    let library = |name: &str, kind: &str| {
+        let root = dir.path().join(name);
+        std::fs::create_dir_all(&root).unwrap();
+        NewLibrary {
+            name: name.into(),
+            kind: kind.into(),
+            language: "en".into(),
+            country: "GB".into(),
+            locations: vec![NewLocation { connection: local, root: root.to_string_lossy().into_owned() }],
+        }
+    };
+    let shows = catalog.add_library(library("Shows", "shows")).await.unwrap().library.id;
+    catalog.add_library(library("Movies", "movies")).await.unwrap();
+    let playback = playback::Playback::new(
+        context.clone(),
+        db.clone(),
+        catalog.clone(),
+        connections.clone(),
+        playback::Transcoders::new(),
+    );
+    let profile_limits = limits::ProfileLimits::new(context.clone(), db.clone());
+    let seer = limits::Seer::new(profile_limits.clone(), Arc::new(accounts.clone()));
+    let recordings = Recordings::new(
+        tuning.clone(),
+        catalog.clone(),
+        Some(seer.clone()),
+        None,
+        dir.path().join("recordings"),
+        RecordTimings { poll: Duration::from_millis(10), ..RecordTimings::default() },
+    );
+    let jellyfin = jellyfin::Jellyfin::new(
+        context,
+        accounts,
+        catalog.clone(),
+        playback,
+        Some(blobs),
+        seer,
+        &[5; 32],
+        i18n::ServerLanguage::default(),
+    )
+    .with_live(tuning)
+    .with_recordings(recordings.clone());
+    let router = jellyfin.router();
+    Server { _dir: dir, router, clock, db, live, catalog, recordings, limits: profile_limits, shows }
+}
+
+async fn json_of(response: Response) -> Value {
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    serde_json::from_slice(&body).unwrap_or(Value::Null)
+}
+
+impl Server {
+    async fn send(&self, app: &str, token: &str, method: Method, uri: &str, body: Option<Value>) -> Response {
+        let authorization = format!(r#"{app}, Token="{token}""#);
+        let mut request = Request::builder().method(method).uri(uri).header("authorization", authorization);
+        let body = match body {
+            Some(body) => {
+                request = request.header("content-type", "application/json");
+                Body::from(body.to_string())
+            }
+            None => Body::empty(),
+        };
+        self.router.clone().oneshot(request.body(body).unwrap()).await.unwrap()
+    }
+
+    /// A GET that must answer 200 with JSON.
+    async fn get(&self, app: &str, token: &str, uri: &str) -> Value {
+        let answer = self.send(app, token, Method::GET, uri, None).await;
+        assert_eq!(answer.status(), StatusCode::OK, "{uri}");
+        json_of(answer).await
+    }
+
+    /// A POST or DELETE's status.
+    async fn status(&self, app: &str, token: &str, method: Method, uri: &str, body: Option<Value>) -> StatusCode {
+        self.send(app, token, method, uri, body).await.status()
+    }
+
+    /// A list of `model`s' items, each checked against Jellyfin's model.
+    async fn list(&self, app: &str, token: &str, uri: &str, model: &str) -> Vec<Value> {
+        let answer = self.get(app, token, uri).await;
+        shapes::check(&format!("{model}QueryResult"), &answer);
+        let items = answer["Items"].as_array().unwrap().clone();
+        for item in &items {
+            check(model, item);
+        }
+        items
+    }
+
+    async fn timers(&self, app: &str, token: &str, query: &str) -> Vec<Value> {
+        self.list(app, token, &format!("/LiveTv/Timers{query}"), "TimerInfoDto").await
+    }
+
+    /// Signs Sam in from `app`: the token, and the user's id.
+    async fn sign_in(&self, app: &str) -> (String, String) {
+        let body = json!({ "Username": "sam", "Pw": PASSWORD });
+        let request = Request::builder()
+            .method(Method::POST)
+            .uri("/Users/AuthenticateByName")
+            .header("authorization", app)
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let answer = self.router.clone().oneshot(request).await.unwrap();
+        assert_eq!(answer.status(), StatusCode::OK);
+        let answer = json_of(answer).await;
+        (answer["AccessToken"].as_str().unwrap().to_owned(), answer["User"]["Id"].as_str().unwrap().to_owned())
+    }
+
+    async fn channel(&self, name: &str) -> Uuid {
+        let seeing = Seeing { profile: Uuid::nil(), groups: None };
+        let page = self.live.channels_for(&seeing, &live::Filter::default(), None, 200).await.unwrap();
+        page.items.into_iter().find(|c| c.name == name).unwrap().id
+    }
+
+    /// The guide's programs on `channels`, as jellyfin-web's guide asks
+    /// for them.
+    async fn programs(&self, token: &str, user: &str, channels: &[Uuid]) -> Vec<Value> {
+        let ids: Vec<String> = channels.iter().map(|c| c.simple().to_string()).collect();
+        let uri = format!(
+            "/LiveTv/Programs?UserId={user}&ChannelIds={}&MinStartDate=2027-01-15T07:00:00.000Z\
+             &MaxStartDate=2027-01-15T23:00:00.000Z&ImageTypeLimit=1&EnableImageTypes=Primary&EnableTotalRecordCount=false",
+            ids.join(",")
+        );
+        self.list(WEB, token, &uri, "BaseItemDto").await
+    }
+
+    /// The program named `name` starting at `start` (minutes from 08:00).
+    async fn program(&self, token: &str, user: &str, channel: Uuid, name: &str, start: i64) -> Value {
+        let at = format!("2027-01-15T{:02}:{:02}:00.0000000Z", 8 + start / 60, start % 60);
+        let programs = self.programs(token, user, &[channel]).await;
+        programs
+            .into_iter()
+            .find(|p| p["Name"] == name && p["StartDate"] == at)
+            .unwrap_or_else(|| panic!("{name} {at}"))
+    }
+
+    /// Records a program as jellyfin-web does: the defaults for it, then
+    /// a timer or a series timer made from them, changed by `change`.
+    async fn record(&self, token: &str, program: &str, series: bool, change: Value) -> StatusCode {
+        let mut body = self.get(WEB, token, &format!("/LiveTv/Timers/Defaults?programId={program}")).await;
+        shapes::check("SeriesTimerInfoDto", &body);
+        for (key, value) in change.as_object().unwrap() {
+            body[key] = value.clone();
+        }
+        let uri = if series { "/LiveTv/SeriesTimers" } else { "/LiveTv/Timers" };
+        self.status(WEB, token, Method::POST, uri, Some(body)).await
+    }
+
+    /// Moves the clock to `minutes` from 08:00 and looks recordings over.
+    async fn at(&self, minutes: i64) {
+        let now = i64::try_from(self.clock.now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis()).unwrap();
+        let to = T0 + minutes * MINUTE;
+        if to > now {
+            self.clock.advance(Duration::from_millis(u64::try_from(to - now).unwrap()));
+        }
+        self.recordings.tick().await.unwrap();
+    }
+
+    async fn state_of(&self, id: &str) -> String {
+        sqlx::query_scalar("SELECT state FROM live_recordings WHERE id = ?1")
+            .bind(Uuid::parse_str(id).unwrap())
+            .fetch_one(self.db.read())
+            .await
+            .unwrap()
+    }
+
+    async fn until_state(&self, id: &str, state: &str) {
+        for _ in 0..500 {
+            if self.state_of(id).await == state {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("never {state}, still {}", self.state_of(id).await);
+    }
+
+    /// Makes Sam a member, or gives back the role Sam had.
+    async fn set_role(&self, role: i64) -> i64 {
+        let was: i64 =
+            sqlx::query_scalar("SELECT role FROM profiles WHERE name = 'sam'").fetch_one(self.db.read()).await.unwrap();
+        let mut tx = self.db.write().await.unwrap();
+        sqlx::query("UPDATE profiles SET role = ?1 WHERE name = 'sam'").bind(role).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+        was
+    }
+
+    /// Another account's profile, a member.
+    async fn other_profile(&self) -> Uuid {
+        let (account, profile) = (Uuid::from_u128(7), Uuid::from_u128(77));
+        let mut tx = self.db.write().await.unwrap();
+        sqlx::query("INSERT INTO accounts (id, name, created) VALUES (?1, 'kim', 0)")
+            .bind(account)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO profiles (id, account_id, name, role, main, created) VALUES (?1, ?2, 'kim', 3, 1, 0)")
+            .bind(profile)
+            .bind(account)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        profile
+    }
+}
+
+/// A value checked against Jellyfin's model `model`, and what it holds.
+fn check(model: &str, value: &Value) {
+    shapes::check(model, value);
+    for key in ["ProgramInfo", "CurrentProgram"] {
+        if let Some(item) = value.get(key) {
+            shapes::check("BaseItemDto", item);
+        }
+    }
+    if let Some(data) = value.get("UserData") {
+        shapes::check("UserItemDataDto", data);
+    }
+}
+
+fn id(value: &Value) -> String {
+    value["Id"].as_str().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn jellyfin_web_records_a_program_and_a_series_and_cancels_them() {
+    let s = server().await;
+    let (token, user) = s.sign_in(WEB).await;
+    let me = s.get(WEB, &token, "/Users/Me").await;
+    assert_eq!(me["Policy"]["EnableLiveTvManagement"], true, "the record buttons show");
+    let bbc = s.channel("BBC One").await;
+    let episode = s.program(&token, &user, bbc, "EastEnders", 10).await;
+    assert!(episode.get("TimerId").is_none());
+
+    // The defaults: the server's, no padding.
+    let defaults = s.get(WEB, &token, &format!("/LiveTv/Timers/Defaults?programId={}", id(&episode))).await;
+    assert_eq!(defaults["PrePaddingSeconds"], 0);
+    assert_eq!(defaults["ChannelId"], bbc.simple().to_string());
+    assert_eq!(defaults["Name"], "EastEnders");
+
+    // One program, with a minute's padding before; asked twice, as a
+    // double tap does, it's made once.
+    let made = s.record(&token, &id(&episode), false, json!({ "PrePaddingSeconds": 60 })).await;
+    assert_eq!(made, StatusCode::NO_CONTENT);
+    assert_eq!(s.record(&token, &id(&episode), false, json!({})).await, StatusCode::NO_CONTENT);
+    let timers = s.timers(WEB, &token, "?IsActive=false&IsScheduled=true").await;
+    assert_eq!(timers.len(), 1, "{timers:?}");
+    let timer = &timers[0];
+    assert_eq!(timer["ProgramId"], episode["Id"]);
+    assert_eq!(timer["PrePaddingSeconds"], 60);
+    assert_eq!(timer["Status"], "New");
+    assert!(timer.get("SeriesTimerId").is_none());
+    assert_eq!(timer["ProgramInfo"]["TimerId"], timer["Id"]);
+    // The guide marks it, as the red dot.
+    let marked = s.program(&token, &user, bbc, "EastEnders", 10).await;
+    assert_eq!(marked["TimerId"], timer["Id"]);
+    assert_eq!(marked["Status"], "New");
+    assert!(s.program(&token, &user, bbc, "EastEnders", 70).await.get("TimerId").is_none());
+
+    // jellyfin-web's editor sends the timer back with its padding changed.
+    let mut edited = s.get(WEB, &token, &format!("/LiveTv/Timers/{}", id(timer))).await;
+    check("TimerInfoDto", &edited);
+    edited["PostPaddingSeconds"] = json!(120);
+    let uri = format!("/LiveTv/Timers/{}", id(timer));
+    assert_eq!(s.status(WEB, &token, Method::POST, &uri, Some(edited)).await, StatusCode::NO_CONTENT);
+    assert_eq!(s.get(WEB, &token, &uri).await["PostPaddingSeconds"], 120);
+
+    // Canceled: off the schedule, its one-program rule gone with it.
+    assert_eq!(s.status(WEB, &token, Method::DELETE, &uri, None).await, StatusCode::NO_CONTENT);
+    assert!(s.timers(WEB, &token, "").await.is_empty());
+    assert!(s.program(&token, &user, bbc, "EastEnders", 10).await.get("TimerId").is_none());
+    let owner = Asker { profile: Uuid::parse_str(&user).unwrap(), admin: true };
+    assert!(s.recordings.rules(&owner).await.unwrap().is_empty());
+
+    // The series: each episode once, the 10:10 repeat left out, kept 3.
+    let change = json!({ "KeepUpTo": 3, "RecordAnyChannel": false });
+    assert_eq!(s.record(&token, &id(&episode), true, change).await, StatusCode::NO_CONTENT);
+    let series =
+        s.list(WEB, &token, "/LiveTv/SeriesTimers?SortBy=SortName&SortOrder=Ascending", "SeriesTimerInfoDto").await;
+    assert_eq!(series.len(), 1);
+    let rule = &series[0];
+    assert_eq!(rule["Name"], "EastEnders");
+    assert_eq!(rule["KeepUpTo"], 3);
+    assert_eq!(rule["RecordAnyChannel"], false);
+    assert_eq!(rule["RecordNewOnly"], false);
+    assert_eq!(rule["ChannelId"], bbc.simple().to_string());
+    let timers = s.timers(WEB, &token, "").await;
+    let starts: Vec<&str> = timers.iter().map(|t| t["StartDate"].as_str().unwrap()).collect();
+    assert_eq!(starts, ["2027-01-15T08:10:00.0000000Z", "2027-01-15T09:10:00.0000000Z"]);
+    assert!(timers.iter().all(|t| t["SeriesTimerId"] == rule["Id"]));
+    let third = s.program(&token, &user, bbc, "EastEnders", 70).await;
+    assert_eq!(third["SeriesTimerId"], rule["Id"]);
+    let of_rule = s.get(WEB, &token, &format!("/LiveTv/Programs?SeriesTimerId={}", id(rule))).await;
+    assert_eq!(of_rule["TotalRecordCount"], 2);
+
+    // Its editor: padding changes, new-only can't.
+    let uri = format!("/LiveTv/SeriesTimers/{}", id(rule));
+    let mut edited = s.get(WEB, &token, &uri).await;
+    edited["RecordNewOnly"] = json!(true);
+    assert_eq!(s.status(WEB, &token, Method::POST, &uri, Some(edited.clone())).await, StatusCode::BAD_REQUEST);
+    edited["RecordNewOnly"] = json!(false);
+    edited["PrePaddingSeconds"] = json!(30);
+    assert_eq!(s.status(WEB, &token, Method::POST, &uri, Some(edited)).await, StatusCode::NO_CONTENT);
+    let timers = s.timers(WEB, &token, "").await;
+    assert!(timers.iter().all(|t| t["PrePaddingSeconds"] == 30), "{timers:?}");
+    // An episode's own padding is its series timer's.
+    let mut episode_timer = timers[1].clone();
+    episode_timer["PostPaddingSeconds"] = json!(600);
+    let episode_uri = format!("/LiveTv/Timers/{}", id(&episode_timer));
+    let refused = s.status(WEB, &token, Method::POST, &episode_uri, Some(episode_timer)).await;
+    assert_eq!(refused, StatusCode::BAD_REQUEST);
+
+    // One episode canceled: the series records the other.
+    assert_eq!(s.status(WEB, &token, Method::DELETE, &episode_uri, None).await, StatusCode::NO_CONTENT);
+    assert_eq!(s.timers(WEB, &token, "").await.len(), 1);
+    assert_eq!(s.list(WEB, &token, "/LiveTv/SeriesTimers", "SeriesTimerInfoDto").await.len(), 1);
+    // The series canceled.
+    assert_eq!(s.status(WEB, &token, Method::DELETE, &uri, None).await, StatusCode::NO_CONTENT);
+    assert!(s.list(WEB, &token, "/LiveTv/SeriesTimers", "SeriesTimerInfoDto").await.is_empty());
+    assert!(s.timers(WEB, &token, "").await.is_empty());
+
+    // A film's "series" is the film, once: a timer, not a series timer.
+    let film = s.program(&token, &user, bbc, "The Great Escape", 180).await;
+    assert_eq!(s.record(&token, &id(&film), true, json!({})).await, StatusCode::NO_CONTENT);
+    assert!(s.list(WEB, &token, "/LiveTv/SeriesTimers", "SeriesTimerInfoDto").await.is_empty());
+    let timers = s.timers(WEB, &token, "").await;
+    assert_eq!(timers.len(), 1);
+    assert_eq!(timers[0]["Name"], "The Great Escape");
+}
+
+#[tokio::test]
+async fn a_conflict_is_the_timers_status_and_a_timer_moved_or_missed_still_answers() {
+    let s = server().await;
+    let (token, user) = s.sign_in(WEB).await;
+    let (bbc, sky, cbeebies) = (s.channel("BBC One").await, s.channel("Sky Sports").await, s.channel("CBeebies").await);
+    let football = s.program(&token, &user, sky, "Football Live", 10).await;
+    let eastenders = s.program(&token, &user, bbc, "EastEnders", 10).await;
+    let bluey = s.program(&token, &user, cbeebies, "Bluey", 10).await;
+    // One connection: the football comes first.
+    assert_eq!(s.record(&token, &id(&football), false, json!({ "Priority": 2 })).await, StatusCode::NO_CONTENT);
+    assert_eq!(s.record(&token, &id(&eastenders), false, json!({})).await, StatusCode::NO_CONTENT);
+    assert_eq!(s.record(&token, &id(&bluey), false, json!({})).await, StatusCode::NO_CONTENT);
+
+    let timers = s.timers(WEB, &token, "").await;
+    let named = |name: &str| timers.iter().find(|t| t["Name"] == name).unwrap().clone();
+    assert_eq!(named("Football Live")["Status"], "New");
+    assert_eq!(named("Football Live")["Priority"], 2);
+    // EastEnders moved to its repeat, under the same timer.
+    let moved = named("EastEnders");
+    assert_eq!(moved["Status"], "ConflictedOk");
+    assert_eq!(moved["StartDate"], "2027-01-15T10:10:00.0000000Z");
+    // Bluey has no other airing: it won't record, and says so.
+    let lost = named("Bluey");
+    assert_eq!(lost["Status"], "ConflictedNotOk");
+    let marked = s.program(&token, &user, cbeebies, "Bluey", 10).await;
+    assert_eq!(marked["Status"], "ConflictedNotOk");
+    assert_eq!(marked["TimerId"], lost["Id"]);
+
+    // The football records: active, in progress, and listed so.
+    s.at(10).await;
+    s.until_state(&id(&named("Football Live")), "recording").await;
+    let active = s.timers(WEB, &token, "?IsActive=true").await;
+    assert_eq!(active.len(), 1);
+    assert_eq!(active[0]["Status"], "InProgress");
+    assert_eq!(s.program(&token, &user, sky, "Football Live", 10).await["Status"], "InProgress");
+    let uri =
+        format!("/LiveTv/Recordings?UserId={user}&IsInProgress=true&Fields=CanDelete&EnableTotalRecordCount=false");
+    let under_way = s.list(WEB, &token, &uri, "BaseItemDto").await;
+    assert_eq!(under_way.len(), 1);
+    assert_eq!(under_way[0]["Name"], "Football Live");
+
+    // Bluey's airing passed: its timer answers, missed, rather than not
+    // being found.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    s.at(45).await;
+    let missed = s.get(WEB, &token, &format!("/LiveTv/Timers/{}", id(&lost))).await;
+    check("TimerInfoDto", &missed);
+    assert_eq!(missed["Status"], "Error");
+    // EastEnders' first airing passed too: it's simply scheduled, at
+    // its repeat.
+    let moved = s.get(WEB, &token, &format!("/LiveTv/Timers/{}", id(&moved))).await;
+    assert_eq!(moved["StartDate"], "2027-01-15T10:10:00.0000000Z");
+    assert_eq!(moved["Status"], "New");
+}
+
+#[tokio::test]
+async fn a_finished_recording_is_listed_plays_like_any_item_and_is_deleted() {
+    let s = server().await;
+    let (token, user) = s.sign_in(SWIFTFIN).await;
+    let bbc = s.channel("BBC One").await;
+    let episode = s.program(&token, &user, bbc, "EastEnders", 10).await;
+    // Swiftfin makes a timer through its SDK: the program, its channel
+    // and its start.
+    let body = json!({
+        "ProgramId": id(&episode), "ChannelId": bbc.simple().to_string(), "StartDate": episode["StartDate"],
+        "EndDate": episode["EndDate"], "Name": "EastEnders", "PrePaddingSeconds": 0, "PostPaddingSeconds": 0
+    });
+    assert_eq!(s.status(SWIFTFIN, &token, Method::POST, "/LiveTv/Timers", Some(body)).await, StatusCode::NO_CONTENT);
+    let timer = s.timers(SWIFTFIN, &token, "").await.remove(0);
+
+    s.at(10).await;
+    s.until_state(&id(&timer), "recording").await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    s.at(40).await;
+    s.until_state(&id(&timer), "recorded").await;
+    let done = s.get(SWIFTFIN, &token, &format!("/LiveTv/Timers/{}", id(&timer))).await;
+    assert_eq!(done["Status"], "Completed");
+    assert!(s.timers(SWIFTFIN, &token, "").await.is_empty(), "no longer on the schedule");
+
+    // Listed as its work: the episode, which its library lists too.
+    let uri = format!(
+        "/LiveTv/Recordings?UserId={user}&IsInProgress=false&Fields=CanDelete,PrimaryImageAspectRatio&EnableTotalRecordCount=true"
+    );
+    let recorded = s.list(SWIFTFIN, &token, &uri, "BaseItemDto").await;
+    assert_eq!(recorded.len(), 1, "{recorded:?}");
+    let item = &recorded[0];
+    assert_eq!(item["Type"], "Episode");
+    assert_eq!(item["SeriesName"], "EastEnders");
+    assert_eq!(item["CanDelete"], true);
+    let work = id(item);
+    let shows =
+        s.list(SWIFTFIN, &token, &format!("/Items?ParentId={}&UserId={user}", s.shows.simple()), "BaseItemDto").await;
+    assert_eq!(shows.iter().map(|i| i["Name"].as_str().unwrap()).collect::<Vec<_>>(), ["EastEnders"]);
+    assert!(s.list(SWIFTFIN, &token, "/LiveTv/Recordings?IsMovie=true", "BaseItemDto").await.is_empty());
+    assert_eq!(s.list(SWIFTFIN, &token, "/LiveTv/Recordings?IsSeries=true", "BaseItemDto").await.len(), 1);
+    let one = s.get(SWIFTFIN, &token, &format!("/LiveTv/Recordings/{work}")).await;
+    check("BaseItemDto", &one);
+    assert_eq!(one["Id"], item["Id"]);
+    // A program matched to the work, at the guide's next read, has its
+    // watch state.
+    s.live.match_programs(None).await.unwrap();
+    let program = s.program(&token, &user, bbc, "EastEnders", 130).await;
+    assert_eq!(program["UserData"]["Played"], false, "{program}");
+
+    // It plays as a file, as any item does once probed, as Swiftfin asks
+    // (its player takes MPEG-TS as it is).
+    let location: Uuid = sqlx::query_scalar("SELECT id FROM locations WHERE root LIKE '%recordings%'")
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    let probe = MediaInfo {
+        container: Some("mpegts".into()),
+        duration_ms: Some(30 * MINUTE),
+        streams: vec![
+            MediaStream { index: 0, kind: StreamKind::Video, codec: "h264".into(), ..MediaStream::default() },
+            MediaStream { index: 1, kind: StreamKind::Audio, codec: "aac".into(), ..MediaStream::default() },
+        ],
+        ..MediaInfo::default()
+    };
+    for file in s.catalog.files_to_probe(location, 1, None, 10).await.unwrap() {
+        let probed = Probed {
+            probe: serde_json::to_string(&probe).unwrap(),
+            version: 1,
+            media: playback::probe::summary(&probe),
+        };
+        assert!(s.catalog.probed(&file, &probed).await.unwrap());
+    }
+    let uri = format!("/Items/{work}/PlaybackInfo?UserId={user}");
+    let info = s.send(SWIFTFIN, &token, Method::POST, &uri, Some(json!({}))).await;
+    let status = info.status();
+    let body = info.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    let info: Value = serde_json::from_slice(&body).unwrap();
+    shapes::check("PlaybackInfoResponse", &info);
+    let source = &info["MediaSources"][0];
+    assert_eq!(source["SupportsDirectPlay"], true, "{info}");
+    let (source, play) = (source["Id"].as_str().unwrap(), info["PlaySessionId"].as_str().unwrap());
+    let stream = format!("/Videos/{work}/stream?Static=true&MediaSourceId={source}&PlaySessionId={play}");
+    let stream = s.send(SWIFTFIN, &token, Method::GET, &stream, None).await;
+    assert_eq!(stream.status(), StatusCode::OK);
+    let bytes = stream.into_body().collect().await.unwrap().to_bytes();
+    let path: String = sqlx::query_scalar("SELECT path FROM live_recordings").fetch_one(s.db.read()).await.unwrap();
+    assert!(!bytes.is_empty());
+    assert_eq!(bytes.as_ref(), std::fs::read(&path).unwrap().as_slice(), "the recorded file");
+
+    // Deleted from the app, as jellyfin-web deletes an item: its copy and
+    // its file go.
+    let uri = format!("/Items/{work}");
+    assert_eq!(s.status(SWIFTFIN, &token, Method::DELETE, &uri, None).await, StatusCode::NO_CONTENT);
+    assert!(std::fs::metadata(&path).is_err());
+    assert!(s.list(SWIFTFIN, &token, "/LiveTv/Recordings", "BaseItemDto").await.is_empty());
+    assert_eq!(s.status(SWIFTFIN, &token, Method::DELETE, &uri, None).await, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn each_profile_sees_its_own_and_one_that_doesnt_record_sees_none() {
+    let s = server().await;
+    let owner_role = s.set_role(3).await;
+    let (token, user) = s.sign_in(SWIFTFIN).await;
+    let profile = Uuid::parse_str(&user).unwrap();
+    let bbc = s.channel("BBC One").await;
+    let episode = s.program(&token, &user, bbc, "EastEnders", 10).await;
+
+    // Kim's recording, made in the web client.
+    let kim = s.other_profile().await;
+    let shows = s.shows;
+    let new = NewRule {
+        kind: RuleKind::Program,
+        channel: bbc,
+        start: T0 + 10 * MINUTE,
+        library: shows,
+        only_this_channel: false,
+        padding_before: None,
+        padding_after: None,
+        keep: None,
+        keep_latest: None,
+        priority: None,
+    };
+    s.recordings.add_rule(&Asker { profile: kim, admin: false }, new).await.unwrap();
+    let kims: Uuid = sqlx::query_scalar("SELECT id FROM live_recordings").fetch_one(s.db.read()).await.unwrap();
+
+    // Sam, a member, sees none of Kim's.
+    assert!(s.timers(SWIFTFIN, &token, "").await.is_empty());
+    assert!(s.program(&token, &user, bbc, "EastEnders", 10).await.get("TimerId").is_none());
+    let kims_uri = format!("/LiveTv/Timers/{}", kims.simple());
+    assert_eq!(s.status(SWIFTFIN, &token, Method::GET, &kims_uri, None).await, StatusCode::NOT_FOUND);
+    assert_eq!(s.status(SWIFTFIN, &token, Method::DELETE, &kims_uri, None).await, StatusCode::NOT_FOUND);
+    // and records it too, apart.
+    assert_eq!(s.record(&token, &id(&episode), false, json!({})).await, StatusCode::NO_CONTENT);
+    let mine = s.timers(SWIFTFIN, &token, "").await;
+    assert_eq!(mine.len(), 1);
+    assert_ne!(mine[0]["Id"], kims.simple().to_string());
+
+    // Without the record limit: no buttons, empty lists, changes refused.
+    let no_record =
+        limits::Limits { live_tv: limits::LiveTv { watch: true, record: false }, ..limits::Limits::default() };
+    s.limits.set(profile, no_record).await.unwrap();
+    assert_eq!(s.get(SWIFTFIN, &token, "/Users/Me").await["Policy"]["EnableLiveTvManagement"], false);
+    assert_eq!(s.get(SWIFTFIN, &token, "/Users/Me").await["Policy"]["EnableLiveTvAccess"], true);
+    assert!(s.timers(SWIFTFIN, &token, "").await.is_empty());
+    assert!(s.list(SWIFTFIN, &token, "/LiveTv/SeriesTimers", "SeriesTimerInfoDto").await.is_empty());
+    assert!(s.list(SWIFTFIN, &token, "/LiveTv/Recordings", "BaseItemDto").await.is_empty());
+    assert!(s.program(&token, &user, bbc, "EastEnders", 10).await.get("TimerId").is_none());
+    let body = json!({ "ProgramId": id(&episode) });
+    for (method, uri) in [
+        (Method::POST, "/LiveTv/Timers".to_owned()),
+        (Method::POST, "/LiveTv/SeriesTimers".to_owned()),
+        (Method::GET, format!("/LiveTv/Timers/Defaults?programId={}", id(&episode))),
+        (Method::DELETE, format!("/LiveTv/Timers/{}", id(&mine[0]))),
+    ] {
+        assert_eq!(s.status(SWIFTFIN, &token, method, &uri, Some(body.clone())).await, StatusCode::FORBIDDEN, "{uri}");
+    }
+
+    // An administrator sees everyone's.
+    s.limits.set(profile, limits::Limits::default()).await.unwrap();
+    s.set_role(owner_role).await;
+    let (token, _) = s.sign_in(WEB).await;
+    let all = s.timers(WEB, &token, "").await;
+    assert_eq!(all.len(), 2, "{all:?}");
+    assert!(all.iter().any(|t| t["Id"] == kims.simple().to_string()));
+}

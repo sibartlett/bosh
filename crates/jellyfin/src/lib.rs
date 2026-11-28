@@ -25,6 +25,7 @@ mod live_tv;
 mod play;
 mod profile;
 mod quick_connect;
+mod recordings;
 mod sessions;
 mod shows;
 mod socket;
@@ -170,6 +171,9 @@ struct Inner {
     tuning: OnceLock<live::tuning::Tuning>,
     /// The live streams and programs given out.
     live: Mutex<live_tv::LiveState>,
+    /// Recordings, for timers ([`Jellyfin::with_recordings`]); none
+    /// without them.
+    recordings: OnceLock<live::recordings::Recordings>,
 }
 
 impl Jellyfin {
@@ -209,6 +213,7 @@ impl Jellyfin {
                 stopping: tokio::sync::watch::Sender::new(false),
                 tuning: OnceLock::new(),
                 live: Mutex::default(),
+                recordings: OnceLock::new(),
             }),
         }
     }

@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT work_id AS \"work!: Uuid\" FROM live_recordings\n               WHERE work_id IN (SELECT unhex(value) FROM json_each(?1)) AND state = 'recorded'\n                 AND copy_id IS NOT NULL AND (?2 OR profile_id = ?3)",
+  "describe": {
+    "columns": [
+      {
+        "name": "work!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "work_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "e7ea3bc70266bcc0760c2fb9ac0eaac37412288c8e82bc088a28b3ff11451329"
+}

@@ -1,0 +1,110 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT r.id AS \"id: Uuid\", r.rule_id AS \"rule: Uuid\", l.kind AS \"kind?: String\", r.state,\n                      r.channel_id AS \"channel: Uuid\", r.program_start, r.profile_id AS \"profile: Uuid\",\n                      r.moved_from\n               FROM live_recordings r LEFT JOIN live_rules l ON l.id = r.rule_id\n               WHERE r.state IN ('scheduled', 'conflict', 'recording')\n                 AND r.program_start >= ?1 AND r.program_start <= ?2\n                 AND (?3 OR r.profile_id = ?4)\n               ORDER BY r.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "rule: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "rule_id"
+          }
+        }
+      },
+      {
+        "name": "kind?: String",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_rules",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "state",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "name": "channel: Uuid",
+        "ordinal": 4,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "channel_id"
+          }
+        }
+      },
+      {
+        "name": "program_start",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "program_start"
+          }
+        }
+      },
+      {
+        "name": "profile: Uuid",
+        "ordinal": 6,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "name": "moved_from",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "moved_from"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "fad5e2e304c755052e07b3d6a404ef448942f8cee0b9ebc4910cd1a9a12717e4"
+}

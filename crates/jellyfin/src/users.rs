@@ -259,8 +259,9 @@ struct UserPolicy {
 }
 
 /// The token's profile as apps read a user. Nothing administers the
-/// server through this API, whatever the profile's role.
-fn user_dto(jellyfin: &Jellyfin, me: &Me, live: bool) -> UserDto {
+/// server through this API, whatever the profile's role. `live` is
+/// whether it watches Live TV, and whether it records.
+fn user_dto(jellyfin: &Jellyfin, me: &Me, (live, record): (bool, bool)) -> UserDto {
     let now = iso(now_ms(jellyfin));
     UserDto {
         name: me.profile_name.clone(),
@@ -298,7 +299,7 @@ fn user_dto(jellyfin: &Jellyfin, me: &Me, live: bool) -> UserDto {
             enable_remote_control_of_other_users: false,
             enable_shared_device_control: false,
             enable_remote_access: true,
-            enable_live_tv_management: false,
+            enable_live_tv_management: live && record,
             enable_live_tv_access: live,
             enable_media_playback: true,
             enable_audio_playback_transcoding: true,
@@ -469,9 +470,12 @@ async fn me(State(jellyfin): State<Jellyfin>, caller: Caller) -> JfResult<Json<U
     Ok(Json(user_dto(&jellyfin, &me_of(&jellyfin, &caller.token).await?, live_access(&jellyfin, &caller))))
 }
 
-/// Whether the caller's profile watches Live TV here, for its policy.
-fn live_access(jellyfin: &Jellyfin, caller: &Caller) -> bool {
-    caller.limits.live.watch && crate::live_tv::has_tuning(jellyfin)
+/// Whether the caller's profile watches Live TV here, and whether it
+/// records, for its policy.
+fn live_access(jellyfin: &Jellyfin, caller: &Caller) -> (bool, bool) {
+    let live = crate::live_tv::has_tuning(jellyfin);
+    let record = crate::recordings::may_record(jellyfin, caller.token.role.is_admin(), &caller.limits);
+    (caller.limits.live.watch && live, live && record)
 }
 
 /// `/Users`: the token's profile alone.

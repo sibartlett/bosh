@@ -444,8 +444,9 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         // Jellyfin apps list and control the server's targets, and join
         // them (jellyfin.md#sessions-and-remote-control).
         .with_targets(api.targets().clone())
-        // and watch Live TV (jellyfin.md#live-tv).
-        .with_live(tuning.clone());
+        // and watch Live TV (jellyfin.md#live-tv), and record it.
+        .with_live(tuning.clone())
+        .with_recordings(recordings.clone());
         // Jellyfin apps on the local network find the server by themselves
         // (jellyfin.md#discovery), unless Settings → Other apps turns it
         // off; a port another program has is said, never a failure.

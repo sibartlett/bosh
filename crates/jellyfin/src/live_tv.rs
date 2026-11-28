@@ -12,8 +12,8 @@
 //! channels and groups are never sent. Which channels the apps list is
 //! Settings → Live TV's (`live::AppChannels`).
 //!
-//! Recordings and timers come with recordings on the server: until then
-//! their lists are empty.
+//! Programs carry their recording, as a timer (`crate::recordings`), and
+//! their matched work's picture and watch state.
 //!
 //! A program's id is keyed from its channel and start, and remembered as
 //! it's listed, so an app can ask for one again; one listed before a
@@ -27,7 +27,9 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use catalog::PeopleData;
 use i18n::Text;
+use live::recordings::{ProgramMark, RecordingState, RecordingView, RuleKind};
 use live::tuning::{Delivery, EndReason, Ending, Gone, Plays, Report, TuneError, Tuning, Viewer, Watch};
 use live::{AppChannel, AppChannelQuery, AppChannels, AppProgram, Kind, ProgramKinds, ProgramQuery, Seeing};
 use playback::PlayState;
@@ -58,7 +60,7 @@ pub(crate) fn routes() -> Router<Jellyfin> {
         .route("/livetv/channels", get(channels))
         .route("/livetv/channels/{id}", get(channel))
         .merge(program_routes())
-        .merge(later_routes())
+        .merge(crate::recordings::routes())
         .merge(stream_routes())
 }
 
@@ -67,17 +69,6 @@ fn program_routes() -> Router<Jellyfin> {
         .route("/livetv/programs", get(programs).post(posted_programs))
         .route("/livetv/programs/recommended", get(recommended))
         .route("/livetv/programs/{id}", get(program))
-}
-
-/// Recordings and timers: none until recordings on the server.
-fn later_routes() -> Router<Jellyfin> {
-    Router::new()
-        .route("/livetv/recordings", get(none))
-        .route("/livetv/recordings/series", get(none))
-        .route("/livetv/recordings/groups", get(none))
-        .route("/livetv/recordings/folders", get(none))
-        .route("/livetv/timers", get(none))
-        .route("/livetv/seriestimers", get(none))
 }
 
 fn stream_routes() -> Router<Jellyfin> {
@@ -113,11 +104,16 @@ pub(crate) struct LivePlay {
 pub(crate) struct LiveState {
     plays: HashMap<String, LivePlay>,
     order: VecDeque<String>,
-    /// Programs listed lately, and before that: when `programs` is full,
-    /// it's `earlier`, and the earlier ones go.
-    programs: HashMap<Uuid, (Uuid, i64)>,
-    earlier: HashMap<Uuid, (Uuid, i64)>,
+    /// Programs listed lately (channel, start, and the work matched), and
+    /// before that: when `programs` is full, it's `earlier`, and the
+    /// earlier ones go.
+    programs: HashMap<Uuid, Listed>,
+    earlier: HashMap<Uuid, Listed>,
 }
+
+/// A program listed: its channel, its start, and the work it was matched
+/// to.
+type Listed = (Uuid, i64, Option<Uuid>);
 
 impl LiveState {
     fn insert(&mut self, play: LivePlay) {
@@ -182,14 +178,14 @@ impl LiveState {
         }
     }
 
-    fn program_listed(&mut self, id: Uuid, channel: Uuid, start: i64) {
+    fn program_listed(&mut self, id: Uuid, channel: Uuid, start: i64, work: Option<Uuid>) {
         if self.programs.len() >= PROGRAMS_AT_MOST && !self.programs.contains_key(&id) {
             self.earlier = std::mem::take(&mut self.programs);
         }
-        self.programs.insert(id, (channel, start));
+        self.programs.insert(id, (channel, start, work));
     }
 
-    fn program(&self, id: Uuid) -> Option<(Uuid, i64)> {
+    fn program(&self, id: Uuid) -> Option<Listed> {
         self.programs.get(&id).or_else(|| self.earlier.get(&id)).copied()
     }
 }
@@ -203,7 +199,7 @@ impl Jellyfin {
         self
     }
 
-    fn tuning(&self) -> Option<&Tuning> {
+    pub(crate) fn tuning(&self) -> Option<&Tuning> {
         self.inner.tuning.get()
     }
 
@@ -262,7 +258,7 @@ impl Jellyfin {
 }
 
 /// Who's looking, if the caller's profile watches Live TV.
-fn seeing(caller: &Caller) -> Option<Seeing> {
+pub(crate) fn seeing(caller: &Caller) -> Option<Seeing> {
     caller
         .limits
         .live
@@ -270,7 +266,7 @@ fn seeing(caller: &Caller) -> Option<Seeing> {
         .then(|| Seeing { profile: caller.token.profile, groups: caller.limits.live.groups.clone() })
 }
 
-fn failed(err: live::LiveError) -> JfError {
+pub(crate) fn failed(err: live::LiveError) -> JfError {
     tracing::error!("the Jellyfin-compatible API can't read Live TV: {err}");
     JfError::Internal
 }
@@ -298,16 +294,17 @@ pub(crate) fn has_tuning(jellyfin: &Jellyfin) -> bool {
     jellyfin.tuning().is_some()
 }
 
-/// Whether `profile` watches Live TV here, for its user's policy.
-pub(crate) async fn watches_live(jellyfin: &Jellyfin, profile: Uuid, admin: bool) -> bool {
+/// Whether `profile` watches Live TV here, and whether it records, for
+/// its user's policy.
+pub(crate) async fn watches_live(jellyfin: &Jellyfin, profile: Uuid, admin: bool) -> (bool, bool) {
     if jellyfin.tuning().is_none() {
-        return false;
+        return (false, false);
     }
     match jellyfin.inner.seer.effective(profile, admin).await {
-        Ok(effective) => effective.live.watch,
+        Ok(effective) => (effective.live.watch, crate::recordings::may_record(jellyfin, admin, &effective)),
         Err(err) => {
             tracing::warn!("a profile's limits can't be read for its Live TV: {err}");
-            false
+            (false, false)
         }
     }
 }
@@ -382,6 +379,14 @@ pub(crate) struct LiveItem {
     is_live: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     is_premiere: Option<bool>,
+    /// A program's recording, and its rule where that's a series'.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    timer_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    series_timer_id: Option<String>,
+    /// The recording's state, as a timer's (`InProgress` while it records).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    status: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     user_data: Option<LiveUserData>,
     image_tags: BTreeMap<&'static str, String>,
@@ -390,7 +395,8 @@ pub(crate) struct LiveItem {
     current_program: Option<Box<LiveItem>>,
 }
 
-/// A channel's watch state: only whether it's a favorite.
+/// A channel's watch state, only whether it's a favorite; a program's,
+/// its matched work's.
 #[derive(Serialize, Debug, Clone)]
 #[serde(rename_all = "PascalCase")]
 struct LiveUserData {
@@ -437,10 +443,103 @@ fn channel_item(jellyfin: &Jellyfin, channel: &AppChannel, now: Option<LiveItem>
     }
 }
 
-fn program_item(jellyfin: &Jellyfin, program: &AppProgram) -> LiveItem {
+/// What programs carry beside the guide's own: each one's recording the
+/// caller sees, as a timer, and each matched work's picture and watch
+/// state, where the caller sees the work.
+#[derive(Default)]
+pub(crate) struct Extras {
+    marks: HashMap<(Uuid, i64), ProgramMark>,
+    works: HashMap<Uuid, WorkExtras>,
+}
+
+struct WorkExtras {
+    /// The tag of the work's picture, which the program's `Primary` is.
+    primary: Option<String>,
+    data: Option<PeopleData>,
+}
+
+/// The extras of `programs`, for `caller`.
+pub(crate) async fn extras(jellyfin: &Jellyfin, caller: &Caller, programs: &[&AppProgram]) -> JfResult<Extras> {
+    let mut extras = Extras::default();
+    if programs.is_empty() {
+        return Ok(extras);
+    }
+    if let Some(recorder) = crate::recordings::recorder(jellyfin, caller) {
+        let keys: Vec<(Uuid, i64)> = programs.iter().map(|p| (p.channel, p.start)).collect();
+        extras.marks = recorder.recordings.marks(&recorder.asker, &keys).await.map_err(failed)?;
+    }
+    let mut works: Vec<Uuid> = programs.iter().filter_map(|p| p.work).collect();
+    works.sort_unstable();
+    works.dedup();
+    let catalog = &jellyfin.inner.catalog;
+    let mut seen = Vec::with_capacity(works.len());
+    for work in works {
+        if catalog.sees(&caller.limits.access, work).await? {
+            seen.push(work);
+        }
+    }
+    if seen.is_empty() {
+        return Ok(extras);
+    }
+    let posters = catalog.chosen_pictures(&seen, "poster").await?;
+    let thumbs = catalog.chosen_pictures(&seen, "thumb").await?;
+    let parents = catalog.parents(&seen).await?;
+    let mut data = catalog.people_data(caller.token.profile, &seen).await?;
+    for work in seen {
+        // As `/Items/{id}/Images/Primary` serves it: an episode's still
+        // where it has no poster.
+        let episode = parents.get(&work).is_some_and(|(parent, show)| parent != show);
+        let picture = posters.get(&work).or_else(|| if episode { thumbs.get(&work) } else { None });
+        let primary = picture.map(|p| crate::items::tag(&p.hash));
+        extras.works.insert(work, WorkExtras { primary, data: data.remove(&work) });
+    }
+    Ok(extras)
+}
+
+/// A recording's state as Jellyfin's `RecordingStatus`: one moved to
+/// another airing by a conflict still records, `ConflictedOk`; one that
+/// won't is `ConflictedNotOk`.
+pub(crate) fn status(state: RecordingState, moved: bool) -> &'static str {
+    match state {
+        RecordingState::Scheduled if moved => "ConflictedOk",
+        RecordingState::Scheduled => "New",
+        RecordingState::Conflict => "ConflictedNotOk",
+        RecordingState::Recording => "InProgress",
+        RecordingState::Recorded => "Completed",
+        RecordingState::Canceled | RecordingState::Deleted => "Cancelled",
+        RecordingState::Missed | RecordingState::Failed => "Error",
+    }
+}
+
+/// The id of a rule's series timer: a series' or its new episodes'.
+pub(crate) fn series_timer(rule: Option<(Uuid, RuleKind)>) -> Option<String> {
+    rule.filter(|(_, kind)| matches!(kind, RuleKind::Series | RuleKind::New)).map(|(id, _)| hex(id))
+}
+
+fn program_item(jellyfin: &Jellyfin, program: &AppProgram, extras: &Extras) -> LiveItem {
     let id = jellyfin.inner.keys.program(program.channel, program.start);
-    jellyfin.live().program_listed(id, program.channel, program.start);
+    jellyfin.live().program_listed(id, program.channel, program.start, program.work);
     let tag = program.channel_logo.as_deref().map(|v| jellyfin.inner.keys.logo_tag(program.channel, v));
+    let mark = extras.marks.get(&(program.channel, program.start));
+    let work = program.work.and_then(|w| extras.works.get(&w));
+    let mut image_tags = BTreeMap::new();
+    if let Some(primary) = work.and_then(|w| w.primary.clone()) {
+        image_tags.insert("Primary", primary);
+    }
+    let user_data = work.map(|w| {
+        let data = w.data.as_ref();
+        LiveUserData {
+            playback_position_ticks: data
+                .and_then(|d| d.resume)
+                .map(|r| r.position.saturating_mul(TICKS_PER_MS))
+                .unwrap_or(0),
+            play_count: data.map(|d| d.times_watched).unwrap_or(0),
+            is_favorite: false,
+            played: data.is_some_and(|d| d.watched),
+            key: hex(id),
+            item_id: hex(id),
+        }
+    });
     LiveItem {
         name: program.title.clone(),
         server_id: jellyfin.server_id(),
@@ -472,6 +571,49 @@ fn program_item(jellyfin: &Jellyfin, program: &AppProgram) -> LiveItem {
         is_sports: Some(program.sports),
         is_live: Some(program.live),
         is_premiere: Some(program.new),
+        timer_id: mark.map(|m| hex(m.recording)),
+        series_timer_id: mark.and_then(|m| series_timer(m.rule)),
+        status: mark.map(|m| status(m.state, m.moved)),
+        user_data,
+        image_tags,
+        ..LiveItem::default()
+    }
+}
+
+/// A recording's program, as a timer's `ProgramInfo` and a recording
+/// under way: from what the recording kept, so it reads the same once the
+/// guide has moved on.
+pub(crate) fn recording_program(jellyfin: &Jellyfin, view: &RecordingView, rule: Option<RuleKind>) -> LiveItem {
+    let id = jellyfin.inner.keys.program(view.channel, view.program_start);
+    jellyfin.live().program_listed(id, view.channel, view.program_start, view.work);
+    let movie = rule == Some(RuleKind::Movie);
+    let series =
+        !movie && (view.season.is_some() || view.episode.is_some() || rule.is_some_and(|k| k != RuleKind::Program));
+    LiveItem {
+        name: view.title.clone(),
+        server_id: jellyfin.server_id(),
+        id: hex(id),
+        etag: Some(hex(id)),
+        kind: "Program",
+        media_type: "Video",
+        is_folder: false,
+        location_type: Some("Remote"),
+        play_access: Some("Full"),
+        channel_id: Some(hex(view.channel)),
+        channel_name: Some(view.channel_name.clone()),
+        start_date: Some(iso(view.program_start)),
+        end_date: Some(iso(view.program_stop)),
+        run_time_ticks: Some((view.program_stop - view.program_start).max(0).saturating_mul(TICKS_PER_MS)),
+        overview: view.description.clone(),
+        episode_title: view.subtitle.clone(),
+        parent_index_number: view.season,
+        index_number: view.episode,
+        production_year: view.year,
+        is_series: Some(series),
+        is_movie: Some(movie),
+        timer_id: Some(hex(view.id)),
+        series_timer_id: series_timer(view.rule.zip(rule)),
+        status: Some(status(view.state, view.moved_from.is_some())),
         ..LiveItem::default()
     }
 }
@@ -544,24 +686,24 @@ fn kinds(asked: &Asked) -> Vec<Kind> {
 }
 
 /// A request's parameters, from its body (`POST`) or its query.
-struct Asked<'a> {
-    q: &'a Q,
-    body: Option<&'a Body>,
+pub(crate) struct Asked<'a> {
+    pub(crate) q: &'a Q,
+    pub(crate) body: Option<&'a Body>,
 }
 
 impl Asked<'_> {
-    fn value(&self, name: &str) -> Option<&Value> {
+    pub(crate) fn value(&self, name: &str) -> Option<&Value> {
         self.body.and_then(|b| b.get(name))
     }
 
-    fn str(&self, name: &str) -> Option<String> {
+    pub(crate) fn str(&self, name: &str) -> Option<String> {
         match self.value(name) {
             Some(Value::String(s)) if !s.is_empty() => Some(s.clone()),
             _ => self.q.get(name).map(str::to_owned),
         }
     }
 
-    fn list(&self, name: &str) -> Vec<String> {
+    pub(crate) fn list(&self, name: &str) -> Vec<String> {
         match self.value(name) {
             Some(Value::Array(items)) => items.iter().filter_map(Value::as_str).map(str::to_owned).collect(),
             Some(Value::String(s)) => {
@@ -571,32 +713,32 @@ impl Asked<'_> {
         }
     }
 
-    fn flag(&self, name: &str) -> Option<bool> {
+    pub(crate) fn flag(&self, name: &str) -> Option<bool> {
         self.body.and_then(|b| b.flag(name)).or_else(|| self.q.flag(name))
     }
 
-    fn number(&self, name: &str) -> Option<i64> {
+    pub(crate) fn number(&self, name: &str) -> Option<i64> {
         self.body.and_then(|b| b.number(name)).or_else(|| self.q.number(name))
     }
 
     /// A moment, as apps write them (`2026-11-27T10:00:00.000Z`), in ms
     /// since 1970.
-    fn date(&self, name: &str) -> Option<i64> {
+    pub(crate) fn date(&self, name: &str) -> Option<i64> {
         let text = self.str(name)?;
         moment(&text)
     }
 
-    fn offset(&self) -> u32 {
+    pub(crate) fn offset(&self) -> u32 {
         self.number("StartIndex").and_then(|n| u32::try_from(n).ok()).unwrap_or(0)
     }
 
-    fn limit(&self, at_most: u32) -> u32 {
+    pub(crate) fn limit(&self, at_most: u32) -> u32 {
         self.number("Limit").and_then(|n| u32::try_from(n).ok()).filter(|n| *n > 0).unwrap_or(at_most).min(at_most)
     }
 }
 
 /// A moment as apps write it, with its offset or in UTC, in ms since 1970.
-fn moment(text: &str) -> Option<i64> {
+pub(crate) fn moment(text: &str) -> Option<i64> {
     let text = text.trim();
     if let Ok(at) = text.parse::<jiff::Timestamp>() {
         return Some(at.as_millisecond());
@@ -642,11 +784,13 @@ async fn channels(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfR
         let ids: Vec<Uuid> = page.items.iter().map(|c| c.id).collect();
         live.programs_at(&ids, now_ms(&jellyfin)).await.map_err(failed)?
     };
+    let on_now: Vec<&AppProgram> = now.values().collect();
+    let extras = extras(&jellyfin, &caller, &on_now).await?;
     let items: Vec<LiveItem> = page
         .items
         .iter()
         .map(|c| {
-            let on = now.remove(&c.id).map(|p| program_item(&jellyfin, &p));
+            let on = now.remove(&c.id).map(|p| program_item(&jellyfin, &p, &extras));
             channel_item(&jellyfin, c, on)
         })
         .collect();
@@ -660,7 +804,9 @@ async fn seen_channel(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResul
     let live = tuning.live();
     let Some(channel) = live.app_channel(&seeing, id).await.map_err(failed)? else { return Ok(None) };
     let mut now = live.programs_at(&[id], now_ms(jellyfin)).await.map_err(failed)?;
-    let on = now.remove(&id).map(|p| program_item(jellyfin, &p));
+    let on_now: Vec<&AppProgram> = now.values().collect();
+    let extras = extras(jellyfin, caller, &on_now).await?;
+    let on = now.remove(&id).map(|p| program_item(jellyfin, &p, &extras));
     Ok(Some(channel_item(jellyfin, &channel, on)))
 }
 
@@ -681,9 +827,23 @@ async fn channel(
 /// A program the caller sees, by the id it was listed with.
 async fn seen_program(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResult<Option<LiveItem>> {
     let (Some(tuning), Some(seeing)) = (jellyfin.tuning(), seeing(caller)) else { return Ok(None) };
-    let Some((channel, start)) = jellyfin.live().program(id) else { return Ok(None) };
-    let program = tuning.live().app_program(&seeing, channel, start).await.map_err(failed)?;
-    Ok(program.map(|p| program_item(jellyfin, &p)))
+    let Some((channel, start, _)) = jellyfin.live().program(id) else { return Ok(None) };
+    let Some(program) = tuning.live().app_program(&seeing, channel, start).await.map_err(failed)? else {
+        return Ok(None);
+    };
+    let extras = extras(jellyfin, caller, &[&program]).await?;
+    Ok(Some(program_item(jellyfin, &program, &extras)))
+}
+
+/// The work a program listed was matched to, for its pictures: a program's
+/// id opens its work's pictures and nothing else, as a work's does.
+pub(crate) fn program_work(jellyfin: &Jellyfin, id: Uuid) -> Option<Uuid> {
+    jellyfin.live().program(id).and_then(|(_, _, work)| work)
+}
+
+/// The channel and start of a program listed, by its id.
+pub(crate) fn program_airing(jellyfin: &Jellyfin, id: Uuid) -> Option<(Uuid, i64)> {
+    jellyfin.live().program(id).map(|(channel, start, _)| (channel, start))
 }
 
 /// `/LiveTv/Programs/{id}`.
@@ -758,9 +918,12 @@ async fn programs_of(jellyfin: &Jellyfin, caller: &Caller, asked: &Asked<'_>) ->
     let offset = asked.offset();
     let empty = || Ok(Json(QueryResult::new(Vec::new(), 0, usize::try_from(offset).unwrap_or(0))));
     let (Some(tuning), Some(seeing)) = (jellyfin.tuning(), seeing(caller)) else { return empty() };
-    // A recording rule's or a library series' programs: none until
-    // recordings.
-    if asked.str("SeriesTimerId").is_some() || asked.str("LibrarySeriesId").is_some() {
+    // A series timer's programs: those it records.
+    if let Some(rule) = asked.str("SeriesTimerId") {
+        return crate::recordings::programs_of_rule(jellyfin, caller, &rule, offset).await;
+    }
+    // A library series' programs aren't matched here.
+    if asked.str("LibrarySeriesId").is_some() {
         return empty();
     }
     let query = ProgramQuery {
@@ -777,17 +940,20 @@ async fn programs_of(jellyfin: &Jellyfin, caller: &Caller, asked: &Asked<'_>) ->
         offset,
         limit: asked.limit(live::APP_PROGRAMS_AT_MOST),
     };
-    answer_programs(jellyfin, tuning, &seeing, &query).await
+    answer_programs(jellyfin, caller, tuning, &seeing, &query).await
 }
 
 async fn answer_programs(
     jellyfin: &Jellyfin,
+    caller: &Caller,
     tuning: &Tuning,
     seeing: &Seeing,
     query: &ProgramQuery,
 ) -> JfResult<Json<QueryResult<LiveItem>>> {
     let page = tuning.live().app_programs(seeing, query).await.map_err(failed)?;
-    let items: Vec<LiveItem> = page.items.iter().map(|p| program_item(jellyfin, p)).collect();
+    let listed: Vec<&AppProgram> = page.items.iter().collect();
+    let extras = extras(jellyfin, caller, &listed).await?;
+    let items: Vec<LiveItem> = page.items.iter().map(|p| program_item(jellyfin, p, &extras)).collect();
     let total = usize::try_from(page.total).unwrap_or(0);
     Ok(Json(QueryResult::new(items, total, usize::try_from(query.offset).unwrap_or(0))))
 }
@@ -836,12 +1002,7 @@ async fn recommended(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> 
             .min(live::APP_CHANNELS_AT_MOST),
         ..ProgramQuery::default()
     };
-    answer_programs(&jellyfin, tuning, &seeing, &query).await
-}
-
-/// Recordings, timers and recording rules: none yet.
-async fn none(_caller: Caller) -> Json<QueryResult<()>> {
-    Json(QueryResult::new(Vec::new(), 0, 0))
+    answer_programs(&jellyfin, &caller, tuning, &seeing, &query).await
 }
 
 /// A channel's logo, for `/Items/{id}/Images/Primary`; `None` when `id`
@@ -1440,14 +1601,14 @@ mod tests {
         assert_eq!(state.order.len(), LIVE_PLAYS_AT_MOST);
         let program = |n: usize| Uuid::from_u128(n as u128);
         for n in 0..PROGRAMS_AT_MOST {
-            state.program_listed(program(n), Uuid::from_u128(2), 0);
+            state.program_listed(program(n), Uuid::from_u128(2), 0, None);
         }
         // The first listed again: kept while the rest go.
-        state.program_listed(program(0), Uuid::from_u128(2), 0);
+        state.program_listed(program(0), Uuid::from_u128(2), 0, None);
         for n in PROGRAMS_AT_MOST..PROGRAMS_AT_MOST * 2 + 5 {
-            state.program_listed(program(n), Uuid::from_u128(2), 0);
+            state.program_listed(program(n), Uuid::from_u128(2), 0, None);
             if n == PROGRAMS_AT_MOST {
-                state.program_listed(program(0), Uuid::from_u128(2), 0);
+                state.program_listed(program(0), Uuid::from_u128(2), 0, None);
             }
         }
         assert!(state.programs.len() + state.earlier.len() <= PROGRAMS_AT_MOST * 2);

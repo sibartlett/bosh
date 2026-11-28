@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT r.id AS \"id: Uuid\", r.channel_id AS \"channel: Uuid\", r.start, c.name AS \"name?: String\"\n               FROM live_rules r LEFT JOIN live_channels c ON c.id = r.channel_id\n               WHERE (?1 OR r.profile_id = ?2)",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_rules",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "channel: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_rules",
+            "name": "channel_id"
+          }
+        }
+      },
+      {
+        "name": "start",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_rules",
+            "name": "start"
+          }
+        }
+      },
+      {
+        "name": "name?: String",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "d3d136a71947701a423933d7d35507de91c366b594132c8e086049305dcbf187"
+}
