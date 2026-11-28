@@ -4,13 +4,26 @@ name: Server
 # (specs/practices.md#ci): formatting, lints, licenses and the crates'
 # boundaries once, the tests on each platform.
 #
-# While the repository is private, to save Actions minutes: pull requests
-# only, not pushes to main, and macOS only when run by hand (Actions ->
-# Server -> Run workflow), since the work is checked on a Mac before each
-# pull request. Pushes to main and macOS on pull requests come back when
-# the repository goes public, in phase 1d (PLAN.md).
+# On pull requests and on pushes to main that change the crates, macOS
+# included, and by hand (Actions -> Server -> Run workflow).
 on:
   pull_request:
+    paths:
+      - crates/**
+      - .sqlx/**
+      - tools/**
+      - Cargo.toml
+      - Cargo.lock
+      - rust-toolchain.toml
+      - rustfmt.toml
+      - clippy.toml
+      - deny.toml
+      - scripts/check-boundaries.mjs
+      - scripts/test-watchdog.mjs
+      - package.json
+      - .github/workflows/server.yml
+  push:
+    branches: [main]
     paths:
       - crates/**
       - .sqlx/**
@@ -31,8 +44,10 @@ permissions:
   contents: read
 
 concurrency:
-  # A new push to a pull request replaces its running checks.
-  group: server-${{ github.ref }}
+  # A new push to a pull request replaces its running checks. Every other
+  # run (pushes to main, by hand) has a group of its own, so none is
+  # canceled, nor dropped from the queue behind a newer one.
+  group: server-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -78,9 +93,10 @@ jobs:
           - { name: linux-arm64, os: ubuntu-24.04-arm }
           - { name: windows-x86_64, os: windows-latest }
           - { name: windows-arm64, os: windows-11-arm }
+          - { name: macos-arm64, os: macos-latest, timeout: 30 }
     runs-on: ${{ matrix.os }}
     # Windows x86_64 takes 21 to 27 minutes, most of it building.
-    timeout-minutes: 45
+    timeout-minutes: ${{ matrix.timeout || 45 }}
     steps:
       # The x86_64 runner's disk filled while the cache was saved; the
       # SDKs it comes with that Bosh doesn't use free about 25 GB.
@@ -101,19 +117,3 @@ jobs:
       # it that hadn't finished, rather than holding the job to its limit.
       - run: node scripts/test-watchdog.mjs --minutes 10 --locked
 
-  # Its own job, as a matrix entry can't depend on how the run started.
-  test-macos:
-    name: Tests (macos-arm64)
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: macos-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
-        with:
-          toolchain: stable
-      - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: node scripts/test-watchdog.mjs --minutes 10 --locked

@@ -16,9 +16,9 @@ Run workflow):
 | `ghcr.io/<owner>/bosh:main` | The latest published from `main` |
 | `ghcr.io/<owner>/bosh:sha-<commit>` | One commit's |
 
-While the repository is private, so is the image: sign in to the registry
-first with a GitHub token that has only `read:packages`
-(`docker login ghcr.io`). On a Synology, in Container Manager: Registry →
+GitHub keeps a package's visibility apart from its repository's. While
+the image's package is private, sign in to the registry first with a
+GitHub token that has only `read:packages` (`docker login ghcr.io`). On a Synology, in Container Manager: Registry →
 Settings → Add, with `https://ghcr.io`, your GitHub name and that token.
 
 Release tags (`:0.1.0`, `:0.1`, `:latest`) come with the first release, in
