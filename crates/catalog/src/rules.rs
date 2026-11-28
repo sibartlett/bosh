@@ -847,6 +847,7 @@ impl Catalog {
             // rule and profile (so pages and rows agree), then the rule's
             // limit.
             let mut page = self.query_works(access, &query).await?;
+            // By the UTC day: the server keeps no time zone of its own.
             let day = crate::now_ms(&self.context).div_euclid(86_400_000);
             shuffle(&mut page.items, seed(&rule.to_json().to_string(), profile, day));
             page.items.truncate(usize::try_from(cap).unwrap_or(usize::MAX));
@@ -1229,12 +1230,8 @@ impl Evaluation<'_> {
                         WHEN 'title' THEN w.title
                         WHEN 'content_rating' THEN COALESCE(w.content_rating,
                                                             (SELECT s.content_rating FROM works s WHERE s.id = w.root_id))
-                        WHEN 'released' THEN COALESCE(
-                            -- A show by its newest episode here (catalog.md#built-in-collections).
-                            CASE WHEN w.kind = 'show' THEN (SELECT MAX(e.date) FROM works e
-                                                            WHERE e.root_id = w.id AND e.kind = 'episode'
-                                                              AND EXISTS (SELECT 1 FROM copies c WHERE c.work_id = e.id)) END,
-                            w.date, CASE WHEN w.year IS NOT NULL THEN printf('%04d-01-01', w.year) END)
+                        WHEN 'released' THEN COALESCE(w.date, CASE WHEN w.year IS NOT NULL
+                                                                   THEN printf('%04d-01-01', w.year) END)
                         WHEN 'edition' THEN (SELECT group_concat(lower(c.edition), char(10)) FROM copies c
                                              WHERE c.work_id = w.id AND c.edition IS NOT NULL)
                         WHEN 'watch_state' THEN CASE WHEN w.kind = 'show' THEN (

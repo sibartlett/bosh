@@ -13552,7 +13552,7 @@
         "tags": [
           "playlists"
         ],
-        "summary": "The signed-in profile's playlists, the latest changed first.",
+        "summary": "The signed-in profile's playlists, by name.",
         "operationId": "list_playlists",
         "responses": {
           "200": {
@@ -27109,7 +27109,7 @@
             "items": {
               "$ref": "#/components/schemas/PlaylistInfo"
             },
-            "description": "The latest changed first."
+            "description": "By name."
           }
         }
       },

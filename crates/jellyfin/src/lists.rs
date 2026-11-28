@@ -90,13 +90,20 @@ async fn shown(
 }
 
 /// The box set `id`, if the caller sees it: in a library it sees, as
-/// [`shown`] says.
+/// [`shown`] says, or any but a built-in one for an administrator.
 async fn box_set(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResult<Option<(Collection, i64, Option<Uuid>)>> {
     let catalog = &jellyfin.inner.catalog;
     let Some(collection) = catalog.collection(id).await? else { return Ok(None) };
     let seen = crate::items::libraries(jellyfin, caller).await?.iter().any(|l| l.id == collection.library);
-    if !seen {
+    if !seen || collection.builtin.is_some() {
         return Ok(None);
+    }
+    // An administrator opens an empty one too, as just made by `POST /Collections`.
+    if caller.token.role.is_admin() {
+        let access = &caller.limits.access;
+        let (first, count) =
+            jellyfin.inner.catalog.collection_works(access, caller.token.profile, &collection, None, 0, 1).await?;
+        return Ok(Some((collection, count, first.first().copied())));
     }
     shown(jellyfin, caller, collection).await
 }
@@ -235,8 +242,10 @@ pub(crate) async fn items(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfResu
     let only_lists = !asked.is_empty() && asked.iter().all(|t| t == "boxset" || t == "playlist");
     // A library's Collections tab asks with the library as `ParentId`.
     let library = match parent {
-        Some(parent) => crate::items::libraries(jellyfin, caller).await?.iter().find(|l| l.id == parent).map(|l| l.id),
-        None => None,
+        Some(parent) if only_lists && q.list("Ids").is_empty() => {
+            crate::items::libraries(jellyfin, caller).await?.iter().find(|l| l.id == parent).map(|l| l.id)
+        }
+        _ => None,
     };
     if q.list("Ids").is_empty() && (parent.is_none() || library.is_some()) && only_lists {
         let mut items = Vec::new();
@@ -518,9 +527,6 @@ async fn update_playlist(
     }
     let catalog = &jellyfin.inner.catalog;
     let access = &caller.limits.access;
-    if let Some(name) = body.str("Name") {
-        catalog.change_playlist(access, caller.token.profile, playlist.id, Some(name), None).await.map_err(refused)?;
-    }
     if let Some(serde_json::Value::Array(ids)) = body.get("Ids") {
         let works: Vec<Uuid> = ids.iter().filter_map(|v| v.as_str().and_then(parse)).collect();
         if playlist.rule.is_some() {
@@ -532,6 +538,9 @@ async fn update_playlist(
             .replace_playlist_entries(access, caller.token.profile, playlist.id, &old, &works)
             .await
             .map_err(refused)?;
+    }
+    if let Some(name) = body.str("Name") {
+        catalog.change_playlist(access, caller.token.profile, playlist.id, Some(name), None).await.map_err(refused)?;
     }
     Ok(StatusCode::NO_CONTENT)
 }

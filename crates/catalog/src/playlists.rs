@@ -288,7 +288,7 @@ impl Catalog {
         replaced: &[Uuid],
         works: &[Uuid],
     ) -> Result<Option<Vec<PlaylistEntry>>, CatalogError> {
-        if works.len() > ADDED_AT_MOST {
+        if works.len() > ENTRIES_AT_MOST {
             return Err(invalid("works", "catalog.playlists.tooManyEntries"));
         }
         let fit = self.playable(access, works).await?;

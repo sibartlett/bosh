@@ -593,9 +593,10 @@ impl Catalog {
             (Some(rule), Some(None)) => {
                 let at_most = u32::try_from(CHANGED_AT_MOST).unwrap_or(u32::MAX);
                 let scope = RuleScope::Library(before.library);
-                let found = self
-                    .evaluate_rule(&Access::everything(), change.by.unwrap_or_default(), rule, scope, 0, at_most)
-                    .await?;
+                // Kept in the order it was shown in.
+                let order = sort_order(&before.sort);
+                let by = change.by.unwrap_or_default();
+                let found = self.evaluate_rule_in(&Access::everything(), by, rule, scope, order, 0, at_most).await?;
                 if found.total > i64::from(at_most) {
                     return Err(invalid("rule", "catalog.collections.tooManyToKeep"));
                 }
@@ -824,12 +825,7 @@ impl Catalog {
     ) -> Result<(Vec<Uuid>, i64), CatalogError> {
         if let Some(rule) = &collection.rule {
             // The order asked, else the collection's own, else the rule's.
-            let order = match sort.unwrap_or(&collection.sort) {
-                "release" => Some(("released", false)),
-                "title" => Some(("title", false)),
-                "added" => Some(("added", true)),
-                _ => None,
-            };
+            let order = sort_order(sort.unwrap_or(&collection.sort));
             let scope = RuleScope::Library(collection.library);
             let RuleFound { items, total } =
                 self.evaluate_rule_in(access, profile, rule, scope, order, offset, limit).await?;
@@ -1160,6 +1156,17 @@ pub(crate) async fn search_name(tx: &mut Tx, id: Uuid, title: &str) -> Result<()
         .execute(&mut **tx)
         .await?;
     Ok(())
+}
+
+/// A collection's saved sort as a rule order (field, descending); `None`
+/// keeps the rule's own.
+fn sort_order(sort: &str) -> Option<(&'static str, bool)> {
+    match sort {
+        "release" => Some(("released", false)),
+        "title" => Some(("title", false)),
+        "added" => Some(("added", true)),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
