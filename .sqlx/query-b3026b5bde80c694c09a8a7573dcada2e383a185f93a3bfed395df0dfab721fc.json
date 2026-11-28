@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE work_states SET last_watched = ?3, seq = ?4 WHERE profile_id = ?1 AND work_id = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "b3026b5bde80c694c09a8a7573dcada2e383a185f93a3bfed395df0dfab721fc"
+}

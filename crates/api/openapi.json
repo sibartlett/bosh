@@ -17274,6 +17274,13 @@
             "description": "Its runtime in minutes, where matching asked for it.",
             "minimum": 0
           },
+          "runtime_agrees": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether that runtime is near the copy's, where both were known when\nmatching decided: one that isn't was ruled out by it, whatever else\nit has (its votes, say)."
+          },
           "same_title": {
             "type": "boolean",
             "description": "Its title, or original title, is the one searched for, folded for\ncase, accents, punctuation and articles."
