@@ -21,6 +21,13 @@ export interface Opened {
   replaces?: string;
   entry?: string;
   autoplayed?: boolean;
+  /**
+   * Played from a playlist or a collection (or a show), whose next titles
+   * the queue carries on with: its kind, id, and this title's place in it.
+   */
+  from?: { kind: "show" | "playlist" | "collection"; id: string; at?: number };
+  /** Titles to put in Up next once it plays, in order: a list shuffled. */
+  then?: string[];
 }
 
 /** The work playing, what opened it, and which opening this is: a new one starts afresh. */
@@ -58,6 +65,8 @@ function choosesOther(opened: Opened | null, was: Opened | Choice | null): boole
   if (!opened) return false;
   // An entry of the queue plays anew, even what plays now.
   if (typeof opened.start_ms === "number" || typeof opened.entry === "string") return true;
+  // Played from a collection or a playlist: the queue follows it, or a shuffled list's rest.
+  if (opened.from || opened.then?.length) return true;
   return (["copy", "audio", "subtitles"] as const).some((key) => opened[key] !== undefined && opened[key] !== was?.[key]);
 }
 

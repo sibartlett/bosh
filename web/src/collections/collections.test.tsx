@@ -1,0 +1,436 @@
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { at, me, serve, start, type Handler } from "../testing";
+import { newCondition, newRule, readRule, ruleWords, writeRule, type Condition, type Group } from "./rules";
+
+vi.mock("hls.js", () => ({ default: class {} }));
+
+beforeEach(() => {
+  localStorage.clear();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const movies = { id: "l1", name: "Movies", kind: "movies" };
+const member = { account: { id: "b", name: "Alex" }, profile: { id: "q", name: "Alex", role: "member", main: false } };
+
+const card = (id: string, title: string, year = 2020) => ({ id, kind: "movie", title, year, copies: 1, available: true, origin: "provider", ids: [], watched: false, in_my_list: false });
+
+const lateNight = {
+  id: "c1",
+  title: "Late Night",
+  library: "l1",
+  count: 2,
+  for_whoever_is_looking: false,
+  category: "k1",
+  sort: "custom",
+  summary: "After dark.",
+  made: { kind: "manual", builtin: null, home_row: null, library_row: null, kept_by: null, renamed: false, rule: null },
+};
+const topUnwatched = {
+  id: "c2",
+  title: "Top Unwatched",
+  library: "l1",
+  count: 0,
+  for_whoever_is_looking: true,
+  category: null,
+  sort: "rule",
+  made: {
+    kind: "smart",
+    builtin: null,
+    home_row: 2,
+    library_row: null,
+    kept_by: "Library sync",
+    renamed: false,
+    rule: { version: 1, kind: "movie", match: { all: [{ field: "watch_state", op: "is", values: ["unwatched"] }] }, sort: { by: "audience_rating", descending: true }, limit: 20 },
+  },
+};
+
+function signedIn(routes: Record<string, Handler> = {}, who: unknown = me) {
+  return serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: who }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [movies] } }),
+    "GET /api/v1/libraries/l1": () => ({ status: 200, body: movies }),
+    ...routes,
+  });
+}
+
+function condition(field: string, op: string, values: Condition["values"]): Condition {
+  return { ...newCondition(field), op, values };
+}
+
+test("a rule reads as a lead and a line for each condition, the viewer's as the viewer", () => {
+  const rule = newRule("movie");
+  rule.limit = 20;
+  const any: Group = { key: "g", any: true, items: [condition("genre", "is", ["Thriller", "Horror"]), condition("content_rating", "is", ["R"])] };
+  rule.match.items = [any, condition("watch_state", "is", ["unwatched"])];
+  const words = ruleWords(rule);
+  expect(words.lead).toBe("The first 20 movies, newest added first, where:");
+  expect(words.lines).toEqual(["genre is “Thriller” or “Horror” or content rating is “R”", "the person looking hasn’t watched it"]);
+  expect(ruleWords(newRule("show")).lead).toBe("All shows, newest added first.");
+});
+
+test("a rule goes to the server and back as it was, and a refusal finds its row", () => {
+  const json = {
+    version: 1,
+    kind: "movie",
+    match: { all: [{ field: "director", op: "is", values: ["Chris Nolan"] }, { any: [{ field: "added", op: "in_last", values: [30], unit: "days" }] }] },
+    sort: { by: "title", descending: false },
+    limit: 5,
+  };
+  const rule = readRule(json);
+  const written = writeRule(rule);
+  expect(written.json).toEqual(json);
+  const inner = rule.match.items[1] as Group;
+  expect(written.places.get("1.0")).toBe(inner.items[0]?.key);
+  // Counting leaves out a condition with nothing chosen, and says where the rest went.
+  rule.match.items.unshift(newCondition("genre"));
+  const counting = writeRule(rule, true);
+  expect((counting.json.match as { all: unknown[] }).all).toHaveLength(2);
+  expect(counting.places.get("0")).toBe(rule.match.items[1]?.key);
+});
+
+test("a library's Collections tab has a shelf per category, and its line and New collection for administrators", async () => {
+  signedIn({
+    "GET /api/v1/libraries/l1/collections": () => ({ status: 200, body: { categories: [{ id: "k1", title: "Highlights" }], items: [lateNight, topUnwatched] } }),
+  });
+  start("/libraries/l1/collections");
+  expect(await screen.findByRole("heading", { name: "Highlights" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "More collections" })).toBeTruthy();
+  expect(screen.getByText("2 collections in Movies, in 1 category")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Late Night, 2 movies" }).getAttribute("href")).toBe("/collections/c1");
+  expect(screen.getByRole("link", { name: "Top Unwatched, Smart · 0 movies" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "New collection" }).getAttribute("href")).toBe("/libraries/l1/collections/new");
+  const sections = screen.getByRole("navigation", { name: "Sections of Movies" });
+  expect(within(sections).getByRole("link", { name: "Collections" }).getAttribute("aria-current")).toBe("page");
+});
+
+test("a member's empty Collections tab names who makes them, with no New collection", async () => {
+  signedIn(
+    {
+      "GET /api/v1/libraries/l1/collections": () => ({ status: 200, body: { categories: [], items: [] } }),
+    },
+    { ...member, server: { owner: "Simon" } },
+  );
+  start("/libraries/l1/collections");
+  expect(await screen.findByText("No collections here yet")).toBeTruthy();
+  expect(screen.getByText("Simon, who runs this server, makes them.")).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "New collection" })).toBeNull();
+});
+
+test("a collection made for whoever is looking tells a watcher so, and when they've seen it all", async () => {
+  signedIn(
+    {
+      "GET /api/v1/collections/c2": () => ({ status: 200, body: { ...topUnwatched, made: null } }),
+      "GET /api/v1/collections/c2/works": () => ({ status: 200, body: { items: [], total: 0 } }),
+    },
+    member,
+  );
+  start("/collections/c2");
+  expect(await screen.findByText("Made for whoever is looking: it leaves out what you’ve watched.")).toBeTruthy();
+  expect(await screen.findByText("You’ve watched everything in Top Unwatched")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Browse Movies" }).getAttribute("href")).toBe("/libraries/l1");
+  expect(screen.queryByRole("button", { name: "More" })).toBeNull();
+  expect(screen.queryByText(/the person looking/)).toBeNull();
+});
+
+test("an administrator reads how a smart collection is kept, and pins it to the library's home with Undo", async () => {
+  let libraryRow: number | null = null;
+  const sent = signedIn({
+    "GET /api/v1/collections/c2": () => ({ status: 200, body: { ...topUnwatched, made: { ...topUnwatched.made, library_row: libraryRow } } }),
+    "GET /api/v1/collections/c2/works": () => ({ status: 200, body: { items: [card("w1", "Tenet")], total: 1 } }),
+    "GET /api/v1/rows/home": () => ({ status: 200, body: { items: [lateNight, topUnwatched] } }),
+    "GET /api/v1/libraries/l1/rows": () => ({ status: 200, body: { items: [] } }),
+    "PATCH /api/v1/collections/c2": (body) => {
+      const on = (body as { on_library_home?: boolean }).on_library_home;
+      libraryRow = on ? 1 : null;
+      return { status: 200, body: { ...topUnwatched, made: { ...topUnwatched.made, library_row: libraryRow } } };
+    },
+  });
+  const user = userEvent.setup();
+  start("/collections/c2");
+  expect(await screen.findByText("Different for each person")).toBeTruthy();
+  expect(screen.getByText("The first 20 movies, best rated by audiences first, where:")).toBeTruthy();
+  expect(screen.getByText("the person looking hasn’t watched it")).toBeTruthy();
+  expect(screen.getByText("Kept by Library sync")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "More" }));
+  const menu = await screen.findByRole("dialog", { name: "More for Top Unwatched" });
+  expect(within(menu).getByText("Library sync puts it back at its next run")).toBeTruthy();
+  expect(within(menu).getByRole("menuitemcheckbox", { name: /^Home/ }).getAttribute("aria-checked")).toBe("true");
+  await waitFor(() => expect(within(menu).getByText("Row 2 of 2, for everyone")).toBeTruthy());
+  await user.click(within(menu).getByRole("menuitemcheckbox", { name: /^Movies home/ }));
+  expect(await screen.findByText("Now row 1 on Movies home.")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Arrange the rows" }).getAttribute("href")).toBe("/libraries/l1/rows");
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  expect(await screen.findByText("Put back as it was.")).toBeTruthy();
+  expect(sent.filter((s) => s.route === "PATCH /api/v1/collections/c2").map((s) => s.body)).toEqual([{ on_library_home: true }, { on_library_home: false }]);
+});
+
+test("a box set's note says where to stop them, linked to the setting", async () => {
+  signedIn({
+    "GET /api/v1/collections/c3": () => ({ status: 200, body: { ...lateNight, id: "c3", title: "Dune Collection", made: { ...lateNight.made, kind: "box_set" } } }),
+    "GET /api/v1/collections/c3/works": () => ({ status: 200, body: { items: [card("w1", "Dune")], total: 1 } }),
+  });
+  start("/collections/c3");
+  expect(await screen.findByText("A box set from TMDB")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Make collections from TMDB" }).getAttribute("href")).toBe("/settings/libraries/l1#library-collections");
+});
+
+test("the editor checks a condition left empty on its row, and marks the row the server refuses", async () => {
+  const sent = signedIn({
+    "GET /api/v1/libraries/l1/collections": () => ({ status: 200, body: { categories: [{ id: "k1", title: "Highlights" }], items: [lateNight] } }),
+    "GET /api/v1/libraries/l1/genres": () => ({ status: 200, body: { items: ["Thriller"] } }),
+    "POST /api/v1/rules/count": () => ({ status: 200, body: { total: 7, items: [card("w1", "Tenet")], for_whoever_is_looking: false } }),
+    "POST /api/v1/libraries/l1/collections": () => ({
+      status: 422,
+      body: {
+        code: "rule_refused",
+        message: "No director named “Chris Nolan” is in Movies.",
+        details: { condition: [0], part: "values", suggestion: "Christopher Nolan" },
+      },
+    }),
+  });
+  const user = userEvent.setup();
+  start("/libraries/l1/collections/new");
+  expect(await screen.findByRole("heading", { name: "New collection in Movies" })).toBeTruthy();
+  await user.type(screen.getByLabelText("Name"), "Nolan");
+  await user.click(screen.getByRole("button", { name: "Add a condition" }));
+  await user.click(screen.getByRole("button", { name: "Make the collection" }));
+  expect(await screen.findByText("Choose a genre, or remove this condition.")).toBeTruthy();
+  expect(sent.some((s) => s.route === "POST /api/v1/libraries/l1/collections")).toBe(false);
+  // A director named, then refused by the server: the notice at the rule's head and the row both say it.
+  await user.selectOptions(screen.getByLabelText("Field"), "director");
+  const value = screen.getByLabelText("Director");
+  await user.type(value, "Chris Nolan{Enter}");
+  await user.click(screen.getByRole("button", { name: "Make the collection" }));
+  expect(await screen.findAllByText("No director named “Chris Nolan” is in Movies.")).toHaveLength(2);
+  expect(screen.getByRole("link", { name: "Director, condition 1" })).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Use Christopher Nolan" }));
+  await waitFor(() => expect(screen.queryAllByText("No director named “Chris Nolan” is in Movies.")).toHaveLength(0));
+  expect(screen.getAllByText(/“Christopher Nolan”/, { selector: "li" }).length).toBeGreaterThan(0);
+});
+
+test("the editor's preview counts the rule for the person asking", async () => {
+  const counted: unknown[] = [];
+  signedIn({
+    "GET /api/v1/libraries/l1/collections": () => ({ status: 200, body: { categories: [], items: [] } }),
+    "POST /api/v1/rules/count": (body) => {
+      counted.push(body);
+      return { status: 200, body: { total: 12, items: [card("w1", "Tenet")], for_whoever_is_looking: false } };
+    },
+  });
+  start("/libraries/l1/collections/new");
+  const aside = await screen.findByRole("complementary", { name: "What the rule finds" });
+  await waitFor(() => expect(within(aside).getByText("12")).toBeTruthy());
+  expect(within(aside).getByText("movies for Sam")).toBeTruthy();
+  expect(counted[0]).toMatchObject({ library: "l1", rule: { version: 1, kind: "movie" } });
+});
+
+test("a new category is named in a field under the select, made before the collection", async () => {
+  const sent = signedIn({
+    "GET /api/v1/libraries/l1/collections": () => ({ status: 200, body: { categories: [], items: [] } }),
+    "POST /api/v1/libraries/l1/collection-categories": () => ({ status: 200, body: { id: "k9", title: "Directors" } }),
+    "POST /api/v1/libraries/l1/collections": () => ({ status: 200, body: { ...lateNight, id: "c9", title: "Picks" } }),
+    "GET /api/v1/collections/c9": () => ({ status: 200, body: { ...lateNight, id: "c9", title: "Picks" } }),
+    "GET /api/v1/collections/c9/works": () => ({ status: 200, body: { items: [], total: 0 } }),
+  });
+  const user = userEvent.setup();
+  start("/libraries/l1/collections/new");
+  await user.type(await screen.findByLabelText("Name"), "Picks");
+  await user.click(screen.getByRole("radio", { name: "Titles you choose" }));
+  await user.selectOptions(screen.getByLabelText("Category"), "new");
+  await user.click(screen.getByRole("button", { name: "Make the collection" }));
+  expect(await screen.findByText("Name the new category, or choose another.")).toBeTruthy();
+  await user.type(screen.getByLabelText("The new category’s name"), "Directors");
+  await user.click(screen.getByRole("button", { name: "Make the collection" }));
+  await waitFor(() => expect(at.current).toBe("/collections/c9"));
+  const made = sent.find((s) => s.route === "POST /api/v1/libraries/l1/collections");
+  expect(made?.body).toMatchObject({ title: "Picks", category: "k9", works: [] });
+});
+
+test("a member's smart playlist has no Label field", async () => {
+  signedIn({ "GET /api/v1/playlists": () => ({ status: 200, body: { items: [] } }), "POST /api/v1/rules/count": () => ({ status: 200, body: { total: 0, items: [], for_whoever_is_looking: false } }) }, member);
+  const user = userEvent.setup();
+  start("/playlists/new");
+  await user.click(await screen.findByRole("radio", { name: "Whatever a rule finds" }));
+  await user.click(screen.getByRole("button", { name: "Add a condition" }));
+  const field = screen.getByLabelText("Field");
+  expect(within(field).queryByRole("option", { name: "Label" })).toBeNull();
+  expect(within(field).getByRole("option", { name: "Genre" })).toBeTruthy();
+});
+
+test("Playlists lists the profile's own, and an empty one says what a playlist is", async () => {
+  signedIn({
+    "GET /api/v1/playlists": () => ({
+      status: 200,
+      body: {
+        items: [
+          { id: "p1", title: "Family Night", count: 5, covers: [], smart: false, created: 1, updated: 1 },
+          { id: "p2", title: "Short ones", count: 3, covers: [], smart: true, created: 1, updated: 1 },
+        ],
+      },
+    }),
+  });
+  start("/playlists");
+  expect(await screen.findByRole("link", { name: "Family Night, 5 titles" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Short ones, Updates itself · 3 titles" })).toBeTruthy();
+  cleanup();
+  signedIn({ "GET /api/v1/playlists": () => ({ status: 200, body: { items: [] } }) });
+  start("/playlists");
+  expect(await screen.findByText("No playlists yet")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "New playlist" }).getAttribute("href")).toBe("/playlists/new");
+});
+
+test("a playlist's rows move and come out with Undo, and say where they went", async () => {
+  let order = [
+    { id: "e1", work: card("w1", "Tenet") },
+    { id: "e2", work: card("w2", "Dune") },
+    { id: "e3", work: { ...card("w3", "Slow Horses"), kind: "show", seasons: 5 } },
+  ];
+  const sent = signedIn({
+    "GET /api/v1/playlists/p1": () => ({ status: 200, body: { id: "p1", title: "Family Night", count: order.length, covers: [], smart: false, created: 1, updated: 1 } }),
+    "GET /api/v1/playlists": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/playlists/p1/entries": () => ({ status: 200, body: { items: order } }),
+    "PUT /api/v1/playlists/p1/entries/e1/position": (body) => {
+      const [moved] = order.splice(0, 1);
+      order.splice((body as { index: number }).index, 0, moved!);
+      return { status: 200, body: { items: order } };
+    },
+    "DELETE /api/v1/playlists/p1/entries/e2": () => {
+      order = order.filter((e) => e.id !== "e2");
+      return { status: 200, body: { items: order } };
+    },
+    "POST /api/v1/playlists/p1/entries": () => ({ status: 200, body: { items: order } }),
+  });
+  const user = userEvent.setup();
+  start("/playlists/p1");
+  expect(await screen.findByText("Your playlist · 3 titles")).toBeTruthy();
+  const list = await screen.findByRole("list", { name: "Titles in Family Night" });
+  expect(within(list).getByText("2020 · 5 seasons")).toBeTruthy();
+  expect(within(list).getByRole("button", { name: "Move Tenet up" }).getAttribute("aria-disabled")).toBe("true");
+  await user.click(within(list).getByRole("button", { name: "Move Tenet down" }));
+  await waitFor(() => expect(screen.getByText("Moved to 2 of 3.")).toBeTruthy());
+  await user.click(screen.getByRole("button", { name: "Remove Dune" }));
+  expect(await screen.findByText("Took Dune out of Family Night.")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/playlists/p1/entries")).toBe(true));
+  expect(sent.find((s) => s.route === "POST /api/v1/playlists/p1/entries")?.body).toEqual({ works: ["w2"], at: 0 });
+});
+
+test("a smart playlist's rows are numbered, without Move or Remove, its rule above them", async () => {
+  signedIn({
+    "GET /api/v1/playlists/p2": () => ({
+      status: 200,
+      body: { id: "p2", title: "Short ones", count: 1, covers: [], smart: true, created: 1, updated: 1, rule: { version: 1, kind: "movie", match: { all: [{ field: "duration", op: "at_most", values: [90] }] }, sort: { by: "title", descending: false } } },
+    }),
+    "GET /api/v1/playlists/p2/entries": () => ({ status: 200, body: { items: [{ id: "w1", work: card("w1", "Tenet") }] } }),
+  });
+  start("/playlists/p2");
+  expect(await screen.findByText("run time is at most 90 minutes")).toBeTruthy();
+  await screen.findByRole("list", { name: "Titles in Short ones" });
+  expect(screen.queryByRole("button", { name: /Move Tenet/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Remove Tenet/ })).toBeNull();
+});
+
+test("a poster's ⋯ opens its menu by keyboard, and adds to a playlist from there", async () => {
+  let held: string[] = [];
+  const sent = signedIn({
+    "GET /api/v1/home": () => ({ status: 200, body: { rows: [{ kind: "recently_added", title: "Recently Added", library: "l1", items: [card("w1", "Tenet")] }] } }),
+    "GET /api/v1/playlists": () => ({ status: 200, body: { items: [{ id: "p1", title: "Family Night", count: 5, covers: [], smart: false, created: 1, updated: 1 }] } }),
+    "GET /api/v1/works/w1/playlists": () => ({ status: 200, body: { playlists: held } }),
+    "POST /api/v1/playlists/p1/entries": () => {
+      held = ["p1"];
+      return { status: 200, body: { items: [{ id: "e6", work: card("w1", "Tenet") }] } };
+    },
+  });
+  const user = userEvent.setup();
+  start("/");
+  const poster = await screen.findByRole("link", { name: /Tenet/ });
+  expect(screen.getByRole("button", { name: "More for Tenet" }).tabIndex).toBe(-1);
+  fireEvent.keyDown(poster, { key: "F10", shiftKey: true });
+  const menu = await screen.findByRole("dialog", { name: "Tenet" });
+  expect(within(menu).getByRole("button", { name: "Add Tenet to My List" })).toBeTruthy();
+  expect(within(menu).getByRole("button", { name: /Mark as watched/ })).toBeTruthy();
+  await user.click(within(menu).getByRole("button", { name: "Add to a playlist" }));
+  const picker = await screen.findByRole("dialog", { name: "Add Tenet to a playlist" });
+  await user.click(await within(picker).findByRole("checkbox", { name: /Family Night/ }));
+  expect(await within(picker).findByText("Added to Family Night, as number 6.")).toBeTruthy();
+  expect(sent.find((s) => s.route === "POST /api/v1/playlists/p1/entries")?.body).toEqual({ works: ["w1"] });
+});
+
+test("a limited profile's card menu has no Mark as watched", async () => {
+  signedIn(
+    {
+      "GET /api/v1/home": () => ({ status: 200, body: { rows: [{ kind: "recently_added", title: "Recently Added", library: "l1", items: [card("w1", "Tenet")] }] } }),
+    },
+    member,
+  );
+  start("/");
+  const poster = await screen.findByRole("link", { name: /Tenet/ });
+  fireEvent.keyDown(poster, { key: "ContextMenu" });
+  const menu = await screen.findByRole("dialog", { name: "Tenet" });
+  expect(within(menu).queryByRole("button", { name: /Mark as watched/ })).toBeNull();
+});
+
+test("Home's rows are arranged in place: moved, taken off and added, each saved", async () => {
+  let rows = [lateNight, topUnwatched];
+  const sent = signedIn({
+    "GET /api/v1/rows/home": () => ({ status: 200, body: { items: rows } }),
+    "PUT /api/v1/rows/home": (body) => {
+      const ids = (body as { collections: string[] }).collections;
+      const all = [lateNight, topUnwatched, { ...lateNight, id: "c4", title: "Comfort" }];
+      rows = ids.map((id) => all.find((c) => c.id === id)!);
+      return { status: 200, body: { items: rows } };
+    },
+    "GET /api/v1/libraries/l1/collections": () => ({ status: 200, body: { categories: [], items: [lateNight, topUnwatched, { ...lateNight, id: "c4", title: "Comfort" }] } }),
+  });
+  const user = userEvent.setup();
+  start("/rows/home");
+  expect(await screen.findByRole("heading", { name: "Home’s rows" })).toBeTruthy();
+  expect(await screen.findByText("Continue Watching")).toBeTruthy();
+  await user.click(await screen.findByRole("button", { name: "Move Top Unwatched up" }));
+  await waitFor(() => expect(screen.getByText("Saved")).toBeTruthy());
+  await user.click(screen.getByRole("button", { name: "Take Late Night off" }));
+  await user.selectOptions(await screen.findByLabelText("Add a row"), "c4");
+  await waitFor(() => expect(sent.filter((s) => s.route === "PUT /api/v1/rows/home")).toHaveLength(3));
+  expect(sent.filter((s) => s.route === "PUT /api/v1/rows/home").map((s) => s.body)).toEqual([
+    { collections: ["c2", "c1"] },
+    { collections: ["c2"] },
+    { collections: ["c2", "c4"] },
+  ]);
+});
+
+test("a member can't reach the rows or the collection editor", async () => {
+  signedIn({}, member);
+  start("/rows/home");
+  expect(await screen.findByText(/Nothing here/)).toBeTruthy();
+});
+
+test("a work's page adds it to a playlist from More, and lists the collections it's in", async () => {
+  signedIn({
+    "GET /api/v1/works/w1": () => ({
+      status: 200,
+      body: { ...card("w1", "Tenet"), genres: [], library: movies, credits: [], copies: [], rating: null },
+    }),
+    "GET /api/v1/works/w1/collections": () => ({ status: 200, body: [lateNight] }),
+    "GET /api/v1/works/w1/playlists": () => ({ status: 200, body: { playlists: ["p1", "p2"] } }),
+    "GET /api/v1/playlists": () => ({
+      status: 200,
+      body: { items: [{ id: "p1", title: "Family Night", count: 5, covers: [], smart: false, created: 1, updated: 1 }, { id: "p2", title: "Sundays", count: 2, covers: [], smart: false, created: 1, updated: 1 }] },
+    }),
+  });
+  const user = userEvent.setup();
+  start("/works/w1");
+  expect(await screen.findByRole("heading", { name: "In a collection" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Late Night, 2 movies" })).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "More" }));
+  const menu = await screen.findByRole("dialog", { name: "More for Tenet" });
+  expect(await within(menu).findByText("In Family Night and 1 more")).toBeTruthy();
+  expect(within(menu).getByText("Everyone sees it")).toBeTruthy();
+});

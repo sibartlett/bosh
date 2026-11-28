@@ -19,6 +19,7 @@ import { FromTheStart, PlayButton } from "../play";
 import { isAdmin, useSetCurrentLibrary } from "../shell";
 import { Icon, kindIcon, Notice, Problem, Skeleton } from "../ui";
 import { needsMatchQuery, useWaiting } from "../waiting";
+import { InCollections } from "../collections/WorkItems";
 import { BackLink, Credits, longDate, MoreMenu, PlaybackLine, shownCopy, Unmatched, useMe, type Chosen, type Flash, type Note } from "../work";
 import { arrives, episodeCode, lastOf, numberFrom, rowTitle, SPECIALS, type ShowDetail } from "./episodes";
 import { Episodes } from "./Seasons";
@@ -329,6 +330,7 @@ function Loaded({ work, show, season, episode }: { work: WorkDetail; show: ShowD
       </div>
       {shown !== null && <Episodes show={show} season={shown} episode={episode} admin={admin} />}
       <Credits work={{ id: show.id, title: show.title, credits: show.credits }} />
+      <InCollections work={show.id} libraryKind="shows" />
     </article>
   );
 }

@@ -100,6 +100,8 @@ interface Ask {
   /** The queue's entry it plays, autoplayed or not (specs/playback.md#the-queue). */
   entry?: string;
   autoplayed?: boolean;
+  /** Played from a playlist, a collection or a show: the queue carries on with it. */
+  from?: NonNullable<Opened["from"]>;
 }
 
 /** Whether the page that opened the player chose where to start: else the player asks. */
@@ -119,6 +121,7 @@ function firstAsk(opened: Opened | null): Ask {
   if (typeof opened.replaces === "string") ask.replaces = opened.replaces;
   if (typeof opened.entry === "string") ask.entry = opened.entry;
   if (opened.autoplayed === true) ask.autoplayed = true;
+  if (opened.from && typeof opened.from.id === "string") ask.from = opened.from;
   return ask;
 }
 
@@ -247,6 +250,8 @@ export function PlayerPage(props: {
   const [prompt, setPrompt] = useState<{ at: number; length: number | null } | null>(null);
   // The next request: what the page chose, else held until it's known whether to ask.
   const [ask, setAsk] = useState<Ask | null>(() => (chose(opened) ? firstAsk(opened) : null));
+  // Whether a shuffled list's rest has gone to Up next.
+  const thenAdded = useRef(false);
   // The audio the person chose, of the copy it's in: asked for again while that copy plays.
   const audioPicked = useRef<{ track: number; copy: string } | undefined>(
     opened && typeof opened.audio === "number" && typeof opened.copy === "string" ? { track: opened.audio, copy: opened.copy } : undefined,
@@ -325,6 +330,7 @@ export function PlayerPage(props: {
           audio: ask.audio ?? null,
           ...(ask.entry ? { entry: ask.entry } : {}),
           ...(ask.autoplayed ? { autoplayed: true } : {}),
+          ...(ask.from ? { from: { kind: ask.from.kind, id: ask.from.id, ...(ask.from.at === undefined ? {} : { at: ask.from.at }) } } : {}),
           // Left out, the subtitles chosen before; null, none.
           ...(ask.subtitles === undefined ? {} : { subtitles: ask.subtitles }),
         },
@@ -343,6 +349,15 @@ export function PlayerPage(props: {
           // Taken from the queue, it starts as a first stream does: not muted for want of a tap.
           setReplaced(!!ask.replaces && !ask.entry);
           setDecision(decided);
+          // A list shuffled: the rest of it in Up next, once, in its order.
+          const rest = opened?.then;
+          if (rest?.length && !thenAdded.current) {
+            thenAdded.current = true;
+            void queueChange.add(decided.session, rest.slice(0, 100), "last").then(
+              () => void client.invalidateQueries({ queryKey: ["queue", decided.session] }),
+              () => undefined,
+            );
+          }
           // A queue this device left earlier, picked up: said once.
           if (decided.queue_kept) setKept(decided.queue_kept);
         }

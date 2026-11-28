@@ -8,6 +8,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Failure } from "../api";
+import { change as lists, refreshPlaylists } from "../collections/data";
+import { PlaylistPicker } from "../collections/PlaylistPicker";
 import { duration } from "../format";
 import { change, entryLabel, entryPictures, episodeLine, queueKey, rowLine, rowTitle, type Entry, type Queue } from "./data";
 import { QIcon } from "./icons";
@@ -84,8 +86,12 @@ export function QueueView(props: {
   onPlay?: (entry: Entry) => void;
   /** Says something to screen readers only. */
   say: (text: string) => void;
+  /** Drawn in the player, on night: its menus are too. */
+  night?: boolean;
 }) {
-  const { t } = useTranslation("queue");
+  const { t } = useTranslation(["queue", "collections"]);
+  const [picking, setPicking] = useState(false);
+  const pickFrom = useRef<HTMLButtonElement>(null);
   const { queue, id } = props;
   const client = useQueryClient();
   const root = useRef<HTMLDivElement>(null);
@@ -278,6 +284,21 @@ export function QueueView(props: {
   // Let go outside the list, or ended with Escape: the row goes back.
   const dragEnd = () => setDrag((was) => (was && !was.dropped ? null : was));
 
+  /** Save as a playlist: Up next as it is, named by the server ("Up next, Friday"); the queue stays. */
+  const saveAsPlaylist = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    try {
+      const made = await lists.saveQueue(session);
+      void refreshPlaylists(client);
+      setNote({ text: t("collections:queue.savedAs", { name: made.title }) });
+    } catch (error) {
+      setNote({ text: error instanceof Error ? error.message : String(error) });
+    } finally {
+      busy.current = false;
+    }
+  };
+
   const now = queue.now;
   const source = queue.source;
   const sourceNext = source?.next ?? [];
@@ -304,6 +325,18 @@ export function QueueView(props: {
                 entry={now}
                 line={now.kind === "episode" ? [rowLine(now), props.nowLine].filter(Boolean).join(" · ") : (props.nowLine ?? rowLine(now))}
               />
+              <button
+                ref={pickFrom}
+                type="button"
+                className="q-btn q-add-pl"
+                aria-label={t("collections:picker.for", { title: rowTitle(now) })}
+                title={t("collections:queue.addToPlaylist")}
+                aria-expanded={picking}
+                onClick={() => setPicking(!picking)}
+              >
+                <QIcon name="playlistAdd" />
+              </button>
+              {picking && <PlaylistPicker work={now.work} title={rowTitle(now)} open onClose={() => setPicking(false)} trigger={pickFrom} onNight={props.night} />}
             </div>
           </section>
         )}
@@ -317,6 +350,11 @@ export function QueueView(props: {
               <button type="button" id={`${id}-shuffle`} className="q-link" onClick={shuffle}>
                 <QIcon name="shuffle" className="" />
                 {t("shuffle")}
+              </button>
+            )}
+            {entries.length > 1 && (
+              <button type="button" className="q-link" onClick={() => void saveAsPlaylist()}>
+                {t("collections:queue.saveAsPlaylist")}
               </button>
             )}
             {!readOnly && entries.length > 0 && (

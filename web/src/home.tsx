@@ -24,10 +24,10 @@ import { episodePath } from "./shows/episodes";
 export const homeQuery = { queryKey: ["home"], queryFn: () => call(api.GET("/api/v1/home")) };
 
 /** The row kinds this client draws. */
-const known = new Set<string>(["continue_watching", "my_list", "recently_added"]);
+const known = new Set<string>(["continue_watching", "my_list", "recently_added", "collection"]);
 
 export function HomePage({ me }: { me: Me }) {
-  const { t } = useTranslation("home");
+  const { t } = useTranslation(["home", "collections"]);
   const libraries = useQuery(librariesQuery);
   const scanning = useScanning();
   const home = useQuery({ ...homeQuery, refetchInterval: scanning.size > 0 ? fillEvery : false });
@@ -94,11 +94,15 @@ export function HomePage({ me }: { me: Me }) {
         // Kept while it's empty, for the Undo of the last one taken off.
         if (row.kind === "continue_watching") return <ContinueRow key={row.kind} row={row} items={items} arrived={arrived} />;
         if (items.length === 0) return null;
-        return <Row key={`${row.kind}-${row.library ?? ""}`} row={row} items={items} arrived={arrived} />;
+        return <Row key={`${row.kind}-${row.library ?? ""}-${row.collection ?? ""}`} row={row} items={items} arrived={arrived} />;
       })}
       {isAdmin(me) && (
         <div className="add-library">
           <AddLibrary />
+          <Link className="cl-arrange-link" to="/rows/home">
+            <Icon name="sliders" />
+            {t("collections:rows.arrangeHome")}
+          </Link>
         </div>
       )}
     </div>
@@ -106,13 +110,17 @@ export function HomePage({ me }: { me: Me }) {
 }
 
 function Row({ row, items, arrived }: { row: HomeRow; items: WorkInfo[]; arrived: (id: string) => boolean }) {
-  const { t } = useTranslation(["home", "myList"]);
+  const { t } = useTranslation(["home", "myList", "collections"]);
   const libraries = useQuery(librariesQuery);
   const kind = libraries.data?.items.find((library) => library.id === row.library)?.kind;
   // A library row's link to the whole library: "All movies", for a movie library.
   const label = kind === "movies" ? t("allMovies") : kind === "shows" ? t("allShows") : t("seeAll");
   // My List's link to the whole list: "All of My List".
-  const more = row.kind === "my_list" ? { to: "/my-list", label: t("myList:all") } : row.library ? { to: `/libraries/${row.library}`, label } : undefined;
+  const more = row.kind === "my_list"
+    ? { to: "/my-list", label: t("myList:all") }
+    : row.collection
+      ? { to: `/collections/${row.collection}`, label: t("collections:viewCollection") }
+      : row.library ? { to: `/libraries/${row.library}`, label } : undefined;
   return (
     <Shelf title={row.title} more={more}>
       {items.map((work) => (

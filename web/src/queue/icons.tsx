@@ -13,6 +13,7 @@ const paths = {
   last: "M4 6h16M4 11h16M4 16h9M18 14v6M15 17h6",
   back: "M14.5 6l-6 6 6 6",
   go: "M9.5 6l6 6-6 6",
+  playlistAdd: "M4 6h12M4 11h12M4 16h7M17 13v7M13.5 16.5h7",
 };
 
 export type QueueIconName = keyof typeof paths;

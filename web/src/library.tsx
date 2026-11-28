@@ -8,9 +8,10 @@
 // the grid has gone. The scan's end refreshes every page loaded, once
 // (shell/events.tsx).
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useParams } from "react-router";
+import { CollectionsTab, LibrarySections, RecommendedTab } from "./collections/LibraryTabs";
 import { api, call, Failure, type Me } from "./api";
 import { count } from "./format";
 import { isAdmin, librariesQuery, useScanning, useScans } from "./shell";
@@ -52,10 +53,38 @@ function worksPage(id: string, after: string, filters: Filters = {}) {
   );
 }
 
-export function LibraryPage({ me }: { me: Me }) {
+export function LibraryPage({ me, section = "library" }: { me: Me; section?: "library" | "recommended" | "collections" }) {
   const { id = "" } = useParams();
   // Another library starts at its top.
+  if (section !== "library") return <LibrarySection key={id} id={id} me={me} section={section} />;
   return <Library key={id} id={id} me={me} />;
+}
+
+/** The library's head: its icon and name, then its sections. */
+function LibraryHead({ library, children }: { library: { id: string; name: string; kind: string } | undefined; children?: ReactNode }) {
+  return (
+    <div className="library-head">
+      <div className="library-name">
+        <Icon name={kindIcon(library?.kind ?? "")} />
+        <h1>{library?.name ?? " "}</h1>
+      </div>
+      {library && (library.kind === "movies" || library.kind === "shows") && <LibrarySections library={library} />}
+      {children}
+    </div>
+  );
+}
+
+/** Recommended or Collections. */
+function LibrarySection({ id, me, section }: { id: string; me: Me; section: "recommended" | "collections" }) {
+  const libraries = useQuery(librariesQuery);
+  const library = libraries.data?.items.find((l) => l.id === id);
+  if (libraries.data && !library) return <NothingHere />;
+  return (
+    <div className="library">
+      <LibraryHead library={library} />
+      {library && (section === "recommended" ? <RecommendedTab library={library} me={me} /> : <CollectionsTab library={library} me={me} />)}
+    </div>
+  );
 }
 
 function Library({ id, me }: { id: string; me: Me }) {
@@ -177,18 +206,14 @@ function Library({ id, me }: { id: string; me: Me }) {
   const noun = (n: number) => (library?.kind === "shows" ? t("shows", { count: n, shown: count(n) }) : t("titles", { count: n, shown: count(n) }));
   return (
     <div className="library">
-      <div className="library-head">
-        <div className="library-name">
-          <Icon name={kindIcon(library?.kind ?? "")} />
-          <h1>{library?.name ?? " "}</h1>
-        </div>
+      <LibraryHead library={library}>
         {/* Only films are read for now. */}
         {isAdmin(me) && library?.kind === "movies" && (
           <Button icon="refresh" onClick={() => scan.mutate()} busy={scan.isPending && t("askingForScan")}>
             {t("scanNow")}
           </Button>
         )}
-      </div>
+      </LibraryHead>
       <Stale
         className="mb-4"
         error={works.isRefetchError ? works.error : scanning && head.isError ? head.error : null}
