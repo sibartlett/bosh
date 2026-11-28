@@ -477,6 +477,7 @@ impl Live {
             return Ok(ids.contains(&id));
         }
         let _one = shown.reading.lock().await;
+        let now = self.now();
         if let Some(ids) = shown.fresh(now) {
             return Ok(ids.contains(&id));
         }

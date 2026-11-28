@@ -144,15 +144,20 @@ impl LiveState {
             let Some(old) = self.order.remove(ended.unwrap_or(0)) else { break };
             let Some(old) = self.plays.remove(&old) else { continue };
             if ended.is_some() {
-                if self.ended.len() >= ENDED_KEPT {
-                    self.ended.pop_front();
-                }
-                self.ended.push_back(old);
+                self.keep_ended(old);
             } else {
                 dropped.push(old);
             }
         }
         dropped
+    }
+
+    /// Keeps a play forgotten as ended, for its ending to be told.
+    fn keep_ended(&mut self, play: LivePlay) {
+        if self.ended.len() >= ENDED_KEPT {
+            self.ended.pop_front();
+        }
+        self.ended.push_back(play);
     }
 
     fn remove(&mut self, id: &str) -> Option<LivePlay> {
@@ -1416,8 +1421,6 @@ async fn open(
             return Err(NotOpened::Err(JfError::Internal));
         }
     };
-    // One thing plays on a device: its film ends, once the channel plays.
-    jellyfin.inner.playback.end_device(token.profile, device).await;
     // Always the server's own id: it alone opens the stream. The app's
     // own is kept for its reports.
     let play = LivePlay {
@@ -1436,11 +1439,19 @@ async fn open(
     let sessions = std::cell::OnceCell::new();
     let alive = |p: &LivePlay| sessions.get_or_init(|| tuning.session_ids()).contains(&p.session);
     let dropped = jellyfin.live().insert(play.clone(), alive);
+    // Remembered before waiting on anything, so an ending that comes at
+    // once finds it.
     for old in dropped {
         tracing::warn!("over {LIVE_PLAYS_AT_MOST} channels play through Jellyfin's apps; the oldest is left");
-        let _ = tuning.leave(old.profile, old.session, true);
-        too_many(jellyfin, &old).await;
+        if tuning.leave(old.profile, old.session, true).is_ok() {
+            too_many(jellyfin, &old).await;
+        } else {
+            // It ended meanwhile: its own ending is told.
+            jellyfin.live().keep_ended(old);
+        }
     }
+    // One thing plays on a device: its film ends, once the channel plays.
+    jellyfin.inner.playback.end_device(token.profile, device).await;
     Ok(play)
 }
 

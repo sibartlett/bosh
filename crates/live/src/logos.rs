@@ -33,7 +33,7 @@ const FAILED_AT_MOST: usize = 50_000;
 /// Logos that couldn't be fetched lately, by channel: the address that
 /// failed, and until when it isn't asked for again (ms since 1970). A
 /// channel whose address changes is asked for again, and every channel's
-/// after a rebuild of the channels (a provider refreshed or changed).
+/// after a provider's lineup is refreshed.
 #[derive(Default)]
 pub(crate) struct Failed(Mutex<HashMap<Uuid, (String, i64)>>);
 
@@ -55,7 +55,7 @@ impl Failed {
         failed.insert(channel, (url.to_owned(), now.saturating_add(for_ms)));
     }
 
-    /// Forgets every failure: the channels were rebuilt.
+    /// Forgets every failure: a lineup was refreshed.
     pub(crate) fn forget(&self) {
         self.0.lock().unwrap_or_else(PoisonError::into_inner).clear();
     }
@@ -143,7 +143,7 @@ mod tests {
         failed.failed(channel, "http://a/logo.png", 1_000, failed_for(&busy));
         assert!(failed.lately(channel, "http://a/logo.png", 1_000 + UNAVAILABLE_FOR_MS - 1));
         assert!(!failed.lately(channel, "http://a/logo.png", 1_000 + UNAVAILABLE_FOR_MS));
-        // A rebuild forgets them.
+        // A refresh forgets them.
         failed.failed(channel, "http://a/logo.png", 1_000, FAILED_FOR_MS);
         failed.forget();
         assert!(!failed.lately(channel, "http://a/logo.png", 1_001));

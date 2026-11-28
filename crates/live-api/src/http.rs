@@ -101,12 +101,16 @@ async fn read_text(body: &mut crate::ByteStream, mut text: Vec<u8>) -> Result<St
     Ok(String::from_utf8_lossy(&text).into_owned())
 }
 
-/// A logo, at most [`PICTURE_AT_MOST`] bytes. An answer that may come
-/// right later (too many requests, a timeout, the server's trouble) is
-/// `Unavailable`; any other error, `NotFound`.
+/// A logo, at most [`PICTURE_AT_MOST`] bytes. One that may come right
+/// later (no answer in time, too many requests, the server busy) is
+/// `Unavailable`; one too large, `TooLarge`; any other, `NotFound`.
 pub async fn fetch_logo(http: &OutsideClient, url: &Url) -> Result<Bytes> {
     let call = Call::get(url.clone()).timeout(LOGO_WAIT).at_most(PICTURE_AT_MOST);
-    let answer = http.send(call).await.map_err(unavailable)?;
+    let answer = http.send(call).await.map_err(|err| match err {
+        OutsideError::TimedOut { .. } => LiveError::Unavailable(err.to_string()),
+        OutsideError::TooLarge { .. } => LiveError::TooLarge,
+        _ => LiveError::NotFound,
+    })?;
     if !answer.status.is_success() {
         return Err(logo_error(answer.status.as_u16()));
     }
@@ -115,7 +119,7 @@ pub async fn fetch_logo(http: &OutsideClient, url: &Url) -> Result<Bytes> {
 
 fn logo_error(status: u16) -> LiveError {
     match status {
-        408 | 429 | 500.. => LiveError::Unavailable(format!("the logo's server answered {status}")),
+        408 | 429 | 500 | 502..=504 => LiveError::Unavailable(format!("the logo's server answered {status}")),
         _ => LiveError::NotFound,
     }
 }
@@ -134,10 +138,10 @@ mod tests {
 
     #[test]
     fn a_logo_that_may_come_later_is_unavailable() {
-        for status in [408, 429, 500, 503] {
+        for status in [408, 429, 500, 502, 503, 504] {
             assert!(matches!(logo_error(status), LiveError::Unavailable(_)), "{status}");
         }
-        for status in [301, 403, 404, 410] {
+        for status in [301, 403, 404, 410, 501, 505] {
             assert!(matches!(logo_error(status), LiveError::NotFound), "{status}");
         }
     }
