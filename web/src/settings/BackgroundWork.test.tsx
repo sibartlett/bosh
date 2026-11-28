@@ -274,7 +274,7 @@ test("a library's Edit page turns seek previews off, keeps what was made, and re
   expect(await within(section).findByText("Off. The 7.2 GB already made is kept, so it's back at once if you turn it on.")).toBeTruthy();
   expect(sent.find((s) => s.route === "PATCH /api/v1/libraries/l1")?.body).toEqual({ background: { previews: false } });
   await userEvent.click(within(section).getByRole("button", { name: /^Remove 7.2.GB of seek previews…$/ }));
-  const dialog = await screen.findByRole("dialog", { name: "Remove Movies's seek previews?" });
+  const dialog = await screen.findByRole("dialog", { name: "Remove the seek previews made for Movies?" });
   expect(within(dialog).getByText("Frees 7.2 GB in Bosh's data folder. Nothing in your media folders is touched.")).toBeTruthy();
   // Cancel has focus, and nothing's removed until confirmed.
   expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Cancel" }));

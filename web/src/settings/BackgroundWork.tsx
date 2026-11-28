@@ -96,12 +96,19 @@ export function BackgroundSummary() {
     heading.focus({ preventScroll: true });
   };
   return (
-    <p className="relative max-w-[52rem] pl-6 text-sm leading-[1.5] text-ink-soft">
-      <Icon name={busy ? "clock" : "check"} className="absolute top-0.5 left-0 size-4 text-muted" />
-      <span>{t("background.summary.line", { what })}</span>{" "}
-      <button type="button" className="cursor-pointer py-3 font-semibold text-primary-strong underline underline-offset-3 hover:text-ink" onClick={jump}>
-        {t("background.summary.see")}
-      </button>
+    <p className="flex max-w-[52rem] items-start gap-2 text-sm leading-[1.5] text-ink-soft">
+      <Icon name={busy ? "clock" : "check"} className="mt-0.5 size-4 shrink-0 text-muted" />
+      <span>
+        {t("background.summary.line", { what })}{" "}
+        {/* Its target reaches past its line, without making the line taller. */}
+        <button
+          type="button"
+          className="relative cursor-pointer font-semibold text-primary-strong underline underline-offset-3 before:absolute before:-inset-y-3 before:inset-x-0 before:content-[''] hover:text-ink"
+          onClick={jump}
+        >
+          {t("background.summary.see")}
+        </button>
+      </span>
     </p>
   );
 }

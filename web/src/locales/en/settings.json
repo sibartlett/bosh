@@ -563,7 +563,7 @@
       "remove": "Remove {{size}} of seek previews…",
       "removedSaid": "Removed. {{size}} freed.",
       "ask": {
-        "title": "Remove {{name}}'s seek previews?",
+        "title": "Remove the seek previews made for {{name}}?",
         "frees": "Frees {{size}} in Bosh's data folder. Nothing in your media folders is touched.",
         "without": "The seek bar shows the time and chapter without a picture. If you turn seek previews on again, they're made again in quiet hours.",
         "confirm": "Remove {{size}}",
