@@ -33,3 +33,10 @@ CREATE INDEX work_box_sets_by_value ON work_box_sets (provider, value);
 
 -- When a playlist last changed: its title, its rule or its entries.
 ALTER TABLE playlists ADD COLUMN updated INTEGER NOT NULL DEFAULT 0;
+
+-- A collection's name leaves search as it goes, however it goes (deleted,
+-- or with its library).
+CREATE TRIGGER collections_leave_search AFTER DELETE ON collections
+BEGIN
+    DELETE FROM search_names WHERE kind = 'collection' AND id = OLD.id;
+END;

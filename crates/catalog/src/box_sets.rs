@@ -55,7 +55,7 @@ impl Catalog {
         if changed == 0 {
             return Ok(false);
         }
-        keep_box_sets(&mut tx, &self.context, library).await?;
+        keep_box_sets(&mut tx, &self.context, library, None).await?;
         tx.commit().await?;
         Ok(true)
     }
@@ -63,7 +63,7 @@ impl Catalog {
     /// Brings `library`'s box sets up to date with its movies' metadata.
     pub async fn sync_box_sets(&self, library: Uuid) -> Result<(), CatalogError> {
         let mut tx = self.db.write().await?;
-        keep_box_sets(&mut tx, &self.context, library).await?;
+        keep_box_sets(&mut tx, &self.context, library, None).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -110,16 +110,25 @@ pub(crate) async fn write_box_set(
         sqlx::query_scalar!(r#"SELECT library_id AS "l!: Uuid" FROM library_works WHERE work_id = ?1"#, work)
             .fetch_all(&mut **tx)
             .await?;
+    // Only the box sets it left and joined: the rest are as they were.
+    let touched: Vec<(String, String)> =
+        before.map(|(v, _)| v).into_iter().chain(now.map(|(v, _)| v)).map(|v| (provider.to_owned(), v)).collect();
     for library in libraries {
-        keep_box_sets(tx, context, library).await?;
+        keep_box_sets(tx, context, library, Some(&touched)).await?;
     }
     Ok(())
 }
 
 /// Brings `library`'s box sets up to date: one for each box set its
 /// movies are in, holding them, where the library makes them; none
-/// otherwise.
-pub(crate) async fn keep_box_sets(tx: &mut Tx, context: &context::Context, library: Uuid) -> Result<(), CatalogError> {
+/// otherwise. With `only`, just those box sets.
+pub(crate) async fn keep_box_sets(
+    tx: &mut Tx,
+    context: &context::Context,
+    library: Uuid,
+    only: Option<&[(String, String)]>,
+) -> Result<(), CatalogError> {
+    let looked_at = |key: &(String, String)| only.is_none_or(|only| only.contains(key));
     let Some(on) = sqlx::query_scalar!(
         r#"SELECT kind = 'movies' AND coalesce(json_extract(settings, '$.collections.tmdb'), 1) != 0 AS "on!: bool"
            FROM libraries WHERE id = ?1"#,
@@ -143,7 +152,10 @@ pub(crate) async fn keep_box_sets(tx: &mut Tx, context: &context::Context, libra
         .fetch_all(&mut **tx)
         .await?;
         for row in rows {
-            wanted.entry((row.provider, row.value)).or_insert_with(|| (row.title, Vec::new())).1.push(row.work);
+            let key = (row.provider, row.value);
+            if looked_at(&key) {
+                wanted.entry(key).or_insert_with(|| (row.title, Vec::new())).1.push(row.work);
+            }
         }
     }
     // What is.
@@ -162,6 +174,8 @@ pub(crate) async fn keep_box_sets(tx: &mut Tx, context: &context::Context, libra
             Some(key) if wanted.contains_key(&key) => {
                 by_id.insert(key, row.id);
             }
+            Some(key) if !looked_at(&key) => {}
+            None if only.is_some() => {}
             _ => gone.push(row.id),
         }
     }

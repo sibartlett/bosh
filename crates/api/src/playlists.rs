@@ -48,7 +48,7 @@ pub(crate) struct PlaylistInfo {
 /// The profile's playlists.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct PlaylistList {
-    /// The latest changed first.
+    /// By name.
     items: Vec<PlaylistInfo>,
 }
 
@@ -101,7 +101,7 @@ async fn info(state: &AppState, access: &Access, playlist: Playlist) -> Result<P
     })
 }
 
-/// The signed-in profile's playlists, the latest changed first.
+/// The signed-in profile's playlists, by name.
 #[utoipa::path(
     get,
     path = "/playlists",
@@ -625,7 +625,9 @@ pub(crate) async fn save_queue(
     if works.is_empty() {
         return ApiError::invalid("works", "catalog.playlists.nothingQueued").into_response();
     }
-    let title = match request.and_then(|Json(r)| r.title) {
+    let asked = request.and_then(|Json(r)| r.title);
+    let named = asked.is_some();
+    let title = match asked {
         Some(title) => title,
         None => {
             let day = state.context.zone().date_at(now_ms(&state)).weekday();
@@ -634,15 +636,31 @@ pub(crate) async fn save_queue(
             language.t_with("builtIn.upNext", &[("date", &day)])
         }
     };
-    let made = match state.catalog.add_playlist(&access, viewer.profile, &title, None, &works).await {
-        Ok(made) => made,
-        Err(err) => return failed(&err),
+    // A name of its own made again the same day is numbered: "Up next,
+    // Friday 2".
+    let mut made = None;
+    for n in 1..=SAVED_NAMES_TRIED {
+        let title = if n == 1 { title.clone() } else { format!("{title} {n}") };
+        match state.catalog.add_playlist(&access, viewer.profile, &title, None, &works).await {
+            Ok(playlist) => {
+                made = Some(playlist);
+                break;
+            }
+            Err(CatalogError::Invalid { why: "catalog.playlists.titleTaken", .. }) if !named => {}
+            Err(err) => return failed(&err),
+        }
+    }
+    let Some(made) = made else {
+        return ApiError::invalid("title", "catalog.playlists.titleTaken").into_response();
     };
     match info(&state, &access, made).await {
         Ok(info) => (StatusCode::CREATED, Json(info)).into_response(),
         Err(err) => internal(&err),
     }
 }
+
+/// How many numbered names Save as a playlist tries for its own name.
+const SAVED_NAMES_TRIED: usize = 50;
 
 /// The weekdays' names, as keys, from Monday.
 const WEEKDAYS: [&str; 7] = [

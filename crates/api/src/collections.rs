@@ -517,6 +517,12 @@ pub(crate) async fn add(
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return internal(&err),
     }
+    // Checked before anything's written, so a refusal makes nothing.
+    for (place, wanted) in [(RowPlace::Home, request.on_home), (RowPlace::Library(library), request.on_library_home)] {
+        if let Err(response) = room(&state, place, wanted, false).await {
+            return *response;
+        }
+    }
     let rule = match request.rule.as_ref().map(|rule| checked_rule(&state, rule, library)) {
         Some(checked) => match checked.await {
             Ok(rule) => Some(rule),
@@ -583,6 +589,22 @@ pub(crate) fn failed(err: &CatalogError) -> Response {
             tracing::error!("a collection or a playlist can't be kept: {err}");
             ApiError::new(ErrorCode::Internal, "catalog.collections.notKept").into_response()
         }
+    }
+}
+
+/// Refused when a collection is to go on `place`'s rows, isn't there yet,
+/// and the rows are full.
+async fn room(state: &AppState, place: RowPlace, wanted: bool, there: bool) -> Result<(), Box<Response>> {
+    let field = if place == RowPlace::Home { "on_home" } else { "on_library_home" };
+    if !wanted || there {
+        return Ok(());
+    }
+    match state.catalog.row_collections(place).await {
+        Ok(rows) if rows.len() >= catalog::ROWS_AT_MOST => {
+            Err(Box::new(ApiError::invalid(field, "catalog.collections.tooManyRows").into_response()))
+        }
+        Ok(_) => Ok(()),
+        Err(err) => Err(Box::new(internal(&err))),
     }
 }
 
@@ -702,6 +724,14 @@ pub(crate) async fn change(
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return internal(&err),
     };
+    for (place, wanted, there) in [
+        (RowPlace::Home, request.on_home, before.home_position.is_some()),
+        (RowPlace::Library(before.library), request.on_library_home, before.library_position.is_some()),
+    ] {
+        if let Err(response) = room(&state, place, wanted == Some(true), there).await {
+            return *response;
+        }
+    }
     let rule = match request.rule {
         Some(Some(rule)) => match checked_rule(&state, &rule, before.library).await {
             Ok(rule) => Some(Some(rule)),
@@ -717,6 +747,7 @@ pub(crate) async fn change(
         rule,
         sort: request.sort,
         kept_by: None,
+        by: Some(viewer.profile),
     };
     let changed = match state.catalog.change_collection(id, change).await {
         Ok(Some(changed)) => changed,
@@ -1190,7 +1221,11 @@ pub(crate) async fn count(
         }
         None => catalog::RuleScope::Everywhere,
     };
-    if let Err(err) = state.catalog.check_rule(&access, &rule, scope, labels).await {
+    // Names are checked as the asker sees them, as saving checks them: a
+    // person or a tag the profile seen as can't see counts nothing for it,
+    // which isn't a mistake in the rule.
+    let checked_as = if viewer.admin { Access::everything() } else { access.clone() };
+    if let Err(err) = state.catalog.check_rule(&checked_as, &rule, scope, labels).await {
         return failed(&err);
     }
     let answer = async {

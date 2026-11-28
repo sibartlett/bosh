@@ -45,22 +45,23 @@ pub(crate) fn routes() -> Router<Jellyfin> {
         .route("/playlists/{id}/users/{user}", get(playlist_user).post(share).delete(unshare))
 }
 
-/// The box sets the caller sees: the collections of the libraries it sees,
-/// built-in ones apart, with something in them for it.
-async fn box_sets(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<Vec<(Collection, i64, Option<Uuid>)>> {
+/// The box sets the caller sees, in `library` or every library it sees:
+/// the collections there, built-in ones apart, with something in them for
+/// it (or a rule about the person looking), by title.
+async fn box_sets(
+    jellyfin: &Jellyfin,
+    caller: &Caller,
+    library: Option<Uuid>,
+) -> JfResult<Vec<(Collection, i64, Option<Uuid>)>> {
     let catalog = &jellyfin.inner.catalog;
-    let access = &caller.limits.access;
     let mut found = Vec::new();
-    for library in crate::items::libraries(jellyfin, caller).await? {
-        for collection in catalog.library_collections(library.id).await? {
-            if collection.builtin.is_some() {
-                continue;
-            }
-            let (first, count) =
-                catalog.collection_works(access, caller.token.profile, &collection, None, 0, 1).await?;
-            let for_the_viewer = collection.rule.as_ref().is_some_and(SmartRule::for_the_viewer);
-            if count > 0 || for_the_viewer {
-                found.push((collection, count, first.first().copied()));
+    for seen in crate::items::libraries(jellyfin, caller).await? {
+        if library.is_some_and(|l| l != seen.id) {
+            continue;
+        }
+        for collection in catalog.library_collections(seen.id).await? {
+            if let Some(shown) = shown(jellyfin, caller, collection).await? {
+                found.push(shown);
             }
         }
     }
@@ -70,12 +71,34 @@ async fn box_sets(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<Vec<(Collect
     Ok(found)
 }
 
-/// The box set `id`, if the caller sees it.
-async fn box_set(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResult<Option<Collection>> {
+/// `collection` with how many works it has for the caller and its first,
+/// if it's a box set the caller sees: not a built-in one, and with
+/// something in it for it (or a rule about the person looking).
+async fn shown(
+    jellyfin: &Jellyfin,
+    caller: &Caller,
+    collection: Collection,
+) -> JfResult<Option<(Collection, i64, Option<Uuid>)>> {
+    if collection.builtin.is_some() {
+        return Ok(None);
+    }
+    let access = &caller.limits.access;
+    let (first, count) =
+        jellyfin.inner.catalog.collection_works(access, caller.token.profile, &collection, None, 0, 1).await?;
+    let for_the_viewer = collection.rule.as_ref().is_some_and(SmartRule::for_the_viewer);
+    Ok((count > 0 || for_the_viewer).then(|| (collection, count, first.first().copied())))
+}
+
+/// The box set `id`, if the caller sees it: in a library it sees, as
+/// [`shown`] says.
+async fn box_set(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResult<Option<(Collection, i64, Option<Uuid>)>> {
     let catalog = &jellyfin.inner.catalog;
     let Some(collection) = catalog.collection(id).await? else { return Ok(None) };
     let seen = crate::items::libraries(jellyfin, caller).await?.iter().any(|l| l.id == collection.library);
-    Ok(seen.then_some(collection))
+    if !seen {
+        return Ok(None);
+    }
+    shown(jellyfin, caller, collection).await
 }
 
 async fn poster(jellyfin: &Jellyfin, work: Option<Uuid>) -> JfResult<Option<catalog::Picture>> {
@@ -149,7 +172,7 @@ async fn playlists_view(jellyfin: &Jellyfin) -> Item {
 /// The Collections and Playlists views, each where it has something.
 pub(crate) async fn views(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<Vec<Item>> {
     let mut views = Vec::new();
-    if !box_sets(jellyfin, caller).await?.is_empty() {
+    if !box_sets(jellyfin, caller, None).await?.is_empty() {
         views.push(collections_view(jellyfin).await);
     }
     if !jellyfin.inner.catalog.playlists(caller.token.profile).await?.is_empty() {
@@ -166,11 +189,8 @@ pub(crate) async fn item(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfRe
     if id == jellyfin.inner.keys.playlists_view() {
         return Ok(Some(playlists_view(jellyfin).await));
     }
-    if let Some(collection) = box_set(jellyfin, caller, id).await? {
-        let access = &caller.limits.access;
-        let (first, count) =
-            jellyfin.inner.catalog.collection_works(access, caller.token.profile, &collection, None, 0, 1).await?;
-        return Ok(Some(box_set_item(jellyfin, &collection, count, first.first().copied()).await?));
+    if let Some((collection, count, first)) = box_set(jellyfin, caller, id).await? {
+        return Ok(Some(box_set_item(jellyfin, &collection, count, first).await?));
     }
     if let Some(playlist) = jellyfin.inner.catalog.playlist(caller.token.profile, id).await? {
         return Ok(Some(playlist_item(jellyfin, caller, &playlist).await?));
@@ -213,12 +233,17 @@ pub(crate) async fn items(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfResu
     let asked: Vec<String> = q.list("IncludeItemTypes").iter().map(|t| t.to_ascii_lowercase()).collect();
     let parent = q.get("ParentId").and_then(parse);
     let only_lists = !asked.is_empty() && asked.iter().all(|t| t == "boxset" || t == "playlist");
-    if q.list("Ids").is_empty() && parent.is_none() && only_lists {
+    // A library's Collections tab asks with the library as `ParentId`.
+    let library = match parent {
+        Some(parent) => crate::items::libraries(jellyfin, caller).await?.iter().find(|l| l.id == parent).map(|l| l.id),
+        None => None,
+    };
+    if q.list("Ids").is_empty() && (parent.is_none() || library.is_some()) && only_lists {
         let mut items = Vec::new();
         if asked.iter().any(|t| t == "boxset") {
-            items.extend(box_set_items(jellyfin, caller).await?);
+            items.extend(box_set_items(jellyfin, caller, library).await?);
         }
-        if asked.iter().any(|t| t == "playlist") {
+        if library.is_none() && asked.iter().any(|t| t == "playlist") {
             items.extend(playlist_items_of(jellyfin, caller).await?);
         }
         if let Some(term) = q.get("SearchTerm").map(str::to_lowercase) {
@@ -228,12 +253,12 @@ pub(crate) async fn items(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfResu
     }
     let Some(parent) = parent else { return Ok(None) };
     if parent == jellyfin.inner.keys.collections_view() {
-        return Ok(Some(paged(box_set_items(jellyfin, caller).await?, q).into_response()));
+        return Ok(Some(paged(box_set_items(jellyfin, caller, None).await?, q).into_response()));
     }
     if parent == jellyfin.inner.keys.playlists_view() {
         return Ok(Some(paged(playlist_items_of(jellyfin, caller).await?, q).into_response()));
     }
-    if let Some(collection) = box_set(jellyfin, caller, parent).await? {
+    if let Some((collection, ..)) = box_set(jellyfin, caller, parent).await? {
         let (works, _) = jellyfin
             .inner
             .catalog
@@ -248,9 +273,9 @@ pub(crate) async fn items(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfResu
     Ok(None)
 }
 
-async fn box_set_items(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<Vec<Item>> {
+async fn box_set_items(jellyfin: &Jellyfin, caller: &Caller, library: Option<Uuid>) -> JfResult<Vec<Item>> {
     let mut items = Vec::new();
-    for (collection, count, first) in box_sets(jellyfin, caller).await? {
+    for (collection, count, first) in box_sets(jellyfin, caller, library).await? {
         items.push(box_set_item(jellyfin, &collection, count, first).await?);
     }
     Ok(items)
@@ -375,7 +400,10 @@ async fn create_collection(State(jellyfin): State<Jellyfin>, caller: Caller, q: 
 async fn changed_collection(jellyfin: &Jellyfin, caller: &Caller, id: &str) -> JfResult<Collection> {
     manager(caller)?;
     let id = parse(id).ok_or(JfError::NotFound)?;
-    box_set(jellyfin, caller, id).await?.ok_or(JfError::NotFound)
+    // An administrator changes one emptied by its changes too.
+    let found = jellyfin.inner.catalog.collection(id).await?.filter(|c| c.builtin.is_none());
+    let found = found.filter(|c| caller.limits.access.sees_library(c.library));
+    found.ok_or(JfError::NotFound)
 }
 
 /// `POST /Collections/{id}/Items?ids`: adds works to a collection chosen
@@ -500,8 +528,10 @@ async fn update_playlist(
         }
         let entries = catalog.playlist_entries(access, &playlist).await?;
         let old: Vec<Uuid> = entries.iter().map(|e| e.id).collect();
-        catalog.remove_from_playlist(caller.token.profile, playlist.id, &old).await.map_err(refused)?;
-        catalog.add_to_playlist(access, caller.token.profile, playlist.id, &works, None).await.map_err(refused)?;
+        catalog
+            .replace_playlist_entries(access, caller.token.profile, playlist.id, &old, &works)
+            .await
+            .map_err(refused)?;
     }
     Ok(StatusCode::NO_CONTENT)
 }

@@ -277,6 +277,45 @@ impl Catalog {
         Ok(Some(made))
     }
 
+    /// Puts `works` in `profile`'s playlist in place of its entries
+    /// `replaced` (those it sees), all at once: refused, it's left as it
+    /// was. `None` if there's no such playlist; refused for a smart one.
+    pub async fn replace_playlist_entries(
+        &self,
+        access: &Access,
+        profile: Uuid,
+        id: Uuid,
+        replaced: &[Uuid],
+        works: &[Uuid],
+    ) -> Result<Option<Vec<PlaylistEntry>>, CatalogError> {
+        if works.len() > ADDED_AT_MOST {
+            return Err(invalid("works", "catalog.playlists.tooManyEntries"));
+        }
+        let fit = self.playable(access, works).await?;
+        let mut tx = self.db.write().await?;
+        let Some(rule) = sqlx::query!("SELECT rule FROM playlists WHERE id = ?1 AND profile_id = ?2", id, profile)
+            .fetch_optional(&mut *tx)
+            .await?
+        else {
+            return Ok(None);
+        };
+        if rule.rule.is_some() {
+            return Err(invalid("works", "catalog.playlists.smart"));
+        }
+        let ids = crate::played::as_json(replaced);
+        sqlx::query!(
+            "DELETE FROM playlist_entries WHERE playlist_id = ?1 AND id IN (SELECT unhex(value) FROM json_each(?2))",
+            id,
+            ids
+        )
+        .execute(&mut *tx)
+        .await?;
+        let made = append(&mut tx, &self.context, id, &fit).await?;
+        touch(&mut tx, id, now_ms(&self.context)).await?;
+        tx.commit().await?;
+        Ok(Some(made))
+    }
+
     /// Takes entries out of `profile`'s playlist. `None` if there's no such
     /// playlist. How many were taken out.
     pub async fn remove_from_playlist(

@@ -137,26 +137,34 @@ impl Catalog {
                     return Ok(None);
                 };
                 let (works, _) = self.collection_works(access, profile, &collection, None, 0, at_most).await?;
+                let works = self.playable_steps(access, profile, &works).await?;
                 Ok(Some(ListItems { title: collection.title, works }))
             }
             ListKind::Playlist => {
                 let Some(playlist) = self.playlist(profile, id).await? else { return Ok(None) };
                 let entries = self.playlist_entries(access, &playlist).await?;
-                let ids: Vec<Uuid> = entries.iter().map(|e| e.work).collect();
-                let kinds = self.work_summaries(access, &ids).await?;
-                let mut works = Vec::with_capacity(entries.len());
-                for entry in entries.iter().take(QUEUED_AT_MOST) {
-                    if kinds.get(&entry.work).is_some_and(|w| w.kind == "show") {
-                        let episodes = self.show_episodes(access, profile, entry.work).await?;
-                        if let Some(next) = crate::show_next(&episodes) {
-                            works.push(next.episode.id);
-                        }
-                    } else {
-                        works.push(entry.work);
-                    }
-                }
+                let ids: Vec<Uuid> = entries.iter().take(QUEUED_AT_MOST).map(|e| e.work).collect();
+                let works = self.playable_steps(access, profile, &ids).await?;
                 Ok(Some(ListItems { title: playlist.title, works }))
             }
         }
+    }
+
+    /// `works` as a queue plays them, in order: a show as `profile`'s
+    /// next episode of it (left out when it has none).
+    async fn playable_steps(&self, access: &Access, profile: Uuid, works: &[Uuid]) -> Result<Vec<Uuid>, CatalogError> {
+        let kinds = self.work_summaries(access, works).await?;
+        let mut steps = Vec::with_capacity(works.len());
+        for work in works {
+            if kinds.get(work).is_some_and(|w| w.kind == "show") {
+                let episodes = self.show_episodes(access, profile, *work).await?;
+                if let Some(next) = crate::show_next(&episodes) {
+                    steps.push(next.episode.id);
+                }
+            } else {
+                steps.push(*work);
+            }
+        }
+        Ok(steps)
     }
 }

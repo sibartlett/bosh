@@ -414,3 +414,62 @@ async fn playlists_are_their_profiles() {
     assert!(f.catalog.remove_playlist(PROFILE, sunday.id).await.unwrap());
     assert_eq!(f.catalog.playlists(PROFILE).await.unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn a_limited_rule_keeps_its_works_in_another_order() {
+    let (f, [inception, heat, up, _]) = movies().await;
+    // The two best rated, listed by title: the same two, not the first two
+    // by title.
+    let rule = SmartRule::parse(&json!({ "version": 1, "kind": "movie",
+        "sort": { "by": "audience_rating", "descending": true }, "limit": 2 }))
+    .unwrap();
+    let new = NewCollection {
+        library: MOVIES,
+        title: "Best two".into(),
+        summary: None,
+        category: None,
+        rule: Some(rule),
+        works: Vec::new(),
+        builtin: None,
+        kept_by: None,
+    };
+    let best = f.catalog.add_collection(new).await.unwrap();
+    let all = Access::everything();
+    let (own, total) = f.catalog.collection_works(&all, PROFILE, &best, None, 0, 10).await.unwrap();
+    assert_eq!((own, total), (vec![inception, heat], 2));
+    let (by_title, total) = f.catalog.collection_works(&all, PROFILE, &best, Some("title"), 0, 10).await.unwrap();
+    assert_eq!((by_title, total), (vec![heat, inception], 2), "not Up");
+    // Its own order saved as title lists it so too.
+    let change = CollectionChange { sort: Some("title".into()), ..CollectionChange::default() };
+    let best = f.catalog.change_collection(best.id, change).await.unwrap().unwrap();
+    let (saved, _) = f.catalog.collection_works(&all, PROFILE, &best, None, 0, 10).await.unwrap();
+    assert_eq!(saved, vec![heat, inception]);
+    assert!(!saved.contains(&up));
+}
+
+#[tokio::test]
+async fn a_renamed_built_in_category_stays_built_in() {
+    let (f, _) = movies().await;
+    f.catalog.make_built_in_collections().await.unwrap();
+    let highlights = f.catalog.categories(MOVIES).await.unwrap().into_iter().next().unwrap();
+    assert_eq!(highlights.builtin.as_deref(), Some("highlights"));
+    let renamed = f.catalog.rename_category(highlights.id, "Picks").await.unwrap().unwrap();
+    assert_eq!((renamed.builtin.as_deref(), renamed.title.as_deref()), (Some("highlights"), Some("Picks")));
+    // Made again, Recently Added goes back in it, not a new Highlights.
+    let recent = f.catalog.library_collections(MOVIES).await.unwrap();
+    let recent = recent.iter().find(|c| c.builtin.as_deref() == Some("recently_added")).unwrap();
+    f.catalog.remove_collection(recent.id).await.unwrap();
+    let new = NewCollection {
+        library: MOVIES,
+        title: "Recently Added".into(),
+        summary: None,
+        category: None,
+        rule: None,
+        works: Vec::new(),
+        builtin: Some("recently_added".into()),
+        kept_by: None,
+    };
+    let made = f.catalog.add_collection(new).await.unwrap();
+    assert_eq!(made.category, Some(highlights.id));
+    assert_eq!(f.catalog.categories(MOVIES).await.unwrap().len(), 1);
+}

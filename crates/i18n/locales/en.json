@@ -245,7 +245,8 @@
       "notWorks": "Send the works as a list of ids.",
       "notRows": "Send the rows as a list of collection ids.",
       "notARow": "That isn't one of the place's collections.",
-      "badQuery": "That page can't be read: `offset` and `limit` are numbers."
+      "badQuery": "That page can't be read: `offset` and `limit` are numbers.",
+      "tooManyToKeep": "The rule finds more than 1,000 titles, too many to keep as a list. Narrow it first."
     },
     "playlists": {
       "titleEmpty": "A playlist's name can't be empty.",

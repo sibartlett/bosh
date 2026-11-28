@@ -152,6 +152,9 @@ pub struct CollectionChange {
     pub sort: Option<String>,
     /// The tool that changed it, which keeps it from now on.
     pub kept_by: Option<(Uuid, String)>,
+    /// The profile making the change: a smart one made manual keeps what
+    /// its rule finds for it.
+    pub by: Option<Uuid>,
 }
 
 /// Where a row of collections is.
@@ -583,19 +586,19 @@ impl Catalog {
         if before.kind == CollectionKind::Provider && change.rule.is_some() {
             return Err(invalid("rule", "catalog.collections.boxSetRule"));
         }
-        // What a smart one found, for one made manual.
+        // What a smart one found, for one made manual: as the profile
+        // making it so sees it (its own data, for a rule about the person
+        // looking), and refused if it's more than a collection holds.
         let kept = match (&before.rule, &change.rule) {
             (Some(rule), Some(None)) => {
+                let at_most = u32::try_from(CHANGED_AT_MOST).unwrap_or(u32::MAX);
+                let scope = RuleScope::Library(before.library);
                 let found = self
-                    .evaluate_rule(
-                        &Access::everything(),
-                        Uuid::nil(),
-                        rule,
-                        RuleScope::Library(before.library),
-                        0,
-                        1000,
-                    )
+                    .evaluate_rule(&Access::everything(), change.by.unwrap_or_default(), rule, scope, 0, at_most)
                     .await?;
+                if found.total > i64::from(at_most) {
+                    return Err(invalid("rule", "catalog.collections.tooManyToKeep"));
+                }
                 found.items.into_iter().map(|w| w.id).collect()
             }
             _ => Vec::new(),
@@ -820,16 +823,16 @@ impl Catalog {
         limit: u32,
     ) -> Result<(Vec<Uuid>, i64), CatalogError> {
         if let Some(rule) = &collection.rule {
-            let mut rule = rule.clone();
-            match sort {
-                Some("release") => (rule.sort, rule.descending) = ("released".into(), false),
-                Some("title") => (rule.sort, rule.descending) = ("title".into(), false),
-                Some("added") => (rule.sort, rule.descending) = ("added".into(), true),
-                _ => {}
-            }
-            let RuleFound { items, total } = self
-                .evaluate_rule(access, profile, &rule, RuleScope::Library(collection.library), offset, limit)
-                .await?;
+            // The order asked, else the collection's own, else the rule's.
+            let order = match sort.unwrap_or(&collection.sort) {
+                "release" => Some(("released", false)),
+                "title" => Some(("title", false)),
+                "added" => Some(("added", true)),
+                _ => None,
+            };
+            let scope = RuleScope::Library(collection.library);
+            let RuleFound { items, total } =
+                self.evaluate_rule_in(access, profile, rule, scope, order, offset, limit).await?;
             return Ok((items.into_iter().map(|w| w.id).collect(), total));
         }
         let works =
@@ -980,7 +983,7 @@ impl Catalog {
     }
 
     /// Renames a category: the built-in ones too, which are then named so
-    /// for everyone. `None` if there's no such category.
+    /// for everyone and stay built-in. `None` if there's no such category.
     pub async fn rename_category(&self, id: Uuid, title: &str) -> Result<Option<Category>, CatalogError> {
         let title = clean_title(title, "title")?;
         let mut tx = self.db.write().await?;
@@ -1003,12 +1006,15 @@ impl Catalog {
         if same {
             return Err(invalid("title", "catalog.collections.categoryThere"));
         }
-        sqlx::query!("UPDATE collection_categories SET title = ?2, builtin = NULL WHERE id = ?1", id, title)
-            .execute(&mut *tx)
+        // A built-in one stays so (Bosh puts its own collections there, and
+        // keeps its place in the order), its title now the one given.
+        let builtin = sqlx::query_scalar!("SELECT builtin FROM collection_categories WHERE id = ?1", id)
+            .fetch_one(&mut *tx)
             .await?;
+        sqlx::query!("UPDATE collection_categories SET title = ?2 WHERE id = ?1", id, title).execute(&mut *tx).await?;
         next_seq(&mut tx).await?;
         tx.commit().await?;
-        Ok(Some(Category { id, library, builtin: None, title: Some(title) }))
+        Ok(Some(Category { id, library, builtin, title: Some(title) }))
     }
 
     /// Removes a category; its collections stay, in none. Whether it was

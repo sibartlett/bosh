@@ -843,9 +843,12 @@ impl Catalog {
         let random = query.sort == WorksSort::Random;
         let cap = rule.limit.unwrap_or(u32::MAX);
         if random {
-            // All of them, shuffled here, then the rule's limit.
+            // All of them, shuffled here the same way all day for this
+            // rule and profile (so pages and rows agree), then the rule's
+            // limit.
             let mut page = self.query_works(access, &query).await?;
-            shuffle(&mut page.items, &self.context);
+            let day = crate::now_ms(&self.context).div_euclid(86_400_000);
+            shuffle(&mut page.items, seed(&rule.to_json().to_string(), profile, day));
             page.items.truncate(usize::try_from(cap).unwrap_or(usize::MAX));
             let total = i64::try_from(page.items.len()).unwrap_or(i64::MAX);
             let items = page
@@ -861,6 +864,44 @@ impl Catalog {
         let page = self.query_works(access, &query).await?;
         let total = page.total.min(i64::from(cap));
         Ok(RuleFound { items: page.items, total })
+    }
+
+    /// [`Catalog::evaluate_rule`], listed in another order than the
+    /// rule's (`sort`, `descending`, as a rule names them): a rule with a
+    /// limit keeps the same works, chosen in its own order, then sorted.
+    #[allow(clippy::too_many_arguments, reason = "the evaluation's own, and the order")]
+    pub async fn evaluate_rule_in(
+        &self,
+        access: &Access,
+        profile: Uuid,
+        rule: &SmartRule,
+        scope: RuleScope,
+        order: Option<(&str, bool)>,
+        offset: u32,
+        limit: u32,
+    ) -> Result<RuleFound, CatalogError> {
+        let Some((sort, descending)) = order else {
+            return self.evaluate_rule(access, profile, rule, scope, offset, limit).await;
+        };
+        let mut sorted = rule.clone();
+        (sorted.sort, sorted.descending) = (sort.to_owned(), descending);
+        let Some(cap) = rule.limit else {
+            return self.evaluate_rule(access, profile, &sorted, scope, offset, limit).await;
+        };
+        let chosen = self.evaluate_rule(access, profile, rule, scope, 0, cap).await?;
+        let query = WorksQuery {
+            kinds: vec![rule.kind.clone()],
+            libraries: scope.libraries(),
+            only: Some(chosen.items.iter().map(|w| w.id).collect()),
+            profile: Some(profile),
+            sort: sorted.works_sort(),
+            descending,
+            offset,
+            limit,
+            ..WorksQuery::default()
+        };
+        let page = self.query_works(access, &query).await?;
+        Ok(RuleFound { items: page.items, total: chosen.total })
     }
 
     /// The works of the rule's kind that meet its conditions, before
@@ -880,10 +921,25 @@ impl Catalog {
     }
 }
 
-/// Shuffles `items` with the context's randomness.
-fn shuffle<T>(items: &mut [T], context: &context::Context) {
+/// A shuffle's seed: the same for the same rule, profile and day.
+fn seed(rule: &str, profile: Uuid, day: i64) -> u64 {
+    // FNV-1a.
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in rule.bytes().chain(profile.as_bytes().iter().copied()).chain(day.to_le_bytes()) {
+        hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+    }
+    hash
+}
+
+/// Shuffles `items` from `seed` (xorshift64*).
+fn shuffle<T>(items: &mut [T], seed: u64) {
+    let mut state = seed | 1;
     for i in (1..items.len()).rev() {
-        let j = usize::try_from(context.random().u64() % (i as u64 + 1)).unwrap_or(0);
+        state ^= state >> 12;
+        state ^= state << 25;
+        state ^= state >> 27;
+        let next = state.wrapping_mul(0x2545_f491_4f6c_dd1d);
+        let j = usize::try_from(next % (i as u64 + 1)).unwrap_or(0);
         items.swap(i, j);
     }
 }
@@ -1173,8 +1229,12 @@ impl Evaluation<'_> {
                         WHEN 'title' THEN w.title
                         WHEN 'content_rating' THEN COALESCE(w.content_rating,
                                                             (SELECT s.content_rating FROM works s WHERE s.id = w.root_id))
-                        WHEN 'released' THEN COALESCE(w.date, CASE WHEN w.year IS NOT NULL
-                                                                   THEN printf('%04d-01-01', w.year) END)
+                        WHEN 'released' THEN COALESCE(
+                            -- A show by its newest episode here (catalog.md#built-in-collections).
+                            CASE WHEN w.kind = 'show' THEN (SELECT MAX(e.date) FROM works e
+                                                            WHERE e.root_id = w.id AND e.kind = 'episode'
+                                                              AND EXISTS (SELECT 1 FROM copies c WHERE c.work_id = e.id)) END,
+                            w.date, CASE WHEN w.year IS NOT NULL THEN printf('%04d-01-01', w.year) END)
                         WHEN 'edition' THEN (SELECT group_concat(lower(c.edition), char(10)) FROM copies c
                                              WHERE c.work_id = w.id AND c.edition IS NOT NULL)
                         WHEN 'watch_state' THEN CASE WHEN w.kind = 'show' THEN (
