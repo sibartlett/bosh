@@ -97,6 +97,41 @@ The health check is `bosh health`, which asks `/health/ready` at the
 address in `BOSH_LISTEN` or `/config/bosh.toml` (port 2674 unless set
 there): change the port in one of those, not with a `--listen` flag.
 
-Hardware transcoding's add-ons, a reverse proxy in Docker and the Unraid
-template come from Pley's packaging with the transcoder's place in the
-server (phase 1a) and the first release (phase 1d).
+## Hardware transcoding
+
+The transcoder tests each encoder it finds when it starts and uses the
+best that works (the log's `detected` line names them); with none, it
+converts on the processor.
+
+| Hardware | What it uses | Hand it to the container |
+|---|---|---|
+| Intel, AMD | VAAPI, Quick Sync (Intel 11th generation and newer), Vulkan tone mapping | `--device /dev/dri` |
+| NVIDIA | NVENC, NVDEC, CUDA scaling, Vulkan tone mapping | `--gpus all` (needs the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)) |
+| Rockchip (RK3588, RK3568 and the like; arm64) | MPP decoding and encoding, RGA scaling | `--device` for `/dev/mpp_service`, `/dev/rga`, `/dev/dma_heap` and `/dev/dri`, or [compose.rockchip.yaml](compose.rockchip.yaml) with `BOSH_ROCKCHIP_GID` set to `stat -c %g /dev/mpp_service` |
+
+- Intel's drivers are in the x86-64 image only; Rockchip's MPP and RGA in
+  the ARM64 image only.
+- Rockchip needs Rockchip's own kernel, which has `/dev/mpp_service`
+  (board makers' images, Armbian's vendor ones). Without it, and on other
+  ARM64 boards such as the Raspberry Pi, Bosh converts on the processor.
+  Its encoders take 8 bits: HDR is tone mapped on the processor (RGA
+  brings RK3588's 10-bit frames to it) and HDR kept is x265's.
+- Docker won't start the container if a device it's handed is missing:
+  older vendor kernels (4.19, common on RK3568) have no `/dev/dma_heap`,
+  so leave it out there.
+- If `/dev/rga` or `/dev/dma_heap` belongs to another group than
+  `/dev/mpp_service`, add that group too (`group_add` in
+  `compose.override.yaml`, or `--group-add`).
+- **Still on the processor?** `docker exec bosh ls -l /dev/mpp_service
+  /dev/rga /dev/dma_heap` should list them all (missing on the host: not
+  Rockchip's kernel), each readable and writable by Bosh's user: by its
+  group (`docker exec bosh id` lists them) or by everyone (`crw-rw-rw-`).
+  `docker exec bosh ls -l /dev/dri` should list `renderD128` for Intel
+  and AMD; `docker exec bosh nvidia-smi` should list NVIDIA's GPU.
+
+The ARM64 image's FFmpeg takes Rockchip's libraries, which makes it GPLv3
+([LICENSING.md](../../LICENSING.md)); the x86-64 image's is GPLv2.
+
+The other add-ons (Intel and AMD, NVIDIA), a reverse proxy in Docker and
+the Unraid template come from Pley's packaging with the first release
+(phase 1d).

@@ -61,7 +61,7 @@ Contents: [Terms](#terms) · [What runs](#what-runs) ·
 
 | Where | How | Version 1 |
 |---|---|---|
-| Docker (x86-64, ARM64) | One image with both programs, FFmpeg and GPU drivers for Intel, AMD and NVIDIA | Yes |
+| Docker (x86-64, ARM64) | One image with both programs, FFmpeg and GPU drivers for Intel, AMD and NVIDIA, and on ARM64 Rockchip's MPP and RGA | Yes |
 | Linux | Release archives (glibc and a static musl build) and a hardened systemd unit | Yes |
 | macOS (Apple silicon) | Release archive and a launch agent; VideoToolbox | Yes |
 | Windows (x86-64, ARM64) | An installer: a service or in the notification area, with FFmpeg and a firewall rule | Yes, both |
@@ -539,7 +539,8 @@ each; Home shows administrators any that are unhealthy.
   ([below](#history-and-the-dashboards-numbers)).
 - **Conversions by encoder**: the transcoder says which encoder each
   conversion uses, so video conversions count as `hardware` (with the
-  encoder's name: Intel Quick Sync, VAAPI, NVENC, VideoToolbox, AMF) or
+  encoder's name: Intel Quick Sync, VAAPI, NVENC, VideoToolbox, AMF,
+  Rockchip MPP) or
   `software`; audio conversions are always the processor's.
 - **Not measured**: the processor's temperature, and the GPU's or the
   hardware encoder's own load. Temperatures need root or an

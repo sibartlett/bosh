@@ -1,0 +1,23 @@
+# From Pley's deploy/docker/compose.rockchip.yaml (https://github.com/pley-media-server/pley,
+# commit f1abe05b7, #361), Copyright (c) 2026 the Pley authors; AGPL-3.0-only.
+#
+# Add-on: Rockchip hardware transcoding (RK3588, RK3568 and the like, on
+# Rockchip's own kernel, which has /dev/mpp_service), on the arm64 image.
+# From this folder:
+#
+#   BOSH_ROCKCHIP_GID=$(stat -c %g /dev/mpp_service) \
+#     docker compose -f compose.yaml -f compose.rockchip.yaml up -d
+#
+# or put both files in COMPOSE_FILE (compose.yaml:compose.rockchip.yaml)
+# and BOSH_ROCKCHIP_GID in .env. Docker won't start the container if a
+# device below is missing: older vendor kernels (4.19, common on RK3568)
+# have no /dev/dma_heap. There, copy this file and drop that line.
+services:
+  bosh:
+    devices:
+      - /dev/mpp_service:/dev/mpp_service
+      - /dev/rga:/dev/rga
+      - /dev/dma_heap:/dev/dma_heap
+      - /dev/dri:/dev/dri
+    group_add:
+      - "${BOSH_ROCKCHIP_GID:?set BOSH_ROCKCHIP_GID to the group of Rockchip's devices, from: stat -c %g /dev/mpp_service}"

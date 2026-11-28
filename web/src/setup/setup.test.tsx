@@ -146,6 +146,7 @@ test("the code is shown as the log prints it, whatever was typed or pasted", () 
 
 test("hardware encoders are named as people know them, each once", () => {
   expect(encoderNames(["h264_qsv", "hevc_qsv", "h264_nvenc"])).toEqual(["Intel Quick Sync", "NVIDIA NVENC"]);
+  expect(encoderNames(["h264_rkmpp", "hevc_rkmpp"])).toEqual(["Rockchip MPP"]);
   expect(encoderNames(["h264_odd"])).toEqual(["h264_odd"]);
 });
 

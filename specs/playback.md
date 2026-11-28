@@ -693,8 +693,11 @@ them:
   path, or the server's read proxy for anything holding a credential
   ([integrations.md](integrations.md#locators-and-the-read-proxy)).
 - Hardware encoding and decoding (NVENC, Quick Sync, VAAPI, VideoToolbox,
-  AMF), tone mapping, Dolby Vision and HDR handling, and subtitle
-  extraction are the transcoder's, as Pley's are.
+  AMF, Rockchip MPP with RGA's scaler), tone mapping, Dolby Vision and HDR
+  handling, and subtitle extraction are the transcoder's, as Pley's are.
+  It tests each acceleration's paths when it starts and uses the best
+  that passed (`auto`, what the server asks for); with none, the
+  processor.
 - It can run on another computer; the server reaches it by address and
   token, and reads go through the read proxy over that address.
 - **Fenced in**, since FFmpeg parses files from anywhere: it reads media

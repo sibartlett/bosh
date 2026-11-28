@@ -14,3 +14,17 @@ authors.
   checks it on every change.
 - **FFmpeg** runs as a separate program, behind the transcoder's protocol,
   and is never linked.
+- **The Docker image** carries FFmpeg and libplacebo beside Bosh, from
+  Pley's pley-ffmpeg image ([deploy/docker](deploy/docker/Dockerfile)),
+  each under its own license, with its source in `/usr/share/doc/ffmpeg`
+  and `/usr/share/doc/libplacebo`. Its license label says what it holds,
+  per platform:
+  - **x86-64**: FFmpeg is GPLv2 (`--enable-gpl`), libplacebo LGPLv2.1;
+    the label is `AGPL-3.0-only AND GPL-2.0-or-later AND LGPL-2.1-or-later`.
+  - **ARM64**: FFmpeg also takes Rockchip's MPP (Apache-2.0 and MIT) and
+    RGA (Apache-2.0), for Rockchip's hardware transcoding. Apache-2.0
+    isn't compatible with GPLv2, so that FFmpeg is GPLv3
+    (`--enable-version3`); MPP's and RGA's licenses and sources are in
+    `/usr/share/doc/rockchip-mpp` and `/usr/share/doc/librga`. The label
+    is `AGPL-3.0-only AND GPL-3.0-or-later AND LGPL-2.1-or-later AND
+    Apache-2.0 AND MIT`.

@@ -225,6 +225,37 @@ jobs:
           docker run --rm --entrypoint /usr/local/lib/bosh/bosh-transcoder bosh:local --version
           docker run --rm --entrypoint ffmpeg bosh:local -hide_banner -version | head -1 | grep '^ffmpeg version 9\.' ||
             { echo "::error::the image's FFmpeg isn't FFmpeg 9"; exit 1; }
+      # Rockchip's paths, which the transcoder uses on arm64 (its ffmpeg.rs):
+      # an FFmpeg update that drops one would quietly leave Bosh on the
+      # processor on Rockchip boards. Its decoders are jellyfin-ffmpeg's
+      # (Pley's deploy/ffmpeg/rockchip), which `-hwaccel rkmpp` picks.
+      - name: Check the image's FFmpeg has Rockchip's engines
+        if: matrix.arch == 'arm64'
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          ff() { docker run --rm --entrypoint ffmpeg bosh:local -hide_banner "$@"; }
+          hwaccels=$(ff -hwaccels) filters=$(ff -filters) encoders=$(ff -encoders) decoders=$(ff -decoders)
+          grep -qx rkmpp <<<"$hwaccels" || fail "FFmpeg has no rkmpp hardware acceleration"
+          grep -qw scale_rkrga <<<"$filters" || fail "FFmpeg has no scale_rkrga filter"
+          for name in h264_rkmpp hevc_rkmpp; do
+            grep -qw "$name" <<<"$encoders" || fail "FFmpeg has no $name encoder"
+          done
+          for name in h264_rkmpp hevc_rkmpp vp9_rkmpp av1_rkmpp; do
+            grep -qw "$name" <<<"$decoders" || fail "FFmpeg has no $name decoder"
+          done
+          grep -qw afbc <<<"$(ff -h decoder=h264_rkmpp)" || fail "FFmpeg's h264_rkmpp decoder isn't jellyfin-ffmpeg's"
+          # They write the pixel shape Rockchip's encoders leave out.
+          bsfs=$(ff -bsfs)
+          for name in h264_metadata hevc_metadata; do
+            grep -qx "$name" <<<"$bsfs" || fail "FFmpeg has no $name bitstream filter"
+          done
+          labels=$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.licenses"}}' bosh:local)
+          grep -q 'GPL-3.0-or-later' <<<"$labels" || fail "the arm64 image's license label doesn't say GPLv3: $labels"
+      - name: Check the Rockchip add-on
+        working-directory: deploy/docker
+        env:
+          BOSH_ROCKCHIP_GID: "44"
+        run: docker compose -f compose.yaml -f compose.rockchip.yaml config --quiet
       # The documented Compose setup, with the image just built.
       - name: Start it with Compose
         working-directory: deploy/docker

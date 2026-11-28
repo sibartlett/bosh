@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // From Pley's packages/transcoder-api (https://github.com/pley-media-server/pley,
-// commit 3eb451cce), Copyright (c) 2026 the Pley authors, AGPL-3.0-only.
+// commit 3eb451cce; Rockchip from commit f1abe05b7, #361), Copyright (c) 2026 the
+// Pley authors, AGPL-3.0-only.
 
 //! Wire protocol between the Bosh media server and a Bosh transcoder node.
 //!
@@ -187,6 +188,11 @@ pub struct MediaStream {
     /// -90. Absent when not turned (and in older probes).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rotation: Option<i64>,
+    /// The shape of its pixels, as ffprobe gives it: `32:27` on an
+    /// anamorphic DVD, `1:1` for square ones. Absent in older probes, and
+    /// where ffprobe gives none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sample_aspect_ratio: Option<String>,
     /// Frames are stored out of order (B-frames). FFmpeg then seeks a little
     /// before the point asked for in containers that don't seek by
     /// presentation time (Matroska, MPEG-TS).
@@ -319,6 +325,12 @@ impl MediaStream {
         matches!(self.rotation_degrees(), 90 | 270)
     }
 
+    /// [`MediaStream::sample_aspect_ratio`] as numbers; `None` for square
+    /// pixels or a shape not known.
+    pub fn sample_aspect(&self) -> Option<(i64, i64)> {
+        self.sample_aspect_ratio.as_deref().and_then(sample_aspect)
+    }
+
     pub fn dynamic_range(&self) -> DynamicRange {
         self.dynamic_range.unwrap_or_default()
     }
@@ -440,6 +452,9 @@ pub enum HwAccel {
     Videotoolbox,
     /// Vulkan Video (`h264_vulkan`), used for fully-GPU tone mapping pipelines.
     Vulkan,
+    /// Rockchip's video engines (RK3588, RK3568 and the like): MPP's
+    /// decoders and encoders (`h264_rkmpp`), RGA's scaler (`scale_rkrga`).
+    Rkmpp,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
@@ -569,6 +584,20 @@ pub struct GpuPipeline {
     /// transcoders tried none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub main10: Vec<String>,
+    /// Those whose frames its scaler brings to memory in 10 bits (P010),
+    /// for the tone mapper. Rockchip's only, whose encoders take 8 bits:
+    /// RGA3 (RK3588) makes P010, RGA2 (RK3568 and older) doesn't.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub p010: Vec<String>,
+}
+
+/// A sample aspect ratio as FFmpeg writes it (`64:45`, or `64/45`), where
+/// the pixels aren't square: `None` for `1:1`, and for `0:1` and others
+/// that say nothing.
+pub fn sample_aspect(text: &str) -> Option<(i64, i64)> {
+    let (num, den) = text.split_once([':', '/'])?;
+    let (num, den): (i64, i64) = (num.trim().parse().ok()?, den.trim().parse().ok()?);
+    (num > 0 && den > 0 && num != den && num <= 65_535 && den <= 65_535).then_some((num, den))
 }
 
 /// Codec key used for hardware decode capability checks: `hevc10` for
@@ -727,9 +756,16 @@ pub struct Capabilities {
     #[serde(default)]
     pub amf_upload: bool,
     /// FFmpeg has the `h264_metadata` bitstream filter, which writes the
-    /// color primaries `h264_amf` leaves unsaid.
+    /// color primaries `h264_amf` leaves unsaid, and the sample aspect ratio
+    /// `h264_rkmpp` does (where that encoder works, only if the filter
+    /// rewrote its stream in a start-up test).
     #[serde(default)]
     pub h264_metadata: bool,
+    /// FFmpeg has the `hevc_metadata` bitstream filter, which writes the
+    /// sample aspect ratio `hevc_rkmpp` leaves unsaid (where that encoder
+    /// works, only if the filter rewrote its stream in a start-up test).
+    #[serde(default)]
+    pub hevc_metadata: bool,
     /// Live channels: an MPEG-TS stream sent in as it comes made into a
     /// live HLS stream (`/v1/live`). Older transcoders lack it.
     #[serde(default)]
@@ -1852,6 +1888,22 @@ pub struct ErrorBody {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rockchip_is_rkmpp_on_the_wire() {
+        assert_eq!(serde_json::to_string(&HwAccel::Rkmpp).unwrap(), r#""rkmpp""#);
+        assert_eq!(serde_json::from_str::<HwAccel>(r#""rkmpp""#).unwrap(), HwAccel::Rkmpp);
+    }
+
+    #[test]
+    fn sample_aspect_ratios_say_only_pixels_that_arent_square() {
+        assert_eq!(sample_aspect("64:45"), Some((64, 45)));
+        assert_eq!(sample_aspect("32/27"), Some((32, 27)));
+        assert_eq!(sample_aspect("1:1"), None);
+        assert_eq!(sample_aspect("0:1"), None);
+        assert_eq!(sample_aspect("N/A"), None);
+        assert_eq!(sample_aspect("70000:1"), None);
+    }
 
     #[test]
     fn job_request_defaults_are_lenient() {

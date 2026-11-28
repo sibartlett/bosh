@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // From Pley's apps/transcoder/src/devices.rs (https://github.com/pley-media-server/pley, commit
-// 3eb451cce), Copyright (c) 2026 the Pley authors.
+// 3eb451cce; Rockchip from commit f1abe05b7, #361), Copyright (c) 2026 the Pley authors.
 //! The GPUs this computer (or container) shows FFmpeg: the render node VAAPI
 //! uses, and what [`crate::ffmpeg`]'s cached detection depends on besides
 //! FFmpeg, so that a GPU given later (a Docker add-on, a driver installed) is
@@ -65,7 +65,10 @@ fn pick_intel_node(nodes: &[(String, Option<String>)]) -> Option<String> {
 }
 
 /// What detection's results depend on besides FFmpeg: the render nodes and
-/// their drivers, NVIDIA's driver, and WSL's GPU.
+/// their drivers, NVIDIA's driver, WSL's GPU, and Rockchip's video engines
+/// (MPP's and RGA's devices and the DMA heaps, which a Docker add-on hands
+/// over, and whether MPP's and RGA's can be opened: their group joined
+/// later changes what passes).
 pub fn stamp() -> String {
     let nodes: Vec<String> =
         render_nodes().iter().map(|(node, driver)| format!("{node}={}", driver.as_deref().unwrap_or("?"))).collect();
@@ -74,12 +77,34 @@ pub fn stamp() -> String {
         .and_then(|text| text.lines().next().map(str::to_owned))
         .unwrap_or_default();
     let present = |path: &str| if std::path::Path::new(path).exists() { "1" } else { "0" };
+    // 2 where it opens, 1 where this user may not open it (its group not
+    // joined), e where it fails otherwise (its driver not loaded), 0 where
+    // it isn't there. Opened and closed at once, as FFmpeg opens them,
+    // with no buffers asked for.
+    let opens = |path: &std::path::Path| match std::fs::OpenOptions::new().read(true).write(true).open(path) {
+        Ok(_) => "2",
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => "0",
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => "1",
+        Err(_) => "e",
+    };
+    // The DMA heaps: the best of them, as MPP takes any it may open.
+    let best = |a: &'static str, b: &'static str| {
+        let rank = |s: &str| ["0", "e", "1", "2"].iter().position(|r| *r == s);
+        if rank(b) > rank(a) { b } else { a }
+    };
+    let heaps = match std::fs::read_dir("/dev/dma_heap") {
+        Ok(entries) => entries.filter_map(Result::ok).map(|e| opens(&e.path())).fold("0", best),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => "0",
+        Err(_) => "1",
+    };
     format!(
-        "{}|vaapi={}|nvidia={}:{nvidia}|dxg={}",
+        "{}|vaapi={}|nvidia={}:{nvidia}|dxg={}|rkmpp={}{}{heaps}",
         nodes.join(","),
         vaapi_device(),
         present("/dev/nvidia0"),
-        present("/dev/dxg")
+        present("/dev/dxg"),
+        opens("/dev/mpp_service".as_ref()),
+        opens("/dev/rga".as_ref()),
     )
 }
 

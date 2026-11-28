@@ -14,8 +14,10 @@ Wants=network-online.target
 Type=simple
 User=bosh
 Group=bosh
-# Intel and AMD hardware transcoding opens /dev/dri, which the render (and
-# on some distributions video) group may use:
+# Intel's and AMD's hardware transcoding opens /dev/dri, Rockchip's also
+# /dev/mpp_service, /dev/rga and /dev/dma_heap (with an FFmpeg that has
+# Rockchip's MPP, such as jellyfin-ffmpeg's arm64 package): the render and
+# video groups may use them.
 # SupplementaryGroups=render video
 Environment=BOSH_DATA_DIR=/var/lib/bosh
 ExecStart=/usr/local/bin/bosh

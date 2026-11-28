@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // From Pley's apps/transcoder/src/hls.rs (https://github.com/pley-media-server/pley, commit
-// 3eb451cce), Copyright (c) 2026 the Pley authors.
+// 3eb451cce; Rockchip from commit f1abe05b7, #361), Copyright (c) 2026 the Pley authors.
 //! A job's multivariant playlist, `master.m3u8`: its variants (the job's
 //! `index.m3u8`, then its lower renditions' `v1.m3u8`… for adaptive
 //! bitrate) and what a player needs to pick its decoders before it
@@ -411,6 +411,7 @@ mod tests {
             placebo_fallback_peak: false,
             amf_upload: false,
             vui_primaries: None,
+            sample_aspect: None,
             hw_decode: None,
             qsv_fallback_decode: None,
             gpu_scale: None,

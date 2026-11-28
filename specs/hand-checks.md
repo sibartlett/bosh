@@ -639,6 +639,30 @@ isn't a release platform)
   kqueue"); the movie appears after Scan now, or at the 6-hour walk.
 - Covers: `unwatchable` in `crates/sources-local/src/watch.rs`.
 
+**RKM-1 · Rockchip hardware transcoding** (needs an RK3588 board on
+Rockchip's own kernel, which has `/dev/mpp_service`; the bench has none)
+- Set up: the ARM64 Docker image with
+  [compose.rockchip.yaml](../deploy/docker/compose.rockchip.yaml) and
+  `BOSH_ROCKCHIP_GID` set to `stat -c %g /dev/mpp_service`; a library with
+  an H.264 1080p movie, an HEVC 10-bit HDR10 movie, an anamorphic DVD
+  (720×576 or 720×480) and an interlaced recording.
+- Do: start it with `BOSH_LOG=info,transcoder=debug` and read the
+  transcoder's `detected` line. Play each movie in a browser at a quality
+  that needs converting, seek in each, and play a live channel that needs
+  converting if a tuner is set up.
+- Pass: the `detected` line lists `h264_rkmpp` and `hevc_rkmpp`. The
+  H.264 movie's FFmpeg command (logged at debug) decodes with `-hwaccel
+  rkmpp`, scales with `scale_rkrga` and encodes with `h264_rkmpp`; the
+  HDR10 one is tone mapped on the processor from RGA's 10-bit frames
+  and encoded by MPP; the DVD plays with its picture's shape, not
+  squashed; the interlaced recording is deinterlaced on the processor;
+  seeks keep playing; the dashboard counts the conversions as the
+  hardware's. `top` shows FFmpeg using far less processor than x264
+  would. Note the board, its kernel and how many 1080p conversions keep
+  up at once.
+- Covers: [playback.md: the transcoder](playback.md#the-transcoder),
+  [deploy/docker/README.md](../deploy/docker/README.md#hardware-transcoding).
+
 ## Waiting
 
 Every check above but FRE-1 (which waits for someone building on
@@ -657,6 +681,8 @@ built:
 - **Jellyfin apps**: CLI-10 (subtitles), CLI-12 (discovery), and the
   Quick Connect and Moonfin remote control checks held in issues #237 and
   #236 until they're written here.
+- **Rockchip hardware transcoding**: RKM-1, which also waits for an
+  RK3588 board.
 
 ## Results
 
