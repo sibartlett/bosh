@@ -33,6 +33,7 @@ const encoders: [RegExp, string][] = [
   [/_vaapi$/, "VA-API"],
   [/_videotoolbox$/, "Apple VideoToolbox"],
   [/_amf$/, "AMD AMF"],
+  [/_rkmpp$/, "Rockchip MPP"],
   [/_v4l2m2m$/, "V4L2"],
   [/_mf$/, "Media Foundation"],
 ];

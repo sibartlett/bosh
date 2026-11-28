@@ -3,7 +3,8 @@
 # commit 3451249c2), Copyright (c) 2026 the Pley authors; AGPL-3.0-only.
 #
 # Bosh and its transcoder on Debian 13, with FFmpeg 9 and the GPU drivers
-# for Intel, AMD and NVIDIA (specs/ops.md#where-it-runs):
+# for Intel, AMD and NVIDIA and, on arm64, Rockchip's video engines (MPP,
+# RGA) (specs/ops.md#where-it-runs):
 #
 #   docker build -f deploy/docker/Dockerfile -t bosh .
 #   docker run -d -p 127.0.0.1:2674:2674 -v ./config:/config -v /srv/media:/media:ro bosh
@@ -12,8 +13,9 @@
 
 # FFmpeg and libplacebo: Pley's recipe (deploy/ffmpeg there), as Pley
 # publishes it, pinned by digest. Bosh builds its own from the same recipe
-# once the repository has its own organization (phase 1d).
-ARG FFMPEG_IMAGE=ghcr.io/pley-media-server/pley-ffmpeg:9.0.2-d28e7780d830@sha256:1072044c3a8714a4188fa98ab8a18d17253611a509af825c5daf253594d19dea
+# once the repository has its own organization (phase 1d). Its arm64 build
+# has Rockchip's MPP and RGA (Pley #361), which make that FFmpeg GPLv3.
+ARG FFMPEG_IMAGE=ghcr.io/pley-media-server/pley-ffmpeg:9.0.2-7522111270f3@sha256:2b10514e588aecbad17c3fd626afae0c9f940a0db5e7aa34bf3999dec72cc414
 FROM ${FFMPEG_IMAGE} AS ffmpeg
 
 # ---- web client -------------------------------------------------------------
@@ -45,11 +47,18 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     && install -Dm755 target/release/bosh target/release/bosh-transcoder -t /out/bin
 
 # ---- runtime ----------------------------------------------------------------
-FROM debian:trixie-slim
+# The license label per platform (LICENSING.md): Bosh's, and FFmpeg's beside
+# it, which is GPLv2 on amd64 and GPLv3 on arm64, where it takes Rockchip's
+# MPP (Apache-2.0 and MIT) and RGA (Apache-2.0). TARGETARCH is BuildKit's
+# own: declared without a value it would be empty.
+FROM debian:trixie-slim AS runtime-amd64
+LABEL org.opencontainers.image.licenses="AGPL-3.0-only AND GPL-2.0-or-later AND LGPL-2.1-or-later"
+FROM debian:trixie-slim AS runtime-arm64
+LABEL org.opencontainers.image.licenses="AGPL-3.0-only AND GPL-3.0-or-later AND LGPL-2.1-or-later AND Apache-2.0 AND MIT"
+FROM runtime-${TARGETARCH}
 ARG BOSH_COMMIT=unknown
 LABEL org.opencontainers.image.title="Bosh" \
       org.opencontainers.image.description="The Bosh media server, with its transcoder and FFmpeg" \
-      org.opencontainers.image.licenses="AGPL-3.0-only" \
       org.opencontainers.image.revision=$BOSH_COMMIT
 # Mesa brings VAAPI for AMD and Vulkan for AMD and Intel. Intel's own VAAPI
 # driver and the runtime FFmpeg's Quick Sync encoders load (oneVPL) exist
@@ -84,8 +93,9 @@ RUN --mount=type=bind,from=ffmpeg,source=/packages,target=/tmp/ffmpeg-packages \
 COPY --from=build /out/bin/ /usr/local/lib/bosh/
 COPY --chmod=755 deploy/docker/bosh.sh /usr/local/bin/bosh
 # Bosh's license. FFmpeg's and libplacebo's, with their sources, are in
-# /usr/share/doc/ffmpeg and /usr/share/doc/libplacebo; Debian's packages
-# keep theirs in /usr/share/doc/<package>/copyright.
+# /usr/share/doc/ffmpeg and /usr/share/doc/libplacebo, and on arm64 MPP's
+# and RGA's in /usr/share/doc/rockchip-mpp and /usr/share/doc/librga;
+# Debian's packages keep theirs in /usr/share/doc/<package>/copyright.
 COPY LICENSE /usr/share/doc/bosh/LICENSE.txt
 COPY LICENSING.md /usr/share/doc/bosh/
 
