@@ -302,7 +302,9 @@ async fn who_bosh_sends_to_is_counted_by_profile_and_shown_as_activity_shows_pro
     let stranger = items.iter().find(|i| i["profile"].is_null()).unwrap();
     assert_eq!((stranger["address"].as_str(), stranger["device"].is_null()), (Some("198.51.100.7"), true));
     // The answers' bytes, over 10 seconds, in kbps: none rounds to nothing.
-    assert!(items.iter().all(|i| i["kbps"].as_u64().is_some()), "{sending}");
+    assert!(items.iter().all(|i| i["kbps"].as_u64().is_some_and(|k| k > 0)), "{sending}");
+    let kbps: u64 = items.iter().map(|i| i["kbps"].as_u64().unwrap()).sum();
+    assert_eq!((sending["clients"].as_u64(), sending["kbps"].as_u64()), (Some(3), Some(kbps)), "{sending}");
 
     // Jordan sees members' and their own, never the owner's.
     let (_, for_jordan) = call(&s, Method::GET, "/api/v1/activity/sending", Some(&jordan), None).await;

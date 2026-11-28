@@ -1429,14 +1429,16 @@ answer's body, the Jellyfin-compatible API's too, counted as it goes out.
 Columns stacked in two of the chart steps, **At home** in `chart-1` at the
 baseline and **Away from home** in `chart-3` on top (away is what costs
 the connection, so it's further from the page), with a legend of both.
-The axis is in GB, or MB while no bucket reaches 1 GB, in round steps.
+The axis is in GB, or MB while no bucket reaches 1 GB, in round steps;
+each amount (the line, the tip, the table) is in the unit that suits it,
+so a quiet hour beside a busy one reads "40 MB", not "0.0 GB".
 Its line names the busiest bucket and what share of the whole range went
 away: "Busiest at **9 PM**: **12 GB** sent. **9%** of everything sent went
 away from home." An hour or day before Bosh counted shows no column; a
 range with nothing sent says "Nothing was sent in this time." A range
-that starts before Bosh counted adds "Counted from **10 AM**: Bosh didn't
-count what it sent before.", so a missing column isn't read as nothing
-sent. The tip
+that starts with Bosh running but not yet counting adds "Counted from
+**10 AM**: Bosh didn't count what it sent before.", so a missing column
+isn't read as nothing sent; hours Bosh wasn't running at all don't. The tip
 gives both and their total; Show as a table, a row a bucket.
 
 ### Sending now

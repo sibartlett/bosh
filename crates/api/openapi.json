@@ -15763,14 +15763,27 @@
         "type": "object",
         "description": "Who Bosh is sending to now, the busiest first.",
         "required": [
-          "items"
+          "items",
+          "clients",
+          "kbps"
         ],
         "properties": {
+          "clients": {
+            "type": "integer",
+            "description": "How many clients, and how fast in all, in kbps: past the items too.",
+            "minimum": 0
+          },
           "items": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/SendingTo"
-            }
+            },
+            "description": "The busiest 50 at most."
+          },
+          "kbps": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
           }
         }
       },
@@ -25960,7 +25973,6 @@
         "type": "object",
         "description": "A client Bosh is sending to, and how fast.",
         "required": [
-          "home",
           "kbps"
         ],
         "properties": {
@@ -25983,8 +25995,11 @@
             ]
           },
           "home": {
-            "type": "boolean",
-            "description": "Whether it's on the home network."
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether it's on the home network; null for the shared line, which\ncan be both."
           },
           "kbps": {
             "type": "integer",

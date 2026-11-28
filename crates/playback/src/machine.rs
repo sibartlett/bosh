@@ -414,6 +414,22 @@ impl Machine {
     /// `stopping`; the minute under way is kept then.
     pub async fn run(self, measure: impl Measure, mut stopping: watch::Receiver<bool>) {
         let measure = Arc::new(Mutex::new(measure));
+        // Tallied on its own: a sample waiting on the transcoder or the
+        // database doesn't leave who Bosh is sending to as it was.
+        let tallying = {
+            let machine = self.clone();
+            let mut stopping = stopping.clone();
+            tokio::spawn(async move {
+                let mut every = tokio::time::interval(SAMPLE_EVERY);
+                every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                loop {
+                    tokio::select! {
+                        _ = every.tick() => machine.tally(),
+                        () = async { drop(stopping.wait_for(|stop| *stop).await) } => break,
+                    }
+                }
+            })
+        };
         let mut every = tokio::time::interval(SAMPLE_EVERY);
         every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
@@ -421,7 +437,6 @@ impl Machine {
                 _ = every.tick() => {}
                 () = async { drop(stopping.wait_for(|stop| *stop).await) } => break,
             }
-            self.tally();
             let measure = measure.clone();
             // Reading every process's numbers is the system's work: off the
             // async threads.
@@ -434,10 +449,24 @@ impl Machine {
                 Err(err) => tracing::warn!("the server's numbers can't be read: {err}"),
             }
         }
+        tallying.abort();
+        // The minute under way keeps what was sent since its last sample.
         let open = self.inner.minute.lock().unwrap_or_else(PoisonError::into_inner).take();
-        if let Some(open) = open {
+        if let Some(mut open) = open {
+            let (home, away) = self.sent_since();
+            open.sent_home = open.sent_home.saturating_add(home);
+            open.sent_away = open.sent_away.saturating_add(away);
             self.keep_minute(&open.row()).await;
         }
+    }
+
+    /// What was sent since the sample before, at home and away.
+    fn sent_since(&self) -> (u64, u64) {
+        let now = self.inner.traffic.sent();
+        let mut before = self.inner.sent.lock().unwrap_or_else(PoisonError::into_inner);
+        let since = (now.0.saturating_sub(before.0), now.1.saturating_sub(before.1));
+        *before = now;
+        since
     }
 
     /// Takes a sample: `measured`, with the transcoder's numbers now. A
@@ -456,13 +485,7 @@ impl Machine {
         };
         // What was sent since the sample before: a sample not taken (the
         // processor unread) leaves its bytes to the next.
-        let (sent_home, sent_away) = {
-            let now = self.inner.traffic.sent();
-            let mut before = self.inner.sent.lock().unwrap_or_else(PoisonError::into_inner);
-            let since = (now.0.saturating_sub(before.0), now.1.saturating_sub(before.1));
-            *before = now;
-            since
-        };
+        let (sent_home, sent_away) = self.sent_since();
         let sample = Sample {
             at: self.inner.playback.wall_ms(),
             cpu_computer: measured.cpu_computer,

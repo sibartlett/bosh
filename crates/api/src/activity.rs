@@ -258,7 +258,11 @@ const SENDING_AT_MOST: usize = 50;
 /// Who Bosh is sending to now, the busiest first.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct ActivitySending {
+    /// The busiest 50 at most.
     items: Vec<SendingTo>,
+    /// How many clients, and how fast in all, in kbps: past the items too.
+    clients: usize,
+    kbps: u64,
 }
 
 /// A client Bosh is sending to, and how fast.
@@ -273,8 +277,9 @@ pub(crate) struct SendingTo {
     /// Where it is; null for the clients past the most counted apart,
     /// which share one line.
     address: Option<String>,
-    /// Whether it's on the home network.
-    home: bool,
+    /// Whether it's on the home network; null for the shared line, which
+    /// can be both.
+    home: Option<bool>,
     /// What it's sent now, in kbps: over the last 10 seconds.
     kbps: u64,
 }
@@ -306,7 +311,7 @@ pub(crate) async fn sending(State(state): State<AppState>, headers: HeaderMap) -
         Err(err) => return error(err),
     };
     let sending = state.machine.get().map(playback::Machine::sending).unwrap_or_default();
-    let items = sending
+    let all: Vec<SendingTo> = sending
         .into_iter()
         .filter_map(|s| {
             let profile = match s.client.profile {
@@ -315,7 +320,7 @@ pub(crate) async fn sending(State(state): State<AppState>, headers: HeaderMap) -
             };
             Some(SendingTo {
                 profile,
-                home: s.client.home(),
+                home: s.client.address.is_some().then(|| s.client.home()),
                 device: s.client.device.map(|d| ActivityDevice {
                     kind: device_kind(d.kind),
                     name: Some(d.name).filter(|n| !n.is_empty()),
@@ -328,9 +333,10 @@ pub(crate) async fn sending(State(state): State<AppState>, headers: HeaderMap) -
                 kbps: s.rate.saturating_mul(8).div_ceil(1000),
             })
         })
-        .take(SENDING_AT_MOST)
         .collect();
-    Json(ActivitySending { items }).into_response()
+    let (clients, kbps) = (all.len(), all.iter().map(|s| s.kbps).sum());
+    let items = all.into_iter().take(SENDING_AT_MOST).collect();
+    Json(ActivitySending { items, clients, kbps }).into_response()
 }
 
 fn device_kind(kind: ClientKind) -> DeviceKind {

@@ -22,7 +22,7 @@ function day24() {
       memory_total: 16e9,
       memory_bosh: 1.2e9,
       // Nothing counted in the first hours, kept before it was.
-      sent_home: i < 3 ? undefined : busy ? 9e9 : 1e9,
+      sent_home: i < 3 ? undefined : busy ? 9e9 : i === 4 ? 4e7 : 1e9,
       sent_away: i < 3 ? undefined : busy ? 3e9 : 0,
     };
   });
@@ -67,7 +67,7 @@ function signedIn(more: Record<string, Handler> = {}, who: object = me) {
     "GET /api/v1/activity/server": () => ({ status: 200, body: numbers }),
     // The head counts what's playing, on every tab.
     "GET /api/v1/activity/sessions": () => ({ status: 200, body: { items: [], totals: { playing: 0, paused: 0, kbps: 0, away_kbps: 0, transcoder: 0, converting_video: 0 } } }),
-    "GET /api/v1/activity/sending": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/activity/sending": () => ({ status: 200, body: { items: [], clients: 0, kbps: 0 } }),
     "GET /api/v1/activity/dashboard": (_, url) => {
       asked.push(url.search);
       return { status: 200, body: { range: url.searchParams.get("range") ?? "24h", buckets: day24(), video_limit: 4, hardware_share: 0.91, minutes_at_limit: 12 } };
@@ -279,25 +279,31 @@ test("the network says what was sent at home and away, and who Bosh is sending t
       },
       { profile: null, device: null, address: "198.51.100.9", home: false, kbps: 1 },
     ],
+    // Past the lines listed: the line and "more" count them all.
+    clients: 9,
+    kbps: 14_500,
   };
   signedIn({ "GET /api/v1/activity/sending": () => ({ status: 200, body: sending }) });
   start("/activity/dashboard");
   const network = await screen.findByRole("region", { name: "The network" });
-  // 20 hours of 1 GB, and the busiest's 12 GB: 32 GB, 3 of it away.
-  expect(network.textContent).toMatch(/Busiest at .+: 12\sGB sent\. 9% of everything sent went away from home\./);
+  // 19 hours of 1 GB, one of 40 MB, and the busiest's 12 GB: 31 GB, 3 of it away.
+  expect(network.textContent).toMatch(/Busiest at .+: 12\sGB sent\. 10% of everything sent went away from home\./);
   // The first hours weren't counted: said, so their missing columns aren't read as nothing sent.
   expect(network.textContent).toMatch(/Counted from .+: Bosh didn't count what it sent before\./);
   for (const key of ["At home", "Away from home"]) expect(within(network).getAllByText(key).length).toBeGreaterThan(0);
   expect(within(network).getAllByRole("row")).toHaveLength(25);
+  // A quiet hour beside the busy one keeps its own unit, not 0.0 GB.
+  expect(within(network).getAllByText(/^40\sMB$/).length).toBeGreaterThan(0);
 
   const now = screen.getByRole("region", { name: "Sending now" });
-  await waitFor(() => expect(now.textContent).toMatch(/To 3 clients, 14\.2\sMbps in all, over the last 10 seconds\./));
+  await waitFor(() => expect(now.textContent).toMatch(/To 9 clients, 14\.5\sMbps in all, over the last 10 seconds\./));
   const lines = within(now).getAllByRole("listitem");
   expect(lines.map((line) => line.textContent?.replace(/\s/g, " "))).toEqual([
     "Priya11.8 MbpsLiving Room Apple TV · Swiftfin 1.3 · Away from home · 203.0.113.5",
     "Sam2.4 MbpsFirefox on Windows · At home · 192.168.1.20",
     "198.51.100.91 kbpsAway from home",
   ]);
+  expect(now.textContent).toMatch(/And 6 more, slower\./);
   // The network is no longer a later phase.
   expect(screen.getByRole("region", { name: "Later phases" }).textContent).not.toMatch(/The network/);
 });
@@ -316,13 +322,31 @@ test("the network says when nothing was sent, and nobody is being sent anything"
   await waitFor(() => expect(now.textContent).toMatch(/Bosh isn't sending anything right now\./));
 });
 
+test("hours Bosh wasn't running aren't blamed on counting", async () => {
+  signedIn({
+    "GET /api/v1/activity/dashboard": (_, url) => ({
+      status: 200,
+      body: {
+        range: url.searchParams.get("range") ?? "24h",
+        // Installed 21 hours ago: nothing at all before then.
+        buckets: day24().map((b, i) => (i < 3 ? { start: b.start, plays: { direct: 0, streamed: 0, video: 0 }, video_conversions: 0 } : b)),
+        minutes_at_limit: 0,
+      },
+    }),
+  });
+  start("/activity/dashboard");
+  const network = await screen.findByRole("region", { name: "The network" });
+  await waitFor(() => expect(network.textContent).toMatch(/Busiest at/));
+  expect(network.textContent).not.toMatch(/Counted from/);
+});
+
 test("who Bosh is sending to stays under an as-of line when a later ask fails", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
     let fails = false;
     const line = { profile: { id: "pp", name: "Priya" }, device: null, address: "192.168.1.40", home: true, kbps: 2_000 };
     signedIn({
-      "GET /api/v1/activity/sending": () => (fails ? { status: 500, body: { error: { code: "internal" } } } : { status: 200, body: { items: [line] } }),
+      "GET /api/v1/activity/sending": () => (fails ? { status: 500, body: { error: { code: "internal" } } } : { status: 200, body: { items: [line], clients: 1, kbps: line.kbps } }),
     });
     start("/activity/dashboard");
     const now = await screen.findByRole("region", { name: "Sending now" });

@@ -158,8 +158,10 @@ impl Traffic {
     pub fn counter(&self, client: Client) -> Counter {
         let total = if client.home() { self.home.clone() } else { self.away.clone() };
         let mut clients = self.clients.lock().unwrap_or_else(PoisonError::into_inner);
-        let client =
-            if clients.len() >= MAX_CLIENTS && !clients.contains_key(&client) { Client::default() } else { client };
+        // Clients with no sign-in take half the room at most, so that a
+        // crowd of them can't leave the signed in nameless.
+        let room = if client.profile.is_some() { MAX_CLIENTS } else { MAX_CLIENTS / 2 };
+        let client = if clients.len() >= room && !clients.contains_key(&client) { Client::default() } else { client };
         Counter { client: clients.entry(client).or_default().clone(), total }
     }
 
@@ -224,6 +226,7 @@ pub fn rates(before: &HashMap<Client, u64>, now: &HashMap<Client, u64>, seconds:
     }
     let mut rates: Vec<Sending> =
         listed.into_iter().map(|(client, bytes)| Sending { client, rate: rate(bytes, seconds) }).collect();
+    // Up, so a client sent anything is never at 0.
     rates.retain(|s| s.rate > 0);
     rates.sort_by(|a, b| b.rate.cmp(&a.rate).then_with(|| a.client.cmp(&b.client)));
     rates
@@ -231,7 +234,7 @@ pub fn rates(before: &HashMap<Client, u64>, now: &HashMap<Client, u64>, seconds:
 
 /// `bytes` over `seconds`, a second.
 pub fn rate(bytes: u64, seconds: f64) -> u64 {
-    if seconds <= 0.0 { 0 } else { (bytes as f64 / seconds).round() as u64 }
+    if seconds <= 0.0 { 0 } else { (bytes as f64 / seconds).ceil() as u64 }
 }
 
 #[cfg(test)]
@@ -244,6 +247,13 @@ mod tests {
 
     fn jellyfin(name: &str) -> Device {
         Device { kind: ClientKind::Jellyfin, name: name.into(), app: Some("Swiftfin 1.3".into()), user_agent: None }
+    }
+
+    #[test]
+    fn a_client_sent_anything_is_listed() {
+        let few = Client { address: at("192.168.1.30"), ..Client::default() };
+        let listed = rates(&HashMap::new(), &HashMap::from([(few.clone(), 4)]), 10.0);
+        assert_eq!(listed, vec![Sending { client: few, rate: 1 }]);
     }
 
     #[tokio::test]
@@ -291,15 +301,19 @@ mod tests {
     #[test]
     fn too_many_clients_share_one_count() {
         let traffic = Traffic::new();
-        let counters: Vec<Counter> = (0..MAX_CLIENTS + 5)
-            .map(|i| {
-                let address = Some(IpAddr::from([10, 0, (i / 256) as u8, (i % 256) as u8]));
-                traffic.counter(Client { address, ..Client::default() })
-            })
-            .collect();
+        let address = |i: usize| Some(IpAddr::from([10, 0, (i / 256) as u8, (i % 256) as u8]));
+        // No sign-in: half the room, then one shared count.
+        let mut counters: Vec<Counter> =
+            (0..MAX_CLIENTS).map(|i| traffic.counter(Client { address: address(i), ..Client::default() })).collect();
+        assert_eq!(traffic.clients(&HashMap::new()).len(), MAX_CLIENTS / 2 + 1);
+        // The signed in still get counts of their own, to the most.
+        counters.extend((0..MAX_CLIENTS).map(|i| {
+            traffic.counter(Client { profile: Some(Uuid::from_u128(i as u128)), address: address(i), device: None })
+        }));
         let clients = traffic.clients(&HashMap::new());
-        assert_eq!(clients.len(), MAX_CLIENTS + 1);
+        assert_eq!(clients.len(), MAX_CLIENTS);
         assert!(clients.contains_key(&Client::default()));
+        assert!(clients.keys().filter(|c| c.profile.is_some()).count() == MAX_CLIENTS / 2 - 1);
         drop(counters);
     }
 

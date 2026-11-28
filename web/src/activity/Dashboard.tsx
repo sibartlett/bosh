@@ -50,6 +50,14 @@ function megabytes(value: number): string {
   return word("common:size.mb", { n: decimal(value, Number.isInteger(value) || value >= 10 ? 0 : 1) });
 }
 
+/** An amount sent in the unit that suits it, as memory's are said: a
+ * quiet hour beside a busy one isn't 0.0 GB. */
+function sent(bytes: number): string {
+  if (bytes >= 1e9) return gigabytes(round(bytes / 1e9));
+  if (bytes >= 1e6) return megabytes(round(bytes / 1e6));
+  return size(bytes);
+}
+
 function average(values: (number | null | undefined)[]): number | null {
   const known = values.filter((v): v is number => v != null);
   return known.length ? known.reduce((sum, v) => sum + v, 0) / known.length : null;
@@ -176,7 +184,8 @@ function Charts({ data, range, disks, disksError }: { data: DashboardData; range
   const sentMost = Math.max(0, ...sentTotals);
   const inGb = sentMost >= 1e9;
   const unit = inGb ? 1e9 : 1e6;
-  const sentFormat = inGb ? gigabytes : megabytes;
+  // The axis's whole steps in one unit; each amount in its own.
+  const sentFormat = (v: number) => (Number.isInteger(v) ? (inGb ? gigabytes : megabytes)(v) : sent(v * unit));
   const sentBusiest = sentTotals.indexOf(sentMost);
   const sentAll = sentTotals.reduce((sum, v) => sum + v, 0);
   const awayAll = sentAway.reduce<number>((sum, v) => sum + (v ?? 0), 0);
@@ -184,9 +193,11 @@ function Charts({ data, range, disks, disksError }: { data: DashboardData; range
   const sentWhen = !sentStart ? "" : range === "24h" ? date(new Date(sentStart), { hour: "numeric", timeZone }) : heads[sentBusiest];
   const inUnit = (values: (number | null)[]) => values.map((v) => (v == null ? null : v / unit));
   // Buckets before Bosh counted have no column, as one that sent nothing:
-  // said, where the range starts before counting did.
+  // said, where the range starts with Bosh running but not counting (not
+  // where it wasn't running at all: no processor read either).
   const firstCounted = buckets.findIndex((x) => x.sent_home != null || x.sent_away != null);
-  const countedFrom = firstCounted > 0 ? buckets[firstCounted]?.start : undefined;
+  const ranUncounted = buckets.slice(0, Math.max(0, firstCounted)).some((x) => x.cpu_computer != null);
+  const countedFrom = firstCounted > 0 && ranUncounted ? buckets[firstCounted]?.start : undefined;
   const countedWhen = !countedFrom ? "" : range === "24h" ? date(new Date(countedFrom), { hour: "numeric", timeZone }) : heads[firstCounted];
   const usedAverage = average(memoryUsed);
   const boshMemoryAverage = average(memoryBosh);
@@ -266,7 +277,7 @@ function Charts({ data, range, disks, disksError }: { data: DashboardData; range
                 <Trans
                   t={t}
                   i18nKey={range === "24h" ? "dashboard.network.busiestHour" : "dashboard.network.busiestDay"}
-                  values={{ when: sentWhen, amount: sentFormat(round(sentMost / unit)), share: percent((awayAll / sentAll) * 100) }}
+                  values={{ when: sentWhen, amount: sent(sentMost), share: percent((awayAll / sentAll) * 100) }}
                   components={b}
                 />
                 {countedFrom && (
@@ -343,7 +354,9 @@ function SendingNow() {
   const { t } = useTranslation("activity");
   const sending = useQuery(sendingQuery);
   const items = sending.data?.items ?? [];
-  const all = items.reduce((sum, line) => sum + line.kbps, 0);
+  // Every client's, past the lines listed too.
+  const clients = sending.data?.clients ?? items.length;
+  const all = sending.data?.kbps ?? items.reduce((sum, line) => sum + line.kbps, 0);
   const shown = items.slice(0, SENDING_SHOWN);
   return (
     <section className="chart" aria-labelledby="c-sending">
@@ -363,7 +376,7 @@ function SendingNow() {
                 <Trans t={t} i18nKey="dashboard.sending.stale" values={{ time: timeOf(sending.dataUpdatedAt) }} components={b} />
               </span>
             ) : (
-              <Trans t={t} i18nKey="dashboard.sending.line" values={{ count: items.length, rate: mbps(all) }} components={b} />
+              <Trans t={t} i18nKey="dashboard.sending.line" values={{ count: clients, rate: mbps(all) }} components={b} />
             )}
           </p>
           <ul className="meters send-meters" aria-label={t("dashboard.sending.title")}>
@@ -380,7 +393,7 @@ function SendingNow() {
               </li>
             ))}
           </ul>
-          {items.length > shown.length && <p className="chart-line send-more">{t("dashboard.sending.more", { count: items.length - shown.length })}</p>}
+          {clients > shown.length && <p className="chart-line send-more">{t("dashboard.sending.more", { count: clients - shown.length })}</p>}
         </>
       )}
     </section>

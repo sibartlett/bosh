@@ -530,7 +530,14 @@ impl Tuning {
         let (tuner, max_height) = {
             let state = self.0.state();
             match state.sessions.values().find(|s| s.key == key) {
-                Some(session) => (session.tuner.clone(), session.max_height),
+                Some(session) => {
+                    // What the HLS sends counts for who's watching, as the
+                    // raw stream's does.
+                    playback::traffic::name(session.viewer.profile, || {
+                        Some(playback::traffic::Device::from(&session.client))
+                    });
+                    (session.tuner.clone(), session.max_height)
+                }
                 None => return Err(gone_by_key(&state, key)),
             }
         };
