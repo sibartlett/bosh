@@ -209,7 +209,7 @@ function useLiveEntry(admin: boolean): boolean {
 }
 
 /** What a sidebar label shows: an icon's name, beside it. */
-type Tip = { name: string; key: boolean; top: number; left: number };
+type Tip = { name: string; key: boolean; top: number; left?: number; right?: number };
 
 function Sidebar(props: { libraries: Library[]; admin: boolean; collapsed: boolean; moving: boolean; onToggle: () => void }) {
   const { libraries, admin, collapsed, moving, onToggle } = props;
@@ -276,7 +276,8 @@ function Sidebar(props: { libraries: Library[]; admin: boolean; collapsed: boole
       </div>
       {tip &&
         createPortal(
-          <div className="rail-tip" aria-hidden="true" style={{ top: tip.top, left: tip.left }}>
+          <div className="rail-tip" aria-hidden="true" data-side={tip.right !== undefined ? "start" : undefined}
+            style={{ top: tip.top, left: tip.left, right: tip.right }}>
             <span>{tip.name}</span>
             {tip.key && <kbd>[</kbd>}
           </div>,
@@ -310,6 +311,7 @@ function useRailTips(on: boolean, moving: boolean) {
   const showing = useRef(false);
   const dismissed = useRef<HTMLElement | null>(null);
   const wait = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const waitingFor = useRef<HTMLElement | null>(null);
   const { pathname } = useLocation();
 
   const wants = useCallback(
@@ -317,29 +319,68 @@ function useRailTips(on: boolean, moving: boolean) {
       on && !!el && !!rail.current?.contains(el) && el instanceof HTMLElement && (el === toggle.current || el.matches("a[href]")),
     [on],
   );
-  const hide = useCallback(() => {
+  const stopWaiting = useCallback(() => {
     clearTimeout(wait.current);
+    waitingFor.current = null;
+  }, []);
+  /** Where a label sits: beside the sidebar's edge, whichever side the page has it. */
+  const placed = useCallback((el: HTMLElement): Pick<Tip, "top" | "left" | "right"> | null => {
+    const box = rail.current?.getBoundingClientRect();
+    if (!box) return null;
+    const r = el.getBoundingClientRect();
+    const top = r.top + r.height / 2;
+    if (getComputedStyle(rail.current!).direction === "rtl") return { top, right: document.documentElement.clientWidth - box.left + 8 };
+    return { top, left: box.right + 8 };
+  }, []);
+  const show = useCallback(
+    (el: HTMLElement) => {
+      stopWaiting();
+      const name = (el.querySelector(".rail-name")?.textContent || el.getAttribute("aria-label") || "").trim();
+      const at = placed(el);
+      if (!name || !at) return;
+      tipFor.current = el;
+      showing.current = true;
+      setTip({ name, key: el === toggle.current, ...at });
+    },
+    [placed, stopWaiting],
+  );
+  const hide = useCallback(() => {
+    stopWaiting();
     tipFor.current = null;
     setTip(null);
-  }, []);
-  const show = useCallback((el: HTMLElement) => {
-    const name = (el.querySelector(".rail-name")?.textContent || el.getAttribute("aria-label") || "").trim();
-    const box = rail.current?.getBoundingClientRect();
-    if (!name || !box) return;
-    const r = el.getBoundingClientRect();
-    tipFor.current = el;
-    showing.current = true;
-    setTip({ name, key: el === toggle.current, top: r.top + r.height / 2, left: box.right + 8 });
-  }, []);
+  }, [stopWaiting]);
+  /** The label keyboard focus wants, if any; else none. */
+  const rest = useCallback(() => {
+    const el = document.activeElement;
+    if (wants(el) && focusVisible(el) && el !== dismissed.current) show(el);
+    else hide();
+  }, [wants, show, hide]);
+  /** A label for `el` under the pointer: after a moment, or at once while one shows. */
+  const hover = useCallback(
+    (el: HTMLElement) => {
+      if (el === tipFor.current || el === waitingFor.current) return;
+      if (showing.current) return show(el);
+      stopWaiting();
+      waitingFor.current = el;
+      wait.current = setTimeout(() => {
+        waitingFor.current = null;
+        if (wants(el) && el !== dismissed.current) show(el);
+      }, 350);
+    },
+    [wants, show, stopWaiting],
+  );
 
   // Collapsing, opening or moving: away while it moves; once it's still,
-  // keyboard focus in the sidebar gets its label if it wants one now.
+  // keyboard focus in the sidebar gets its label if it wants one now, or
+  // else the icon the pointer rests on, after a moment.
   useEffect(() => {
     showing.current = false;
-    const el = document.activeElement;
-    if (!moving && wants(el) && focusVisible(el)) show(el);
-    else hide();
-  }, [on, moving, wants, show, hide]);
+    if (moving) return hide();
+    rest();
+    if (tipFor.current) return;
+    const under = rail.current?.querySelector(":is(a[href], button):hover");
+    if (wants(under ?? null)) hover(under as HTMLElement);
+  }, [on, moving, wants, rest, hover, hide]);
   useEffect(() => {
     showing.current = false;
     hide();
@@ -349,15 +390,16 @@ function useRailTips(on: boolean, moving: boolean) {
   useEffect(() => {
     const aside = rail.current;
     const left = () => {
-      hide();
       showing.current = false;
       dismissed.current = null;
+      rest();
     };
     aside?.addEventListener("pointerleave", left);
     return () => aside?.removeEventListener("pointerleave", left);
-  }, [hide]);
+  }, [rest]);
+  const tipShown = tip !== null;
   useEffect(() => {
-    if (!tip) return;
+    if (!tipShown) return;
     const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || !tipFor.current) return;
       dismissed.current = tipFor.current;
@@ -369,8 +411,9 @@ function useRailTips(on: boolean, moving: boolean) {
       if (!el) return;
       const r = el.getBoundingClientRect();
       const box = rail.current?.getBoundingClientRect();
-      if (!wants(el) || !box || r.bottom <= box.top || r.top >= box.bottom) hide();
-      else setTip((now) => now && { ...now, top: r.top + r.height / 2, left: box.right + 8 });
+      const at = placed(el);
+      if (!wants(el) || !box || !at || r.bottom <= box.top || r.top >= box.bottom) return hide();
+      setTip((now) => (!now || (now.top === at.top && now.left === at.left && now.right === at.right) ? now : { ...now, ...at }));
     };
     document.addEventListener("keydown", escape);
     addEventListener("scroll", follow, true);
@@ -380,21 +423,19 @@ function useRailTips(on: boolean, moving: boolean) {
       removeEventListener("scroll", follow, true);
       removeEventListener("resize", follow);
     };
-  }, [tip, wants, hide]);
+  }, [tipShown, wants, hide, placed]);
 
   const handlers = {
     onPointerOver: (event: PointerEvent) => {
       if (event.pointerType === "touch") return;
       const el = (event.target as Element).closest("a[href], button");
       if (el !== dismissed.current) dismissed.current = null;
-      if (!wants(el) || el === dismissed.current) {
-        if (!el) hide();
-        return;
+      if (wants(el) && el !== dismissed.current) return hover(el);
+      // Between the icons: the hover's label goes, keyboard focus keeps its own.
+      if (!el) {
+        stopWaiting();
+        if (tipFor.current !== document.activeElement) rest();
       }
-      if (el === tipFor.current) return;
-      clearTimeout(wait.current);
-      if (showing.current) show(el);
-      else wait.current = setTimeout(() => show(el), 350);
     },
     onFocus: (event: FocusEvent) => {
       const el = (event.target as Element).closest("a[href], button");
@@ -412,6 +453,14 @@ function useRailTips(on: boolean, moving: boolean) {
   return { rail, toggle, tip, handlers };
 }
 
+/** A name's first letter as its reader sees it (a grapheme), in capitals. */
+function initialOf(name: string, language: string): string {
+  const text = name.trim();
+  const first =
+    typeof Intl.Segmenter === "function" ? new Intl.Segmenter(language, { granularity: "grapheme" }).segment(text)[Symbol.iterator]().next().value?.segment : Array.from(text)[0];
+  return (first ?? "").toLocaleUpperCase(language);
+}
+
 /**
  * A library in the sidebar: current on its page, and on its works' pages.
  * With `initial`, its icon is another's too, so it carries its initial
@@ -419,13 +468,14 @@ function useRailTips(on: boolean, moving: boolean) {
  */
 function LibraryLink({ library, initial }: { library: Library; initial?: boolean }) {
   const { current } = useLibraryCurrent();
+  const { i18n } = useTranslation();
   return (
     <Link to={`/libraries/${library.id}`} aria-current={current(library.id)} className={navItem}>
       <Icon name={kindIcon(library.kind)} className="size-5" />
       <span className="rail-name truncate">{library.name}</span>
       {initial && (
         <span className="rail-initial" aria-hidden="true">
-          {Array.from(library.name.trim())[0]?.toLocaleUpperCase()}
+          {initialOf(library.name, i18n.language)}
         </span>
       )}
     </Link>
