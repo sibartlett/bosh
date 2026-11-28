@@ -681,6 +681,7 @@ impl Attempt<'_> {
         start_ms: Option<i64>,
     ) -> Result<Played, Tried> {
         let request = PlayRequest {
+            no_copy: playback::NoCopy::default(),
             work: self.cast.work,
             copy: self.cast.copy,
             profile: model.profile(),

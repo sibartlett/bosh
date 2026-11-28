@@ -651,6 +651,7 @@ pub(crate) async fn play(
         Err(response) => return *response,
     };
     let request = PlayRequest {
+        no_copy: playback::NoCopy::default(),
         work: body.work,
         copy: body.copy,
         profile: body.profile.into_profile(),

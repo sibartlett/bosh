@@ -22,10 +22,9 @@ test, subtitles beside the stream or drawn in, and Live TV programs as
 items ([Playing](#playing)); and what Swiftfin's browsing needs:
 `/Items`' filters and sorts, the filter lists, people, similar titles,
 item details and changing the password ([Browsing](#browsing)). Live TV is built, with recordings and timers
-([Live TV](#live-tv)). Not yet: `AllowVideoStreamCopy=false` only rules
-out playing the file as it is, and `AllowAudioStreamCopy=false` isn't
-taken (converting what would be copied needs playback to take them);
-favorites, seek previews and resized pictures, music, and the rest of
+([Live TV](#live-tv)). `AllowVideoStreamCopy=false` and
+`AllowAudioStreamCopy=false` convert what would be copied, and are in the
+`TranscodingUrl` ([Playing](#playing)). Not yet: favorites, seek previews and resized pictures, music, and the rest of
 phase 1c.
 Meets JF-1 to JF-7 in the [overview](overview.md#jellyfin-compatible-api-jf).
 Starts from Pley's Jellyfin-compatible API (its `jellyfin` module and the
@@ -411,7 +410,11 @@ show or season are listed from the show, as [Shows](#shows) says.
 - `MaxStreamingBitrate`, `MaxHeight` and `MaxWidth`, `StartTimeTicks`,
   `AudioStreamIndex` and `SubtitleStreamIndex` apply. `AllowVideoStreamCopy=false` and `AllowAudioStreamCopy=false`,
   which apps send when they retry after an error, are honored and written
-  into the `TranscodingUrl`, where jellyfin-web looks for them.
+  into the `TranscodingUrl`, where jellyfin-web looks for them: the video
+  is converted, to H.264 where the app plays it (it may have failed on
+  HEVC), and the sound is converted, never to its own codec (E-AC-3 becomes
+  AC-3 or AAC). As in Jellyfin, whether the file plays as it is stays up to
+  `EnableDirectPlay`, though `AllowVideoStreamCopy=false` rules it out too.
 - What plays as it is gets `SupportsDirectPlay`; the rest gets a
   `TranscodingUrl` to an HLS stream from the transcoder
   (`/Videos/{id}/master.m3u8`, `/Audio/{id}/master.m3u8`), its multivariant

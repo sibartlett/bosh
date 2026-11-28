@@ -252,6 +252,10 @@ pub(crate) struct CopyInfo {
     /// `sdr`, `hdr10`, `hdr10plus`, `hlg` or `dolby_vision`, once read.
     #[serde(skip_serializing_if = "Option::is_none")]
     dynamic_range: Option<String>,
+    /// Its video's codec, FFprobe's name (`h264`, `hevc`), once read: a
+    /// player that fails to decode it as it is asks again without it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    video_codec: Option<String>,
     /// Its audio tracks; none until it's read.
     audio_tracks: Vec<AudioTrackInfo>,
     /// Its subtitle tracks, in the file and beside it.
@@ -383,6 +387,7 @@ async fn detail(
                 width: offer.width,
                 height: offer.height,
                 dynamic_range: offer.dynamic_range,
+                video_codec: offer.video_codec,
                 audio_tracks: offer
                     .audio
                     .into_iter()

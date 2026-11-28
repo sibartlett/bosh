@@ -321,6 +321,7 @@ async fn start(
 /// kept as the device's choice (jellyfin.md#playing).
 fn original() -> PlayRequest {
     PlayRequest {
+        no_copy: playback::NoCopy::default(),
         work: Uuid::nil(),
         copy: None,
         profile: playback::DeviceProfile::default(),
@@ -421,9 +422,15 @@ pub(crate) async fn copy_named(
 /// (`SupportsDirectPlay`), or with a `TranscodingUrl` to the session's HLS
 /// stream. `MaxStreamingBitrate`, `MaxWidth`, `MaxHeight`, `StartTimeTicks`,
 /// `AudioStreamIndex`, `SubtitleStreamIndex`, `MediaSourceId`, and
-/// `EnableDirectPlay=false` and `AllowVideoStreamCopy=false` (a converted
-/// stream) apply, from the body or the query. Each subtitle track says how
-/// it comes ([`deliver_subtitles`]).
+/// `EnableDirectPlay=false` (a stream) apply, from the body or the query.
+/// `AllowVideoStreamCopy=false` and `AllowAudioStreamCopy=false`, which
+/// apps send as they retry after a playback error (the video first, then
+/// the sound too), convert in the stream what it would copy
+/// ([`playback::NoCopy`]), and are written into the `TranscodingUrl`, as
+/// Jellyfin does: jellyfin-web reads them there to know how far its
+/// retries have gone. The first also rules out the file as it is, as it
+/// did before; the second leaves that to the rest, as in Jellyfin.
+/// Each subtitle track says how it comes ([`deliver_subtitles`]).
 async fn playback_info(
     State(jellyfin): State<Jellyfin>,
     caller: Caller,
@@ -455,7 +462,11 @@ async fn playback_info(
         max_height: number("MaxHeight").filter(|n| *n > 0),
     };
     let profile = device_profile(device_profile_body, asked);
-    let how = if flag("EnableDirectPlay") == Some(false) || flag("AllowVideoStreamCopy") == Some(false) {
+    let no_copy = playback::NoCopy {
+        video: flag("AllowVideoStreamCopy") == Some(false),
+        audio: flag("AllowAudioStreamCopy") == Some(false),
+    };
+    let how = if flag("EnableDirectPlay") == Some(false) || no_copy.video {
         Some(Asked::Stream)
     } else if profile.is_none() {
         Some(Asked::Direct)
@@ -470,6 +481,7 @@ async fn playback_info(
         start_ms: number("StartTimeTicks").map(|t| (t / TICKS_PER_MS).max(0)),
         audio: number("AudioStreamIndex").filter(|i| *i >= 0),
         asked: how,
+        no_copy,
         replaces: None,
         subtitles,
         ..original()
@@ -484,7 +496,8 @@ async fn playback_info(
     if !play.direct {
         source.supports_direct_play = false;
         source.supports_direct_stream = false;
-        source.transcoding_url = Some(format!("/videos/{}/hls1/{}/{}", hex(work), play.key, play.entry));
+        source.transcoding_url =
+            Some(format!("/videos/{}/hls1/{}/{}{}", hex(work), play.key, play.entry, copies_off(no_copy)));
         source.transcoding_sub_protocol = "hls";
         source.transcoding_container = Some("ts");
     }
@@ -495,6 +508,18 @@ async fn playback_info(
     deliver_subtitles(&mut source, work, &played, &profile, play.direct, showable);
     Ok(Json(PlaybackInfoResponse { media_sources: vec![source], play_session_id: Some(play.id), error_code: None })
         .into_response())
+}
+
+/// The query a `TranscodingUrl` carries of the copies the app turned off,
+/// as Jellyfin writes them: the stream ignores it (its session is decided
+/// already), and jellyfin-web reads it to know how far its retries have
+/// gone. Empty with none off.
+pub(crate) fn copies_off(no_copy: playback::NoCopy) -> String {
+    let off: Vec<&str> = [("AllowVideoStreamCopy=false", no_copy.video), ("AllowAudioStreamCopy=false", no_copy.audio)]
+        .into_iter()
+        .filter_map(|(name, off)| off.then_some(name))
+        .collect();
+    if off.is_empty() { String::new() } else { format!("?{}", off.join("&")) }
 }
 
 /// What could show a track the session doesn't, were it chosen: the

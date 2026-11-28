@@ -214,7 +214,10 @@ Checked by hand, in two tiers:
 
 - On every change: Linux, macOS and Windows (x86-64 and ARM64) build and
   run the tests for what changed; the web app's checks; the licenses; the
-  spelling; the OpenAPI document; the translations.
+  spelling; the OpenAPI document; the translations. A test program that
+  runs for over 10 minutes is ended, naming the tests in it that hadn't
+  finished (`scripts/test-watchdog.mjs`), rather than holding its job to
+  the job's limit.
 - On the release branch and nightly: everything above, plus the Docker
   images for x86-64 and ARM64, the Synology package, the Windows
   installers, the other tools' tests and the benchmarks.

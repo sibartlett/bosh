@@ -46,7 +46,9 @@ use uuid::Uuid;
 
 use crate::automatic::{self, Automatic, Lowered, Measures, Observed};
 use crate::choices;
-use crate::decide::{Asked, Converter, Decision, Delivery, Input, Method, NotPlayable, Reason, Subtitles, decide};
+use crate::decide::{
+    Asked, Converter, Decision, Delivery, Input, Method, NoCopy, NotPlayable, Reason, Subtitles, decide,
+};
 use crate::history::{PlayRow, Record};
 use crate::live::{Client, Live, LiveChange, StopNote};
 use crate::network::{NetworkId, NetworkMemory};
@@ -392,6 +394,9 @@ pub struct PlayRequest {
     /// The audio track, by stream index; left out: the server chooses.
     pub audio: Option<i64>,
     pub asked: Option<Asked>,
+    /// What's converted though the device plays it: a player retrying
+    /// after the copy failed.
+    pub no_copy: NoCopy,
     /// The session this one takes over from.
     pub replaces: Option<Uuid>,
     /// The replaced session plays on until this one first plays, for 30
@@ -3098,6 +3103,7 @@ fn candidates<'a>(
             profile,
             audio: request.audio,
             asked: if joined { Some(Asked::Stream) } else { request.asked },
+            no_copy: request.no_copy,
             converter,
             quality: None,
             subtitles: wanted,
@@ -3110,7 +3116,7 @@ fn candidates<'a>(
             }
             let (mut lead, others) = plan_parts(copy, media.as_ref(), &rest, decision, &input, quality)?;
             // Streamed for its parts, not because the player asked.
-            if request.asked != Some(Asked::Stream) {
+            if request.asked != Some(Asked::Stream) && request.no_copy == NoCopy::default() {
                 for reason in &mut lead.reasons {
                     if *reason == Reason::AskedStream {
                         *reason = Reason::SeveralParts;
@@ -3319,7 +3325,7 @@ fn plan_parts(
                         AudioMode::Copy => {
                             let index = request.stream_index.or(decision.audio)?;
                             let source = (*media)?.streams.iter().find(|s| s.index == index)?;
-                            Some(crate::decide::convert_audio(source, input.profile))
+                            Some(crate::decide::convert_audio(source, input.profile, input.no_copy.audio))
                         }
                     }
                 })

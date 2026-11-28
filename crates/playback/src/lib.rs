@@ -38,7 +38,7 @@ pub mod subtitles;
 pub mod transcoder;
 
 pub use automatic::{Downloaded, Lowered, Measures, Wait};
-pub use decide::{Asked, Delivery, Method, Reason};
+pub use decide::{Asked, Delivery, Method, NoCopy, Reason};
 pub use history::{DeviceAbout, DeviceKind, HistoryChoices, HistoryFilter, HistoryPage, Keep, KeptOut, Play, Pruned};
 pub use live::{
     Client, ClientKind, Live, LiveChange, STOP_MESSAGE_AT_MOST, Source, SourceAudio, SourceVideo, StopNote,

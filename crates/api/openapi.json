@@ -18366,6 +18366,13 @@
             "format": "int64",
             "description": "The subtitles that show unless others are asked for: the profile's\nchoice for the work, else the file's flags. Null for none."
           },
+          "video_codec": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its video's codec, FFprobe's name (`h264`, `hevc`), once read: a\nplayer that fails to decode it as it is asks again without it."
+          },
           "width": {
             "type": [
               "integer",

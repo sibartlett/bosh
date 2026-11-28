@@ -6,6 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
 import { closeLive } from "../player/store";
+import { playHls } from "./player/stream";
 import { at, events, me, serve, start, type Handler } from "../testing";
 
 // The picture itself: jsdom plays nothing, so the readers are stood in for.
@@ -220,6 +221,47 @@ test("a session the server ends says why", async () => {
   expect(await screen.findByRole("heading", { name: "Kim took over this connection" })).toBeTruthy();
   expect(screen.getByText("They're watching Sky News, and every connection was in use.")).toBeTruthy();
   expect(at.current).toBe("/live/watch/ch101");
+});
+
+test("a channel that fails as it plays lets its session go, and Try again asks afresh", async () => {
+  // The report loop's clock, so its 10 s pass at once.
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  // Only this test's player: earlier tests' calls are forgotten.
+  vi.mocked(playHls).mockClear();
+  try {
+    const stopped: string[] = [];
+    let watches = 0;
+    const sent = signedIn({
+      "POST /api/v1/live/channels/ch101/watch": () => {
+        watches += 1;
+        return { status: 201, body: watching };
+      },
+      "DELETE /api/v1/live/sessions/s1": (_, url) => {
+        stopped.push(url.search);
+        return { status: 204 };
+      },
+    });
+    start("/live/watch/ch101");
+    expect(await screen.findByRole("button", { name: "Stop watching Seven" })).toBeTruthy();
+    await waitFor(() => expect(vi.mocked(playHls)).toHaveBeenCalled());
+    const events = vi.mocked(playHls).mock.calls.at(-1)![2];
+    act(() => events.onFailed("The picture can't be decoded."));
+    expect(await screen.findByRole("heading", { name: "Seven can't play here" })).toBeTruthy();
+    await waitFor(() => expect(stopped).toEqual(["?on_purpose=true"]));
+    // Nothing plays behind the card, so nothing keeps the session alive.
+    const reports = () => sent.filter((s) => s.route === "POST /api/v1/live/sessions/s1/report").length;
+    const before = reports();
+    act(() => vi.advanceTimersByTime(35_000));
+    await act(() => Promise.resolve());
+    expect(reports()).toBe(before);
+    // Try again asks for a new session, without stopping the old one twice.
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(watches).toBe(2));
+    expect(await screen.findByRole("button", { name: "Stop watching Seven" })).toBeTruthy();
+    expect(stopped).toEqual(["?on_purpose=true"]);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("many groups: the picker chooses every channel, and 25,000 draw only what's on screen", async () => {
