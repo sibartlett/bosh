@@ -401,7 +401,7 @@ async fn has_rule(
                 && r.channel.is_none_or(|only| only == channel)
                 && live::recordings::same_series(
                     airings.get(&r.id).and_then(|a| a.series_id.as_deref()),
-                    &live::recordings::title_key(&r.title),
+                    &r.title,
                     program.series_id.as_deref(),
                     &program.title,
                 )
@@ -640,10 +640,15 @@ fn is_series(rule: &Rule) -> bool {
     matches!(rule.kind, RuleKind::Series | RuleKind::New)
 }
 
-/// Each rule's next recording, scheduled or under way.
-async fn next_of(jellyfin: &Jellyfin, recorder: &Recorder) -> JfResult<HashMap<Uuid, RecordingView>> {
+/// Each rule's next recording, scheduled or under way; only `rule`'s
+/// when given.
+async fn next_of(
+    jellyfin: &Jellyfin,
+    recorder: &Recorder,
+    rule: Option<Uuid>,
+) -> JfResult<HashMap<Uuid, RecordingView>> {
     let now = now_ms(jellyfin);
-    let views = recorder.recordings.app_schedule(&recorder.asker, now, now + AHEAD, None).await.map_err(failed)?;
+    let views = recorder.recordings.app_schedule(&recorder.asker, now, now + AHEAD, rule).await.map_err(failed)?;
     let mut next = HashMap::new();
     for view in views {
         if let Some(rule) = view.rule {
@@ -665,7 +670,7 @@ async fn series_timers(
         recorder.recordings.rules(&recorder.asker).await.map_err(failed)?.into_iter().filter(is_series).collect();
     rules.sort_by_key(|r| (r.title.to_lowercase(), r.id));
     let airings = recorder.recordings.rule_airings(&recorder.asker).await.map_err(failed)?;
-    let next = next_of(&jellyfin, &recorder).await?;
+    let next = next_of(&jellyfin, &recorder, None).await?;
     let items: Vec<SeriesTimerDto> =
         rules.iter().map(|r| series_dto(&jellyfin, r, airings.get(&r.id), next.get(&r.id))).collect();
     let total = items.len();
@@ -690,7 +695,7 @@ async fn series_timer_of(
 ) -> JfResult<Json<SeriesTimerDto>> {
     let (recorder, rule) = series_rule(&jellyfin, &caller, &id).await?;
     let airings = recorder.recordings.rule_airings(&recorder.asker).await.map_err(failed)?;
-    let next = next_of(&jellyfin, &recorder).await?;
+    let next = next_of(&jellyfin, &recorder, Some(rule.id)).await?;
     Ok(Json(series_dto(&jellyfin, &rule, airings.get(&rule.id), next.get(&rule.id))))
 }
 
@@ -808,31 +813,34 @@ fn of_kind(movie: bool, categories: &[String], q: &Q) -> bool {
 
 /// Each token's lists of finished recordings lately, by what was asked:
 /// the works listed, in order, so its next pages build only their own
-/// items. A first page is always listed again.
+/// items. A first page is always listed again, and a list is out of date
+/// once a recording has started, ended or been deleted since
+/// ([`Recordings::generation`]).
 #[derive(Default)]
 pub(crate) struct Lists {
-    /// By token and what was asked: when it was listed, and its works.
+    /// By token and what was asked.
     lists: HashMap<(Uuid, String), Kept>,
 }
 
-/// A list kept: when it was listed, in ms since 1970, and its works.
-type Kept = (i64, Arc<Vec<Uuid>>);
+/// A list kept: when it was listed, in ms since 1970, the recordings'
+/// generation it was listed at, and its works.
+type Kept = (i64, u64, Arc<Vec<Uuid>>);
 
 impl Lists {
-    fn get(&self, token: Uuid, asked: &str, now: i64) -> Option<Arc<Vec<Uuid>>> {
-        let (at, works) = self.lists.get(&(token, asked.to_owned()))?;
-        (now.saturating_sub(*at) < LIST_KEPT_FOR).then(|| works.clone())
+    fn get(&self, token: Uuid, asked: &str, now: i64, generation: u64) -> Option<Arc<Vec<Uuid>>> {
+        let (at, of, works) = self.lists.get(&(token, asked.to_owned()))?;
+        (now.saturating_sub(*at) < LIST_KEPT_FOR && *of == generation).then(|| works.clone())
     }
 
-    fn put(&mut self, token: Uuid, asked: String, now: i64, works: Arc<Vec<Uuid>>) {
-        self.lists.retain(|_, (at, _)| now.saturating_sub(*at) < LIST_KEPT_FOR);
+    fn put(&mut self, token: Uuid, asked: String, (now, generation): (i64, u64), works: Arc<Vec<Uuid>>) {
+        self.lists.retain(|_, (at, _, _)| now.saturating_sub(*at) < LIST_KEPT_FOR);
         let key = (token, asked);
         if !self.lists.contains_key(&key) {
             let oldest = |lists: &HashMap<(Uuid, String), Kept>, of_token: bool| {
                 lists
                     .iter()
                     .filter(|((t, _), _)| !of_token || *t == token)
-                    .min_by_key(|(_, (at, _))| *at)
+                    .min_by_key(|(_, (at, _, _))| *at)
                     .map(|(key, _)| key.clone())
             };
             let full = if self.lists.keys().filter(|(t, _)| *t == token).count() >= LISTS_A_TOKEN {
@@ -846,12 +854,7 @@ impl Lists {
                 self.lists.remove(&full);
             }
         }
-        self.lists.insert(key, (now, works));
-    }
-
-    /// Forgets `token`'s lists: what it lists changed.
-    fn forget(&mut self, token: Uuid) {
-        self.lists.retain(|(t, _), _| *t != token);
+        self.lists.insert(key, (now, generation, works));
     }
 }
 
@@ -869,8 +872,13 @@ fn list_asked(q: &Q) -> String {
 }
 
 /// The works of the finished recordings the caller sees and the
-/// libraries list, as asked, the latest first, each once.
-async fn finished_works(jellyfin: &Jellyfin, caller: &Caller, recorder: &Recorder, q: &Q) -> JfResult<Vec<Uuid>> {
+/// libraries list, as asked, the latest first, each once, as listed.
+async fn finished_works(
+    jellyfin: &Jellyfin,
+    caller: &Caller,
+    recorder: &Recorder,
+    q: &Q,
+) -> JfResult<Vec<crate::items::Listed>> {
     let channel = q.get("ChannelId").and_then(parse);
     let series = q.get("SeriesTimerId").and_then(parse);
     let finished = recorder.recordings.finished(&recorder.asker).await.map_err(failed)?;
@@ -885,8 +893,7 @@ async fn finished_works(jellyfin: &Jellyfin, caller: &Caller, recorder: &Recorde
         .collect();
     let visible = jellyfin.inner.catalog.sees_all(&caller.limits.access, &works).await?;
     let works: Vec<Uuid> = works.into_iter().filter(|w| visible.contains(w)).collect();
-    let listed = crate::items::named(jellyfin, caller, &works).await?;
-    Ok(listed.into_iter().map(|l| l.id).collect())
+    crate::items::named(jellyfin, caller, &works).await
 }
 
 /// `/LiveTv/Recordings`: finished recordings, the latest first, as their
@@ -940,19 +947,23 @@ async fn recordings(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> J
     }
     // Those the caller sees and the libraries list, counted before the
     // page is built: listed again for a first page, else as kept.
+    // The generation is read first: a change while listing leaves the
+    // list kept out of date.
     let (token, asked, now) = (caller.token.id, list_asked(&q), now_ms(&jellyfin));
-    let kept = if start == 0 { None } else { jellyfin.lists().get(token, &asked, now) };
-    let works = match kept {
-        Some(works) => works,
+    let generation = recorder.recordings.generation();
+    let kept = if start == 0 { None } else { jellyfin.lists().get(token, &asked, now, generation) };
+    let (total, listed) = match kept {
+        Some(works) => {
+            let page: Vec<Uuid> = works.iter().skip(start).take(limit).copied().collect();
+            (works.len(), crate::items::named(&jellyfin, &caller, &page).await?)
+        }
         None => {
-            let works = Arc::new(finished_works(&jellyfin, &caller, &recorder, &q).await?);
-            jellyfin.lists().put(token, asked, now, works.clone());
-            works
+            let listed = finished_works(&jellyfin, &caller, &recorder, &q).await?;
+            let works = Arc::new(listed.iter().map(|l| l.id).collect::<Vec<Uuid>>());
+            jellyfin.lists().put(token, asked, (now, generation), works);
+            (listed.len(), listed.into_iter().skip(start).take(limit).collect())
         }
     };
-    let total = works.len();
-    let page: Vec<Uuid> = works.iter().skip(start).take(limit).copied().collect();
-    let listed = crate::items::named(&jellyfin, &caller, &page).await?;
     let items = crate::items::build(&jellyfin, &caller, listed, crate::items::Fields::default()).await?;
     Ok(Json(QueryResult::new(items, total, start)).into_response())
 }
@@ -1017,7 +1028,6 @@ pub(crate) async fn delete_recorded(jellyfin: &Jellyfin, caller: &Caller, id: Uu
     let recorder = recorder(jellyfin, caller).ok_or(JfError::Forbidden)?;
     let own = Asker { profile: recorder.asker.profile, admin: false };
     let (recorded, _) = recorded_by_id(&recorder, &own, id).await?;
-    jellyfin.lists().forget(caller.token.id);
     for recording in &recorded {
         match recorder.recordings.remove_recording(&recorder.asker, *recording).await {
             Ok(()) | Err(live::LiveError::NotFound(_)) => {}
@@ -1050,31 +1060,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_list_is_kept_a_minute_for_its_token_and_bounded() {
+    fn a_list_is_kept_a_minute_for_its_token_until_a_recording_changes() {
         let mut lists = Lists::default();
         let (sam, kim) = (Uuid::from_u128(1), Uuid::from_u128(2));
         let works = Arc::new(vec![Uuid::from_u128(9)]);
-        lists.put(sam, "all".into(), 0, works.clone());
-        assert_eq!(lists.get(sam, "all", LIST_KEPT_FOR - 1), Some(works.clone()));
-        assert_eq!(lists.get(sam, "all", LIST_KEPT_FOR), None, "too old");
-        assert_eq!(lists.get(sam, "movies", 0), None, "asked for otherwise");
-        assert_eq!(lists.get(kim, "all", 0), None, "another token's");
+        lists.put(sam, "all".into(), (0, 3), works.clone());
+        assert_eq!(lists.get(sam, "all", LIST_KEPT_FOR - 1, 3), Some(works.clone()));
+        assert_eq!(lists.get(sam, "all", LIST_KEPT_FOR, 3), None, "too old");
+        assert_eq!(lists.get(sam, "all", 0, 4), None, "a recording changed since");
+        assert_eq!(lists.get(sam, "movies", 0, 3), None, "asked for otherwise");
+        assert_eq!(lists.get(kim, "all", 0, 3), None, "another token's");
         // A token keeps a few, the oldest going first.
         for n in 0..=LISTS_A_TOKEN {
-            lists.put(sam, n.to_string(), i64::try_from(n).unwrap(), works.clone());
+            lists.put(sam, n.to_string(), (i64::try_from(n).unwrap(), 3), works.clone());
         }
         assert_eq!(lists.lists.keys().filter(|(t, _)| *t == sam).count(), LISTS_A_TOKEN);
-        assert_eq!(lists.get(sam, "0", 10), None);
-        assert!(lists.get(sam, &LISTS_A_TOKEN.to_string(), 10).is_some());
+        assert_eq!(lists.get(sam, "0", 10, 3), None);
+        assert!(lists.get(sam, &LISTS_A_TOKEN.to_string(), 10, 3).is_some());
         // Everyone's are bounded too.
         for n in 0..LISTS_AT_MOST * 2 {
-            lists.put(Uuid::from_u128(100 + n as u128), "all".into(), 20, works.clone());
+            lists.put(Uuid::from_u128(100 + n as u128), "all".into(), (20, 3), works.clone());
         }
         assert!(lists.lists.len() <= LISTS_AT_MOST);
-        // A token's are forgotten when what it lists changes.
-        lists.put(kim, "all".into(), 20, works.clone());
-        lists.forget(kim);
-        assert_eq!(lists.get(kim, "all", 20), None);
     }
 
     #[test]

@@ -263,6 +263,12 @@ impl LiveState {
         self.programs.insert(id, Listed { channel, start, work, recorded, title });
     }
 
+    /// The work a recording of program `id` matched, while the guide has
+    /// the same program there, titled `title`.
+    fn recorded_of(&self, id: Uuid, title: &str) -> Option<Uuid> {
+        self.program(id).filter(|known| known.title == title_hash(title)).and_then(|known| known.recorded)
+    }
+
     fn program(&self, id: Uuid) -> Option<Listed> {
         self.programs.get(&id).or_else(|| self.earlier.get(&id)).copied()
     }
@@ -544,8 +550,14 @@ fn channel_item(jellyfin: &Jellyfin, channel: &AppChannel, now: Option<LiveItem>
 #[derive(Default)]
 pub(crate) struct Extras {
     marks: HashMap<(Uuid, i64), ProgramMark>,
-    /// The profile's series rules.
+    /// The profile's series rules, oldest first, and where to look for
+    /// them: by the guide's series id, and by title in lower case.
     series: Vec<SeriesRule>,
+    by_series_id: HashMap<String, Vec<usize>>,
+    by_title: HashMap<String, Vec<usize>>,
+    /// Each program's matched work, by its airing: the guide's, else one a
+    /// recording of the same program matched.
+    matched: HashMap<(Uuid, i64), Uuid>,
     works: HashMap<Uuid, WorkExtras>,
 }
 
@@ -554,8 +566,8 @@ struct SeriesRule {
     id: Uuid,
     /// The guide's series id it records by, where it has one.
     series_id: Option<String>,
-    /// Its title, as rules compare titles.
-    title_key: String,
+    /// Its title, as the guide had it.
+    title: String,
     /// The channel it's kept to.
     only: Option<Uuid>,
     /// New episodes only.
@@ -570,19 +582,33 @@ impl Extras {
         if !program.series {
             return None;
         }
-        self.series
-            .iter()
+        let by_id = program.series_id.as_ref().and_then(|s| self.by_series_id.get(s));
+        let by_title = self.by_title.get(&program.title.to_ascii_lowercase());
+        let mut candidates: Vec<usize> = by_id.into_iter().chain(by_title).flatten().copied().collect();
+        candidates.sort_unstable();
+        candidates
+            .into_iter()
+            .map(|n| &self.series[n])
             .find(|r| {
                 r.only.is_none_or(|c| c == program.channel)
                     && (!r.new || program.new)
                     && live::recordings::same_series(
                         r.series_id.as_deref(),
-                        &r.title_key,
+                        &r.title,
                         program.series_id.as_deref(),
                         &program.title,
                     )
             })
             .map(|r| hex(r.id))
+    }
+
+    fn add_series(&mut self, rule: SeriesRule) {
+        let n = self.series.len();
+        if let Some(series_id) = rule.series_id.clone().filter(|s| !s.is_empty()) {
+            self.by_series_id.entry(series_id).or_default().push(n);
+        }
+        self.by_title.entry(rule.title.to_ascii_lowercase()).or_default().push(n);
+        self.series.push(rule);
     }
 }
 
@@ -605,17 +631,26 @@ pub(crate) async fn extras(jellyfin: &Jellyfin, caller: &Caller, programs: &[&Ap
         let mut airings = recorder.recordings.rule_airings(&own).await.map_err(failed)?;
         for rule in recorder.recordings.rules(&own).await.map_err(failed)? {
             if matches!(rule.kind, RuleKind::Series | RuleKind::New) {
-                extras.series.push(SeriesRule {
+                extras.add_series(SeriesRule {
                     id: rule.id,
                     series_id: airings.remove(&rule.id).and_then(|a| a.series_id),
-                    title_key: live::recordings::title_key(&rule.title),
+                    title: rule.title,
                     only: rule.channel,
                     new: rule.kind == RuleKind::New,
                 });
             }
         }
     }
-    let mut works: Vec<Uuid> = programs.iter().filter_map(|p| p.work).collect();
+    {
+        let live = jellyfin.live();
+        for program in programs {
+            let id = jellyfin.inner.keys.program(program.channel, program.start);
+            if let Some(work) = program.work.or_else(|| live.recorded_of(id, &program.title)) {
+                extras.matched.insert((program.channel, program.start), work);
+            }
+        }
+    }
+    let mut works: Vec<Uuid> = extras.matched.values().copied().collect();
     works.sort_unstable();
     works.dedup();
     let catalog = &jellyfin.inner.catalog;
@@ -665,7 +700,7 @@ fn program_item(jellyfin: &Jellyfin, program: &AppProgram, extras: &Extras) -> L
     jellyfin.live().program_listed(id, airing, &program.title, program.work, ListedBy::Guide);
     let tag = program.channel_logo.as_deref().map(|v| jellyfin.inner.keys.logo_tag(program.channel, v));
     let mark = extras.marks.get(&(program.channel, program.start));
-    let work = program.work.and_then(|w| extras.works.get(&w));
+    let work = extras.matched.get(&(program.channel, program.start)).and_then(|w| extras.works.get(w));
     let mut image_tags = BTreeMap::new();
     if let Some(primary) = work.and_then(|w| w.primary.clone()) {
         image_tags.insert("Primary", primary);

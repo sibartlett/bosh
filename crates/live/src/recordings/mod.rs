@@ -398,6 +398,8 @@ pub(crate) struct Inner {
     scheduled_at: Mutex<Option<Duration>>,
     /// The guide refreshes it was worked out after.
     guides_read: std::sync::atomic::AtomicU64,
+    /// How many times a recording started, ended, or was deleted.
+    generation: std::sync::atomic::AtomicU64,
 }
 
 /// How a recording under way is to stop.
@@ -439,11 +441,19 @@ impl Recordings {
             woken: Notify::new(),
             scheduled_at: Mutex::new(None),
             guides_read: std::sync::atomic::AtomicU64::new(0),
+            generation: std::sync::atomic::AtomicU64::new(0),
         }))
     }
 
     pub fn live(&self) -> &Live {
         &self.0.live
+    }
+
+    /// How many times a recording started, ended (recorded, missed,
+    /// failed, canceled) or was deleted: a list of them read before is
+    /// out of date once it moves on.
+    pub fn generation(&self) -> u64 {
+        self.0.generation.load(Ordering::SeqCst)
     }
 
     /// Changes to recordings and schedules, for the event stream.
@@ -895,6 +905,7 @@ impl Inner {
     }
 
     fn changed(&self, recording: Uuid, profile: Uuid, state: RecordingState) {
+        self.generation.fetch_add(1, Ordering::SeqCst);
         let _ = self.changes.send(RecordingChange::Changed { recording, profile, state });
     }
 

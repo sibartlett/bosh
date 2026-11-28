@@ -585,6 +585,10 @@ async fn a_finished_recording_is_listed_plays_like_any_item_and_is_deleted() {
     s.until_state(&id(&timer), "recorded").await;
     let done = s.get(SWIFTFIN, &token, &format!("/LiveTv/Timers/{}", id(&timer))).await;
     assert_eq!(done["Status"], "Completed");
+    // The guide's own matching hasn't run since: its program carries the
+    // work the recording matched, its watch state and picture.
+    let aired = s.program(&token, &user, bbc, "EastEnders", 10).await;
+    assert_eq!(aired["UserData"]["Played"], false, "{aired}");
     assert!(s.timers(SWIFTFIN, &token, "").await.is_empty(), "no longer on the schedule");
 
     // Listed as its work: the episode, which its library lists too.

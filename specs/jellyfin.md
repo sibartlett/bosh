@@ -621,7 +621,8 @@ an administrator everyone's.
   `Cancelled`, and `Error` (missed or failed). Programs carry the same
   `Status`, with `TimerId` and, for a series', `SeriesTimerId` (also on
   a series' programs not yet scheduled, matched as the schedule matches
-  them: by the guide's series id where both have one, else by title; a
+  them: by the guide's series id where both have one, else by title
+  (the same but for case); a
   new-episodes-only rule marks only new ones). A program's picture is its
   matched work's; a recording's match stays with its program's id while
   the guide has the same program at that airing, though the guide's own
@@ -673,8 +674,8 @@ an administrator everyone's.
   its program (one that ended before they were kept has none). With
   `IsInProgress` (or `Status=InProgress`), those recording now, as their
   programs. A first page lists them all, to count them; the token's next
-  pages, for a minute, page what it listed, building only their own
-  items.
+  pages page what it listed, building only their own items, for a
+  minute or until a recording starts, ends or is deleted.
   `/LiveTv/Recordings/{id}` takes a work's id (or a recording's).
   `Folders`, `Series` and `Groups` are empty: recordings sit in their
   libraries.

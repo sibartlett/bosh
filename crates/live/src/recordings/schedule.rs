@@ -20,7 +20,6 @@ struct RuleRow {
     kind: RuleKind,
     title: String,
     series_id: Option<String>,
-    title_key: String,
     program_key: Option<String>,
     channel: Option<Uuid>,
     start: Option<i64>,
@@ -144,7 +143,7 @@ impl Inner {
     async fn rule_rows(&self) -> Result<Vec<RuleRow>, crate::LiveError> {
         let rows = sqlx::query!(
             r#"SELECT id AS "id: Uuid", profile_id AS "profile: Uuid", library_id AS "library: Uuid", kind, title,
-                      series_id, title_key, program_key, channel_id AS "channel: Uuid", start,
+                      series_id, program_key, channel_id AS "channel: Uuid", start,
                       only_channel AS "only_channel: Uuid", padding_before, padding_after, priority, created
                FROM live_rules ORDER BY created, id"#
         )
@@ -159,7 +158,6 @@ impl Inner {
                 kind: RuleKind::parse(&r.kind),
                 title: r.title,
                 series_id: r.series_id,
-                title_key: r.title_key,
                 program_key: r.program_key,
                 channel: r.channel,
                 start: r.start,
@@ -262,7 +260,7 @@ impl Inner {
                         RuleKind::Series | RuleKind::New => {
                             let series = super::programs::same_series(
                                 rule.series_id.as_deref(),
-                                &rule.title_key,
+                                &rule.title,
                                 a.series_id.as_deref(),
                                 &a.title,
                             );

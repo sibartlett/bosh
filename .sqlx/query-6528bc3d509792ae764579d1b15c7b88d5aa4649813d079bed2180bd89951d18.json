@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id: Uuid\", profile_id AS \"profile: Uuid\", library_id AS \"library: Uuid\", kind, title,\n                      series_id, title_key, program_key, channel_id AS \"channel: Uuid\", start,\n                      only_channel AS \"only_channel: Uuid\", padding_before, padding_after, priority, created\n               FROM live_rules ORDER BY created, id",
+  "query": "SELECT id AS \"id: Uuid\", profile_id AS \"profile: Uuid\", library_id AS \"library: Uuid\", kind, title,\n                      series_id, program_key, channel_id AS \"channel: Uuid\", start,\n                      only_channel AS \"only_channel: Uuid\", padding_before, padding_after, priority, created\n               FROM live_rules ORDER BY created, id",
   "describe": {
     "columns": [
       {
@@ -70,19 +70,8 @@
         }
       },
       {
-        "name": "title_key",
-        "ordinal": 6,
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "live_rules",
-            "name": "title_key"
-          }
-        }
-      },
-      {
         "name": "program_key",
-        "ordinal": 7,
+        "ordinal": 6,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -93,7 +82,7 @@
       },
       {
         "name": "channel: Uuid",
-        "ordinal": 8,
+        "ordinal": 7,
         "type_info": "Blob",
         "origin": {
           "Table": {
@@ -104,7 +93,7 @@
       },
       {
         "name": "start",
-        "ordinal": 9,
+        "ordinal": 8,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -115,7 +104,7 @@
       },
       {
         "name": "only_channel: Uuid",
-        "ordinal": 10,
+        "ordinal": 9,
         "type_info": "Blob",
         "origin": {
           "Table": {
@@ -126,7 +115,7 @@
       },
       {
         "name": "padding_before",
-        "ordinal": 11,
+        "ordinal": 10,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -137,7 +126,7 @@
       },
       {
         "name": "padding_after",
-        "ordinal": 12,
+        "ordinal": 11,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -148,7 +137,7 @@
       },
       {
         "name": "priority",
-        "ordinal": 13,
+        "ordinal": 12,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -159,7 +148,7 @@
       },
       {
         "name": "created",
-        "ordinal": 14,
+        "ordinal": 13,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -179,7 +168,6 @@
       false,
       false,
       true,
-      false,
       true,
       true,
       true,
@@ -190,5 +178,5 @@
       false
     ]
   },
-  "hash": "709adb7be5389fc0d81e2fe82978a07ba5f3e250a28faea178ce8d43fea48cea"
+  "hash": "6528bc3d509792ae764579d1b15c7b88d5aa4649813d079bed2180bd89951d18"
 }
