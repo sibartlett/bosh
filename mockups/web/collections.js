@@ -373,7 +373,7 @@ function collectionMore(c) {
   ${c.kind === 'manual' && c.sort === 'custom' ? `<button type="button" data-cl-order>${ic('grip')}<span>Change the order<small>${c.from === 'kometa' ? 'Kometa puts it back at its next run' : 'Drag, or move one at a time'}</small></span></button>` : ''}
   <hr><p class="menu-head">Show as a row on</p>
   <button type="button" role="menuitemcheckbox" aria-checked="${onHome}" data-cl-pin="home">${ic(onHome ? 'check' : 'home')}<span>Home<small>${onHome ? `Row ${rows.home.indexOf(c.id) + 1} of ${rows.home.length}, for everyone` : 'For everyone, after My List'}</small></span></button>
-  <button type="button" role="menuitemcheckbox" aria-checked="${onLib}" data-cl-pin="${c.library}">${ic(onLib ? 'check' : 'library')}<span>${poss(lib.name)} home<small>${onLib ? `Row ${rows[c.library].indexOf(c.id) + 1} of ${rows[c.library].length}` : 'In Recommended'}</small></span></button>
+  <button type="button" role="menuitemcheckbox" aria-checked="${onLib}" data-cl-pin="${esc(c.library)}">${ic(onLib ? 'check' : 'library')}<span>${poss(lib.name)} home<small>${onLib ? `Row ${rows[c.library].indexOf(c.id) + 1} of ${rows[c.library].length}` : 'In Recommended'}</small></span></button>
   <hr><button type="button" data-cl-art>${ic('art')}<span>Choose artwork<small>Its poster and background</small></span></button>
   <button type="button" data-cl-delete class="cl-danger">${ic('trash')}<span>Delete the collection<small>${c.kind === 'tmdb' ? 'TMDB’s sets come back at the next refresh unless they’re off' : 'Not its films: they stay in ' + esc(lib.name)}</small></span></button></div>`;
 }
