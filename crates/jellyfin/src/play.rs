@@ -61,14 +61,18 @@ const SOURCES_AT_MOST: usize = 65_536;
 const BEFORE_RESUMING_MS: i64 = 5_000;
 
 /// The most bytes `/Playback/BitrateTest` sends: Swiftfin's largest test.
+/// A size above is cut to it, which `Content-Length` says.
 const BITRATE_TEST_AT_MOST: u64 = 10_000_000;
+/// What it sends with no size asked, as Jellyfin does.
+const BITRATE_TEST_UNSAID: u64 = 102_400;
 /// The bytes it sends, again and again: made once, and not compressible,
 /// so a proxy that compresses doesn't make the line seem faster.
 const BITRATE_CHUNK: usize = 64 * 1024;
-/// The most subtitle text read for an app, and how long it's waited for
-/// while the transcoder reads a track out: apps load a subtitle file once.
+/// The most subtitle text sent to an app, and how long the rest is waited
+/// for, read again every [`SUBTITLES_EVERY`], while the transcoder reads a
+/// track out: apps load a subtitle file once.
 const SUBTITLES_AT_MOST: usize = 16 * 1024 * 1024;
-const SUBTITLES_WAITED: u32 = 60;
+const SUBTITLES_WAITED: u32 = 600;
 const SUBTITLES_EVERY: Duration = Duration::from_secs(1);
 
 pub(crate) fn routes() -> Router<Jellyfin> {
@@ -481,9 +485,37 @@ async fn playback_info(
     if let Some(audio) = played.audio {
         source.default_audio_stream_index = Some(audio);
     }
-    deliver_subtitles(&mut source, work, &played, &profile, play.direct);
+    let showable = showable(&jellyfin, caller.limits.playing.conversion);
+    deliver_subtitles(&mut source, work, &played, &profile, play.direct, showable);
     Ok(Json(PlaybackInfoResponse { media_sources: vec![source], play_session_id: Some(play.id), error_code: None })
         .into_response())
+}
+
+/// What could show a track the session doesn't, were it chosen: the
+/// transcoder reading text out beside the stream, or drawing subtitles in,
+/// which converts the video (playback.md#subtitles).
+#[derive(Debug, Clone, Copy, Default)]
+struct Showable {
+    beside: bool,
+    burn_text: bool,
+    burn_pictures: bool,
+}
+
+/// What the transcoder running now could do, for a profile whose limits
+/// allow conversion or not.
+fn showable(jellyfin: &Jellyfin, conversion: bool) -> Showable {
+    let playback = &jellyfin.inner.playback;
+    let Some(transcoder) = playback.transcoder() else { return Showable::default() };
+    let caps = &transcoder.info().capabilities;
+    let settings = playback.settings();
+    let converts = conversion && settings.convert_video;
+    Showable {
+        beside: true,
+        burn_text: converts && caps.subtitle_burn_text,
+        burn_pictures: converts
+            && caps.subtitle_burn_image
+            && settings.picture_subtitles == playback::PictureSubtitles::Burn,
+    }
 }
 
 /// How each subtitle track comes to the app (`DeliveryMethod`): the one
@@ -491,9 +523,9 @@ async fn playback_info(
 /// beside the stream at its `DeliveryUrl`, `Encode` drawn in), and the
 /// others as choosing one would have them: from the file the player plays
 /// as it is (`Embed`), else by asking `PlaybackInfo` again with its
-/// `SubtitleStreamIndex` (`Encode`, which every app does for it), or not at
-/// all (`Drop`) where nothing could show them. The one that shows is the
-/// default, so an app that left the choice to the server shows it as
+/// `SubtitleStreamIndex` (`Encode`, which every app does for it) where the
+/// server could show it so, or not at all (`Drop`). The one that shows is
+/// the default, so an app that left the choice to the server shows it as
 /// chosen.
 fn deliver_subtitles(
     source: &mut MediaSource,
@@ -501,10 +533,14 @@ fn deliver_subtitles(
     played: &Played,
     profile: &playback::DeviceProfile,
     direct: bool,
+    showable: Showable,
 ) {
     let shown = played.subtitles.as_ref();
     let source_id = source.id.clone();
     for stream in source.media_streams.iter_mut().filter(|s| s.kind == "Subtitle") {
+        let text = stream.is_text_subtitle_stream;
+        let beside = text && showable.beside && profile.shows_subtitles("webvtt");
+        let burned = profile.hls.is_some() && if text { showable.burn_text } else { showable.burn_pictures };
         let (method, url) = match shown.filter(|s| s.track == stream.index).map(|s| s.delivery) {
             Some(Delivery::Embedded) => ("Embed", None),
             Some(Delivery::Beside) => {
@@ -518,11 +554,11 @@ fn deliver_subtitles(
             {
                 ("Embed", None)
             }
-            None if profile.hls.is_some() || (stream.is_text_subtitle_stream && profile.shows_subtitles("webvtt")) => {
-                ("Encode", None)
-            }
+            None if beside || burned => ("Encode", None),
             None => ("Drop", None),
         };
+        // Only the one beside the stream answers at an address.
+        stream.supports_external_stream = url.is_some();
         stream.delivery_method = Some(method);
         stream.delivery_url = url;
     }
@@ -1113,8 +1149,9 @@ async fn subtitles_from(
 
 /// A play's subtitles beside its stream, whole, as WebVTT: the media
 /// source's id stands for the token it was given to, as it does for the
-/// stream. While the transcoder reads a track out, the rest is waited for
-/// (up to [`SUBTITLES_WAITED`] seconds): apps load the file once.
+/// stream. While the transcoder reads a track out, the cues read so far are
+/// sent and the rest follow as they're read (for up to
+/// [`SUBTITLES_WAITED`] reads): apps load the file once.
 async fn subtitle_file(
     jellyfin: &Jellyfin,
     caller: MaybeCaller,
@@ -1132,28 +1169,76 @@ async fn subtitle_file(
     let index: i64 = index.parse().map_err(|_| JfError::NotFound)?;
     let (token, copy) = stream_caller(jellyfin, caller, Some(source), work).await?;
     let play = jellyfin.plays().with_subtitles(token.id, work, copy, index).ok_or(JfError::NotFound)?;
-    let mut text = Vec::new();
-    for attempt in 1..=SUBTITLES_WAITED {
-        let (complete, body) = match jellyfin.inner.playback.stream(&play.key, playback::SUBTITLES_FILE).await {
-            Ok(StreamAnswer::Subtitles { complete, body, .. }) => (complete, body),
-            Ok(_) | Err(StreamError::NotFound | StreamError::Gone) => return Err(JfError::NotFound),
-            Err(StreamError::Unavailable(why)) => {
-                tracing::warn!("a play's subtitles can't be read: {why}");
-                return Err(JfError::Unavailable("play.streamNotMade".into()));
-            }
-        };
-        text = read_at_most(body, SUBTITLES_AT_MOST).await?;
-        if complete || attempt == SUBTITLES_WAITED {
-            break;
+    let playback = jellyfin.inner.playback.clone();
+    let (complete, length, body) = match playback.stream(&play.key, playback::SUBTITLES_FILE).await {
+        Ok(StreamAnswer::Subtitles { complete, length, body }) => (complete, length, body),
+        Ok(_) | Err(StreamError::NotFound | StreamError::Gone) => return Err(JfError::NotFound),
+        Err(StreamError::Unavailable(why)) => {
+            tracing::warn!("a play's subtitles can't be read: {why}");
+            return Err(JfError::Unavailable("play.streamNotMade".into()));
         }
-        tokio::time::sleep(SUBTITLES_EVERY).await;
-    }
-    let length = text.len();
-    let mut response = Response::new(if *method == Method::HEAD { HttpBody::empty() } else { HttpBody::from(text) });
+    };
+    let mut response = Response::new(HttpBody::empty());
     let headers = response.headers_mut();
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/vtt; charset=utf-8"));
-    headers.insert(header::CONTENT_LENGTH, HeaderValue::from(length));
+    if *method == Method::HEAD {
+        if let Some(length) = length.filter(|_| complete) {
+            headers.insert(header::CONTENT_LENGTH, HeaderValue::from(length));
+        }
+        return Ok(response);
+    }
+    let first = read_at_most(body, SUBTITLES_AT_MOST).await?;
+    if complete {
+        headers.insert(header::CONTENT_LENGTH, HeaderValue::from(first.len()));
+        *response.body_mut() = HttpBody::from(first);
+        return Ok(response);
+    }
+    let rest = Reading { playback, key: play.key, sent: first.clone(), reads: 0 };
+    let body = futures_util::stream::once(std::future::ready(Ok::<Bytes, io::Error>(Bytes::from(first))))
+        .chain(futures_util::stream::unfold(Some(rest), read_on));
+    *response.body_mut() = HttpBody::from_stream(body);
     Ok(response)
+}
+
+/// Subtitles being read out, as sent so far.
+struct Reading {
+    playback: playback::Playback,
+    key: String,
+    sent: Vec<u8>,
+    reads: u32,
+}
+
+/// The cues read since those sent, once there are some; `None` once
+/// they're all sent, or can't be read on.
+async fn read_on(reading: Option<Reading>) -> Option<(Result<Bytes, io::Error>, Option<Reading>)> {
+    let mut reading = reading?;
+    loop {
+        if reading.reads >= SUBTITLES_WAITED || reading.sent.len() >= SUBTITLES_AT_MOST {
+            tracing::warn!("a play's subtitles weren't all read in time: those read were sent");
+            return None;
+        }
+        reading.reads += 1;
+        tokio::time::sleep(SUBTITLES_EVERY).await;
+        let (complete, body) = match reading.playback.stream(&reading.key, playback::SUBTITLES_FILE).await {
+            Ok(StreamAnswer::Subtitles { complete, body, .. }) => (complete, body),
+            // The session ended, or the transcoder went: what was sent stays.
+            _ => return None,
+        };
+        let text = read_at_most(body, SUBTITLES_AT_MOST).await.ok()?;
+        // Read again from the start: what's new follows what was sent.
+        let Some(new) = text.strip_prefix(reading.sent.as_slice()) else {
+            tracing::warn!("a play's subtitles were read differently: those read first were sent");
+            return None;
+        };
+        let new = Bytes::copy_from_slice(new);
+        reading.sent = text;
+        if complete {
+            return Some((Ok(new), None));
+        }
+        if !new.is_empty() {
+            return Some((Ok(new), Some(reading)));
+        }
+    }
 }
 
 /// A body's bytes, `at_most` of them.
@@ -1194,7 +1279,8 @@ async fn bitrate_test(_caller: Caller, q: Q) -> Response {
             .collect();
         Bytes::from(bytes)
     });
-    let size = q.number("size").and_then(|n| u64::try_from(n).ok()).unwrap_or(0).min(BITRATE_TEST_AT_MOST);
+    let size =
+        q.number("size").map_or(BITRATE_TEST_UNSAID, |n| u64::try_from(n).unwrap_or(0)).min(BITRATE_TEST_AT_MOST);
     let chunk = chunk.clone();
     let whole = chunk.len() as u64;
     let body = futures_util::stream::unfold(size, move |left| {

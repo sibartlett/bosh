@@ -919,32 +919,40 @@ pub(crate) async fn item(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfRe
 
 /// The channels and programs among `ids` the caller sees, for `/Items`
 /// with `Ids` (Swiftfin finds a program's channel so), channels with their
-/// media source when `sources`. At most [`live::APP_CHANNELS_AT_MOST`] are
-/// looked for.
+/// media source when `sources`. At most [`NAMED_AT_MOST`] are looked for;
+/// Live TV that can't be read leaves them out, never failing the works
+/// listed with them.
 pub(crate) async fn named(
     jellyfin: &Jellyfin,
     caller: &Caller,
     ids: &[Uuid],
     sources: bool,
-) -> JfResult<HashMap<Uuid, LiveItem>> {
+) -> HashMap<Uuid, LiveItem> {
     let mut found = HashMap::new();
-    let Some(tuning) = jellyfin.tuning() else { return Ok(found) };
+    let Some(tuning) = jellyfin.tuning() else { return found };
     if seeing(caller).is_none() {
-        return Ok(found);
+        return found;
     }
-    let at_most = usize::try_from(live::APP_CHANNELS_AT_MOST).unwrap_or(usize::MAX);
-    for id in ids.iter().take(at_most) {
+    for id in ids.iter().take(NAMED_AT_MOST) {
         // A program's id is one this API listed, held in memory.
-        if let Some(program) = seen_program(jellyfin, caller, *id).await? {
-            found.insert(*id, program);
-        } else if is_channel(tuning, *id).await
-            && let Some(channel) = seen_channel(jellyfin, caller, *id, sources).await?
-        {
-            found.insert(*id, channel);
+        let item = match seen_program(jellyfin, caller, *id).await {
+            Ok(Some(program)) => Ok(Some(program)),
+            Ok(None) if is_channel(tuning, *id).await => seen_channel(jellyfin, caller, *id, sources).await,
+            other => other,
+        };
+        match item {
+            Ok(Some(item)) => {
+                found.insert(*id, item);
+            }
+            Ok(None) => {}
+            Err(err) => tracing::warn!("a channel or program named by id can't be read: {err:?}"),
         }
     }
-    Ok(found)
+    found
 }
+
+/// The most ids [`named`] looks for among Live TV's.
+const NAMED_AT_MOST: usize = 100;
 
 /// The kinds a request asks programs to be, or not to be.
 fn program_kinds(asked: &Asked) -> ProgramKinds {

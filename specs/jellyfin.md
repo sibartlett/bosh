@@ -351,11 +351,14 @@ same limits as the server's own API: an episode is seen where its show is.
   `DeliveryMethod` says how it comes: the one that shows `Embed` (from the
   file played as it is), `External` (beside the stream, as WebVTT at its
   `DeliveryUrl`, `/Videos/{id}/{mediaSourceId}/Subtitles/{index}/0/Stream.vtt`,
-  read whole, which the media source's id opens without a token) or
+  which the media source's id opens without a token; while the transcoder
+  reads a track out, the cues read so far come first and the rest follow
+  in the same answer, as apps load the file once) or
   `Encode` (drawn in); the others `Embed` where the player shows them from
   the file it plays, else `Encode`, so the app asks `PlaybackInfo` again
-  with the track, as every app does for subtitles drawn in, or `Drop`
-  where nothing could show them. A profile's `Embed` formats are what it
+  with the track, as every app does for subtitles drawn in, where the
+  transcoder could send them beside the stream or draw them in for the
+  profile's limits, or `Drop` where nothing could show them. A profile's `Embed` formats are what it
   shows from the file, and `External` WebVTT says it takes text beside the
   stream. `Hls` (subtitles named in the stream's playlist, AVPlayer's) isn't
   offered: the server's streams name none, so text chosen there is drawn
@@ -364,8 +367,9 @@ same limits as the server's own API: an episode is seen where its show is.
   profile is taken to show every format from the file, and WebVTT beside
   it.
 - **`/Playback/BitrateTest?size=`**, which Swiftfin times before each play
-  with its bitrate on Auto, sends that many bytes (at most 10 MB, its
-  largest test), with a token.
+  with its bitrate on Auto, sends that many bytes (102,400 unasked, as
+  Jellyfin does, and at most 10 MB, its largest test, which
+  `Content-Length` says), with a token.
 - **`/MediaSegments/{id}`** gives a work's intro and credits markers as
   `Intro` and `Outro`. The catalog keeps no markers yet, so the list is
   empty, which apps take as nothing to skip.

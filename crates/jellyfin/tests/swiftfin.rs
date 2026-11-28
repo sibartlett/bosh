@@ -907,6 +907,8 @@ async fn swiftfin_plays_with_subtitles_after_its_bitrate_test() {
     let most = s.send(Method::GET, "/Playback/BitrateTest?size=100000000", None, Some(&token)).await;
     assert_eq!(most.headers()["content-length"], "10000000");
     assert_eq!(bytes(most).await.len(), 10_000_000);
+    let unsaid = s.send(Method::GET, "/Playback/BitrateTest", None, Some(&token)).await;
+    assert_eq!(bytes(unsaid).await.len(), 102_400, "Jellyfin's size");
     let anonymous = s.send(Method::GET, "/Playback/BitrateTest?size=1000", None, None).await;
     assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
 

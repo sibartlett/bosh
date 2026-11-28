@@ -269,7 +269,7 @@ pub(crate) struct Stream {
     is_interlaced: bool,
     pub(crate) is_external: bool,
     pub(crate) is_text_subtitle_stream: bool,
-    supports_external_stream: bool,
+    pub(crate) supports_external_stream: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     profile: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -643,13 +643,25 @@ async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
         ids = q.list("Ids").iter().filter_map(|id| parse(id)).take(LIMIT_AT_MOST).collect();
         // In the order asked.
         works = named(&jellyfin, &caller, &ids).await?;
-        // The rest may be Live TV's, if they're the kinds asked for.
+        // The rest may be Live TV's, if they're the kinds asked for and
+        // nothing is asked of them they can't be: favorites, watch state,
+        // a search.
         let asked: Vec<String> = q.list("IncludeItemTypes").iter().map(|t| t.to_ascii_lowercase()).collect();
-        let live_asked = asked.is_empty() || asked.iter().any(|t| t == "tvchannel" || t == "program");
+        let excluded: Vec<String> = q.list("ExcludeItemTypes").iter().map(|t| t.to_ascii_lowercase()).collect();
+        let filtered = ["Filters", "IsFavorite", "IsPlayed", "IsResumable", "SearchTerm", "NameStartsWith"]
+            .iter()
+            .any(|name| q.get(name).is_some())
+            || q.flag("IsMissing") == Some(true);
+        let live_asked = !filtered
+            && (asked.is_empty() || asked.iter().any(|t| t == "tvchannel" || t == "program"))
+            && !(excluded.iter().any(|t| t == "tvchannel") && excluded.iter().any(|t| t == "program"));
         let rest: Vec<Uuid> = ids.iter().filter(|id| !works.iter().any(|w| w.id == **id)).copied().collect();
         if live_asked && !rest.is_empty() {
-            live = crate::live_tv::named(&jellyfin, &caller, &rest, wants_sources(&q)).await?;
-            live.retain(|_, item| asked.is_empty() || asked.iter().any(|t| t.eq_ignore_ascii_case(item.kind())));
+            live = crate::live_tv::named(&jellyfin, &caller, &rest, wants_sources(&q)).await;
+            live.retain(|_, item| {
+                let kind = item.kind().to_ascii_lowercase();
+                (asked.is_empty() || asked.contains(&kind)) && !excluded.contains(&kind)
+            });
         }
     } else if let Some(parent) = q.get("ParentId") {
         let parent = parse(parent).ok_or(JfError::NotFound)?;
@@ -760,11 +772,15 @@ async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
             .chain(live.into_iter().map(|(id, item)| (id, Listing::Live(Box::new(item)))))
             .collect();
         // In the order asked, unless a sort is: the works' then, Live TV's
-        // after.
+        // after in the order asked.
+        let place = |id: &Uuid| ids.iter().position(|i| i == id);
         if sorts.is_empty() {
-            listed.sort_by_key(|(id, _)| ids.iter().position(|i| i == id));
+            listed.sort_by_key(|(id, _)| place(id));
+            if q.get("SortOrder").is_some_and(|o| o.to_ascii_lowercase().starts_with("desc")) {
+                listed.reverse();
+            }
         } else {
-            listed.sort_by_key(|(_, item)| matches!(item, Listing::Live(_)));
+            listed.sort_by_key(|(id, item)| matches!(item, Listing::Live(_)).then(|| place(id)));
         }
         let total = listed.len();
         let start = usize::try_from(q.number("StartIndex").unwrap_or(0)).unwrap_or(0).min(total);
@@ -1535,7 +1551,7 @@ pub(crate) fn stream_title(s: &MediaStream) -> String {
 
 fn stream(s: &MediaStream) -> Stream {
     let text = s.kind == StreamKind::Subtitle
-        && s.text_based.unwrap_or(matches!(s.codec.as_str(), "subrip" | "ass" | "ssa" | "webvtt" | "mov_text"));
+        && s.text_based.unwrap_or_else(|| transcoder_api::is_text_subtitle_codec(&s.codec));
     let video = s.kind == StreamKind::Video;
     let hdr = s.dynamic_range.is_some_and(DynamicRange::is_hdr);
     Stream {
@@ -1559,9 +1575,8 @@ fn stream(s: &MediaStream) -> Stream {
         is_interlaced: s.interlaced.unwrap_or(false),
         is_external: s.external,
         is_text_subtitle_stream: text,
-        // Text is sent beside the stream as WebVTT, where the app takes it
-        // (`PlaybackInfo` says how each track comes).
-        supports_external_stream: text,
+        // `PlaybackInfo` says which one comes beside the stream.
+        supports_external_stream: false,
         profile: s.profile.clone(),
         level: s.level.map(|l| l as f64),
         width: s.width,
