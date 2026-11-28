@@ -455,6 +455,12 @@ pub enum HwAccel {
     /// Rockchip's video engines (RK3588, RK3568 and the like): MPP's
     /// decoders and encoders (`h264_rkmpp`), RGA's scaler (`scale_rkrga`).
     Rkmpp,
+    /// One this side doesn't know, from a newer server or transcoder: read
+    /// rather than refused, so that a transcoder updated before its server
+    /// still works with it (#306). Asked for, it's one this transcoder
+    /// hasn't: software encodes. Never sent.
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
@@ -570,6 +576,29 @@ pub struct EncoderInfo {
     /// mapping and runs faster at the same picture quality.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub low_power: bool,
+    /// The sizes it encodes frames within, width by height, where its
+    /// start-up test found it stops short of what jobs make: Rockchip's
+    /// encoders on RK3568 stop at 1080p, `[[1920, 1080], [1080, 1920]]`
+    /// where it encodes portrait frames too. Empty: as large as jobs make
+    /// (#306).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub max_sizes: Vec<(u32, u32)>,
+}
+
+impl EncoderInfo {
+    /// Whether it encodes `width`×`height` frames: within one of its
+    /// [`EncoderInfo::max_sizes`], when it has any.
+    pub fn fits(&self, width: i64, height: i64) -> bool {
+        self.max_sizes.is_empty()
+            || self.max_sizes.iter().any(|&(w, h)| width <= i64::from(w) && height <= i64::from(h))
+    }
+
+    /// Its [`EncoderInfo::max_sizes`], for saying so: `1920×1080 or
+    /// 1080×1920`; `None` when it has no limit.
+    pub fn sizes(&self) -> Option<String> {
+        let said: Vec<String> = self.max_sizes.iter().map(|(w, h)| format!("{w}×{h}")).collect();
+        (!said.is_empty()).then(|| said.join(" or "))
+    }
 }
 
 /// A hardware pipeline that keeps frames in GPU memory from decode to encode.
@@ -1888,6 +1917,40 @@ pub struct ErrorBody {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An acceleration added after this side was built is read, not
+    /// refused: a transcoder newer than its server still says what it has
+    /// (#306).
+    #[test]
+    fn accelerations_unknown_here_are_read() {
+        assert_eq!(serde_json::from_str::<HwAccel>(r#""tpu""#).unwrap(), HwAccel::Unknown);
+        let encoder: EncoderInfo =
+            serde_json::from_str(r#"{"name":"h264_tpu","codec":"h264","hardware":true,"accel":"tpu"}"#).unwrap();
+        assert_eq!((encoder.accel, encoder.hardware), (HwAccel::Unknown, true));
+        let live: LiveRequest = serde_json::from_str(r#"{"hwaccel":"tpu"}"#).unwrap();
+        assert_eq!(live.hwaccel, HwAccel::Unknown);
+        // The ones known stay as they are.
+        assert_eq!(serde_json::from_str::<HwAccel>(r#""auto""#).unwrap(), HwAccel::Auto);
+        assert_eq!(serde_json::from_str::<HwAccel>(r#""none""#).unwrap(), HwAccel::None);
+    }
+
+    /// An encoder's sizes, as they were tested; none said, any size.
+    #[test]
+    fn encoders_fit_frames_within_their_sizes() {
+        let json = r#"{"name":"h264_rkmpp","codec":"h264","hardware":true,"accel":"rkmpp","max_sizes":[[1920,1080]]}"#;
+        let rk3568: EncoderInfo = serde_json::from_str(json).unwrap();
+        assert_eq!(rk3568.max_sizes, [(1920, 1080)]);
+        assert_eq!(serde_json::to_string(&rk3568).unwrap(), json);
+        assert!(rk3568.fits(1920, 1080) && rk3568.fits(1080, 1080) && rk3568.fits(1280, 720));
+        assert!(!rk3568.fits(3840, 2160) && !rk3568.fits(2048, 1080) && !rk3568.fits(1920, 1200));
+        assert!(!rk3568.fits(1080, 1920), "portrait wasn't tested");
+        let both = EncoderInfo { max_sizes: vec![(1920, 1080), (1080, 1920)], ..rk3568.clone() };
+        assert!(both.fits(1080, 1920) && both.fits(1920, 1080) && !both.fits(1920, 1920));
+        assert_eq!(both.sizes().as_deref(), Some("1920×1080 or 1080×1920"));
+        let rk3588 = EncoderInfo { max_sizes: Vec::new(), ..rk3568 };
+        assert!(rk3588.fits(7680, 4320) && rk3588.sizes().is_none());
+        assert!(!serde_json::to_string(&rk3588).unwrap().contains("max_sizes"), "older servers read it as before");
+    }
 
     #[test]
     fn rockchip_is_rkmpp_on_the_wire() {

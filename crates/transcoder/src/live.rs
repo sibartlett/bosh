@@ -244,12 +244,20 @@ impl LiveManager {
                 Err(_) => {}
             }
         };
-        let plan = plan(&self.ff, &live.request, &probed)?;
+        let mut plan = plan(&self.ff, &live.request, &probed)?;
         let slot = match plan.encoder {
             // An init made ahead gives its slot up (#141).
-            Some(enc) => Some(self.slots.take_yielding(enc.hardware, enc.hardware).await.ok_or_else(|| {
-                ApiError::Busy("every transcode slot is taken: no transcode is free for this channel".into())
-            })?),
+            Some(enc) => {
+                let slot = self.slots.take_yielding(enc.hardware, enc.hardware).await.ok_or_else(|| {
+                    ApiError::Busy("every transcode slot is taken: no transcode is free for this channel".into())
+                })?;
+                // Every hardware session is in use: x264 encodes it, rather
+                // than the GPU going over `max_hw_jobs` (#212).
+                if enc.hardware && !slot.hw {
+                    plan = plan_without_session(&self.ff, &live.request, &probed)?;
+                }
+                Some(slot)
+            }
             None => None,
         };
         tracing::info!(
@@ -653,12 +661,6 @@ fn plan<'a>(ff: &'a Ffmpeg, request: &LiveRequest, probed: &Probed) -> ApiResult
     let copy = video
         .as_ref()
         .is_some_and(|v| v.codec == "h264" && !v.deep && !deinterlace && !too_tall(v) && !request.force_transcode);
-    let encoder = match &video {
-        Some(_) if !copy => Some(live_encoder(ff, request.hwaccel).ok_or_else(|| {
-            ApiError::Failed("this channel's video needs a transcode, and no H.264 encoder works".into())
-        })?),
-        _ => None,
-    };
     let height = video.as_ref().and_then(|v| match (v.height, request.max_height) {
         (Some(h), Some(max)) if h > i64::from(max) => Some(i64::from(max)),
         (h, _) => h,
@@ -666,12 +668,22 @@ fn plan<'a>(ff: &'a Ffmpeg, request: &LiveRequest, probed: &Probed) -> ApiResult
     let width = video.as_ref().and_then(|v| v.width);
     // At the output's size: `scale=-2:<height>` keeps the frame's shape,
     // its width rounded to an even number, and FFmpeg the picture's.
+    let out = video.as_ref().and_then(|v| {
+        let (w, h) = (v.width?, v.height?);
+        let out_h = height.unwrap_or(h);
+        let out_w = if out_h < h { ((out_h * w) as f64 / (h * 2) as f64).round() as i64 * 2 } else { w };
+        Some((out_w, out_h))
+    });
+    let encoder = match &video {
+        Some(_) if !copy => Some(live_encoder(ff, request.hwaccel, out).ok_or_else(|| {
+            ApiError::Failed("this channel's video needs a transcode, and no H.264 encoder works".into())
+        })?),
+        _ => None,
+    };
     let rkmpp_sample_aspect =
         video.as_ref().zip(encoder).filter(|(_, e)| e.accel == HwAccel::Rkmpp && ff.caps.h264_metadata).and_then(
             |(v, _)| {
-                let ((num, den), w, h) = (v.sample_aspect?, v.width?, v.height?);
-                let out_h = height.unwrap_or(h);
-                let out_w = if out_h < h { ((out_h * w) as f64 / (h * 2) as f64).round() as i64 * 2 } else { w };
+                let ((num, den), w, h, (out_w, out_h)) = (v.sample_aspect?, v.width?, v.height?, out?);
                 crate::plan::sample_aspect_at(num * w * out_h, den * h * out_w)
             },
         );
@@ -702,16 +714,31 @@ fn plan<'a>(ff: &'a Ffmpeg, request: &LiveRequest, probed: &Probed) -> ApiResult
     Ok(Plan { video, audio, encoder, deinterlace, height, kbps, rkmpp_sample_aspect, status })
 }
 
+/// [`plan`] for a channel planned on a hardware encoder that got no
+/// session: the software encoder makes its video, or it is busy.
+fn plan_without_session<'a>(ff: &'a Ffmpeg, request: &LiveRequest, probed: &Probed) -> ApiResult<Plan<'a>> {
+    let software = LiveRequest { hwaccel: HwAccel::None, ..request.clone() };
+    match plan(ff, &software, probed) {
+        Ok(p) if p.encoder.is_none_or(|e| !e.hardware) => Ok(p),
+        _ => {
+            Err(ApiError::Busy("all hardware encoder sessions are in use and no software encoder is available".into()))
+        }
+    }
+}
+
 /// The H.264 encoder a live transcode uses: a hardware one that takes
-/// frames from system memory, else x264. (VAAPI and Vulkan want frames
-/// uploaded to their device, which file jobs' pipelines do.)
-fn live_encoder(ff: &Ffmpeg, accel: HwAccel) -> Option<&EncoderInfo> {
+/// frames from system memory and makes frames of the output's size (`out`,
+/// when known: see [`EncoderInfo::max_sizes`]), else x264. (VAAPI and
+/// Vulkan want frames uploaded to their device, which file jobs'
+/// pipelines do.)
+fn live_encoder(ff: &Ffmpeg, accel: HwAccel, out: Option<(i64, i64)>) -> Option<&EncoderInfo> {
     let takes_system_frames = |e: &&EncoderInfo| {
         !e.hardware
             || matches!(e.accel, HwAccel::Nvenc | HwAccel::Qsv | HwAccel::Amf | HwAccel::Videotoolbox | HwAccel::Rkmpp)
     };
+    let fits = |e: &&EncoderInfo| out.is_none_or(|(w, h)| e.fits(w, h));
     let (picked, _) = ff.pick_encoder(VideoCodec::H264, accel);
-    picked.filter(takes_system_frames).or_else(|| ff.software_encoder_for(VideoCodec::H264, false))
+    picked.filter(takes_system_frames).filter(fits).or_else(|| ff.software_encoder_for(VideoCodec::H264, false))
 }
 
 fn ffmpeg_args(plan: &Plan, window: u32) -> Vec<String> {
@@ -929,6 +956,7 @@ mod tests {
             accel: HwAccel::Nvenc,
             main10: false,
             low_power: false,
+            max_sizes: Vec::new(),
         };
         let x264 = EncoderInfo {
             name: "libx264".into(),
@@ -937,6 +965,7 @@ mod tests {
             accel: HwAccel::None,
             main10: false,
             low_power: false,
+            max_sizes: Vec::new(),
         };
         let mut plan = Plan {
             video: Some(stream("mpeg2video", 1080, true)),
@@ -966,6 +995,7 @@ mod tests {
             accel,
             main10: false,
             low_power: false,
+            max_sizes: Vec::new(),
         };
         let ff = Ffmpeg {
             ffmpeg: "ffmpeg".into(),
@@ -999,5 +1029,48 @@ mod tests {
         assert_eq!(plan(&ff, &LiveRequest::default(), &square).unwrap().rkmpp_sample_aspect, None);
         let software = LiveRequest { hwaccel: HwAccel::None, ..LiveRequest::default() };
         assert_eq!(plan(&ff, &software, &probed).unwrap().rkmpp_sample_aspect, None);
+    }
+
+    #[test]
+    fn channels_without_a_hardware_session_are_encoded_in_software() {
+        let encoder = |name: &str, accel: HwAccel| EncoderInfo {
+            name: name.into(),
+            codec: VideoCodec::H264,
+            hardware: accel != HwAccel::None,
+            accel,
+            main10: false,
+            low_power: false,
+            max_sizes: Vec::new(),
+        };
+        let ff = |encoders| Ffmpeg {
+            ffmpeg: "ffmpeg".into(),
+            ffprobe: "ffprobe".into(),
+            caps: transcoder_api::Capabilities { encoders, h264_metadata: true, ..Default::default() },
+            segment_times_relative: true,
+        };
+        let json = br#"{"streams":[{"index":0,"codec_type":"video","codec_name":"mpeg2video","width":720,
+            "height":576,"sample_aspect_ratio":"64:45","avg_frame_rate":"25/1","field_order":"tt"}]}"#;
+        let probed = parse_probe(json);
+        let request = LiveRequest { deinterlace: true, ..LiveRequest::default() };
+        let both = ff(vec![encoder("h264_rkmpp", HwAccel::Rkmpp), encoder("libx264", HwAccel::None)]);
+        assert_eq!(plan(&both, &request, &probed).unwrap().encoder.unwrap().name, "h264_rkmpp");
+        let without = plan_without_session(&both, &request, &probed).unwrap();
+        let x264 = without.encoder.unwrap();
+        assert_eq!((x264.name.as_str(), without.status.video.as_str()), ("libx264", "libx264"));
+        assert_eq!(without.rkmpp_sample_aspect, None, "x264 writes the pixels' shape itself");
+        assert!(video_args(&without, x264).join(" ").contains("yadif=mode=send_frame"), "one frame of two");
+        // A 4K channel on RK3568, whose encoder stops at 1080p: x264.
+        let rk3568 = EncoderInfo { max_sizes: vec![(1920, 1080)], ..encoder("h264_rkmpp", HwAccel::Rkmpp) };
+        let small = ff(vec![rk3568, encoder("libx264", HwAccel::None)]);
+        let uhd = parse_probe(
+            br#"{"streams":[{"index":0,"codec_type":"video","codec_name":"hevc","width":3840,
+            "height":2160,"avg_frame_rate":"50/1"}]}"#,
+        );
+        assert_eq!(plan(&small, &request, &uhd).unwrap().encoder.unwrap().name, "libx264");
+        let at_1080 = LiveRequest { max_height: Some(1080), ..request.clone() };
+        assert_eq!(plan(&small, &at_1080, &uhd).unwrap().encoder.unwrap().name, "h264_rkmpp");
+        // No software encoder to stand in: busy, as every slot taken is.
+        let hardware_only = ff(vec![encoder("h264_rkmpp", HwAccel::Rkmpp)]);
+        assert!(matches!(plan_without_session(&hardware_only, &request, &probed), Err(ApiError::Busy(_))));
     }
 }

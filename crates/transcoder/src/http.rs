@@ -1048,6 +1048,7 @@ mod tests {
             accel: HwAccel::None,
             main10: false,
             low_power: false,
+            max_sizes: Vec::new(),
         };
         let caps = Capabilities {
             ffmpeg_available: true,

@@ -157,6 +157,7 @@ async fn info(State(fake): State<Fake>, headers: HeaderMap) -> Response {
                     accel: HwAccel::Nvenc,
                     main10: true,
                     low_power: false,
+                    max_sizes: Vec::new(),
                 }]
             } else {
                 Vec::new()

@@ -555,7 +555,7 @@ impl HdrOut {
 /// planar for x265.
 pub fn ten_bit_format(accel: HwAccel) -> &'static str {
     match accel {
-        HwAccel::None | HwAccel::Auto => "yuv420p10le",
+        HwAccel::None | HwAccel::Auto | HwAccel::Unknown => "yuv420p10le",
         _ => "p010le",
     }
 }
@@ -627,6 +627,7 @@ pub fn vulkan_encoder() -> EncoderInfo {
         accel: HwAccel::Vulkan,
         main10: false,
         low_power: false,
+        max_sizes: Vec::new(),
     }
 }
 
@@ -861,6 +862,23 @@ impl Plan {
                             encoder.cloned().ok_or("no working video encoder found (is ffmpeg installed?)")?
                         }
                     };
+                    // Larger than the hardware encoder makes (Rockchip's on
+                    // RK3568, past 1080p): the software encoder, rather than
+                    // fail on the GPU twice first (#306). Rockchip's decoder
+                    // still brings it frames, as it does a software encoder
+                    // standing in.
+                    let mut too_large = None;
+                    if !encoder.fits(width, height)
+                        && let Some(software) = ff.software_encoder_for(vreq.codec, encoder.main10 && hdr.is_some())
+                    {
+                        warnings.push(format!(
+                            "{} encodes up to {}: encoding {width}×{height} with {}",
+                            encoder.name,
+                            encoder.sizes().unwrap_or_default(),
+                            software.name
+                        ));
+                        too_large = Some(std::mem::replace(&mut encoder, software.clone()));
+                    }
                     let range = src.dynamic_range();
                     // Profile 7's full enhancement layer, which FFmpeg as
                     // released doesn't read: the video is its HDR10 base
@@ -1001,8 +1019,8 @@ impl Plan {
                     // Nor Dolby Vision or HDR10+ that libplacebo or OpenCL
                     // tone maps by their metadata, which FFmpeg's own
                     // decoder brings, as for Quick Sync.
-                    let rkmpp_decodes = encoder.accel == HwAccel::Rkmpp
-                        && encoder.hardware
+                    let on_rkmpp = |e: &EncoderInfo| e.accel == HwAccel::Rkmpp && e.hardware;
+                    let rkmpp_decodes = (on_rkmpp(&encoder) || too_large.as_ref().is_some_and(on_rkmpp))
                         && !deinterlace
                         && !turned
                         && rga
@@ -2465,7 +2483,8 @@ fn encoder_args(enc: &EncoderInfo, v: &VideoOut, preset: Option<&str>) -> Vec<St
             // (the first frame shows, then playback waits for good).
             s.extend(["-profile:v", "high", "-bf", "0", "-g", "9999"].map(String::from));
         }
-        HwAccel::None | HwAccel::Auto => {
+        // No encoder of this transcoder's has an acceleration it doesn't know.
+        HwAccel::None | HwAccel::Auto | HwAccel::Unknown => {
             if h264 {
                 s.extend(["-preset".into(), preset, "-crf".into(), "21".into()]);
                 s.extend(["-maxrate".into(), format!("{br}k"), "-bufsize".into(), format!("{}k", br * 2)]);
@@ -2794,6 +2813,7 @@ mod tests {
             accel: HwAccel::None,
             main10: false,
             low_power: false,
+            max_sizes: Vec::new(),
         }
     }
 
@@ -2805,6 +2825,7 @@ mod tests {
             accel: HwAccel::Nvenc,
             main10: false,
             low_power: false,
+            max_sizes: Vec::new(),
         }
     }
 
@@ -3262,6 +3283,49 @@ mod tests {
         assert_eq!(plan.video.as_ref().unwrap().pipeline, Pipeline::Software);
     }
 
+    /// A hardware encoder that stops short of the output's size (Rockchip's
+    /// on RK3568, at 1080p) leaves it to the software one, saying so,
+    /// rather than fail twice first (#306).
+    #[test]
+    fn outputs_larger_than_the_hardware_encoder_makes_are_encoded_in_software() {
+        let mut ff = rockchip(&["hevc"], &[]);
+        ff.caps.encoders[0].max_sizes = vec![(1920, 1080), (1080, 1920)];
+        let uhd = media(DynamicRange::Sdr, None);
+        assert_eq!(uhd.video().map(|v| (v.width, v.height)), Some((Some(3840), Some(2160))));
+        let mut req = request();
+        req.video.as_mut().unwrap().max_height = None;
+        let plan = Plan::build(&req, &uhd, &ff, None).unwrap();
+        let v = plan.video.as_ref().unwrap();
+        assert_eq!((v.width, v.height, v.encoder.as_ref().unwrap().name.as_str()), (3840, 2160, "libx264"));
+        assert!(
+            plan.warnings
+                .iter()
+                .any(|w| w.contains("h264_rkmpp encodes up to 1920×1080 or 1080×1920: encoding 3840×2160")),
+            "{:?}",
+            plan.warnings
+        );
+        // MPP still decodes, RGA bringing its frames to x264.
+        assert_eq!((v.pipeline, v.hw_decode.as_deref()), (Pipeline::Software, Some("rkmpp")));
+        let args = args_string(&plan, 0, 2);
+        assert!(args.contains(RKMPP_DECODE_ARGS) && args.contains("hwdownload"), "{args}");
+        // Made 1080p: Rockchip's.
+        req.video.as_mut().unwrap().max_height = Some(1080);
+        let plan = Plan::build(&req, &uhd, &ff, None).unwrap();
+        assert_eq!(plan.encoder().unwrap().name, "h264_rkmpp");
+    }
+
+    /// An acceleration this transcoder doesn't know, asked by a newer
+    /// server, is one it hasn't: software encodes, saying so (#306).
+    #[test]
+    fn accelerations_unknown_here_encode_in_software() {
+        let ff = ffmpeg_with(vec![nvenc(), x264()], vec![]);
+        let mut req = request();
+        req.options.hwaccel = HwAccel::Unknown;
+        let plan = Plan::build(&req, &media(DynamicRange::Sdr, None), &ff, None).unwrap();
+        assert_eq!(plan.encoder().unwrap().name, "libx264");
+        assert!(plan.warnings.iter().any(|w| w.contains("using software encoding")), "{:?}", plan.warnings);
+    }
+
     /// Quick Sync encodes in low-power mode where its start-up test passed.
     #[test]
     fn quick_sync_encodes_in_low_power_mode_where_it_passed() {
@@ -3273,6 +3337,7 @@ mod tests {
                 accel: HwAccel::Qsv,
                 main10: false,
                 low_power,
+                max_sizes: Vec::new(),
             };
             let plan = Plan::build(&request(), &media(DynamicRange::Sdr, None), &ffmpeg_with(vec![enc], vec![]), None)
                 .unwrap();
@@ -3296,6 +3361,7 @@ mod tests {
                 accel,
                 main10: false,
                 low_power: false,
+                max_sizes: Vec::new(),
             };
             let plan = Plan::build(&request(), &media(DynamicRange::Sdr, None), &ffmpeg_with(vec![enc], vec![]), None)
                 .unwrap();
@@ -3744,6 +3810,7 @@ mod tests {
             accel,
             main10,
             low_power: false,
+            max_sizes: Vec::new(),
         };
         let mappers = [Tonemapper::Libplacebo, Tonemapper::Opencl, Tonemapper::Zscale];
         let mappers = mappers.into_iter().filter(|m| vulkan || *m != Tonemapper::Libplacebo).collect();
@@ -4730,6 +4797,7 @@ mod tests {
             accel: HwAccel::Amf,
             main10: false,
             low_power: false,
+            max_sizes: Vec::new(),
         };
         let mut ff = ffmpeg_with(vec![amf, x264()], vec![Tonemapper::Libplacebo, Tonemapper::Opencl]);
         ff.caps.hwaccels = ["d3d11va", "vulkan"].map(String::from).to_vec();
@@ -4760,6 +4828,7 @@ mod tests {
             accel: HwAccel::Amf,
             main10: false,
             low_power: false,
+            max_sizes: Vec::new(),
         }
     }
 
@@ -5742,6 +5811,60 @@ mod tests {
             .collect()
     }
 
+    /// How many times [`make_sample`] tries.
+    const SAMPLE_TRIES: usize = 5;
+
+    /// Runs FFmpeg to make a test's sample, again when it crashes: FFmpeg's
+    /// experimental DTS encoder (`dca`) reads past its buffer now and then
+    /// and dies of SIGBUS or SIGSEGV, a few times in a hundred (FFmpeg 9 on
+    /// macOS, #246). A sample that fails without crashing fails at once.
+    fn make_sample(command: impl Fn() -> std::process::Command) -> std::process::Output {
+        let mut tries = 0;
+        loop {
+            tries += 1;
+            let out = command().output().unwrap();
+            if out.status.success() || !crashed(&out.status) || tries == SAMPLE_TRIES {
+                return out;
+            }
+            eprintln!("FFmpeg crashed making a sample ({:?}): trying again", out.status);
+        }
+    }
+
+    /// Whether a process ended by a signal rather than exiting.
+    fn crashed(status: &std::process::ExitStatus) -> bool {
+        #[cfg(unix)]
+        {
+            std::os::unix::process::ExitStatusExt::signal(status).is_some()
+        }
+        #[cfg(not(unix))]
+        {
+            // Windows: an access violation's exception code is the exit code.
+            status.code().is_some_and(|code| code < 0)
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn samples_are_made_again_only_when_ffmpeg_crashes() {
+        let ran = std::cell::Cell::new(0);
+        let script = |body: &str| {
+            let body = body.to_owned();
+            let ran = &ran;
+            move || {
+                ran.set(ran.get() + 1);
+                let mut cmd = std::process::Command::new("sh");
+                cmd.args(["-c", &body]);
+                cmd
+            }
+        };
+        assert!(make_sample(script("exit 0")).status.success());
+        assert_eq!(ran.replace(0), 1);
+        assert!(!make_sample(script("echo no >&2; exit 1")).status.success());
+        assert_eq!(ran.replace(0), 1, "a plain failure isn't tried again");
+        assert!(!make_sample(script("kill -BUS $$")).status.success());
+        assert_eq!(ran.replace(0), SAMPLE_TRIES, "a crash is, so many times");
+    }
+
     #[test]
     fn surround_sources_become_e_ac_3_5_1_segments() {
         if !real_ffmpeg() {
@@ -5752,18 +5875,19 @@ mod tests {
         // 5.1 audio as AC-3 or DTS.
         for (name, codec) in [("ac3.mkv", "ac3"), ("dts.mkv", "dca")] {
             let input = dir.path().join(name);
-            let made = std::process::Command::new("ffmpeg")
-                .args(["-hide_banner", "-loglevel", "error", "-y"])
-                .args(["-f", "lavfi", "-i", "testsrc2=s=320x240:r=24:d=6"])
-                .args(["-f", "lavfi", "-i", "sine=f=440:r=48000:d=6"])
-                .args(["-filter_complex", "[1:a]pan=5.1(side)|FL=c0|FR=c0|FC=c0|LFE=c0|SL=c0|SR=c0[a]"])
-                .args(["-map", "0:v", "-map", "[a]"])
-                .args(["-c:v", "libx264", "-preset", "ultrafast", "-g", "24", "-sc_threshold", "0"])
-                .args(["-c:a", codec, "-strict", "-2"])
-                .arg(&input)
-                .status()
-                .unwrap();
-            assert!(made.success(), "{name}");
+            let made = make_sample(|| {
+                let mut cmd = std::process::Command::new("ffmpeg");
+                cmd.args(["-hide_banner", "-nostdin", "-loglevel", "error", "-y"])
+                    .args(["-f", "lavfi", "-i", "testsrc2=s=320x240:r=24:d=6"])
+                    .args(["-f", "lavfi", "-i", "sine=f=440:r=48000:d=6"])
+                    .args(["-filter_complex", "[1:a]pan=5.1(side)|FL=c0|FR=c0|FC=c0|LFE=c0|SL=c0|SR=c0[a]"])
+                    .args(["-map", "0:v", "-map", "[a]"])
+                    .args(["-c:v", "libx264", "-preset", "ultrafast", "-g", "24", "-sc_threshold", "0"])
+                    .args(["-c:a", codec, "-strict", "-2"])
+                    .arg(&input);
+                cmd
+            });
+            assert!(made.status.success(), "{name}: {:?} {}", made.status, String::from_utf8_lossy(&made.stderr));
             let probed = std::process::Command::new("ffprobe")
                 .args(["-v", "error", "-print_format", "json", "-show_format", "-show_streams"])
                 .arg(&input)

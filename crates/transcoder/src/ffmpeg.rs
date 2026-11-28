@@ -25,7 +25,7 @@ use crate::devices;
 use crate::util::{self, resolve_executable};
 
 /// Bump when detection logic changes so stale caches are ignored.
-const DETECTION_REVISION: u32 = 29;
+const DETECTION_REVISION: u32 = 31;
 
 pub struct Ffmpeg {
     pub ffmpeg: PathBuf,
@@ -196,7 +196,11 @@ impl Ffmpeg {
 fn encoder_names(caps: &Capabilities) -> String {
     caps.encoders
         .iter()
-        .map(|e| if e.main10 { format!("{} (main10)", e.name) } else { e.name.clone() })
+        .map(|e| match (e.main10, e.sizes()) {
+            (_, Some(sizes)) => format!("{} (up to {sizes})", e.name),
+            (true, None) => format!("{} (main10)", e.name),
+            (false, None) => e.name.clone(),
+        })
         .collect::<Vec<_>>()
         .join(", ")
 }
@@ -291,6 +295,58 @@ fn leak(s: String) -> &'static str {
 /// transcodes that keep HDR encode it ([`crate::plan`]'s encoder arguments);
 /// `low_power`: Quick Sync's low-power mode, which older Intel GPUs lack.
 async fn test_encoder(ffmpeg: &Path, name: &str, accel: HwAccel, main10: bool, low_power: bool) -> bool {
+    test_encoder_at(ffmpeg, name, accel, main10, low_power, (320, 240)).await
+}
+
+/// 4K, which Rockchip's encoders are tried at after their small test
+/// passed ([`rkmpp_max_sizes`]).
+const UHD: (u32, u32) = (3840, 2160);
+
+/// 1080p, which those that don't encode 4K are tried at, in landscape and
+/// portrait.
+const FULL_HD: [(u32, u32); 2] = [(1920, 1080), (1080, 1920)];
+
+/// The sizes Rockchip's encoder `name` encodes frames within, which its
+/// SoC sets (RK3568's stop at 1080p, RK3588's go past 4K), when it doesn't
+/// encode 4K: 1080p in landscape and in portrait where each passes, else
+/// the small test's (#306). A job's output that fits none is encoded in
+/// software, rather than fail on the GPU twice first.
+///
+/// A size failing is tried again before it's given up (4K only where
+/// 1080p passed, as a chip that stops at 1080p fails it every time): the
+/// capabilities are kept until FFmpeg or the devices change, and a test
+/// failing once (MPP short of memory at boot, the other tests running
+/// alongside) would leave large output to the CPU until then.
+async fn rkmpp_max_sizes(ffmpeg: &Path, name: &str) -> Vec<(u32, u32)> {
+    let test = |size| test_encoder_at(ffmpeg, name, HwAccel::Rkmpp, false, false, size);
+    if test(UHD).await {
+        return Vec::new();
+    }
+    let mut sizes = Vec::new();
+    for size in FULL_HD {
+        if test(size).await || test(size).await {
+            sizes.push(size);
+        }
+    }
+    if sizes.first() == Some(&FULL_HD[0]) && test(UHD).await {
+        return Vec::new();
+    }
+    if sizes.is_empty() {
+        sizes.push((320, 240));
+    }
+    sizes
+}
+
+/// [`test_encoder`] at `size`, width by height.
+async fn test_encoder_at(
+    ffmpeg: &Path,
+    name: &str,
+    accel: HwAccel,
+    main10: bool,
+    low_power: bool,
+    size: (u32, u32),
+) -> bool {
+    let source = format!("color=black:s={}x{}:r=25:d=0.2", size.0, size.1);
     let mut args: Vec<&str> = vec!["-hide_banner", "-nostdin", "-loglevel", "error"];
     if accel == HwAccel::Vaapi {
         args.extend(["-vaapi_device", devices::vaapi_device()]);
@@ -300,7 +356,7 @@ async fn test_encoder(ffmpeg: &Path, name: &str, accel: HwAccel, main10: bool, l
     if accel == HwAccel::Qsv && crate::plan::QSV_ON_VAAPI {
         args.extend(qsv.iter().map(String::as_str));
     }
-    args.extend(["-f", "lavfi", "-i", "color=black:s=320x240:r=25:d=0.2", "-frames:v", "3"]);
+    args.extend(["-f", "lavfi", "-i", &source, "-frames:v", "3"]);
     match (accel, main10) {
         (HwAccel::Vaapi, false) => args.extend(["-vf", "format=nv12,hwupload"]),
         (HwAccel::Vaapi, true) => args.extend(["-vf", "format=p010,hwupload"]),
@@ -731,6 +787,8 @@ async fn detect_capabilities(ffmpeg: &Path, ffprobe: &Path) -> (Capabilities, bo
                 && *accel == HwAccel::Qsv
                 && test_encoder(ffmpeg, name, *accel, false, true).await
                 && (!main10 || test_encoder(ffmpeg, name, *accel, true, true).await);
+            let max_sizes =
+                if ok && *accel == HwAccel::Rkmpp { rkmpp_max_sizes(ffmpeg, name).await } else { Vec::new() };
             (
                 EncoderInfo {
                     name: (*name).to_owned(),
@@ -739,6 +797,7 @@ async fn detect_capabilities(ffmpeg: &Path, ffprobe: &Path) -> (Capabilities, bo
                     accel: *accel,
                     main10,
                     low_power,
+                    max_sizes,
                 },
                 ok,
             )
@@ -1401,6 +1460,63 @@ fn lists_option(help: &str, name: &str) -> bool {
 mod tests {
     use super::*;
 
+    /// A stand-in FFmpeg in `dir` that fails what `fails` (a shell
+    /// pattern) matches in its arguments.
+    #[cfg(unix)]
+    fn ffmpeg_failing(dir: &Path, fails: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.join(format!("ffmpeg-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::write(&path, format!("#!/bin/sh\ncase \"$*\" in\n  {fails}) exit 1 ;;\nesac\nexit 0\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    /// Rockchip's encoders are tried at 4K, then 1080p each way round:
+    /// none where 4K passes, else the 1080p sizes that pass (#306).
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn rockchip_encoders_say_the_sizes_they_encode() {
+        let dir = crate::testing::tempdir();
+        let sizes = |fails: &str| {
+            let ffmpeg = ffmpeg_failing(dir.path(), fails);
+            async move { rkmpp_max_sizes(&ffmpeg, "h264_rkmpp").await }
+        };
+        assert_eq!(sizes("*s=7680x4320*").await, []);
+        assert_eq!(sizes("*s=3840x2160*").await, [(1920, 1080), (1080, 1920)]);
+        assert_eq!(sizes("*s=3840x2160*|*s=1080x1920*").await, [(1920, 1080)]);
+        assert_eq!(sizes("*s=3840x2160*|*s=1920x1080*|*s=1080x1920*").await, [(320, 240)]);
+    }
+
+    /// A size's test failing once, as MPP short of memory at boot may, is
+    /// tried again before the size is given up.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn rockchip_size_tests_failing_once_are_tried_again() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = crate::testing::tempdir();
+        let once = |size: &str, name: &str| {
+            let (path, mark) = (dir.path().join(format!("ffmpeg-{name}")), dir.path().join(format!("failed-{name}")));
+            let script = format!(
+                "#!/bin/sh\ncase \"$*\" in\n  *s={size}*) [ -e '{0}' ] || {{ touch '{0}'; exit 1; }} ;;\nesac\nexit 0\n",
+                mark.display()
+            );
+            std::fs::write(&path, script).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            (path, mark)
+        };
+        let (ffmpeg, mark) = once("3840x2160", "uhd");
+        assert_eq!(rkmpp_max_sizes(&ffmpeg, "hevc_rkmpp").await, [], "4K, at the second try");
+        assert!(mark.exists());
+        let (ffmpeg, _) = once("1080x1920", "portrait");
+        let ffmpeg = {
+            // 4K failing every time, portrait once.
+            let script = std::fs::read_to_string(&ffmpeg).unwrap().replace("esac", "  *s=3840x2160*) exit 1 ;;\nesac");
+            std::fs::write(&ffmpeg, script).unwrap();
+            ffmpeg
+        };
+        assert_eq!(rkmpp_max_sizes(&ffmpeg, "hevc_rkmpp").await, [(1920, 1080), (1080, 1920)]);
+    }
+
     #[test]
     fn auto_picks_rockchip_and_main10_goes_to_the_cpu() {
         let encoder = |name: &str, codec: VideoCodec, accel: HwAccel, main10: bool| EncoderInfo {
@@ -1410,6 +1526,7 @@ mod tests {
             accel,
             main10,
             low_power: false,
+            max_sizes: Vec::new(),
         };
         // As detection lists them: hardware first, Rockchip's HEVC 8-bit only.
         let ff = Ffmpeg {
@@ -1553,6 +1670,7 @@ mod tests {
             accel,
             main10: false,
             low_power: false,
+            max_sizes: Vec::new(),
         }
     }
 
