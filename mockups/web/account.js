@@ -343,7 +343,7 @@
     const [, sec = '', sub] = parts;
     const isPhone = matchMedia('(max-width: 680px)').matches;
     if (!sec && !isPhone) { history.replaceState(null, '', '#account/profile'); return render(['account', 'profile']); }
-    const s = sections.flatMap(g => g[1]).find(x => x[0] === sec);
+    const all = sections.flatMap(g => g[1]), s = all.find(x => x[0] === sec && allowed(x)) || all.find(x => x[0] === sec); // Apps and devices is in both groups
     let body;
     if (!sec) body = `<header class="area-head"><h1 tabindex="-1">Account</h1><p class="area-line">${esc(me().name)} · ${me().role === 'owner' ? 'Owner' : me().role === 'admin' ? 'Administrator' : 'Member'}</p></header>`;
     else if (!s || !allowed(s)) body = emptyState('search', 'Nothing here', 'This address doesn\'t lead to anything in your Account.', '<a class="empty-action" href="#account/profile">Go to your Profile</a>', 'h1');
