@@ -18,6 +18,7 @@ import { RemoteLink } from "./remote/RemoteLink";
 import { SearchPage } from "./search";
 import { ResumeSetup } from "./setup/progress";
 import { Shell } from "./shell";
+import { Events } from "./shell/events";
 import { useTvFocus } from "./shell/tv";
 import { useBeforeProfile, useProfileLook } from "./shell/look";
 import { endedState, meQuery, setupQuery, signedOut } from "./signin/session";
@@ -98,13 +99,15 @@ function Pages() {
       {/* Who's watching?, and a profile's PIN: signed in, before the shell. */}
       <Route path="/profiles" element={<SignedIn beforeProfile>{() => <WhoIsWatchingPage />}</SignedIn>} />
       <Route path="/profiles/:id" element={<SignedIn beforeProfile>{() => <ProfilePinPage />}</SignedIn>} />
+      {/* The player over the whole page, out of the shell, keeps its own
+          event stream: who stopped it, a channel ended, seek previews made. */}
       <Route
         path="/play/:work"
-        element={<SignedIn>{() => <PlayerRoute />}</SignedIn>}
+        element={<SignedIn>{(me) => <Events profile={me.profile.id}><PlayerRoute /></Events>}</SignedIn>}
       />
       <Route
         path="/live/watch/:channel"
-        element={<SignedIn>{() => <LiveRoute />}</SignedIn>}
+        element={<SignedIn>{(me) => <Events profile={me.profile.id}><LiveRoute /></Events>}</SignedIn>}
       />
       {/* One shell for every page in it, kept as pages change. */}
       <Route element={<InShell />}>

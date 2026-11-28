@@ -778,9 +778,10 @@ For an identified work, in the library's language and country
 
 ## Background work
 
-Seek previews are built on the server: the job, the routes below, the
-play answer's previews and Jellyfin's `Trickplay`. Settings' Background
-work section and the web player's previews are the web's next step.
+Seek previews are built: the job, the routes below, the play answer's
+previews and Jellyfin's `Trickplay` on the server; Settings' Background
+work section, the library Edit page's switch and the web player's
+previews in the web.
 Markers, chapter pictures and subtitle extraction follow, each adding its
 row; each library's subtitle switch is kept for that (no setting for it
 existed before, so nothing moved). What isn't built yet of what's below:

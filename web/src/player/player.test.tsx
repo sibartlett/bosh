@@ -7,11 +7,12 @@ import { MemoryRouter } from "react-router";
 import { App } from "../App";
 import { decodeFailure } from "../Player";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { at, me, serve, start, type Handler } from "../testing";
+import { at, events, me, serve, start, type Handler } from "../testing";
 import { STOPPED_EVENT } from "../shell/events";
 import { commandFor } from "./keys";
 import { closePlayer, notePlaying, openPlayer, usePlaying } from "./store";
-import { inIntro, NO_MARKERS, UpNext, useUpNext, type Markers } from "./markers";
+import { inIntro, NO_MARKERS, spriteFrom, UpNext, useUpNext, type Markers } from "./markers";
+import { namedChapter, SeekBar } from "./SeekBar";
 import type { Entry, NextUp } from "../queue/data";
 
 // jsdom has no Media Source Extensions: hls.js only says what it loads,
@@ -1563,4 +1564,128 @@ test("a stop the event stream says ends the play at once", async () => {
   });
   expect(await screen.findByRole("heading", { name: "Jordan stopped this" })).toBeTruthy();
   expect(screen.getByText("You can play it again from where it stopped.")).toBeTruthy();
+});
+
+const previews = {
+  width: 320,
+  height: 134,
+  interval_ms: 10_000,
+  columns: 10,
+  rows: 10,
+  count: 200,
+  sheets: ["/api/v1/streams/k3y/previews/0.jpg?v=1", "/api/v1/streams/k3y/previews/1.jpg?v=1"],
+};
+
+test("a time's seek preview is its thumbnail's column and row in the sheet it's on", () => {
+  const at = spriteFrom(previews)!;
+  // 0 s: the first sheet's corner; 1,234 s: thumbnail 123, the second sheet's 23rd.
+  expect(at(0)).toEqual({ url: previews.sheets[0], column: 0, row: 0, columns: 10, rows: 10, ratio: 320 / 134 });
+  expect(at(1_234_000)).toMatchObject({ url: previews.sheets[1], column: 3, row: 2 });
+  // Past the last thumbnail, the last; and a sheet the answer doesn't list, none.
+  expect(at(99_000_000)).toMatchObject({ url: previews.sheets[1], column: 9, row: 9 });
+  expect(spriteFrom({ ...previews, count: 300 })!(2_500_000)).toBeNull();
+  expect(spriteFrom(null)).toBeNull();
+  expect(spriteFrom({ ...previews, sheets: [] })).toBeNull();
+});
+
+test("a chapter only numbered isn't named in the preview", () => {
+  expect(namedChapter("Chapter 6")).toBeNull();
+  expect(namedChapter("12")).toBeNull();
+  expect(namedChapter("The heist")).toBe("The heist");
+});
+
+function bar(markers: Markers = NO_MARKERS) {
+  const onSeek = vi.fn();
+  render(<SeekBar time={60_000} length={6_000_000} loadedTo={null} markers={markers} seekable onSeek={onSeek} onDragging={() => {}} />);
+  const slider = screen.getByRole("slider", { name: "Seek" });
+  vi.spyOn(slider, "getBoundingClientRect").mockReturnValue({ left: 0, width: 1000, top: 0, height: 32, right: 1000, bottom: 32, x: 0, y: 0, toJSON: () => ({}) });
+  slider.setPointerCapture = () => undefined;
+  const pointer = (type: string, clientX: number, pointerType = "mouse") =>
+    act(() => void slider.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX, pointerId: 1, pointerType })));
+  return { slider, pointer, onSeek };
+}
+const preview = () => screen.queryByTestId("seek-preview");
+
+test("the seek preview shows the sheet's picture over the pointer, with the time, and a hairline where it is", () => {
+  const { slider, pointer } = bar({ ...NO_MARKERS, preview: spriteFrom(previews) });
+  pointer("pointermove", 500);
+  const shown = preview()!;
+  expect(shown.getAttribute("aria-hidden")).toBe("true");
+  expect(shown.querySelector("strong")?.textContent).toBe("50:00");
+  const art = shown.querySelector<HTMLElement>(".p-preview-art")!;
+  // 3,000 s is thumbnail 300: the second sheet's 100th, its last.
+  expect(art.style.backgroundImage).toBe(`url("${previews.sheets[1]}")`);
+  expect(art.style.backgroundSize).toBe("1000% 1000%");
+  expect(art.style.backgroundPosition).toBe("100% 100%");
+  expect(art.style.aspectRatio).toMatch(new RegExp(`^${320 / 134}`));
+  expect(slider.className).toContain("hovering");
+  expect(slider.style.getPropertyValue("--hover")).toBe("50%");
+});
+
+test("before previews are made the preview is the time alone: no empty box", () => {
+  const { pointer } = bar();
+  pointer("pointermove", 250);
+  expect(preview()?.querySelector("strong")?.textContent).toBe("25:00");
+  expect(preview()?.querySelector(".p-preview-art")).toBeNull();
+});
+
+test("a finger shows the preview only while it drags, never on a tap; the keyboard shows it over the thumb", async () => {
+  const { slider, pointer, onSeek } = bar({ ...NO_MARKERS, preview: spriteFrom(previews) });
+  pointer("pointerdown", 400, "touch");
+  expect(preview()).toBeNull();
+  pointer("pointerup", 400, "touch");
+  expect(onSeek).toHaveBeenLastCalledWith(2_400_000);
+  // Tapped, the bar has focus, and still no preview.
+  expect(preview()).toBeNull();
+  pointer("pointerdown", 400, "touch");
+  pointer("pointermove", 600, "touch");
+  expect(preview()?.querySelector("strong")?.textContent).toBe("1:00:00");
+  pointer("pointerup", 600, "touch");
+  expect(preview()).toBeNull();
+  // The keyboard (or a TV's remote): over the thumb, without the hairline.
+  act(() => slider.blur());
+  await userEvent.tab();
+  expect(document.activeElement).toBe(slider);
+  expect(preview()?.querySelector("strong")?.textContent).toBe("1:00");
+  expect(slider.className).not.toContain("hovering");
+});
+
+test("seek previews made while it plays come on the event stream, and the seek bar shows them unannounced", async () => {
+  const stream = events();
+  signedIn({ "POST /api/v1/play": () => ({ status: 200, body: { ...direct, previews: null } }) });
+  start("/play/w1");
+  await streaming();
+  const seek = screen.getByRole("slider", { name: "Seek" });
+  vi.spyOn(seek, "getBoundingClientRect").mockReturnValue({ left: 0, width: 1000, top: 0, height: 32, right: 1000, bottom: 32, x: 0, y: 0, toJSON: () => ({}) });
+  const hover = () => act(() => void seek.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: 500, pointerId: 1, pointerType: "mouse" })));
+  hover();
+  expect(preview()?.querySelector(".p-preview-art")).toBeNull();
+  // Another session's previews aren't this one's.
+  stream.send("previews_ready", { session: "s9", previews });
+  hover();
+  expect(preview()?.querySelector(".p-preview-art")).toBeNull();
+  stream.send("previews_ready", { session: "s1", previews });
+  hover();
+  expect(preview()?.querySelector<HTMLElement>(".p-preview-art")?.style.backgroundImage).toBe(`url("${previews.sheets[1]}")`);
+  expect(said()).not.toMatch(/preview/i);
+});
+
+test("previews in the play answer show from the start", async () => {
+  signedIn({ "POST /api/v1/play": () => ({ status: 200, body: { ...direct, previews } }) });
+  start("/play/w1");
+  await streaming();
+  const seek = screen.getByRole("slider", { name: "Seek" });
+  vi.spyOn(seek, "getBoundingClientRect").mockReturnValue({ left: 0, width: 1000, top: 0, height: 32, right: 1000, bottom: 32, x: 0, y: 0, toJSON: () => ({}) });
+  act(() => void seek.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: 10, pointerId: 1, pointerType: "mouse" })));
+  expect(preview()?.querySelector<HTMLElement>(".p-preview-art")?.style.backgroundImage).toBe(`url("${previews.sheets[0]}")`);
+});
+
+test("a click on a bar that can't seek shows no preview over the thumb", () => {
+  render(<SeekBar time={60_000} length={6_000_000} loadedTo={null} markers={NO_MARKERS} seekable={false} onSeek={() => {}} onDragging={() => {}} />);
+  const slider = screen.getByRole("slider", { name: "Seek" });
+  act(() => {
+    slider.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 10, pointerId: 1, pointerType: "mouse" }));
+    slider.focus();
+  });
+  expect(screen.queryByTestId("seek-preview")).toBeNull();
 });

@@ -6,7 +6,8 @@
 // on a work, from another tab, a play or a Jellyfin app; and the profile's
 // theme, fonts and text size, chosen on another screen; for administrators,
 // Activity's sessions as they change; and a stop of what this profile plays,
-// for the player to say who stopped it; a channel of this profile's
+// for the player to say who stopped it; seek previews made for a file
+// this profile plays, for the player's seek bar; a channel of this profile's
 // ended by someone else, for the live player to say why; and a channel it
 // cast that stopped, for the remote and the cast menu to say why. While a library is scanned its pages ask again every few seconds,
 // as what it finds arrives as it goes; once it ends they stop.
@@ -68,6 +69,15 @@ export interface StoppedNote {
 
 /** The window event the player hears a stop by, sent as the stream says one. */
 export const STOPPED_EVENT = "bosh:playback-stopped";
+
+/** What a `previews_ready` event says: a session of this profile's, and its file's seek previews, as the play answer gives them. */
+export interface PreviewsNote {
+  session: string;
+  previews: components["schemas"]["PreviewsAnswer"];
+}
+
+/** The window event the player hears seek previews made while it plays by. */
+export const PREVIEWS_EVENT = "bosh:previews-ready";
 
 /**
  * Whether the stream is open: Activity's Live. `lostAt` is when it last
@@ -237,6 +247,16 @@ export function Events({ profile, children }: { profile: string; children: React
           if (typeof data.session === "string" && typeof data.by === "string") {
             const detail: StoppedNote = { session: data.session, by: data.by, message: typeof data.message === "string" ? data.message : null };
             globalThis.dispatchEvent(new CustomEvent(STOPPED_EVENT, { detail }));
+          }
+          return;
+        case "previews_ready":
+          // Made while one of this profile's sessions plays: the player, if it's this browser's, shows them from its next look.
+          if (typeof data.session === "string" && data.previews && typeof data.previews === "object") {
+            const previews = data.previews as Record<string, unknown>;
+            if (Array.isArray(previews.sheets) && previews.sheets.every((s) => typeof s === "string")) {
+              const detail = { session: data.session, previews } as unknown as PreviewsNote;
+              globalThis.dispatchEvent(new CustomEvent(PREVIEWS_EVENT, { detail }));
+            }
           }
           return;
         case "live_session_ended":

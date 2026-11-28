@@ -133,8 +133,8 @@ Next is phase 1c, Leaving Plex. Still to build in it: moving in from Plex
 ([moving-in.md](specs/moving-in.md)); of the Jellyfin-compatible API,
 favorites and resized pictures, with Infuse, Jellyfin Media Player and Jellyfin for Android TV
 checked as well as Swiftfin (seek previews' `Trickplay` is built, waiting
-on its hand check); the web's Background work section and seek previews
-in the player; and tool tokens and the Plex-compatible API,
+on its hand check; the web's Background work section and seek previews in
+the player are built too); and tool tokens and the Plex-compatible API,
 with Kometa tested. This note is replaced when 1c starts or a phase's
 hand checks pass.
 
