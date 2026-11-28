@@ -147,13 +147,15 @@
   .shell[data-rail-moving] .rail :is(a, .rail-label) {
     white-space: nowrap;
   }
+  /* The logo keeps its size while the column opens, uncovered rather than
+     shrunk to the narrow column's width and grown back. */
+  .shell[data-rail-moving] .rail-head .brand-logo {
+    max-width: none;
+  }
 
   /* Collapsed: 72px, every destination a 44px square. Each is placed from
      the left, not centered, so nothing slides while the column narrows;
      the 6px around the squares leaves room for the focus ring. */
-  .rail .rail-head .brand-logo {
-    max-width: none;
-  }
   /* Its scrollbar hidden, so it can't cover the squares (the wheel and
      focus still scroll it). */
   .shell[data-rail="collapsed"] .rail {

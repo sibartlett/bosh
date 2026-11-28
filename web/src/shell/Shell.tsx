@@ -9,6 +9,7 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Link, NavLink, useLocation, useMatch } from "react-router";
 import { api, call, Failure, type Library, type Me } from "../api";
+import { locale } from "../i18n";
 import { BrandIcon, cx, Icon, kindIcon, Logo, Menu, menuItemClass, ServerBar } from "../ui";
 import { Events } from "./events";
 import { useServerReach } from "./serverReach";
@@ -312,6 +313,8 @@ function useRailTips(on: boolean, moving: boolean) {
   const dismissed = useRef<HTMLElement | null>(null);
   const wait = useRef<ReturnType<typeof setTimeout>>(undefined);
   const waitingFor = useRef<HTMLElement | null>(null);
+  /** The last pointer's kind: a touch leaves `:hover` behind on what it tapped. */
+  const pointer = useRef("mouse");
   const { pathname } = useLocation();
 
   const wants = useCallback(
@@ -378,7 +381,8 @@ function useRailTips(on: boolean, moving: boolean) {
     if (moving) return hide();
     rest();
     if (tipFor.current) return;
-    const under = rail.current?.querySelector(":is(a[href], button):hover");
+    const hovers = pointer.current !== "touch" && (globalThis.matchMedia?.("(hover: hover)").matches ?? true);
+    const under = hovers ? rail.current?.querySelector(":is(a[href], button):hover") : null;
     if (wants(under ?? null)) hover(under as HTMLElement);
   }, [on, moving, wants, rest, hover, hide]);
   useEffect(() => {
@@ -391,7 +395,9 @@ function useRailTips(on: boolean, moving: boolean) {
     const aside = rail.current;
     const left = () => {
       showing.current = false;
-      dismissed.current = null;
+      // Put away on hover, it can show again; put away from keyboard focus,
+      // it stays away until focus moves.
+      if (dismissed.current !== document.activeElement) dismissed.current = null;
       rest();
     };
     aside?.addEventListener("pointerleave", left);
@@ -426,16 +432,18 @@ function useRailTips(on: boolean, moving: boolean) {
   }, [tipShown, wants, hide, placed]);
 
   const handlers = {
+    onPointerDown: (event: PointerEvent) => {
+      pointer.current = event.pointerType;
+    },
     onPointerOver: (event: PointerEvent) => {
+      pointer.current = event.pointerType;
       if (event.pointerType === "touch") return;
       const el = (event.target as Element).closest("a[href], button");
-      if (el !== dismissed.current) dismissed.current = null;
+      if (el !== waitingFor.current) stopWaiting();
+      if (el !== dismissed.current && dismissed.current !== document.activeElement) dismissed.current = null;
       if (wants(el) && el !== dismissed.current) return hover(el);
       // Between the icons: the hover's label goes, keyboard focus keeps its own.
-      if (!el) {
-        stopWaiting();
-        if (tipFor.current !== document.activeElement) rest();
-      }
+      if (!el && !(tipFor.current && tipFor.current === document.activeElement && focusVisible(tipFor.current))) rest();
     },
     onFocus: (event: FocusEvent) => {
       const el = (event.target as Element).closest("a[href], button");
@@ -453,12 +461,18 @@ function useRailTips(on: boolean, moving: boolean) {
   return { rail, toggle, tip, handlers };
 }
 
+const segmenters = new Map<string, Intl.Segmenter>();
+
 /** A name's first letter as its reader sees it (a grapheme), in capitals. */
-function initialOf(name: string, language: string): string {
+function initialOf(name: string, tag: string): string {
   const text = name.trim();
-  const first =
-    typeof Intl.Segmenter === "function" ? new Intl.Segmenter(language, { granularity: "grapheme" }).segment(text)[Symbol.iterator]().next().value?.segment : Array.from(text)[0];
-  return (first ?? "").toLocaleUpperCase(language);
+  let first: string | undefined;
+  if (typeof Intl.Segmenter === "function") {
+    let segmenter = segmenters.get(tag);
+    if (!segmenter) segmenters.set(tag, (segmenter = new Intl.Segmenter(tag, { granularity: "grapheme" })));
+    first = segmenter.segment(text)[Symbol.iterator]().next().value?.segment;
+  } else first = Array.from(text)[0];
+  return (first ?? "").toLocaleUpperCase(tag);
 }
 
 /**
@@ -468,14 +482,15 @@ function initialOf(name: string, language: string): string {
  */
 function LibraryLink({ library, initial }: { library: Library; initial?: boolean }) {
   const { current } = useLibraryCurrent();
-  const { i18n } = useTranslation();
+  // Read for the redraw when the language changes; the tag is locale()'s.
+  useTranslation();
   return (
     <Link to={`/libraries/${library.id}`} aria-current={current(library.id)} className={navItem}>
       <Icon name={kindIcon(library.kind)} className="size-5" />
       <span className="rail-name truncate">{library.name}</span>
       {initial && (
         <span className="rail-initial" aria-hidden="true">
-          {initialOf(library.name, i18n.language)}
+          {initialOf(library.name, locale())}
         </span>
       )}
     </Link>
