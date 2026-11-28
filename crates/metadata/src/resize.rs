@@ -328,13 +328,14 @@ impl Resizer {
         if ask.is_plain() {
             return Ok(Made::stored(bytes));
         }
-        // Hashed off the async threads.
-        let (hash, bytes) = self
-            .run(move || {
-                let hash = hash_of(&bytes);
-                (hash, bytes)
-            })
-            .await?;
+        // Hashed off the async threads, but not behind the processor
+        // pool's queue.
+        let (hash, bytes) = tokio::task::spawn_blocking(move || {
+            let hash = hash_of(&bytes);
+            (hash, bytes)
+        })
+        .await
+        .map_err(io::Error::other)?;
         let made = self.made(&hash, ask, async { Ok(Some(bytes)) }).await?;
         Ok(made.unwrap_or_else(|| Made::stored(Vec::new())))
     }
@@ -380,9 +381,12 @@ impl Resizer {
         // still being made, and what it made is kept for the next.
         let resizer = self.clone();
         let task_name = name.clone();
-        let made = tokio::spawn(async move {
+        let started = Arc::new(AtomicBool::new(false));
+        let task_started = started.clone();
+        let task = tokio::spawn(async move {
             let _making = making;
             let turn = resizer.inner.permits.clone().acquire_owned().await.map_err(|e| e.to_string())?;
+            task_started.store(true, Ordering::Release);
             let made = resizer
                 .run(move || {
                     let _turn = turn;
@@ -394,8 +398,10 @@ impl Resizer {
                 .map_err(|e| e.to_string())?;
             resizer.keep(&task_name, &made.0).await;
             Ok::<_, String>(made)
-        })
-        .await;
+        });
+        // Given up on while still waiting its turn, it's never made.
+        let _waiting = Waiting { task: task.abort_handle(), started };
+        let made = task.await;
         match made {
             Ok(Ok((made, format))) => Ok(Some(Made { bytes: made, format: Some(format), variant: Some(name) })),
             Ok(Err(err)) => {
@@ -538,22 +544,21 @@ impl Resizer {
     }
 }
 
-/// A picture's size as it's seen: as its header says, turned as its EXIF
-/// says (a phone's photo is often stored on its side); `None` if its header
-/// can't be read. Nothing is decoded.
-fn seen_size(bytes: &[u8]) -> Option<(u32, u32)> {
+/// A picture's format and size as it's seen: as its header says, turned as
+/// its EXIF says (a phone's photo is often stored on its side), as
+/// resizing turns it; `None` if its header can't be read. Nothing is
+/// decoded. What the catalog records of a picture's size.
+pub fn seen(bytes: &[u8]) -> Option<(Format, u32, u32)> {
     let (format, width, height) = picture::read(bytes)?;
-    let turned = matches!(format, Format::Jpeg | Format::Webp)
-        && matches!(
-            orientation(bytes, format),
-            Some(
-                Orientation::Rotate90
-                    | Orientation::Rotate270
-                    | Orientation::Rotate90FlipH
-                    | Orientation::Rotate270FlipH
-            )
-        );
-    Some(if turned { (height, width) } else { (width, height) })
+    let turned = matches!(
+        orientation(bytes, format),
+        Some(Orientation::Rotate90 | Orientation::Rotate270 | Orientation::Rotate90FlipH | Orientation::Rotate270FlipH)
+    );
+    Some(if turned { (format, height, width) } else { (format, width, height) })
+}
+
+fn seen_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    seen(bytes).map(|(_, width, height)| (width, height))
 }
 
 /// How a picture's EXIF says to turn it, read from its headers.
@@ -586,6 +591,21 @@ fn whole(bytes: &[u8]) -> bool {
         Some(Format::Jpeg) => bytes.ends_with(&[0xFF, 0xD9]),
         Some(Format::Png) => bytes.ends_with(IEND),
         _ => false,
+    }
+}
+
+/// A picture being made for a request: if the request is given up on
+/// before the picture's turn comes, it isn't made.
+struct Waiting {
+    task: tokio::task::AbortHandle,
+    started: Arc<AtomicBool>,
+}
+
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        if !self.started.load(Ordering::Acquire) {
+            self.task.abort();
+        }
     }
 }
 
@@ -683,6 +703,10 @@ fn render(bytes: &[u8], plan: Plan) -> Result<(Vec<u8>, Format), RenderError> {
     let mut decoder = reader(bytes, format).into_decoder()?;
     // Turned as its EXIF says, as the EXIF isn't written again.
     let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    // Within what a decoder may allocate, the picture it decodes too.
+    let mut limits = Limits::default();
+    limits.max_alloc = Some(MAX_ALLOC);
+    limits.reserve(decoder.total_bytes())?;
     let mut decoded = DynamicImage::from_decoder(decoder)?;
     decoded.apply_orientation(orientation);
     let alpha = decoded.color().has_alpha();
@@ -754,12 +778,13 @@ fn premultiply(picture: &mut RgbaImage, by: bool) {
         let a16 = u16::from(a);
         let to = |c: u8| -> u8 {
             let c = u16::from(c);
+            // Rounded each way, so faint edges keep their color.
             let v = if by {
-                c * a16 / 255
+                (c * a16 + 127) / 255
             } else if a == 0 {
                 0
             } else {
-                (c * 255 / a16).min(255)
+                ((c * 255 + a16 / 2) / a16).min(255)
             };
             u8::try_from(v).unwrap_or(u8::MAX)
         };
@@ -1025,12 +1050,13 @@ pub(crate) mod tests {
         let context = Context::new(clock.clone(), Arc::new(context::SeededRandom::new(1)));
         let fresh = Resizer::new(context, &cache, CpuPool::new(1));
         fresh.clean();
-        for _ in 0..100 {
+        for _ in 0..1000 {
             if !fresh.inner.pruning.load(Ordering::Acquire) {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
+        assert!(!fresh.inner.pruning.load(Ordering::Acquire), "cleaned");
         assert!(files().is_empty(), "{:?}", files());
     }
 }

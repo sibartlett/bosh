@@ -33,7 +33,6 @@ use integrations::{Budget, Call, Limits, OutsideClient, OutsideError, Reach, Red
 use jobs::{BoxFuture, Claim, Class, Done, Handler, JobCx, JobError, Schedule};
 
 use crate::blobs::Blobs;
-use crate::picture;
 use crate::{Announcer, WorksChange};
 
 /// The job that fetches chosen pictures; its subject is empty.
@@ -363,7 +362,7 @@ async fn fetch_into(http: &OutsideClient, blobs: &Blobs, url: &str) -> Outcome {
             || status == StatusCode::REQUEST_TIMEOUT;
         return Outcome::Failed(if soon { Failure::now(why) } else { Failure::for_good(why) });
     }
-    let Some((_, width, height)) = picture::read(&answer.body) else {
+    let Some((_, width, height)) = crate::resize::seen(&answer.body) else {
         return Outcome::Failed(Failure::for_good("it isn't a JPEG, PNG, WebP or GIF that can be read"));
     };
     match blobs.put(answer.body).await {
