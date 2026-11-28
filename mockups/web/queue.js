@@ -168,7 +168,7 @@ BQ.body = (t, now, pre) => {
   const l = BQ.list(t), src = BQ.sourceNext(t), name = BQ.sourceName(t);
   const nowInfo = now ? BQ.info(now.spec) : null;
   const nowRow = nowInfo ? `<section class="q-section" aria-labelledby="${pre}-now"><h4 id="${pre}-now">Now playing</h4>
-    <div class="q-row is-now" tabindex="-1">${art(nowInfo)}<span class="q-text"><strong>${esc(nowInfo.title)}</strong><small>${esc(nowInfo.kind === 'episode' ? nowInfo.line : now.left || nowInfo.line)}${nowInfo.kind === 'episode' && now.left ? ` · ${esc(now.left)}` : ''}</small></span>${window.playlistMenuItems ? `<button type="button" class="q-btn q-keep" data-pl-pick="${esc(now.spec.replace(/\/(start|resume)$/, ''))}" aria-label="Add ${esc(nowInfo.title)} to a playlist" title="Add to a playlist"><svg class="q-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 5h14 M3 10h14 M3 15h8 M17 13v8 M13 17h8"/></svg></button>` : ''}</div></section>` : '';
+    <div class="q-row is-now" tabindex="-1">${art(nowInfo)}<span class="q-text"><strong>${esc(nowInfo.title)}</strong><small>${esc(nowInfo.kind === 'episode' ? nowInfo.line : now.left || nowInfo.line)}${nowInfo.kind === 'episode' && now.left ? ` · ${esc(now.left)}` : ''}</small></span>${window.playlistMenuItems && !/\/extra-/.test(now.spec) ? `<button type="button" class="q-btn q-keep" data-pl-pick="${esc(now.spec.replace(/\/(start|resume)(\/.*)?$/, ''))}" aria-label="Add ${esc(nowInfo.title)} to a playlist" title="Add to a playlist"><svg class="q-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 5h14 M3 10h14 M3 15h8 M17 13v8 M13 17h8"/></svg></button>` : ''}</div></section>` : '';
 
   const empty = !l.length && !src.length;
   const upNext = l.length

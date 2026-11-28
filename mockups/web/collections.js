@@ -13,8 +13,10 @@ const A = window.boshAdmin;
 const esc = escapeText;
 const isTV = () => document.documentElement.classList.contains('tv');
 const phone = () => matchMedia('(max-width:680px)').matches;
-const me = mock.profile;
-const limited = ['kids', 'theo'].includes(me.id); // as kids.js decides
+// The profile looking. profiles.js switches between profiles that aren't
+// limited without loading the page again, then calls route(): see resync.
+let me = mock.profile;
+let limited = ['kids', 'theo'].includes(me.id); // as kids.js decides
 const P = {
   collection: 'M4 7V4h13 M7 10V7h13 M10 10h12v11H10z',
   playlist: 'M3 5h16 M3 10h12 M3 15h7 M14 13l6 4-6 4z',
@@ -112,7 +114,11 @@ if (clState !== 'nocollections') collections.push(...sample);
 // the works its limits let through. A collection with none isn't listed.
 const libOf = c => accessibleLibraries.find(l => l.id === c.library);
 const allOf = c => (c.kind === 'smart' ? c.pick() : c.items).filter(seen);
-const visible = () => collections.filter(c => libOf(c) && allOf(c).length);
+// One made for whoever is looking that leaves this profile nothing is still
+// listed (its page says so), and administrators see empty ones too; only a
+// collection the profile's limits empty is left out.
+const couldHold = c => (c.pickAll?.() || []).filter(seen).length > 0;
+const visible = () => collections.filter(c => libOf(c) && (allOf(c).length || (viewerRule(c) && couldHold(c)) || mock.admin));
 const byId = id => collections.find(c => c.id === id && libOf(c));
 // Built-in Recently Added left untouched is "Recently Added in <library>" on Home.
 const rowName = c => c.builtIn && c.id.endsWith('recently-added') && !c.renamed ? `Recently Added in ${libOf(c).name}` : c.name;
@@ -136,8 +142,15 @@ const playlistSamples = {
     { id: 'movie-night', name: 'Movie night', kind: 'manual', items: ['film-1338530881', 'film-6791110621', 'film-1886871755', 'film-6779829484'] },
   ],
 };
-playlists.length = 0;
-if (clState !== 'empty') playlists.push(...(playlistSamples[me.id] || playlistSamples[['kids', 'theo'].includes(me.id) ? 'kids' : 'simon'] || []).map(p => ({ ...p, items: p.items ? [...p.items] : undefined })));
+// Each profile's own; a profile without samples gets none.
+const loaded = {};
+function loadPlaylists() {
+  playlists.length = 0;
+  if (clState === 'empty') return;
+  loaded[me.id] ||= (playlistSamples[me.id] || (limited ? playlistSamples.kids : []) || []).map(p => ({ ...p, items: p.items ? [...p.items] : undefined }));
+  playlists.push(...loaded[me.id]);
+}
+loadPlaylists();
 const entryInfo = spec => {
   const [id, season, number] = spec.split('/');
   if (id.startsWith('show-')) {
@@ -325,9 +338,9 @@ function ruleHtml(rule) {
 }
 
 /* ---------- A collection's page ---------- */
-let editingOrder = false, note = null;
+let editingOrder = null, note = null; // the id of the collection whose order is being changed
 const sorts = { custom: 'Collection order', released: 'Release date', title: 'Title', added: 'Date added' };
-function collectionHeader(c, ids) {
+function collectionHeader(c, ids, sortedIds) {
   const years = ids.map(yearOf).filter(Boolean), span = years.length ? (Math.min(...years) === Math.max(...years) ? `${Math.min(...years)}` : `${Math.min(...years)}–${Math.max(...years)}`) : '';
   const mins = ids.reduce((t, id) => t + (creditsOf(id).minutes || 0), 0);
   const lib = libOf(c);
@@ -343,7 +356,7 @@ function collectionHeader(c, ids) {
           : '';
   // What a watcher reads when the collection is different for each person.
   const viewerLine = !mock.admin && viewerRule(c) ? `<p class="cl-for-you">${ic('person', 'cl-icon tiny')}Made for whoever is looking: it leaves out what you’ve watched.</p>` : '';
-  const actions = ids.length ? `<div class="cl-actions"><a class="action cl-play" href="#play/${ids[0]}/start" data-cl-play="${c.id}">${ic('play')}Play</a><a class="sheet-secondary cl-shuffle" href="#play/${ids[Math.floor(ids.length / 2)]}/start">${ic('shuffle')}Shuffle</a>${mock.admin && !isTV() ? collectionMore(c) : ''}</div>` : (mock.admin && !isTV() ? `<div class="cl-actions">${collectionMore(c)}</div>` : '');
+  const actions = ids.length ? `<div class="cl-actions"><a class="action cl-play" href="#play/${(sortedIds || ids)[0]}/start" data-cl-play="${c.id}">${ic('play')}Play</a><a class="sheet-secondary cl-shuffle" href="#play/${ids[Math.floor(ids.length / 2)]}/start">${ic('shuffle')}Shuffle</a>${mock.admin && !isTV() ? collectionMore(c) : ''}</div>` : (mock.admin && !isTV() ? `<div class="cl-actions">${collectionMore(c)}</div>` : '');
 
   return `<a class="back" href="#${lib.id}/collections">← ${poss(lib.name)} collections</a>
   <div class="cl-head">${coverArt(c, 'cl-head-art')}<div class="cl-head-text">
@@ -372,16 +385,18 @@ function collectionView(c) {
   if (sortKey === 'added') sorted.sort((a, b) => arrived(a) - arrived(b));
   const sortChoices = [c.kind === 'smart' ? ['rule', 'The rule’s order'] : [c.sort, sorts[c.sort]], ...Object.entries(sorts).filter(([k]) => k !== c.sort && k !== 'custom')];
   let body;
-  if (!ids.length) {
-    body = viewerRule(c) && (c.pickAll?.() || []).filter(seen).length
+  if (!ids.length && c.kind !== 'smart') {
+    body = emptyState('collection', `Nothing in ${c.name} yet`, mock.admin ? 'To add a film, choose Add to a collection in More on its page, or on its card.' : 'Its films aren’t here yet.', mock.admin ? `<a href="#${c.library}/library">Browse ${esc(libOf(c).name)}</a>` : '');
+  } else if (!ids.length) {
+    body = viewerRule(c) && couldHold(c)
       ? emptyState('check', `You’ve watched everything in ${c.name}`, limited ? 'It fills again as new films arrive.' : 'It fills again as new films arrive, or as you forget the old ones.', `<a href="#${c.library}">Browse ${esc(libOf(c).name)}</a>`)
       : emptyState('rule', 'Nothing matches this rule yet', 'It fills by itself as films that match arrive. Or loosen the rule.', `<a href="#collection/${c.id}/edit">Edit the rule</a>`);
-  } else if (editingOrder) {
+  } else if (editingOrder === c.id && c.kind === 'manual' && mock.admin) {
     body = `<div class="adm cl-order-head"><p>Drag a film, or use its arrows. Changes save as you go, and everyone sees the new order.</p><button type="button" class="btn primary" data-cl-order-done>Done</button></div>${orderList(c.items.filter(seen).map(id => entryInfo(id)), { removable: true })}`;
   } else {
     body = `<div class="tools cl-tools"><label>Sort <select data-cl-sort>${sortChoices.map(([k, l]) => `<option value="${k}"${k === sortKey ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div><div class="grid">${sorted.map(id => entry(film(id))).join('')}</div>`;
   }
-  return collectionHeader(c, ids) + body;
+  return collectionHeader(c, ids, sorted) + body;
 }
 // Empty states use index.html's emptyState, with the icons this file adds.
 const baseEmpty = emptyState;
@@ -461,6 +476,7 @@ document.addEventListener('click', e => {
   if (rm) {
     const target = orderTarget(); if (!target) return;
     const spec = rm.closest('[data-entry]').dataset.entry, i = target.list.indexOf(spec);
+    if (i < 0) return;
     target.list.splice(i, 1);
     const next = target.list[i] || target.list[i - 1];
     afterChange(target, next ? `[data-entry="${CSS.escape(next)}"] .ord-main` : null, `Removed ${entryInfo(spec)?.title || 'it'}.`, () => target.list.splice(i, 0, spec));
@@ -468,8 +484,8 @@ document.addEventListener('click', e => {
     return;
   }
   if (t.closest('[data-cl-undo]')) { const u = undo; undo = null; const target = orderTarget(); if (u) u(); if (target) afterChange(target, 'h1'); else route(); say('Undone.'); return; }
-  if (t.closest('[data-cl-order]')) { document.getElementById('cl-more')?.hidePopover(); editingOrder = true; route(); view.querySelector('[data-cl-order-done]')?.focus(); return; }
-  if (t.closest('[data-cl-order-done]')) { editingOrder = false; route(); view.querySelector('.sheet-more')?.focus(); say('Done. The new order is saved.'); return; }
+  if (t.closest('[data-cl-order]')) { document.getElementById('cl-more')?.hidePopover(); editingOrder = location.hash.slice(1).split('/')[1]; route(); view.querySelector('[data-cl-order-done]')?.focus(); return; }
+  if (t.closest('[data-cl-order-done]')) { editingOrder = null; route(); view.querySelector('.sheet-more')?.focus(); say('Done. The new order is saved.'); return; }
   if (t.closest('[data-cl-retry]')) { const u = new URL(location.href); u.searchParams.delete('cl'); location.replace(u); return; }
   const pin = t.closest('[data-cl-pin]');
   if (pin) {
@@ -531,7 +547,7 @@ function drawPlaylist(p) {
     ${p.kind === 'manual' ? `<button type="button" data-pl-tosmart>${ic('rule')}<span>Make it update itself<small>A rule picks what’s in it, in place of the titles you chose</small></span></button>` : ''}
     <hr><button type="button" data-pl-delete class="cl-danger">${ic('trash')}<span>Delete the playlist<small>Not what’s in it</small></span></button></div>`;
   const rule = p.kind === 'smart' ? `<div class="cl-source">${ic('rule')}<div class="cl-source-body"><span class="cl-source-name">Updates itself</span>${ruleHtml(p.rule)}</div></div>` : '';
-  const actions = items.length ? `<div class="cl-actions"><a class="action cl-play" href="${infos[0].play}">${ic('play')}Play</a>${items.length > 1 ? `<a class="sheet-secondary cl-shuffle" href="${infos[Math.min(2, infos.length - 1)].play}">${ic('shuffle')}Shuffle</a>` : ''}${more}</div>` : `<div class="cl-actions">${more}</div>`;
+  const actions = items.length ? `<div class="cl-actions"><a class="action cl-play" href="${infos[0].play}${p.kind === 'manual' && infos[0].kind === 'film' ? `/pl-${p.id}` : ''}">${ic('play')}Play</a>${items.length > 1 ? `<a class="sheet-secondary cl-shuffle" href="${infos[Math.min(2, infos.length - 1)].play}">${ic('shuffle')}Shuffle</a>` : ''}${more}</div>` : `<div class="cl-actions">${more}</div>`;
   const body = !items.length
     ? (p.kind === 'smart'
       ? emptyState('rule', 'Nothing matches right now', 'It fills by itself as titles that match its rule arrive, or as you watch what it leaves out.', `<a href="#playlists/${p.id}/edit">Edit the rule</a>`)
@@ -697,7 +713,7 @@ function condRow(c, path) {
   let value = '';
   if (type === 'tag' || type === 'person') {
     const chosen = c.value || [];
-    const list = opts || (type === 'person' ? ['Christopher Nolan', 'Matt Damon', 'Anne Hathaway', 'Zendaya'] : collections.map(x => x.name));
+    const list = opts || (type === 'person' ? ['Christopher Nolan', 'Matt Damon', 'Anne Hathaway', 'Zendaya'] : [...new Set(visible().map(x => x.name))]);
     value = `<div class="cl-tags${err ? ' bad' : ''}">${chosen.map(v => `<span class="cl-tag">${esc(v)}<button type="button" data-tag-remove="${esc(v)}" data-at="${at}" aria-label="Remove ${esc(v)}">${ic('close', 'cl-icon tiny')}</button></span>`).join('')}
       <input list="${id}-l" data-c="tag" data-at="${at}" placeholder="${chosen.length ? 'or…' : type === 'person' ? 'A name' : 'Choose'}" aria-label="${esc(label)}${chosen.length ? ', add another' : ''}"${err ? ` aria-invalid="true" aria-describedby="${id}-err"` : ''}><datalist id="${id}-l">${list.filter(x => !chosen.includes(x)).map(x => `<option value="${esc(x)}">`).join('')}</datalist></div>`;
   } else if (type === 'choice' || type === 'watch') {
@@ -721,6 +737,8 @@ function condRow(c, path) {
     ${viewer ? `<p class="cl-cond-note">${ic('person', 'cl-icon tiny')}For whoever is looking: each person sees their own.</p>` : ''}
     ${err ? `<p class="field-error" id="${id}-err">${A.svg('alert')}${esc(err)}</p>` : ''}</div>`;
 }
+// Errors are kept by a row's place, so a change to the rule's shape clears them (Save checks again).
+const clearRowErrors = () => { for (const k of Object.keys(draft.errors)) if (/^\d/.test(k) || k === 'server') delete draft.errors[k]; };
 const nodeAt = at => at === '' ? draft.rule.where : at.split('.').reduce((n, i) => n.items[Number(i)], draft.rule.where);
 const parentOf = at => { const p = at.split('.'); const i = Number(p.pop()); return [nodeAt(p.join('.')), i]; };
 const redrawEditor = (focus) => {
@@ -737,16 +755,16 @@ const defaultFor = key => { const [, , type, opts] = fieldDef(key); return type 
 document.addEventListener('click', e => {
   const t = e.target; if (!t.closest('.cl-editor')) return;
   const add = t.closest('[data-g-add]');
-  if (add) { const g = nodeAt(add.dataset.gAdd); g.items.push(C('genre', 'is', [])); const at = [add.dataset.gAdd, g.items.length - 1].filter(x => x !== '').join('.'); redrawEditor(`#c-${at.replace(/\./g, '-')}-f`); say('Condition added.'); return; }
+  if (add) { const g = nodeAt(add.dataset.gAdd); clearRowErrors(); g.items.push(C('genre', 'is', [])); const at = [add.dataset.gAdd, g.items.length - 1].filter(x => x !== '').join('.'); redrawEditor(`#c-${at.replace(/\./g, '-')}-f`); say('Condition added.'); return; }
   const addg = t.closest('[data-g-addgroup]');
-  if (addg) { const g = nodeAt(addg.dataset.gAddgroup); g.items.push(R(g.match === 'all' ? 'any' : 'all', [C('genre', 'is', []), C('genre', 'is', [])])); const at = [addg.dataset.gAddgroup, g.items.length - 1, 0].filter(x => x !== '').join('.'); redrawEditor(`#c-${at.replace(/\./g, '-')}-f`); say('Group added, with two conditions.'); return; }
+  if (addg) { const g = nodeAt(addg.dataset.gAddgroup); clearRowErrors(); g.items.push(R(g.match === 'all' ? 'any' : 'all', [C('genre', 'is', []), C('genre', 'is', [])])); const at = [addg.dataset.gAddgroup, g.items.length - 1, 0].filter(x => x !== '').join('.'); redrawEditor(`#c-${at.replace(/\./g, '-')}-f`); say('Group added, with two conditions.'); return; }
   const rmc = t.closest('[data-c-remove], [data-g-remove]');
-  if (rmc) { const at = rmc.dataset.cRemove ?? rmc.dataset.gRemove; const [p, i] = parentOf(at); p.items.splice(i, 1); delete draft.errors[at]; redrawEditor('.cl-rule h2'); say('Removed.'); return; }
+  if (rmc) { const at = rmc.dataset.cRemove ?? rmc.dataset.gRemove; const [p, i] = parentOf(at); p.items.splice(i, 1); clearRowErrors(); redrawEditor('.cl-rule h2'); say('Removed.'); return; }
   const tr = t.closest('[data-tag-remove]');
   if (tr) { const c = nodeAt(tr.dataset.at); c.value = c.value.filter(v => v !== tr.dataset.tagRemove); redrawEditor(`[data-c="tag"][data-at="${tr.dataset.at}"]`); return; }
   const go = t.closest('[data-cl-goto]');
   if (go) { e.preventDefault(); const el = document.getElementById(go.dataset.clGoto); el?.scrollIntoView({ block: 'center' }); el?.focus(); return; }
-  if (t.closest('[data-cl-fix]')) { delete draft.errors[draft.errors.server]; draft.errors.server = false; const c = draft.rule.where.items.find(n => n.field === 'director'); c.value = ['Christopher Nolan']; redrawEditor('.cl-rule h2'); say('Christopher Nolan it is.'); }
+  if (t.closest('[data-cl-fix]')) { const c = draft.errors.server && nodeAt(draft.errors.server); delete draft.errors[draft.errors.server]; draft.errors.server = false; if (c?.field === 'director') c.value = ['Christopher Nolan']; redrawEditor('.cl-rule h2'); say('Christopher Nolan it is.'); }
 });
 document.addEventListener('change', e => {
   const t = e.target; if (!t.closest?.('.cl-editor')) return;
@@ -798,8 +816,14 @@ document.addEventListener('submit', e => {
   if (what === 'collection') {
     let c = id === 'new' ? null : byId(id);
     if (!c) { c = { id: 'c-' + Date.now().toString(36), library: location.hash.split('/')[2] || 'library', items: [], sort: 'custom', kind: 'manual' }; collections.push(c); }
+    if (c.builtIn && name !== c.name) c.renamed = true;
     Object.assign(c, { name, category: d.category, summary: d.summary.trim() });
-    if (c.kind !== 'tmdb') { c.kind = d.smart ? 'smart' : 'manual'; if (d.smart) { c.rule = d.rule; const r2 = JSON.parse(JSON.stringify(d.rule)); c.pick = () => evaluate(r2, me.id); } }
+    if (c.kind !== 'tmdb') {
+      // A smart one made by hand keeps what its rule found, in that order.
+      if (!d.smart && c.kind === 'smart') { c.items = allOf(c); c.sort = 'custom'; delete c.pick; delete c.pickAll; }
+      c.kind = d.smart ? 'smart' : 'manual';
+      if (d.smart) { c.rule = d.rule; const r2 = JSON.parse(JSON.stringify(d.rule)); c.pick = () => evaluate(r2, me.id); }
+    }
     for (const [k, on] of [['home', d.home], [c.library, d.libHome]]) { rows[k] ||= []; const has = rows[k].includes(c.id); if (on && !has) rows[k].push(c.id); if (!on && has) rows[k] = rows[k].filter(x => x !== c.id); }
     draft = null; location.hash = `#collection/${c.id}`;
     setTimeout(() => say(id === 'new' ? `Made ${name}.` : 'Saved.'), 100);
@@ -862,7 +886,7 @@ window.playlistMenuItems = (spec, what) => {
 function pickMenu() {
   let m = document.getElementById('pl-pick');
   if (!m) { m = document.createElement('div'); m.id = 'pl-pick'; m.className = 'flyout more-menu pl-pick'; m.popover = 'auto'; document.body.append(m);
-    m.addEventListener('toggle', ev => { if (ev.newState === 'closed') { const tr = pickTrigger; pickTrigger = null; if (tr?.isConnected) tr.focus(); else view.querySelector('.sheet-more')?.focus(); } }); }
+    m.addEventListener('toggle', ev => { if (ev.newState === 'closed') { const tr = pickTrigger; pickTrigger = null; if (tr?.isConnected && tr.checkVisibility?.() !== false) tr.focus(); else view.querySelector('.sheet-more')?.focus(); } }); }
   return m;
 }
 let pickTrigger = null;
@@ -879,13 +903,14 @@ function drawPick(spec, what) {
     <p class="pick-said" role="status"></p>`;
 }
 function openPick(trigger, spec, what = 'playlist') {
+  const r = trigger.getBoundingClientRect(); // before its menu closes
   pickTrigger = trigger;
   document.querySelectorAll('.more-menu:popover-open').forEach(x => { if (x.id !== 'pl-pick') x.hidePopover(); });
   pickTrigger = trigger; // hiding the More menu doesn't move it
   drawPick(spec, what);
   const m = pickMenu(); m.showPopover();
   if (!phone()) {
-    const r = trigger.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight;
+    const w = m.offsetWidth, h = m.offsetHeight;
     m.style.inset = 'auto'; m.style.left = Math.max(12, Math.min(r.left, innerWidth - w - 12)) + 'px';
     m.style.top = (r.bottom + 8 + h < innerHeight ? r.bottom + 8 : Math.max(12, r.top - 8 - h)) + 'px';
   } else m.style.cssText = '';
@@ -894,7 +919,7 @@ function openPick(trigger, spec, what = 'playlist') {
 document.addEventListener('click', e => {
   const t = e.target;
   const pick = t.closest('[data-pl-pick]');
-  if (pick) { const trig = pick.closest('.more-menu')?.id ? document.querySelector(`[popovertarget="${pick.closest('.more-menu').id}"]`) || pick : pick; openPick(trig, pick.dataset.plPick, pick.dataset.pickWhat || 'playlist'); return; }
+  if (pick) { const menu = pick.closest('.more-menu'); const trig = menu?.id === 'card-menu' ? pickTrigger : menu?.id ? document.querySelector(`[popovertarget="${menu.id}"]`) || pick : pick; openPick(trig || pick, pick.dataset.plPick, pick.dataset.pickWhat || 'playlist'); return; }
   if (t.closest('[data-pick-done]')) { pickMenu().hidePopover(); }
 });
 document.addEventListener('change', e => {
@@ -971,7 +996,7 @@ document.addEventListener('contextmenu', e => {
 document.addEventListener('click', e => {
   const s = e.target.closest('[data-q-save]'); if (!s) return;
   const host = s.closest('[data-q-target]'); const t = host?.dataset.qTarget === 'here' ? 'here' : Number(host?.dataset.qTarget);
-  const specs = window.BQ ? window.BQ.list(t).map(x => x.spec.replace(/\/(start|resume)$/, '')) : [];
+  const specs = window.boshQueue ? window.boshQueue.list(t).map(x => x.spec.replace(/\/(start|resume)(\/.*)?$/, '')) : [];
   A.askFirst({ title: 'Save Up next as a playlist', danger: false, confirm: 'Save the playlist',
     body: `<div class="field"><label for="q-save-name">Name</label><input id="q-save-name" maxlength="100" value="Up next, ${new Intl.DateTimeFormat('en', { weekday: 'long' }).format(new Date())}" autocomplete="off"></div><p class="hint">${plural(specs.length, 'title')}, in this order. It’s yours, in Playlists; the queue stays as it is.</p>`,
     onConfirm: () => { const n = (document.getElementById('q-save-name')?.value || '').trim() || 'Up next'; playlists.push({ id: 'p-' + Date.now().toString(36), name: n.slice(0, 100), kind: 'manual', items: specs }); say(`Saved as ${n}, in Playlists.`); } });
@@ -1016,6 +1041,22 @@ if (me.id === 'simon') ['film-6817876384', 'film-6817052242', 'film-6830390267',
 // Alex has watched every film Top Unwatched would show: "nothing for this profile".
 
 if (me.id === 'alex') films.forEach(f => { if (audience(f[0]) >= 7) formats[f[0]][0] = 'Watched'; });
+
+// A switch of profile (route() follows it): its own playlists, and nothing
+// left over from the last one's editing.
+function resync() {
+  if (mock.profile === me) return;
+  loaded[me.id] = [...playlists]; // what the last profile made or deleted stays theirs
+  me = mock.profile; limited = ['kids', 'theo'].includes(me.id);
+  loadPlaylists(); draft = null; editingOrder = null;
+}
+const baseRoute = route;
+route = function () { resync(); return baseRoute(); };
+// Leaving the editor (Cancel, Back, anywhere) drops what wasn't saved.
+renderHooks.push(parts => {
+  if (!['collection', 'playlists'].includes(parts[0]) || !(parts.includes('edit') || parts[1] === 'new')) draft = null;
+  if (parts[0] !== 'collection' || parts[1] !== editingOrder) editingOrder = null;
+});
 
 route();
 })();
