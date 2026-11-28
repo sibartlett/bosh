@@ -120,6 +120,15 @@ pub async fn owners(db: &Db) -> Result<Vec<Uuid>, StoreError> {
     Ok(rows.into_iter().map(|r| r.account).collect())
 }
 
+/// A profile's name, and whether it's an administrator's (an owner's or
+/// an administrator's role): what its cast of a channel is named by to
+/// whoever it takes a connection from.
+pub async fn profile_name(db: &Db, profile: Uuid) -> Result<(String, bool), StoreError> {
+    let (name, role): (String, i64) =
+        sqlx::query_as("SELECT name, role FROM profiles WHERE id = ?1").bind(profile).fetch_one(db.read()).await?;
+    Ok((name, matches!(role, 1 | 2)))
+}
+
 /// The profiles of the household's accounts.
 pub async fn household(db: &Db) -> Result<Vec<Uuid>, StoreError> {
     let rows = sqlx::query!(

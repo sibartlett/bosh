@@ -737,6 +737,7 @@ async fn a_connection_taken_over_stops_the_app_and_says_who() {
         small: false,
         plays: Plays { ts: true, video: vec!["h264".into()], audio: vec!["aac".into()], max_height: None },
         take_over,
+        replaces: None,
     };
     let Err(live::tuning::TuneError::NoConnectionFree(busy)) = s.tuning.watch(watch(None)).await else {
         panic!("one connection, in use")

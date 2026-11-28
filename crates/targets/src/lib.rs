@@ -130,6 +130,14 @@ pub struct Track {
     pub label: String,
 }
 
+/// A Live TV channel a target plays, in place of a work: a cast device's.
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq)]
+pub struct TargetChannel {
+    pub id: Uuid,
+    pub name: String,
+    pub number: Option<String>,
+}
+
 /// What a target plays now, as it last said.
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq, Default)]
 pub struct TargetState {
@@ -141,6 +149,10 @@ pub struct TargetState {
     /// Its title, as the target shows it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// The Live TV channel playing, in place of a work: a cast device's,
+    /// which plays from live, with no place, pause or seek.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<TargetChannel>,
     /// Where it is, in milliseconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub position_ms: Option<i64>,
@@ -176,7 +188,7 @@ impl TargetState {
     /// 100; a state that names no work has nothing of one.
     pub fn bounded(mut self) -> Self {
         let problem = self.problem.take();
-        if self.work.is_none() || self.playing == Playing::Idle {
+        if (self.work.is_none() && self.channel.is_none()) || self.playing == Playing::Idle {
             return Self {
                 playing: Playing::Idle,
                 volume: self.volume.map(Volume::bounded),
@@ -186,6 +198,10 @@ impl TargetState {
         }
         self.problem = problem;
         self.title = self.title.map(cut);
+        if let Some(channel) = &mut self.channel {
+            channel.name = cut(std::mem::take(&mut channel.name));
+            channel.number = channel.number.take().map(cut);
+        }
         self.position_ms = self.position_ms.map(|ms| ms.max(0));
         self.duration_ms = self.duration_ms.map(|ms| ms.max(0));
         self.volume = self.volume.map(Volume::bounded);

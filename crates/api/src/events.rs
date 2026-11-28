@@ -137,6 +137,15 @@ pub enum EventType {
     /// `channel`; `recording`, with `channel`; `offline`; `not_allowed`).
     /// The player stops and says why.
     LiveSessionEnded,
+    /// A Live TV channel the profile cast stopped other than by its own
+    /// doing (sent to that profile alone): its live `session`, the
+    /// `device` (its id and `device_name`), the `channel` (`id`, `name`,
+    /// `number`) and `reason`: `taken_over` (with `by`, `by_you` and
+    /// `taken_channel`), `taken_back`, `off_air`, `lost` (turned off,
+    /// another app took it, or nothing fetched), `stopped` (with
+    /// `stopped_by` and `message`), `recording` (with `taken_channel`) or
+    /// `not_allowed`. The web client's remote says why.
+    CastStopped,
     /// A recording started, ended or was deleted (to its profile and the
     /// administrators): its `recording` id and `state` (`recording`,
     /// `recorded`, `missed`, `failed`, `canceled`, `deleted`). Recordings
@@ -164,6 +173,7 @@ impl EventType {
             Self::ActivitySession => "activity_session",
             Self::PlaybackStopped => "playback_stopped",
             Self::LiveSessionEnded => "live_session_ended",
+            Self::CastStopped => "cast_stopped",
             Self::RecordingChanged => "recording_changed",
             Self::ScheduleChanged => "schedule_changed",
         }

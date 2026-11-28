@@ -408,6 +408,8 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         if let Err(err) = casting.load().await {
             tracing::error!("casting's settings can't be read, so casting is off for now: {err}");
         }
+        // Channels cast as viewers of Live TV's (casting.md#live-tv).
+        casting.serve_live(tuning.clone());
         let api = api::Api::new(
             context.clone(),
             db.clone(),
@@ -484,6 +486,7 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         tokio::spawn(api.send_activity(playback.changes()));
         tokio::spawn(api.send_activity(tuning.changes()));
         tokio::spawn(api.send_live_endings(tuning.endings()));
+        tokio::spawn(api.send_cast_stops());
         tokio::spawn(api.send_recording_changes(recordings.changes()));
         tokio::spawn(jellyfin.clone().tell_stops(playback.changes()));
         tokio::spawn(jellyfin.clone().tell_live_endings(tuning.endings()));

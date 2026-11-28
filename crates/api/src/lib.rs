@@ -482,6 +482,19 @@ impl Api {
         live_watch::send_endings(endings, self.state.hub.clone())
     }
 
+    /// Publishes channel casts that stopped as events to their casters
+    /// (taken over, off air, the device lost), while the server casts: run
+    /// beside the server.
+    pub fn send_cast_stops(&self) -> impl Future<Output = ()> + Send + 'static {
+        let stopped = self.state.casting.get().map(cast::Casting::channels_stopped);
+        let hub = self.state.hub.clone();
+        async move {
+            if let Some(stopped) = stopped {
+                casting::send_stops(stopped, hub).await;
+            }
+        }
+    }
+
     /// Publishes recordings' and schedules' changes as events, until
     /// `changes` ends: run beside the server.
     pub fn send_recording_changes(
@@ -821,6 +834,12 @@ fn live_tv_recordings() -> OpenApiRouter<AppState> {
         .routes(routes!(live_recordings::get_recording, live_recordings::remove_recording))
 }
 
+/// Casting a Live TV channel, and its channel up and down: each answers
+/// once the device plays, as a cast does.
+fn channel_casts() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new().routes(routes!(casting::cast_channel)).routes(routes!(casting::step_channel))
+}
+
 fn live_tv_sessions() -> OpenApiRouter<AppState> {
     OpenApiRouter::new().routes(routes!(live_watch::get_session, live_watch::stop)).routes(routes!(live_watch::report))
 }
@@ -851,6 +870,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .route_layer(axum::middleware::from_fn(layers::play_time_limit))
         // A cast answers once the device plays, up to 3 minutes.
         .routes(routes!(casting::cast))
+        .merge(channel_casts())
         .route_layer(axum::middleware::from_fn(layers::cast_time_limit))
         // Uploads take as long as the file does, checking a backup reads
         // all of it, a restore checks one and backs up first, and setting

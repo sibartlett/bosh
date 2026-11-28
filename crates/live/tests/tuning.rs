@@ -221,6 +221,7 @@ fn watch(who: &Viewer, channel: Uuid, device: u128) -> Watch {
         small: false,
         plays: Plays { ts: true, video: vec!["h264".into()], audio: vec!["aac".into()], max_height: Some(1080) },
         take_over: None,
+        replaces: None,
     }
 }
 
@@ -296,7 +297,10 @@ async fn no_connection_free_says_what_holds_them_and_who_may_take_one_over() {
     // Sam is told who took it, and their stream answers why.
     let ending = ended.recv().await.unwrap();
     assert_eq!(ending.session, held.session);
-    assert_eq!(ending.reason, EndReason::TakenOver { by: "Owner".into(), channel: "Films".into() });
+    assert_eq!(
+        ending.reason,
+        EndReason::TakenOver { by: "Owner".into(), by_profile: owner.profile, channel: "Films".into() }
+    );
     assert!(matches!(s.tuning.stream(&held.key, None), Err(Gone::Ended(EndReason::TakenOver { .. }))));
     until("News's connection closed", || s.open("News") == 0).await;
     assert_eq!(s.open("Films"), 1);

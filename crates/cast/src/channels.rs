@@ -1,0 +1,691 @@
+//! Casting a Live TV channel (casting.md#live-tv). The device's viewer is
+//! the caster's, by Live TV's rules (live.md#tuning): it joins the
+//! channel's tuner or takes a free connection, and never takes one over
+//! unless asked to with the connection named. The device plays the
+//! transcoder's HLS of the tuner's buffer from its live edge, as H.264 and
+//! AAC (copied where the feed is, converted where it isn't), so it never
+//! sees a provider's address or credentials.
+//!
+//! Channel up and down are the server's: the channel after or before in
+//! the caster's channel order, round at the ends, the old viewer ending as
+//! the new one starts. A cast that stops other than by its caster (its
+//! connection taken over, its channel off air, the device lost, an
+//! administrator's Stop) tells its caster why ([`ChannelStopped`]).
+
+use std::collections::HashSet;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use live::Seeing;
+use live::tuning::{Busy, ChannelRow, EndReason, Gone, Plays, TuneError, Tuning, Viewer, Watch};
+use playback::{Client, ClientKind, StopNote};
+use tokio::sync::{broadcast, mpsc};
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+use crate::casts::{Control, Live, Starting};
+use crate::devices::{Found, Protocol};
+use crate::player::{Event, Failure, Media, Player, State as Playing};
+use crate::{CastError, Caster, Casting, menu};
+
+/// How often the device is asked where it is, and its viewer kept.
+const ASK_EVERY: Duration = Duration::from_secs(5);
+/// A device that fetches nothing of its channel for this long is lost
+/// (casting.md#the-cast-session).
+pub const FETCHES_WITHIN: Duration = Duration::from_secs(45);
+/// Commands waiting for a cast's follower at most.
+const COMMANDS_AT_MOST: usize = 16;
+
+/// The channel a cast plays, as the device menu and the API name it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OnChannel {
+    pub id: Uuid,
+    pub name: String,
+    pub number: Option<String>,
+}
+
+impl OnChannel {
+    pub fn of(row: &ChannelRow) -> Self {
+        Self { id: row.id, name: row.name.clone(), number: row.number.clone() }
+    }
+
+    /// "7.1 Seven", or its name alone.
+    pub fn label(&self) -> String {
+        match &self.number {
+            Some(number) => format!("{number} {}", self.name),
+            None => self.name.clone(),
+        }
+    }
+}
+
+/// What a profile's limits allow of Live TV, as a cast of a channel
+/// applies them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveLimit {
+    pub watch: bool,
+    /// The groups it sees; `None` for every group.
+    pub groups: Option<Vec<Uuid>>,
+    /// Streams at once, its live sessions and play sessions together.
+    pub streams: usize,
+    /// Whether a channel may be converted.
+    pub conversion: bool,
+}
+
+impl LiveLimit {
+    /// No limits: an administrator's, or a server without any.
+    pub fn none() -> Self {
+        Self { watch: true, groups: None, streams: usize::MAX, conversion: true }
+    }
+}
+
+/// A profile's Live TV limits: the profiles' limits, but in tests.
+pub trait LiveRules: Send + Sync + 'static {
+    fn live_limit<'a>(&'a self, profile: Uuid, admin: bool) -> Pin<Box<dyn Future<Output = LiveLimit> + Send + 'a>>;
+}
+
+/// Who casts a channel: a profile of an account the caller let cast.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChannelCaster {
+    pub caster: Caster,
+    pub admin: bool,
+    /// The profile's name, for whoever its cast takes a connection from.
+    pub name: String,
+}
+
+/// Casting a channel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChannelCast {
+    /// The device's key ([`Found::key`]).
+    pub device: String,
+    pub channel: Uuid,
+    /// A connection to take over, from [`ChannelError::NoConnectionFree`]:
+    /// taking over and casting again in one step.
+    pub take_over: Option<Uuid>,
+    /// The caster's own live session this one takes the place of: the
+    /// channel moving from a browser to the device, joining its tuner.
+    pub replaces: Option<Uuid>,
+}
+
+/// A channel cast that plays.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChannelStarted {
+    /// Its live session.
+    pub session: Uuid,
+    pub device: Found,
+    pub channel: OnChannel,
+}
+
+/// Why a channel cast didn't start.
+#[derive(Debug, thiserror::Error)]
+pub enum ChannelError {
+    #[error(transparent)]
+    Cast(#[from] CastError),
+    /// The profile doesn't watch Live TV.
+    #[error("the profile doesn't watch Live TV")]
+    NotAllowed,
+    /// None of the channel's connections is free: what holds each, for
+    /// the device's "No connection free".
+    #[error("no connection is free for {}", .channel.name)]
+    NoConnectionFree { channel: OnChannel, busy: Vec<Busy> },
+    #[error(transparent)]
+    Tune(TuneError),
+}
+
+/// Why a channel cast stopped, for its caster.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StopReason {
+    /// Someone took its connection over: their name, whether it was the
+    /// caster themselves elsewhere, and what they watch.
+    TakenOver { by: String, you: bool, channel: String },
+    /// The provider took its connection back (live.md#taken-back).
+    TakenBack,
+    /// Every feed of its channel failed.
+    OffAir,
+    /// The device stopped playing: turned off, another app took its screen,
+    /// or nothing fetched for [`FETCHES_WITHIN`].
+    Lost,
+    /// An administrator stopped it in Activity.
+    Stopped(StopNote),
+    /// A recording took its connection.
+    Recording { channel: String },
+    /// The profile may no longer watch the channel.
+    NotAllowed,
+}
+
+impl StopReason {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::TakenOver { .. } => "taken_over",
+            Self::TakenBack => "taken_back",
+            Self::OffAir => "off_air",
+            Self::Lost => "lost",
+            Self::Stopped(_) => "stopped",
+            Self::Recording { .. } => "recording",
+            Self::NotAllowed => "not_allowed",
+        }
+    }
+
+    /// Why its viewer ended, as the caster is told; `None` where the
+    /// caster's own doing ended it, or another cast took the device.
+    fn of(reason: &EndReason, caster: Uuid) -> Option<Self> {
+        Some(match reason {
+            EndReason::Left | EndReason::Replaced => return None,
+            EndReason::Gone => Self::Lost,
+            EndReason::TakenOver { by, by_profile, channel } => {
+                Self::TakenOver { by: by.clone(), you: *by_profile == caster, channel: channel.clone() }
+            }
+            EndReason::Stopped(note) => Self::Stopped(note.clone()),
+            EndReason::Offline => Self::OffAir,
+            EndReason::Recording { channel } => Self::Recording { channel: channel.clone() },
+            EndReason::NotAllowed => Self::NotAllowed,
+        })
+    }
+}
+
+/// A channel cast that stopped, for its caster's events.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChannelStopped {
+    pub profile: Uuid,
+    /// Its live session.
+    pub session: Uuid,
+    /// The device's id ([`Found::key`]) and name.
+    pub device: String,
+    pub device_name: String,
+    pub channel: OnChannel,
+    pub reason: StopReason,
+}
+
+/// The limits applied when there are no profiles' limits to read.
+pub(crate) struct NoLiveRules;
+
+impl LiveRules for NoLiveRules {
+    fn live_limit<'a>(&'a self, _: Uuid, _: bool) -> Pin<Box<dyn Future<Output = LiveLimit> + Send + 'a>> {
+        Box::pin(std::future::ready(LiveLimit::none()))
+    }
+}
+
+/// The profiles' limits, as a cast of a channel applies them; unreadable,
+/// none of Live TV.
+pub(crate) struct SeerRules(pub limits::Seer);
+
+impl LiveRules for SeerRules {
+    fn live_limit<'a>(&'a self, profile: Uuid, admin: bool) -> Pin<Box<dyn Future<Output = LiveLimit> + Send + 'a>> {
+        Box::pin(async move {
+            match self.0.effective(profile, admin).await {
+                Ok(effective) => LiveLimit {
+                    watch: effective.live.watch,
+                    groups: effective.live.groups,
+                    streams: usize::try_from(effective.playing.streams).unwrap_or(usize::MAX),
+                    conversion: effective.playing.conversion,
+                },
+                Err(err) => {
+                    tracing::warn!("casting can't read a profile's limits: {err}");
+                    LiveLimit { watch: false, groups: Some(Vec::new()), streams: 0, conversion: false }
+                }
+            }
+        })
+    }
+}
+
+impl Casting {
+    /// Lets channels be cast, through `tuning`: once the server has Live TV.
+    pub fn serve_live(&self, tuning: Tuning) {
+        let _ = self.inner.tuning.set(tuning);
+    }
+
+    /// Channel casts that stop, for their casters' events.
+    pub fn channels_stopped(&self) -> broadcast::Receiver<ChannelStopped> {
+        self.inner.stopped.subscribe()
+    }
+
+    fn tuning(&self) -> Result<Tuning, ChannelError> {
+        self.inner.tuning.get().cloned().ok_or(ChannelError::Cast(CastError::NotFound))
+    }
+
+    /// Casts a channel as `who` (casting.md#live-tv): a viewer of theirs,
+    /// by Live TV's rules and their limits, whose stream the device plays
+    /// from its live edge. Returns once it plays; the server then follows
+    /// it until it ends. Should it not start, what played on the device
+    /// goes on.
+    pub async fn cast_channel(&self, who: ChannelCaster, cast: ChannelCast) -> Result<ChannelStarted, ChannelError> {
+        let casting = self.clone();
+        tokio::spawn(async move { casting.cast_channel_here(who, cast).await })
+            .await
+            .unwrap_or(Err(ChannelError::Cast(CastError::Failed("casting.failed.stopped"))))
+    }
+
+    /// The channel cast playing on the device of `key` for `profile`: its
+    /// session and channel.
+    pub(crate) fn channel_on(&self, key: &str, profile: Uuid) -> Option<(Uuid, OnChannel)> {
+        let state = self.state();
+        state.sessions.iter().find_map(|(session, live)| {
+            let channel = live.channel.as_ref()?;
+            (live.device.key() == key && live.caster.profile == profile).then(|| (*session, channel.clone()))
+        })
+    }
+
+    /// Channel up (`forward`) or down on the device of `key`, as `who`:
+    /// the next channel in their order, round at the ends, cast in place of
+    /// the one playing. With no connection free for it, the device stays
+    /// on what it plays. Only the caster's profile changes its channel.
+    pub async fn step_channel(
+        &self,
+        who: ChannelCaster,
+        key: &str,
+        forward: bool,
+        take_over: Option<Uuid>,
+    ) -> Result<ChannelStarted, ChannelError> {
+        let tuning = self.tuning()?;
+        let (_, on) = self.channel_on(key, who.caster.profile).ok_or(CastError::NotFound)?;
+        let limit = self.inner.live_rules.live_limit(who.caster.profile, who.admin).await;
+        if !limit.watch {
+            return Err(ChannelError::NotAllowed);
+        }
+        let seeing = Seeing { profile: who.caster.profile, groups: limit.groups };
+        let next = tuning
+            .live()
+            .step_from(&seeing, on.id, forward)
+            .await
+            .map_err(|err| ChannelError::Tune(TuneError::Live(err)))?
+            .ok_or(CastError::NotFound)?;
+        let cast = ChannelCast { device: key.to_owned(), channel: next, take_over, replaces: None };
+        self.cast_channel(who, cast).await
+    }
+
+    async fn cast_channel_here(&self, who: ChannelCaster, cast: ChannelCast) -> Result<ChannelStarted, ChannelError> {
+        let turned_off = self.state().turned_off;
+        let tuning = self.tuning()?;
+        if !self.inner.listening.reachable() {
+            return Err(CastError::Unreachable.into());
+        }
+        let device = self.device(&cast.device).await?;
+        self.count_cast(&cast.device)?;
+        let caster = who.caster;
+        // The profile's Live TV access and groups: a channel it doesn't see
+        // is one that isn't there.
+        let limit = self.inner.live_rules.live_limit(caster.profile, who.admin).await;
+        if !limit.watch {
+            return Err(ChannelError::NotAllowed);
+        }
+        let seeing = Seeing { profile: caster.profile, groups: limit.groups.clone() };
+        let row = tuning.channel(cast.channel).await.map_err(ChannelError::Tune)?.ok_or(CastError::NotFound)?;
+        let sees = tuning.live().sees_channel(&seeing, row.id).await.map_err(|e| ChannelError::Tune(e.into()))?;
+        if !row.shown || !sees {
+            return Err(CastError::NotFound.into());
+        }
+        let channel = OnChannel::of(&row);
+        let base = self.inner.listening.base_url(device.address).ok_or(CastError::Unreachable)?;
+        let key = device.key();
+        // What the profile casts on the device now gives way to this: its
+        // viewer, unless the caller's own moves here.
+        let replaces = cast.replaces.or_else(|| self.channel_on(&key, caster.profile).map(|(session, _)| session));
+        // The profile's streams: its live sessions and its plays, but the
+        // one this replaces.
+        let streams = tuning.sessions_of(caster.profile).into_iter().filter(|s| Some(*s) != replaces).count()
+            + self.inner.playback.live().iter().filter(|p| p.profile == caster.profile).count();
+        if streams >= limit.streams {
+            return Err(CastError::Failed("casting.failed.streamsInUse").into());
+        }
+        let client = Client {
+            kind: match device.protocol {
+                Protocol::Cast => ClientKind::Cast,
+                Protocol::AirPlay => ClientKind::AirPlay,
+            },
+            device: device.name.clone(),
+            app: None,
+            user_agent: None,
+            cast_by: Some(caster.profile),
+        };
+        let watch = Watch {
+            viewer: Viewer {
+                account: caster.account,
+                profile: caster.profile,
+                admin: who.admin,
+                name: who.name.clone(),
+            },
+            channel: row.id,
+            // A device of its own for each cast: what plays on the device
+            // ends only once this plays.
+            device: self.inner.context.new_id(),
+            client,
+            address: Some(device.address.ip()),
+            small: false,
+            // Every device plays H.264 and AAC, as HLS.
+            plays: Plays { ts: false, video: vec!["h264".into()], audio: vec!["aac".into()], max_height: None },
+            take_over: cast.take_over,
+            replaces,
+        };
+        let watching = match tuning.watch(watch).await {
+            Ok(watching) => watching,
+            Err(TuneError::NoConnectionFree(busy)) => return Err(ChannelError::NoConnectionFree { channel, busy }),
+            Err(err) => return Err(ChannelError::Tune(err)),
+        };
+        let session = watching.session;
+        // Converting a channel is converting.
+        if !limit.conversion && !watching.h264_aac {
+            let _ = tuning.leave(caster.profile, session, true);
+            return Err(CastError::Failed("casting.failed.noConversion").into());
+        }
+        let shown_to = Arc::new(HashSet::from([caster.profile]));
+        let ours = CancellationToken::new();
+        let cast_id = {
+            let mut state = self.state();
+            if state.casting != Some(true) || state.turned_off != turned_off {
+                drop(state);
+                let _ = tuning.leave(caster.profile, session, true);
+                return Err(CastError::Failed("casting.failed.turnedOff").into());
+            }
+            state.next_cast += 1;
+            let id = state.next_cast;
+            if let Some((_, before)) = state.pending.insert(key.clone(), (id, ours.clone())) {
+                before.cancel();
+            }
+            let starting = Starting {
+                work: Uuid::nil(),
+                title: channel.label(),
+                shown_to: shown_to.clone(),
+                device: device.clone(),
+                channel: Some(channel.clone()),
+            };
+            state.starting.insert(key.clone(), (id, starting));
+            menu::changed(&state, &key);
+            id
+        };
+        let media = Media {
+            url: format!("{base}/api/v1/live/streams/{}/index.m3u8", watching.key),
+            content_type: "application/x-mpegurl".into(),
+            start_ms: 0,
+            title: channel.label(),
+            subtitle: None,
+            fmp4: false,
+            live: true,
+        };
+        let launched: Mutex<Option<String>> = Mutex::default();
+        let loaded = {
+            let load = self.load_channel(&device, &media, &launched);
+            let mut load = std::pin::pin!(load);
+            let mut keep = tokio::time::interval(ASK_EVERY);
+            keep.reset();
+            tokio::time::timeout(self.inner.cast_within, async {
+                loop {
+                    tokio::select! {
+                        biased;
+                        () = ours.cancelled() => break Err(None),
+                        loaded = &mut load => break loaded.map_err(Some),
+                        // Kept while the device starts, however long it takes.
+                        _ = keep.tick() => { let _ = tuning.keep(caster.profile, session); }
+                    }
+                }
+            })
+            .await
+            .unwrap_or(Err(Some(CastError::Failed("casting.failed.didntPlay"))))
+        };
+        let (commands, receiver) = mpsc::channel(COMMANDS_AT_MOST);
+        let stop = CancellationToken::new();
+        let mut stopping = None;
+        let loaded = {
+            let mut state = self.state();
+            if state.pending.get(&key).is_some_and(|(id, _)| *id == cast_id) {
+                state.pending.remove(&key);
+            }
+            if state.starting.get(&key).is_some_and(|(id, _)| *id == cast_id) {
+                state.starting.remove(&key);
+            }
+            let off = state.casting != Some(true) || state.turned_off != turned_off;
+            let loaded = match loaded {
+                Ok((player, _)) if off => {
+                    stopping = Some(player);
+                    Err(Some(CastError::Failed("casting.failed.turnedOff")))
+                }
+                Ok(loaded) => {
+                    if let Some((_, before)) = state.playing.insert(key.clone(), (cast_id, ours.clone())) {
+                        before.cancel();
+                    }
+                    state.sessions.retain(|_, live| live.device.key() != key);
+                    state.problems.remove(&key);
+                    state.sessions.insert(
+                        session,
+                        Live {
+                            caster,
+                            device: device.clone(),
+                            work: Uuid::nil(),
+                            title: channel.label(),
+                            duration_ms: None,
+                            state: Playing::Buffering,
+                            position_ms: 0,
+                            volume: None,
+                            subtitles_left_out: false,
+                            commands,
+                            stop: stop.clone(),
+                            shown_to,
+                            channel: Some(channel.clone()),
+                        },
+                    );
+                    Ok(loaded)
+                }
+                Err(err) => Err(err),
+            };
+            menu::changed(&state, &key);
+            loaded
+        };
+        if let Some(player) = stopping {
+            player.stop().await;
+        }
+        let (player, events) = match loaded {
+            Ok(loaded) => loaded,
+            Err(err) => {
+                let _ = tuning.leave(caster.profile, session, true);
+                // Google's player left open by a try that didn't play is
+                // closed, unless a cast plays there or a newer one comes.
+                let app = launched.lock().unwrap_or_else(PoisonError::into_inner).clone();
+                if let Some(app) = app {
+                    let free = || {
+                        let state = self.state();
+                        !state.playing.contains_key(&key) && !state.pending.contains_key(&key)
+                    };
+                    if free() {
+                        crate::googlecast::player::close(device.address, &app, free).await;
+                    }
+                }
+                return Err(match err {
+                    Some(err) => err.into(),
+                    None => CastError::Superseded.into(),
+                });
+            }
+        };
+        tracing::info!("a channel is cast to a device ({:?})", device.protocol);
+        let following = ChannelFollowing {
+            casting: self.clone(),
+            tuning,
+            caster,
+            session,
+            device: device.clone(),
+            channel: channel.clone(),
+            cast_id,
+        };
+        tokio::spawn(following.follow(player, events, receiver, ours, stop));
+        Ok(ChannelStarted { session, device, channel })
+    }
+
+    /// Connects to the device and loads the channel's stream.
+    async fn load_channel(
+        &self,
+        device: &Found,
+        media: &Media,
+        launched: &Mutex<Option<String>>,
+    ) -> Result<(Player, mpsc::Receiver<Event>), CastError> {
+        if device.protocol == Protocol::AirPlay {
+            self.airplay_may_play(device).await?;
+        }
+        let started = match self.connect(device).await {
+            Ok(connected) => connected.start(media, launched).await,
+            Err(failure) => Err(failure),
+        };
+        started.map_err(|failure| {
+            tracing::warn!("a channel cast didn't start: {failure:?}");
+            match failure {
+                Failure::NeedsPairing => CastError::PairingNeeded,
+                Failure::Refused(_) | Failure::NotStarted(_) | Failure::Lost => {
+                    CastError::Failed("casting.failed.didntPlay")
+                }
+            }
+        })
+    }
+}
+
+/// Follows a channel cast until it ends: its viewer kept while the device
+/// plays, commands passed on, and the device stopped when its viewer ends
+/// in Bosh, its caster told why.
+struct ChannelFollowing {
+    casting: Casting,
+    tuning: Tuning,
+    caster: Caster,
+    session: Uuid,
+    device: Found,
+    channel: OnChannel,
+    cast_id: u64,
+}
+
+/// How a channel cast's following ended.
+enum Over {
+    /// Another cast took the device: it plays on.
+    Superseded,
+    /// Its caster stopped it, or casting was turned off.
+    Stopped,
+    /// It stopped by itself, its caster told why; its viewer had ended, or
+    /// is ended.
+    Why(StopReason, bool),
+}
+
+impl ChannelFollowing {
+    async fn follow(
+        self,
+        player: Player,
+        mut events: mpsc::Receiver<Event>,
+        mut commands: mpsc::Receiver<Control>,
+        superseded: CancellationToken,
+        stop: CancellationToken,
+    ) {
+        let ChannelFollowing { casting, tuning, caster, session, device, channel, cast_id } = self;
+        let mut endings = tuning.endings();
+        let mut ask = tokio::time::interval(ASK_EVERY);
+        player.ask_volume().await;
+        let mut commanded = true;
+        // Why the viewer ended, once it's known: `true`, it's ended.
+        let ended_why = |gone: Gone| match gone {
+            Gone::Ended(reason) => match StopReason::of(&reason, caster.profile) {
+                Some(why) => Over::Why(why, true),
+                // Ended by another viewer of the caster's on the device:
+                // its cast takes the device.
+                None => Over::Superseded,
+            },
+            Gone::NotFound => Over::Why(StopReason::Lost, true),
+        };
+        let over = loop {
+            tokio::select! {
+                biased;
+                () = superseded.cancelled() => break Over::Superseded,
+                () = stop.cancelled() => {
+                    player.stop().await;
+                    break Over::Stopped;
+                }
+                ending = endings.recv() => match ending {
+                    Ok(ending) if ending.session == session => {
+                        break ended_why(Gone::Ended(ending.reason));
+                    }
+                    Ok(_) => {}
+                    Err(broadcast::error::RecvError::Lagged(_)) => {
+                        if let Err(gone) = tuning.keep(caster.profile, session) {
+                            break ended_why(gone);
+                        }
+                    }
+                    Err(broadcast::error::RecvError::Closed) => break Over::Why(StopReason::Lost, false),
+                },
+                event = events.recv() => match event {
+                    Some(Event::Status { state: playing, .. }) => {
+                        {
+                            let mut state = casting.state();
+                            if let Some(live) = state.sessions.get_mut(&session) {
+                                live.state = playing;
+                            }
+                            menu::changed(&state, &device.key());
+                        }
+                        if let Err(gone) = tuning.keep(caster.profile, session) {
+                            break ended_why(gone);
+                        }
+                    }
+                    Some(Event::Volume(percent)) => {
+                        let mut state = casting.state();
+                        if let Some(live) = state.sessions.get_mut(&session) {
+                            live.volume = Some(percent);
+                        }
+                        menu::changed(&state, &device.key());
+                    }
+                    // Turned off, another app took its screen, or it gave up.
+                    Some(Event::Ended(_)) | None => break Over::Why(StopReason::Lost, false),
+                },
+                command = commands.recv(), if commanded => match command {
+                    Some(Control::Volume(percent)) => { player.set_volume(percent.min(100)).await; }
+                    Some(Control::Stop) => {
+                        player.stop().await;
+                        break Over::Stopped;
+                    }
+                    // A channel plays from live: no pause or seek.
+                    Some(Control::Play | Control::Pause | Control::Seek(_)) => {}
+                    None => commanded = false,
+                },
+                _ = ask.tick() => {
+                    player.status().await;
+                    match tuning.read_ago(caster.profile, session) {
+                        Ok(ago) if ago >= FETCHES_WITHIN => break Over::Why(StopReason::Lost, false),
+                        Ok(_) => {}
+                        Err(gone) => break ended_why(gone),
+                    }
+                }
+            }
+        };
+        let stopped = match over {
+            Over::Superseded => {
+                player.leave();
+                // Its viewer goes, unless it already went to the cast after.
+                let _ = tuning.leave(caster.profile, session, true);
+                None
+            }
+            Over::Stopped => {
+                let _ = tuning.leave(caster.profile, session, true);
+                None
+            }
+            Over::Why(reason, ended) => {
+                player.stop().await;
+                if !ended {
+                    let _ = tuning.leave(caster.profile, session, true);
+                }
+                Some(reason)
+            }
+        };
+        {
+            let mut state = casting.state();
+            state.sessions.remove(&session);
+            let key = device.key();
+            if state.playing.get(&key).is_some_and(|(id, _)| *id == cast_id) {
+                state.playing.remove(&key);
+            }
+            menu::changed(&state, &key);
+        }
+        if let Some(reason) = stopped {
+            tracing::info!("a channel cast stopped: {}", reason.as_str());
+            let _ = casting.inner.stopped.send(ChannelStopped {
+                profile: caster.profile,
+                session,
+                device: device.key(),
+                device_name: device.name.clone(),
+                channel,
+                reason,
+            });
+        } else {
+            tracing::info!("a channel cast ended");
+        }
+    }
+}

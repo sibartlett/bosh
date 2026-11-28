@@ -93,6 +93,7 @@ async fn server(viewer: Option<Viewer>, casting: bool) -> Server {
             cast_within: cast::CAST_WITHIN,
             sees: None,
             seer: None,
+            live_rules: None,
         };
         let casting = cast::Casting::new(context, db, catalog, playback, &[3; 32], options);
         casting.load().await.unwrap();
@@ -134,12 +135,30 @@ async fn the_owners_accounts_profiles_see_devices_and_others_dont() {
         (Method::POST, "/api/v1/cast", Some(a_cast())),
         (Method::POST, "/api/v1/cast/devices/airplay:den/pin", None),
         (Method::POST, "/api/v1/cast/devices/airplay:den/pairing", Some(json!({ "pin": "1234" }))),
+        (Method::POST, "/api/v1/cast/channel", Some(a_channel_cast())),
+        (Method::POST, "/api/v1/cast/channel/step", Some(json!({ "device": "cast:tv", "direction": "next" }))),
     ] {
         let (status, answer) = friend.send(method, uri, body).await;
         assert_eq!((status, answer["code"].as_str()), (StatusCode::FORBIDDEN, Some("forbidden")), "{uri}");
     }
     let nobody = server(None, true).await;
     assert_eq!(nobody.send(Method::GET, "/api/v1/cast/devices", None).await.0, StatusCode::UNAUTHORIZED);
+}
+
+fn a_channel_cast() -> Value {
+    json!({ "device": "cast:tv", "channel": Uuid::from_u128(9) })
+}
+
+#[tokio::test]
+async fn a_channel_casts_only_where_the_server_has_live_tv() {
+    // Casting channels needs Live TV's tuning (casting.md#live-tv); the
+    // casts themselves are the `cast` crate's tests.
+    let child = server(Some(CHILD), true).await;
+    let (status, body) = child.send(Method::POST, "/api/v1/cast/channel", Some(a_channel_cast())).await;
+    assert_eq!((status, body["code"].as_str()), (StatusCode::SERVICE_UNAVAILABLE, Some("unavailable")), "{body}");
+    let step = json!({ "device": "cast:tv", "direction": "up" });
+    let (status, body) = child.send(Method::POST, "/api/v1/cast/channel/step", Some(step)).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
 }
 
 #[tokio::test]

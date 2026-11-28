@@ -20,6 +20,8 @@ if-addrs = "0.15.0"
 # AirPlay pairing's SRP-6a: its 3072-bit numbers.
 num-bigint = "0.4.8"
 limits.workspace = true
+# Casting a Live TV channel: a viewer of the caster's, by Live TV's rules.
+live.workspace = true
 playback.workspace = true
 # AirPlay's messages are binary property lists.
 plist = { version = "1.10.4", default-features = false }
@@ -46,8 +48,11 @@ zeroize.workspace = true
 
 [dev-dependencies]
 axum.workspace = true
+bytes.workspace = true
 context = { workspace = true, features = ["test-util"] }
 integrations.workspace = true
+live-api = { workspace = true, features = ["conformance"] }
+live-m3u.workspace = true
 # Certificates of a fake Cast device's own making, as real ones have.
 rcgen = { version = "0.14.10", default-features = false, features = ["ring", "crypto"] }
 reqwest.workspace = true
