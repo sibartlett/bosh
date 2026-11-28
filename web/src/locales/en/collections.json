@@ -5,7 +5,7 @@
   "loadingMore": "Loading more…",
   "showMore": "Show more",
   "sections": {
-    "label": "{{name}}’s sections",
+    "label": "Sections of {{name}}",
     "recommended": "Recommended",
     "library": "Library",
     "collections": "Collections"
@@ -39,7 +39,7 @@
     "unlisted": "Took {{title}} off My List."
   },
   "page": {
-    "back": "{{name}}’s collections",
+    "back": "Collections in {{name}}",
     "forWhoever": "Made for whoever is looking: it leaves out what you’ve watched.",
     "play": "Play",
     "shuffle": "Shuffle",
@@ -83,7 +83,7 @@
     "toolPutsBack": "{{name}} puts it back at its next run",
     "showAsRow": "Show as a row on",
     "home": "Home",
-    "libraryHome": "{{name}}’s home",
+    "libraryHome": "{{name}} home",
     "rowOf": "Row {{row}} of {{of}}, for everyone",
     "notARow": "Not a row",
     "pinned": "Now row {{row}} on {{place}}.",
@@ -98,7 +98,7 @@
     "leaves": "It leaves {{rows}}.",
     "and": " and ",
     "leavesHome": "Home",
-    "leavesLibrary": "{{name}}’s home",
+    "leavesLibrary": "{{name}} home",
     "builtin": "New collection can make it again.",
     "boxSet": "TMDB makes it again at the next scan, unless Make collections from TMDB is off.",
     "confirm": "Delete the collection",
@@ -128,11 +128,11 @@
     "moved": "Moved to {{at}} of {{of}}."
   },
   "rows": {
-    "arrangeLibrary": "Arrange the rows on {{name}}’s home",
+    "arrangeLibrary": "Arrange this library’s rows",
     "arrangeHome": "Arrange Home’s rows",
     "arrangeShort": "Arrange the rows",
     "homeTitle": "Home’s rows",
-    "libraryTitle": "The rows on {{name}}’s home",
+    "libraryTitle": "Rows in {{name}}",
     "lede": "The same for everyone, in this order. A row shows its first 30 titles that the person looking may watch, and a row left empty for someone isn’t shown to them.",
     "ownLede": "The rows with a lock follow each person: what they’re watching, their list.",
     "continueWatching": "Continue Watching",
@@ -151,7 +151,7 @@
     "saved": "Saved",
     "saving": "Saving…",
     "backHome": "Home",
-    "backLibrary": "{{name}}’s Recommended"
+    "backLibrary": "Recommended in {{name}}"
   },
   "playlists": {
     "title": "Playlists",
@@ -180,7 +180,7 @@
     "noMatchHow": "It fills as titles match its rule.",
     "removed": "Took {{title}} out of {{name}}.",
     "putBack": "Put {{title}} back.",
-    "listLabel": "{{name}}’s titles"
+    "listLabel": "Titles in {{name}}"
   },
   "work": {
     "addToPlaylist": "Add to a playlist",

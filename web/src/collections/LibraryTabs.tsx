@@ -62,7 +62,7 @@ export function RecommendedTab({ library, me }: { library: Library; me: Me }) {
         <p className="cl-arrange">
           <Link to={`/libraries/${library.id}/rows`}>
             <Icon name="sliders" />
-            {t("rows.arrangeLibrary", { name: library.name })}
+            {t("rows.arrangeLibrary")}
           </Link>
         </p>
       )}
