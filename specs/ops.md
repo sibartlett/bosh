@@ -242,6 +242,9 @@ Two places, each for its own kind of setting:
 - **Before an upgrade** that changes the schema: a checked before-upgrade
   backup; if it can't be made (a full disk, say), the server doesn't start
   and says why. Kept until the next upgrade's.
+- **Before moving in** from Plex ([moving-in.md](moving-in.md)): a
+  checked backup, before anything is written, so the move can be undone;
+  if it can't be made, the move doesn't start and says why. Kept a month.
 - **On demand**: Settings → Backups → Back up now, or
   `bosh backup`: kept apart from the daily ones until the next backup
   (the list's `kept_as` says `until_next_backup`).

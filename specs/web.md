@@ -299,7 +299,10 @@ time left on the end's status.
    without the project's TMDB key also asks for the owner's here, with
    the choice to skip ([scanning.md](scanning.md#project-keys)).
 4. **How to start**: **Bring over my Plex server**, which goes into the
-   move ([moving-in.md](moving-in.md#the-steps)), or **Start fresh**.
+   move ([moving-in.md](moving-in.md#the-steps)): signing in with Plex
+   and choosing the server take Libraries' place, the server looks
+   through Plex during Playback, and Done offers **Choose what comes
+   over** first; or **Start fresh**.
    Left out until moving in from Plex arrives (phase 1c), since starting
    fresh is the only way until then.
 5. **Libraries** (starting fresh): a kind and its folders, browsed on the
@@ -946,14 +949,15 @@ area says what it does in a line, and
 its forms are drawn from the server's schemas where it has them (a
 connection's settings from its integration's schema;
 [integrations.md](integrations.md#the-traits)). The areas are listed in
-four groups: Media (Libraries, Playback, Live TV), People (Users,
+four groups: Media (Libraries, Moving in, Playback, Live TV), People (Users,
 Sharing), This server (Server, Network, Connections, Servers, Other apps)
 and Upkeep (Automation, Notifications, Backups, Logs).
 
 | Area | Holds |
 |---|---|
 | Server | Name, language, country, time zone, artwork on the sign-in page, the server id's fingerprint, a new identity key, updates (checked only when turned on), metrics, storage and clean-up, the support bundle, restart |
-| Libraries | Libraries and their shared order, their locations on any backend, scans, files with problems, the Duplicates list, moving in from Plex |
+| Libraries | Libraries and their shared order, their locations on any backend, scans, files with problems, the Duplicates list |
+| Moving in (phase 1c) | Moving in from Plex: signing in, what was found, the move's progress, its report for a week, moving in again and undoing it ([moving-in.md](moving-in.md)) |
 | Connections | Every connection by integration, with health, the "Test" button, settings and secrets (set, never shown) |
 | Servers | Pairings this server uses: add one from an invitation or one of mine, where each shared library goes, the path to each (direct or through which relay), sharing back |
 | Sharing | Who this server shares with: invite a server, what each pairing shares, rights and limits, pausing, ending |

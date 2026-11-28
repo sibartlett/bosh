@@ -190,6 +190,7 @@
   const areas = [
     ['server', 'Server', 'Its name, language and country, identity, updates, storage, and restarting.'],
     ['libraries', 'Libraries', 'Your libraries, the folders each one reads, their scans, and what needs a match.'],
+    ['moving-in', 'Moving in', 'Bring a Plex server over: its libraries, people and what they watched.'],
     ['connections', 'Connections', 'The services Bosh talks to, like TMDB, with their health and settings.'],
     ['servers', 'Servers', 'Other servers this one uses, and how it reaches each.'],
     ['sharing', 'Sharing', 'Who this server shares with, and what each one gets.'],
@@ -207,7 +208,7 @@
   // The areas in four groups, so fourteen read as a few: what's watched,
   // who watches, the server itself, and keeping it going.
   const groups = [
-    ['Media', ['libraries', 'playback', 'live-tv']],
+    ['Media', ['libraries', 'moving-in', 'playback', 'live-tv']],
     ['People', ['users', 'sharing']],
     ['This server', ['server', 'network', 'connections', 'servers', 'other-apps']],
     ['Upkeep', ['automation', 'notifications', 'backups', 'logs']],
@@ -224,6 +225,8 @@
     if (waiting) items.push({ kind: 'trouble', icon: 'match', text: `${waiting} ${waiting === 1 ? 'copy needs' : 'copies need'} a match`, sub: 'They play, under the title from their path', href: '#settings/libraries/match' });
     const problems = serverSample.problems.length;
     if (problems && mock.state !== 'filling') items.push({ kind: 'trouble', icon: 'file', text: `${problems} ${problems === 1 ? 'file has' : 'files have'} problems`, sub: 'Tried again on the next scan', href: '#settings/libraries/problems' });
+    // A move from Plex while it runs (moving-in.js).
+    items.push(...(window.boshMovingIn?.attention() || []));
     return items;
   }
 

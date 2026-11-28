@@ -16,6 +16,7 @@
     backups: [
       { id: 'b-1124', at: '2026-11-24T03:00', kind: 'daily', size: '418 MB', keys: true },
       { id: 'b-1123', at: '2026-11-23T03:00', kind: 'daily', size: '417 MB', keys: true },
+      { id: 'b-1123m', at: '2026-11-23T15:12', kind: 'move', size: '417 MB', keys: true },
       { id: 'b-1122', at: '2026-11-22T03:00', kind: 'daily', size: '415 MB', keys: true },
       { id: 'b-1121', at: '2026-11-21T03:00', kind: 'daily', failed: "Couldn't finish: the disk holding the backup folder was full. The next night's worked.", fail: true },
       { id: 'b-1120', at: '2026-11-20T03:00', kind: 'daily', size: '409 MB', keys: true },
@@ -32,7 +33,7 @@
   const fullDate = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric' });
   const timeOf = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' });
   const longWhen = iso => `${fullDate.format(new Date(iso))} at ${timeOf.format(new Date(iso))}`;
-  const kindName = b => b.kind === 'daily' ? 'Daily' : b.kind === 'weekly' ? 'Weekly' : b.kind === 'upgrade' ? `Before upgrading from ${b.version}` : `Made by ${b.by}`;
+  const kindName = b => b.kind === 'daily' ? 'Daily' : b.kind === 'weekly' ? 'Weekly' : b.kind === 'upgrade' ? `Before upgrading from ${b.version}` : b.kind === 'move' ? 'Before moving in from Plex' : `Made by ${b.by}`;
   const fileName = b => `bosh-${b.at.slice(0, 10)}-${b.at.slice(11, 13)}${b.at.slice(14, 16)}.backup`;
 
   /* ---------- The page ---------- */
@@ -48,7 +49,7 @@
   }
   function page() {
     const good = B.backups.find(b => !b.fail);
-    const groups = [['Daily', 'The last 7 days', b => b.kind === 'daily' || b.kind === 'manual'], ['Weekly', 'One a week, for 4 weeks', b => b.kind === 'weekly'], ['Before an upgrade', 'Kept until the next one', b => b.kind === 'upgrade']];
+    const groups = [['Daily', 'The last 7 days', b => b.kind === 'daily' || b.kind === 'manual'], ['Weekly', 'One a week, for 4 weeks', b => b.kind === 'weekly'], ['Before an upgrade', 'Kept until the next one', b => b.kind === 'upgrade'], ['Before moving in', 'Kept a month, for undoing the move', b => b.kind === 'move']];
     const running = B.running;
     return `${A.areaHead('backups', { extra: `<button type="button" class="btn primary" data-backup-now${running ? ' aria-disabled="true"' : ''}>${running ? svg('busy', 'spin') : svg('archive')}${running ? 'Backing up…' : 'Back up now'}</button>` })}
       ${B.flash ? `<p class="notice done flash" role="status">${svg('check')}<span>${B.flash}</span></p>` : ''}
