@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE collections SET kept_by = ?2, kept_by_name = ?3 WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "e4e7f87f4eb632921f8f97d46b743d10fc7213d6479b1261c6f0d7a285e7c3a2"
+}

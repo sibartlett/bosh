@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO collection_categories (id, library_id, title, position)\n             VALUES (?1, ?2, ?3, (SELECT IFNULL(MAX(position), 0) + 1 FROM collection_categories WHERE library_id = ?2))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "888e8d387d6b6c6937848cfb49a2ba5089e66475fea9fc9dfa55ae89fdc87c06"
+}

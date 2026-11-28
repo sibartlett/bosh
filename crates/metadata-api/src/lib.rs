@@ -157,6 +157,9 @@ pub struct Movie {
     pub content_ratings: Vec<(String, String)>,
     /// Who's in it and who made it: cast in order, then crew.
     pub credits: Vec<Credit>,
+    /// The collection (box set) it belongs to: the provider's id for it,
+    /// and its name.
+    pub collection: Option<(String, String)>,
 }
 
 /// A show, as the provider knows it, in the language asked for.

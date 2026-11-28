@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE collections SET kind = 'smart', rule = ?2 WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "8f13fa640e98abde8d098cd7544ec28521bb77e21d19d5dd43efeeedf8388145"
+}

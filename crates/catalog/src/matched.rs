@@ -69,6 +69,9 @@ pub struct Metadata {
     /// The language its text is in (the library's), when it's known: the
     /// work's becomes it, and new people's.
     pub language: Option<String>,
+    /// The box set it's in, as its provider says (a movie's TMDB
+    /// collection).
+    pub box_set: Option<crate::BoxSet>,
 }
 
 /// A provider's picture, not yet fetched.
@@ -1240,6 +1243,9 @@ pub(crate) async fn apply(
         // Asked for: a provider without credits for it isn't asked again
         // until it's refreshed.
         sqlx::query!("UPDATE works SET credits_refreshed = ?2 WHERE id = ?1", work, now).execute(&mut **tx).await?;
+    }
+    if kind == "movie" && !locked {
+        crate::box_sets::write_box_set(tx, context, work, provider, found.box_set.as_ref()).await?;
     }
     sqlx::query!("DELETE FROM match_attempts WHERE work_id = ?1", work).execute(&mut **tx).await?;
     Ok(())

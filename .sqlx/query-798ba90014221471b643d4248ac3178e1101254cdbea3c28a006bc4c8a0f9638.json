@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO search_names (kind, id, name) VALUES ('collection', ?1, ?2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "798ba90014221471b643d4248ac3178e1101254cdbea3c28a006bc4c8a0f9638"
+}

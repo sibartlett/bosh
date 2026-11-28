@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM collection_works WHERE collection_id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "4ebadcea35009567dd1436df13a0c3ef8eb6a4cc15cc5eb3d49f2e0202761e91"
+}

@@ -1,0 +1,416 @@
+//! Collections, smart rules, box sets and playlists
+//! (catalog.md#collections-and-playlists): each evaluated within what a
+//! profile sees.
+
+#![allow(clippy::unwrap_used)]
+
+use std::sync::Arc;
+
+use catalog::{
+    Access, Catalog, CatalogError, CollectionChange, CollectionKind, ListKind, NewCollection, RowPlace, Rule,
+    RuleScope, SmartRule,
+};
+use context::{Context, ManualClock, SeededRandom};
+use serde_json::json;
+use uuid::Uuid;
+
+const MOVIES: Uuid = Uuid::from_u128(1000);
+const OTHER: Uuid = Uuid::from_u128(1001);
+const NOLAN: Uuid = Uuid::from_u128(3000);
+const PROFILE: Uuid = Uuid::from_u128(4000);
+/// 2026-11-16, in seconds.
+const NOW: u64 = 1_795_000_000;
+
+struct Fixture {
+    _dir: tempfile::TempDir,
+    db: db::Db,
+    catalog: Catalog,
+    next: u128,
+}
+
+async fn fixture() -> Fixture {
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let clock = Arc::new(ManualClock::at_unix_secs(NOW));
+    let catalog = Catalog::new(Context::new(clock, Arc::new(SeededRandom::new(7))), db.clone());
+    let mut tx = db.write().await.unwrap();
+    for (id, name, position) in [(MOVIES, "Movies", 1), (OTHER, "Kids Movies", 2)] {
+        sqlx::query(
+            "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
+             VALUES (?1, ?2, 'movies', ?3, 'en', 'US', 0, 0)",
+        )
+        .bind(id)
+        .bind(name)
+        .bind(position)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO people (id, name, sort_name, language, folded, seq)
+         VALUES (?1, 'Christopher Nolan', 'nolan, christopher', 'en', ' christopher nolan ', 0)",
+    )
+    .bind(NOLAN)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    Fixture { _dir: dir, db, catalog, next: 1 }
+}
+
+impl Fixture {
+    /// A movie in `library`: its title, year, genres, audience rating and
+    /// votes, and when it arrived (days before now).
+    async fn movie(
+        &mut self,
+        title: &str,
+        year: i64,
+        genres: &[&str],
+        rating: f64,
+        library: Uuid,
+        days_ago: i64,
+    ) -> Uuid {
+        let id = Uuid::from_u128(self.next);
+        self.next += 1;
+        let added = i64::try_from(NOW).unwrap() * 1000 - days_ago * 86_400_000;
+        let mut tx = self.db.write().await.unwrap();
+        sqlx::query(
+            "INSERT INTO works (id, kind, root_id, language, title, sort_title, year, date, audience_rating,
+                                audience_votes, min_age, origin, seq)
+             VALUES (?1, 'movie', ?1, 'en', ?2, ?3, ?4, ?4 || '-06-01', ?5, 500, 0, 'provider', 0)",
+        )
+        .bind(id)
+        .bind(title)
+        .bind(catalog::sort_title(title))
+        .bind(year)
+        .bind(rating)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO library_works (library_id, work_id, root_id, kind, copies, reachable, added)
+             VALUES (?1, ?2, ?2, 'movie', 1, 1, ?3)",
+        )
+        .bind(library)
+        .bind(id)
+        .bind(added)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        for genre in genres {
+            sqlx::query("INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'genre', ?2)")
+                .bind(id)
+                .bind(genre)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+        }
+        tx.commit().await.unwrap();
+        id
+    }
+
+    async fn sql(&self, sql: &'static str, a: Uuid, b: Uuid) {
+        let mut tx = self.db.write().await.unwrap();
+        sqlx::query(sql).bind(a).bind(b).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    async fn found(&self, access: &Access, rule: serde_json::Value, scope: RuleScope) -> Vec<Uuid> {
+        let rule = SmartRule::parse(&rule).unwrap();
+        let found = self.catalog.evaluate_rule(access, PROFILE, &rule, scope, 0, 100).await.unwrap();
+        found.items.into_iter().map(|w| w.id).collect()
+    }
+}
+
+/// Inception (2010, thriller, 8.8, 5 days), Heat (1995, crime and
+/// thriller, 8.3, 60 days), Up (2009, family, 8.0, 400 days) in Movies;
+/// Paddington (2014, family, 7.3) in Kids Movies.
+async fn movies() -> (Fixture, [Uuid; 4]) {
+    let mut f = fixture().await;
+    let inception = f.movie("Inception", 2010, &["Thriller", "Science Fiction"], 8.8, MOVIES, 5).await;
+    let heat = f.movie("Heat", 1995, &["Crime", "Thriller"], 8.3, MOVIES, 60).await;
+    let up = f.movie("Up", 2009, &["Family"], 8.0, MOVIES, 400).await;
+    let paddington = f.movie("Paddington", 2014, &["Family"], 7.3, OTHER, 1).await;
+    f.sql(
+        "INSERT INTO credits (work_id, person_id, role, position, source) VALUES (?1, ?2, 'director', 0, 'provider')",
+        inception,
+        NOLAN,
+    )
+    .await;
+    (f, [inception, heat, up, paddington])
+}
+
+#[tokio::test]
+async fn a_rule_finds_by_groups_of_conditions() {
+    let (f, [inception, heat, up, paddington]) = movies().await;
+    let all = Access::everything();
+    // (thriller or family) and not crime, best rated first.
+    let rule = json!({ "version": 1, "kind": "movie", "match": { "all": [
+        { "any": [ { "field": "genre", "op": "is", "values": ["thriller"] },
+                   { "field": "genre", "op": "is", "values": ["Family"] } ] },
+        { "field": "genre", "op": "is_not", "values": ["Crime"] } ] },
+        "sort": { "by": "audience_rating", "descending": true } });
+    assert_eq!(f.found(&all, rule.clone(), RuleScope::Everywhere).await, vec![inception, up, paddington]);
+    assert_eq!(f.found(&all, rule, RuleScope::Library(MOVIES)).await, vec![inception, up], "a collection's library");
+    // Years, a director by name, arrivals in the last 30 days.
+    let years = json!({ "version": 1, "kind": "movie", "match": { "all": [
+        { "field": "year", "op": "between", "values": [2009, 1990] } ] }, "sort": { "by": "year" } });
+    assert_eq!(f.found(&all, years, RuleScope::Everywhere).await, vec![heat, up]);
+    let directed = json!({ "version": 1, "kind": "movie", "match": { "all": [
+        { "field": "director", "op": "is", "values": ["christopher nolan"] } ] } });
+    assert_eq!(f.found(&all, directed, RuleScope::Everywhere).await, vec![inception]);
+    let recent = json!({ "version": 1, "kind": "movie", "match": { "all": [
+        { "field": "added", "op": "in_last", "values": [30], "unit": "days" } ] },
+        "sort": { "by": "added", "descending": true }, "limit": 1 });
+    assert_eq!(f.found(&all, recent, RuleScope::Everywhere).await, vec![paddington], "the first one only");
+    // The profile's limits apply as in every listing.
+    let kids = Access::new(Some(vec![OTHER]), Vec::<Rule>::new());
+    let everything = json!({ "version": 1, "kind": "movie" });
+    assert_eq!(f.found(&kids, everything, RuleScope::Everywhere).await, vec![paddington]);
+}
+
+#[tokio::test]
+async fn the_viewers_own_conditions_are_theirs() {
+    let (f, [inception, heat, up, _]) = movies().await;
+    f.sql(
+        "INSERT INTO work_states (profile_id, work_id, watched, times_watched, seq) VALUES (?2, ?1, 1, 1, 0)",
+        heat,
+        PROFILE,
+    )
+    .await;
+    f.sql("INSERT INTO work_states (profile_id, work_id, listed, rating, seq) VALUES (?2, ?1, 100, 9, 0)", up, PROFILE)
+        .await;
+    let all = Access::everything();
+    let unwatched = json!({ "version": 1, "kind": "movie", "match": { "all": [
+        { "field": "watch_state", "op": "is", "values": ["unwatched"] } ] } });
+    assert_eq!(f.found(&all, unwatched.clone(), RuleScope::Library(MOVIES)).await, vec![inception, up]);
+    // Someone else sees their own.
+    let rule = SmartRule::parse(&unwatched).unwrap();
+    let theirs =
+        f.catalog.evaluate_rule(&all, Uuid::from_u128(4001), &rule, RuleScope::Library(MOVIES), 0, 10).await.unwrap();
+    assert_eq!(theirs.total, 3);
+    let listed = json!({ "version": 1, "kind": "movie", "match": { "all": [
+        { "field": "in_my_list", "op": "is", "values": [true] },
+        { "field": "my_rating", "op": "at_least", "values": [8] } ] } });
+    assert_eq!(f.found(&all, listed, RuleScope::Everywhere).await, vec![up]);
+    let rated = json!({ "version": 1, "kind": "movie", "match": { "all": [
+        { "field": "my_rating", "op": "not_set" } ] } });
+    assert_eq!(f.found(&all, rated, RuleScope::Library(MOVIES)).await, vec![heat, inception]);
+}
+
+#[tokio::test]
+async fn checking_a_rule_names_what_isnt_here() {
+    let (f, _) = movies().await;
+    let all = Access::everything();
+    let rule = SmartRule::parse(&json!({ "version": 1, "kind": "movie", "match": { "all": [
+        { "field": "genre", "op": "is", "values": ["Thriller"] },
+        { "any": [ { "field": "director", "op": "is", "values": ["Chris Nolan"] } ] } ] } }))
+    .unwrap();
+    let Err(CatalogError::Rule(problem)) = f.catalog.check_rule(&all, &rule, RuleScope::Library(MOVIES), true).await
+    else {
+        panic!("Chris Nolan isn't here");
+    };
+    assert_eq!(problem.condition, vec![1, 0]);
+    assert_eq!(problem.suggestion.as_deref(), Some("Christopher Nolan"));
+    let genre = SmartRule::parse(&json!({ "version": 1, "kind": "movie", "match": { "all": [
+        { "field": "genre", "op": "is", "values": ["Thriler"] } ] } }))
+    .unwrap();
+    let Err(CatalogError::Rule(problem)) = f.catalog.check_rule(&all, &genre, RuleScope::Everywhere, true).await else {
+        panic!("no such genre");
+    };
+    assert_eq!(problem.suggestion.as_deref(), Some("Thriller"));
+    // Labels only where they may be seen.
+    let labels = SmartRule::parse(&json!({ "version": 1, "kind": "movie", "match": { "all": [
+        { "field": "label", "op": "is", "values": ["Kids"] } ] } }))
+    .unwrap();
+    let Err(CatalogError::Rule(problem)) = f.catalog.check_rule(&all, &labels, RuleScope::Everywhere, false).await
+    else {
+        panic!("labels aren't this profile's");
+    };
+    assert_eq!((problem.condition.as_slice(), problem.part), (&[0][..], "field"));
+}
+
+#[tokio::test]
+async fn built_in_collections_are_made_once() {
+    let (f, [inception, heat, up, _]) = movies().await;
+    assert!(f.catalog.make_built_in_collections().await.unwrap());
+    let made = f.catalog.library_collections(MOVIES).await.unwrap();
+    assert_eq!(made.len(), 4);
+    let recent = made.iter().find(|c| c.builtin.as_deref() == Some("recently_added")).unwrap();
+    assert!(recent.untouched_recently_added("movies"));
+    assert!(recent.home_position.is_some() && recent.library_position.is_some());
+    let all = Access::everything();
+    let (works, total) = f.catalog.collection_works(&all, PROFILE, recent, None, 0, 10).await.unwrap();
+    assert_eq!((works, total), (vec![inception, heat, up], 3));
+    // Deleted, it stays deleted.
+    let top = made.iter().find(|c| c.builtin.as_deref() == Some("top_unwatched")).unwrap();
+    assert!(top.home_position.is_none() && top.library_position.is_none());
+    assert!(f.catalog.remove_collection(top.id).await.unwrap());
+    assert!(!f.catalog.make_built_in_collections().await.unwrap());
+    assert_eq!(f.catalog.library_collections(MOVIES).await.unwrap().len(), 3);
+    // Until it's made again.
+    let again = f
+        .catalog
+        .add_collection(NewCollection {
+            library: MOVIES,
+            title: "Top Unwatched".into(),
+            summary: None,
+            category: None,
+            rule: None,
+            works: Vec::new(),
+            builtin: Some("top_unwatched".into()),
+            kept_by: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(again.kind, CollectionKind::Smart);
+    assert!(!again.renamed);
+    let rows = f.catalog.row_collections(RowPlace::Library(MOVIES)).await.unwrap();
+    assert_eq!(
+        rows.iter().map(|c| c.builtin.clone().unwrap()).collect::<Vec<_>>(),
+        ["recently_added", "recently_released", "top_rated"]
+    );
+}
+
+#[tokio::test]
+async fn a_manual_collection_keeps_its_order() {
+    let (f, [inception, heat, up, paddington]) = movies().await;
+    let new = NewCollection {
+        library: MOVIES,
+        title: "Late Night".into(),
+        summary: Some("After dark.".into()),
+        category: None,
+        rule: None,
+        works: vec![heat, inception],
+        builtin: None,
+        kept_by: Some((Uuid::from_u128(77), "Library sync".into())),
+    };
+    let late = f.catalog.add_collection(new.clone()).await.unwrap();
+    assert_eq!(late.kept_by_name.as_deref(), Some("Library sync"));
+    // A work of another library isn't this one's.
+    let elsewhere = f.catalog.add_to_collection(late.id, &[paddington], None).await;
+    assert!(matches!(elsewhere, Err(CatalogError::Invalid { .. })));
+    assert_eq!(f.catalog.add_to_collection(late.id, &[up, heat], None).await.unwrap(), Some(1));
+    f.catalog.move_in_collection(late.id, up, 0).await.unwrap().unwrap();
+    let all = Access::everything();
+    let late = f.catalog.collection(late.id).await.unwrap().unwrap();
+    let (works, _) = f.catalog.collection_works(&all, PROFILE, &late, None, 0, 10).await.unwrap();
+    assert_eq!(works, vec![up, heat, inception]);
+    let (by_title, _) = f.catalog.collection_works(&all, PROFILE, &late, Some("title"), 0, 10).await.unwrap();
+    assert_eq!(by_title, vec![heat, inception, up]);
+    assert_eq!(f.catalog.remove_from_collection(late.id, &[heat], None).await.unwrap(), Some(1));
+    // The queue reads it in its order.
+    let items = f.catalog.list_items(&all, PROFILE, ListKind::Collection, late.id).await.unwrap().unwrap();
+    assert_eq!(items.works, vec![up, inception]);
+    let kids = Access::new(Some(vec![OTHER]), Vec::<Rule>::new());
+    assert!(f.catalog.list_items(&kids, PROFILE, ListKind::Collection, late.id).await.unwrap().is_none());
+    // Made smart, then manual again, it holds what the rule found.
+    let rule = SmartRule::parse(&json!({ "version": 1, "kind": "movie", "match": { "all": [
+        { "field": "year", "op": "at_least", "values": [2000] } ] } }))
+    .unwrap();
+    let change = CollectionChange { rule: Some(Some(rule)), ..CollectionChange::default() };
+    assert_eq!(f.catalog.change_collection(late.id, change).await.unwrap().unwrap().kind, CollectionKind::Smart);
+    let change = CollectionChange { rule: Some(None), title: Some("Late".into()), ..CollectionChange::default() };
+    let late = f.catalog.change_collection(late.id, change).await.unwrap().unwrap();
+    assert_eq!(late.kind, CollectionKind::Manual);
+    let (works, _) = f.catalog.collection_works(&all, PROFILE, &late, Some("title"), 0, 10).await.unwrap();
+    assert_eq!(works, vec![inception, up]);
+    assert_eq!(f.catalog.collections_of_work(&all, up).await.unwrap(), vec![late.id]);
+}
+
+#[tokio::test]
+async fn rows_are_set_in_order() {
+    let (f, _) = movies().await;
+    f.catalog.make_built_in_collections().await.unwrap();
+    let movies = f.catalog.library_collections(MOVIES).await.unwrap();
+    let kids = f.catalog.library_collections(OTHER).await.unwrap();
+    let ids = [kids[0].id, movies[0].id];
+    assert!(f.catalog.set_rows(RowPlace::Home, &ids).await.unwrap());
+    let home: Vec<Uuid> = f.catalog.row_collections(RowPlace::Home).await.unwrap().iter().map(|c| c.id).collect();
+    assert_eq!(home, ids);
+    // A library's home holds its own.
+    assert!(!f.catalog.set_rows(RowPlace::Library(MOVIES), &ids).await.unwrap());
+    assert!(f.catalog.set_rows(RowPlace::Library(MOVIES), &[]).await.unwrap());
+    assert!(f.catalog.row_collections(RowPlace::Library(MOVIES)).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn box_sets_follow_their_movies() {
+    let (f, [inception, heat, _, paddington]) = movies().await;
+    for work in [inception, heat, paddington] {
+        f.sql(
+            "INSERT INTO work_box_sets (work_id, provider, value, title) VALUES (?1, 'tmdb', '10', 'The Collection')",
+            work,
+            work,
+        )
+        .await;
+    }
+    f.catalog.sync_box_sets(MOVIES).await.unwrap();
+    let sets: Vec<_> = f
+        .catalog
+        .library_collections(MOVIES)
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|c| c.kind == CollectionKind::Provider)
+        .collect();
+    assert_eq!(sets.len(), 1);
+    assert_eq!(sets[0].provider_id, Some(("tmdb".into(), "10".into())));
+    let all = Access::everything();
+    let (works, _) = f.catalog.collection_works(&all, PROFILE, &sets[0], None, 0, 10).await.unwrap();
+    assert_eq!(works, vec![heat, inception], "by release");
+    // Deleted, it's made again; turned off, it goes.
+    f.catalog.remove_collection(sets[0].id).await.unwrap();
+    f.catalog.sync_box_sets(MOVIES).await.unwrap();
+    let count = |f: &Fixture| {
+        let catalog = f.catalog.clone();
+        async move {
+            catalog
+                .library_collections(MOVIES)
+                .await
+                .unwrap()
+                .into_iter()
+                .filter(|c| c.kind == CollectionKind::Provider)
+                .count()
+        }
+    };
+    assert_eq!(count(&f).await, 1);
+    assert!(f.catalog.set_box_sets(MOVIES, false).await.unwrap());
+    assert_eq!(count(&f).await, 0);
+    assert_eq!(f.catalog.makes_box_sets(MOVIES).await.unwrap(), Some(false));
+    assert!(f.catalog.set_box_sets(MOVIES, true).await.unwrap());
+    assert_eq!(count(&f).await, 1);
+}
+
+#[tokio::test]
+async fn playlists_are_their_profiles() {
+    let (f, [inception, heat, up, paddington]) = movies().await;
+    let all = Access::everything();
+    let sunday = f.catalog.add_playlist(&all, PROFILE, "Sunday", None, &[heat, up, heat]).await.unwrap();
+    let taken = f.catalog.add_playlist(&all, PROFILE, "sunday", None, &[]).await;
+    assert!(matches!(taken, Err(CatalogError::Invalid { field: "title", .. })));
+    assert!(f.catalog.playlist(Uuid::from_u128(4001), sunday.id).await.unwrap().is_none(), "nobody else's");
+    let made = f.catalog.add_to_playlist(&all, PROFILE, sunday.id, &[inception], Some(0)).await.unwrap().unwrap();
+    let entries = f.catalog.playlist_entries(&all, &sunday).await.unwrap();
+    let works: Vec<Uuid> = entries.iter().map(|e| e.work).collect();
+    assert_eq!(works, vec![inception, heat, up, heat], "a work twice is two entries");
+    f.catalog.move_in_playlist(PROFILE, sunday.id, made[0].id, 3).await.unwrap().unwrap();
+    assert_eq!(f.catalog.remove_from_playlist(PROFILE, sunday.id, &[entries[1].id]).await.unwrap(), Some(1));
+    let items = f.catalog.list_items(&all, PROFILE, ListKind::Playlist, sunday.id).await.unwrap().unwrap();
+    assert_eq!(items.works, vec![up, heat, inception]);
+    // An entry its limits hide drops out.
+    let kids = Access::new(Some(vec![OTHER]), Vec::<Rule>::new());
+    assert!(f.catalog.playlist_entries(&kids, &sunday).await.unwrap().is_empty());
+    let refused = f.catalog.add_to_playlist(&kids, PROFILE, sunday.id, &[heat], None).await;
+    assert!(matches!(refused, Err(CatalogError::Invalid { .. })), "a work it doesn't see");
+    // A smart one lists by its rule, for its profile.
+    let rule = SmartRule::parse(&json!({ "version": 1, "kind": "movie", "match": { "all": [
+        { "field": "genre", "op": "is", "values": ["Family"] } ] }, "sort": { "by": "title" } }))
+    .unwrap();
+    let family = f.catalog.add_playlist(&all, PROFILE, "Family", Some(&rule), &[]).await.unwrap();
+    let found: Vec<Uuid> = f.catalog.playlist_entries(&all, &family).await.unwrap().iter().map(|e| e.work).collect();
+    assert_eq!(found, vec![paddington, up]);
+    assert!(f.catalog.remove_playlist(PROFILE, sunday.id).await.unwrap());
+    assert_eq!(f.catalog.playlists(PROFILE).await.unwrap().len(), 1);
+}

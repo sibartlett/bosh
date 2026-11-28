@@ -198,6 +198,11 @@ impl Matcher {
     ) -> Result<(), MatchError> {
         let before = matched.changes();
         let result = self.match_in(provider, library, stop, matched).await;
+        // Box sets follow the metadata as it's written; this catches the
+        // library up after a setting change or a run that ended early.
+        if let Err(err) = self.catalog.sync_box_sets(library).await {
+            tracing::warn!(%library, "box sets can't be brought up to date: {err}");
+        }
         if matched.changes() > before {
             matched.libraries.insert(library);
             self.announcer.send(WorksChange::Library(library));
@@ -818,6 +823,11 @@ pub fn metadata(movie: &Movie, country: &str) -> Metadata {
             })
             .collect(),
         language: None,
+        box_set: movie.collection.as_ref().map(|(id, title)| catalog::BoxSet {
+            provider: movie.ids.first().map_or("tmdb", |(provider, _)| *provider).to_owned(),
+            id: id.clone(),
+            title: title.clone(),
+        }),
     }
 }
 

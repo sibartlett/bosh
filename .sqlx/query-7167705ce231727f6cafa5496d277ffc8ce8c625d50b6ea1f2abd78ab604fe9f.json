@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM playlists WHERE id = ?1 AND profile_id = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "7167705ce231727f6cafa5496d277ffc8ce8c625d50b6ea1f2abd78ab604fe9f"
+}

@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT COUNT(*) AS \"n!: i64\" FROM collections\n               WHERE id IN (SELECT unhex(value) FROM json_each(?1)) AND (?2 IS NULL OR library_id = ?2)",
+  "describe": {
+    "columns": [
+      {
+        "name": "n!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c3c831063b3f36a315bbe89f914e85c77bff1117b053749fb0d8ada4fc9418b3"
+}

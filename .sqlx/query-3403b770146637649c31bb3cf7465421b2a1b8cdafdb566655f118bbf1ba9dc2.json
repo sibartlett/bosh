@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT library_id AS \"l!: Uuid\" FROM collection_categories WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "l!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "collection_categories",
+            "name": "library_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3403b770146637649c31bb3cf7465421b2a1b8cdafdb566655f118bbf1ba9dc2"
+}

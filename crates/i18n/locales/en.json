@@ -196,6 +196,69 @@
       "wantState": "That isn't a want's state.",
       "notListable": "My List holds movies and shows, not a season, an episode or an extra.",
       "rating": "A rating is a whole number from 1 to 10."
+    },
+    "rules": {
+      "notARule": "That isn't a rule.",
+      "newer": "That rule is from a newer version of the server.",
+      "kind": "A rule finds movies, shows or episodes.",
+      "kindNotHere": "This library doesn't hold that kind of work.",
+      "notAGroup": "A group is “all” or “any”, with a list of conditions.",
+      "tooDeep": "Groups go at most {{most}} deep.",
+      "tooMany": "A rule has at most {{most}} conditions.",
+      "notACondition": "That isn't a condition.",
+      "noSuchField": "There's no condition “{{field}}”.",
+      "noSuchOp": "“{{field}}” can't be compared with “{{op}}”.",
+      "tooManyValues": "A condition has at most {{most}} values.",
+      "valueMissing": "This condition needs a value.",
+      "values": "This condition has the wrong number of values.",
+      "unit": "Say days, weeks, months or years.",
+      "badValue": "“{{value}}” can't be used for “{{field}}”.",
+      "sort": "There's no such order.",
+      "limit": "A rule's limit is from 1 to {{most}}.",
+      "noLabels": "This profile's rules can't use labels.",
+      "noSuchTag": "No work has “{{value}}” as its {{field}}.",
+      "noSuchTagNear": "No work has “{{value}}” as its {{field}}. Did you mean “{{near}}”?",
+      "noSuchPerson": "There's no one named “{{name}}”.",
+      "noSuchPersonNear": "There's no one named “{{name}}”. Did you mean “{{near}}”?",
+      "noSuchCollection": "That isn't a collection a rule can use here."
+    },
+    "collections": {
+      "titleEmpty": "A collection's title can't be empty.",
+      "titleTooLong": "That title is too long.",
+      "summaryTooLong": "That summary is too long.",
+      "tooManyRows": "There are too many rows.",
+      "rowTwice": "A row can be there only once.",
+      "tooManyWorks": "The collection holds as many works as it can.",
+      "noSuchBuiltIn": "There's no such built-in collection.",
+      "noSuchLibrary": "There's no such library.",
+      "tooManyCollections": "The library has as many collections as it can.",
+      "builtInThere": "The library has that collection already.",
+      "noSuchSort": "There's no such order.",
+      "boxSetRule": "A box set's works come from its movies' details, not from a rule.",
+      "notManual": "Only a collection of chosen works takes works.",
+      "notInLibrary": "That work isn't in the collection's library.",
+      "noSuchCategory": "That isn't one of the library's categories.",
+      "tooManyCategories": "The library has as many categories as it can.",
+      "categoryThere": "The library has a category with that name already.",
+      "kept": "{{name}} keeps this collection, and puts it back at its next run.",
+      "notKept": "The change couldn't be kept.",
+      "notAChange": "The body isn't a change to a collection.",
+      "notWorks": "Send the works as a list of ids.",
+      "notRows": "Send the rows as a list of collection ids.",
+      "notARow": "That isn't one of the place's collections.",
+      "badQuery": "That page can't be read: `offset` and `limit` are numbers."
+    },
+    "playlists": {
+      "titleEmpty": "A playlist's name can't be empty.",
+      "titleTooLong": "That name is too long.",
+      "tooManyEntries": "The playlist holds as many as it can.",
+      "tooMany": "The profile has as many playlists as it can.",
+      "titleTaken": "There's a playlist with that name already.",
+      "smart": "A smart playlist's works come from its rule.",
+      "notPlayable": "A playlist holds movies, shows, episodes, tracks and books.",
+      "notAChange": "The body isn't a change to a playlist.",
+      "notKept": "The change couldn't be kept.",
+      "nothingQueued": "Up next is empty."
     }
   },
   "settings": {
@@ -233,7 +296,8 @@
     "notQuietHours": "The body isn't quiet hours.",
     "badQuietHours": "Quiet hours are learned, or from and to: hours 0 to 23, not the same.",
     "backgroundStillOn": "It's still on for this library: turn it off first.",
-    "noPreviewsHere": "Only libraries of movies, shows or videos can have seek previews."
+    "noPreviewsHere": "Only libraries of movies, shows or videos can have seek previews.",
+    "noBoxSetsHere": "Only a movie library makes collections from TMDB."
   },
   "manage": {
     "badSearch": "The search needs a title, and a year if any.",
@@ -321,7 +385,10 @@
     "timerOfSeries": "This recording is its series timer's: change the series timer instead.",
     "timerNoRule": "This recording's rule is gone, so it can't be changed.",
     "newOnlyFixed": "Whether a series timer records only new episodes can't be changed: cancel it and make another.",
-    "notALike": "Say whether it's liked, with Likes true or false."
+    "notALike": "Say whether it's liked, with Likes true or false.",
+    "collections": "Collections",
+    "playlists": "Playlists",
+    "collectionLibrary": "Say which library the collection is in, or give it a work from one."
   },
   "remote": {
     "notThere": "That player isn't there any more.",
@@ -641,6 +708,15 @@
       "october": "October",
       "november": "November",
       "december": "December"
+    },
+    "weekdays": {
+      "monday": "Monday",
+      "tuesday": "Tuesday",
+      "wednesday": "Wednesday",
+      "thursday": "Thursday",
+      "friday": "Friday",
+      "saturday": "Saturday",
+      "sunday": "Sunday"
     }
   },
   "myList": {
@@ -650,5 +726,14 @@
     "badAfter": "That page's place can't be read: start from the first page.",
     "badLimit": "`limit` must be a number from 1 to 200.",
     "badQuery": "That page of My List can't be read: `limit` is a number, and each is given once."
+  },
+  "builtIn": {
+    "recently_added": "Recently Added",
+    "recently_released": "Recently Released",
+    "top_rated": "Top Rated",
+    "top_unwatched": "Top Unwatched",
+    "highlights": "Highlights",
+    "box_sets": "Box Sets",
+    "upNext": "Up next, {{date}}"
   }
 }

@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!: Uuid\", library_id AS \"library!: Uuid\", builtin, title FROM collection_categories\n               WHERE library_id = ?1\n               ORDER BY CASE builtin WHEN 'highlights' THEN 0 WHEN 'box_sets' THEN 1 ELSE 2 END, lower(title), id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "collection_categories",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "library!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "collection_categories",
+            "name": "library_id"
+          }
+        }
+      },
+      {
+        "name": "builtin",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "collection_categories",
+            "name": "builtin"
+          }
+        }
+      },
+      {
+        "name": "title",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "collection_categories",
+            "name": "title"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "b9cae6c12a1e7709334ba9840d64e5aca9e0cdde64bae20703bffc80991ecaec"
+}

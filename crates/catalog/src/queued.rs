@@ -120,8 +120,9 @@ impl Catalog {
     /// A collection's or a playlist's title and works as `access` sees
     /// them, in its order; `None` when there's no such list, or it isn't
     /// `profile`'s to see: a collection of a library it doesn't see, or
-    /// another profile's playlist. A smart list's rule isn't followed: only
-    /// the works it holds are read.
+    /// another profile's playlist. A smart list's works are what its rule
+    /// finds for `profile`; a whole show in a playlist is the episode its
+    /// Play plays for `profile` (its next one).
     pub async fn list_items(
         &self,
         access: &Access,
@@ -129,78 +130,33 @@ impl Catalog {
         kind: ListKind,
         id: Uuid,
     ) -> Result<Option<ListItems>, CatalogError> {
-        let (libraries, rules) = (access.libraries_json(), access.rules_json());
-        let mut read = self.db.read().begin().await?;
-        let (title, works) = match kind {
+        let at_most = u32::try_from(QUEUED_AT_MOST).unwrap_or(u32::MAX);
+        match kind {
             ListKind::Collection => {
-                let Some(row) = sqlx::query!(
-                    r#"SELECT title, sort FROM collections
-                       WHERE id = ?1 AND (?2 IS NULL OR library_id IN (SELECT unhex(value) FROM json_each(?2)))"#,
-                    id,
-                    libraries
-                )
-                .fetch_optional(&mut *read)
-                .await?
-                else {
+                let Some(collection) = self.collection(id).await?.filter(|c| access.sees_library(c.library)) else {
                     return Ok(None);
                 };
-                let works = sqlx::query!(
-                    r#"SELECT w.id AS "id!: Uuid" FROM collection_works cw JOIN works w ON w.id = cw.work_id
-                       WHERE cw.collection_id = ?1
-                         AND (?2 IS NULL OR EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
-                                                    AND v.library_id IN (SELECT unhex(value) FROM json_each(?2))))
-                         AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
-    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
-                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
-    AND ((json_extract(r.value, '$.only') = 0
-          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
-               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
-         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
-                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
-                       ORDER BY CASE ?4 WHEN 'title' THEN w.sort_title END,
-                                CASE ?4 WHEN 'release' THEN w.date IS NULL END,
-                                CASE ?4 WHEN 'release' THEN w.date END,
-                                cw.position, w.sort_title, w.id"#,
-                    id,
-                    libraries,
-                    rules,
-                    row.sort
-                )
-                .fetch_all(&mut *read)
-                .await?;
-                (row.title, works.into_iter().map(|w| w.id).collect())
+                let (works, _) = self.collection_works(access, profile, &collection, None, 0, at_most).await?;
+                Ok(Some(ListItems { title: collection.title, works }))
             }
             ListKind::Playlist => {
-                let Some(title) =
-                    sqlx::query_scalar!("SELECT title FROM playlists WHERE id = ?1 AND profile_id = ?2", id, profile)
-                        .fetch_optional(&mut *read)
-                        .await?
-                else {
-                    return Ok(None);
-                };
-                let works = sqlx::query!(
-                    r#"SELECT w.id AS "id!: Uuid" FROM playlist_entries e JOIN works w ON w.id = e.work_id
-                       WHERE e.playlist_id = ?1
-                         AND (?2 IS NULL OR EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
-                                                    AND v.library_id IN (SELECT unhex(value) FROM json_each(?2))))
-                         AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
-    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
-                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
-    AND ((json_extract(r.value, '$.only') = 0
-          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
-               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
-         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
-                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
-                       ORDER BY e.position, e.id"#,
-                    id,
-                    libraries,
-                    rules
-                )
-                .fetch_all(&mut *read)
-                .await?;
-                (title, works.into_iter().map(|w| w.id).collect())
+                let Some(playlist) = self.playlist(profile, id).await? else { return Ok(None) };
+                let entries = self.playlist_entries(access, &playlist).await?;
+                let ids: Vec<Uuid> = entries.iter().map(|e| e.work).collect();
+                let kinds = self.work_summaries(access, &ids).await?;
+                let mut works = Vec::with_capacity(entries.len());
+                for entry in entries.iter().take(QUEUED_AT_MOST) {
+                    if kinds.get(&entry.work).is_some_and(|w| w.kind == "show") {
+                        let episodes = self.show_episodes(access, profile, entry.work).await?;
+                        if let Some(next) = crate::show_next(&episodes) {
+                            works.push(next.episode.id);
+                        }
+                    } else {
+                        works.push(entry.work);
+                    }
+                }
+                Ok(Some(ListItems { title: playlist.title, works }))
             }
-        };
-        Ok(Some(ListItems { title, works }))
+        }
     }
 }

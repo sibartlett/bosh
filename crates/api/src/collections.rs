@@ -1,0 +1,1377 @@
+//! Collections, their categories and the rows they're pinned on
+//! (catalog.md#collections-and-playlists, catalog.md#pinned-rows): a
+//! library's collections, as a profile sees them, and for administrators
+//! making, changing, ordering and deleting them; smart rules checked as
+//! they're saved, with the editor's preview count (catalog.md#smart-rules).
+//!
+//! A collection is its library's: a profile sees it only where it sees the
+//! library, holding only the works its limits let through, and one left
+//! with nothing for it isn't there for it (unless its rule is about the
+//! person looking). How one is made (its rule, its source, the tool that
+//! keeps it) is for administrators alone.
+
+use std::collections::HashMap;
+
+use axum::Json;
+use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use catalog::{Access, CatalogError, Collection, CollectionChange, CollectionKind, NewCollection, RowPlace, SmartRule};
+use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+use crate::artwork::PictureInfo;
+use crate::error::{ApiError, ErrorCode};
+use crate::language::Lang;
+use crate::libraries::{WorkInfo, cards, manager};
+use crate::works::internal;
+use crate::{AppState, Viewer};
+
+/// How many works a page of a collection holds unless asked.
+const PAGE: u32 = 60;
+/// The most a page may hold.
+const PAGE_AT_MOST: u32 = 200;
+/// How many works the preview shows.
+const PREVIEW_WORKS: u32 = 8;
+
+/// A collection, as a profile sees it.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct CollectionInfo {
+    id: Uuid,
+    library: Uuid,
+    /// Its name: a built-in one's in the request's language until an
+    /// administrator renames it.
+    title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    summary: Option<String>,
+    /// Its category, if it's in one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    category: Option<Uuid>,
+    /// How many works it holds that the profile may see.
+    count: i64,
+    /// Its first work's poster, for its cover.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    poster: Option<PictureInfo>,
+    /// Whether part of its rule is about the person looking, so each
+    /// person sees their own ("Made for whoever is looking").
+    for_whoever_is_looking: bool,
+    /// The order it lists in by default: `custom` (its own, or its
+    /// rule's), `release`, `title` or `added`.
+    sort: String,
+    /// What only administrators read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    made: Option<MadeInfo>,
+}
+
+/// How a collection is made, and where it's pinned: for administrators.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct MadeInfo {
+    /// `manual` (works chosen), `smart` (a rule) or `box_set` (a
+    /// provider's).
+    kind: String,
+    /// One of the four Bosh starts each library with: `recently_added`,
+    /// `recently_released`, `top_rated` or `top_unwatched`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    builtin: Option<String>,
+    /// Whether a built-in one was renamed: its name is then the same in
+    /// every language.
+    renamed: bool,
+    /// A smart one's rule, as it's kept (catalog.md#smart-rules).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<Object>)]
+    rule: Option<serde_json::Value>,
+    /// A box set's provider (`tmdb`) and its id there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source: Option<SourceInfo>,
+    /// The tool that keeps it, as its token is named: what's changed here
+    /// lasts until its next run. Empty when the token has no name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    kept_by: Option<String>,
+    /// Its row on Home, from 1, if it's on Home.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    home_row: Option<i64>,
+    /// Its row on its library's home, from 1, if it's there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    library_row: Option<i64>,
+}
+
+/// Where a box set comes from.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct SourceInfo {
+    provider: String,
+    id: String,
+}
+
+/// A library's category of collections.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct CategoryInfo {
+    id: Uuid,
+    /// In the request's language, for a built-in one not renamed.
+    title: String,
+    /// `highlights` or `box_sets` for the ones Bosh makes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    builtin: Option<String>,
+}
+
+/// A library's collections and their categories.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct CollectionList {
+    /// Highlights first, then Box sets, then the rest A to Z.
+    categories: Vec<CategoryInfo>,
+    /// By title.
+    items: Vec<CollectionInfo>,
+}
+
+/// A collection's name for people: a built-in one's in `language` until
+/// it's renamed.
+pub(crate) fn title_of(collection: &Collection, language: Lang) -> String {
+    match &collection.builtin {
+        Some(builtin) if !collection.renamed => language.t(&format!("builtIn.{builtin}")),
+        _ => collection.title.clone(),
+    }
+}
+
+fn category_info(category: catalog::Category, language: Lang) -> CategoryInfo {
+    let title = match (&category.title, &category.builtin) {
+        (Some(title), _) => title.clone(),
+        (None, Some(builtin)) => language.t(&format!("builtIn.{builtin}")),
+        (None, None) => String::new(),
+    };
+    CategoryInfo { id: category.id, title, builtin: category.builtin }
+}
+
+/// `collections` as `profile` sees them, through `access`: those left with
+/// nothing for it left out, unless `all` (administrators, who keep them)
+/// or their rule is about the person looking.
+pub(crate) async fn infos(
+    state: &AppState,
+    language: Lang,
+    profile: Uuid,
+    access: &Access,
+    collections: Vec<Collection>,
+    admin: bool,
+) -> Result<Vec<CollectionInfo>, CatalogError> {
+    let collections: Vec<Collection> = collections.into_iter().filter(|c| access.sees_library(c.library)).collect();
+    let counts = state.catalog.collection_counts(access, profile, &collections, 1).await?;
+    let firsts: Vec<Uuid> = counts.values().filter_map(|(_, works)| works.first().copied()).collect();
+    let mut summaries = state.catalog.work_summaries(access, &firsts).await?;
+    let mut infos = Vec::with_capacity(collections.len());
+    for collection in collections {
+        let (count, first) = counts.get(&collection.id).cloned().unwrap_or_default();
+        let viewer = collection.rule.as_ref().is_some_and(SmartRule::for_the_viewer);
+        if count == 0 && !viewer && !admin {
+            continue;
+        }
+        let poster = match first.first().and_then(|w| summaries.remove(w)) {
+            Some(summary) => cards(state, profile, access, vec![summary], false).await?.pop().and_then(|c| c.poster),
+            None => None,
+        };
+        infos.push(info(collection, language, count, poster, admin));
+    }
+    Ok(infos)
+}
+
+fn info(
+    collection: Collection,
+    language: Lang,
+    count: i64,
+    poster: Option<PictureInfo>,
+    admin: bool,
+) -> CollectionInfo {
+    let title = title_of(&collection, language);
+    let viewer = collection.rule.as_ref().is_some_and(SmartRule::for_the_viewer);
+    let made = admin.then(|| MadeInfo {
+        kind: match collection.kind {
+            CollectionKind::Provider => "box_set".to_owned(),
+            other => other.name().to_owned(),
+        },
+        builtin: collection.builtin.clone(),
+        renamed: collection.renamed,
+        rule: collection.rule.as_ref().map(SmartRule::to_json),
+        source: collection.provider_id.clone().map(|(provider, id)| SourceInfo { provider, id }),
+        kept_by: collection.kept_by.map(|_| collection.kept_by_name.clone().unwrap_or_default()),
+        home_row: collection.home_position,
+        library_row: collection.library_position,
+    });
+    CollectionInfo {
+        id: collection.id,
+        library: collection.library,
+        title,
+        summary: collection.summary,
+        category: collection.category,
+        count,
+        poster,
+        for_whoever_is_looking: viewer,
+        sort: collection.sort,
+        made,
+    }
+}
+
+/// The collection `id` if `viewer` may see it: in a library it sees, with
+/// something in it for it (or its rule about the person looking);
+/// administrators see every one.
+async fn visible(
+    state: &AppState,
+    viewer: &Viewer,
+    access: &Access,
+    id: Uuid,
+) -> Result<Option<(Collection, i64)>, CatalogError> {
+    let Some(collection) = state.catalog.collection(id).await?.filter(|c| access.sees_library(c.library)) else {
+        return Ok(None);
+    };
+    let (_, count) = state.catalog.collection_works(access, viewer.profile, &collection, None, 0, 1).await?;
+    let for_the_viewer = collection.rule.as_ref().is_some_and(SmartRule::for_the_viewer);
+    if count == 0 && !for_the_viewer && !viewer.admin {
+        return Ok(None);
+    }
+    Ok(Some((collection, count)))
+}
+
+async fn signed_in(state: &AppState, headers: &HeaderMap) -> Result<(Viewer, Access), Box<Response>> {
+    let Some(viewer) = state.auth.viewer(headers).await else {
+        return Err(Box::new(ApiError::unauthorized().into_response()));
+    };
+    let effective = crate::profile_limits::effective(state, &viewer).await?;
+    Ok((viewer, effective.access))
+}
+
+/// A library's collections and categories, as the signed-in profile sees
+/// them: one left with nothing for it isn't listed (one whose rule is
+/// about the person looking is). Administrators see every one, with how
+/// it's made.
+#[utoipa::path(
+    get,
+    path = "/libraries/{id}/collections",
+    operation_id = "list_collections",
+    tag = "collections",
+    params(("id" = Uuid, Path, description = "The library's id")),
+    responses(
+        (status = 200, description = "The library's collections", body = CollectionList),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 404, description = "There's no such library", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn list(
+    State(state): State<AppState>,
+    language: Lang,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    let (viewer, access) = match signed_in(&state, &headers).await {
+        Ok(found) => found,
+        Err(response) => return *response,
+    };
+    let Ok(Path(library)) = id else { return ApiError::not_found().into_response() };
+    if !access.sees_library(library) {
+        return ApiError::not_found().into_response();
+    }
+    match state.catalog.library(library).await {
+        Ok(Some(_)) => {}
+        Ok(None) => return ApiError::not_found().into_response(),
+        Err(err) => return internal(&err),
+    }
+    let answer = async {
+        let collections = state.catalog.library_collections(library).await?;
+        let items = infos(&state, language, viewer.profile, &access, collections, viewer.admin).await?;
+        let categories = state.catalog.categories(library).await?;
+        // Watchers see the categories that hold something for them.
+        let categories = categories
+            .into_iter()
+            .filter(|c| viewer.admin || items.iter().any(|i| i.category == Some(c.id)))
+            .map(|c| category_info(c, language))
+            .collect();
+        Ok::<_, CatalogError>(CollectionList { categories, items })
+    };
+    match answer.await {
+        Ok(list) => Json(list).into_response(),
+        Err(err) => internal(&err),
+    }
+}
+
+/// One collection, as the signed-in profile sees it.
+#[utoipa::path(
+    get,
+    path = "/collections/{id}",
+    operation_id = "get_collection",
+    tag = "collections",
+    params(("id" = Uuid, Path, description = "The collection's id")),
+    responses(
+        (status = 200, description = "The collection", body = CollectionInfo),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 404, description = "There's no such collection, or nothing in it for the profile", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn get(
+    State(state): State<AppState>,
+    language: Lang,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    let (viewer, access) = match signed_in(&state, &headers).await {
+        Ok(found) => found,
+        Err(response) => return *response,
+    };
+    let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
+    let found = match visible(&state, &viewer, &access, id).await {
+        Ok(Some((collection, _))) => collection,
+        Ok(None) => return ApiError::not_found().into_response(),
+        Err(err) => return internal(&err),
+    };
+    match infos(&state, language, viewer.profile, &access, vec![found], true).await {
+        Ok(mut infos) => match infos.pop() {
+            Some(mut info) => {
+                if !viewer.admin {
+                    info.made = None;
+                }
+                Json(info).into_response()
+            }
+            None => ApiError::not_found().into_response(),
+        },
+        Err(err) => internal(&err),
+    }
+}
+
+/// A page of a collection's works.
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct WorksPage {
+    /// `release`, `title` or `added`; its own order (or its rule's) unless
+    /// asked.
+    sort: Option<String>,
+    /// How many to skip.
+    offset: Option<u32>,
+    /// 1 to 200; 60 unless asked.
+    limit: Option<u32>,
+}
+
+/// A page of works.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct WorkPage {
+    items: Vec<WorkInfo>,
+    /// Every one the profile sees.
+    total: i64,
+}
+
+/// The works of a collection the signed-in profile sees, in its order (or
+/// the one asked), a page at a time.
+#[utoipa::path(
+    get,
+    path = "/collections/{id}/works",
+    operation_id = "list_collection_works",
+    tag = "collections",
+    params(("id" = Uuid, Path, description = "The collection's id"), WorksPage),
+    responses(
+        (status = 200, description = "A page of its works", body = WorkPage),
+        (status = 400, description = "The page can't be read", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 404, description = "There's no such collection, or nothing in it for the profile", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn works(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    page: Result<Query<WorksPage>, QueryRejection>,
+) -> Response {
+    let (viewer, access) = match signed_in(&state, &headers).await {
+        Ok(found) => found,
+        Err(response) => return *response,
+    };
+    let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
+    let Ok(Query(page)) = page else {
+        return ApiError::new(ErrorCode::BadRequest, "catalog.collections.badQuery").into_response();
+    };
+    let limit = page.limit.unwrap_or(PAGE);
+    if !(1..=PAGE_AT_MOST).contains(&limit) {
+        return ApiError::new(ErrorCode::BadRequest, "catalog.collections.badQuery").into_response();
+    }
+    let sort = match page.sort.as_deref() {
+        None | Some("custom") => None,
+        Some(sort @ ("release" | "title" | "added")) => Some(sort),
+        Some(_) => return ApiError::invalid("sort", "catalog.collections.noSuchSort").into_response(),
+    };
+    let collection = match visible(&state, &viewer, &access, id).await {
+        Ok(Some((collection, _))) => collection,
+        Ok(None) => return ApiError::not_found().into_response(),
+        Err(err) => return internal(&err),
+    };
+    let answer = async {
+        let (ids, total) = state
+            .catalog
+            .collection_works(&access, viewer.profile, &collection, sort, page.offset.unwrap_or(0), limit)
+            .await?;
+        let items = in_order(&state, viewer.profile, &access, &ids).await?;
+        Ok::<_, CatalogError>(WorkPage { items, total })
+    };
+    match answer.await {
+        Ok(page) => Json(page).into_response(),
+        Err(err) => internal(&err),
+    }
+}
+
+/// `ids` as cards, in their order, those `access` doesn't see left out.
+pub(crate) async fn in_order(
+    state: &AppState,
+    profile: Uuid,
+    access: &Access,
+    ids: &[Uuid],
+) -> Result<Vec<WorkInfo>, CatalogError> {
+    let mut found = state.catalog.work_summaries(access, ids).await?;
+    let works = ids.iter().filter_map(|id| found.remove(id)).collect();
+    cards(state, profile, access, works, false).await
+}
+
+/// A new collection in a library.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct NewCollectionRequest {
+    /// 1 to 200 characters. A built-in one's may be left out, for its own
+    /// name in each profile's language.
+    #[serde(default)]
+    title: Option<String>,
+    /// Up to 4,000 characters.
+    #[serde(default)]
+    summary: Option<String>,
+    /// One of the library's categories.
+    #[serde(default)]
+    category: Option<Uuid>,
+    /// A smart collection's rule (catalog.md#smart-rules); none for works
+    /// chosen by hand.
+    #[serde(default)]
+    #[schema(value_type = Option<Object>)]
+    rule: Option<serde_json::Value>,
+    /// The works of one chosen by hand, in order: at most 1,000.
+    #[serde(default)]
+    works: Vec<Uuid>,
+    /// One of the four Bosh starts with, made again: `recently_added`,
+    /// `recently_released`, `top_rated` or `top_unwatched`. It takes its
+    /// own rule.
+    #[serde(default)]
+    builtin: Option<String>,
+    /// Put it last on Home's rows.
+    #[serde(default)]
+    on_home: bool,
+    /// Put it last on its library's home.
+    #[serde(default)]
+    on_library_home: bool,
+}
+
+/// Makes a collection in a library: works chosen by hand, a rule, or one
+/// of the built-in ones again. A rule is checked first, and what's wrong
+/// with it is said where it is (`details.condition`, `details.part`,
+/// `details.suggestion`).
+#[utoipa::path(
+    post,
+    path = "/libraries/{id}/collections",
+    operation_id = "add_collection",
+    tag = "collections",
+    params(("id" = Uuid, Path, description = "The library's id")),
+    request_body = NewCollectionRequest,
+    responses(
+        (status = 201, description = "Made", body = CollectionInfo),
+        (status = 400, description = "The body isn't a collection", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such library", body = ApiError),
+        (status = 422, description = "A field or the rule can't be used; `details` says where", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn add(
+    State(state): State<AppState>,
+    language: Lang,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    request: Result<Json<NewCollectionRequest>, JsonRejection>,
+) -> Response {
+    let viewer = match manager(&state, &headers).await {
+        Ok(viewer) => viewer,
+        Err(response) => return *response,
+    };
+    let Ok(Path(library)) = id else { return ApiError::not_found().into_response() };
+    let Ok(Json(request)) = request else {
+        return ApiError::new(ErrorCode::BadRequest, "catalog.collections.notAChange").into_response();
+    };
+    match state.catalog.library(library).await {
+        Ok(Some(_)) => {}
+        Ok(None) => return ApiError::not_found().into_response(),
+        Err(err) => return internal(&err),
+    }
+    let rule = match request.rule.as_ref().map(|rule| checked_rule(&state, rule, library)) {
+        Some(checked) => match checked.await {
+            Ok(rule) => Some(rule),
+            Err(response) => return *response,
+        },
+        None => None,
+    };
+    let title = match (&request.title, &request.builtin) {
+        (Some(title), _) => title.clone(),
+        (None, Some(builtin)) => catalog::built_in_title(builtin).to_owned(),
+        (None, None) => String::new(),
+    };
+    let new = NewCollection {
+        library,
+        title,
+        summary: request.summary,
+        category: request.category,
+        rule,
+        works: request.works,
+        builtin: request.builtin,
+        kept_by: None,
+    };
+    let made = match state.catalog.add_collection(new).await {
+        Ok(made) => made,
+        Err(err) => return failed(&err),
+    };
+    if let Err(err) = pin(&state, &made, Some(request.on_home), Some(request.on_library_home)).await {
+        return failed(&err);
+    }
+    crate::libraries::publish(&state, library);
+    answer_one(&state, language, &viewer, made.id, StatusCode::CREATED).await
+}
+
+/// Checks `rule` as an administrator saves it for a collection in
+/// `library`.
+async fn checked_rule(state: &AppState, rule: &serde_json::Value, library: Uuid) -> Result<SmartRule, Box<Response>> {
+    let rule = SmartRule::parse(rule).map_err(|problem| Box::new(rule_problem(&problem)))?;
+    state
+        .catalog
+        .check_rule(&Access::everything(), &rule, catalog::RuleScope::Library(library), true)
+        .await
+        .map_err(|err| Box::new(failed(&err)))?;
+    Ok(rule)
+}
+
+/// A refused rule, said where it's wrong.
+pub(crate) fn rule_problem(problem: &catalog::RuleProblem) -> Response {
+    ApiError::new(ErrorCode::Invalid, problem.why.clone())
+        .with_details(serde_json::json!({
+            "condition": problem.condition,
+            "part": problem.part,
+            "suggestion": problem.suggestion,
+        }))
+        .into_response()
+}
+
+/// A catalog refusal as its answer: a field or a rule that can't be
+/// used, or the server's own failure.
+pub(crate) fn failed(err: &CatalogError) -> Response {
+    match err {
+        CatalogError::Invalid { field, why } => ApiError::invalid(field, *why).into_response(),
+        CatalogError::Rule(problem) => rule_problem(problem),
+        err => {
+            tracing::error!("a collection or a playlist can't be kept: {err}");
+            ApiError::new(ErrorCode::Internal, "catalog.collections.notKept").into_response()
+        }
+    }
+}
+
+/// Puts `collection` on Home's rows or its library's home, last, or takes
+/// it off: `None` leaves it as it is.
+async fn pin(
+    state: &AppState,
+    collection: &Collection,
+    home: Option<bool>,
+    library_home: Option<bool>,
+) -> Result<(), CatalogError> {
+    for (place, wanted, there) in [
+        (RowPlace::Home, home, collection.home_position.is_some()),
+        (RowPlace::Library(collection.library), library_home, collection.library_position.is_some()),
+    ] {
+        let Some(wanted) = wanted.filter(|w| *w != there) else { continue };
+        let mut rows: Vec<Uuid> = state
+            .catalog
+            .row_collections(place)
+            .await?
+            .into_iter()
+            .map(|c| c.id)
+            .filter(|c| *c != collection.id)
+            .collect();
+        if wanted {
+            rows.push(collection.id);
+        }
+        state.catalog.set_rows(place, &rows).await?;
+    }
+    Ok(())
+}
+
+async fn answer_one(state: &AppState, language: Lang, viewer: &Viewer, id: Uuid, status: StatusCode) -> Response {
+    let found = match state.catalog.collection(id).await {
+        Ok(Some(found)) => found,
+        Ok(None) => return ApiError::not_found().into_response(),
+        Err(err) => return internal(&err),
+    };
+    match infos(state, language, viewer.profile, &Access::everything(), vec![found], true).await {
+        Ok(mut infos) => match infos.pop() {
+            Some(info) => (status, Json(info)).into_response(),
+            None => ApiError::not_found().into_response(),
+        },
+        Err(err) => internal(&err),
+    }
+}
+
+/// What changes in a collection; a field not sent stays.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CollectionChangeRequest {
+    /// 1 to 200 characters: a built-in one is then named so in every
+    /// language.
+    title: Option<String>,
+    /// Null clears it.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<String>)]
+    summary: Option<Option<String>>,
+    /// Null takes it out of its category.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<Uuid>)]
+    category: Option<Option<Uuid>>,
+    /// A new rule, making it smart; null makes a smart one a fixed list of
+    /// what its rule finds now. Not for a box set.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<Object>)]
+    rule: Option<Option<serde_json::Value>>,
+    /// `custom`, `release`, `title` or `added`.
+    sort: Option<String>,
+    /// On Home's rows (last), or off.
+    on_home: Option<bool>,
+    /// On its library's home (last), or off.
+    on_library_home: Option<bool>,
+}
+
+fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(field: D) -> Result<Option<Option<T>>, D::Error> {
+    Option::<T>::deserialize(field).map(Some)
+}
+
+/// Changes a collection: its name, summary, category, rule, order, and
+/// whether it's on Home or its library's home. One a tool keeps is changed
+/// too, and the tool puts it back at its next run.
+#[utoipa::path(
+    patch,
+    path = "/collections/{id}",
+    operation_id = "change_collection",
+    tag = "collections",
+    params(("id" = Uuid, Path, description = "The collection's id")),
+    request_body = CollectionChangeRequest,
+    responses(
+        (status = 200, description = "Changed", body = CollectionInfo),
+        (status = 400, description = "The body isn't a change", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such collection", body = ApiError),
+        (status = 422, description = "A field or the rule can't be used; `details` says where", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn change(
+    State(state): State<AppState>,
+    language: Lang,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    request: Result<Json<CollectionChangeRequest>, JsonRejection>,
+) -> Response {
+    let viewer = match manager(&state, &headers).await {
+        Ok(viewer) => viewer,
+        Err(response) => return *response,
+    };
+    let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
+    let Ok(Json(request)) = request else {
+        return ApiError::new(ErrorCode::BadRequest, "catalog.collections.notAChange").into_response();
+    };
+    let before = match state.catalog.collection(id).await {
+        Ok(Some(before)) => before,
+        Ok(None) => return ApiError::not_found().into_response(),
+        Err(err) => return internal(&err),
+    };
+    let rule = match request.rule {
+        Some(Some(rule)) => match checked_rule(&state, &rule, before.library).await {
+            Ok(rule) => Some(Some(rule)),
+            Err(response) => return *response,
+        },
+        Some(None) => Some(None),
+        None => None,
+    };
+    let change = CollectionChange {
+        title: request.title,
+        summary: request.summary,
+        category: request.category,
+        rule,
+        sort: request.sort,
+        kept_by: None,
+    };
+    let changed = match state.catalog.change_collection(id, change).await {
+        Ok(Some(changed)) => changed,
+        Ok(None) => return ApiError::not_found().into_response(),
+        Err(err) => return failed(&err),
+    };
+    if let Err(err) = pin(&state, &changed, request.on_home, request.on_library_home).await {
+        return failed(&err);
+    }
+    crate::libraries::publish(&state, changed.library);
+    answer_one(&state, language, &viewer, id, StatusCode::OK).await
+}
+
+/// Deletes a collection; its works stay. A built-in one can be made again
+/// with New collection; a box set is made again at the next match unless
+/// its library's "Make collections from TMDB" is off.
+#[utoipa::path(
+    delete,
+    path = "/collections/{id}",
+    operation_id = "remove_collection",
+    tag = "collections",
+    params(("id" = Uuid, Path, description = "The collection's id")),
+    responses(
+        (status = 204, description = "Deleted"),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such collection", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn remove(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    if let Err(response) = manager(&state, &headers).await {
+        return *response;
+    }
+    let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
+    let library = match state.catalog.collection(id).await {
+        Ok(Some(found)) => found.library,
+        Ok(None) => return ApiError::not_found().into_response(),
+        Err(err) => return internal(&err),
+    };
+    match state.catalog.remove_collection(id).await {
+        Ok(true) => {
+            crate::libraries::publish(&state, library);
+            StatusCode::NO_CONTENT.into_response()
+        }
+        Ok(false) => ApiError::not_found().into_response(),
+        Err(err) => failed(&err),
+    }
+}
+
+/// Works to add to a collection or a playlist.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct WorksRequest {
+    /// In order: at most 1,000.
+    works: Vec<Uuid>,
+}
+
+/// How many were added.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct Added {
+    added: usize,
+}
+
+/// Adds works to a collection chosen by hand, at its end, in order: those
+/// in it already stay where they are. Each must be a movie, show or
+/// episode in its library.
+#[utoipa::path(
+    post,
+    path = "/collections/{id}/works",
+    operation_id = "add_to_collection",
+    tag = "collections",
+    params(("id" = Uuid, Path, description = "The collection's id")),
+    request_body = WorksRequest,
+    responses(
+        (status = 200, description = "Added", body = Added),
+        (status = 400, description = "The body isn't works", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such collection", body = ApiError),
+        (status = 422, description = "It's smart or a box set, or a work isn't in its library", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn add_works(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    request: Result<Json<WorksRequest>, JsonRejection>,
+) -> Response {
+    if let Err(response) = manager(&state, &headers).await {
+        return *response;
+    }
+    let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
+    let Ok(Json(request)) = request else {
+        return ApiError::new(ErrorCode::BadRequest, "catalog.collections.notWorks").into_response();
+    };
+    match state.catalog.add_to_collection(id, &request.works, None).await {
+        Ok(Some(added)) => Json(Added { added }).into_response(),
+        Ok(None) => ApiError::not_found().into_response(),
+        Err(err) => failed(&err),
+    }
+}
+
+/// Takes a work out of a collection chosen by hand.
+#[utoipa::path(
+    delete,
+    path = "/collections/{id}/works/{work}",
+    operation_id = "remove_from_collection",
+    tag = "collections",
+    params(("id" = Uuid, Path, description = "The collection's id"), ("work" = Uuid, Path, description = "The work's id")),
+    responses(
+        (status = 204, description = "Taken out"),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such collection, or the work isn't in it", body = ApiError),
+        (status = 422, description = "It's smart or a box set", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn remove_work(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    ids: Result<Path<(Uuid, Uuid)>, PathRejection>,
+) -> Response {
+    if let Err(response) = manager(&state, &headers).await {
+        return *response;
+    }
+    let Ok(Path((id, work))) = ids else { return ApiError::not_found().into_response() };
+    match state.catalog.remove_from_collection(id, &[work], None).await {
+        Ok(Some(0) | None) => ApiError::not_found().into_response(),
+        Ok(Some(_)) => StatusCode::NO_CONTENT.into_response(),
+        Err(err) => failed(&err),
+    }
+}
+
+/// Where to move an entry to.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MoveRequest {
+    /// Its new place, from 0; past the end is last.
+    pub(crate) index: usize,
+}
+
+/// Moves a work to a new place in a collection chosen by hand: its own
+/// order becomes the one it lists in.
+#[utoipa::path(
+    put,
+    path = "/collections/{id}/works/{work}/position",
+    operation_id = "move_in_collection",
+    tag = "collections",
+    params(("id" = Uuid, Path, description = "The collection's id"), ("work" = Uuid, Path, description = "The work's id")),
+    request_body = MoveRequest,
+    responses(
+        (status = 204, description = "Moved"),
+        (status = 400, description = "The body isn't a place", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such collection, or the work isn't in it", body = ApiError),
+        (status = 422, description = "It's smart or a box set", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn move_work(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    ids: Result<Path<(Uuid, Uuid)>, PathRejection>,
+    request: Result<Json<MoveRequest>, JsonRejection>,
+) -> Response {
+    if let Err(response) = manager(&state, &headers).await {
+        return *response;
+    }
+    let Ok(Path((id, work))) = ids else { return ApiError::not_found().into_response() };
+    let Ok(Json(request)) = request else {
+        return ApiError::new(ErrorCode::BadRequest, "catalog.collections.notAChange").into_response();
+    };
+    match state.catalog.move_in_collection(id, work, request.index).await {
+        Ok(Some(())) => StatusCode::NO_CONTENT.into_response(),
+        Ok(None) => ApiError::not_found().into_response(),
+        Err(err) => failed(&err),
+    }
+}
+
+/// The collections a work is in, that the signed-in profile sees: for its
+/// page's "In collections" shelf.
+#[utoipa::path(
+    get,
+    path = "/works/{id}/collections",
+    operation_id = "list_work_collections",
+    tag = "collections",
+    params(("id" = Uuid, Path, description = "The work's id")),
+    responses(
+        (status = 200, description = "Its collections, by title", body = Vec<CollectionInfo>),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 404, description = "There's no such work", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn of_work(
+    State(state): State<AppState>,
+    language: Lang,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    let Some(viewer) = state.auth.viewer(&headers).await else {
+        return ApiError::unauthorized().into_response();
+    };
+    let Ok(Path(work)) = id else { return ApiError::not_found().into_response() };
+    let effective = match crate::profile_limits::seen(&state, &viewer, work).await {
+        Ok(effective) => effective,
+        Err(response) => return *response,
+    };
+    let access = effective.access;
+    let answer = async {
+        let ids = state.catalog.collections_of_work(&access, work).await?;
+        let mut collections = Vec::with_capacity(ids.len());
+        for id in ids {
+            if let Some(found) = state.catalog.collection(id).await? {
+                collections.push(found);
+            }
+        }
+        infos(&state, language, viewer.profile, &access, collections, false).await
+    };
+    match answer.await {
+        Ok(mut items) => {
+            if viewer.admin {
+                // How it's made stays on its own page.
+                for item in &mut items {
+                    item.made = None;
+                }
+            }
+            Json(items).into_response()
+        }
+        Err(err) => internal(&err),
+    }
+}
+
+/// A category's name.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CategoryRequest {
+    /// 1 to 200 characters, not another of the library's.
+    title: String,
+}
+
+/// Adds a category to a library.
+#[utoipa::path(
+    post,
+    path = "/libraries/{id}/collection-categories",
+    operation_id = "add_collection_category",
+    tag = "collections",
+    params(("id" = Uuid, Path, description = "The library's id")),
+    request_body = CategoryRequest,
+    responses(
+        (status = 201, description = "Added", body = CategoryInfo),
+        (status = 400, description = "The body isn't a category", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such library", body = ApiError),
+        (status = 422, description = "The name can't be used", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn add_category(
+    State(state): State<AppState>,
+    language: Lang,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    request: Result<Json<CategoryRequest>, JsonRejection>,
+) -> Response {
+    if let Err(response) = manager(&state, &headers).await {
+        return *response;
+    }
+    let Ok(Path(library)) = id else { return ApiError::not_found().into_response() };
+    let Ok(Json(request)) = request else {
+        return ApiError::new(ErrorCode::BadRequest, "catalog.collections.notAChange").into_response();
+    };
+    match state.catalog.add_category(library, &request.title).await {
+        Ok(Some(category)) => {
+            crate::libraries::publish(&state, library);
+            (StatusCode::CREATED, Json(category_info(category, language))).into_response()
+        }
+        Ok(None) => ApiError::not_found().into_response(),
+        Err(err) => failed(&err),
+    }
+}
+
+/// Renames a category; a built-in one is then named so in every language.
+#[utoipa::path(
+    patch,
+    path = "/collection-categories/{id}",
+    operation_id = "rename_collection_category",
+    tag = "collections",
+    params(("id" = Uuid, Path, description = "The category's id")),
+    request_body = CategoryRequest,
+    responses(
+        (status = 200, description = "Renamed", body = CategoryInfo),
+        (status = 400, description = "The body isn't a category", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such category", body = ApiError),
+        (status = 422, description = "The name can't be used", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn rename_category(
+    State(state): State<AppState>,
+    language: Lang,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    request: Result<Json<CategoryRequest>, JsonRejection>,
+) -> Response {
+    if let Err(response) = manager(&state, &headers).await {
+        return *response;
+    }
+    let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
+    let Ok(Json(request)) = request else {
+        return ApiError::new(ErrorCode::BadRequest, "catalog.collections.notAChange").into_response();
+    };
+    match state.catalog.rename_category(id, &request.title).await {
+        Ok(Some(category)) => {
+            crate::libraries::publish(&state, category.library);
+            Json(category_info(category, language)).into_response()
+        }
+        Ok(None) => ApiError::not_found().into_response(),
+        Err(err) => failed(&err),
+    }
+}
+
+/// Removes a category; its collections stay, in none.
+#[utoipa::path(
+    delete,
+    path = "/collection-categories/{id}",
+    operation_id = "remove_collection_category",
+    tag = "collections",
+    params(("id" = Uuid, Path, description = "The category's id")),
+    responses(
+        (status = 204, description = "Removed"),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such category", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn remove_category(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    if let Err(response) = manager(&state, &headers).await {
+        return *response;
+    }
+    let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
+    let library = match state.catalog.category(id).await {
+        Ok(Some(category)) => category.library,
+        Ok(None) => return ApiError::not_found().into_response(),
+        Err(err) => return internal(&err),
+    };
+    match state.catalog.remove_category(id).await {
+        Ok(true) => {
+            crate::libraries::publish(&state, library);
+            StatusCode::NO_CONTENT.into_response()
+        }
+        Ok(false) => ApiError::not_found().into_response(),
+        Err(err) => failed(&err),
+    }
+}
+
+/// A rule to count, for the editor's preview.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CountRequest {
+    #[schema(value_type = Object)]
+    rule: serde_json::Value,
+    /// The library a collection's rule is for; none for a playlist's,
+    /// which finds works in every library the profile sees.
+    #[serde(default)]
+    library: Option<Uuid>,
+    /// Count as this profile ("See it as"): administrators only.
+    #[serde(default)]
+    profile: Option<Uuid>,
+}
+
+/// What a rule finds.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct CountAnswer {
+    /// How many it finds, after its limit.
+    total: i64,
+    /// Its first eight.
+    items: Vec<WorkInfo>,
+    /// Whether part of it is about the person looking.
+    for_whoever_is_looking: bool,
+}
+
+/// Counts what a rule finds, for the editor's preview: for the signed-in
+/// profile, or for another an administrator names, with its limits as
+/// always, and its first works. The rule is checked as it would be saved:
+/// labels only for administrators and an account's main profile, a
+/// collection's only by administrators.
+#[utoipa::path(
+    post,
+    path = "/rules/count",
+    operation_id = "count_rule",
+    tag = "collections",
+    request_body = CountRequest,
+    responses(
+        (status = 200, description = "What it finds", body = CountAnswer),
+        (status = 400, description = "The body isn't a rule to count", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "A collection's rule, or another profile, from someone not an administrator", body = ApiError),
+        (status = 404, description = "There's no such library or profile", body = ApiError),
+        (status = 422, description = "The rule can't be used; `details` says where", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn count(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    request: Result<Json<CountRequest>, JsonRejection>,
+) -> Response {
+    let Some(viewer) = state.auth.viewer(&headers).await else {
+        return ApiError::unauthorized().into_response();
+    };
+    let Ok(Json(request)) = request else {
+        return ApiError::new(ErrorCode::BadRequest, "catalog.rules.notARule").into_response();
+    };
+    if (request.library.is_some() || request.profile.is_some()) && !viewer.admin {
+        return ApiError::new(ErrorCode::Forbidden, "errors.adminsOnly").into_response();
+    }
+    let rule = match SmartRule::parse(&request.rule) {
+        Ok(rule) => rule,
+        Err(problem) => return rule_problem(&problem),
+    };
+    let labels = match crate::profile_limits::sees_labels(&state, &viewer).await {
+        Ok(labels) => labels,
+        Err(response) => return *response,
+    };
+    // Whose count: the asker's, or the profile named.
+    let (profile, access) = match request.profile.filter(|p| *p != viewer.profile) {
+        Some(other) => match state.accounts.household_profile(other).await {
+            Ok(Some(found)) => match state.seer.effective(found.id, found.role.is_admin()).await {
+                Ok(effective) => (found.id, effective.access),
+                Err(err) => {
+                    tracing::error!("a profile's limits can't be read: {err}");
+                    return ApiError::new(ErrorCode::Internal, "limits.unreadable").into_response();
+                }
+            },
+            Ok(None) => return ApiError::not_found().into_response(),
+            Err(err) => {
+                tracing::error!("a profile can't be read: {err}");
+                return ApiError::new(ErrorCode::Internal, "errors.internal").into_response();
+            }
+        },
+        None => match crate::profile_limits::effective(&state, &viewer).await {
+            Ok(effective) => (viewer.profile, effective.access),
+            Err(response) => return *response,
+        },
+    };
+    let scope = match request.library {
+        Some(library) => {
+            match state.catalog.library(library).await {
+                Ok(Some(_)) => {}
+                Ok(None) => return ApiError::not_found().into_response(),
+                Err(err) => return internal(&err),
+            }
+            catalog::RuleScope::Library(library)
+        }
+        None => catalog::RuleScope::Everywhere,
+    };
+    if let Err(err) = state.catalog.check_rule(&access, &rule, scope, labels).await {
+        return failed(&err);
+    }
+    let answer = async {
+        let found = state.catalog.evaluate_rule(&access, profile, &rule, scope, 0, PREVIEW_WORKS).await?;
+        let ids: Vec<Uuid> = found.items.iter().map(|w| w.id).collect();
+        let items = in_order(&state, profile, &access, &ids).await?;
+        Ok::<_, CatalogError>(CountAnswer { total: found.total, items, for_whoever_is_looking: rule.for_the_viewer() })
+    };
+    match answer.await {
+        Ok(answer) => Json(answer).into_response(),
+        Err(err) => failed(&err),
+    }
+}
+
+/// A place's rows, in order.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct RowList {
+    /// Its collections, in their rows' order, for everyone.
+    items: Vec<CollectionInfo>,
+}
+
+/// The rows of a place, in a new order.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RowsRequest {
+    /// Every collection to be a row there, in order: those left out are
+    /// taken off. At most 50.
+    collections: Vec<Uuid>,
+}
+
+async fn rows_of(state: &AppState, language: Lang, viewer: &Viewer, place: RowPlace) -> Response {
+    let answer = async {
+        let collections = state.catalog.row_collections(place).await?;
+        infos(state, language, viewer.profile, &Access::everything(), collections, true).await
+    };
+    match answer.await {
+        Ok(items) => Json(RowList { items }).into_response(),
+        Err(err) => internal(&err),
+    }
+}
+
+async fn set_rows_of(
+    state: &AppState,
+    language: Lang,
+    viewer: &Viewer,
+    place: RowPlace,
+    request: Result<Json<RowsRequest>, JsonRejection>,
+) -> Response {
+    let Ok(Json(request)) = request else {
+        return ApiError::new(ErrorCode::BadRequest, "catalog.collections.notRows").into_response();
+    };
+    match state.catalog.set_rows(place, &request.collections).await {
+        Ok(true) => {}
+        Ok(false) => return ApiError::invalid("collections", "catalog.collections.notARow").into_response(),
+        Err(err) => return failed(&err),
+    }
+    match place {
+        RowPlace::Library(library) => crate::libraries::publish(state, library),
+        RowPlace::Home => {
+            state.hub.publish(crate::events::Event::works_changed(None));
+        }
+    }
+    rows_of(state, language, viewer, place).await
+}
+
+/// The collections on Home's rows, in order, for administrators arranging
+/// them. Continue Watching, My List and Live TV now always come first.
+#[utoipa::path(
+    get,
+    path = "/rows/home",
+    operation_id = "get_home_rows",
+    tag = "collections",
+    responses(
+        (status = 200, description = "Home's rows", body = RowList),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn home_rows(State(state): State<AppState>, language: Lang, headers: HeaderMap) -> Response {
+    match manager(&state, &headers).await {
+        Ok(viewer) => rows_of(&state, language, &viewer, RowPlace::Home).await,
+        Err(response) => *response,
+    }
+}
+
+/// Puts collections on Home's rows in this order, taking off the rest:
+/// the same for everyone.
+#[utoipa::path(
+    put,
+    path = "/rows/home",
+    operation_id = "set_home_rows",
+    tag = "collections",
+    request_body = RowsRequest,
+    responses(
+        (status = 200, description = "Arranged", body = RowList),
+        (status = 400, description = "The body isn't rows", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 422, description = "A collection isn't there, or is there twice", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn set_home_rows(
+    State(state): State<AppState>,
+    language: Lang,
+    headers: HeaderMap,
+    request: Result<Json<RowsRequest>, JsonRejection>,
+) -> Response {
+    match manager(&state, &headers).await {
+        Ok(viewer) => set_rows_of(&state, language, &viewer, RowPlace::Home, request).await,
+        Err(response) => *response,
+    }
+}
+
+/// The collections on a library's home, in order, for administrators
+/// arranging them.
+#[utoipa::path(
+    get,
+    path = "/libraries/{id}/rows",
+    operation_id = "get_library_rows",
+    tag = "collections",
+    params(("id" = Uuid, Path, description = "The library's id")),
+    responses(
+        (status = 200, description = "The library's rows", body = RowList),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such library", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn library_rows(
+    State(state): State<AppState>,
+    language: Lang,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    let viewer = match manager(&state, &headers).await {
+        Ok(viewer) => viewer,
+        Err(response) => return *response,
+    };
+    let Ok(Path(library)) = id else { return ApiError::not_found().into_response() };
+    match state.catalog.library(library).await {
+        Ok(Some(_)) => rows_of(&state, language, &viewer, RowPlace::Library(library)).await,
+        Ok(None) => ApiError::not_found().into_response(),
+        Err(err) => internal(&err),
+    }
+}
+
+/// Puts the library's collections on its home in this order, taking off
+/// the rest.
+#[utoipa::path(
+    put,
+    path = "/libraries/{id}/rows",
+    operation_id = "set_library_rows",
+    tag = "collections",
+    params(("id" = Uuid, Path, description = "The library's id")),
+    request_body = RowsRequest,
+    responses(
+        (status = 200, description = "Arranged", body = RowList),
+        (status = 400, description = "The body isn't rows", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such library", body = ApiError),
+        (status = 422, description = "A collection isn't the library's, or is there twice", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn set_library_rows(
+    State(state): State<AppState>,
+    language: Lang,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    request: Result<Json<RowsRequest>, JsonRejection>,
+) -> Response {
+    let viewer = match manager(&state, &headers).await {
+        Ok(viewer) => viewer,
+        Err(response) => return *response,
+    };
+    let Ok(Path(library)) = id else { return ApiError::not_found().into_response() };
+    match state.catalog.library(library).await {
+        Ok(Some(_)) => set_rows_of(&state, language, &viewer, RowPlace::Library(library), request).await,
+        Ok(None) => ApiError::not_found().into_response(),
+        Err(err) => internal(&err),
+    }
+}
+
+/// Each collection's first works for a row, as `access` sees them: by
+/// collection.
+pub(crate) async fn row_works(
+    state: &AppState,
+    profile: Uuid,
+    access: &Access,
+    collections: &[Collection],
+    at_most: u32,
+) -> Result<HashMap<Uuid, Vec<Uuid>>, CatalogError> {
+    let counts = state.catalog.collection_counts(access, profile, collections, at_most).await?;
+    Ok(counts.into_iter().map(|(id, (_, works))| (id, works)).collect())
+}

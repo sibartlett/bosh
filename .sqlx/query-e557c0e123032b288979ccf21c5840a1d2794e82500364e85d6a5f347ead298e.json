@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT CAST(IFNULL(MAX(position), 0) AS REAL) AS \"p!: f64\" FROM playlist_entries WHERE playlist_id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "p!: f64",
+        "ordinal": 0,
+        "type_info": "Float",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e557c0e123032b288979ccf21c5840a1d2794e82500364e85d6a5f347ead298e"
+}

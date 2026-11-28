@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE collection_works SET position = ?3 WHERE collection_id = ?1 AND work_id = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "ce1bed8be50fe9351e7b286545bf5b2eb43532a07ec15bd9e2732a6948c4d244"
+}

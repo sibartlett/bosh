@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT profile_id AS \"p!: Uuid\" FROM playlists WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "p!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "playlists",
+            "name": "profile_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "75d36573331134b1cd1682351441de68c78c1c3614e4efd68e2f8320899d9554"
+}

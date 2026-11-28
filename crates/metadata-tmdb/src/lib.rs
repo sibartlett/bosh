@@ -548,6 +548,16 @@ struct TmdbMovie {
     release_dates: Option<ReleaseDates>,
     #[serde(default)]
     images: Option<Images>,
+    #[serde(default)]
+    belongs_to_collection: Option<Collection>,
+}
+
+/// The collection a movie belongs to (a box set).
+#[derive(Deserialize)]
+struct Collection {
+    id: u64,
+    #[serde(default)]
+    name: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -827,6 +837,10 @@ impl TmdbMovie {
             pictures,
             content_ratings: self.release_dates.map(ReleaseDates::into_ratings).unwrap_or_default(),
             credits: self.credits.map(Credits::into_credits).unwrap_or_default(),
+            collection: self.belongs_to_collection.and_then(|c| {
+                let name = c.name.as_deref().and_then(|n| bounded(n, TEXT_AT_MOST))?;
+                Some((c.id.to_string(), name))
+            }),
         }
     }
 }

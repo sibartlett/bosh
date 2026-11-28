@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.id AS \"id!: Uuid\" FROM works w\n                       WHERE w.kind = ?1 AND EXISTS (SELECT 1 FROM collection_works cw\n                                                     WHERE cw.work_id IN (w.id, w.root_id)\n                                                       AND cw.collection_id IN (SELECT unhex(value) FROM json_each(?2)))",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "b41121c313ee18633cdb34c94fb53c2b152c483c916b00c1f733c2d553fa84a1"
+}

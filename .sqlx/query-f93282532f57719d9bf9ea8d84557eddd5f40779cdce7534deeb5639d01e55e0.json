@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM search_names WHERE kind = 'collection' AND id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "f93282532f57719d9bf9ea8d84557eddd5f40779cdce7534deeb5639d01e55e0"
+}

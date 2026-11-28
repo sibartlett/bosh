@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE collections SET title = ?2, sort_title = ?3,\n                                        renamed = renamed OR builtin IS NULL OR title != ?2 OR renamed\n                 WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "7ce38b1c8212ef78ccfbb675f58acaf2ec7cab2e5b9f8c59293cebecee4e3e91"
+}

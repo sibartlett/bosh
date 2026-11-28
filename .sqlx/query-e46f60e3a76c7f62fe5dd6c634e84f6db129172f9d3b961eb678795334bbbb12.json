@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO work_box_sets (work_id, provider, value, title) VALUES (?1, ?2, ?3, ?4)\n                 ON CONFLICT (work_id, provider) DO UPDATE SET value = excluded.value, title = excluded.title",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "e46f60e3a76c7f62fe5dd6c634e84f6db129172f9d3b961eb678795334bbbb12"
+}

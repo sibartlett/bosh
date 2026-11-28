@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO collections (id, library_id, category_id, builtin, title, sort_title, kind, rule, sort,\n                                              home_position, library_position, created, seq)\n                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'smart', ?7, 'custom',\n                             CASE WHEN ?8 THEN (SELECT IFNULL(MAX(home_position), 0) + 1 FROM collections) END,\n                             CASE WHEN ?9 THEN (SELECT IFNULL(MAX(library_position), 0) + 1 FROM collections\n                                                WHERE library_id = ?2) END, ?10, ?11)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 11
+    },
+    "nullable": []
+  },
+  "hash": "20d42d9d312e6a422db06a926091a75eae44edc33cbbb361d10618981c6e26ec"
+}
