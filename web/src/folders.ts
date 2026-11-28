@@ -50,25 +50,16 @@ const SEASON_FOLDER = /^(?:(?:season|series|staffel|saison|temporada|stagione)[ 
 /**
  * A show's folder, from one of its files' whole paths: the first folder
  * in the file's location, unless that's a season's (the location is the
- * show), as the scanner names it. Without the locations, the file's
- * folder, out of a season's; none for a bare file name.
+ * show), as the scanner names it. None until the file's location is
+ * known: a guess from the path alone could name another folder.
  */
 export function showFolder(path: string, folders: readonly Folder[]): string | null {
-  const sep = path.includes("/") ? "/" : "\\";
   const folder = folderOf(path, folders);
-  if (folder) {
-    const root = folder.root.replace(/[\\/]+$/, "");
-    const [first, ...rest] = path.slice(root.length).split(/[\\/]/).filter(Boolean);
-    // A file straight in the location, or in a season's folder there: the location is the show.
-    if (first && rest.length > 0 && !SEASON_FOLDER.test(first.trim())) return `${root}${sep}${first}`;
-    // A drive's root keeps its separator: `D:` alone is somewhere else.
-    return !root || root.endsWith(":") ? `${root}${sep}` : root;
-  }
-  // Without the locations: the file's folder, out of a season's folder
-  // it's in or one level under (`Season 1/Extras/`); folders higher up
-  // are the show's or above it, whatever they're called.
-  const dirs = path.split(/[\\/]/).slice(0, -1);
-  const season = [dirs.length - 1, dirs.length - 2].find((i) => i > 0 && SEASON_FOLDER.test((dirs[i] ?? "").trim())) ?? -1;
-  const kept = season > 0 ? dirs.slice(0, season) : dirs;
-  return kept.length > 0 ? kept.join(sep) || sep : null;
+  if (!folder) return null;
+  const sep = path.includes("/") ? "/" : "\\";
+  const root = folder.root.replace(/[\\/]+$/, "");
+  const [first, ...rest] = path.slice(root.length).split(/[\\/]/).filter(Boolean);
+  if (first && rest.length > 0 && !SEASON_FOLDER.test(first.trim())) return `${root}${sep}${first}`;
+  // A drive's root keeps its separator: `D:` alone is somewhere else.
+  return !root || root.endsWith(":") ? `${root}${sep}` : root;
 }
