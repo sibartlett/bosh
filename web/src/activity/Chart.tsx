@@ -179,7 +179,9 @@ export function ChartCard(props: ChartProps) {
   const all = [...(props.stacks ?? []), ...(props.area ? [props.area] : []), ...(props.line ? [props.line] : [])];
   const tipRows = (i: number) => {
     const rows = all.map((s) => ({ name: s.name, key: s.key, value: s.values[i] }));
-    const total = props.stacks && props.stacks.length > 1 ? props.stacks.reduce((sum, s) => sum + (s.values[i] ?? 0), 0) : null;
+    // No total where no stack has a value: not 0, which would read as nothing.
+    const known = props.stacks && props.stacks.length > 1 && props.stacks.some((s) => s.values[i] != null);
+    const total = known ? (props.stacks ?? []).reduce((sum, s) => sum + (s.values[i] ?? 0), 0) : null;
     return { rows, total };
   };
   const tipText = (i: number) => {

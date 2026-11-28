@@ -286,7 +286,7 @@ function Charts({ data, range, disks, disksError }: { data: DashboardData; range
                 {countedFrom && (
                   <>
                     {" "}
-                    <Trans t={t} i18nKey="dashboard.network.since" values={{ when: countedWhen }} components={b} />
+                    <Trans t={t} i18nKey={range === "24h" ? "dashboard.network.sinceHour" : "dashboard.network.sinceDay"} values={{ when: countedWhen }} components={b} />
                   </>
                 )}
               </>

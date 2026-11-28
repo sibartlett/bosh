@@ -289,7 +289,14 @@ test("the network says what was sent at home and away, and who Bosh is sending t
   // 19 hours of 1 GB, one of 40 MB, and the busiest's 12 GB: 31 GB, 3 of it away.
   expect(network.textContent).toMatch(/Busiest at .+: 12\sGB sent\. 10% of everything sent went away from home\./);
   // The first hours weren't counted: said, so their missing columns aren't read as nothing sent.
-  expect(network.textContent).toMatch(/Counting began at .+\./);
+  const began = new Date(day24()[3]?.start ?? "").toLocaleTimeString("en-US", { hour: "numeric" });
+  expect(network.textContent).toContain(`Counting began at ${began}.`);
+  // An hour before counting: no total, which would read as nothing sent.
+  const netPlot = within(network).getByRole("group", { name: /Use the left and right arrows/ });
+  fireEvent.focus(netPlot);
+  fireEvent.keyDown(netPlot, { key: "Home" });
+  await waitFor(() => expect(netPlot.textContent).toMatch(/At home: –, Away from home: –/));
+  expect(netPlot.textContent).not.toMatch(/Total/);
   for (const key of ["At home", "Away from home"]) expect(within(network).getAllByText(key).length).toBeGreaterThan(0);
   expect(within(network).getAllByRole("row")).toHaveLength(25);
   // A quiet hour beside the busy one keeps its own unit, not 0.0 GB.
@@ -342,6 +349,28 @@ test("hours Bosh wasn't running aren't blamed on counting", async () => {
   const network = await screen.findByRole("region", { name: "The network" });
   await waitFor(() => expect(network.textContent).toMatch(/Busiest at/));
   expect(network.textContent).not.toMatch(/Counting began/);
+});
+
+test("over days, counting began on a day", async () => {
+  signedIn({
+    "GET /api/v1/activity/dashboard": (_, url) => {
+      const day = 24 * hour;
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const buckets = Array.from({ length: 7 }, (_, i) => ({
+        start: new Date(today.getTime() - (6 - i) * day).toISOString(),
+        plays: { direct: 1, streamed: 0, video: 0 },
+        video_conversions: 0,
+        cpu_computer: 10,
+        sent_home: i < 2 ? undefined : 2e9,
+        sent_away: i < 2 ? undefined : 1e8,
+      }));
+      return { status: 200, body: { range: url.searchParams.get("range") ?? "7d", buckets, minutes_at_limit: 0 } };
+    },
+  });
+  start("/activity/dashboard?range=7d");
+  const network = await screen.findByRole("region", { name: "The network" });
+  await waitFor(() => expect(network.textContent).toMatch(/Counting began on \w+day, .+\./));
 });
 
 test("who Bosh is sending to stays under an as-of line when a later ask fails", async () => {
