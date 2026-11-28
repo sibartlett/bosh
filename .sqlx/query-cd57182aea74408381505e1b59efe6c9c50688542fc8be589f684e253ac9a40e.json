@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT p.start, p.stop, p.title, p.subtitle, p.description, p.categories, p.season, p.episode,\n                      p.year, p.new, p.live, p.rating, p.work_id AS \"work: Uuid\"\n               FROM live_channels c JOIN live_programs p ON p.guide = c.guide AND p.channel = c.guide_channel\n               WHERE c.id = ?1 AND p.stop > ?2 AND p.start < ?3\n               ORDER BY p.start LIMIT 500",
+  "query": "SELECT p.start, p.stop, p.title, p.subtitle, p.description, p.categories, p.season, p.episode,\n                      p.year, p.new, p.live, p.rating, p.episode_id, p.work_id AS \"work: Uuid\"\n               FROM live_channels c JOIN live_programs p ON p.guide = c.guide AND p.channel = c.guide_channel\n               WHERE c.id = ?1 AND p.stop > ?2 AND p.start < ?3\n               ORDER BY p.start LIMIT 500",
   "describe": {
     "columns": [
       {
@@ -136,8 +136,19 @@
         }
       },
       {
-        "name": "work: Uuid",
+        "name": "episode_id",
         "ordinal": 12,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_programs",
+            "name": "episode_id"
+          }
+        }
+      },
+      {
+        "name": "work: Uuid",
+        "ordinal": 13,
         "type_info": "Blob",
         "origin": {
           "Table": {
@@ -163,8 +174,9 @@
       false,
       false,
       true,
+      true,
       true
     ]
   },
-  "hash": "deff488934724c4586f3025a5adbc11344465a64e6c4407940cbad23cc09d023"
+  "hash": "cd57182aea74408381505e1b59efe6c9c50688542fc8be589f684e253ac9a40e"
 }

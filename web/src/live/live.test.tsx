@@ -528,3 +528,54 @@ test("a profile whose groups share none with its main profile's is told it has n
   expect(await screen.findByText("Mila has no Live TV now.")).toBeTruthy();
   expect(screen.getByText("No Live TV.")).toBeTruthy();
 });
+
+test("the recordings folder is saved beside the pause buffer, and an empty one is the default", async () => {
+  const sent = signedIn({
+    "GET /api/v1/live/providers": () => ({ status: 200, body: { items: [provider()] } }),
+    "GET /api/v1/live/settings": () => ({ status: 200, body: { days_ahead: 7, buffer_minutes: 5, buffer_megabytes: 4096, jellyfin_channels: "all", recordings_folder: "/data/recordings" } }),
+    "PUT /api/v1/live/settings": (body) => ({
+      status: 200,
+      body: { days_ahead: 7, buffer_minutes: 5, buffer_megabytes: 4096, jellyfin_channels: "all", recordings_folder: "/volume1/Recordings", ...(body as object) },
+    }),
+  });
+  start("/settings/live-tv");
+  const folder = await screen.findByRole("textbox", { name: "Recordings folder" });
+  expect(folder).toHaveProperty("value", "/data/recordings");
+  expect(screen.queryByText(/Recording: the recordings folder/)).toBeNull();
+  await userEvent.clear(folder);
+  await userEvent.type(folder, "  /volume1/Recordings ");
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(sent.filter((s) => s.route === "PUT /api/v1/live/settings").map((s) => s.body)).toEqual([{ recordings_folder: "/volume1/Recordings" }]));
+  expect(await screen.findByText("Saved. Recordings are written to /volume1/Recordings.")).toBeTruthy();
+});
+
+test("a recordings folder the server refuses says why, under the field", async () => {
+  signedIn({
+    "GET /api/v1/live/providers": () => ({ status: 200, body: { items: [provider()] } }),
+    "GET /api/v1/live/settings": () => ({ status: 200, body: { days_ahead: 7, buffer_minutes: 5, buffer_megabytes: 4096, jellyfin_channels: "all", recordings_folder: "/data/recordings" } }),
+    "PUT /api/v1/live/settings": () => ({
+      status: 422,
+      body: { code: "invalid", message: "Check the fields.", details: { fields: { recordings_folder: "It must be a full path." } } },
+    }),
+  });
+  start("/settings/live-tv");
+  const folder = await screen.findByRole("textbox", { name: "Recordings folder" });
+  await userEvent.clear(folder);
+  await userEvent.type(folder, "relative");
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(await screen.findByText("It must be a full path.")).toBeTruthy();
+});
+
+test("which channels Jellyfin apps list is chosen in Settings → Live TV", async () => {
+  const sent = signedIn({
+    "GET /api/v1/live/providers": () => ({ status: 200, body: { items: [provider()] } }),
+    "PUT /api/v1/live/settings": (body) => ({ status: 200, body: { days_ahead: 7, buffer_minutes: 5, buffer_megabytes: 4096, recordings_folder: "/r", jellyfin_channels: "all", ...(body as object) } }),
+  });
+  start("/settings/live-tv");
+  const every = await screen.findByRole("radio", { name: "Every channel the profile may watch" });
+  expect(every).toHaveProperty("checked", true);
+  await userEvent.click(screen.getByRole("radio", { name: "Only its Favorites and pinned groups" }));
+  await waitFor(() => expect(sent.filter((s) => s.route === "PUT /api/v1/live/settings").map((s) => s.body)).toEqual([{ jellyfin_channels: "favorites_and_pins" }]));
+  expect(await screen.findByText("Saved. Jellyfin apps list only a profile’s Favorites and pinned groups.")).toBeTruthy();
+  expect(screen.getByRole("radio", { name: "Only its Favorites and pinned groups" })).toHaveProperty("checked", true);
+});

@@ -23126,7 +23126,8 @@
           "title",
           "categories",
           "new",
-          "live"
+          "live",
+          "movie"
         ],
         "properties": {
           "categories": {
@@ -23150,6 +23151,10 @@
           },
           "live": {
             "type": "boolean"
+          },
+          "movie": {
+            "type": "boolean",
+            "description": "Whether it's a movie, as recording rules count one: by its\ncategories, or a Schedules Direct movie's id."
           },
           "new": {
             "type": "boolean"

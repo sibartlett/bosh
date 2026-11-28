@@ -1,6 +1,6 @@
 // Live TV (phase 3, designed ahead of it): the guide, the channel grid, a
 // program's detail, the live player with its pause buffer, recordings
-// (the schedule with its conflicts, and the rules), and the states: no
+// (the schedule with its conflicts, what was recorded, and the rules), and the states: no
 // providers yet, a channel offline, a guide that has run out, a profile
 // limited to some groups. Settings → Live TV is live-admin.js.
 // Loaded after index.html's script and the other feature scripts; uses
@@ -10,7 +10,7 @@
 //         #live/day-<n>              the guide on another day (0 to 6)
 //         #live/channels             what's on now, for zapping
 //         #live/program/<id>         a program's detail, over the guide
-//         #live/recordings[/rules]   the schedule, or the rules
+//         #live/recordings[/recorded|/rules]  the schedule, what was recorded, or the rules
 //         #live/rule/<id|new-<program>|series-<program>>  a rule's editor
 //         #live/watch/<channel>[/state-<name>]           the live player
 (() => {
@@ -313,6 +313,14 @@
     { id: 'r-lasso', kind: 'series', title: 'Ted Lasso', work: 'show-ted-lasso', episodes: 'all', channel: 'pilot', before: 0, after: 0, keep: 'latest', keepN: 5, priority: 'low', by: 'priya', library: 'TV Shows' },
     { id: 'r-football', kind: 'program', title: 'Football: Rovers v Albion', channel: 'field1', before: 5, after: 30, keep: 'watched', priority: 'high', by: 'alex', library: 'TV Shows' },
     { id: 'r-beast', kind: 'movie', title: 'Heart of the Beast', work: 'film-6808370288', channel: 'any', before: 2, after: 10, keep: 'all', priority: 'normal', by: 'simon', library: 'Movies' },
+  ];
+  // What ended in the last 30 days: recorded (a copy of its work now), missed or failed, the latest first. Days back from today.
+  const RECORDED = [
+    { id: 'd-silo-6', title: 'Silo', line: 'S2 E6 · Barricades', ch: 'drama', d: -1, at: 1260, len: 60, state: 'recorded', size: '2.4 GB', href: '#title/show-silo/season-2/episode-6', by: 'simon' },
+    { id: 'd-harbor', title: 'Harbor Patrol', line: 'S3 E7 · Undertow', ch: 'kbsh', d: -1, at: 1200, len: 60, state: 'recorded', size: '1.9 GB', gaps: true, by: 'simon' },
+    { id: 'd-desk', title: 'The Night Desk', line: 'S1 E2 · Deadline', ch: 'drama', d: -2, at: 1080, len: 60, state: 'missed', why: 'No connection was free when it started.', by: 'simon' },
+    { id: 'd-football', title: 'Football: Rovers v Town', line: 'Premier Cup', ch: 'field1', d: -3, at: 1140, len: 120, state: 'recorded', size: '5.2 GB', by: 'alex' },
+    { id: 'd-beast', title: 'Night Train', line: '2019', ch: 'cin1', d: -4, at: 1290, len: 110, state: 'failed', why: 'The recordings folder can’t be written to.', by: 'simon' },
   ];
   const ruleById = id => RULES.find(r => r.id === id);
   const PRI = { low: 'Low', normal: 'Normal', high: 'High' };
@@ -867,8 +875,9 @@
     const all = scheduled();
     const vis = all.filter(x => seesRule(x.r));
     const k = conflict();
-    const tabs = `<nav class="section-links lv-subtabs" aria-label="Recordings"><a href="#live/recordings"${sub ? '' : ' aria-current="page"'}>Coming up<small>${vis.length}</small></a><a href="#live/recordings/rules"${sub === 'rules' ? ' aria-current="page"' : ''}>Rules<small>${RULES.filter(seesRule).length}</small></a></nav>`;
+    const tabs = `<nav class="section-links lv-subtabs" aria-label="Recordings"><a href="#live/recordings"${sub ? '' : ' aria-current="page"'}>Coming up<small>${vis.length}</small></a><a href="#live/recordings/recorded"${sub === 'recorded' ? ' aria-current="page"' : ''}>Recorded<small>${RECORDED.filter(x => seesRule({ by: x.by })).length}</small></a><a href="#live/recordings/rules"${sub === 'rules' ? ' aria-current="page"' : ''}>Rules<small>${RULES.filter(seesRule).length}</small></a></nav>`;
     if (sub === 'rules') return `${head('recordings')}${tabs}${rulesList()}`;
+    if (sub === 'recorded') return `${head('recordings')}${tabs}${S.flash ? `<p class="lv-notice good" role="status">${icon('check')}<span>${S.flash}</span></p>` : ''}${recordedList()}`;
     const days = [...new Set(vis.map(x => x.d))];
     const row = x => {
       const { p, r, c } = x, wk = workOf(p);
@@ -904,6 +913,26 @@
         <a class="lv-fix" href="#settings/live-tv"><strong>${mock.admin ? 'Add a connection' : 'Ask for another connection'}</strong><small>${mock.admin ? 'A second provider for these channels, or a bigger plan with Northwind.' : 'An administrator can add a provider.'}</small></a>
       </div>` : `<p class="lv-clash-label">${mock.admin ? '' : 'It isn’t yours to change: ask whoever made the rule.'}</p>`}
     </section>`;
+  }
+  // What ended: a row each with its time, the channel's plate, what it is (a link to its work once recorded), how it went, and Delete.
+  function recordedList() {
+    const list = RECORDED.filter(x => seesRule({ by: x.by }));
+    if (!list.length) return `<div class="empty-state">${icon('rec')}<h2>Nothing recorded yet</h2><p>What your rules record shows here once it ends, and plays from its work’s page like any copy. Recordings are kept here for 30 days.</p></div>`;
+    const dayOf = d => d === -1 ? 'Yesterday' : new Date(Date.now() + d * 864e5).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+    const days = [...new Set(list.map(x => x.d))];
+    const row = x => {
+      const c = chById(x.ch);
+      const state = x.state === 'recorded' ? `<span class="lv-done">${icon('check')}${x.gaps ? 'Recorded, with gaps' : 'Recorded'}</span><small>${x.size}</small>` : `<span class="lv-failed">${icon('alert')}${x.state === 'missed' ? 'Missed' : 'Failed'}</span><small>${esc(x.why)}</small>`;
+      const title = `<strong>${esc(x.title)}</strong>`;
+      return `<li class="lv-srow${x.state === 'recorded' ? '' : ' is-missed'}">
+        <span class="lv-stime"><strong>${clock(x.at)}</strong><small>to ${clock(x.at + x.len)}</small></span>
+        <span class="lv-sart">${logo(c, 'is-plate')}</span>
+        <span class="lv-swhat">${x.state === 'recorded' && x.href ? `<a href="${x.href}">${title}</a>` : title}<small>${[esc(x.line), esc(chLabel(c)), mock.admin && x.by !== mock.profile.id ? `${esc(nameOf(x.by))}’s` : ''].filter(Boolean).join(' · ')}</small></span>
+        <span class="lv-sstate">${state}</span>
+        <span class="lv-srow-acts"><button type="button" class="lv-btn quiet" data-lv-delete-rec="${x.id}">Delete<span class="sr-only">: ${esc(x.title)}</span></button></span></li>`;
+    };
+    return `${days.map(d => `<section class="lv-sday" aria-labelledby="rd-${-d}"><h2 id="rd-${-d}">${dayOf(d)}</h2><ul class="lv-slist">${list.filter(x => x.d === d).map(row).join('')}</ul></section>`).join('')}
+      <p class="lv-guide-foot">Recordings go into your libraries, on their episode or movie. ${mock.admin ? 'Members see their own here.' : 'Other people’s recordings aren’t listed.'}</p>`;
   }
   function rulesList() {
     const list = RULES.filter(seesRule);
@@ -1265,6 +1294,9 @@
     const un = t.closest('[data-lv-unrecord]'); if (un) { const p = progById(un.dataset.lvUnrecord); delete S.recording[p.id]; programDialog(p); openDialog(); refreshUnder(); return; }
     const save = t.closest('[data-lv-save-rule]');
     if (save) { e.preventDefault(); const pid = save.dataset.program; if (pid) S.recording[pid] = dlg.querySelector('[name=lv-kind]:checked')?.value === 'series' ? 'series' : 'program'; const r = ruleById(save.dataset.lvSaveRule); if (r) { r.priority = dlg.querySelector('[name=lv-pri]:checked').value; if (r.id === 'r-lasso' && S.fixed !== 'airing') S.fixed = r.priority === 'high' ? 'priority' : null; } const fromPlayer = !lp.hidden && dlg.dataset.back?.startsWith('#live/watch/') ? dlg.dataset.back : ''; if (fromPlayer) say(r ? 'Saved the rule.' : 'Recording added.'); else S.flash = r ? `Saved the “${esc(r.title)}” rule.` : 'Recording added.'; dlg.close(); location.hash = fromPlayer || '#live/recordings'; return; }
+    // Deleting what was recorded asks first: its file and its copy go.
+    const delRec = t.closest('[data-lv-delete-rec]');
+    if (delRec) { const i = RECORDED.findIndex(x => x.id === delRec.dataset.lvDeleteRec); if (i < 0) return; const x = RECORDED[i]; if (!confirm(`Delete the recording of ${x.title}? ${x.state === 'recorded' ? 'Its file and its copy in your library go.' : 'It comes off this list.'} Its rule won’t record it again.`)) return; RECORDED.splice(i, 1); S.flash = `Deleted the recording of ${esc(x.title)}.`; route(); return; }
     const drop = t.closest('[data-lv-drop-rule]');
     // Stopping a rule asks first, in place: the button turns into the question.
     if (drop && !drop.dataset.sure) { drop.dataset.sure = '1'; drop.textContent = 'Yes, stop it: what it recorded stays'; drop.focus(); return; }
@@ -1343,6 +1375,7 @@
     <a href="#live/program/classics-0-">A program matched to nothing</a>
     <a href="#live/channels">Channels: what’s on now</a>
     <a href="#live/recordings">Recordings coming up, with a conflict</a>
+    <a href="#live/recordings/recorded">What was recorded</a>
     <a href="#live/recordings/rules">Recording rules</a>
     <a href="#live/rule/r-silo">A series rule</a>
     <hr>

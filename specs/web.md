@@ -748,7 +748,10 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
   priority, and what's coming; recorded programs play from their work's
   page like any copy.
   - **Recordings** is a Live TV tab, shown only to a profile that records,
-    with Coming up (by day, conflicts first) and Rules.
+    with Coming up (by day, conflicts first), Recorded (what ended in the
+    last 30 days, recorded, missed or failed, with Delete) and Rules. The
+    event stream's `recording_changed` and `schedule_changed` keep it, the
+    guide's marks and Record up to date.
   - A member sees their own profile's recordings and rules; another's
     shows only as "another recording" when it is a conflict's reason.
     Administrators see everyone's, with whose they are.

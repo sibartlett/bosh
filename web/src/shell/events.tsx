@@ -232,6 +232,11 @@ export function Events({ profile, children }: { profile: string; children: React
             globalThis.dispatchEvent(new CustomEvent(LIVE_ENDED_EVENT, { detail: data }));
           }
           return;
+        case "recording_changed":
+        case "schedule_changed":
+          // A recording started, ended or was deleted, or the schedule was worked out again: Recordings, the guide's marks and Record ask again.
+          void client.invalidateQueries({ queryKey: ["live", "recordings"] });
+          return;
         case "backups_changed":
           // A backup's stage, the file it made or why it failed, or the settings: Settings → Backups asks again.
           void client.invalidateQueries({ queryKey: ["settings", "backups"], exact: true });

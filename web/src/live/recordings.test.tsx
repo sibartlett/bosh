@@ -1,0 +1,439 @@
+// Live TV's recordings (specs/web.md#live-tv, "Recording"): Record and
+// Record series from a program's detail, the mark in the guide, the rule
+// dialog, Recordings with its conflicts, what was recorded and the rules,
+// what a member sees beside an administrator, and the event stream.
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { closeLive } from "../player/store";
+import { forgetShellShown } from "../shell/Shell";
+import { at, events, me, serve, start, type Handler } from "../testing";
+
+const member = { account: { id: "a", name: "Sam" }, profile: { id: "p", name: "Sam", role: "member" } };
+const HOUR = 3_600_000;
+
+const channel = (n: number, more: Record<string, unknown> = {}) => ({
+  id: `ch${n}`,
+  name: n === 101 ? "Seven" : n === 102 ? "Drama Box" : `Channel ${n}`,
+  number: String(n),
+  logo: false,
+  offline: false,
+  favorite: false,
+  group: "g1",
+  quality: "hd",
+  ...more,
+});
+
+/** Later today: Silo on 101 from the hour after next, a film on 102. */
+const tonight = (() => {
+  const d = new Date(Date.now() + 2 * HOUR);
+  d.setMinutes(0, 0, 0);
+  return d.getTime();
+})();
+const tonightTime = new Date(tonight).toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" });
+const silo = { title: "Silo", subtitle: "The Book", season: 2, episode: 7, start: tonight, stop: tonight + HOUR, categories: ["Drama"], movie: false, live: false, new: true, work: "w-silo-2-7" };
+const film = { title: "Heart of the Beast", start: tonight, stop: tonight + 2 * HOUR, categories: ["Movie"], movie: true, live: false, new: false, year: 2023 };
+const nowOn = { title: "News", start: Date.now() - 10 * 60_000, stop: Date.now() + 50 * 60_000, categories: [], movie: false, live: true, new: false };
+
+function guideRows() {
+  return {
+    rows: [
+      { channel: channel(101), programs: [nowOn, silo] },
+      { channel: channel(102), programs: [film] },
+    ],
+    total: 2,
+    next: null,
+  };
+}
+
+const libraries = [
+  { id: "lib-tv", name: "TV Shows", kind: "shows", hidden: false },
+  { id: "lib-movies", name: "Movies", kind: "movies", hidden: false },
+];
+
+const rule = (more: Record<string, unknown> = {}) => ({
+  id: "r1",
+  profile: "p",
+  library: "lib-tv",
+  kind: "program",
+  title: "Silo",
+  channel: "ch101",
+  padding_before: 0,
+  padding_after: 0,
+  keep: "all",
+  keep_latest: null,
+  priority: "normal",
+  created: 0,
+  next: tonight,
+  ...more,
+});
+
+const recording = (more: Record<string, unknown> = {}) => ({
+  id: "rec1",
+  profile: "p",
+  library: "lib-tv",
+  channel: "ch101",
+  channel_name: "Seven",
+  program_start: tonight,
+  program_stop: tonight + HOUR,
+  start: tonight,
+  stop: tonight + HOUR,
+  title: "Silo",
+  subtitle: "The Book",
+  season: 2,
+  episode: 7,
+  state: "scheduled",
+  conflicts: [],
+  incomplete: false,
+  rule: "r1",
+  ...more,
+});
+
+/** Signed in to a lineup of two channels, recording, with what's given winning. */
+function signedIn(routes: Record<string, Handler> = {}, who: unknown = me) {
+  return serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: who }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: libraries } }),
+    "GET /api/v1/server/settings": () => ({ status: 200, body: { name: "Bosh", country: "GB", language: "en" } }),
+    "GET /api/v1/live/groups": () => ({ status: 200, body: { favorites: 0, recent: 0, items: [{ id: "g1", name: "Entertainment", channels: 2, pinned: false, region: null, start_here: false }] } }),
+    "GET /api/v1/live/start": () => ({ status: 200, body: { favorites: false, recent: false, groups: [], pinned: false } }),
+    "GET /api/v1/live/guide": () => ({ status: 200, body: guideRows() }),
+    "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/live/recordings": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/accounts": () => ({
+      status: 200,
+      body: [
+        { id: "a", name: "Sam", profiles: [{ id: "p", name: "Sam" }] },
+        { id: "b", name: "Priya", profiles: [{ id: "q", name: "Priya" }] },
+      ],
+    }),
+    "GET /api/v1/works/w-silo-2-7": () => ({ status: 404, body: { code: "not_found", message: "There's nothing here." } }),
+    ...routes,
+  });
+}
+
+beforeEach(() => {
+  vi.stubGlobal("scrollTo", vi.fn());
+});
+
+afterEach(() => {
+  act(() => closeLive());
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  forgetShellShown();
+});
+
+async function openSilo() {
+  start("/live");
+  await userEvent.click(await screen.findByRole("gridcell", { name: /^Silo, S2 E7/ }));
+  return screen.findByRole("dialog", { name: "Silo" });
+}
+
+test("Record makes a rule of one for the program, then the detail says when it records, with options and Don't record", async () => {
+  let made = false;
+  const sent = signedIn({
+    "POST /api/v1/live/rules": () => {
+      made = true;
+      return { status: 201, body: rule() };
+    },
+    "GET /api/v1/live/rules": () => ({ status: 200, body: { items: made ? [rule()] : [] } }),
+    "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: made ? [recording()] : [] } }),
+    "DELETE /api/v1/live/rules/r1": () => {
+      made = false;
+      return { status: 204 };
+    },
+  });
+  const dialog = await openSilo();
+  // What the library has: the episode isn't in it.
+  expect(await within(dialog).findByText("This episode isn’t in your library yet. A recording would be its copy.")).toBeTruthy();
+  await userEvent.click(within(dialog).getByRole("button", { name: "Record" }));
+  await waitFor(() => expect(sent.find((s) => s.route === "POST /api/v1/live/rules")?.body).toEqual({ kind: "program", channel: "ch101", start: tonight, library: "lib-tv", only_this_channel: true }));
+  expect(await within(dialog).findByText(new RegExp(`^Records .* at ${tonightTime}`))).toBeTruthy();
+  expect(within(dialog).getByRole("button", { name: "Recording options" })).toBeTruthy();
+  expect(within(dialog).queryByRole("button", { name: "Record" })).toBeNull();
+  await userEvent.click(within(dialog).getByRole("button", { name: "Don’t record" }));
+  await waitFor(() => expect(sent.some((s) => s.route === "DELETE /api/v1/live/rules/r1")).toBe(true));
+  expect(await within(dialog).findByRole("button", { name: "Record" })).toBeTruthy();
+});
+
+test("Record series opens the rule dialog on the series, and New episodes only makes a new-only rule", async () => {
+  const sent = signedIn({ "POST /api/v1/live/rules": () => ({ status: 201, body: rule({ kind: "new", channel: null }) }) });
+  const dialog = await openSilo();
+  await userEvent.click(within(dialog).getByRole("button", { name: "Record series" }));
+  const editor = await screen.findByRole("dialog", { name: "Record" });
+  // Opening, focus is on the chosen kind.
+  expect(document.activeElement).toBe(within(editor).getByRole("radio", { name: "The series" }));
+  await userEvent.click(within(editor).getByRole("radio", { name: /New episodes only/ }));
+  await userEvent.selectOptions(within(editor).getByRole("combobox", { name: "End late" }), "5");
+  await userEvent.click(within(editor).getByRole("radio", { name: "Low" }));
+  await userEvent.click(within(editor).getByRole("button", { name: "Record the series" }));
+  await waitFor(() =>
+    expect(sent.find((s) => s.route === "POST /api/v1/live/rules")?.body).toEqual({
+      kind: "new",
+      channel: "ch101",
+      start: tonight,
+      library: "lib-tv",
+      only_this_channel: false,
+      padding_before: 0,
+      padding_after: 300,
+      keep: "all",
+      keep_latest: null,
+      priority: "low",
+    }),
+  );
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Record" })).toBeNull());
+  expect(await screen.findByText("Recording the series: Silo.")).toBeTruthy();
+});
+
+test("a film is recorded as a movie, into a movies library, and a matched one in the library says so", async () => {
+  const sent = signedIn({
+    "GET /api/v1/live/guide": () => ({ status: 200, body: { rows: [{ channel: channel(102), programs: [{ ...film, work: "w-beast" }] }], total: 1, next: null } }),
+    "GET /api/v1/works/w-beast": () => ({ status: 200, body: { id: "w-beast", kind: "movie", title: "Heart of the Beast", available: true, show: null } }),
+    "POST /api/v1/live/rules": () => ({ status: 201, body: rule({ title: "Heart of the Beast" }) }),
+  });
+  start("/live");
+  await userEvent.click(await screen.findByRole("gridcell", { name: /^Heart of the Beast/ }));
+  const dialog = await screen.findByRole("dialog", { name: "Heart of the Beast" });
+  expect(await within(dialog).findByText("Already in your library.")).toBeTruthy();
+  expect(within(dialog).getByRole("link", { name: "Heart of the Beast in your library" }).getAttribute("href")).toBe("/works/w-beast");
+  expect(within(dialog).queryByRole("button", { name: "Record series" })).toBeNull();
+  await userEvent.click(within(dialog).getByRole("button", { name: "Record this movie" }));
+  await waitFor(() => expect((sent.find((s) => s.route === "POST /api/v1/live/rules")?.body as { library: string }).library).toBe("lib-movies"));
+});
+
+test("the guide marks what records: a filled dot while it records, a ring when it's to come, with the words in its name", async () => {
+  signedIn({
+    "GET /api/v1/live/schedule": () => ({
+      status: 200,
+      body: { items: [recording(), recording({ id: "rec0", program_start: nowOn.start, program_stop: nowOn.stop, start: nowOn.start, stop: nowOn.stop, title: "News", state: "recording" })] },
+    }),
+  });
+  start("/live");
+  const silo = await screen.findByRole("gridcell", { name: new RegExp(`^Silo, .*Records .* at ${tonightTime}`) });
+  expect(silo.querySelector(".lv-dot.is-due")).toBeTruthy();
+  const news = await screen.findByRole("gridcell", { name: /^News, .*Recording now, until/ });
+  expect(news.querySelector(".lv-dot.is-now")).toBeTruthy();
+});
+
+test("a member who doesn't record has no Recordings tab and no Record, and its address goes back to the guide", async () => {
+  signedIn({ "GET /api/v1/live/rules": () => ({ status: 403, body: { code: "forbidden", message: "No." } }) }, member);
+  const dialog = await openSilo();
+  expect(within(dialog).queryByRole("button", { name: "Record" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Recordings" })).toBeNull();
+  await userEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+  cleanup();
+  forgetShellShown();
+  signedIn({ "GET /api/v1/live/rules": () => ({ status: 403, body: { code: "forbidden", message: "No." } }) }, member);
+  start("/live/recordings");
+  await waitFor(() => expect(at.current).toBe("/live"));
+});
+
+test("Coming up puts a conflict first: what will be missed, what took it (another's only as another recording), and raising the priority", async () => {
+  const missed = recording({
+    id: "rec2",
+    title: "The Night Desk",
+    subtitle: null,
+    season: 1,
+    episode: 5,
+    channel: "ch102",
+    channel_name: "Drama Box",
+    rule: "r2",
+    state: "conflict",
+    reason: "conflict",
+    conflicts: [
+      { recording: "rec1", title: "Silo", channel_name: "Seven", yours: true },
+      { recording: null, title: null, channel_name: null, yours: false },
+    ],
+  });
+  let priority = "normal";
+  const sent = signedIn(
+    {
+      "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [rule(), rule({ id: "r2", title: "The Night Desk", kind: "series", channel: "ch102", priority })] } }),
+      "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: [recording(), missed] } }),
+      "PATCH /api/v1/live/rules/r2": (body) => {
+        priority = (body as { priority: string }).priority;
+        return { status: 200, body: rule({ id: "r2", title: "The Night Desk", kind: "series", priority }) };
+      },
+    },
+    member,
+  );
+  start("/live/recordings");
+  const clash = await screen.findByRole("region", { name: /The Night Desk will be missed/ });
+  expect(within(clash).getByText("Another recording")).toBeTruthy();
+  expect(within(clash).getByText(/Another profile’s recording/)).toBeTruthy();
+  expect(within(clash).getByText(/Another recording took the connection it needed/)).toBeTruthy();
+  // A member can't add a connection: they ask.
+  expect(within(clash).queryByRole("link", { name: /Add a connection/ })).toBeNull();
+  expect(within(clash).getByText("Ask for another connection")).toBeTruthy();
+  await userEvent.click(within(clash).getByRole("button", { name: /Raise The Night Desk’s priority/ }));
+  await waitFor(() => expect(sent.find((s) => s.route === "PATCH /api/v1/live/rules/r2")?.body).toEqual({ priority: "high" }));
+  expect(await screen.findByText("The Night Desk is high priority now.", { selector: ".lv-notice span" })).toBeTruthy();
+  // Undo puts the old priority back.
+  await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(sent.filter((s) => s.route === "PATCH /api/v1/live/rules/r2").map((s) => s.body)).toEqual([{ priority: "high" }, { priority: "normal" }]));
+  expect(await screen.findByText("The Night Desk is back to normal priority.", { selector: ".lv-notice span" })).toBeTruthy();
+  // The schedule, by day, with the one to come marked by a ring.
+  const rows = screen.getAllByRole("listitem").filter((li) => li.classList.contains("lv-srow"));
+  expect(rows.map((r) => within(r).getByText(/Silo|The Night Desk/, { selector: "strong" }).textContent)).toEqual(["Silo", "The Night Desk"]);
+  expect(within(rows[0]!).getByText("Scheduled")).toBeTruthy();
+  expect(within(rows[1]!).getByText(/Will be missed/)).toBeTruthy();
+  // Its airing points back to the conflict, which it opens and focuses.
+  await userEvent.click(within(rows[1]!).getByRole("button", { name: /see above/ }));
+  await waitFor(() => expect(document.activeElement).toBe(clash));
+  expect(within(clash).getByRole("button", { name: /The Night Desk will be missed · 3 ways to fix/ }).getAttribute("aria-expanded")).toBe("true");
+});
+
+test("an administrator sees everyone's recordings and rules, with whose they are, and may add a connection", async () => {
+  const theirs = recording({ id: "rec3", profile: "q", rule: "r3", title: "Ted Lasso", state: "conflict", reason: "conflict", conflicts: [{ recording: "rec1", title: "Silo", channel_name: "Seven", yours: false }] });
+  signedIn({
+    "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [rule(), rule({ id: "r3", profile: "q", title: "Ted Lasso", kind: "series", priority: "low" })] } }),
+    "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: [recording(), theirs] } }),
+  });
+  start("/live/recordings");
+  const clash = await screen.findByRole("region", { name: /Ted Lasso will be missed/ });
+  expect(await within(clash).findByText(/Priya’s rule, low priority/)).toBeTruthy();
+  expect(within(clash).getByRole("link", { name: /Add a connection/ }).getAttribute("href")).toBe("/settings/live-tv");
+  expect(await screen.findByText(/· Seven · Priya’s rule$/)).toBeTruthy();
+  await userEvent.click(screen.getByRole("link", { name: /Rules/ }));
+  await waitFor(() => expect(at.current).toBe("/live/recordings/rules"));
+  expect(await screen.findByText(/Keeps all · Priya’s/)).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: /Ted Lasso/ }));
+  const editor = await screen.findByRole("dialog", { name: "Recording rule" });
+  expect(within(editor).getByText("Priya’s rule. As an administrator, you can change it.")).toBeTruthy();
+  expect(within(editor).getByRole("radio", { name: /^Each until Priya has watched it/ })).toBeTruthy();
+});
+
+test("a rule is changed from the rules list, and stopped after asking in place", async () => {
+  const sent = signedIn({
+    "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [rule({ kind: "series", channel: null, keep: "latest", keep_latest: 5 })] } }),
+    "PATCH /api/v1/live/rules/r1": (body) => ({ status: 200, body: rule({ kind: "series", ...(body as object) }) }),
+    "DELETE /api/v1/live/rules/r1": () => ({ status: 204 }),
+  });
+  start("/live/recordings/rules");
+  await userEvent.click(await screen.findByRole("button", { name: /Silo.*Every episode · Any channel/ }));
+  let editor = await screen.findByRole("dialog", { name: "Recording rule" });
+  expect(within(editor).getByRole("radio", { name: /The latest/ })).toHaveProperty("checked", true);
+  await userEvent.click(within(editor).getByRole("radio", { name: /Each until you’ve watched it/ }));
+  await userEvent.click(within(editor).getByRole("radio", { name: "High" }));
+  await userEvent.click(within(editor).getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(sent.find((s) => s.route === "PATCH /api/v1/live/rules/r1")?.body).toEqual({
+      library: "lib-tv",
+      only_this_channel: false,
+      padding_before: 0,
+      padding_after: 0,
+      keep: "watched",
+      keep_latest: null,
+      priority: "high",
+    }),
+  );
+  await userEvent.click(await screen.findByRole("button", { name: /Silo/ }));
+  editor = await screen.findByRole("dialog", { name: "Recording rule" });
+  await userEvent.click(within(editor).getByRole("button", { name: "Stop recording this series…" }));
+  expect(sent.some((s) => s.route === "DELETE /api/v1/live/rules/r1")).toBe(false);
+  await userEvent.click(within(editor).getByRole("button", { name: "Yes, stop it: what it recorded stays" }));
+  await waitFor(() => expect(sent.some((s) => s.route === "DELETE /api/v1/live/rules/r1")).toBe(true));
+});
+
+test("what was recorded is listed with what it became, and deleting one asks first", async () => {
+  const sent = signedIn({
+    "GET /api/v1/live/recordings": () => ({
+      status: 200,
+      body: {
+        items: [
+          recording({ id: "rec5", state: "recorded", start: tonight - 2 * 86_400_000, stop: tonight - 2 * 86_400_000 + HOUR, size: 2_400_000_000, work: "w-silo-2-6", copy: "c1" }),
+          recording({ id: "rec6", title: "Football", subtitle: null, season: null, episode: null, state: "missed", reason: "no_connection", start: tonight - 3 * 86_400_000, stop: tonight - 3 * 86_400_000 + HOUR }),
+        ],
+      },
+    }),
+    "DELETE /api/v1/live/recordings/rec5": () => ({ status: 204 }),
+  });
+  start("/live/recordings/recorded");
+  const done = await screen.findByRole("link", { name: "Silo" });
+  expect(done.getAttribute("href")).toBe("/works/w-silo-2-6");
+  expect(screen.getByText("2.4 GB")).toBeTruthy();
+  expect(screen.getByText("Missed")).toBeTruthy();
+  expect(screen.getByText("No connection was free when it started.")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Delete: Silo" }));
+  const ask = await screen.findByRole("dialog", { name: "Delete the recording of Silo?" });
+  expect(sent.some((s) => s.route === "DELETE /api/v1/live/recordings/rec5")).toBe(false);
+  await userEvent.click(within(ask).getByRole("button", { name: "Delete" }));
+  await waitFor(() => expect(sent.some((s) => s.route === "DELETE /api/v1/live/recordings/rec5")).toBe(true));
+
+  // Play plays the recording's own copy, from its start; a missed one has none.
+  expect(screen.queryByRole("button", { name: "Play: Football" })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Play: Silo" }));
+  expect(at.current).toBe("/play/w-silo-2-6");
+  expect(at.state).toEqual({ title: "Silo", copy: "c1", start_ms: 0 });
+});
+
+test("the schedule is asked again when the event stream says it changed", async () => {
+  const stream = events();
+  let state = "scheduled";
+  signedIn({ "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: [recording({ state })] } }) });
+  start("/live/recordings");
+  expect(await screen.findByText("Scheduled")).toBeTruthy();
+  await waitFor(() => expect(stream.opened.some((s) => s.readyState === 1)).toBe(true));
+  state = "recording";
+  stream.send("recording_changed", { recording: "rec1", state: "recording" });
+  expect(await screen.findByText("Recording now")).toBeTruthy();
+});
+
+test("stopping a one-off under way asks first, then drops its rule and stops the recording itself", async () => {
+  const sent = signedIn({
+    "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [rule()] } }),
+    "GET /api/v1/live/schedule": () => ({
+      status: 200,
+      body: { items: [recording({ state: "recording", start: Date.now() - 10 * 60_000, stop: Date.now() + 50 * 60_000 })] },
+    }),
+    "DELETE /api/v1/live/recordings/rec1": () => ({ status: 204 }),
+    "DELETE /api/v1/live/rules/r1": () => ({ status: 204 }),
+  });
+  start("/live/recordings");
+  await userEvent.click(await screen.findByRole("button", { name: "Stop: Silo" }));
+  const ask = await screen.findByRole("dialog", { name: "Stop recording Silo?" });
+  expect(sent.some((s) => s.route.startsWith("DELETE"))).toBe(false);
+  await userEvent.click(within(ask).getByRole("button", { name: "Stop recording" }));
+  await waitFor(() => expect(sent.some((s) => s.route === "DELETE /api/v1/live/recordings/rec1")).toBe(true));
+  // The rule first: dropping it leaves what's recording alone, so a failure after it can be tried again.
+  const deletes = sent.filter((s) => s.route.startsWith("DELETE")).map((s) => s.route);
+  expect(deletes).toEqual(["DELETE /api/v1/live/rules/r1", "DELETE /api/v1/live/recordings/rec1"]);
+});
+
+test("Don't record on a one-off says so at the top of Coming up, and Undo makes its rule again", async () => {
+  let gone = false;
+  const sent = signedIn({
+    "GET /api/v1/live/rules": () => ({ status: 200, body: { items: gone ? [] : [rule({ padding_after: 120, keep: "latest", keep_latest: 3, priority: "high" })] } }),
+    "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: gone ? [] : [recording()] } }),
+    "DELETE /api/v1/live/rules/r1": () => {
+      gone = true;
+      return { status: 204 };
+    },
+    "POST /api/v1/live/rules": () => {
+      gone = false;
+      return { status: 201, body: rule() };
+    },
+  });
+  start("/live/recordings");
+  await userEvent.click(await screen.findByRole("button", { name: "Don’t record: Silo" }));
+  expect(await screen.findByText("Won’t record Silo.", { selector: ".lv-notice span" })).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+  await waitFor(() =>
+    expect(sent.find((s) => s.route === "POST /api/v1/live/rules")?.body).toEqual({
+      kind: "program",
+      channel: "ch101",
+      start: tonight,
+      library: "lib-tv",
+      only_this_channel: true,
+      padding_before: 0,
+      padding_after: 120,
+      keep: "latest",
+      keep_latest: 3,
+      priority: "high",
+    }),
+  );
+  expect(await screen.findByText("Silo records again.", { selector: ".lv-notice span" })).toBeTruthy();
+});

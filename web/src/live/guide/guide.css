@@ -20,7 +20,7 @@
 .lv-grow{flex:1}
 @media(pointer:coarse){.lv-btn,.lv-icon-btn{min-height:44px;min-width:44px}}
 
-/* The recording mark is left out until recordings come (wave 4). */
+/* The recording mark is recordings/recordings.css's. */
 .lv-tag{display:inline-block;padding:0 6px;border-radius:var(--radius-xs);font:600 var(--text-2xs)/1.6 var(--font-sans);color:var(--color-ink-soft);box-shadow:inset 0 0 0 1px var(--color-line-control)}
 /* The head, the day, Now and the finder */
 .lv-head{margin-bottom:16px}
@@ -103,7 +103,7 @@
 .lv-noguide small{font-weight:400;font-size:var(--text-xs);color:var(--color-muted)}
 .lv-empty{margin-top:8px}
 /* A program's detail and a rule: dialogs on paper */
-dialog.lv-dialog{width:min(100% - 24px,560px);max-width:none;max-height:min(92dvh,860px);padding:0;overflow:auto;border:1px solid var(--color-line);border-radius:var(--radius-lg);background:var(--color-paper);color:var(--color-ink);box-shadow:var(--shadow-lg)}
+dialog.lv-dialog{margin:auto;width:min(100% - 24px,560px);max-width:none;max-height:min(92dvh,860px);padding:0;overflow:auto;border:1px solid var(--color-line);border-radius:var(--radius-lg);background:var(--color-paper);color:var(--color-ink);box-shadow:var(--shadow-lg)}
 dialog.lv-dialog::backdrop{background:color-mix(in srgb,var(--color-night) 60%,transparent)}
 dialog.lv-dialog p{margin:0}
 .lv-dlg-hero{position:relative;aspect-ratio:16/7;background:var(--color-forest);overflow:hidden}

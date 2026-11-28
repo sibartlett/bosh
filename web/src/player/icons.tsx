@@ -40,6 +40,8 @@ const paths = {
   toLive: "M5 6l7 6-7 6z M13 6l7 6-7 6z",
   swap: "M4 8h13l-3-3 M20 16H7l3 3",
   guide: "M3.5 5h17v14h-17z M3.5 9.5h17 M9 9.5V19",
+  record: "M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z",
+  series: "M4 7h11v11H4z M8 4h12v12",
   movie: "M3 5h18v14H3z M7 5v14 M17 5v14 M3 9h4 M3 15h4 M17 9h4 M17 15h4",
 };
 

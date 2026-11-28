@@ -376,6 +376,7 @@ async fn programs_are_matched_to_works_and_unmatched_ones_get_one_when_wanted() 
     s.guide(&[
         P("one.uk", 0, 60, "Doctor Who", EPISODE),
         P("one.uk", 60, 60, "Unknown Show", "<sub-title>Pilot</sub-title>"),
+        P("one.uk", 120, 60, "Film Night", "<category>Feature Film</category>"),
     ])
     .await;
     let one = s.channel("One").await;
@@ -384,6 +385,8 @@ async fn programs_are_matched_to_works_and_unmatched_ones_get_one_when_wanted() 
     let programs = &page.rows[0].programs;
     assert_eq!(programs[0].work, Some(episode), "S01E02 is the library's episode");
     assert_eq!(programs[1].work, None, "nothing in the catalog is the other");
+    assert!(!programs[0].movie && !programs[1].movie, "episodes aren't movies");
+    assert!(programs[2].movie, "a feature film is a movie, as its rules count one");
 
     // Wanted, the unmatched program becomes a work of its own, with the
     // guide's title.
