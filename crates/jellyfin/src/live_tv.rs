@@ -130,6 +130,7 @@ impl LiveState {
     /// session has ended (`alive` says not) is forgotten; if every one is
     /// alive, the oldest is, and returned, for its session to be left:
     /// one still playing that's forgotten would find its stream gone.
+    /// Either is kept among the ended, so its ending finds it.
     fn insert(&mut self, play: LivePlay, alive: impl Fn(&LivePlay) -> bool) -> Vec<LivePlay> {
         // An id used again is the newest.
         if self.plays.insert(play.id.clone(), play.clone()).is_some() {
@@ -143,21 +144,15 @@ impl LiveState {
             let ended = self.order.iter().take(older).position(|id| self.plays.get(id).is_none_or(|p| !alive(p)));
             let Some(old) = self.order.remove(ended.unwrap_or(0)) else { break };
             let Some(old) = self.plays.remove(&old) else { continue };
-            if ended.is_some() {
-                self.keep_ended(old);
-            } else {
-                dropped.push(old);
+            if ended.is_none() {
+                dropped.push(old.clone());
             }
+            if self.ended.len() >= ENDED_KEPT {
+                self.ended.pop_front();
+            }
+            self.ended.push_back(old);
         }
         dropped
-    }
-
-    /// Keeps a play forgotten as ended, for its ending to be told.
-    fn keep_ended(&mut self, play: LivePlay) {
-        if self.ended.len() >= ENDED_KEPT {
-            self.ended.pop_front();
-        }
-        self.ended.push_back(play);
     }
 
     fn remove(&mut self, id: &str) -> Option<LivePlay> {
@@ -1438,20 +1433,22 @@ async fn open(
     // The sessions alive, read once, only when past the most.
     let sessions = std::cell::OnceCell::new();
     let alive = |p: &LivePlay| sessions.get_or_init(|| tuning.session_ids()).contains(&p.session);
-    let dropped = jellyfin.live().insert(play.clone(), alive);
     // Remembered before waiting on anything, so an ending that comes at
-    // once finds it.
+    // once finds it; those dropped are left before it too.
+    let dropped = jellyfin.live().insert(play.clone(), alive);
+    let mut left = Vec::with_capacity(dropped.len());
     for old in dropped {
         tracing::warn!("over {LIVE_PLAYS_AT_MOST} channels play through Jellyfin's apps; the oldest is left");
+        // One that ended meanwhile has its own ending told.
         if tuning.leave(old.profile, old.session, true).is_ok() {
-            too_many(jellyfin, &old).await;
-        } else {
-            // It ended meanwhile: its own ending is told.
-            jellyfin.live().keep_ended(old);
+            left.push(old);
         }
     }
     // One thing plays on a device: its film ends, once the channel plays.
     jellyfin.inner.playback.end_device(token.profile, device).await;
+    for old in &left {
+        too_many(jellyfin, old).await;
+    }
     Ok(play)
 }
 
@@ -1874,6 +1871,8 @@ mod tests {
         // Every one alive: the oldest goes, and is left.
         let dropped = state.insert(play("newer", 1, 2, 100_001), all_alive);
         assert_eq!(dropped.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["0"]);
+        // Its ending (left, or ended meanwhile) still finds it.
+        assert_eq!(state.remove_session(Uuid::from_u128(0)).unwrap().id, "0");
         assert_eq!(state.plays.len(), LIVE_PLAYS_AT_MOST);
         assert!(state.named("newer", Uuid::from_u128(1)).is_some());
     }

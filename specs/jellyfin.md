@@ -547,8 +547,8 @@ queries (`crates/live/src/apps.rs`):
   apps load pictures. Its tag is keyed from the logo's address, never
   the address itself. A logo that isn't there, or isn't a picture, isn't
   asked of the provider again for an hour; one whose server was busy or
-  slow (no answer in time, `408`, `429`, `500`, `502` to `504`), for a
-  minute. A new address, or a refresh of the provider's lineup, asks
+  slow or unreachable (no answer in time, no connection, `408`, `429`,
+  any `5xx` but `501` and `505`), for a minute. A new address, or a refresh of the provider's lineup, asks
   again. Whether an id is a channel, asked of every film's picture
   and play, is answered from the channels shown, held in memory and read
   again after each rebuild of the channels, or a minute.

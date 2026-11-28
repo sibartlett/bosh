@@ -102,12 +102,13 @@ async fn read_text(body: &mut crate::ByteStream, mut text: Vec<u8>) -> Result<St
 }
 
 /// A logo, at most [`PICTURE_AT_MOST`] bytes. One that may come right
-/// later (no answer in time, too many requests, the server busy) is
-/// `Unavailable`; one too large, `TooLarge`; any other, `NotFound`.
+/// later (no answer in time, no connection, too many requests, the server
+/// busy) is `Unavailable`; one too large, `TooLarge`; any other (an
+/// address that can't or may not be asked, `404`), `NotFound`.
 pub async fn fetch_logo(http: &OutsideClient, url: &Url) -> Result<Bytes> {
     let call = Call::get(url.clone()).timeout(LOGO_WAIT).at_most(PICTURE_AT_MOST);
     let answer = http.send(call).await.map_err(|err| match err {
-        OutsideError::TimedOut { .. } => LiveError::Unavailable(err.to_string()),
+        OutsideError::TimedOut { .. } | OutsideError::Failed { .. } => LiveError::Unavailable(err.to_string()),
         OutsideError::TooLarge { .. } => LiveError::TooLarge,
         _ => LiveError::NotFound,
     })?;
@@ -119,7 +120,8 @@ pub async fn fetch_logo(http: &OutsideClient, url: &Url) -> Result<Bytes> {
 
 fn logo_error(status: u16) -> LiveError {
     match status {
-        408 | 429 | 500 | 502..=504 => LiveError::Unavailable(format!("the logo's server answered {status}")),
+        // Every 5xx but those a server never gets over.
+        408 | 429 | 500 | 502..=504 | 506.. => LiveError::Unavailable(format!("the logo's server answered {status}")),
         _ => LiveError::NotFound,
     }
 }
@@ -138,7 +140,7 @@ mod tests {
 
     #[test]
     fn a_logo_that_may_come_later_is_unavailable() {
-        for status in [408, 429, 500, 502, 503, 504] {
+        for status in [408, 429, 500, 502, 503, 504, 522, 524] {
             assert!(matches!(logo_error(status), LiveError::Unavailable(_)), "{status}");
         }
         for status in [301, 403, 404, 410, 501, 505] {
