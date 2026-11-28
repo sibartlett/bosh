@@ -81,27 +81,30 @@ export function SeekBar(props: {
   const shown = drag ?? props.time;
   const share = (ms: number) => (length > 0 ? Math.min(100, Math.max(0, (ms / length) * 100)) : 0);
 
+  // Where the preview goes is in the page's pixels, from the bar's offset
+  // in the seek row: a TV's page is zoomed (tv.css), and a measured box's
+  // pixels are the screen's, or not, as the browser's version has it; the
+  // share along the bar is the same either way.
   /** The time under `clientX`, and where its preview goes. */
   const under = (clientX: number) => {
-    const rect = bar.current?.getBoundingClientRect();
-    const outer = box.current?.getBoundingClientRect();
-    if (!rect || !outer || rect.width === 0) return null;
+    const el = bar.current;
+    const rect = el?.getBoundingClientRect();
+    if (!el || !rect || rect.width === 0) return null;
     const fraction = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
-    return { at: fraction * length, left: clientX - outer.left };
+    return { at: fraction * length, left: el.offsetLeft + fraction * el.offsetWidth };
   };
   /** The preview over the thumb, for the keyboard. */
   const overThumb = (ms: number) => {
-    const rect = bar.current?.getBoundingClientRect();
-    const outer = box.current?.getBoundingClientRect();
-    if (!rect || !outer) return { at: ms, left: 0 };
-    return { at: ms, left: rect.left - outer.left + (rect.width * share(ms)) / 100 };
+    const el = bar.current;
+    if (!el) return { at: ms, left: 0 };
+    return { at: ms, left: el.offsetLeft + (el.offsetWidth * share(ms)) / 100 };
   };
 
   const down = (event: PointerEvent<HTMLDivElement>) => {
+    // Focused by this press (not already): its focus shows no preview, seeking or not.
+    pointed.current = document.activeElement !== event.currentTarget;
     if (!props.seekable || length <= 0) return;
     event.currentTarget.setPointerCapture?.(event.pointerId);
-    // Focused by this press (not already): its focus shows no preview.
-    pointed.current = document.activeElement !== event.currentTarget;
     event.currentTarget.focus({ preventScroll: true });
     setFocused(false);
     const at = under(event.clientX);
@@ -159,19 +162,16 @@ export function SeekBar(props: {
   const here = chapter(shown);
   // Where the pointer is on the bar, when the preview isn't the thumb's.
   const pointer = hover && drag === null ? share(hover.at) : null;
-  // The preview kept inside the bar's ends by half its own width, measured
-  // as drawn (a TV's page is zoomed: boxes are measured in the screen's
-  // pixels, and set in the page's).
+  // The preview kept inside the bar's ends by half its own width, as drawn.
   const left = spot?.left;
+  const pictured = sprite !== null;
   useLayoutEffect(() => {
     const el = preview.current;
     const outer = box.current;
     if (!el || !outer || left === undefined) return;
-    const zoom = Number.parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
     const half = el.offsetWidth / 2;
-    const room = outer.clientWidth;
-    el.style.left = `${Math.max(half, Math.min(room - half, left / zoom))}px`;
-  });
+    el.style.left = `${Math.max(half, Math.min(outer.clientWidth - half, left))}px`;
+  }, [left, pictured]);
   return (
     <div className="p-seek" ref={box}>
       <span className="p-time">{clock(shown)}</span>

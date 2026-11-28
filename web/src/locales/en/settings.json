@@ -491,7 +491,8 @@
       "doneFailed_other": "all up to date, but for {{shown}} files that couldn't be made",
       "making": "making {{name}}, {{left}} to go",
       "paused": "{{name}} paused, {{left}} to go",
-      "toGo": "{{left}} {{name}} to go, from {{from}}"
+      "toGo": "{{left}} {{name}} to go, from {{from}}",
+      "toGoNow": "{{left}} {{name}} to go, in quiet hours now"
     },
     "hours": {
       "learned": "Quiet hours: <b>{{from}} to {{to}}</b>, learned from when things play. What's likely to be watched soon goes first, at any hour.",
@@ -544,12 +545,13 @@
       "tryAgain": "Try again",
       "tryAgainNamed": "Try again: {{path}}",
       "tryingShort": "Trying again…",
-      "trying": "Trying again now. What comes of it shows here.",
+      "trying": "Trying again: it's made as soon as nothing plays. What comes of it shows here.",
       "tryingSaid": "Trying that file again.",
       "made": "Made. It shows in the seek bar from its next play.",
       "madeSaid": "Seek previews made for that file.",
       "againSaid": "That file still couldn't be made.",
-      "more": "The latest {{shown}} of {{total}}."
+      "more": "The latest {{shown}} of {{total}}.",
+      "summaryTried": "Files tried again: see which"
     },
     "library": {
       "line": "What Bosh makes from the files in {{name}} when it bothers no one.",

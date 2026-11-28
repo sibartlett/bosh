@@ -95,8 +95,9 @@
 .p-preview[hidden]{display:none}
 /* The picture at the sheet's own shape (its aspect-ratio set inline), 240px
    wide, 160px on phones, 256px on a TV. Before the file's previews are made
-   it's left out, not drawn empty: the time and chapter stand alone. */
-.p-preview-art{display:block;width:100%;overflow:hidden;border:2px solid var(--color-on-night);border-radius:var(--radius-sm);background-color:var(--color-forest);background-repeat:no-repeat;box-shadow:var(--shadow-lg)}
+   it's left out, not drawn empty: the time and chapter stand alone. Its 2px
+   frame is a ring, not a border, so the sheet fills the box at its shape. */
+.p-preview-art{display:block;width:100%;overflow:hidden;border-radius:var(--radius-sm);background-color:var(--color-forest);background-repeat:no-repeat;box-shadow:0 0 0 2px var(--color-on-night),var(--shadow-lg)}
 /* Where the pointer is on the bar, when the preview isn't the thumb's: a hairline. */
 .p-bar.hovering::after{content:"";position:absolute;left:var(--hover);top:50%;width:2px;height:14px;transform:translate(-50%,-50%);border-radius:1px;background:var(--color-on-night);pointer-events:none}
 .p-preview strong,.p-preview small{display:block;width:max-content;max-width:100%;margin:6px auto 0;padding:2px 8px;border-radius:var(--radius-xs);background:var(--color-night-raised);font-variant-numeric:tabular-nums}

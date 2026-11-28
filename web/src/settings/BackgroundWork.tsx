@@ -53,7 +53,11 @@ export function hourOf(hour: number): string {
   return date(new Date(2000, 0, 1, hour), { hour: "numeric", minute: "2-digit" });
 }
 
-/** Whether the server makes no background work (no transcoder for it): the section says so and does nothing else. */
+/**
+ * Whether the server answered that it makes no background work (no
+ * transcoder for it): taken so only before anything was read, as a
+ * server stopping answers 503 too.
+ */
 function noneMade(error: unknown): boolean {
   return error instanceof Failure && error.status === 503 && error.code !== undefined;
 }
@@ -78,7 +82,9 @@ export function BackgroundSummary() {
         ? t("background.summary.making", { name, left })
         : busy.state === "paused"
           ? t("background.summary.paused", { name, left })
-          : t("background.summary.toGo", { name, left, from });
+          : background.data.quiet_hours.now
+            ? t("background.summary.toGoNow", { name, left })
+            : t("background.summary.toGo", { name, left, from });
   }
   const jump = () => {
     const heading = document.getElementById("background-work");
@@ -108,8 +114,8 @@ export function BackgroundSection() {
         {t("background.title")}
       </h2>
       <p className="max-w-[44rem] text-base text-ink-soft">{t("background.line")}</p>
-      {background.error && noneMade(background.error) && <p className="text-base text-muted">{t("background.none")}</p>}
-      {background.error && !noneMade(background.error) && <Problem error={background.error} retry={() => void background.refetch()} />}
+      {background.error && !background.data && noneMade(background.error) && <p className="text-base text-muted">{t("background.none")}</p>}
+      {background.error && !(noneMade(background.error) && !background.data) && <Problem error={background.error} retry={() => void background.refetch()} />}
       {background.data && (
         <>
           <QuietHours hours={background.data.quiet_hours} />
@@ -138,7 +144,14 @@ function QuietHours({ hours }: { hours: Hours }) {
   const to = hourOf(hours.to);
   const set = useMutation({
     mutationFn: (body: components["schemas"]["QuietHoursRequest"]) => call(api.PUT("/api/v1/libraries/background/hours", { body })),
-    onMutate: () => setSaved(false),
+    onMutate: (body) => {
+      setSaved(false);
+      // Shown as chosen at once, so a second choice builds on the first.
+      client.setQueryData<Answer>(backgroundQuery.queryKey, (was) =>
+        was && !body.learned ? { ...was, quiet_hours: { ...was.quiet_hours, learned: false, from: body.from ?? was.quiet_hours.from, to: body.to ?? was.quiet_hours.to } } : was,
+      );
+    },
+    onError: () => void client.invalidateQueries({ queryKey: backgroundQuery.queryKey }),
     onSuccess: (_none, body) => {
       setSaved(true);
       void client.invalidateQueries({ queryKey: backgroundQuery.queryKey });
@@ -277,7 +290,7 @@ function useNow(kind: Kind, hours: Hours): { icon: IconName | "spinner"; line: R
         : t("background.state.done"),
     };
   }
-  if (kind.state === "never_run" && (kind.waiting === "quiet_hours" || kind.waiting === "queued" || !kind.waiting)) {
+  if (kind.state === "never_run" && (kind.waiting === "quiet_hours" || !kind.waiting) && !hours.now) {
     return { icon: "clock", line: t("background.state.never", { from }) };
   }
   switch (kind.waiting) {
@@ -307,35 +320,43 @@ function KindRow({ kind, hours }: { kind: Kind; hours: Hours }) {
   const name = t(`background.kinds.${kind.kind}.name`);
   const off = kind.state === "off";
   // Focus moves from Make them now to Back to quiet hours, and back, as one replaces the other.
+  // Once the server has said what's offered now: where nothing is (it waits
+  // on playback), the row's heading takes it, so it isn't lost.
   const [focusTo, setFocusTo] = useState<"now" | "quiet" | null>(null);
   const nowButton = useRef<HTMLButtonElement>(null);
   const quietButton = useRef<HTMLButtonElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    const button = focusTo === "now" ? nowButton.current : focusTo === "quiet" ? quietButton.current : null;
-    if (button) {
-      button.focus();
-      setFocusTo(null);
-    }
-  });
+    // Not until the row shows what was asked: it may draw once more from before.
+    if (!focusTo || kind.asked_now !== (focusTo === "quiet")) return;
+    const button = focusTo === "now" ? nowButton.current : quietButton.current;
+    (button ?? heading.current)?.focus();
+    setFocusTo(null);
+  }, [focusTo, kind.asked_now]);
+  // The files it couldn't make stay listed once shown, while a try goes on, though the count falls.
+  const [failedShown, setFailedShown] = useState(kind.failed > 0);
+  useEffect(() => {
+    if (kind.failed > 0) setFailedShown(true);
+  }, [kind.failed]);
   const patch = (changes: Partial<Kind>) =>
     client.setQueryData<Answer>(backgroundQuery.queryKey, (was) =>
       was ? { ...was, kinds: was.kinds.map((k) => (k.kind === kind.kind ? { ...k, ...changes } : k)) } : was,
     );
   const makeNow = useMutation({
     mutationFn: () => call(api.POST("/api/v1/libraries/background/{kind}/now", { params: { path: { kind: kind.kind } } })),
-    onSuccess: () => {
+    onSuccess: async () => {
       patch({ asked_now: true, can_make_now: false });
+      await client.refetchQueries({ queryKey: backgroundQuery.queryKey, exact: true });
       setFocusTo("quiet");
-      void client.invalidateQueries({ queryKey: backgroundQuery.queryKey });
       say(t("background.saidNow", { name: t(`background.kinds.${kind.kind}.many`) }));
     },
   });
   const backToQuiet = useMutation({
     mutationFn: () => call(api.DELETE("/api/v1/libraries/background/{kind}/now", { params: { path: { kind: kind.kind } } })),
-    onSuccess: () => {
+    onSuccess: async () => {
       patch({ asked_now: false });
+      await client.refetchQueries({ queryKey: backgroundQuery.queryKey, exact: true });
       setFocusTo("now");
-      void client.invalidateQueries({ queryKey: backgroundQuery.queryKey });
       say(t("background.saidQuiet", { from: hourOf(hours.from) }));
     },
   });
@@ -354,7 +375,7 @@ function KindRow({ kind, hours }: { kind: Kind; hours: Hours }) {
       className="grid grid-cols-1 items-start gap-x-8 gap-y-2 border-t border-line py-4 wide:grid-cols-[minmax(180px,240px)_minmax(0,1fr)_minmax(156px,auto)] wide:py-5"
     >
       <div>
-        <h3 id={headingId} className={cx("text-base font-semibold", off && "text-muted")}>
+        <h3 id={headingId} ref={heading} tabIndex={-1} className={cx("text-base font-semibold focus:outline-none", off && "text-muted")}>
           {name}
         </h3>
         <p className="mt-0.5 text-sm text-muted wide:max-w-[32ch]">{t(`background.kinds.${kind.kind}.what`)}</p>
@@ -391,7 +412,7 @@ function KindRow({ kind, hours }: { kind: Kind; hours: Hours }) {
         {!off && kind.off_for.length > 0 && (
           <p className="mt-1.5 text-sm text-ink-soft">{t("background.offFor", { names: andList(kind.off_for.map((l) => l.name)) })}</p>
         )}
-        {kind.failed > 0 && !off && <FailedFiles kind={kind} />}
+        {failedShown && !off && <FailedFiles kind={kind} />}
         {makeNow.error && <Problem error={asError(makeNow.error)} />}
         {backToQuiet.error && <Problem error={asError(backToQuiet.error)} />}
       </div>
@@ -431,11 +452,13 @@ function reasonWords(reason: string) {
  */
 function FailedFiles({ kind }: { kind: Kind }) {
   const { t } = useTranslation("settings");
-  const client = useQueryClient();
   const say = useSay();
   const [open, setOpen] = useState(false);
-  // Files tried again and not yet answered: as each was when tried, to tell a new failure from the old.
-  const [trying, setTrying] = useState<ReadonlyMap<string, Failed>>(new Map());
+  // Files tried again and not yet answered: as each was, the kind's count
+  // done then, and whether it's been seen being made since. The server
+  // forgets a failure as it takes the try, so a file gone from the list
+  // isn't made until it's been made, or the count done has risen.
+  const [trying, setTrying] = useState<ReadonlyMap<string, { was: Failed; done: number; seen: boolean }>>(new Map());
   // Files tried again that were made since: kept in the list, saying so.
   const [made, setMade] = useState<readonly Failed[]>([]);
   const failed = useQuery({
@@ -443,43 +466,55 @@ function FailedFiles({ kind }: { kind: Kind }) {
     enabled: open,
     refetchInterval: trying.size > 0 ? MAKING_EVERY : false,
   });
+  // The kind's numbers, asked for as often while a try goes on.
+  useQuery({ ...backgroundQuery, refetchInterval: trying.size > 0 ? MAKING_EVERY : false });
   const retry = useMutation({
     mutationFn: (file: Failed) =>
       call(api.POST("/api/v1/libraries/background/{kind}/failed/{file}/retry", { params: { path: { kind: kind.kind, file: file.file } } })),
     onSuccess: (_none, file) => {
-      setTrying((was) => new Map(was).set(file.file, file));
+      setTrying((was) => new Map(was).set(file.file, { was: file, done: kind.done, seen: false }));
       say(t("background.failed.tryingSaid"));
     },
   });
-  // What came of each try, once the list says: gone from it, made; failed
-  // again since, its new reason.
+  // What came of each try, once the list and the numbers say: failed again
+  // since, its new reason; made, said so in its row.
   const answer = failed.data;
   useEffect(() => {
     if (!answer || trying.size === 0) return;
     const still = new Map(trying);
     const nowMade: Failed[] = [];
-    for (const [file, was] of trying) {
+    let changed = false;
+    for (const [file, tried] of trying) {
       const found = answer.items.find((i) => i.file === file);
-      if (!found) nowMade.push(was);
-      else if (found.failed !== was.failed) say(t("background.failed.againSaid"));
-      else continue;
-      still.delete(file);
+      const making = kind.making.some((m) => m.file === file);
+      if (found && found.failed !== tried.was.failed) {
+        still.delete(file);
+        changed = true;
+        say(t("background.failed.againSaid"));
+      } else if (making && !tried.seen) {
+        still.set(file, { ...tried, seen: true });
+        changed = true;
+      } else if (!found && !making && (tried.seen || kind.done > tried.done)) {
+        still.delete(file);
+        nowMade.push(tried.was);
+        changed = true;
+      }
     }
-    if (still.size === trying.size) return;
+    if (!changed) return;
     setTrying(still);
     if (nowMade.length > 0) {
       setMade((was) => [...was, ...nowMade]);
       say(t("background.failed.madeSaid"));
-      void client.invalidateQueries({ queryKey: backgroundQuery.queryKey });
     }
-  }, [answer, trying, say, t, client]);
+  }, [answer, kind, trying, say, t]);
   const items = answer?.items ?? [];
-  const rows = [...items, ...made.filter((f) => !items.some((i) => i.file === f.file))];
+  const rows = [...items, ...[...trying.values()].map((f) => f.was), ...made].filter((f, n, all) => all.findIndex((g) => g.file === f.file) === n);
+  const left = Math.max(kind.failed, items.length);
   return (
     <details className="group mt-3 max-w-[640px]" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2.5 rounded-xs text-base font-medium text-ink-soft [&::-webkit-details-marker]:hidden">
         <Icon name="alert" className="size-5 shrink-0 text-caution" />
-        <span>{t("background.failed.summary", { count: kind.failed, shown: count(kind.failed) })}</span>
+        <span>{left > 0 ? t("background.failed.summary", { count: left, shown: count(left) }) : t("background.failed.summaryTried")}</span>
         <Icon name="down" className="size-4 text-ink-soft transition-transform group-open:rotate-180 motion-reduce:transition-none" />
       </summary>
       <p className="mt-0.5 mb-2 text-sm text-muted wide:ml-7.5">{t("background.failed.line")}</p>
@@ -488,7 +523,7 @@ function FailedFiles({ kind }: { kind: Kind }) {
       {rows.length > 0 && (
         <ul className="flex flex-col wide:ml-7.5">
           {rows.map((file) => {
-            const isMade = !items.some((i) => i.file === file.file);
+            const isMade = made.some((m) => m.file === file.file) && !items.some((i) => i.file === file.file);
             const isTrying = trying.has(file.file) || (retry.isPending && retry.variables?.file === file.file);
             return (
               <li key={file.file} className="grid grid-cols-1 items-center gap-x-3 gap-y-0.5 border-t border-line py-2.5 wide:grid-cols-[minmax(0,1fr)_auto]">

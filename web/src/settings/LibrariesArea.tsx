@@ -109,7 +109,7 @@ export function LibrariesArea() {
         }
       />
       <LibraryTabs />
-      <BackgroundSummary />
+      {items.length > 0 && <BackgroundSummary />}
       {flash && <Notice tone="good" title={flash} />}
       {libraries.error && <Problem error={libraries.error} retry={() => void libraries.refetch()} />}
       {order.error && <Problem error={asError(order.error)} />}

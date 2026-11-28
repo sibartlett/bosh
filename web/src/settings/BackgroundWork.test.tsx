@@ -171,7 +171,7 @@ test("failed files fold inside the row, with the reason, the transcoder's words 
   const sent = signedIn({
     "GET /api/v1/libraries/background": () => ({
       status: 200,
-      body: { quiet_hours: hours, kinds: [kind({ state: "done", to_go: 0, done: 6377, failed: failing ? 1 : 0, waiting: undefined, can_make_now: false })] },
+      body: { quiet_hours: hours, kinds: [kind({ state: "done", to_go: 0, done: failing ? 6377 : 6378, failed: failing ? 1 : 0, waiting: undefined, can_make_now: false })] },
     }),
     "GET /api/v1/libraries/background/previews/failed": () => ({ status: 200, body: { items: failing ? [file] : [], total: failing ? 1 : 0 } }),
     "POST /api/v1/libraries/background/previews/failed/f1/retry": () => {
@@ -264,4 +264,61 @@ test("a library that can't have seek previews has no Background work on its Edit
   start("/settings/libraries/l1");
   expect(await screen.findByRole("heading", { name: "Music" })).toBeTruthy();
   expect(screen.queryByRole("region", { name: "Background work" })).toBeNull();
+});
+
+test("a file tried again isn't said to be made until it is: gone from the list alone, it's still being tried", async () => {
+  let failing = true;
+  const file = { file: "f1", library: movies, root: "/m", path: "/m/Shrek.avi", reason: "refused", said: "No stream", failed: "2026-11-27T03:00:00Z" };
+  signedIn({
+    // The server forgets the failure as it takes the try; the file waits while something plays.
+    "GET /api/v1/libraries/background": () => ({
+      status: 200,
+      body: { quiet_hours: hours, kinds: [kind({ state: "waiting", waiting: "playback", to_go: 1, done: 6377, failed: failing ? 1 : 0, can_make_now: false })] },
+    }),
+    "GET /api/v1/libraries/background/previews/failed": () => ({ status: 200, body: { items: failing ? [file] : [], total: failing ? 1 : 0 } }),
+    "POST /api/v1/libraries/background/previews/failed/f1/retry": () => {
+      failing = false;
+      return { status: 202 };
+    },
+  });
+  start("/settings/libraries");
+  await userEvent.click(await screen.findByText("1 file couldn't be made: see which"));
+  await userEvent.click(await screen.findByRole("button", { name: `Try again: ${file.path}` }));
+  // Its count falls to none, and the list stays, the row saying it's being tried.
+  await new Promise((r) => setTimeout(r, 6000));
+  expect(screen.getByText(file.path)).toBeTruthy();
+  expect(screen.getByText(/^Trying again: it's made as soon as nothing plays/)).toBeTruthy();
+  expect(screen.queryByText(/^Made\./)).toBeNull();
+}, 12_000);
+
+test("Back to quiet hours while something plays leaves focus on the row's heading, with no button to take it", async () => {
+  let asked = true;
+  signedIn({
+    "GET /api/v1/libraries/background": () => ({
+      status: 200,
+      body: { quiet_hours: hours, kinds: [kind(asked ? { asked_now: true, can_make_now: false } : { waiting: "playback", can_make_now: false })] },
+    }),
+    "DELETE /api/v1/libraries/background/previews/now": () => {
+      asked = false;
+      return { status: 204 };
+    },
+  });
+  start("/settings/libraries");
+  await userEvent.click(await screen.findByRole("button", { name: "Back to quiet hours" }));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Seek previews" })));
+  expect(screen.queryByRole("button", { name: "Make them now" })).toBeNull();
+});
+
+test("with no libraries, Background work isn't offered from the top", async () => {
+  serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: me }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/libraries/order": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/libraries/background": () => ({ status: 200, body: { quiet_hours: hours, kinds: [kind({ state: "done", files: 0, done: 0, to_go: 0 })] } }),
+  });
+  start("/settings/libraries");
+  expect(await screen.findByText(/No libraries yet|libraries/i, { selector: "h2, h3, p" })).toBeTruthy();
+  await new Promise((r) => setTimeout(r, 300));
+  expect(screen.queryByRole("button", { name: "See Background work" })).toBeNull();
 });

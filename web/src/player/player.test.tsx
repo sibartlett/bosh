@@ -1679,3 +1679,13 @@ test("previews in the play answer show from the start", async () => {
   act(() => void seek.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: 10, pointerId: 1, pointerType: "mouse" })));
   expect(preview()?.querySelector<HTMLElement>(".p-preview-art")?.style.backgroundImage).toBe(`url("${previews.sheets[0]}")`);
 });
+
+test("a click on a bar that can't seek shows no preview over the thumb", () => {
+  render(<SeekBar time={60_000} length={6_000_000} loadedTo={null} markers={NO_MARKERS} seekable={false} onSeek={() => {}} onDragging={() => {}} />);
+  const slider = screen.getByRole("slider", { name: "Seek" });
+  act(() => {
+    slider.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 10, pointerId: 1, pointerType: "mouse" }));
+    slider.focus();
+  });
+  expect(screen.queryByTestId("seek-preview")).toBeNull();
+});
