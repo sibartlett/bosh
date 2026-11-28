@@ -42,6 +42,7 @@ uuid = { workspace = true, features = ["serde"] }
 
 [dev-dependencies]
 context = { workspace = true, features = ["test-util"] }
+image.workspace = true
 integrations.workspace = true
 jiff.workspace = true
 live-api = { workspace = true, features = ["conformance"] }

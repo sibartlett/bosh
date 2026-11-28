@@ -835,14 +835,14 @@ pub(crate) async fn artwork_option(
     let Ok(Path((work, option))) = path else {
         return ApiError::not_found().into_response();
     };
-    let asked = query.ok().and_then(|Query(q)| q.v);
+    let asked = crate::artwork::PictureQuery::of(query);
     let option = match state.catalog.artwork_option(work, option).await {
         Ok(Some(option)) => option,
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return internal(&err),
     };
     if let Some(hash) = &option.hash {
-        return serve_blob(&state, &headers, hash, asked).await;
+        return serve_blob(&state, &headers, hash, &asked).await;
     }
     let (Some(url), Some(fetcher)) = (&option.url, state.fetcher.get()) else {
         return ApiError::not_found().into_response();
@@ -852,7 +852,8 @@ pub(crate) async fn artwork_option(
             if let Err(err) = state.catalog.option_fetched(work, url, &hash, width, height).await {
                 tracing::warn!(%work, "a picture fetched to choose from can't be kept: {err}");
             }
-            serve_blob(&state, &headers, &hash, None).await
+            let asked = crate::artwork::PictureQuery { v: None, ..asked };
+            serve_blob(&state, &headers, &hash, &asked).await
         }
         Err(why) => {
             tracing::info!(%work, "a picture to choose from can't be fetched: {why}");

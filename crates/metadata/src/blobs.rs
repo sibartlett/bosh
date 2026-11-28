@@ -14,17 +14,43 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
+use crate::resize::{Ask, Resizer, Sized};
+
 /// The blob store, in a folder of its own. Cheap to clone.
 #[derive(Debug, Clone)]
 pub struct Blobs {
     root: PathBuf,
+    /// Makes pictures the size asked for.
+    resizer: Resizer,
 }
 
 impl Blobs {
     /// The store in `root`: `<data>/blobs`. It's made when the first blob
     /// is written.
     pub fn new(root: impl Into<PathBuf>) -> Self {
-        Self { root: root.into() }
+        Self { root: root.into(), resizer: Resizer::uncached() }
+    }
+
+    /// The same, resizing pictures with `resizer` (one keeping what it
+    /// makes in `cache/pictures`).
+    #[must_use]
+    pub fn with_resizer(mut self, resizer: Resizer) -> Self {
+        self.resizer = resizer;
+        self
+    }
+
+    /// What resizes its pictures, for pictures kept elsewhere.
+    pub fn resizer(&self) -> &Resizer {
+        &self.resizer
+    }
+
+    /// The blob with `hash`, made as `ask` asks ([`crate::resize`]); `None`
+    /// as for [`Blobs::read`].
+    pub async fn sized(&self, hash: &str, ask: &Ask) -> io::Result<Option<Sized>> {
+        if !is_hash(hash) {
+            return Ok(None);
+        }
+        self.resizer.sized(hash, ask, self.read(hash)).await
     }
 
     /// Stores `bytes`, if they aren't already, and answers their hash.
@@ -65,7 +91,7 @@ fn path_of(root: &Path, hash: &str) -> Option<PathBuf> {
 }
 
 /// The SHA-256 of `bytes`, in lowercase hex.
-fn hash_of(bytes: &[u8]) -> String {
+pub(crate) fn hash_of(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
 

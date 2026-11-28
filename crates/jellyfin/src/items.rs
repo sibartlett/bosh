@@ -11,9 +11,8 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use axum::body::Body as HttpBody;
 use axum::extract::{Path, State};
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
@@ -2132,31 +2131,41 @@ fn picture_kind(kind: &str) -> Option<&'static str> {
 }
 
 /// `/Items/{id}/Images/{kind}`: a work's chosen picture (an episode's
-/// `Primary` is its still), as it was fetched
-/// (resizing to the size asked for comes later). Apps load pictures
-/// without a token, as Jellyfin lets them: a work's id opens its pictures
-/// and nothing else. With a token, as some apps send, a work its profile
-/// doesn't see has no pictures.
+/// `Primary` is its still), at the size asked for ([`crate::pictures`]).
+/// Apps load pictures without a token, as Jellyfin lets them: a work's id
+/// opens its pictures and nothing else. With a token, as some apps send, a
+/// work its profile doesn't see has no pictures.
 async fn image(
     State(jellyfin): State<Jellyfin>,
     caller: MaybeCaller,
+    headers: HeaderMap,
     Path((id, kind)): Path<(String, String)>,
+    q: Q,
 ) -> JfResult<Response> {
-    picture(&jellyfin, caller, &id, &kind).await
+    picture(&jellyfin, caller, &id, &kind, &q, &headers).await
 }
 
 async fn image_at(
     State(jellyfin): State<Jellyfin>,
     caller: MaybeCaller,
+    headers: HeaderMap,
     Path((id, kind, index)): Path<(String, String, String)>,
+    q: Q,
 ) -> JfResult<Response> {
     if index != "0" {
         return Err(JfError::NotFound);
     }
-    picture(&jellyfin, caller, &id, &kind).await
+    picture(&jellyfin, caller, &id, &kind, &q, &headers).await
 }
 
-async fn picture(jellyfin: &Jellyfin, caller: MaybeCaller, id: &str, kind: &str) -> JfResult<Response> {
+async fn picture(
+    jellyfin: &Jellyfin,
+    caller: MaybeCaller,
+    id: &str,
+    kind: &str,
+    q: &Q,
+    headers: &HeaderMap,
+) -> JfResult<Response> {
     let (Some(work), Some(kind)) = (parse(id), picture_kind(kind)) else { return Err(JfError::NotFound) };
     // A program matched to a work has the work's pictures.
     let work = crate::live_tv::program_work(jellyfin, work).unwrap_or(work);
@@ -2168,7 +2177,7 @@ async fn picture(jellyfin: &Jellyfin, caller: MaybeCaller, id: &str, kind: &str)
     };
     // A channel's logo is its primary picture.
     if kind == "poster"
-        && let Some(logo) = crate::live_tv::logo(jellyfin, &caller, work).await?
+        && let Some(logo) = crate::live_tv::logo(jellyfin, &caller, work, q).await?
     {
         return Ok(logo);
     }
@@ -2177,7 +2186,7 @@ async fn picture(jellyfin: &Jellyfin, caller: MaybeCaller, id: &str, kind: &str)
     if kind == "poster"
         && let Some(photo) = person_photo(jellyfin, caller.0.as_ref(), work).await?
     {
-        return served(blobs, work, &photo).await;
+        return served(blobs, work, &photo, q, headers).await;
     }
     if let Some(caller) = caller.0
         && !catalog.sees(&caller.limits.access, work).await?
@@ -2194,7 +2203,7 @@ async fn picture(jellyfin: &Jellyfin, caller: MaybeCaller, id: &str, kind: &str)
         picture = catalog.chosen_picture(work, "thumb").await?;
     }
     let picture = picture.ok_or(JfError::NotFound)?;
-    served(blobs, work, &picture).await
+    served(blobs, work, &picture, q, headers).await
 }
 
 /// A person's photo, when `id` is a person: seen through their works with
@@ -2211,26 +2220,31 @@ async fn person_photo(jellyfin: &Jellyfin, caller: Option<&Caller>, id: Uuid) ->
     Ok(Some(photo))
 }
 
-/// A picture from the blob store, as it was fetched.
-async fn served(blobs: &metadata::Blobs, work: Uuid, picture: &catalog::Picture) -> JfResult<Response> {
-    let bytes = match blobs.read(&picture.hash).await {
-        Ok(Some(bytes)) => bytes,
-        Ok(None) => return Err(JfError::NotFound),
+/// A picture from the blob store, at the size asked for.
+async fn served(
+    blobs: &metadata::Blobs,
+    work: Uuid,
+    picture: &catalog::Picture,
+    q: &Q,
+    headers: &HeaderMap,
+) -> JfResult<Response> {
+    let asked = crate::pictures::Asked {
+        ask: crate::pictures::ask(q),
+        source: &picture.hash,
+        tagged: q.get("tag").is_some_and(|t| t == tag(&picture.hash)),
+        headers,
+    };
+    if let Some(unchanged) = asked.unchanged() {
+        return Ok(unchanged);
+    }
+    match blobs.sized(&picture.hash, &asked.ask).await {
+        Ok(Some(sized)) => asked.served(sized),
+        Ok(None) => Err(JfError::NotFound),
         Err(err) => {
             tracing::error!(%work, "can't read a picture from the blob store: {err}");
-            return Err(JfError::Internal);
+            Err(JfError::Internal)
         }
-    };
-    // Only what its own bytes say it is.
-    let format = metadata::picture::Format::of(&bytes).ok_or(JfError::NotFound)?;
-    let mut response = HttpBody::from(bytes).into_response();
-    let headers = response.headers_mut();
-    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(format.content_type()));
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=86400"));
-    if let Ok(etag) = HeaderValue::from_str(&format!("\"{}\"", picture.hash)) {
-        headers.insert(header::ETAG, etag);
     }
-    Ok(response)
 }
 
 #[cfg(test)]

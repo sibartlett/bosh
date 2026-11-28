@@ -6,8 +6,12 @@
 //! changed picture has a new hash and so a new address. Without it, or with
 //! an old one, the answer is checked each time by its `ETag`.
 //!
+//! Asked for with a `width`, a picture is made no wider than that, rounded
+//! up to one of a few widths and never larger than it is
+//! ([`metadata::resize`]); its `ETag` names the width asked for too.
+//!
 //! Not yet: keyed addresses (until then a picture needs the session's
-//! cookie, as an `<img>` sends it), and resizing to the width asked for.
+//! cookie, as an `<img>` sends it).
 
 use axum::body::Body;
 use axum::extract::rejection::{PathRejection, QueryRejection};
@@ -58,16 +62,28 @@ impl PictureInfo {
 #[schema(value_type = String, format = Binary)]
 pub(crate) struct PictureBytes(#[allow(dead_code)] Vec<u8>);
 
-#[derive(Deserialize, IntoParams)]
+#[derive(Deserialize, IntoParams, Default)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct PictureQuery {
     /// The picture's hash, as its address has it.
     pub(crate) v: Option<String>,
+    /// The most pixels wide to make it: rounded up to one of a few widths,
+    /// and never wider than the picture is.
+    #[param(minimum = 1)]
+    pub(crate) width: Option<u32>,
+}
+
+impl PictureQuery {
+    /// The query asked, or none if it can't be read.
+    pub(crate) fn of(query: Result<Query<Self>, QueryRejection>) -> Self {
+        query.map(|Query(q)| q).unwrap_or_default()
+    }
 }
 
 /// A work's chosen picture of a kind: `poster`, `backdrop`, `logo`,
-/// `thumb`, `banner`, `disc` or `square`. Served as it was fetched: a JPEG,
-/// PNG, WebP or GIF.
+/// `thumb`, `banner`, `disc` or `square`. Served as it was fetched (a JPEG,
+/// PNG, WebP or GIF), or made smaller as `width` asks: a JPEG, or a PNG for
+/// a picture with see-through parts.
 #[utoipa::path(
     get,
     path = "/works/{id}/artwork/{kind}",
@@ -104,7 +120,7 @@ pub(crate) async fn get(
     if let Err(response) = crate::profile_limits::seen(&state, &viewer, work).await {
         return *response;
     }
-    let asked = query.ok().and_then(|Query(q)| q.v);
+    let asked = PictureQuery::of(query);
     let picture = match state.catalog.chosen_picture(work, &kind).await {
         Ok(Some(picture)) => picture,
         Ok(None) => return ApiError::not_found().into_response(),
@@ -113,31 +129,25 @@ pub(crate) async fn get(
             return ApiError::new(ErrorCode::Internal, "errors.internal").into_response();
         }
     };
-    serve_blob(&state, &headers, &picture.hash, asked).await
+    serve_blob(&state, &headers, &picture.hash, &asked).await
 }
 
-/// The picture in the blob store as `hash`: cached for a year when asked
-/// for with its hash (`asked`), else checked each time by its `ETag`. One
-/// gone from the store, or damaged there, is fetched again.
-pub(crate) async fn serve_blob(state: &AppState, headers: &HeaderMap, hash: &str, asked: Option<String>) -> Response {
+/// The picture in the blob store as `hash`, as wide as `asked` asks: cached
+/// for a year when asked for with its hash, else checked each time by its
+/// `ETag`. One gone from the store, or damaged there, is fetched again.
+pub(crate) async fn serve_blob(state: &AppState, headers: &HeaderMap, hash: &str, asked: &PictureQuery) -> Response {
     let Some(blobs) = state.blobs.get() else {
         return ApiError::not_found().into_response();
     };
-    let etag = format!("\"{hash}\"");
-    let cache = if asked.as_deref() == Some(hash) { IMMUTABLE } else { CHECKED };
-    let unchanged = headers
-        .get_all(header::IF_NONE_MATCH)
-        .iter()
-        .filter_map(|v| v.to_str().ok())
-        .flat_map(|v| v.split(','))
-        // Compared weakly, as `If-None-Match` is.
-        .map(|tag| tag.trim())
-        .any(|tag| tag.strip_prefix("W/").unwrap_or(tag) == etag || tag == "*");
-    if unchanged {
+    let ask = metadata::Ask { max_width: asked.width, ..metadata::Ask::default() };
+    let etag = ask.etag(hash);
+    let cache = if asked.v.as_deref() == Some(hash) { IMMUTABLE } else { CHECKED };
+    let values = headers.get_all(header::IF_NONE_MATCH).iter().filter_map(|v| v.to_str().ok());
+    if metadata::unchanged(values, &etag) {
         return answer(StatusCode::NOT_MODIFIED, &etag, cache, None, Body::empty());
     }
-    let bytes = match blobs.read(hash).await {
-        Ok(Some(bytes)) => bytes,
+    let sized = match blobs.sized(hash, &ask).await {
+        Ok(Some(sized)) => sized,
         Ok(None) => {
             missing(state, hash).await;
             return ApiError::not_found().into_response();
@@ -149,12 +159,12 @@ pub(crate) async fn serve_blob(state: &AppState, headers: &HeaderMap, hash: &str
     };
     // Only what its own bytes say it is: never what a server once said. One
     // that isn't a picture was damaged in the data folder.
-    let Some(format) = Format::of(&bytes) else {
+    let Some(format) = sized.format else {
         tracing::error!(hash, "a blob isn't a picture: it's fetched again");
         missing(state, hash).await;
         return ApiError::not_found().into_response();
     };
-    answer(StatusCode::OK, &etag, cache, Some(format), Body::from(bytes))
+    answer(StatusCode::OK, &etag, cache, Some(format), Body::from(sized.bytes))
 }
 
 pub(crate) fn answer(

@@ -35,6 +35,7 @@ pub mod fix;
 pub mod people;
 pub mod picture;
 pub mod refresh;
+pub mod resize;
 pub mod score;
 pub mod shows;
 
@@ -56,6 +57,7 @@ use uuid::Uuid;
 pub use crate::artwork::{FETCH, FetchError, Fetched, Fetcher, keep_picture, picture_client};
 pub use crate::blobs::Blobs;
 pub use crate::refresh::{REFRESH, Refreshed, Refresher};
+pub use crate::resize::{Ask, Resizer, Sized, Want, unchanged};
 use crate::score::Decision;
 pub use metadata_api::picture_file;
 

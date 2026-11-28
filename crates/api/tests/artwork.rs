@@ -171,6 +171,38 @@ async fn a_listing_gives_the_poster_and_it_is_served_with_its_hash() {
     assert_eq!(changed.status(), StatusCode::OK);
 }
 
+/// A real JPEG of `width` by `height`.
+fn jpeg(width: u32, height: u32) -> Vec<u8> {
+    let picture = image::RgbImage::from_fn(width, height, |x, y| image::Rgb([(x % 256) as u8, (y % 256) as u8, 60]));
+    let mut out = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 85).encode_image(&picture).unwrap();
+    out
+}
+
+#[tokio::test]
+async fn a_picture_is_served_as_wide_as_asked_from_a_few_widths() {
+    let s = server(Some(MEMBER)).await;
+    let poster = jpeg(1000, 1500);
+    let work = s.movie("Heat", Some(poster.clone())).await;
+    let hash = s.works().await["items"][0]["poster"]["hash"].as_str().unwrap().to_owned();
+    let address = format!("/api/v1/works/{work}/artwork/poster?v={hash}&width=300");
+    let served = s.get(&address, None).await;
+    assert_eq!(served.status(), StatusCode::OK);
+    let headers = served.headers().clone();
+    assert_eq!(headers[header::CONTENT_TYPE], "image/jpeg");
+    assert_eq!(headers[header::CACHE_CONTROL], "private, max-age=31536000, immutable");
+    let etag = headers[header::ETAG].to_str().unwrap().to_owned();
+    assert_ne!(etag, format!("\"{hash}\""), "it names the width too");
+    let made = bytes(served).await;
+    // Rounded up to 320, its shape kept.
+    let made = image::load_from_memory(&made).unwrap();
+    assert_eq!((made.width(), made.height()), (320, 480));
+    assert_eq!(s.get(&address, Some(&etag)).await.status(), StatusCode::NOT_MODIFIED);
+    // Never wider than it is.
+    let whole = s.get(&format!("/api/v1/works/{work}/artwork/poster?width=4000"), None).await;
+    assert_eq!(bytes(whole).await, poster);
+}
+
 #[tokio::test]
 async fn what_isnt_there_is_not_found() {
     let s = server(Some(MEMBER)).await;
