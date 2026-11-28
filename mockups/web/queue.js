@@ -168,14 +168,16 @@ BQ.body = (t, now, pre) => {
   const l = BQ.list(t), src = BQ.sourceNext(t), name = BQ.sourceName(t);
   const nowInfo = now ? BQ.info(now.spec) : null;
   const nowRow = nowInfo ? `<section class="q-section" aria-labelledby="${pre}-now"><h4 id="${pre}-now">Now playing</h4>
-    <div class="q-row is-now" tabindex="-1">${art(nowInfo)}<span class="q-text"><strong>${esc(nowInfo.title)}</strong><small>${esc(nowInfo.kind === 'episode' ? nowInfo.line : now.left || nowInfo.line)}${nowInfo.kind === 'episode' && now.left ? ` · ${esc(now.left)}` : ''}</small></span></div></section>` : '';
+    <div class="q-row is-now" tabindex="-1">${art(nowInfo)}<span class="q-text"><strong>${esc(nowInfo.title)}</strong><small>${esc(nowInfo.kind === 'episode' ? nowInfo.line : now.left || nowInfo.line)}${nowInfo.kind === 'episode' && now.left ? ` · ${esc(now.left)}` : ''}</small></span>${window.playlistMenuItems ? `<button type="button" class="q-btn q-keep" data-pl-pick="${esc(now.spec.replace(/\/(start|resume)$/, ''))}" aria-label="Add ${esc(nowInfo.title)} to a playlist" title="Add to a playlist"><svg class="q-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 5h14 M3 10h14 M3 15h8 M17 13v8 M13 17h8"/></svg></button>` : ''}</div></section>` : '';
+
   const empty = !l.length && !src.length;
   const upNext = l.length
     ? `<ol class="q-list" aria-labelledby="${pre}-next">${l.map((e, i) => row(t, e, i, l.length)).join('')}</ol>`
     : `<div class="q-empty"><span class="q-chip">${qIcon('queue')}</span><div><p class="q-empty-title">${empty ? 'Nothing’s next' : 'Nothing added yet'}</p>
        <p>${empty ? `When ${esc(nowInfo ? nowInfo.title : 'this')} ends, playing stops. ` : ''}To add a film or episode, choose Add to queue in its page’s More.</p></div></div>`;
   const head = `<div class="q-head"><h4 id="${pre}-next" tabindex="-1">Up next${l.length ? ` <span class="q-count">${l.length}</span>` : ''}</h4>
-    ${l.length > 1 ? `<button type="button" class="q-link" data-q="shuffle">${qIcon('shuffle')}Shuffle</button>` : ''}${l.length ? `<button type="button" class="q-link" data-q="clear">Clear</button>` : ''}</div>`;
+    ${l.length > 1 ? `<button type="button" class="q-link" data-q="shuffle">${qIcon('shuffle')}Shuffle</button>` : ''}${l.length ? `<button type="button" class="q-link" data-q="clear">Clear</button>` : ''}${l.length > 1 ? `<button type="button" class="q-link" data-q-save>Save as a playlist</button>` : ''}</div>`;
+
   const source = src.length ? `<section class="q-section" aria-labelledby="${pre}-src"><h4 id="${pre}-src">Next in ${esc(name)}</h4>
     <ol class="q-list is-source">${src.map(sourceRow).join('')}</ol>${now?.alone ? '' : `<p class="q-hint">${l.length ? 'These play in order once Up next is done.' : 'These play in order.'}</p>`}</section>` : '';
   // An extra plays on its own: one hint, after both lists, says they wait.
