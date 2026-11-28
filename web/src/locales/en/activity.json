@@ -3,6 +3,7 @@
   "line": "What's playing, what the server is doing, and what was watched.",
   "notAdmin": {
     "line": "Activity is for the server's administrators: what's playing, what the server is doing and what was watched. Ask the owner if you need something from it.",
+    "lineNamed": "Activity is for the server's administrators: what's playing, what the server is doing and what was watched. Ask {{owner}}, who runs this server, if you need something from it.",
     "home": "Go to Home"
   },
   "tabs": {

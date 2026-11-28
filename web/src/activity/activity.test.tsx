@@ -202,11 +202,18 @@ test("a server with no plays yet says what History will show", async () => {
   expect(screen.queryByLabelText("Profile")).toBeNull();
 });
 
+test("a member reaching Activity is told who runs the server by name, where the server says", async () => {
+  signedIn({}, { ...me, profile: { ...me.profile, role: "member" }, server: { owner: "Simon" } });
+  start("/activity/history");
+  expect(await screen.findByText(/Ask Simon, who runs this server, if you need something from it\.$/)).toBeTruthy();
+});
+
 test("a member reaching Activity reads who it's for, and asks nothing of the server", async () => {
   const { sent } = signedIn({}, { ...me, profile: { ...me.profile, role: "member" } });
   start("/activity/history");
   expect(await screen.findByRole("heading", { level: 1, name: "Activity" })).toBeTruthy();
   expect(screen.getByText(/Activity is for the server's administrators/)).toBeTruthy();
+  expect(screen.getByText(/Ask the owner/)).toBeTruthy();
   expect(screen.getByRole("link", { name: "Go to Home" })).toBeTruthy();
   expect(sent.some((s) => s.route.startsWith("GET /api/v1/activity"))).toBe(false);
 });
