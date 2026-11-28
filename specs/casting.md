@@ -248,6 +248,34 @@ A cast is a playback session like any other
 - A connection taken back or taken over stops the device, and the caster's
   web client says why.
 
+As built (`crates/cast/src/channels.rs`; `POST /cast/channel` and
+`POST /cast/channel/step`, the `cast_stopped` event):
+
+- A cast is a live session of the caller's with the device as its client
+  (Activity lists it, with Stop), under the profile's Live TV access,
+  groups and limits: the streams limit counts it with the profile's other
+  channels, and a profile not allowed conversion can't cast a feed that
+  isn't H.264 and AAC. The device fetches the transcoder's HLS for the
+  session by its stream key; it never gets a provider's address or
+  credentials.
+- `replaces` names the caller's own session the cast takes the place of:
+  its tuner counts as free to the cast, which joins it, and the old
+  session ends as the cast starts. Moving a channel from the web client to
+  a device uses it, and channel up and down use the device's own cast, so
+  a provider with one connection still changes channel. A change that
+  can't start leaves the device on its channel.
+- `take_over` takes a connection and casts in one call, by the same rules
+  as watching.
+- The cast stops, and `cast_stopped` says why (to the caster's profile
+  alone), when its connection is taken over (`by`, and `by_you` for the
+  caller's own doing elsewhere), taken for a recording, the channel goes
+  off air, an administrator stops it, the profile is no longer allowed,
+  or the device is lost: it says it ended, it stops answering, or nothing
+  has fetched the stream for 45 seconds. `taken_back` is in the event for
+  when paired servers share Live TV (phase 2); nothing sends it yet.
+- Only the caster's profile sees the channel in the cast menu's targets,
+  and only it can change channel there.
+
 ## Copies on other servers
 
 A copy on a source server ([federation.md](federation.md)) plays on a device

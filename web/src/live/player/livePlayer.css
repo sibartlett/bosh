@@ -133,7 +133,7 @@ html.tv .lv-pg-row:focus-visible{outline:0;background:color-mix(in srgb,var(--co
 .lv-castcheck{color:var(--color-spring)}
 .lv-castpanel .p-sheet-head{display:flex;align-items:center;justify-content:space-between;padding:4px 4px 0}
 .lv-castpanel .p-sheet-head h3{font:600 var(--text-base)/1.3 var(--font-sans)}
-@media(min-width:681px){.lv-castpanel .p-done{display:none}}
+@media(min-width:681px){.lv-castpanel .p-done{display:none}.lv-castpanel{top:88px;bottom:auto;max-height:calc(100% - 260px)}}
 
 /* The remote: the picture stands back, and the device it plays on takes the middle. */
 .player.lv-player.is-remote .p-frame .lv-plate{opacity:.25;filter:blur(6px)}

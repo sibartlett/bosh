@@ -282,9 +282,13 @@ html.tv .lv-jump{font-size:var(--text-lg);padding:16px 24px}
 .lv-split-more{padding-inline:10px!important;border-start-start-radius:0!important;border-end-start-radius:0!important;box-shadow:inset 1px 0 0 color-mix(in srgb,currentColor 26%,transparent)}
 .lv-where{min-width:300px;max-width:min(360px,calc(100vw - 24px))}
 .lv-where button>span{display:grid}
+.lv-where>div:first-child>button{width:auto;flex:none}
 .lv-where button small{color:var(--color-muted);font-size:var(--text-sm)}
 .lv-where .icon,.lv-where svg{flex:none;width:20px;height:20px;margin-top:2px}
 .where-default{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0 0 10px;margin-top:6px;border-top:1px solid var(--color-line);font-size:var(--text-xs);color:var(--color-muted)}
 .where-default p{margin:0}.where-default strong{font-weight:600;color:var(--color-ink)}
 .more-menu .where-default button{flex:none;width:auto;min-height:40px;align-items:center;padding:6px 12px;border-radius:var(--radius-full);font:500 var(--text-sm) var(--font-sans);color:var(--color-primary-strong);cursor:pointer}
-@media(max-width:680px){.lv-split{flex:1 1 auto}.lv-split>.lv-btn:first-child{flex:1}.lv-where{max-width:none}}
+@media(max-width:680px){.lv-split{flex:1 1 auto}.lv-split>.lv-btn:first-child{flex:1}.lv-dlg-actions .lv-split-more{flex:none}.lv-where{max-width:none}}
+/* The ▾'s menu hangs from a point under its button, fixed to the window, right edges aligned. */
+.lv-where-at{position:fixed;top:0;left:0;z-index:40;width:0;height:0}
+@media(min-width:681px){.lv-where-at .lv-where{right:0;left:auto;width:auto;top:0;bottom:auto}.lv-where-at .lv-where.is-up{top:auto;bottom:0}}

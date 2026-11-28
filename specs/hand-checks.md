@@ -576,6 +576,47 @@ Against the Synology unless the results say otherwise.
 - Covers: phase 1b3's test ([PLAN.md](../PLAN.md#phases)),
   [web.md: Activity](web.md#activity).
 
+**CLI-14 · Casting a channel to a Chromecast**
+- Set up: Live TV with an IPTV provider limited to 2 connections and an
+  HDHomeRun, a Chromecast or Google TV on the same network as the server
+  (Docker's host network, or the package), and a member profile on a
+  phone's browser.
+- Do: as the owner in the web client, choose the Chromecast in Casting,
+  then open the guide and Watch a channel. Change the volume and mute from
+  the remote; channel up and down three times, past the last channel and
+  back; leave the remote and use Casting's Now playing to change channel
+  and Stop. Watch a channel here, then use the player's cast button to
+  move it to the Chromecast, and Watch here to bring it back. With both of
+  the provider's connections in use by the member, cast a third of its
+  channels, then Take over. Turn the Chromecast off while it plays.
+- Pass: Watch says "Watch … on" the Chromecast and the picture starts on
+  it within a few seconds, from live; the remote's volume moves the TV's;
+  channel up and down follow the guide's order and wrap at the ends, each
+  change within a few seconds, and Settings → Live TV never shows two
+  connections held for the cast; moving here and back keeps the tuner
+  (no second connection while it moves). The third channel shows "No
+  connection free" for the Chromecast, and Take over plays it at once
+  while the member's player says who took it. Turned off, the remote says
+  the Chromecast stopped playing within a minute, and the connection is
+  free. The device is never given the provider's address (the server's
+  log at `debug` shows only the server's own stream address).
+- Covers: [casting.md: Live TV](casting.md#live-tv),
+  [web.md: Casting a channel](web.md#live-tv).
+
+**CLI-15 · Casting a channel to an Apple TV, and channel up and down**
+- Set up: as CLI-14, with the Apple TV in place of the Chromecast,
+  paired with its PIN if it asks.
+- Do: cast a channel from the program dialog's ▾ (Watch on the Apple TV,
+  just this time), then press Page Up and Page Down on the remote, and
+  Space. Change channel from the guide band (G). Have an administrator on
+  another device take over the cast's connection.
+- Pass: the channel plays on the Apple TV from live; the remote has no
+  volume (the Apple TV's own remote keeps it) and Space says the device
+  has no pause; each channel change plays within a few seconds, and the
+  band marks the channel "On" the Apple TV. Taken over, the Apple TV
+  stops and the remote says who took the connection.
+- Covers: [casting.md: Live TV](casting.md#live-tv).
+
 ## Outside services
 
 **SVC-1 · A lapsed Schedules Direct account**
@@ -611,7 +652,8 @@ built:
 - **The Synology package**: SYN-6.
 - **1b2, Shows**: CLI-11.
 - **1b3, Activity**: SYN-7 and CLI-13.
-- **Live TV**: CLI-8, CLI-9, CLI-10 and SVC-1.
+- **Live TV**: CLI-8, CLI-9, CLI-10 and SVC-1; casting a channel,
+  CLI-14 and CLI-15.
 - **Jellyfin apps**: CLI-10 (subtitles), CLI-12 (discovery), and the
   Quick Connect and Moonfin remote control checks held in issues #237 and
   #236 until they're written here.

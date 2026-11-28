@@ -76,8 +76,19 @@ export default function CastRemote(props: {
   if (target) known.current = { name: target.name, kind: kindName(target), volume: hasVolume(target) };
   const device = known.current.name;
 
-  // The channel's guide row, found by its number or name: as the page that opened it knew it, else as the device says.
-  const told = target?.state.channel?.id === channel ? target.state.channel : null;
+  const [phase, setPhase] = useState<Phase>(props.opened?.started ? { kind: "playing" } : { kind: "listing" });
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
+  // The channel's guide row, found by its number or name: as the page that opened it knew it, else as the
+  // device, a cast's answer or its stop said it, kept once heard: an idle device no longer says it.
+  const heard = useRef<{ channel: string; name: string; number?: string | null } | null>(null);
+  const spoken = [
+    target?.state.channel,
+    phase.kind === "busy" ? phase.channel : null,
+    phase.kind === "stopped" ? phase.stopped.channel : null,
+  ].find((c) => c?.id === channel);
+  if (spoken) heard.current = { channel, name: spoken.name, number: spoken.number };
+  const told = heard.current?.channel === channel ? heard.current : null;
   const info = useQuery({ ...channelQuery(channel, props.opened?.number || props.opened?.name || told?.number || told?.name || null), retry: false });
   const view = info.data?.channel;
   const neighbors = useQuery({ ...neighborsQuery(channel, view?.number ?? props.opened?.number ?? null), retry: false });
@@ -85,9 +96,6 @@ export default function CastRemote(props: {
   const number = view?.number ?? props.opened?.number ?? told?.number ?? null;
   const label = channelLabel({ name, number });
 
-  const [phase, setPhase] = useState<Phase>(props.opened?.started ? { kind: "playing" } : { kind: "listing" });
-  const phaseRef = useRef(phase);
-  phaseRef.current = phase;
   // Asked again: Take over, Try again, Play again.
   const [attempt, setAttempt] = useState<{ n: number; takeOver: string | null }>({ n: 0, takeOver: null });
 

@@ -281,6 +281,8 @@ function WatchButton(props: {
   const remote = useRemote();
   const [open, setOpen] = useState(false);
   const more = useRef<HTMLButtonElement>(null);
+  const anchor = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState<{ top: number; left: number; up: boolean } | null>(null);
   const playing = castOf(remote, props.channel.id);
   const to = watchGoesTo(remote);
   if (playing)
@@ -308,11 +310,27 @@ function WatchButton(props: {
         aria-label={t("cast.where.more")}
         title={t("cast.where.more")}
         aria-expanded={open}
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          const box = more.current?.getBoundingClientRect();
+          // Where the anchor's top left would sit at 0,0: an animated dialog,
+          // not the window, may be what a fixed box is placed in.
+          const wrapper = anchor.current;
+          let origin = { top: 0, left: 0 };
+          if (wrapper) {
+            const placed = wrapper.getBoundingClientRect();
+            origin = { top: placed.top - (parseFloat(wrapper.style.top) || 0), left: placed.left - (parseFloat(wrapper.style.left) || 0) };
+          }
+          // Above the button when the window has no room for it below.
+          const up = !!box && box.bottom + 8 + 380 > globalThis.innerHeight && box.top - 8 > globalThis.innerHeight - box.bottom;
+          if (box) setAt({ top: (up ? box.top - 8 : box.bottom + 8) - origin.top, left: box.right - origin.left, up });
+          setOpen(!open);
+        }}
       >
         <Icon name="down" className="lv-icon" />
       </button>
-      <Menu label={t("cast.where.label")} title={t("cast.where.label")} open={open} onClose={() => setOpen(false)} trigger={more} className="more-menu lv-where wide:top-full wide:right-0 wide:mt-2">
+      {/* Placed by the window, under its button: the dialog's scroll would cut it off. */}
+      <div ref={anchor} className="lv-where-at" style={at ? { top: at.top, left: at.left } : undefined}>
+      <Menu label={t("cast.where.label")} title={t("cast.where.label")} open={open} onClose={() => setOpen(false)} trigger={more} className={at?.up ? "more-menu lv-where is-up" : "more-menu lv-where"}>
         <p className="menu-head">{t("cast.where.once")}</p>
         <button
           type="button"
@@ -364,6 +382,7 @@ function WatchButton(props: {
           )}
         </div>
       </Menu>
+      </div>
     </span>
   );
 }
