@@ -309,7 +309,7 @@ function ClashCard(props: { missed: Recording; schedule: readonly Recording[]; c
       <div className="lv-clash-head">
         <Icon name="alert" className="lv-icon" />
         <div>
-          <h2 id={`lv-clash-${missed.id}`}>{t("rec.clashTitle", { when: whenWords(missed.start), title: missed.title, count: rows.length })}</h2>
+          <h2 id={`lv-clash-${missed.id}`}>{t("rec.clashTitle", { when: upFirst(whenWords(missed.start)), title: missed.title, count: rows.length })}</h2>
           <p>
             {reason} {t("rec.clashLine", { title: missed.title })}
           </p>
@@ -318,9 +318,13 @@ function ClashCard(props: { missed: Recording; schedule: readonly Recording[]; c
       <ol className="lv-clash-list">
         {rows.map((row) => (
           <li key={row.key} className={row.out ? "is-out" : undefined}>
-            <span className="lv-clash-bar" aria-hidden="true" style={row.at ? ({ "--a": (row.at.start - from) / span, "--b": (row.at.stop - from) / span } as CSSProperties) : undefined}>
-              {row.at && <i />}
-            </span>
+            {row.at ? (
+              <span className="lv-clash-bar" aria-hidden="true" style={{ "--a": (row.at.start - from) / span, "--b": (row.at.stop - from) / span } as CSSProperties}>
+                <i />
+              </span>
+            ) : (
+              <span className="lv-clash-bar is-unknown" aria-hidden="true" />
+            )}
             <span>
               <strong>{row.title ?? t("rec.another")}</strong>
               <small>
@@ -329,7 +333,7 @@ function ClashCard(props: { missed: Recording; schedule: readonly Recording[]; c
                   .join(" · ")}
               </small>
             </span>
-            {row.out ? <span className="lv-will-miss">{t("rec.willMiss")}</span> : <span className="lv-sched">{t("rec.records")}</span>}
+            {row.out ? <span className="lv-will-miss">{t("rec.willMiss")}</span> : <span className="lv-sched">{t("rec.willRecord")}</span>}
           </li>
         ))}
       </ol>
@@ -344,7 +348,7 @@ function ClashCard(props: { missed: Recording; schedule: readonly Recording[]; c
           )}
           <button type="button" className="lv-fix" onClick={() => context.onRule(rule)}>
             <strong>{t("rec.changeRule")}</strong>
-            <small>{t("rec.changeRuleLine")}</small>
+            <small>{rule.channel && rule.kind !== "program" && rule.kind !== "movie" ? t("rec.changeRuleLineOne") : t("rec.changeRuleLine")}</small>
           </button>
           {context.admin ? (
             <Link className="lv-fix" to="/settings/live-tv">
@@ -534,4 +538,9 @@ function Rules(props: { query: { data?: { items: Rule[] }; error: Error | null; 
       <p className="lv-guide-foot">{t("rec.rulesFoot")}</p>
     </>
   );
+}
+
+/** "Tonight at 9:00 PM" for a heading: whenWords starts lower case for use mid-sentence. */
+function upFirst(words: string): string {
+  return words.charAt(0).toLocaleUpperCase() + words.slice(1);
 }

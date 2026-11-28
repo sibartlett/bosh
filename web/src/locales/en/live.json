@@ -1054,6 +1054,7 @@
     "dayAt": "{{day}} at {{time}}",
     "now": "Recording now, until {{time}}",
     "records": "Records {{when}}",
+    "willRecord": "Will record",
     "willMiss": "Will be missed",
     "reason": {
       "conflict": "Another recording took the connection it needed.",
@@ -1088,7 +1089,9 @@
       "highest": "Highest"
     },
     "onTime": "On time",
-    "padding": "{{before}} min early, {{after}} late",
+    "paddingEarly": "Starts {{count}} min early",
+    "paddingLate": "Ends {{count}} min late",
+    "paddingBoth": "Starts {{before}} min early, ends {{after}} min late",
     "someone": "Someone",
     "tabsLabel": "Recordings",
     "tabs": {
@@ -1129,6 +1132,7 @@
     "raisedSaid": "{{title}} is {{priority}} priority now.",
     "changeRule": "Change the rule",
     "changeRuleLine": "Record only on one channel, or change its padding.",
+    "changeRuleLineOne": "Change its padding, or let it record on any channel.",
     "addConnection": "Add a connection",
     "addConnectionLine": "Another provider for these channels, or a higher limit on one.",
     "askConnection": "Ask for another connection",

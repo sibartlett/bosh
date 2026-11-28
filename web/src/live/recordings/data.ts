@@ -164,10 +164,14 @@ export function priorityWords(priority: Priority): string {
   return t(`live:rec.priority.${priority}`);
 }
 
-/** Padding in words: "On time", or "1 min early, 5 late". */
+/** Padding in words: "On time", "Ends 2 min late", or "Starts 1 min early, ends 5 min late". */
 export function paddingWords(rule: Pick<Rule, "padding_before" | "padding_after">): string {
   if (!rule.padding_before && !rule.padding_after) return t("live:rec.onTime");
-  return t("live:rec.padding", { before: Math.round(rule.padding_before / 60), after: Math.round(rule.padding_after / 60) });
+  const before = Math.round(rule.padding_before / 60);
+  const after = Math.round(rule.padding_after / 60);
+  if (!after) return t("live:rec.paddingEarly", { count: before });
+  if (!before) return t("live:rec.paddingLate", { count: after });
+  return t("live:rec.paddingBoth", { before, after });
 }
 
 /** The next priority up, for a conflict's fix; none past the highest. */
