@@ -122,20 +122,26 @@ impl Catalog {
         let _ = self.changes.send(change);
     }
 
-    /// Puts back as now every watched date ahead of the clock, at start:
-    /// one written before a clock was put back (a mark, a play that
-    /// finished, an older Undo), which would hold new plays out of
-    /// Continue Watching until the clock caught up. The places it held,
-    /// dated between now and it, are dated now too, so they stay held, as
-    /// Undo's are ([`Mark::Restore`]). Each is numbered, so a client that
-    /// syncs by number reads it again. How many marks were put back.
+    /// Puts back every watched date ahead of the clock by up to a day
+    /// ([`AHEAD_AT_MOST_MS`], as Undo's), at start: one written before a
+    /// clock was put back (a mark, a play that finished, an older Undo),
+    /// which would hold new plays out of Continue Watching until the clock
+    /// caught up. Further ahead is left: a clock that's wrong at start (a
+    /// computer without a battery, before it has the time) mustn't rewrite
+    /// every mark. The mark is put back to just before now, the places it
+    /// held (dated up to it) to that too, so they stay held, and the places
+    /// played after it to now, so they're still after it. Each is
+    /// numbered, so a client that syncs by number reads it again. How many
+    /// marks were put back.
     pub async fn date_no_mark_ahead(&self) -> Result<u64, CatalogError> {
         let now = now_ms(&self.context);
+        let (before, furthest) = (now.saturating_sub(1), now.saturating_add(AHEAD_AT_MOST_MS));
         let mut tx = self.db.write().await?;
         let ahead = sqlx::query!(
             r#"SELECT profile_id AS "profile!: Uuid", work_id AS "work!: Uuid", last_watched AS "at!: i64"
-               FROM work_states WHERE last_watched > ?1"#,
-            now
+               FROM work_states WHERE last_watched > ?1 AND last_watched <= ?2"#,
+            now,
+            furthest
         )
         .fetch_all(&mut *tx)
         .await?;
@@ -145,24 +151,41 @@ impl Catalog {
                 "UPDATE work_states SET last_watched = ?3, seq = ?4 WHERE profile_id = ?1 AND work_id = ?2",
                 mark.profile,
                 mark.work,
-                now,
+                before,
                 seq
             )
             .execute(&mut *tx)
             .await?;
             sqlx::query!(
-                "UPDATE progress SET updated = ?3, seq = ?5
-                 WHERE profile_id = ?1 AND work_id = ?2 AND updated > ?3 AND updated <= ?4",
+                "UPDATE progress SET updated = CASE WHEN updated <= ?4 THEN ?3 ELSE ?5 END, seq = ?6
+                 WHERE profile_id = ?1 AND work_id = ?2 AND updated > ?3 AND updated <= ?7",
                 mark.profile,
                 mark.work,
-                now,
+                before,
                 mark.at,
-                seq
+                now,
+                seq,
+                furthest
             )
             .execute(&mut *tx)
             .await?;
         }
         tx.commit().await?;
+        if ahead.is_empty()
+            && let Some(far) = sqlx::query_scalar!(
+                r#"SELECT COUNT(*) AS "n!: i64" FROM work_states WHERE last_watched > ?1"#,
+                furthest
+            )
+            .fetch_one(self.db.read())
+            .await
+            .ok()
+            .filter(|n| *n > 0)
+        {
+            tracing::warn!(
+                marks = far,
+                "watched dates more than a day ahead of the clock are left: is the clock right?"
+            );
+        }
         Ok(u64::try_from(ahead.len()).unwrap_or(u64::MAX))
     }
 

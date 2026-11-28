@@ -231,6 +231,9 @@ test("a candidate the runtime ruled out isn't what the votes were against", asyn
   // Set apart by its runtime, not its votes.
   expect(within(others).getAllByRole("listitem")[0]?.textContent).toContain("40 min");
   expect(within(others).getAllByRole("listitem")[0]?.textContent).not.toContain("9,000");
+  // When no runtime agreed, none was ruled out: the votes went on among them all.
+  const noneNear = { ...item, chosen: { ...item.chosen, runtime_agrees: false }, runners_up: [{ ...ruledOut, votes: 1000 }] };
+  expect(settledText(noneNear as typeof wish)).toBe("It has the most votes on TMDB: 2,400, against 1,000.");
 });
 
 test("saying a close call is right takes it off, said where it was", async () => {

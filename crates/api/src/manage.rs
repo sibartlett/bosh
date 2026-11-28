@@ -99,8 +99,9 @@ pub(crate) struct CandidateInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
     runtime: Option<u32>,
     /// Whether that runtime is near the copy's, where both were known when
-    /// matching decided: one that isn't was ruled out by it, whatever else
-    /// it has (its votes, say).
+    /// matching decided. One that isn't, when another's is, was ruled out
+    /// by it, whatever else it has (its votes, say); when none is, the
+    /// runtime ruled none out.
     #[serde(skip_serializing_if = "Option::is_none")]
     runtime_agrees: Option<bool>,
 }

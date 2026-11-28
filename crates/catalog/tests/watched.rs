@@ -12,6 +12,8 @@ use uuid::Uuid;
 const SAM: Uuid = Uuid::from_u128(1);
 const AHEAD: Uuid = Uuid::from_u128(20);
 const BEHIND: Uuid = Uuid::from_u128(30);
+/// A mark further ahead than a day: the clock is more likely wrong.
+const FAR: Uuid = Uuid::from_u128(40);
 const NOW: i64 = 1_795_000_000_000;
 const HOUR: i64 = 60 * 60 * 1000;
 
@@ -22,7 +24,7 @@ async fn setup() -> (tempfile::TempDir, db::Db, Catalog) {
     let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
     let catalog = Catalog::new(Context::new(clock, Arc::new(SeededRandom::new(7))), db.clone());
     let mut tx = db.write().await.unwrap();
-    for (work, last_watched) in [(AHEAD, NOW + 5 * HOUR), (BEHIND, NOW - HOUR)] {
+    for (work, last_watched) in [(AHEAD, NOW + 5 * HOUR), (BEHIND, NOW - HOUR), (FAR, NOW + 48 * HOUR)] {
         sqlx::query(
             "INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, seq)
              VALUES (?1, 'movie', ?1, 'en', 'A title', 'title', 'provider', 0)",
@@ -61,7 +63,7 @@ async fn setup() -> (tempfile::TempDir, db::Db, Catalog) {
 }
 
 #[tokio::test]
-async fn a_watched_date_ahead_of_the_clock_is_put_back_as_now_with_the_places_it_held() {
+async fn a_watched_date_ahead_of_the_clock_is_put_back_with_the_places_it_held() {
     let (_dir, db, catalog) = setup().await;
     assert_eq!(catalog.date_no_mark_ahead().await.unwrap(), 1);
 
@@ -72,9 +74,10 @@ async fn a_watched_date_ahead_of_the_clock_is_put_back_as_now_with_the_places_it
             .await
             .unwrap();
     assert_eq!(marks[0].0, AHEAD);
-    assert_eq!(marks[0].1, NOW, "put back as now");
+    assert_eq!(marks[0].1, NOW - 1, "put back to just before now");
     assert!(marks[0].2 > 0, "numbered, so it's synced again");
     assert_eq!((marks[1].0, marks[1].1, marks[1].2), (BEHIND, NOW - HOUR, 0), "one behind the clock stays");
+    assert_eq!((marks[2].0, marks[2].1, marks[2].2), (FAR, NOW + 48 * HOUR, 0), "one far ahead stays");
 
     let places: Vec<(String, i64)> =
         sqlx::query_as("SELECT edition_key, updated FROM progress WHERE work_id = ?1 ORDER BY edition_key")
@@ -82,7 +85,11 @@ async fn a_watched_date_ahead_of_the_clock_is_put_back_as_now_with_the_places_it
             .fetch_all(db.read())
             .await
             .unwrap();
-    assert_eq!(places, [("".to_owned(), NOW), ("cut".to_owned(), NOW + 6 * HOUR)], "the held place stays held");
+    assert_eq!(
+        places,
+        [("".to_owned(), NOW - 1), ("cut".to_owned(), NOW)],
+        "the held place stays held, and the one played after the mark stays after it"
+    );
 
     // Nothing ahead any more: nothing to do on the next start.
     assert_eq!(catalog.date_no_mark_ahead().await.unwrap(), 0);

@@ -146,6 +146,14 @@ pub enum Settled {
 }
 
 impl Settled {
+    /// Whether it's settled without the copy's runtime by what the runtime
+    /// comes before: votes, popularity, the provider's order, or, taken by
+    /// the title alone, the year. Known, the runtime could have settled it
+    /// otherwise.
+    pub fn without_runtime(self) -> bool {
+        matches!(self, Self::Year | Self::Votes | Self::Popularity | Self::Order)
+    }
+
     /// Its name in the catalog and the API: `score`, `title`, `runtime`,
     /// `year`, `votes`, `popularity` or `order`.
     pub fn name(self) -> &'static str {

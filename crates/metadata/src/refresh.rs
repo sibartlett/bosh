@@ -266,9 +266,15 @@ pub async fn hurry_when_a_provider_opens(
     jobs: jobs::Jobs,
 ) {
     use tokio::sync::broadcast::error::RecvError;
+    // Those open, as far as the changes said: a change between online and
+    // degraded (a budget's "slow down") isn't one opening.
+    let mut open = std::collections::HashSet::new();
     loop {
         let online = match changes.recv().await {
             Ok(HealthChange { connection, health: Some(Health::Online | Health::Degraded { .. }) }) => {
+                if !open.insert(connection) {
+                    continue;
+                }
                 match connections.store().get(connection).await {
                     Ok(Some(info)) => info.integration == "tmdb" && info.roles.contains(&Role::MetadataProvider),
                     Ok(None) => false,
@@ -279,9 +285,16 @@ pub async fn hurry_when_a_provider_opens(
                     }
                 }
             }
-            Ok(_) => false,
-            // Changes missed: one may have opened.
-            Err(RecvError::Lagged(_)) => true,
+            Ok(HealthChange { connection, .. }) => {
+                open.remove(&connection);
+                false
+            }
+            // Changes missed: one may have opened, and which are open isn't
+            // known.
+            Err(RecvError::Lagged(_)) => {
+                open.clear();
+                true
+            }
             Err(RecvError::Closed) => return,
         };
         if online && let Err(err) = jobs.hurry(REFRESH, None).await {

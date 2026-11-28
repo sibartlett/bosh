@@ -121,6 +121,11 @@ pub struct CloseCall {
     pub chosen: MatchCandidate,
     /// The others that came near, best first.
     pub runners_up: Vec<MatchCandidate>,
+    /// Settled without the copy's runtime by what it comes before (votes,
+    /// popularity, the provider's order, the year) while the probe was yet
+    /// to read it: decided again once it has
+    /// ([`Catalog::close_calls_to_revisit`]).
+    pub revisit: bool,
 }
 
 /// One reason a candidate scored as it did (scanning.md#needs-a-match):
