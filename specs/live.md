@@ -698,6 +698,8 @@ the routes in `crates/api/src/live_recordings.rs`.
   `record` keeps its rules, but they schedule nothing.
 - **Events**: `recording_changed` (a recording's id and state) and
   `schedule_changed`, to the recording's profile and administrators.
+- **Jellyfin's apps** record through timers and series timers, and list
+  finished recordings as their works ([jellyfin.md](jellyfin.md#recordings-and-timers-as-built)).
 - **Not yet**: a main profile managing its other profiles' rules; recordings
   in Activity; the wanted list and calendar of automation.md; ad breaks.
 

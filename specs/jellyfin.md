@@ -19,7 +19,7 @@ episodes, browsed, played, in Next up and Continue Watching, and marked
 playing the file as it is, and `AllowAudioStreamCopy=false` isn't taken
 (converting what would be copied needs playback to take them); Quick
 Connect, sessions and remote control, discovery, music,
-and the rest of phase 1c. Live TV is built apart from recordings
+and the rest of phase 1c. Live TV is built, with recordings and timers
 ([Live TV](#live-tv)).
 Meets JF-1 to JF-7 in the [overview](overview.md#jellyfin-compatible-api-jf).
 Starts from Pley's Jellyfin-compatible API (its `jellyfin` module and the
@@ -420,11 +420,8 @@ Jellyfin's Live TV API, over the server's one Live TV area
 Built so far, in `crates/jellyfin/src/live_tv.rs`, over `live`'s app
 queries (`crates/live/src/apps.rs`):
 
-- Everything in the table but recordings. `/LiveTv/Recordings` (and its
-  `Series`, `Groups` and `Folders`), `/LiveTv/Timers` and
-  `/LiveTv/SeriesTimers` answer with empty lists, so apps' recording rows
-  stay empty rather than failing. The user's policy says
-  `EnableLiveTvManagement: false`, so apps show no record buttons.
+- Everything in the table. Recordings and timers are in
+  `crates/jellyfin/src/recordings.rs` ([below](#recordings-and-timers-as-built)).
 - Live TV is a `livetv` view, and the user's `EnableLiveTvAccess`, where
   the profile may watch Live TV (its limits). Where it
   can't, the view, the channels and the guide are empty, and a channel by
@@ -434,8 +431,10 @@ queries (`crates/live/src/apps.rs`):
   the address itself.
 - A channel's kind comes from its group's name alone; the guide's
   categories decide only a program's (`IsMovie`, `IsSports` and the rest
-  on `/LiveTv/Programs`). Programs aren't matched to works yet, so they
-  carry no artwork or watch state.
+  on `/LiveTv/Programs`). A program matched to a work
+  ([live.md](live.md#as-built-recordings)) carries the work's picture as
+  its `Primary` (its id opens the work's pictures, as a work's does) and
+  the profile's watch state of it, where the profile sees the work.
 - Without `ChannelIds`, the guide and `Recommended` read the first 500
   channels the profile is listed, favorites first. A program's id is
   keyed from its channel and start, and remembered while the server runs
@@ -462,6 +461,93 @@ queries (`crates/live/src/apps.rs`):
   `/LiveTv/Info` off) until it stars a channel or pins a group in the web
   client: Jellyfin's apps can't star a channel here. The web client's
   switch for the setting comes later.
+
+### Recordings and timers, as built
+
+Over the server's recordings (`live::recordings`, [live.md](live.md#as-built-recordings)),
+with the same rules: a member sees and changes only its own profile's,
+an administrator everyone's.
+
+- **Who records.** An administrator, or a profile whose limits let it
+  watch Live TV and record (`live_tv.record`). Only they get
+  `EnableLiveTvManagement: true` in the user's policy, which is what makes
+  apps show record buttons. `/LiveTv/Info` has no field for recording, so
+  it says only whether the profile has Live TV. A profile that doesn't
+  record reads empty lists (timers, series timers, recordings), its
+  programs carry no timers, and every change answers `403`.
+- **Timers** are recordings on the schedule; a timer's id is its
+  recording's, which stays the same when a conflict moves it to another
+  airing. `/LiveTv/Timers` lists what's scheduled and what records now,
+  15 days ahead, by start, filtered by `ChannelId`, `SeriesTimerId`,
+  `IsActive` (recording now) and `IsScheduled` (still to record, conflicts
+  too). `/LiveTv/Timers/{id}` answers whatever its recording became,
+  so an app sees a timer moved or missed rather than an error.
+- **Status** is the recording's state: `New` (scheduled), `ConflictedOk`
+  (moved to another airing by a conflict, still recording),
+  `ConflictedNotOk` (in conflict, won't record), `InProgress`, `Completed`,
+  `Cancelled`, and `Error` (missed or failed). Programs carry the same
+  `Status`, with `TimerId` and, for a series', `SeriesTimerId` (also on
+  a series' programs not yet scheduled; a new-episodes-only rule marks
+  only new ones).
+- **Making one.** `POST /LiveTv/Timers` makes a one-program rule from the
+  program's `ProgramId` (as listed; else `ChannelId` and `StartDate`),
+  and `POST /LiveTv/SeriesTimers` a series rule, or a new-episodes-only
+  one with `RecordNewOnly`, on the program's channel only when
+  `RecordAnyChannel` is false. A series timer on a movie records the
+  movie once, so it's a timer. Jellyfin's apps can't choose a library: a
+  rule records into the first movies library the profile sees for a
+  movie, the first shows library for the rest, and without one the app is
+  told so (`400`). A series the profile records already (a rule of the
+  same kind and title, as rules compare titles, on its channel or any) is
+  left as it is, whether that rule schedules this airing or not; so is a
+  program a one-program or movie rule made from the same airing still
+  records, while one whose recording was taken off is replaced, so the
+  program records again. Timers are made one at a time, so two taps at
+  once make one.
+- **Fields.** `PrePaddingSeconds` and `PostPaddingSeconds` are the rule's
+  padding (taken within 0 to 3 hours); `Priority` is the rule's, as a
+  number from −2 (lowest) to 2 (highest), 0 normal; `KeepUntil:
+  UntilWatched` keeps each until watched, else `KeepUpTo` keeps the latest
+  *n* (0 for all). `RecordAnyTime`, `SkipEpisodesInLibrary`, every day and
+  `Daily` are always so. `/LiveTv/Timers/Defaults` answers the program
+  with the server's defaults: no padding, normal priority, every episode
+  on any channel, kept until deleted.
+- **Changing one.** `POST /LiveTv/Timers/{id}` changes a one-program
+  timer's padding, priority and keeping. A series' episode has its series
+  timer's, and one whose rule is gone has ended: sent back unchanged
+  either is taken, changed it's refused (`400`, saying which).
+  `POST /LiveTv/SeriesTimers/{id}` changes padding, priority, keeping and
+  `RecordAnyChannel`; whether it records only new episodes stays as made
+  (`400`), as the server's rules have no way to change it.
+- **Canceling.** `DELETE /LiveTv/Timers/{id}` takes its recording off the
+  schedule, or stops it if it records now (what it wrote goes, unlike
+  Jellyfin, which keeps the part recorded), and a one-program rule goes
+  with it; a series' episode isn't recorded again. `DELETE
+  /LiveTv/SeriesTimers/{id}` removes the rule and what it scheduled. What
+  either recorded stays.
+- **Recordings.** A finished recording is a copy of its work, so
+  `/LiveTv/Recordings` lists the works, each once, the latest first, as
+  the same items the libraries list: they open, play and resume through
+  the items' routes. Filtered by `ChannelId`, `SeriesTimerId`, `IsMovie`
+  and `IsSeries` (a movie is recorded into a movies library, the rest
+  into shows, so the library says which); recordings don't keep the guide's categories, so `IsKids`,
+  `IsNews` and `IsSports` find none. With `IsInProgress` (or
+  `Status=InProgress`), those recording now, as their programs.
+  `/LiveTv/Recordings/{id}` takes a work's id (or a recording's).
+  `Folders`, `Series` and `Groups` are empty: recordings sit in their
+  libraries.
+- **Deleting.** `DELETE /LiveTv/Recordings/{id}` and `DELETE /Items/{id}`
+  delete the caller's own profile's finished recordings of that work (an
+  administrator may delete anyone's by the recording's id): their copies
+  and files go, and their rules don't record them again. Those items
+  carry `CanDelete`; `DELETE /Items/{id}` deletes nothing else
+  (`403`).
+- **Programs of a series timer**: `/LiveTv/Programs?SeriesTimerId=` lists
+  what it will record, paged. A series timer shows its next recording's
+  program, else the airing it was made from.
+- **The guide's marks** are the caller's own: an administrator's guide
+  shows its own profile's timers, not everyone's, as everyone's would
+  mark nearly every program.
 
 ## Watch state
 
@@ -843,6 +929,14 @@ them.
   playing through `PlaybackInfo` and `/LiveStreams/Open`, stopping (the
   connection freed), zapping, no connection free, taken over, a limited
   profile's groups, the channels setting, and 25,000 channels paged;
+- their recording calls, replayed in CI
+  (`crates/jellyfin/tests/live_recordings.rs`) over the same fakes with
+  the clock moved by hand: a timer and a series timer made from a
+  program's defaults, edited and canceled, programs marked with their
+  timers, a conflict shown as the timers' status (moved, then missed),
+  a recording under way, a finished one listed, played and deleted like
+  any item, and what a profile that doesn't record, a member and an
+  administrator each see;
 - Tracearr and WatchState against a test server;
 - Seerr against a test server: setup as an administrator, importing users,
   a full and a recent sync finding a movie and a show's seasons by their

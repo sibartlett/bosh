@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id: Uuid\" FROM live_recordings\n               WHERE work_id = ?1 AND state = 'recorded' AND copy_id IS NOT NULL AND (?2 OR profile_id = ?3)\n               ORDER BY id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "20f8c460fdc0e5760a090952795c7e394df097c1179312a92faabd21754caa7e"
+}

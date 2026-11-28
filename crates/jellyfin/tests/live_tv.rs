@@ -473,15 +473,16 @@ async fn swiftfin_lists_the_channels_and_the_guide() {
     let item = s.get(WEB, &token, &format!("/Users/{user}/Items/{program}")).await;
     assert_eq!(item["Type"], "Program");
 
-    // Recordings and timers: none yet, and apps carry on.
+    // A server that doesn't record: no recordings or timers, and apps
+    // carry on (live_recordings.rs records).
     for uri in [
-        "/LiveTv/Recordings?userId=x&isInProgress=true",
-        "/LiveTv/Recordings/Series",
-        "/LiveTv/Recordings/Folders",
-        "/LiveTv/Timers?isActive=false&isScheduled=true",
-        "/LiveTv/SeriesTimers?sortBy=SortName",
+        format!("/LiveTv/Recordings?userId={user}&isInProgress=true"),
+        "/LiveTv/Recordings/Series".to_owned(),
+        "/LiveTv/Recordings/Folders".to_owned(),
+        "/LiveTv/Timers?isActive=false&isScheduled=true".to_owned(),
+        "/LiveTv/SeriesTimers?sortBy=SortName".to_owned(),
     ] {
-        let answer = s.get(WEB, &token, uri).await;
+        let answer = s.get(WEB, &token, &uri).await;
         assert_eq!(answer["TotalRecordCount"], 0, "{uri}");
     }
 }

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT c.id AS \"channel: Uuid\", c.name AS channel_name, c.number AS channel_number,\n                      c.logo_url AS \"channel_logo?: String\",\n                      p.start, p.stop, p.title, p.subtitle, p.description, p.categories, p.season, p.episode,\n                      p.year, p.new, p.live, p.rating, p.series_id, p.episode_id\n               FROM json_each(?1) j\n               JOIN live_channels c ON c.id = unhex(j.value)\n               JOIN live_programs p ON p.guide = c.guide AND p.channel = c.guide_channel\n               WHERE c.shown = 1\n                 AND (?2 IS NULL OR hex(c.group_id) IN (SELECT value FROM json_each(?2)))\n                 AND (?3 IS NULL OR p.start >= ?3) AND (?4 IS NULL OR p.start <= ?4)\n                 AND (?5 IS NULL OR p.stop >= ?5) AND (?6 IS NULL OR p.stop <= ?6)\n                 AND (?7 IS NULL OR (p.start <= ?8 AND p.stop > ?8) = ?7)\n                 AND (?9 IS NULL OR (p.stop <= ?8) = ?9)\n                 AND (?10 IS NULL OR EXISTS (SELECT 1 FROM json_each(p.categories) a, json_each(?11) b\n                                             WHERE lower(a.value) LIKE b.value) = ?10)\n                 AND (?12 IS NULL OR EXISTS (SELECT 1 FROM json_each(p.categories) a, json_each(?13) b\n                                             WHERE lower(a.value) LIKE b.value) = ?12)\n                 AND (?14 IS NULL OR EXISTS (SELECT 1 FROM json_each(p.categories) a, json_each(?15) b\n                                             WHERE lower(a.value) LIKE b.value) = ?14)\n                 AND (?16 IS NULL OR EXISTS (SELECT 1 FROM json_each(p.categories) a, json_each(?17) b\n                                             WHERE lower(a.value) LIKE b.value) = ?16)\n                 AND (?18 IS NULL OR ((p.season IS NOT NULL OR p.episode IS NOT NULL OR p.series_id IS NOT NULL\n                                       OR p.episode_id IS NOT NULL)\n                                      AND NOT EXISTS (SELECT 1 FROM json_each(p.categories) a, json_each(?11) b\n                                                      WHERE lower(a.value) LIKE b.value)) = ?18)\n               ORDER BY CASE WHEN ?19 = 1 THEN j.key ELSE 0 END, p.start, j.key\n               LIMIT ?20 OFFSET ?21",
+  "query": "SELECT c.id AS \"channel: Uuid\", c.name AS channel_name, c.number AS channel_number,\n                      c.logo_url AS \"channel_logo?: String\",\n                      p.start, p.stop, p.title, p.subtitle, p.description, p.categories, p.season, p.episode,\n                      p.year, p.new, p.live, p.rating, p.series_id, p.episode_id, p.work_id AS \"work: Uuid\"\n               FROM json_each(?1) j\n               JOIN live_channels c ON c.id = unhex(j.value)\n               JOIN live_programs p ON p.guide = c.guide AND p.channel = c.guide_channel\n               WHERE c.shown = 1\n                 AND (?2 IS NULL OR hex(c.group_id) IN (SELECT value FROM json_each(?2)))\n                 AND (?3 IS NULL OR p.start >= ?3) AND (?4 IS NULL OR p.start <= ?4)\n                 AND (?5 IS NULL OR p.stop >= ?5) AND (?6 IS NULL OR p.stop <= ?6)\n                 AND (?7 IS NULL OR (p.start <= ?8 AND p.stop > ?8) = ?7)\n                 AND (?9 IS NULL OR (p.stop <= ?8) = ?9)\n                 AND (?10 IS NULL OR EXISTS (SELECT 1 FROM json_each(p.categories) a, json_each(?11) b\n                                             WHERE lower(a.value) LIKE b.value) = ?10)\n                 AND (?12 IS NULL OR EXISTS (SELECT 1 FROM json_each(p.categories) a, json_each(?13) b\n                                             WHERE lower(a.value) LIKE b.value) = ?12)\n                 AND (?14 IS NULL OR EXISTS (SELECT 1 FROM json_each(p.categories) a, json_each(?15) b\n                                             WHERE lower(a.value) LIKE b.value) = ?14)\n                 AND (?16 IS NULL OR EXISTS (SELECT 1 FROM json_each(p.categories) a, json_each(?17) b\n                                             WHERE lower(a.value) LIKE b.value) = ?16)\n                 AND (?18 IS NULL OR ((p.season IS NOT NULL OR p.episode IS NOT NULL OR p.series_id IS NOT NULL\n                                       OR p.episode_id IS NOT NULL)\n                                      AND NOT EXISTS (SELECT 1 FROM json_each(p.categories) a, json_each(?11) b\n                                                      WHERE lower(a.value) LIKE b.value)) = ?18)\n               ORDER BY CASE WHEN ?19 = 1 THEN j.key ELSE 0 END, p.start, j.key\n               LIMIT ?20 OFFSET ?21",
   "describe": {
     "columns": [
       {
@@ -200,6 +200,17 @@
             "name": "episode_id"
           }
         }
+      },
+      {
+        "name": "work: Uuid",
+        "ordinal": 18,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_programs",
+            "name": "work_id"
+          }
+        }
       }
     ],
     "parameters": {
@@ -223,8 +234,9 @@
       false,
       true,
       true,
+      true,
       true
     ]
   },
-  "hash": "aa4204ede0558f971820d077bef2d20201f5197a02ce237717a1a9d2624de2b3"
+  "hash": "09d14d5abb57947b2507db20e6540629e5337adaac2d1b01783a0f0653981554"
 }

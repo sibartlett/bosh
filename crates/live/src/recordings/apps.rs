@@ -1,0 +1,212 @@
+//! What other apps read of recordings, beside the server's own routes:
+//! each program's recording, for a guide's marks; the airing each rule
+//! was made from; whether an airing is a movie, for the library a rule
+//! records into; and the works the asker has recorded. The Jellyfin
+//! API's timers are made from these (jellyfin.md#live-tv).
+
+use std::collections::{HashMap, HashSet};
+
+use uuid::Uuid;
+
+use super::{Asker, RecordingState, Recordings, RuleKind};
+use crate::LiveError;
+
+/// A program's recording, scheduled, in conflict or under way.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProgramMark {
+    pub recording: Uuid,
+    /// The profile it's of.
+    pub profile: Uuid,
+    /// Its rule, and what the rule records; none once the rule is gone.
+    pub rule: Option<(Uuid, RuleKind)>,
+    pub state: RecordingState,
+    /// It was moved here from another airing by a conflict.
+    pub moved: bool,
+}
+
+/// The airing a rule was made from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RuleAiring {
+    pub channel: Option<Uuid>,
+    /// The channel's name while it's in the lineup.
+    pub channel_name: Option<String>,
+    /// In ms since 1970.
+    pub start: Option<i64>,
+}
+
+/// The most finished recordings an app's list reads.
+pub const FINISHED_AT_MOST: i64 = 10_000;
+
+/// A finished recording, as an app's list of them reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Finished {
+    pub id: Uuid,
+    pub profile: Uuid,
+    /// Its rule; none once the rule is gone.
+    pub rule: Option<Uuid>,
+    pub library: Uuid,
+    pub channel: Uuid,
+    /// The work its copy is of.
+    pub work: Uuid,
+}
+
+impl Recordings {
+    /// The recording of each program in `programs` (its channel and its
+    /// start, in ms since 1970) that `asker` sees: scheduled, in conflict
+    /// or under way. Where two profiles record it, an administrator's
+    /// own comes first.
+    pub async fn marks(
+        &self,
+        asker: &Asker,
+        programs: &[(Uuid, i64)],
+    ) -> Result<HashMap<(Uuid, i64), ProgramMark>, LiveError> {
+        let (Some(from), Some(to)) = (programs.iter().map(|p| p.1).min(), programs.iter().map(|p| p.1).max()) else {
+            return Ok(HashMap::new());
+        };
+        let wanted: HashSet<(Uuid, i64)> = programs.iter().copied().collect();
+        let rows = sqlx::query!(
+            r#"SELECT r.id AS "id: Uuid", r.rule_id AS "rule: Uuid", l.kind AS "kind?: String", r.state,
+                      r.channel_id AS "channel: Uuid", r.program_start, r.profile_id AS "profile: Uuid",
+                      r.moved_from
+               FROM live_recordings r LEFT JOIN live_rules l ON l.id = r.rule_id
+               WHERE r.state IN ('scheduled', 'conflict', 'recording')
+                 AND r.program_start >= ?1 AND r.program_start <= ?2
+                 AND (?3 OR r.profile_id = ?4)
+               ORDER BY r.id"#,
+            from,
+            to,
+            asker.admin,
+            asker.profile
+        )
+        .fetch_all(self.0.live.0.db.read())
+        .await?;
+        let mut out: HashMap<(Uuid, i64), (bool, ProgramMark)> = HashMap::new();
+        for r in rows {
+            let key = (r.channel, r.program_start);
+            if !wanted.contains(&key) {
+                continue;
+            }
+            let own = r.profile == asker.profile;
+            if out.get(&key).is_some_and(|(was_own, _)| *was_own || !own) {
+                continue;
+            }
+            let rule = r.rule.zip(r.kind.as_deref().map(RuleKind::parse));
+            let mark = ProgramMark {
+                recording: r.id,
+                profile: r.profile,
+                rule,
+                state: RecordingState::parse(&r.state),
+                moved: r.moved_from.is_some(),
+            };
+            out.insert(key, (own, mark));
+        }
+        Ok(out.into_iter().map(|(key, (_, mark))| (key, mark)).collect())
+    }
+
+    /// The airing each rule `asker` sees was made from, by rule.
+    pub async fn rule_airings(&self, asker: &Asker) -> Result<HashMap<Uuid, RuleAiring>, LiveError> {
+        let rows = sqlx::query!(
+            r#"SELECT r.id AS "id: Uuid", r.channel_id AS "channel: Uuid", r.start, c.name AS "name?: String"
+               FROM live_rules r LEFT JOIN live_channels c ON c.id = r.channel_id
+               WHERE (?1 OR r.profile_id = ?2)"#,
+            asker.admin,
+            asker.profile
+        )
+        .fetch_all(self.0.live.0.db.read())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| (r.id, RuleAiring { channel: r.channel, channel_name: r.name, start: r.start }))
+            .collect())
+    }
+
+    /// Whether the program at `start` on `channel` is a movie, as a rule
+    /// reads it: it records into a movies library, else a shows library.
+    /// `None` when the guide has no such program.
+    pub async fn airing_is_movie(&self, channel: Uuid, start: i64) -> Result<Option<bool>, LiveError> {
+        Ok(self.0.airing(channel, start).await?.map(|a| a.is_movie()))
+    }
+
+    /// Those of `works` that `asker` sees a finished recording of.
+    pub async fn recorded_works(&self, asker: &Asker, works: &[Uuid]) -> Result<HashSet<Uuid>, LiveError> {
+        if works.is_empty() {
+            return Ok(HashSet::new());
+        }
+        let ids = serde_json::to_string(&works.iter().map(|w| w.simple().to_string()).collect::<Vec<_>>())
+            .unwrap_or_else(|_| "[]".into());
+        let found = sqlx::query_scalar!(
+            r#"SELECT DISTINCT work_id AS "work!: Uuid" FROM live_recordings
+               WHERE work_id IN (SELECT unhex(value) FROM json_each(?1)) AND state = 'recorded'
+                 AND copy_id IS NOT NULL AND (?2 OR profile_id = ?3)"#,
+            ids,
+            asker.admin,
+            asker.profile
+        )
+        .fetch_all(self.0.live.0.db.read())
+        .await?;
+        Ok(found.into_iter().collect())
+    }
+
+    /// Of `rules`, those `asker` sees whose recording was taken off (a
+    /// canceled one) with none still to come or under way: a one-program
+    /// or movie rule that will record nothing more.
+    pub async fn taken_off(&self, asker: &Asker, rules: &[Uuid]) -> Result<Vec<Uuid>, LiveError> {
+        let ids = serde_json::to_string(&rules.iter().map(|r| r.simple().to_string()).collect::<Vec<_>>())
+            .unwrap_or_else(|_| "[]".to_owned());
+        Ok(sqlx::query_scalar!(
+            r#"SELECT l.id AS "id: Uuid" FROM live_rules l
+               WHERE l.id IN (SELECT unhex(value) FROM json_each(?1)) AND (?2 OR l.profile_id = ?3)
+                 AND EXISTS (SELECT 1 FROM live_recordings r WHERE r.rule_id = l.id AND r.state = 'canceled')
+                 AND NOT EXISTS (SELECT 1 FROM live_recordings r WHERE r.rule_id = l.id
+                                 AND r.state IN ('scheduled', 'conflict', 'recording'))
+               ORDER BY l.id"#,
+            ids,
+            asker.admin,
+            asker.profile
+        )
+        .fetch_all(self.0.live.0.db.read())
+        .await?)
+    }
+
+    /// The finished recordings of `work` that `asker` sees.
+    pub async fn recordings_of_work(&self, asker: &Asker, work: Uuid) -> Result<Vec<Uuid>, LiveError> {
+        Ok(sqlx::query_scalar!(
+            r#"SELECT id AS "id: Uuid" FROM live_recordings
+               WHERE work_id = ?1 AND state = 'recorded' AND copy_id IS NOT NULL AND (?2 OR profile_id = ?3)
+               ORDER BY id"#,
+            work,
+            asker.admin,
+            asker.profile
+        )
+        .fetch_all(self.0.live.0.db.read())
+        .await?)
+    }
+
+    /// The finished recordings `asker` sees that are still copies of
+    /// their works, the latest first, [`FINISHED_AT_MOST`] at most.
+    pub async fn finished(&self, asker: &Asker) -> Result<Vec<Finished>, LiveError> {
+        let rows = sqlx::query!(
+            r#"SELECT id AS "id: Uuid", profile_id AS "profile: Uuid", rule_id AS "rule: Uuid",
+                      library_id AS "library: Uuid", channel_id AS "channel: Uuid", work_id AS "work!: Uuid"
+               FROM live_recordings
+               WHERE state = 'recorded' AND copy_id IS NOT NULL AND work_id IS NOT NULL AND (?1 OR profile_id = ?2)
+               ORDER BY start DESC, id LIMIT ?3"#,
+            asker.admin,
+            asker.profile,
+            FINISHED_AT_MOST
+        )
+        .fetch_all(self.0.live.0.db.read())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| Finished {
+                id: r.id,
+                profile: r.profile,
+                rule: r.rule,
+                library: r.library,
+                channel: r.channel,
+                work: r.work,
+            })
+            .collect())
+    }
+}

@@ -304,7 +304,12 @@
     "liveTakenOver": "{{by}} took over this connection to watch {{channel}}.",
     "liveRecording": "A recording of {{channel}} needed this connection.",
     "liveOffline": "This channel went offline: none of its feeds play now.",
-    "liveNotAllowed": "This profile can no longer watch this channel."
+    "liveNotAllowed": "This profile can no longer watch this channel.",
+    "noProgram": "Say which program to record, with ProgramId.",
+    "noRecordingLibrary": "This profile has no library to record into: a shows library for episodes, a movies library for movies.",
+    "timerOfSeries": "This recording is its series timer's: change the series timer instead.",
+    "timerNoRule": "This recording's rule is gone, so it can't be changed.",
+    "newOnlyFixed": "Whether a series timer records only new episodes can't be changed: cancel it and make another."
   },
   "remote": {
     "notThere": "That player isn't there any more.",

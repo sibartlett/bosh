@@ -1,0 +1,86 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id: Uuid\", profile_id AS \"profile: Uuid\", rule_id AS \"rule: Uuid\",\n                      library_id AS \"library: Uuid\", channel_id AS \"channel: Uuid\", work_id AS \"work!: Uuid\"\n               FROM live_recordings\n               WHERE state = 'recorded' AND copy_id IS NOT NULL AND work_id IS NOT NULL AND (?1 OR profile_id = ?2)\n               ORDER BY start DESC, id LIMIT ?3",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "profile: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "name": "rule: Uuid",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "rule_id"
+          }
+        }
+      },
+      {
+        "name": "library: Uuid",
+        "ordinal": 3,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "library_id"
+          }
+        }
+      },
+      {
+        "name": "channel: Uuid",
+        "ordinal": 4,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "channel_id"
+          }
+        }
+      },
+      {
+        "name": "work!: Uuid",
+        "ordinal": 5,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "work_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "cea0296da6ea30f9dc1922cb2ec941094b47a0206263a222ba2929218fdeff16"
+}

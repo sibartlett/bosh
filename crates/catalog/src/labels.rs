@@ -4,7 +4,7 @@
 //! the age each work's rating is for (`min_age`), worked out as its rating
 //! is written ([`crate::ratings`]).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use uuid::Uuid;
 
@@ -162,6 +162,37 @@ impl Catalog {
         .fetch_optional(self.db.read())
         .await?
         .is_some())
+    }
+
+    /// Those of `works` that `access` sees, by [`Catalog::sees`]'s rules,
+    /// in one query.
+    pub async fn sees_all(&self, access: &Access, works: &[Uuid]) -> Result<HashSet<Uuid>, CatalogError> {
+        if works.is_empty() {
+            return Ok(HashSet::new());
+        }
+        let ids = serde_json::to_string(&works.iter().map(|w| w.simple().to_string()).collect::<Vec<_>>())
+            .unwrap_or_else(|_| "[]".into());
+        let (libraries, rules) = (access.libraries_json(), access.rules_json());
+        let seen = sqlx::query_scalar!(
+            r#"SELECT w.id AS "id!: Uuid" FROM works w
+               WHERE w.id IN (SELECT unhex(value) FROM json_each(?1))
+                 AND (?2 IS NULL OR EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
+                                            AND v.library_id IN (SELECT unhex(value) FROM json_each(?2))))
+                 AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))"#,
+            ids,
+            libraries,
+            rules
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(seen.into_iter().collect())
     }
 
     /// How many top-level works (movies, shows…) `access` sees, and how

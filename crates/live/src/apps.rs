@@ -210,6 +210,9 @@ pub struct AppProgram {
     pub news: bool,
     pub kids: bool,
     pub sports: bool,
+    /// The catalog's work it's of (an episode or a movie), where matching
+    /// found one.
+    pub work: Option<Uuid>,
 }
 
 /// A page of programs.
@@ -399,7 +402,7 @@ impl Live {
             r#"SELECT c.id AS "channel: Uuid", c.name AS channel_name, c.number AS channel_number,
                       c.logo_url AS "channel_logo?: String",
                       p.start, p.stop, p.title, p.subtitle, p.description, p.categories, p.season, p.episode,
-                      p.year, p.new, p.live, p.rating, p.series_id, p.episode_id
+                      p.year, p.new, p.live, p.rating, p.series_id, p.episode_id, p.work_id AS "work: Uuid"
                FROM live_channels c JOIN live_programs p ON p.guide = c.guide AND p.channel = c.guide_channel
                WHERE c.id IN (SELECT unhex(value) FROM json_each(?1)) AND p.start <= ?2 AND p.stop > ?2
                ORDER BY p.start"#,
@@ -430,6 +433,7 @@ impl Live {
                 live: r.live != 0,
                 rating: r.rating,
                 numbered,
+                work: r.work,
             });
             // The latest to start, where a guide's programs overlap.
             out.insert(program.channel, program);
@@ -461,7 +465,7 @@ impl Live {
             r#"SELECT c.id AS "channel: Uuid", c.name AS channel_name, c.number AS channel_number,
                       c.logo_url AS "channel_logo?: String",
                       p.start, p.stop, p.title, p.subtitle, p.description, p.categories, p.season, p.episode,
-                      p.year, p.new, p.live, p.rating, p.series_id, p.episode_id
+                      p.year, p.new, p.live, p.rating, p.series_id, p.episode_id, p.work_id AS "work: Uuid"
                FROM json_each(?1) j
                JOIN live_channels c ON c.id = unhex(j.value)
                JOIN live_programs p ON p.guide = c.guide AND p.channel = c.guide_channel
@@ -583,6 +587,7 @@ impl Live {
                     live: r.live != 0,
                     rating: r.rating,
                     numbered,
+                    work: r.work,
                 })
             })
             .collect();
@@ -603,7 +608,7 @@ impl Live {
                       c.logo_url AS "channel_logo?: String", c.shown,
                       c.group_id AS "group_id: Uuid",
                       p.start, p.stop, p.title, p.subtitle, p.description, p.categories, p.season, p.episode,
-                      p.year, p.new, p.live, p.rating, p.series_id, p.episode_id
+                      p.year, p.new, p.live, p.rating, p.series_id, p.episode_id, p.work_id AS "work: Uuid"
                FROM live_channels c JOIN live_programs p ON p.guide = c.guide AND p.channel = c.guide_channel
                WHERE c.id = ?1 AND p.start = ?2"#,
             channel,
@@ -632,6 +637,7 @@ impl Live {
                 live: r.live != 0,
                 rating: r.rating,
                 numbered,
+                work: r.work,
             })
         }))
     }
@@ -657,6 +663,7 @@ struct Row {
     rating: Option<String>,
     /// It has a series' or an episode's numbers or ids.
     numbered: bool,
+    work: Option<Uuid>,
 }
 
 fn program(r: Row) -> AppProgram {
@@ -683,6 +690,7 @@ fn program(r: Row) -> AppProgram {
         new: r.new,
         live: r.live,
         rating: r.rating,
+        work: r.work,
     }
 }
 

@@ -13,6 +13,7 @@
 //! each recording scheduled makes a want of its program's work, which
 //! follows its airing: `wanted`, `recording`, then `met` or `missed`.
 
+mod apps;
 mod plan;
 pub(crate) mod programs;
 mod recorder;
@@ -30,7 +31,9 @@ use tokio::sync::{Notify, broadcast, watch};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+pub use apps::{FINISHED_AT_MOST, Finished, ProgramMark, RuleAiring};
 pub use plan::{Airing, Capacity, Placed, Wanted, place};
+pub use programs::title_key;
 
 use crate::tuning::Tuning;
 use crate::{Live, LiveError, invalid};

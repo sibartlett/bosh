@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use axum::body::Body as HttpBody;
 use axum::extract::{Path, State};
-use axum::http::{HeaderValue, header};
+use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
@@ -49,7 +49,7 @@ pub(crate) fn routes() -> Router<Jellyfin> {
         .route("/users/{user}/views", get(user_views))
         .route("/items", get(items))
         .route("/users/{user}/items", get(user_items))
-        .route("/items/{id}", get(item))
+        .route("/items/{id}", get(item).delete(delete_item))
         .route("/users/{user}/items/{id}", get(user_item))
         .route("/useritems/resume", get(resume))
         .route("/users/{user}/items/resume", get(user_resume))
@@ -583,7 +583,7 @@ async fn children(
 /// The works `ids` names that the caller sees, in that order, as listed.
 /// A season or an episode is found through its show, whose access is
 /// theirs: one with nothing here has no library of its own.
-async fn named(jellyfin: &Jellyfin, caller: &Caller, ids: &[Uuid]) -> JfResult<Vec<Listed>> {
+pub(crate) async fn named(jellyfin: &Jellyfin, caller: &Caller, ids: &[Uuid]) -> JfResult<Vec<Listed>> {
     let catalog = &jellyfin.inner.catalog;
     let parents = catalog.parents(ids).await?;
     let others: Vec<Uuid> = ids.iter().filter(|id| !parents.contains_key(id)).copied().collect();
@@ -817,6 +817,18 @@ async fn item(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<S
         return Ok(Json(live_view(&jellyfin).await).into_response());
     }
     crate::live_tv::item(&jellyfin, &caller, id).await?.ok_or(JfError::NotFound)
+}
+
+/// `DELETE /Items/{id}`: only a finished recording the caller sees, which
+/// goes as `DELETE /LiveTv/Recordings/{id}` takes it. Nothing else is
+/// deleted through this API.
+async fn delete_item(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<String>) -> JfResult<StatusCode> {
+    let id = parse(&id).ok_or(JfError::NotFound)?;
+    if crate::recordings::delete_recorded(&jellyfin, &caller, id).await? {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(JfError::Forbidden)
+    }
 }
 
 async fn user_item(
@@ -1116,6 +1128,7 @@ pub(crate) async fn build(
     let data = catalog.people_data(caller.token.profile, &ids).await?;
     let durations = catalog.durations(&ids).await?;
     let arrivals = catalog.arrivals(access, &ids, None).await?;
+    let deletable = crate::recordings::deletable(jellyfin, caller, &ids).await?;
     let shows: Vec<Uuid> = works.iter().filter(|w| w.kind == "show").map(|w| w.id).collect();
     let counts = if shows.is_empty() {
         HashMap::new()
@@ -1138,6 +1151,9 @@ pub(crate) async fn build(
             parent_id: work.library.map(hex),
             play_access: Some("Full"),
             location_type: Some("FileSystem"),
+            // A finished recording the caller sees: deleting it deletes
+            // the recording.
+            can_delete: deletable.contains(&work.id),
             ..Item::default()
         };
         match work.kind.as_str() {
@@ -1548,6 +1564,8 @@ async fn image_at(
 
 async fn picture(jellyfin: &Jellyfin, caller: MaybeCaller, id: &str, kind: &str) -> JfResult<Response> {
     let (Some(work), Some(kind)) = (parse(id), picture_kind(kind)) else { return Err(JfError::NotFound) };
+    // A program matched to a work has the work's pictures.
+    let work = crate::live_tv::program_work(jellyfin, work).unwrap_or(work);
     // A channel's logo is its primary picture.
     if kind == "poster"
         && let Some(logo) = crate::live_tv::logo(jellyfin, &caller, work).await?
