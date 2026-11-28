@@ -712,7 +712,7 @@ check when it's on (GEN-2).
 
 ## Open questions
 
-None at present. The default ports were settled with the working name:
+None at present. The default ports were settled with the name:
 2674 (B-O-S-H on a phone's keypad), for TCP and UDP. It's clear of the
 ports media servers and their companions use (Plex 32400, Jellyfin 8096,
 Emby 8096, Pley 7539, Radarr 7878, Sonarr 8989) and of the Synology's

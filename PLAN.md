@@ -1,9 +1,7 @@
 # Plan
 
-Working name: **Bosh** (binaries and ids `bosh`), until the final name
-is chosen (see [Open questions](#open-questions)).
-
-The order of work for a new self-hosted media server, in Rust, under the
+The order of work for **Bosh** (binaries and ids `bosh`), a new
+self-hosted media server, in Rust, under the
 AGPL-3.0-only, that learns from Pley, Plex and Jellyfin. What it is and must
 do, its architecture and the reasons are in
 [specs/overview.md](specs/overview.md); this page is the roadmap.
@@ -162,8 +160,7 @@ after version 1, in phase 5. The phases can overlap once phase 1c is
 done.
 
 Steps 0 to 1c are tagged builds, used privately, in a private
-repository. Phase 1d's 0.x release is the first public one, so
-the name is needed by then; 1e and phases 2 to 4 follow as 0.x releases
+repository. Phase 1d's 0.x release is the first public one; 1e and phases 2 to 4 follow as 0.x releases
 ([practices.md](specs/practices.md#versions)).
 
 Version 1 has wanted works (for Live TV's recordings) and the calendar,
@@ -319,10 +316,9 @@ the schema (redesigned for global ids, sources and every kind of media).
    over) is decided before the release step. Nothing in the design
    depends on the answer: words are in catalogs per language, and
    sorting covers every language ([catalog.md](specs/catalog.md#storage)).
-2. **The name.** Bosh is the working name; the final one is needed by
-   phase 1d's release, the first public one: for
-   the public repository, packages and domain, the project's own GitHub
-   organization (it doesn't live under pley-media-server), and registering
+2. **The public repository and keys**, needed by phase 1d's release,
+   the first public one: the public repository, packages and domain, the
+   project's own GitHub organization (it doesn't live under pley-media-server), and registering
    the TMDB and fanart.tv project keys, with TMDB's confirmation that a
    key may ship in open source builds
    ([scanning.md](specs/scanning.md#project-keys)).

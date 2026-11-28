@@ -45,7 +45,7 @@ The web client is the only first-party client in version 1, and the server has i
 
 ## Brand Commitments
 
-- The product is named **Bosh**, and the name is settled.
+- The product is named **Bosh**.
 - The logo, the ticket mark and the app icons are in `mockups/web/brand/` ([DESIGN.md](DESIGN.md#icons-and-the-brand)).
 
 ## Evidence on Hand
