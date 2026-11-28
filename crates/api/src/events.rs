@@ -139,7 +139,7 @@ pub enum EventType {
     LiveSessionEnded,
     /// A Live TV channel the profile cast stopped other than by its own
     /// doing (sent to that profile alone): its live `session`, the
-    /// `device` (its id and `device_name`), the `channel` (`id`, `name`,
+    /// `device` (its id as a target of the device menu, and `device_name`), the `channel` (`id`, `name`,
     /// `number`) and `reason`: `taken_over` (with `by`, `by_you` and
     /// `taken_channel`), `taken_back`, `off_air`, `lost` (turned off,
     /// another app took it, or nothing fetched), `stopped` (with

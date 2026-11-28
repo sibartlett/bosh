@@ -172,6 +172,12 @@ export interface Watching {
   channel: string;
   /** What the page that opened it knew of the channel, to draw before the server answers. */
   opened: WatchOpened | null;
+  /**
+   * The device it plays on, by its id as a target of the cast menu: the
+   * player is that device's remote (specs/casting.md#live-tv). Null, it
+   * plays here.
+   */
+  on: string | null;
   key: number;
 }
 
@@ -181,6 +187,12 @@ export interface WatchOpened {
   number?: string | null;
   logo?: boolean;
   group?: string | null;
+  /** This browser's live session the cast takes the place of: the channel moving to the device. */
+  replaces?: string;
+  /** The device the channel moves from, stopped once it plays on the new one. */
+  moveFrom?: string;
+  /** The device plays it already (changed channel there): the remote doesn't ask again. */
+  started?: boolean;
 }
 
 let watching: Watching | null = null;
@@ -192,17 +204,20 @@ function setWatching(next: Watching | null) {
 }
 
 /**
- * Watches `channel`: the one watched already goes on (the small player
- * brought back); another starts afresh. A film playing stops.
+ * Watches `channel`, here or (`on`) on a device whose remote the player
+ * becomes: the one watched already goes on (the small player brought
+ * back); another starts afresh. A film playing here stops, but not for a
+ * remote: nothing plays here then, and the film keeps the small player's
+ * corner.
  */
-export function openLive(channel: string, opened: WatchOpened | null) {
-  if (watching?.channel === channel) {
+export function openLive(channel: string, opened: WatchOpened | null, on: string | null = null) {
+  if (watching?.channel === channel && watching.on === on) {
     if (opened && !watching.opened) setWatching({ ...watching, opened });
     return;
   }
-  if (playing) set(null);
+  if (playing && on === null) set(null);
   openings += 1;
-  setWatching({ channel, opened, key: openings });
+  setWatching({ channel, opened, on, key: openings });
 }
 
 /** Stops the channel and closes its player; given `key`, only while that opening plays. */

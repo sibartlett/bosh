@@ -12,7 +12,8 @@ import { ChannelLogo } from "../logo";
 import { channelLabel, type Busy, type Ended } from "../watch";
 
 
-function Card(props: { icon: PlayerIconName; title: string; className?: string; children: ReactNode }) {
+/** A card about a cast names its device first: "For Kitchen TV", "Was on Kitchen TV". */
+export function Card(props: { icon: PlayerIconName; title: string; className?: string; pill?: string | null; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     ref.current?.querySelector<HTMLElement>(".p-card-actions .p-first")?.focus({ preventScroll: true });
@@ -20,6 +21,12 @@ function Card(props: { icon: PlayerIconName; title: string; className?: string; 
   return (
     <div className="p-overlay" role="group" aria-labelledby="lv-card-title">
       <div ref={ref} className={props.className ? `p-card ${props.className}` : "p-card"} role="alert">
+        {props.pill && (
+          <p className="lv-card-for">
+            <PIcon name="cast" />
+            {props.pill}
+          </p>
+        )}
         <PIcon name={props.icon} className="lv-card-icon" />
         <h3 id="lv-card-title">{props.title}</h3>
         {props.children}
@@ -50,13 +57,22 @@ export function busyWho(busy: Busy): string {
  * channel it plays and who, as far as the person may see), Take over
  * where the rules allow, and what taking over does.
  */
-export function BusyCard(props: { name: string; connections: Busy[]; onTakeOver: (connection: string) => void; onChoose: () => void; onRetry: () => void }) {
+export function BusyCard(props: {
+  name: string;
+  connections: Busy[];
+  onTakeOver: (connection: string) => void;
+  onChoose: () => void;
+  onRetry: () => void;
+  /** For a cast: the device's name, which taking over plays the channel on. */
+  device?: string | null;
+  pill?: string | null;
+}) {
   const { t } = useTranslation("live");
   const providers = [...new Set(props.connections.map((c) => c.provider))];
   const takeable = props.connections.find((c) => c.can_take_over && !c.yours);
   const names = takeable ? takeable.viewers.map((v) => v.name).filter((n): n is string => !!n) : [];
   return (
-    <Card icon="alert" title={t(props.name ? "busy.title" : "busy.titleUnnamed", { name: props.name })} className="lv-noconn">
+    <Card icon="alert" title={t(props.name ? "busy.title" : "busy.titleUnnamed", { name: props.name })} className="lv-noconn" pill={props.pill}>
       <p>
         {providers.length > 0
           ? props.connections.length === 2
@@ -91,10 +107,22 @@ export function BusyCard(props: { name: string; connections: Busy[]; onTakeOver:
           ))}
         </ul>
       )}
-      {props.connections.some((c) => c.can_take_over) && (
+      {props.device ? (
         <p className="lv-noconn-note">
-          {takeable ? (names.length > 0 ? t("busy.takeNote", { names: andList(names) }) : t("busy.takeNoteSomeone")) : t("busy.takeNoteYours")}
+          {!props.connections.some((c) => c.can_take_over)
+            ? t("cast.busyKeeps", { device: props.device })
+            : takeable
+              ? names.length > 0
+                ? t("cast.busyNote", { name: props.name, device: props.device, names: andList(names) })
+                : t("cast.busyNoteSomeone", { name: props.name, device: props.device })
+              : t("cast.busyNoteYours", { name: props.name, device: props.device })}
         </p>
+      ) : (
+        props.connections.some((c) => c.can_take_over) && (
+          <p className="lv-noconn-note">
+            {takeable ? (names.length > 0 ? t("busy.takeNote", { names: andList(names) }) : t("busy.takeNoteSomeone")) : t("busy.takeNoteYours")}
+          </p>
+        )
       )}
       <div className="p-card-actions">
         <button type="button" className="p-action p-first" onClick={props.onChoose}>
@@ -110,16 +138,16 @@ export function BusyCard(props: { name: string; connections: Busy[]; onTakeOver:
 }
 
 /** Every feed of the channel is off the air. */
-export function OfflineCard(props: { name: string; onNext: (() => void) | null; onGuide: () => void }) {
+export function OfflineCard(props: { name: string; onNext: (() => void) | null; onGuide: () => void; nextLabel?: string; pill?: string | null }) {
   const { t } = useTranslation("live");
   return (
-    <Card icon="offline" title={t(props.name ? "offline.title" : "offline.titleUnnamed", { name: props.name })}>
+    <Card icon="offline" title={t(props.name ? "offline.title" : "offline.titleUnnamed", { name: props.name })} pill={props.pill}>
       <p>{t("offline.line")}</p>
       <div className="p-card-actions">
         {props.onNext && (
           <button type="button" className="p-action p-first" onClick={props.onNext}>
             <PIcon name="chUp" />
-            {t("offline.next")}
+            {props.nextLabel ?? t("offline.next")}
           </button>
         )}
         <button type="button" className={props.onNext ? "p-quiet" : "p-action p-first"} onClick={props.onGuide}>
@@ -131,7 +159,7 @@ export function OfflineCard(props: { name: string; onNext: (() => void) | null; 
 }
 
 /** The session ended other than by this player: taken over, a recording, stopped, the channel gone. */
-export function EndedCard(props: { name: string; ended: Ended; onChoose: () => void; onGuide: () => void }) {
+export function EndedCard(props: { name: string; ended: Ended; onChoose: () => void; onGuide: () => void; pill?: string | null }) {
   const { t } = useTranslation("live");
   const { ended } = props;
   let title: string;
@@ -172,7 +200,7 @@ export function EndedCard(props: { name: string; ended: Ended; onChoose: () => v
       line = t("ended.goneLine");
   }
   return (
-    <Card icon={icon} title={title}>
+    <Card icon={icon} title={title} pill={props.pill}>
       <p>{line}</p>
       <div className="p-card-actions">
         <button type="button" className="p-action p-first" onClick={props.onChoose}>
@@ -188,10 +216,10 @@ export function EndedCard(props: { name: string; ended: Ended; onChoose: () => v
 }
 
 /** The channel couldn't be played here, in the server's words. */
-export function FailedCard(props: { name: string; message: string; onRetry: () => void; onGuide: () => void }) {
+export function FailedCard(props: { name: string; message: string; onRetry: () => void; onGuide: () => void; title?: string; pill?: string | null }) {
   const { t } = useTranslation("live");
   return (
-    <Card icon="alert" title={t(props.name ? "failed.title" : "failed.titleUnnamed", { name: props.name })}>
+    <Card icon="alert" title={props.title ?? t(props.name ? "failed.title" : "failed.titleUnnamed", { name: props.name })} pill={props.pill}>
       <p className="p-card-message">{props.message || t("failed.line")}</p>
       <div className="p-card-actions">
         <button type="button" className="p-action p-first" onClick={props.onRetry}>

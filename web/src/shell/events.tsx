@@ -6,8 +6,9 @@
 // on a work, from another tab, a play or a Jellyfin app; and the profile's
 // theme, fonts and text size, chosen on another screen; for administrators,
 // Activity's sessions as they change; and a stop of what this profile plays,
-// for the player to say who stopped it; and a channel of this profile's
-// ended by someone else, for the live player to say why. While a library is scanned its pages ask again every few seconds,
+// for the player to say who stopped it; a channel of this profile's
+// ended by someone else, for the live player to say why; and a channel it
+// cast that stopped, for the remote and the cast menu to say why. While a library is scanned its pages ask again every few seconds,
 // as what it finds arrives as it goes; once it ends they stop.
 //
 // The client opens the stream again itself whenever it drops, from the
@@ -26,6 +27,7 @@ import type { components } from "../schema";
 import { meQuery } from "../signin/session";
 import { watchChanges } from "../watchState";
 import { LIVE_ENDED_EVENT } from "../live/watch";
+import { noteCastStopped, type CastStopped } from "../live/cast";
 import { known } from "./look";
 
 /** How long after the stream drops it's opened again, at first. */
@@ -50,6 +52,7 @@ const names: Record<EventName, true> = {
   activity_session: true,
   playback_stopped: true,
   live_session_ended: true,
+  cast_stopped: true,
   recording_changed: true,
   schedule_changed: true,
 };
@@ -230,6 +233,12 @@ export function Events({ profile, children }: { profile: string; children: React
           // One of this profile's channels ended other than by its player (taken over, a recording, offline): the player says why.
           if (typeof data.session === "string" && typeof data.reason === "string") {
             globalThis.dispatchEvent(new CustomEvent(LIVE_ENDED_EVENT, { detail: data }));
+          }
+          return;
+        case "cast_stopped":
+          // A channel this profile cast stopped other than by its doing: the cast menu keeps a row, and the remote says why.
+          if (typeof data.device === "string" && typeof data.reason === "string" && data.channel && typeof data.channel === "object") {
+            noteCastStopped(data as unknown as CastStopped);
           }
           return;
         case "recording_changed":

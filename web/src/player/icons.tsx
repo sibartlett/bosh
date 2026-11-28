@@ -43,6 +43,11 @@ const paths = {
   record: "M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z",
   series: "M4 7h11v11H4z M8 4h12v12",
   movie: "M3 5h18v14H3z M7 5v14 M17 5v14 M3 9h4 M3 15h4 M17 9h4 M17 15h4",
+  // Casting a channel: the cast mark, Stop on the device (a square), and the places it plays.
+  cast: "M3 9V5h18v14h-7M3 13a8 8 0 0 1 8 8M3 17a4 4 0 0 1 4 4M3 21h.1",
+  stop: "M7 7h10v10H7z",
+  computer: "M4 4h16v12H4z M4 16l-2 4h20l-2-4",
+  tv: "M3 7h18v13H3z M8 2l4 5 4-5",
 };
 
 export type PlayerIconName = keyof typeof paths;

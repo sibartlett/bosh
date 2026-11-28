@@ -5,17 +5,22 @@
 // (and, with casting, its devices); above it, what the chosen one plays,
 // with its controls. While one is chosen, the trigger says its name.
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "../api";
 import { clock } from "../format";
-import { i18n, t } from "../i18n";
+import { i18n, t, withWords } from "../i18n";
 import { deviceId } from "../profile";
 import { away, chooseTarget, playsOn, sendCommand, useRemote, type Command, type Target } from "../remote/socket";
 import { cx, Icon, Menu } from "../ui";
 import { entryName, queueQuery, upcoming } from "../queue/data";
 import { QIcon } from "../queue/icons";
 import { QueueView } from "../queue/QueueView";
+import { castsChannels, dismissCastStop, useCastStops } from "../live/cast";
+
+// A channel cast's rows, with its guide's words: loaded once a channel is cast.
+const ChannelNowPlaying = lazy(() => withWords(import("../live/CastNowPlaying").then((m) => ({ default: m.ChannelNowPlaying })), ["live"]));
+const StoppedRow = lazy(() => withWords(import("../live/CastNowPlaying").then((m) => ({ default: m.StoppedRow })), ["live"]));
 
 /** What a target is, for the line under its name: a Jellyfin app by its own name ("Swiftfin 1.3"). */
 function kindOf(target: Target): string {
@@ -61,6 +66,9 @@ function lookForDevices() {
   void api.GET("/api/v1/cast/devices").catch(() => undefined);
 }
 
+/** The window event that opens the cast menu: Change, in a channel's Watch ▾. */
+export const OPEN_CAST_MENU_EVENT = "bosh:open-cast-menu";
+
 const row =
   "flex min-h-[54px] w-full cursor-pointer items-center gap-3 rounded-sm px-2 text-left text-base text-ink hover:bg-well aria-disabled:cursor-default aria-disabled:text-muted aria-disabled:hover:bg-transparent";
 const rowIcon = "size-[34px] rounded-sm bg-sunken p-2 text-primary-soft";
@@ -78,7 +86,26 @@ export function DeviceMenu() {
   const on = playsOn(remote);
   const missing = away(remote);
   const playing = remote.targets.filter((t) => t.reachable && playingLine(t)).length;
+  const say = (text: string) => setSaid((was) => ({ text, n: was.n + 1 }));
   const showingQueue = queueOf && on?.id === queueOf && on.queue ? on : null;
+  // Channels this profile cast, each with its remote (the server shows a channel cast to its caster alone).
+  const channels = remote.targets.filter((d) => d.reachable && castsChannels(d) && d.state.channel && d.state.playing !== "idle");
+  const stops = useCastStops();
+  // A device playing again drops its stopped row: once it's been seen stopped, as the
+  // stop's event may come before the device's state does.
+  const seenIdle = useRef(new Set<string>());
+  useEffect(() => {
+    for (const target of remote.targets) {
+      if (!stops.has(target.id)) {
+        seenIdle.current.delete(target.id);
+        continue;
+      }
+      const idle = target.state.playing === "idle" || target.state.playing === undefined;
+      if (idle) seenIdle.current.add(target.id);
+      else if (seenIdle.current.has(target.id)) dismissCastStop(target.id);
+    }
+  }, [remote.targets, stops]);
+  const stopped = [...stops.values()].filter((s) => !channels.some((d) => d.id === s.device));
   const closeMenu = () => {
     setOpen(false);
     setQueueOf(null);
@@ -89,6 +116,15 @@ export function DeviceMenu() {
     setQueueOf(null);
     setTimeout(() => document.querySelector<HTMLElement>(`[data-cast-queue="${was}"]`)?.focus(), 0);
   };
+  useEffect(() => {
+    const opening = () => {
+      lookForDevices();
+      setQueueOf(null);
+      setOpen(true);
+    };
+    globalThis.addEventListener(OPEN_CAST_MENU_EVENT, opening);
+    return () => globalThis.removeEventListener(OPEN_CAST_MENU_EVENT, opening);
+  }, []);
   const label = on ? t("devices.labelGoesTo", { name: on.name }) : t("devices.label");
   const choose = (target: Target | null) => {
     if (target && !target.reachable) {
@@ -139,13 +175,25 @@ export function DeviceMenu() {
               closeMenu();
               trigger.current?.focus();
             }}
-            say={(text) => setSaid((was) => ({ text, n: was.n + 1 }))}
+            say={say}
           />
         ) : (
           <>
         <h2 className="hidden px-2 pt-1 font-display text-subheading wide:block">{t("devices.casting")}</h2>
         <div id="remote" aria-live="polite">
-          {on && <NowPlaying key={on.id} target={on} onQueue={() => setQueueOf(on.id)} />}
+          {on && !channels.some((d) => d.id === on.id) && <NowPlaying key={on.id} target={on} onQueue={() => setQueueOf(on.id)} />}
+          <Suspense fallback={null}>
+            {channels.map((target) => (
+              <ChannelNowPlaying key={target.id} target={target} onRemote={closeMenu} say={say} />
+            ))}
+            {stopped.map((s) => (
+              <StoppedRow
+                key={s.device}
+                stopped={s}
+                onDismissed={() => setTimeout(() => document.querySelector<HTMLElement>('#device-list [aria-pressed="true"]')?.focus(), 0)}
+              />
+            ))}
+          </Suspense>
           {missing && <p className="px-2.5 pt-1 pb-2 text-sm text-muted">{missing}</p>}
         </div>
         <p className="px-2.5 pt-1 pb-1.5 text-xs font-medium text-muted">{t("devices.goTo")}</p>

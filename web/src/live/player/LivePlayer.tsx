@@ -14,10 +14,13 @@ import { useTranslation } from "react-i18next";
 import { PIcon } from "../../player/icons";
 import { loadVolume, saveVolume, type Volume } from "../../player/prefs";
 import type { WatchOpened } from "../../player/store";
+import { chooseTarget, playsOn, useRemote, type Target } from "../../remote/socket";
 import { STOPPED_EVENT, type StoppedNote } from "../../shell/events";
+import { casts, castsChannels, channelDevices, takeHandedOver } from "../cast";
 import { ChannelLogo } from "../logo";
 import { channelLabel, LIVE_ENDED_EVENT, report, stop, watch, watchingSession, type Busy, type Ended, type SessionState, type Watching } from "../watch";
 import { BusyCard, EndedCard, FailedCard, OfflineCard } from "./cards";
+import { CastButton, CastPanel } from "./CastPanel";
 import { GuideBand } from "./GuideBand";
 import { LiveHelp } from "./LiveHelp";
 import { PlayerRecord, RecordingPill, useRecorder } from "../recordings/PlayerRecord";
@@ -64,6 +67,12 @@ export default function LivePlayer(props: {
   onSwitch: (channel: string, opened: WatchOpened) => void;
   /** The whole guide: the player shrinks, and the guide page opens. */
   onGuide: () => void;
+  /**
+   * The channel moves to a device, chosen in the player's panel or the
+   * cast menu: this browser's session, handed over, ends as the device's
+   * starts, and the player becomes its remote.
+   */
+  onCast: (target: Target, session: string | null, opened: WatchOpened) => void;
 }) {
   const { t } = useTranslation(["live", "player", "common"]);
   const { channel, mini } = props;
@@ -138,7 +147,8 @@ export default function LivePlayer(props: {
     return () => {
       cancelled = true;
       globalThis.removeEventListener("pagehide", leaving);
-      if (mine) stopping = stop(mine, true);
+      // Handed to a device, the cast ends it as the device starts, keeping its tuner.
+      if (mine && !takeHandedOver(mine)) stopping = stop(mine, true);
     };
   }, [channel, attempt]);
 
@@ -414,7 +424,7 @@ export default function LivePlayer(props: {
   };
 
   // ---- Panels: the guide over the picture, and the keys ----
-  const [panel, setPanel] = useState<"guide" | null>(null);
+  const [panel, setPanel] = useState<"guide" | "cast" | null>(null);
   // Record's panel, over the controls.
   const [recording, setRecording] = useState(false);
   // A rule dialog or a question opened from it: the controls stay while it's up.
@@ -422,10 +432,27 @@ export default function LivePlayer(props: {
   const [help, setHelp] = useState(false);
   const guideButton = useRef<HTMLButtonElement>(null);
   const playButton = useRef<HTMLButtonElement>(null);
+  const castButton = useRef<HTMLButtonElement>(null);
   const closeGuide = () => {
+    const was = panel;
     setPanel(null);
-    guideButton.current?.focus({ preventScroll: true });
+    (was === "cast" ? castButton.current : guideButton.current)?.focus({ preventScroll: true });
   };
+
+  // ---- Casting: a device chosen, here or in the cast menu, takes the channel ----
+  const remote = useRemote();
+  const devices = channelDevices(remote);
+  const chosen = remote.chosen?.id ?? null;
+  const wasChosen = useRef(chosen);
+  useEffect(() => {
+    const was = wasChosen.current;
+    wasChosen.current = chosen;
+    if (chosen === was || !chosen || !casts()) return;
+    const target = playsOn(remote);
+    // Only a device that takes a channel, while it plays here (a card has nothing to move).
+    if (!target || !castsChannels(target) || card) return;
+    props.onCast(target, sessionRef.current, { ...(props.opened ?? {}), name, number: number ?? undefined, logo: logo.logo, group: view?.group ?? props.opened?.group ?? null });
+  }, [chosen]);
 
   // ---- The controls hide while it plays ----
   const [idle, setIdle] = useState(false);
@@ -468,7 +495,7 @@ export default function LivePlayer(props: {
       arrowleft: () => goBehind(behindNow() + STEP_MS),
       arrowright: () => isBehind && goBehind(behindNow() - STEP_MS),
       e: toLive,
-      g: () => (panel ? closeGuide() : setPanel("guide")),
+      g: () => (panel === "guide" ? closeGuide() : setPanel("guide")),
       r: () => canRecord && !panel && setRecording((open) => !open),
       m: toggleMute,
       f: toggleFullScreen,
@@ -648,6 +675,9 @@ export default function LivePlayer(props: {
                 <p>{[label, now.now ? programLine(now.now) : null, now.now ? timeSpan(now.now.start, now.now.stop) : null].filter(Boolean).join(" · ")}</p>
               </div>
             </div>
+            {casts() && !showing && (
+              <CastButton ref={castButton} device={null} open={panel === "cast"} onClick={() => (panel === "cast" ? closeGuide() : setPanel("cast"))} />
+            )}
             <button type="button" className="p-button p-help-button" aria-label={t("player:help.title")} title={t("player:ui.withKey", { what: t("player:help.title"), key: "?" })} onClick={() => setHelp(true)}>
               <PIcon name="keyboard" />
             </button>
@@ -836,6 +866,24 @@ export default function LivePlayer(props: {
               onWatch={goTo}
               onClose={() => (card ? setPanel(null) : closeGuide())}
               onWholeGuide={props.onGuide}
+            />
+          )}
+          {panel === "cast" && !showing && (
+            <CastPanel
+              name={name}
+              devices={devices}
+              on={null}
+              behindMs={shown.behind}
+              onChoose={(target) => {
+                if (target === null) {
+                  // This browser, chosen here, is where Play goes from now on.
+                  chooseTarget(null);
+                  closeGuide();
+                }
+                // The choice moves the channel there, as the cast menu's does (above).
+                else chooseTarget(target);
+              }}
+              onClose={closeGuide}
             />
           )}
           {help && <LiveHelp onClose={() => setHelp(false)} />}

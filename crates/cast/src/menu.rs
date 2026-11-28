@@ -36,7 +36,7 @@ pub const TAKEN_WITHIN: Duration = Duration::from_secs(8);
 
 /// A device's id among the targets: the same for the same device, so a
 /// menu's choice stays across looks and restarts.
-pub(crate) fn target_id(key: &str) -> Uuid {
+pub fn target_id(key: &str) -> Uuid {
     let digest = Sha256::new().chain_update(b"bosh cast target\0").chain_update(key.as_bytes()).finalize();
     let mut bytes = [0u8; 16];
     bytes.copy_from_slice(&digest[..16]);

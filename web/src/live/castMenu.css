@@ -1,0 +1,9 @@
+/* The cast menu's Now playing, for a channel (DESIGN.md#live-tv, "Casting's Now playing"). */
+.lv-cast-live{display:inline-flex;align-items:center;gap:5px;font-weight:600;color:var(--color-primary-strong)}
+.lv-cast-live i{width:7px;height:7px;border-radius:var(--radius-full);background:var(--color-primary)}
+.lv-cast-prog{display:block;height:3px;margin-top:6px;border-radius:var(--radius-full);background:var(--color-well);overflow:hidden}
+.lv-cast-prog i{display:block;height:100%;background:var(--color-accent)}
+.lv-cast-note{margin:4px 0 0;padding:8px 12px;border-radius:var(--radius-sm);background:var(--color-caution-soft);font-size:var(--text-sm);color:var(--color-ink)}
+.lv-cast-note a{color:var(--color-primary-strong);font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.lv-cast-now.is-stopped small{white-space:normal}
+.lv-cast-now .live-plate{background:#85857f}

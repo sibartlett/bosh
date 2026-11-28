@@ -439,7 +439,8 @@ pub(crate) enum StepDirection {
 pub(crate) struct ChannelCastStarted {
     /// Its live session: the caller's, in Activity and in Live TV's rules.
     session: Uuid,
-    device: String,
+    /// The device's id as a target of the device menu.
+    device: Uuid,
     channel: crate::live_watch::LiveChannelBrief,
 }
 
@@ -497,7 +498,7 @@ fn channel_started(started: cast::ChannelStarted) -> Response {
     };
     Json(ChannelCastStarted {
         session: started.session,
-        device: started.device.key(),
+        device: cast::target_id(&started.device.key()),
         channel: crate::live_watch::LiveChannelBrief::of(&row),
     })
     .into_response()
@@ -615,7 +616,7 @@ pub(crate) async fn send_stops(
         };
         let mut data = serde_json::Map::new();
         data.insert("session".into(), stop.session.to_string().into());
-        data.insert("device".into(), stop.device.into());
+        data.insert("device".into(), cast::target_id(&stop.device).to_string().into());
         data.insert("device_name".into(), stop.device_name.into());
         data.insert(
             "channel".into(),

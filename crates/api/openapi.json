@@ -17448,7 +17448,9 @@
             "$ref": "#/components/schemas/LiveChannelBrief"
           },
           "device": {
-            "type": "string"
+            "type": "string",
+            "format": "uuid",
+            "description": "The device's id as a target of the device menu."
           },
           "session": {
             "type": "string",

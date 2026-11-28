@@ -4,6 +4,7 @@ import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-q
 import { api, call, Failure, type Me } from "../api";
 import { stopWatching } from "../live/watch";
 import { closeLive, closePlayer, lastPosition } from "../player/store";
+import { forgetCastStops } from "../live/cast";
 import { showProfileLook } from "../shell/look";
 
 export const setupQuery = {
@@ -100,6 +101,7 @@ export function useSwitchProfile(done?: (me: Me) => void) {
 export function nowWatching(client: QueryClient, me: Me) {
   closePlayer();
   closeLive();
+  forgetCastStops();
   // Drawn in the new profile's look at once, before anything of it shows.
   if (me.profile.appearance) showProfileLook(me.profile.id, me.profile.appearance);
   client.setQueryData(meQuery.queryKey, me);

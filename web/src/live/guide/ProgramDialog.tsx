@@ -6,12 +6,15 @@
 // the rule, for a series) and Don't record; a link to the work when it's
 // in the library, and a note on what the library has.
 import { useEffect, useRef, useState } from "react";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { duration } from "../../format";
 import { locale } from "../../i18n";
 import { AskFirst, asError } from "../../settings/common";
-import { Icon, Problem, Spinner } from "../../ui";
+import { useRemote } from "../../remote/socket";
+import { playingLine } from "../../shell/DeviceMenu";
+import { Icon, Menu, Problem, Spinner } from "../../ui";
+import { castOf, casts, channelDevices, kindName, watchGoesTo } from "../cast";
 import { ChannelLogo } from "../logo";
 import { programLine, timeSpan } from "../player/data";
 import { markWords, type Recording, type Rule } from "../recordings/data";
@@ -25,7 +28,13 @@ export function ProgramDialog(props: {
   /** The profile signed in, and whether it records. */
   profile: string;
   records: boolean;
-  onWatch: () => void;
+  /**
+   * Watches the channel: where Watch goes (a device Play goes to, or the
+   * device playing it already), or just this time here or on a device.
+   */
+  onWatch: (where?: { here: true } | { on: string }) => void;
+  /** Change, in Watch's ▾: the dialog closes and the cast menu opens. */
+  onChangeWhere?: () => void;
   /** Recording options, or a new rule for the series: the rule dialog. */
   onRule: (rule: Rule | null, kind: "program" | "series" | "movie") => void;
   onClose: () => void;
@@ -151,14 +160,9 @@ export function ProgramDialog(props: {
           </div>
         )}
         <div className="lv-dlg-actions">
-          {on && (
-            <button type="button" className="lv-btn primary" onClick={props.onWatch}>
-              <Icon name="play" className="lv-icon" />
-              {t("program.watch")}
-            </button>
-          )}
+          {on && <WatchButton channel={channel} onWatch={props.onWatch} onChangeWhere={props.onChangeWhere} />}
           {!on && !past && (
-            <button type="button" className="lv-btn secondary" onClick={props.onWatch}>
+            <button type="button" className="lv-btn secondary" onClick={() => props.onWatch()}>
               <Icon name="play" className="lv-icon" />
               {t("program.watchChannel", { name: channel.name })}
             </button>
@@ -259,5 +263,107 @@ export function ProgramDialog(props: {
         </p>
       </div>
     </dialog>
+  );
+}
+
+/**
+ * The dialog's Watch: where Play goes, split as a work's Play is, its ▾
+ * holding Just this time (Watch here, Watch on each device) and where Play
+ * and Resume go, with Change. A channel already playing on a device for
+ * this profile opens its remote instead. A TV's browser has no ▾.
+ */
+function WatchButton(props: {
+  channel: ChannelView;
+  onWatch: (where?: { here: true } | { on: string }) => void;
+  onChangeWhere?: () => void;
+}) {
+  const { t } = useTranslation(["live", "shell"]);
+  const remote = useRemote();
+  const [open, setOpen] = useState(false);
+  const more = useRef<HTMLButtonElement>(null);
+  const playing = castOf(remote, props.channel.id);
+  const to = watchGoesTo(remote);
+  if (playing)
+    return (
+      <button type="button" className="lv-btn primary" onClick={() => props.onWatch()}>
+        <Icon name="cast" className="lv-icon" />
+        {t("cast.openRemoteOf", { device: playing.name })}
+      </button>
+    );
+  const main = (
+    <button type="button" className="lv-btn primary" onClick={() => props.onWatch()}>
+      <Icon name={to ? "cast" : "play"} className="lv-icon" />
+      {to ? t("cast.watchOn", { device: to.name }) : t("program.watch")}
+    </button>
+  );
+  if (!casts()) return main;
+  const devices = channelDevices(remote);
+  return (
+    <span className="relative lv-split">
+      {main}
+      <button
+        ref={more}
+        type="button"
+        className="lv-btn primary lv-split-more"
+        aria-label={t("cast.where.more")}
+        title={t("cast.where.more")}
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <Icon name="down" className="lv-icon" />
+      </button>
+      <Menu label={t("cast.where.label")} title={t("cast.where.label")} open={open} onClose={() => setOpen(false)} trigger={more} className="more-menu lv-where wide:top-full wide:right-0 wide:mt-2">
+        <p className="menu-head">{t("cast.where.once")}</p>
+        <button
+          type="button"
+          onClick={() => {
+            setOpen(false);
+            props.onWatch({ here: true });
+          }}
+        >
+          <Icon name="computer" />
+          <span>
+            {t("cast.where.here")}
+            <small>{t("cast.where.hereLine")}</small>
+          </span>
+        </button>
+        {devices.map((device) => {
+          const line = playingLine(device);
+          return (
+            <button
+              key={device.id}
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                props.onWatch({ on: device.id });
+              }}
+            >
+              <Icon name="tv" />
+              <span>
+                {t("cast.where.on", { device: device.name })}
+                <small>{line ? t("cast.kindAndLine", { kind: kindName(device), line }) : kindName(device)}</small>
+              </span>
+            </button>
+          );
+        })}
+        <div className="where-default">
+          <p>
+            <Trans t={t} i18nKey="cast.where.goesTo" values={{ name: to?.name ?? t("cast.thisBrowser") }} components={{ strong: <strong /> }} />
+          </p>
+          {props.onChangeWhere && (
+            <button
+              type="button"
+              aria-label={t("cast.where.changeLabel")}
+              onClick={() => {
+                setOpen(false);
+                props.onChangeWhere?.();
+              }}
+            >
+              {t("cast.where.change")}
+            </button>
+          )}
+        </div>
+      </Menu>
+    </span>
   );
 }

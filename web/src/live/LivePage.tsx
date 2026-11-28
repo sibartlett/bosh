@@ -19,6 +19,7 @@ import { myGroupsQuery } from "./data";
 import { Guide } from "./guide/Guide";
 import { Picker } from "./guide/Picker";
 import { ProgramDialog } from "./guide/ProgramDialog";
+import { OPEN_CAST_MENU_EVENT } from "../shell/DeviceMenu";
 import { dayWindow, DAYS, firstView, PINS_AT_MOST, isMany, JUMP_AFTER_MS, layout, pinsOf, placeIn, sameView, sectionsOf, startQuery, type Groups, type Names, type Section, type Start, type View } from "./guide/views";
 import { RegionTag } from "./parts";
 import { NoProvider } from "./Providers";
@@ -461,10 +462,16 @@ function GuidePage({ groups, admin, profile, records }: { groups: Groups; admin:
           program={program.program}
           profile={profile}
           records={records}
-          onWatch={() => {
+          onWatch={(where) => {
             const c = program.channel;
             setProgram(null);
-            navigate(`/live/watch/${c.id}`, { state: { name: c.name, number: c.number, logo: c.logo, group: c.group } });
+            const query = !where ? "" : "here" in where ? "?here" : `?on=${where.on}`;
+            navigate(`/live/watch/${c.id}${query}`, { state: { name: c.name, number: c.number, logo: c.logo, group: c.group } });
+          }}
+          onChangeWhere={() => {
+            setProgram(null);
+            // After the dialog closes: a modal leaves the rest of the page inert.
+            setTimeout(() => globalThis.dispatchEvent(new Event(OPEN_CAST_MENU_EVENT)), 0);
           }}
           onRule={(rule, kind) => {
             const { channel, program: p } = program;

@@ -50,7 +50,7 @@ pub use channels::{
     StopReason,
 };
 pub use devices::{Found, Protocol};
-pub use menu::TAKEN_WITHIN;
+pub use menu::{TAKEN_WITHIN, target_id};
 pub use network::Listening;
 pub use player::State as PlayerState;
 pub use store::{Pairing, StoreError};

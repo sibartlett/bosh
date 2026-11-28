@@ -12,7 +12,9 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import { count } from "../../format";
+import { useRemote } from "../../remote/socket";
 import { Icon } from "../../ui";
+import { useChannelCasts, watchGoesTo } from "../cast";
 import { ChannelLogo, RegionTag } from "../parts";
 import { programLine, timeOfDay } from "../player/data";
 import { airingKey, markWords, type Recording } from "../recordings/data";
@@ -86,6 +88,9 @@ export function Guide(props: {
       navigate(`/live/watch/${channel.id}`, { state: { name: channel.name, number: channel.number, logo: channel.logo, group: channel.group } }),
     [navigate],
   );
+  // The channels playing on a device for this profile, and where Watch goes.
+  const casting = useChannelCasts();
+  const watchTo = watchGoesTo(useRemote())?.name ?? null;
   const onFocusKey = useCallback((key: string) => {
     const [r, w] = key.split(":");
     setActive({ row: Number(r), at: w === "c" ? null : Number(w) });
@@ -422,6 +427,8 @@ export function Guide(props: {
               const data = rowOf(section, item.index);
               return (
                 <Row
+                  castOn={data ? (casting.get(data.channel.id)?.name ?? null) : null}
+                  watchTo={watchTo}
                   key={`r:${section.key}:${item.index}`}
                   row={item.row}
                   top={item.top}
@@ -468,6 +475,10 @@ const Row = memo(function Row(props: {
   onProgram: (channel: ChannelView, program: ProgramView) => void;
   onWatch: (channel: ChannelView) => void;
   onFocusKey: (key: string) => void;
+  /** The device this channel plays on for this profile, by its name. */
+  castOn: string | null;
+  /** The device Watch goes to, by its name; null for this browser. */
+  watchTo: string | null;
 }) {
   const { t } = useTranslation("live");
   const { data, window, ppm } = props;
@@ -500,7 +511,15 @@ const Row = memo(function Row(props: {
           href={`/live/watch/${channel.id}`}
           data-key={key("c")}
           tabIndex={props.stop === key("c") ? 0 : -1}
-          aria-label={channel.offline ? t("guide.watchOffline", { name: label }) : t("guide.watch", { name: label })}
+          aria-label={
+            props.castOn
+              ? t("cast.playingOnLabel", { name: label, device: props.castOn })
+              : channel.offline
+                ? t("guide.watchOffline", { name: label })
+                : props.watchTo
+                  ? t("cast.watchLabelOn", { name: label, device: props.watchTo })
+                  : t("guide.watch", { name: label })
+          }
           onFocus={() => props.onFocusKey(key("c"))}
           onClick={(event) => {
             event.preventDefault();
@@ -511,7 +530,16 @@ const Row = memo(function Row(props: {
           <span className="lv-chan-text">
             {channel.number && <b>{channel.number}</b>}
             <span>{channel.name}</span>
-            {channel.offline && <small className="lv-off">{t("guide.offline")}</small>}
+            {channel.offline ? (
+              <small className="lv-off">{t("guide.offline")}</small>
+            ) : (
+              props.castOn && (
+                <small className="lv-oncast">
+                  <Icon name="cast" className="lv-icon" />
+                  <span>{props.castOn}</span>
+                </small>
+              )
+            )}
           </span>
         </a>
         <button
@@ -540,12 +568,14 @@ const Row = memo(function Row(props: {
           if (p.live) words.push(t("guide.live"));
           const mark = past ? undefined : props.marks.get(airingKey(channel.id, p.start));
           if (mark) words.push(markWords(mark));
+          const cast = on && props.castOn;
+          if (cast) words.push(t("cast.playingOnNow", { device: props.castOn }));
           return (
             <button
               key={p.start}
               type="button"
               role="gridcell"
-              className={["lv-cell", on && "is-now", past && "is-past", mark?.state === "conflict" && "is-clash"].filter(Boolean).join(" ")}
+              className={["lv-cell", on && "is-now", cast && "is-cast", past && "is-past", mark?.state === "conflict" && "is-clash"].filter(Boolean).join(" ")}
               style={{ left: x, width: w }}
               data-x={x}
               data-w={w}
@@ -558,6 +588,7 @@ const Row = memo(function Row(props: {
               <span className="lv-cell-text">
                 <strong>
                   {mark && mark.state !== "conflict" && <RecordDot now={mark.state === "recording"} />}
+                  {cast && <Icon name="cast" className="lv-cell-cast" />}
                   {p.title}
                 </strong>
                 <small>

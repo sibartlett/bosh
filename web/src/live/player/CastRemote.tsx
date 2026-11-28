@@ -1,0 +1,724 @@
+// The live player as a device's remote (DESIGN.md#live-tv, "Casting a
+// channel"): the channel plays on a Google Cast or AirPlay device, as a
+// viewer of this profile's, and nothing plays here. The picture stands
+// back and the middle says where it plays; where the pause buffer's bar
+// was, one line says the device has no pause or rewind, with Watch here.
+// Channel up and down are the server's (round at the ends), Stop frees
+// the connection, the guide's channels play on the device, and Google
+// Cast devices take their volume from here. A card says why nothing
+// plays: no connection free for the device (Take over casts at once),
+// the channel off air, or a cast that stopped, and why.
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { PIcon } from "../../player/icons";
+import type { WatchOpened } from "../../player/store";
+import { CastPin } from "../../remote/CastPin";
+import { useRemote, type Target } from "../../remote/socket";
+import { CAST_STOPPED_EVENT, kindName, useCastStopsWhileAlone, castChannel, channelDevices, hasVolume, stepChannel, stopOn, volumeOn, type CastChannel, type CastStopped } from "../cast";
+import { ChannelLogo } from "../logo";
+import { PlayerRecord, RecordingPill, useRecorder } from "../recordings/PlayerRecord";
+import { channelLabel, stop as stopSession, type Busy } from "../watch";
+import { BusyCard, Card, EndedCard, FailedCard, OfflineCard } from "./cards";
+import { CastButton, CastPanel } from "./CastPanel";
+import { channelQuery, neighborsQuery, nowAndNext, programLine, timeOfDay, timeSpan } from "./data";
+import { GuideBand } from "./GuideBand";
+import { LiveHelp } from "./LiveHelp";
+import "../../player/player.css";
+import "./livePlayer.css";
+
+/** How long the remote waits for the device list before it casts anyway, on a page just loaded. */
+const LIST_WITHIN_MS = 5000;
+/** How long a device gone quiet waits for a stop's reason before the remote closes. */
+const REASON_WITHIN_MS = 2000;
+/** The volume sent at most this often while the slider moves. */
+const VOLUME_EVERY_MS = 200;
+
+/** The remote's controls never hide, so a question from Record needs nothing of it. */
+const ignore = () => {};
+
+/** What the remote shows. */
+type Phase =
+  | { kind: "listing" }
+  | { kind: "starting"; name: string | null }
+  | { kind: "playing" }
+  | { kind: "busy"; connections: Busy[]; channel: CastChannel | null; step: "next" | "previous" | null }
+  | { kind: "offline"; channel: CastChannel | null }
+  | { kind: "pairing" }
+  | { kind: "failed"; message: string }
+  | { kind: "stopped"; stopped: CastStopped };
+
+export default function CastRemote(props: {
+  channel: string;
+  opened: WatchOpened | null;
+  /** The device, by its id as a target of the cast menu. */
+  on: string;
+  mini: boolean;
+  /** Leaves the remote: the device plays on. */
+  onLeave: () => void;
+  /** Closes the remote, the device stopped or gone. */
+  onClose: () => void;
+  onExpand: () => void;
+  /** Another channel now plays on the device (`started`), or should (a channel chosen in the guide). */
+  onSwitch: (channel: string, opened: WatchOpened) => void;
+  /** Another device, from the panel: the channel moves there. */
+  onMove: (target: Target) => void;
+  /** Watch here: the device stopped, the channel plays in this browser. */
+  onHere: () => void;
+  onGuide: () => void;
+}) {
+  const { t } = useTranslation(["live", "player", "common"]);
+  const { channel, on, mini } = props;
+  const remote = useRemote();
+  const target = remote.targets.find((d) => d.id === on) ?? null;
+  // Its name and kind, kept once seen: a device that drops off the list is still named on its card.
+  const known = useRef<{ name: string; kind: string; volume: boolean }>({ name: "", kind: "", volume: false });
+  if (target) known.current = { name: target.name, kind: kindName(target), volume: hasVolume(target) };
+  const device = known.current.name;
+
+  // The channel's guide row, found by its number or name: as the page that opened it knew it, else as the device says.
+  const told = target?.state.channel?.id === channel ? target.state.channel : null;
+  const info = useQuery({ ...channelQuery(channel, props.opened?.number || props.opened?.name || told?.number || told?.name || null), retry: false });
+  const view = info.data?.channel;
+  const neighbors = useQuery({ ...neighborsQuery(channel, view?.number ?? props.opened?.number ?? null), retry: false });
+  const name = view?.name ?? props.opened?.name ?? told?.name ?? "";
+  const number = view?.number ?? props.opened?.number ?? told?.number ?? null;
+  const label = channelLabel({ name, number });
+
+  const [phase, setPhase] = useState<Phase>(props.opened?.started ? { kind: "playing" } : { kind: "listing" });
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
+  // Asked again: Take over, Try again, Play again.
+  const [attempt, setAttempt] = useState<{ n: number; takeOver: string | null }>({ n: 0, takeOver: null });
+
+  // ---- Said aloud ----
+  const [said, setSaid] = useState({ text: "", n: 0 });
+  const say = (text: string) => setSaid((before) => ({ text, n: before.n + 1 }));
+
+  // ---- The cast: asked for once the device list is known, unless the device plays it already ----
+  const listed = remote.online && remote.targets.length > 0;
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    const gone = setTimeout(() => setWaited(true), LIST_WITHIN_MS);
+    return () => clearTimeout(gone);
+  }, []);
+  const ready = listed || waited;
+  useEffect(() => {
+    if (!ready) return;
+    if (attempt.n === 0 && phaseRef.current.kind === "playing") return;
+    if (attempt.n === 0 && target?.state.channel?.id === channel && target.state.playing !== "idle") {
+      setPhase({ kind: "playing" });
+      return;
+    }
+    let cancelled = false;
+    setPhase({ kind: "starting", name: label || null });
+    const replaces = attempt.n === 0 ? (props.opened?.replaces ?? null) : null;
+    const moving = attempt.n === 0 && !!(props.opened?.replaces || props.opened?.moveFrom);
+    say(moving ? t("cast.said.moving", { name: name || label, device }) : t("cast.said.starting", { name: name || label, device }));
+    void castChannel(on, channel, { takeOver: attempt.takeOver, replaces }).then((answer) => {
+      if (cancelled) return;
+      if (answer.kind !== "playing" && replaces) void stopSession(replaces, true);
+      switch (answer.kind) {
+        case "playing":
+          setPhase({ kind: "playing" });
+          say(t("cast.said.playing", { name: answer.channel.name, device }));
+          if (props.opened?.moveFrom) void stopOn(props.opened.moveFrom).catch(() => undefined);
+          return;
+        case "busy":
+          setPhase({ kind: "busy", connections: answer.connections, channel: answer.channel, step: null });
+          return;
+        case "offline":
+          setPhase({ kind: "offline", channel: null });
+          return;
+        case "pairing":
+          setPhase({ kind: "pairing" });
+          return;
+        case "failed":
+          setPhase({ kind: "failed", message: answer.message });
+          return;
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [ready, attempt]);
+
+  // ---- Stopped from elsewhere, or moved on: the cast's event says why; the device's state says where ----
+  useEffect(() => {
+    const stopped = (event: Event) => {
+      const detail = (event as CustomEvent<CastStopped>).detail;
+      if (detail?.device !== on) return;
+      if (phaseRef.current.kind !== "playing" && phaseRef.current.kind !== "starting") return;
+      setPhase({ kind: "stopped", stopped: detail });
+    };
+    globalThis.addEventListener(CAST_STOPPED_EVENT, stopped);
+    return () => globalThis.removeEventListener(CAST_STOPPED_EVENT, stopped);
+  }, [on]);
+  // Over the window the shell's event stream is gone: the remote hears its stop itself.
+  useCastStopsWhileAlone(!mini);
+  const plays = target?.state.channel ?? null;
+  const idle = !target || target.state.playing === "idle" || !plays;
+  useEffect(() => {
+    if (phase.kind !== "playing") return;
+    // Another channel there (channel up from the cast menu): the remote follows it.
+    if (plays && plays.id !== channel && !idle) {
+      props.onSwitch(plays.id, { name: plays.name, number: plays.number, started: true });
+      return;
+    }
+    if (!idle) return;
+    // Stopped on purpose elsewhere (the cast menu's Stop, another remote), which the server
+    // gives no reason for: the remote goes, unless a reason comes after all.
+    const gone = setTimeout(() => {
+      if (phaseRef.current.kind === "playing") props.onClose();
+    }, REASON_WITHIN_MS);
+    return () => clearTimeout(gone);
+  }, [phase.kind, plays?.id, idle]);
+
+  // A card arriving in the small remote opens it, so the card says why.
+  const carded = phase.kind !== "playing" && phase.kind !== "starting" && phase.kind !== "listing";
+  useEffect(() => {
+    if (mini && carded) props.onExpand();
+  }, [phase.kind]);
+
+  // ---- Doing what's asked ----
+  const [panel, setPanel] = useState<"guide" | "cast" | null>(null);
+  const [recording, setRecording] = useState(false);
+  const [help, setHelp] = useState(false);
+  const castButton = useRef<HTMLButtonElement>(null);
+  const guideButton = useRef<HTMLButtonElement>(null);
+  const step = (direction: "next" | "previous", takeOver: string | null = null) => {
+    if (phase.kind !== "playing" && phase.kind !== "busy") return;
+    setPanel(null);
+    const to = direction === "next" ? neighbors.data?.up : neighbors.data?.down;
+    setPhase({ kind: "starting", name: to ? channelLabel(to) : null });
+    void stepChannel(on, direction, takeOver).then((answer) => {
+      switch (answer.kind) {
+        case "playing":
+          say(t("cast.said.playing", { name: answer.channel.name, device }));
+          props.onSwitch(answer.channel.id, { name: answer.channel.name, number: answer.channel.number, started: true });
+          return;
+        case "busy":
+          setPhase({ kind: "busy", connections: answer.connections, channel: answer.channel, step: direction });
+          return;
+        case "offline":
+          setPhase({ kind: "offline", channel: to ?? null });
+          return;
+        default:
+          // The device stays on its channel.
+          setPhase({ kind: "playing" });
+          say(answer.kind === "failed" ? answer.message : t("cast.failedUnnamed", { device }));
+      }
+    });
+  };
+  const playChannel = (to: { id: string; name: string; number?: string | null; logo?: boolean; group?: string | null } | null | undefined) => {
+    if (!to) return;
+    setPanel(null);
+    if (to.id === channel && phase.kind === "playing") return;
+    props.onSwitch(to.id, { name: to.name, number: to.number, logo: to.logo, group: to.group });
+  };
+  const stopHere = () => {
+    const wasMini = mini;
+    void stopOn(on).catch(() => undefined);
+    say(t("cast.said.stopped", { name, device }));
+    props.onClose();
+    if (wasMini) document.querySelector<HTMLElement>("main")?.focus({ preventScroll: true });
+  };
+  const watchHere = () => {
+    void stopOn(on)
+      .catch(() => undefined)
+      .finally(() => props.onHere());
+  };
+  const whyNot = () => say(t("cast.said.noPause", { device }));
+
+  // ---- Volume, Google Cast's own ----
+  const volume = target?.state.volume ?? null;
+  const [level, setLevel] = useState<number | null>(null);
+  const sentAt = useRef(0);
+  const pending = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const shownLevel = level ?? volume?.level ?? 0;
+  const muted = volume?.muted ?? false;
+  const sendLevel = (to: number) => {
+    setLevel(to);
+    clearTimeout(pending.current);
+    const send = () => {
+      sentAt.current = performance.now();
+      void volumeOn(on, { level: to, muted: false }).catch(() => undefined);
+    };
+    const wait = VOLUME_EVERY_MS - (performance.now() - sentAt.current);
+    if (wait <= 0) send();
+    else pending.current = setTimeout(send, wait);
+  };
+  useEffect(() => () => clearTimeout(pending.current), []);
+  // The device's own reading wins once it answers.
+  useEffect(() => setLevel(null), [volume?.level]);
+  const toggleMute = () => {
+    if (!known.current.volume) {
+      say(t("cast.said.noVolume", { device }));
+      return;
+    }
+    void volumeOn(on, { muted: !muted }).catch(() => undefined);
+    say(muted ? t("cast.said.soundOn", { device }) : t("cast.said.muted", { device }));
+  };
+
+  // ---- Keys, while the remote covers the window ----
+  const recorder = useRecorder();
+  const now = nowAndNext(info.data?.programs ?? [], Date.now());
+  const canRecord = recorder.records && !!view && !!now.now;
+  const showing = carded && panel !== "guide";
+  const onKey = useRef<(event: KeyboardEvent) => void>(() => {});
+  onKey.current = (event) => {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+    const el = event.target instanceof Element ? event.target : null;
+    if (el?.closest("input, select, textarea, dialog")) return;
+    if (event.key === "Escape") {
+      if (help) setHelp(false);
+      else if (recording) setRecording(false);
+      else if (panel) closePanel();
+      else leave();
+      event.preventDefault();
+      return;
+    }
+    if (help) return;
+    const key = event.key.toLowerCase();
+    const map: Record<string, () => void> = {
+      pageup: () => step("next"),
+      pagedown: () => step("previous"),
+      channelup: () => step("next"),
+      channeldown: () => step("previous"),
+      g: () => (panel === "guide" ? closePanel() : setPanel("guide")),
+      r: () => canRecord && !panel && setRecording((open) => !open),
+      m: toggleMute,
+      "?": () => setHelp(true),
+      " ": whyNot,
+      k: whyNot,
+      j: whyNot,
+      l: whyNot,
+      e: whyNot,
+      arrowleft: whyNot,
+      arrowright: whyNot,
+    };
+    const run = map[key];
+    if (!run) return;
+    if (el?.closest("button, a") && [" ", "arrowleft", "arrowright"].includes(key)) return;
+    if (showing && !["pageup", "pagedown", "channelup", "channeldown", "g", "?"].includes(key)) return;
+    event.preventDefault();
+    run();
+  };
+  useEffect(() => {
+    if (mini) return;
+    const listener = (event: KeyboardEvent) => onKey.current(event);
+    document.addEventListener("keydown", listener);
+    return () => document.removeEventListener("keydown", listener);
+  }, [mini]);
+  const closePanel = () => {
+    const was = panel;
+    setPanel(null);
+    (was === "cast" ? castButton.current : guideButton.current)?.focus({ preventScroll: true });
+  };
+  // A card has nothing playing on the device: leaving it closes the remote.
+  const leave = () => (carded ? props.onClose() : props.onLeave());
+  useEffect(() => {
+    if (!mini) return;
+    setPanel(null);
+    setHelp(false);
+    if (carded) props.onClose();
+  }, [mini]);
+  // Over the window, the focus goes to the cast button, which says where it plays, unless a card holds it.
+  useEffect(() => {
+    if (!mini && !carded) castButton.current?.focus({ preventScroll: true });
+  }, [mini, carded]);
+
+  // ---- Drawn ----
+  const logo = { id: channel, name, logo: view?.logo ?? props.opened?.logo ?? false };
+  const programTitle = now.now?.title ?? null;
+  const progress = now.now ? Math.max(0, Math.min(1, (Date.now() - now.now.start) / (now.now.stop - now.now.start))) : null;
+  const left = now.now ? Math.max(0, Math.round((now.now.stop - Date.now()) / 60_000)) : 0;
+  const starting = phase.kind === "starting" || phase.kind === "listing";
+  const startingName = phase.kind === "starting" ? (phase.name ?? label) : label;
+  const stopLabel = name ? t("cast.stopOn", { name, device }) : t("cast.stopOnUnnamed", { device });
+  const forPill = t("cast.for", { device });
+  const wasPill = t("cast.wasOn", { device });
+  const devices = channelDevices(remote);
+
+  let overlay = null;
+  if (phase.kind === "busy") {
+    const asked = phase.channel?.name ?? name;
+    overlay = (
+      <BusyCard
+        name={asked}
+        connections={phase.connections}
+        device={device}
+        pill={forPill}
+        onTakeOver={(connection) => (phase.step ? step(phase.step, connection) : setAttempt((a) => ({ n: a.n + 1, takeOver: connection })))}
+        onChoose={() => setPanel("guide")}
+        onRetry={() => (phase.step ? step(phase.step) : setAttempt((a) => ({ n: a.n + 1, takeOver: null })))}
+      />
+    );
+  } else if (phase.kind === "offline")
+    overlay = (
+      <OfflineCard
+        name={phase.channel?.name ?? name}
+        pill={forPill}
+        nextLabel={t("cast.stopped.nextOn", { device })}
+        onNext={() => step("next")}
+        onGuide={props.onGuide}
+      />
+    );
+  else if (phase.kind === "failed")
+    overlay = (
+      <FailedCard
+        name={name}
+        title={name ? t("cast.failed", { device, name }) : t("cast.failedUnnamed", { device })}
+        message={phase.message}
+        pill={forPill}
+        onRetry={() => setAttempt((a) => ({ n: a.n + 1, takeOver: null }))}
+        onGuide={props.onGuide}
+      />
+    );
+  else if (phase.kind === "stopped")
+    overlay = (
+      <StoppedCard
+        stopped={phase.stopped}
+        device={device}
+        pill={wasPill}
+        onChoose={() => setPanel("guide")}
+        onGuide={props.onGuide}
+        onNext={() => {
+          // The device stopped: the next channel is cast afresh.
+          const up = neighbors.data?.up;
+          if (up) playChannel(up);
+          else props.onGuide();
+        }}
+        onAgain={() => setAttempt((a) => ({ n: a.n + 1, takeOver: null }))}
+        onHere={props.onHere}
+      />
+    );
+
+  return (
+    <section
+      className={["player", "lv-player", "is-remote", mini && "mini", showing && "is-blocked", starting && "is-starting"].filter(Boolean).join(" ")}
+      aria-labelledby="lv-p-title"
+    >
+      <div className="p-frame lv-castframe" onClick={() => mini && props.onExpand()}>
+        <span className="p-noframe lv-plate" aria-hidden="true">
+          <ChannelLogo {...logo} className="lv-plate-logo" />
+          <span>{programTitle ?? name}</span>
+        </span>
+        <span className="lv-castframe-mark" aria-hidden="true">
+          <PIcon name="cast" />
+          <span>{device}</span>
+        </span>
+      </div>
+      {!mini && (
+        <>
+          <div className="p-scrim" aria-hidden="true" />
+          <div className="p-top">
+            <button
+              type="button"
+              className="p-button"
+              aria-label={showing ? t("watch.backToGuide") : t("cast.leave", { device })}
+              title={showing ? t("watch.backToGuide") : t("cast.leaveTitle")}
+              onClick={leave}
+            >
+              <PIcon name={showing ? "left" : "minimize"} />
+            </button>
+            <div className="p-titles lv-ptitles">
+              <ChannelLogo {...logo} className="lv-ptitle-logo" />
+              <div>
+                <h2 id="lv-p-title">
+                  {programTitle ?? name}
+                  <RecordingPill channel={view} program={now.now} />
+                </h2>
+                <p>{[label, now.now ? programLine(now.now) : null, now.now ? timeSpan(now.now.start, now.now.stop) : null].filter(Boolean).join(" · ")}</p>
+              </div>
+            </div>
+            {!showing && (
+              <CastButton ref={castButton} device={device} open={panel === "cast"} onClick={() => (panel === "cast" ? closePanel() : setPanel("cast"))} />
+            )}
+            <button type="button" className="p-button p-help-button" aria-label={t("player:help.title")} title={t("player:ui.withKey", { what: t("player:help.title"), key: "?" })} onClick={() => setHelp(true)}>
+              <PIcon name="keyboard" />
+            </button>
+            {!showing && (
+              <button type="button" className="p-button" aria-label={stopLabel} title={t("cast.stopTitle", { device })} onClick={stopHere}>
+                <PIcon name="stop" />
+              </button>
+            )}
+          </div>
+          <div className="p-center lv-onair">
+            <div className="lv-onair-box">
+              {starting ? (
+                <svg className="p-card-spinner lv-onair-spin" viewBox="0 0 48 48" aria-hidden="true">
+                  <circle cx="24" cy="24" r="20" />
+                </svg>
+              ) : (
+                <PIcon name="cast" className="lv-onair-icon" />
+              )}
+              <p className="lv-onair-kicker">{starting ? t("cast.startingOn", { name: startingName }) : t("cast.playingOn")}</p>
+              <p className="lv-onair-device">{device}</p>
+              <p className="lv-onair-kind">{known.current.kind}</p>
+            </div>
+          </div>
+          <div className="p-bottom">
+            <div className="lv-castbar">
+              <span className="lv-islive">
+                <i aria-hidden="true" />
+                {t("watch.live")}
+              </span>
+              <p className="lv-castnote">{t("cast.noPause", { device })}</p>
+              <button type="button" className="lv-tolive lv-castnote-btn" onClick={watchHere}>
+                <PIcon name="play" className="lv-fill" />
+                {t("cast.watchHere")}
+              </button>
+            </div>
+            {now.now && (
+              <>
+                <div className="lv-prog" aria-hidden="true">
+                  <span>{timeOfDay(now.now.start)}</span>
+                  <span className="lv-prog-bar">
+                    <i style={{ width: `${(progress ?? 0) * 100}%` }} />
+                  </span>
+                  <span>{timeOfDay(now.now.stop)}</span>
+                  {now.next && <span className="lv-next">{t("watch.next", { title: now.next.title })}</span>}
+                </div>
+                <p className="p-sr">
+                  {now.next
+                    ? t("cast.endsAtNext", { title: now.now.title, time: timeOfDay(now.now.stop), left, next: now.next.title })
+                    : t("cast.endsAt", { title: now.now.title, time: timeOfDay(now.now.stop), left })}
+                </p>
+              </>
+            )}
+            <div className="p-controls">
+              <div className="p-group">
+                <button
+                  type="button"
+                  className="p-button lv-ch"
+                  aria-label={neighbors.data?.up ? t("cast.channelUpOn", { device, name: channelLabel(neighbors.data.up) }) : t("cast.channelUpOnNext", { device })}
+                  title={t("player:ui.withKey", { what: t("watch.channelUp"), key: t("keys.pageUp") })}
+                  onClick={() => step("next")}
+                >
+                  <PIcon name="chUp" />
+                </button>
+                <button
+                  type="button"
+                  className="p-button lv-ch"
+                  aria-label={neighbors.data?.down ? t("cast.channelDownOn", { device, name: channelLabel(neighbors.data.down) }) : t("cast.channelDownOnNext", { device })}
+                  title={t("player:ui.withKey", { what: t("watch.channelDown"), key: t("keys.pageDown") })}
+                  onClick={() => step("previous")}
+                >
+                  <PIcon name="chDown" />
+                </button>
+                {known.current.volume && (
+                  <>
+                    <span className="lv-sep" aria-hidden="true" />
+                    <div className="p-volume lv-castvol">
+                      <button
+                        type="button"
+                        className="p-button"
+                        aria-label={t("cast.mute", { device })}
+                        aria-pressed={muted}
+                        title={t("player:ui.withKey", { what: t("cast.mute", { device }), key: "M" })}
+                        onClick={toggleMute}
+                      >
+                        <PIcon name={muted ? "muted" : "volume"} />
+                      </button>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        step={5}
+                        value={muted ? 0 : shownLevel}
+                        aria-label={t("cast.volume", { device })}
+                        aria-valuetext={muted ? t("player:ui.muted") : t("player:ui.percent", { level: shownLevel })}
+                        onChange={(event) => sendLevel(Number(event.target.value))}
+                      />
+                    </div>
+                  </>
+                )}
+              </div>
+              <div className="p-group">
+                <PlayerRecord channel={view} program={now.now} open={recording && !showing} onOpen={setRecording} onAsking={ignore} />
+                <button
+                  ref={guideButton}
+                  type="button"
+                  className="p-button"
+                  aria-label={t("watch.guide")}
+                  title={t("player:ui.withKey", { what: t("watch.guide"), key: "G" })}
+                  aria-expanded={panel === "guide"}
+                  aria-controls="lv-pguide"
+                  onClick={() => (panel === "guide" ? closePanel() : setPanel("guide"))}
+                >
+                  <PIcon name="guide" />
+                </button>
+              </div>
+            </div>
+          </div>
+          {panel !== "guide" && overlay}
+          {phase.kind === "pairing" && target && (
+            <div className="p-overlay">
+              <div className="p-card">
+                <CastPin target={target} onPaired={() => setAttempt((a) => ({ n: a.n + 1, takeOver: null }))} onCancel={props.onClose} />
+              </div>
+            </div>
+          )}
+          {panel === "guide" && (
+            <GuideBand
+              channel={channel}
+              group={view?.group ?? props.opened?.group ?? null}
+              onWatch={playChannel}
+              onClose={() => (carded ? setPanel(null) : closePanel())}
+              onWholeGuide={props.onGuide}
+              device={device}
+            />
+          )}
+          {panel === "cast" && !showing && (
+            <CastPanel
+              name={name}
+              devices={devices}
+              on={on}
+              behindMs={0}
+              onChoose={(chosen) => {
+                if (chosen === null) watchHere();
+                else if (chosen.id === on) closePanel();
+                else props.onMove(chosen);
+              }}
+              onClose={closePanel}
+            />
+          )}
+          {help && <LiveHelp onClose={() => setHelp(false)} remote={{ device, volume: known.current.volume }} />}
+        </>
+      )}
+      {mini && (
+        <div className="p-mini-bar lv-mini-bar">
+          <button type="button" className="p-mini-open" onClick={props.onExpand}>
+            <span className="p-sr">{t("cast.openRemoteFor")}</span>
+            <strong>{programTitle ?? name}</strong>
+            <small>
+              <PIcon name="cast" className="lv-mini-cast" />
+              <span>{t("cast.miniOn", { channel: label, device })}</span>
+            </small>
+          </button>
+          <button type="button" className="p-button p-mini-expand" aria-label={t("cast.openRemote")} title={t("cast.openRemote")} onClick={props.onExpand}>
+            <PIcon name="expand" />
+          </button>
+          <button type="button" className="p-button" aria-label={stopLabel} title={t("cast.stopTitle", { device })} onClick={stopHere}>
+            <PIcon name="stop" />
+          </button>
+          {progress !== null && (
+            <span className="p-mini-progress" aria-hidden="true">
+              <span style={{ width: `${progress * 100}%` }} />
+            </span>
+          )}
+        </div>
+      )}
+      <p className="p-sr" aria-live="polite">
+        <span key={said.n}>{said.text}</span>
+      </p>
+    </section>
+  );
+}
+
+/** Why a cast stopped, its first focus its way on. */
+function StoppedCard(props: {
+  stopped: CastStopped;
+  device: string;
+  pill: string;
+  onChoose: () => void;
+  onGuide: () => void;
+  onNext: () => void;
+  onAgain: () => void;
+  onHere: () => void;
+}) {
+  const { t } = useTranslation("live");
+  const { stopped } = props;
+  const device = props.device || stopped.device_name;
+  const name = stopped.channel.name;
+  const guide = (
+    <button type="button" className="p-quiet" onClick={props.onGuide}>
+      {t("offline.guide")}
+    </button>
+  );
+  switch (stopped.reason) {
+    case "taken_over": {
+      const title = stopped.by_you ? t("cast.stopped.takenOverYou") : stopped.by ? t("cast.stopped.takenOverBy", { by: stopped.by }) : t("cast.stopped.takenOverSomeone");
+      const line = stopped.taken_channel
+        ? stopped.by_you
+          ? t("cast.stopped.takenOverLineYou", { device, channel: stopped.taken_channel })
+          : t("cast.stopped.takenOverLineBy", { device, by: stopped.by ?? t("busy.someone"), channel: stopped.taken_channel })
+        : t("cast.stopped.takenOverLine", { device });
+      return (
+        <Card icon="swap" title={title} pill={props.pill}>
+          <p>{line}</p>
+          <div className="p-card-actions">
+            <button type="button" className="p-action p-first" onClick={props.onChoose}>
+              <PIcon name="guide" />
+              {t("busy.choose")}
+            </button>
+            {guide}
+          </div>
+        </Card>
+      );
+    }
+    case "taken_back":
+      return (
+        <Card icon="swap" title={t("cast.stopped.takenBack")} pill={props.pill}>
+          <p>{t("cast.stopped.takenBackLine", { device, name })}</p>
+          <div className="p-card-actions">
+            <button type="button" className="p-action p-first" onClick={props.onChoose}>
+              <PIcon name="guide" />
+              {t("busy.choose")}
+            </button>
+            {guide}
+          </div>
+        </Card>
+      );
+    case "off_air":
+      return (
+        <Card icon="offline" title={t("cast.stopped.offAir", { name })} pill={props.pill}>
+          <p>{t("cast.stopped.offAirLine", { device, name })}</p>
+          <div className="p-card-actions">
+            <button type="button" className="p-action p-first" onClick={props.onNext}>
+              <PIcon name="chUp" />
+              {t("cast.stopped.nextOn", { device })}
+            </button>
+            {guide}
+          </div>
+        </Card>
+      );
+    case "lost":
+      return (
+        <Card icon="cast" title={t("cast.stopped.lost", { device })} pill={props.pill}>
+          <p>{t("cast.stopped.lostLine", { name })}</p>
+          <div className="p-card-actions">
+            <button type="button" className="p-action p-first" onClick={props.onAgain}>
+              <PIcon name="cast" />
+              {t("cast.stopped.again", { device })}
+            </button>
+            <button type="button" className="p-quiet" onClick={props.onHere}>
+              {t("cast.stopped.watchHere")}
+            </button>
+            {guide}
+          </div>
+        </Card>
+      );
+    case "recording":
+      return (
+        <EndedCard
+          name={name}
+          pill={props.pill}
+          ended={{ reason: "recording", channel: stopped.taken_channel ?? null }}
+          onChoose={props.onChoose}
+          onGuide={props.onGuide}
+        />
+      );
+    default:
+      return (
+        <EndedCard
+          name={name}
+          pill={props.pill}
+          ended={{ reason: stopped.reason, stopped_by: stopped.stopped_by ?? null, message: stopped.message ?? null }}
+          onChoose={props.onChoose}
+          onGuide={props.onGuide}
+        />
+      );
+  }
+}
