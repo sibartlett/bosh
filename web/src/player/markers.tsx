@@ -1,28 +1,38 @@
 // What the player knows about a work's timeline beyond its length
 // (specs/web.md#the-player): chapters, the intro and the credits, and
 // pictures for the seek bar's preview. The server's play answer carries
-// none of these yet, so the player gets `NO_MARKERS`; the pieces that use
-// them (the chapter ticks and list, Skip intro, the preview's picture) show
-// as soon as it does. What plays next is the queue's: Up next at the
-// credits comes from a report's answer.
+// the pictures once they're made (`previews`, or later `previews_ready`
+// on the event stream), and none of the rest yet, so the player starts
+// from `NO_MARKERS`; the pieces that use them (the chapter ticks and list,
+// Skip intro) show as soon as it does. What plays next is the queue's: Up
+// next at the credits comes from a report's answer.
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import type { Entry, NextUp } from "../queue/data";
 import { QIcon } from "../queue/icons";
+import type { components } from "../schema";
 import { PIcon } from "./icons";
+
+/** Seek previews as the server gives them: thumbnails tiled into sheets. */
+export type Previews = components["schemas"]["PreviewsAnswer"];
 
 export interface Chapter {
   start_ms: number;
   name: string;
 }
 
-/** A picture from a sheet of them (trickplay): the sheet, and where in it, in px. */
+/**
+ * A picture from a sheet of them: the sheet, the thumbnail's column and row
+ * in it, the sheet's columns and rows, and the thumbnail's width over its
+ * height, so it's drawn at its own shape at whatever size it's shown.
+ */
 export interface Sprite {
   url: string;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
+  column: number;
+  row: number;
+  columns: number;
+  rows: number;
+  ratio: number;
 }
 
 export interface Markers {
@@ -36,6 +46,25 @@ export interface Markers {
 
 /** What the server gives today. */
 export const NO_MARKERS: Markers = { chapters: [], intro: null, credits_ms: null, preview: null };
+
+/**
+ * The picture at a time from a file's seek previews: thumbnail `k` shows
+ * `k × interval_ms`, left to right and top to bottom across the sheets in
+ * order. `null` for previews that make no sense (none, or a sheet missing).
+ */
+export function spriteFrom(previews: Previews | null | undefined): ((ms: number) => Sprite | null) | null {
+  if (!previews) return null;
+  const { width, height, interval_ms, columns, rows, count, sheets } = previews;
+  if (width <= 0 || height <= 0 || interval_ms <= 0 || columns <= 0 || rows <= 0 || count <= 0 || sheets.length === 0) return null;
+  const perSheet = columns * rows;
+  return (ms: number) => {
+    const k = Math.min(count - 1, Math.max(0, Math.floor(ms / interval_ms)));
+    const url = sheets[Math.floor(k / perSheet)];
+    if (!url) return null;
+    const n = k % perSheet;
+    return { url, column: n % columns, row: Math.floor(n / columns), columns, rows, ratio: width / height };
+  };
+}
 
 /** The chapter `ms` is in, if there are chapters. */
 export function chapterAt(chapters: Chapter[], ms: number): Chapter | null {

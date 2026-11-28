@@ -22,6 +22,7 @@ import { Badge, Button, buttonClass, cx, EmptyState, Field, FolderPicker, Icon, 
 import { aboutFields, AreaHead, AskFirst, asError, Choose, fieldError, Section, useEdited, useFlash, useSay } from "./common";
 import { countryChoices, countryName, followsServer, languageChoices, languageName, withServers } from "./places";
 import { LibraryTabs } from "./attention";
+import { BackgroundSection, BackgroundSummary, LibraryBackground } from "./BackgroundWork";
 import { serverSettingsQuery } from "./ServerArea";
 
 type Detail = components["schemas"]["LibraryDetailInfo"];
@@ -108,6 +109,7 @@ export function LibrariesArea() {
         }
       />
       <LibraryTabs />
+      <BackgroundSummary />
       {flash && <Notice tone="good" title={flash} />}
       {libraries.error && <Problem error={libraries.error} retry={() => void libraries.refetch()} />}
       {order.error && <Problem error={asError(order.error)} />}
@@ -143,6 +145,7 @@ export function LibrariesArea() {
           </ol>
         </div>
       )}
+      {libraries.data && items.length > 0 && <BackgroundSection />}
     </div>
   );
 }
@@ -766,6 +769,7 @@ function EditLibrary({ library }: { library: Detail }) {
           </Button>
         )}
       </Section>
+      <LibraryBackground library={library} />
       <section aria-labelledby="library-remove" className="flex max-w-[44rem] flex-col gap-3 rounded-lg border border-danger p-4">
         <h2 id="library-remove" className="font-display text-subheading">
           {t("libraries.remove.heading")}

@@ -1009,6 +1009,13 @@ progress.scan-bar::-webkit-progress-value {
 progress.scan-bar::-moz-progress-bar {
   background: var(--color-accent);
 }
+/* Done: the full bar in primary. */
+progress.scan-bar.is-done::-webkit-progress-value {
+  background: var(--color-primary);
+}
+progress.scan-bar.is-done::-moz-progress-bar {
+  background: var(--color-primary);
+}
 /* The scan's mark turns slowly while it runs; still, with reduced motion. */
 .scan-turning {
   animation: scan-turn 2.4s linear infinite;

@@ -1135,8 +1135,8 @@ All on night (`index.html#play/film-1538251548/resume`), with black (`letterbox`
   ("Next: Project Hail Mary").
 - **The seek bar's preview** (`index.html#play/show-slow-horses/5/4/resume/state-seeking`):
   over the pointer, the finger dragging or, for the keyboard and a TV's
-  remote, the thumb, kept inside the bar's ends by half its width (not a
-  fixed 92px: the build's `SeekBar` assumes the old 184px). The picture
+  remote, the thumb, kept inside the bar's ends by half its width, as
+  measured. The picture
   first, from the file's seek previews: 240px wide (160px on phones,
   256px on a TV, from the server's one 320px width), its height from the
   sheet's own shape, so a 2.39:1 film's is short and wide, never cropped

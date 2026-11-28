@@ -18,7 +18,7 @@
 // plays; left while it plays, it carries on small in a corner (player/layer).
 import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { api, call, Failure, type Me } from "./api";
 import { audioLabel, clock, timeLeft } from "./format";
@@ -30,7 +30,7 @@ import { EndedCard, ErrorCard, ResumeCard, StartingCard } from "./player/cards";
 import { Help } from "./player/Help";
 import { PIcon } from "./player/icons";
 import { commandFor, type Command } from "./player/keys";
-import { inIntro, NO_MARKERS, UpNext, useUpNext, type Markers } from "./player/markers";
+import { inIntro, NO_MARKERS, spriteFrom, UpNext, useUpNext, type Markers, type Previews } from "./player/markers";
 import { QueuePanel } from "./player/QueuePanel";
 import { CUES_ADDED, keepCuesClear } from "./player/cueLift";
 import { useMedia, type Handle } from "./player/media";
@@ -43,7 +43,7 @@ import { useAutoplay } from "./queue/Autoplay";
 import { change as queueChange, entryLabel, entryName, entryPictures, queueQuery, upcoming, type Entry, type NextUp } from "./queue/data";
 import { QIcon } from "./queue/icons";
 import { deviceId, deviceProfile, type DeviceProfile } from "./profile";
-import { STOPPED_EVENT, type StoppedNote } from "./shell/events";
+import { PREVIEWS_EVENT, STOPPED_EVENT, type PreviewsNote, type StoppedNote } from "./shell/events";
 import { qualityLabel, type QualityName } from "./quality";
 import type { components } from "./schema";
 import { AGAIN_EVERY_MS, addCues, fetchSubtitles, parseCues, subtitleLabel, type Shown } from "./subtitles";
@@ -549,13 +549,25 @@ export function PlayerPage(props: {
     (detailsFrom.current.current ?? settingsButton.current)?.focus({ preventScroll: true });
   };
 
-  // ---- The work's timeline: none of it from the server yet ----
-  const markers: Markers = NO_MARKERS;
+  // ---- The work's timeline: the seek bar's pictures, once made; the rest not from the server yet ----
+  const session = decision?.session ?? null;
+  // Seek previews made while it plays, by the session they came for: shown
+  // from the seek bar's next look, unannounced.
+  const [madeSince, setMadeSince] = useState<{ session: string; previews: Previews } | null>(null);
+  useEffect(() => {
+    const made = (event: Event) => {
+      const note = (event as CustomEvent<PreviewsNote>).detail;
+      if (note?.session) setMadeSince({ session: note.session, previews: note.previews });
+    };
+    globalThis.addEventListener(PREVIEWS_EVENT, made);
+    return () => globalThis.removeEventListener(PREVIEWS_EVENT, made);
+  }, []);
+  const previews = decision?.previews ?? (madeSince && madeSince.session === session ? madeSince.previews : null);
+  const markers: Markers = useMemo(() => ({ ...NO_MARKERS, preview: spriteFrom(previews) }), [previews]);
   const length = decision?.duration_ms ?? info.data?.duration_ms ?? media.length ?? 0;
   const live = !!decision && !ended && !error;
 
   // ---- The queue (specs/playback.md#the-queue): the session's, on the server ----
-  const session = decision?.session ?? null;
   // A title's More adds to this session's queue while it plays.
   useEffect(() => {
     if (!session) return;

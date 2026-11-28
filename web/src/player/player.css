@@ -91,12 +91,18 @@
 .p-tick{position:absolute;top:-1px;bottom:-1px;width:3px;transform:translateX(-1.5px);background:var(--color-night)}
 .p-thumb{position:absolute;top:50%;width:14px;height:14px;border-radius:var(--radius-full);background:var(--color-spring);box-shadow:0 0 0 2px var(--color-night);transform:translate(-50%,-50%) scale(.85);transition:transform .15s}
 .p-bar:hover .p-thumb,.p-bar:focus-visible .p-thumb,.p-bar.dragging .p-thumb{transform:translate(-50%,-50%) scale(1.15)}
-.p-preview{position:absolute;bottom:40px;z-index:2;width:184px;transform:translateX(-50%);pointer-events:none;text-align:center}
+.p-preview{position:absolute;bottom:40px;z-index:2;width:240px;transform:translateX(-50%);pointer-events:none;text-align:center}
 .p-preview[hidden]{display:none}
-.p-preview-art{display:block;margin:0 auto;overflow:hidden;background-repeat:no-repeat;border:2px solid var(--color-on-night);border-radius:var(--radius-sm);background:var(--color-forest);box-shadow:var(--shadow-lg)}
+/* The picture at the sheet's own shape (its aspect-ratio set inline), 240px
+   wide, 160px on phones, 256px on a TV. Before the file's previews are made
+   it's left out, not drawn empty: the time and chapter stand alone. */
+.p-preview-art{display:block;width:100%;overflow:hidden;border:2px solid var(--color-on-night);border-radius:var(--radius-sm);background-color:var(--color-forest);background-repeat:no-repeat;box-shadow:var(--shadow-lg)}
+/* Where the pointer is on the bar, when the preview isn't the thumb's: a hairline. */
+.p-bar.hovering::after{content:"";position:absolute;left:var(--hover);top:50%;width:2px;height:14px;transform:translate(-50%,-50%);border-radius:1px;background:var(--color-on-night);pointer-events:none}
 .p-preview strong,.p-preview small{display:block;width:max-content;max-width:100%;margin:6px auto 0;padding:2px 8px;border-radius:var(--radius-xs);background:var(--color-night-raised);font-variant-numeric:tabular-nums}
 .p-preview strong{font:600 var(--text-sm)/1.4 var(--font-sans)}
 .p-preview small{margin-top:2px;font-size:var(--text-xs);color:var(--color-on-night-soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html.tv .p-preview{width:256px;bottom:48px}
 .p-controls{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:2px}
 .p-group{display:flex;align-items:center;gap:4px;min-width:0}
 /* How it plays, in a few words: opens How it plays. The button is the
@@ -291,6 +297,7 @@ body.has-mini main{padding-bottom:calc(var(--space-gutter) + 260px)}
  .player:not(.is-paused) .p-center .p-big{opacity:1;pointer-events:auto}
  .p-bottom{padding:0 12px calc(8px + env(safe-area-inset-bottom))}
  .p-seek .p-time{display:block}
+ .p-preview{width:160px}
  .p-time-inline,.p-volume,.p-controls .p-step,.p-controls .p-play,.p-controls .p-pip{display:none}
  /* The left group is empty here: the badge takes the room, and ends in an ellipsis only past it. */
  .p-controls>.p-group:last-child{flex:1;justify-content:flex-end}
