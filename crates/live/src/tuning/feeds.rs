@@ -64,8 +64,11 @@ impl Live {
     pub(crate) async fn feeds_of(&self, id: Uuid) -> Result<Vec<FeedRow>, LiveError> {
         let rows = sqlx::query!(
             r#"SELECT f.provider AS "provider: Uuid", f.feed_id, f.name, f.quality, f.offline_since,
-                      f.unplayable_since, p.subscription, p.position, p.connection_limit, p.reserve, p.choosing
+                      f.unplayable_since, p.subscription, p.position, p.connection_limit, p.reserve, p.choosing,
+                      (COALESCE(s.left_out, 0) = 1 AND c.set_group IS NULL) AS "left_out!: bool"
                FROM live_feeds f JOIN live_providers p ON p.connection_id = f.provider
+               JOIN live_channels c ON c.id = f.channel_id
+               LEFT JOIN live_group_sources s ON s.provider = f.provider AND s.source_name = f.source_group
                WHERE f.channel_id = ?1 AND f.divider = 0 AND f.missing_since IS NULL
                ORDER BY p.position, f.position"#,
             id
@@ -74,7 +77,9 @@ impl Live {
         .await?;
         Ok(rows
             .into_iter()
-            .filter(|r| r.choosing == 0)
+            // Not a provider still chosen from, nor one that left the feed's
+            // group out of its choice.
+            .filter(|r| r.choosing == 0 && !r.left_out)
             .map(|r| {
                 let lapsed = matches!(r.subscription.as_deref(), Some("expired" | "disabled"));
                 FeedRow {

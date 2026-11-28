@@ -285,3 +285,33 @@ async fn live_tv_through_the_api_within_each_profiles_limits() {
     assert_eq!((status, settings["days_ahead"].as_i64()), (StatusCode::OK, Some(7)));
     assert_eq!(settings["recordings_folder_set"], false, "{settings}");
 }
+
+#[tokio::test]
+async fn a_provider_whose_limit_the_database_refuses_is_not_added() {
+    let s = server().await;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "CREATE TRIGGER refuse_limits BEFORE UPDATE OF connection_limit ON live_providers
+         WHEN NEW.connection_limit IS NOT NULL BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let address = format!("{}/list.m3u", s.base);
+    let body =
+        json!({ "integration": "m3u", "name": "IPTV", "settings": { "address": address }, "connection_limit": 2 });
+    let (status, _) = s.json("owner", Method::POST, "/api/v1/live/providers", Some(body.clone())).await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "the error is true");
+    assert_eq!(s.get("owner", "/api/v1/live/providers").await.1["items"], json!([]), "nothing half added");
+    assert!(s.live.connections().store().list().await.unwrap().is_empty(), "nor its connection");
+
+    // Tried again once the database takes it, it's added once.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("DROP TRIGGER refuse_limits").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let (status, added) = s.json("owner", Method::POST, "/api/v1/live/providers", Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{added}");
+    assert_eq!(added["provider"]["connection_limit"], 2);
+    assert_eq!(s.get("owner", "/api/v1/live/providers").await.1["items"].as_array().unwrap().len(), 1);
+}

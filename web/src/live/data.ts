@@ -131,6 +131,16 @@ export function lineupQuery(filter: Filter, page: number, limit = PER_PAGE) {
   };
 }
 
+/** Every page `read` gives, `size` at a time, to the last: none left out. */
+export async function everyPage<T>(read: (page: number) => Promise<{ items: T[]; total: number }>, size: number): Promise<T[]> {
+  const items: T[] = [];
+  for (let page = 1; ; page++) {
+    const answer = await read(page);
+    items.push(...answer.items);
+    if (answer.items.length < size || page * size >= answer.total) return items;
+  }
+}
+
 export function sdAccountQuery(id: string) {
   return {
     queryKey: ["live", "sd", id],

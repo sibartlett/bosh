@@ -250,6 +250,10 @@ pub struct LiveCapabilities {
     pub qualities: bool,
     /// Past programs can be played (later).
     pub catch_up: bool,
+    /// Its feeds come from a tuner: their channels are matched to a guide's
+    /// stations by number and call sign ([`match_channel`]), and the same
+    /// number in two markets is two channels.
+    pub tuner: bool,
 }
 
 /// A paired server took back a connection it lent (the `server` provider
@@ -332,6 +336,9 @@ pub trait LiveProvider: Send + Sync {
 pub struct GuideChannel {
     pub id: GuideChannelId,
     pub name: String,
+    /// Other names it goes by (an XMLTV channel's other display names):
+    /// they match feeds by name too.
+    pub other_names: Vec<String>,
     /// A broadcast station's call sign: "WLS", "KABCDT".
     pub call_sign: Option<String>,
     /// The numbers it's on, in the lineups chosen: "7.1" for an antenna's
@@ -608,6 +615,7 @@ mod tests {
         GuideChannel {
             id: GuideChannelId(id.into()),
             name: call_sign.into(),
+            other_names: Vec::new(),
             call_sign: Some(call_sign.into()),
             numbers: numbers.iter().map(|n| (*n).to_owned()).collect(),
             affiliate: None,

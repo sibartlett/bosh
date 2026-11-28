@@ -169,7 +169,7 @@ pub(crate) async fn change_server(
     }
     // The country as it was, to tell whether it changed: read apart, an
     // unreadable one counts as changed.
-    let old_country = state.catalog.defaults().await.ok().map(|d| d.country);
+    let (old_language, old_country) = state.catalog.defaults().await.ok().map(|d| (d.language, d.country)).unzip();
     let zone = match &change.time_zone {
         None => None,
         Some(None) => Some(None),
@@ -220,8 +220,18 @@ pub(crate) async fn change_server(
             }
         }
     }
-    // The words people read follow the server's language too.
+    // The words people read follow the server's language too, and Live
+    // TV's groups sorted A to Z its rules.
     crate::language::forget_server_language(&state);
+    if change.language.as_deref().is_some_and(|l| old_language.as_deref() != Some(l))
+        && let Some(live) = state.live.get().cloned()
+    {
+        tokio::spawn(async move {
+            if let Err(err) = live.rebuild().await {
+                tracing::warn!("Live TV's groups can't be sorted by the new language yet: {err}");
+            }
+        });
+    }
     // Ratings given without a country read the server's: who may see
     // those works, now playing too, may have changed.
     if change.country.as_deref().is_some_and(|c| old_country.as_deref() != Some(c)) {

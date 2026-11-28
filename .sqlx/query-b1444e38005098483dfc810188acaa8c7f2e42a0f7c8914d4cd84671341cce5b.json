@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_providers SET refresh_error = ?2, failures = failures + 1, failed = ?3\n                     WHERE connection_id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "b1444e38005098483dfc810188acaa8c7f2e42a0f7c8914d4cd84671341cce5b"
+}

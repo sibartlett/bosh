@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_providers SET\n                         header_guide_failures = CASE WHEN header_guide_tried_address IS ?3\n                             THEN header_guide_failures + 1 ELSE 1 END,\n                         header_guide_tried = ?2, header_guide_tried_address = ?3\n                     WHERE connection_id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "a9b91701f090a4536beeef778444b573f8798e2531267605e1bd73e2523fb1de"
+}

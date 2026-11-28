@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_group_sources SET left_out = ?3 WHERE provider = ?1 AND group_id = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "e36a156331b8d11ee227d78a6622ebedf07bdbec0cfa1d7d60aa1790abad0c98"
+}

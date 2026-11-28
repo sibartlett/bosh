@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO live_group_sources (provider, source_name, group_id, position, left_out)\n                 VALUES (?1, ?2, ?3, ?4, ?5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "c25131a0bf4644b0749dfd2b47a47cf1fee869ae9a657daf7a938b6bf0bc22c6"
+}

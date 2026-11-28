@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT connection_id AS \"id: Uuid\", failures, failed FROM live_providers\n               WHERE refreshed IS NULL OR refreshed + refresh_hours * 3600000 <= ?1 ORDER BY position",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_providers",
+            "name": "connection_id"
+          }
+        }
+      },
+      {
+        "name": "failures",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_providers",
+            "name": "failures"
+          }
+        }
+      },
+      {
+        "name": "failed",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_providers",
+            "name": "failed"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "5ba1aa0363114f40383c06a995d05cdc64ea4e9cb252c66f8be5672ce66ecb0f"
+}

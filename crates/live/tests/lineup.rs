@@ -1,28 +1,37 @@
 //! Live TV's rules against M3U playlists served locally: feeds merged into
 //! channels across providers and refreshes, choices by hand that survive
-//! them, a 25,000-channel lineup chosen from and paged, and a profile
-//! limited to its groups.
+//! them, a 25,000-channel lineup chosen from and paged, a profile limited
+//! to its groups, and refreshes that fail tried again later each time.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::fmt::Write as _;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::Router;
 use axum::extract::{Path, State};
+use axum::http::StatusCode;
 use axum::routing::get;
-use context::Context;
+use context::{Context, ManualClock, SystemRandom};
 use integrations::{Connections, Registry, Role, SecretKey};
 use live::{EditorFilter, Filter, Live, Seeing, State as ChannelState};
 use uuid::Uuid;
 
-/// Playlists by name, served as `/{name}.m3u`.
+/// Playlists by name, served as `/{name}.m3u`; one not there isn't found.
+/// `/guide.xml`, a guide that never opens, counts how often it's asked for.
 #[derive(Clone, Default)]
-struct Lists(Arc<Mutex<std::collections::HashMap<String, String>>>);
+struct Lists(Arc<Mutex<std::collections::HashMap<String, String>>>, Arc<AtomicUsize>);
 
-async fn list(State(lists): State<Lists>, Path(name): Path<String>) -> String {
+async fn list(State(lists): State<Lists>, Path(name): Path<String>) -> Result<String, StatusCode> {
     let name = name.trim_end_matches(".m3u");
-    lists.0.lock().unwrap().get(name).cloned().unwrap_or_default()
+    lists.0.lock().unwrap().get(name).cloned().ok_or(StatusCode::NOT_FOUND)
+}
+
+async fn no_guide(State(lists): State<Lists>) -> StatusCode {
+    lists.1.fetch_add(1, Ordering::SeqCst);
+    StatusCode::NOT_FOUND
 }
 
 struct Setup {
@@ -30,28 +39,31 @@ struct Setup {
     live: Live,
     lists: Lists,
     base: String,
+    clock: Arc<ManualClock>,
 }
 
 async fn setup() -> Setup {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let lists = Lists::default();
-    let app = Router::new().route("/{name}", get(list)).with_state(lists.clone());
+    let app = Router::new()
+        .route("/guide.xml", get(no_guide))
+        .route("/moved/guide.xml", get(no_guide))
+        .route("/{name}", get(list))
+        .with_state(lists.clone());
     tokio::spawn(async move { axum::serve(listener, app).await });
     let dir = tempfile::tempdir().unwrap();
     let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
     db.migrate().await.unwrap();
     let mut registry = Registry::new();
     registry.register(Arc::new(live_m3u::M3u)).unwrap();
-    let connections = Connections::new(
-        Context::system(),
-        db.clone(),
-        registry,
-        SecretKey::derive(&[3; 32]),
-        dir.path().join("cache"),
-    );
-    let live = Live::new(Context::system(), db, connections);
-    Setup { _dir: dir, live, lists, base }
+    registry.register(Arc::new(live_xmltv::Xmltv)).unwrap();
+    let clock = Arc::new(ManualClock::at_unix_secs(1_800_000_000));
+    let context = Context::new(clock.clone(), Arc::new(SystemRandom));
+    let connections =
+        Connections::new(context.clone(), db.clone(), registry, SecretKey::derive(&[3; 32]), dir.path().join("cache"));
+    let live = Live::new(context, db, connections);
+    Setup { _dir: dir, live, lists, base, clock }
 }
 
 /// A playlist entry: name, `tvg-id`, group.
@@ -70,6 +82,22 @@ fn playlist(base: &str, entries: &[Entry]) -> String {
 impl Setup {
     fn serve(&self, name: &str, entries: &[Entry]) {
         self.lists.0.lock().unwrap().insert(name.into(), playlist(&self.base, entries));
+    }
+
+    fn serve_text(&self, name: &str, text: String) {
+        self.lists.0.lock().unwrap().insert(name.into(), text);
+    }
+
+    fn stop_serving(&self, name: &str) {
+        self.lists.0.lock().unwrap().remove(name);
+    }
+
+    fn guide_asked(&self) -> usize {
+        self.lists.1.load(Ordering::SeqCst)
+    }
+
+    async fn group_names(&self) -> Vec<String> {
+        self.live.groups_for(&everyone()).await.unwrap().items.into_iter().map(|g| g.name).collect()
     }
 
     async fn add(&self, name: &str) -> Uuid {
@@ -407,4 +435,186 @@ async fn a_logo_that_cant_be_fetched_isnt_asked_for_again_at_once() {
     let hits = served.hits.lock().unwrap();
     assert_eq!(hits.get("missing.png"), Some(&1), "a 404 is remembered");
     assert_eq!(hits.get("text.png"), Some(&1), "so is what isn't a picture");
+}
+
+#[tokio::test]
+async fn a_shared_group_left_out_of_a_large_choice_hides_only_that_providers_feeds() {
+    let setup = setup().await;
+    setup.serve(
+        "small",
+        &[
+            ("Small Sport", Some("small-sport"), "Sport"),
+            ("Sky Main", Some("sky.uk"), "Sport"),
+            ("Small News", None, "News"),
+            ("Small Sports", None, "Sports"),
+        ],
+    );
+    // Large: more than 100 groups, Sport among them.
+    let mut names: Vec<(String, String)> = (0..120).map(|g| (format!("Channel {g}"), format!("Group {g}"))).collect();
+    names.push(("Big Sport".into(), "Sport".into()));
+    let mut entries: Vec<Entry> = names.iter().map(|(n, g)| (n.as_str(), None, g.as_str())).collect();
+    entries.insert(0, ("Sky Sports Main Event", Some("sky.uk"), "Sport"));
+    entries.push(("Big Sports", None, "Sports"));
+    setup.serve("big", &entries);
+    let small = setup.add("small").await;
+    setup.live.refresh(small).await.unwrap();
+    let big = setup.add("big").await;
+    assert!(setup.live.refresh(big).await.unwrap().large);
+
+    let choice = setup.live.choice(big, None).await.unwrap();
+    let groups: Vec<_> = choice.iter().flat_map(|r| r.groups.iter()).collect();
+    let sport = groups.iter().find(|g| g.name == "Sport").unwrap().id;
+    let first = groups.iter().find(|g| g.name == "Group 0").unwrap().id;
+    setup.live.choose(big, &[first]).await.unwrap();
+    setup.live.order_providers(&[big, small]).await.unwrap();
+
+    let shown = setup.names(&everyone(), &Filter::default()).await;
+    assert!(shown.contains(&"Small Sport".to_owned()), "the other provider's stays: {shown:?}");
+    assert!(!shown.contains(&"Big Sport".to_owned()), "left out of the choice: {shown:?}");
+    assert!(shown.contains(&"Channel 0".to_owned()));
+    // A channel both list takes nothing from the feed left out: its name
+    // is the other provider's, though the large one comes first.
+    assert!(shown.contains(&"Sky Main".to_owned()), "{shown:?}");
+    assert!(!shown.contains(&"Sky Sports Main Event".to_owned()));
+    let choice = setup.live.choice(big, None).await.unwrap();
+    let chosen = choice.iter().flat_map(|r| r.groups.iter()).find(|g| g.id == sport).unwrap().chosen;
+    assert!(!chosen, "the choice says so");
+
+    // A refresh keeps it left out; a group the other provider has that it
+    // starts listing comes in left out too.
+    entries.push(("Big News", None, "News"));
+    setup.serve("big", &entries);
+    setup.live.refresh(big).await.unwrap();
+    let shown = setup.names(&everyone(), &Filter::default()).await;
+    assert!(!shown.contains(&"Big Sport".to_owned()));
+    assert!(!shown.contains(&"Big News".to_owned()), "chosen by no one: {shown:?}");
+    assert!(shown.contains(&"Small News".to_owned()));
+
+    // Merged by hand, a group keeps what the large provider chose in it.
+    let groups = setup.live.groups().await.unwrap();
+    let sports = groups.iter().find(|g| g.name == "Sports").unwrap().id;
+    setup.live.merge_groups(&[sport, sports]).await.unwrap();
+    let shown = setup.names(&everyone(), &Filter::default()).await;
+    assert!(shown.contains(&"Small Sports".to_owned()) && !shown.contains(&"Big Sports".to_owned()), "{shown:?}");
+
+    // A channel moved to another group by hand is shown.
+    let moved = setup.channel("Big Sport").await;
+    let first_group = setup.live.groups().await.unwrap().into_iter().find(|g| g.name == "Group 0").unwrap().id;
+    let change = live::ChannelChange { group: Some(first_group), ..Default::default() };
+    setup.live.change_channel(moved.id, change).await.unwrap();
+    assert!(setup.names(&everyone(), &Filter::default()).await.contains(&"Big Sport".to_owned()));
+
+    // A group it chose, merged into one it left out, stays in.
+    setup.live.merge_groups(&[sport, first_group]).await.unwrap();
+    assert!(setup.names(&everyone(), &Filter::default()).await.contains(&"Channel 0".to_owned()));
+
+    // Shown by hand, it's shown for every provider.
+    let change = live::GroupChange { hidden: Some(false), ..Default::default() };
+    setup.live.change_group(sport, change).await.unwrap();
+    assert!(setup.names(&everyone(), &Filter::default()).await.contains(&"Big Sport".to_owned()));
+}
+
+#[tokio::test]
+async fn every_group_there_can_be_changes_at_once() {
+    let setup = setup().await;
+    setup.serve("a", &[("Dave", Some("dave"), "Entertainment")]);
+    let a = setup.add("a").await;
+    setup.live.refresh(a).await.unwrap();
+    let group = setup.live.groups().await.unwrap()[0].id;
+    let mut ids: Vec<Uuid> = (1..live::GROUPS_AT_MOST).map(|n| Uuid::from_u128(n as u128)).collect();
+    ids.push(group);
+    setup.live.change_groups(&ids, Some(true), false).await.unwrap();
+    assert!(setup.live.groups().await.unwrap()[0].hidden, "one change, made whole");
+    ids.push(Uuid::from_u128(u128::MAX));
+    assert!(matches!(setup.live.change_groups(&ids, Some(false), false).await, Err(live::LiveError::Invalid { .. })));
+}
+
+#[tokio::test]
+async fn a_playlists_guide_that_doesnt_open_is_tried_again_later_each_time() {
+    let setup = setup().await;
+    let base = &setup.base;
+    setup.serve_text(
+        "a",
+        format!("#EXTM3U url-tvg=\"{base}/guide.xml\"\n#EXTINF:-1 tvg-id=\"dave\" group-title=\"E\",Dave\n{base}/s/dave.ts\n"),
+    );
+    let a = setup.add("a").await;
+    setup.live.refresh(a).await.unwrap();
+    let asked = setup.guide_asked();
+    assert!(asked > 0, "tried at the first refresh");
+    setup.live.refresh(a).await.unwrap();
+    assert_eq!(setup.guide_asked(), asked, "not at the next at once");
+
+    setup.clock.advance(Duration::from_secs(6 * 3600));
+    setup.live.refresh(a).await.unwrap();
+    let again = setup.guide_asked();
+    assert!(again > asked, "tried again after 6 hours");
+    setup.clock.advance(Duration::from_secs(6 * 3600));
+    setup.live.refresh(a).await.unwrap();
+    assert_eq!(setup.guide_asked(), again, "then after 12");
+    setup.clock.advance(Duration::from_secs(6 * 3600));
+    setup.live.refresh(a).await.unwrap();
+    let third = setup.guide_asked();
+    assert!(third > again);
+    assert!(setup.live.guides().await.unwrap().is_empty(), "none that didn't open is kept");
+
+    // Another token in its query is the same guide, and waits; a playlist
+    // that names another guide has it tried at once.
+    let naming = |guide: &str| {
+        format!(
+            "#EXTM3U url-tvg=\"{base}/{guide}\"\n#EXTINF:-1 tvg-id=\"dave\" group-title=\"E\",Dave\n{base}/s/dave.ts\n"
+        )
+    };
+    setup.serve_text("a", naming("guide.xml?token=2"));
+    setup.live.refresh(a).await.unwrap();
+    assert_eq!(setup.guide_asked(), third, "the same guide");
+    setup.serve_text("a", naming("moved/guide.xml"));
+    setup.live.refresh(a).await.unwrap();
+    assert!(setup.guide_asked() > third, "another guide");
+}
+
+#[tokio::test]
+async fn a_lineup_that_fails_is_tried_again_later_each_time() {
+    let setup = setup().await;
+    setup.serve("a", &[("Dave", Some("dave"), "Entertainment")]);
+    let a = setup.add("a").await;
+    setup.live.refresh(a).await.unwrap();
+    let hourly = live::ProviderChange { refresh_hours: Some(1), ..Default::default() };
+    setup.live.change_provider(a, hourly).await.unwrap();
+    setup.clock.advance(Duration::from_secs(3600));
+    assert_eq!(setup.live.due().await.unwrap().0, [a], "due on its schedule");
+
+    setup.stop_serving("a");
+    assert!(setup.live.refresh(a).await.is_err());
+    assert!(setup.live.due().await.unwrap().0.is_empty(), "not again at the next due check");
+    setup.clock.advance(Duration::from_secs(15 * 60));
+    assert_eq!(setup.live.due().await.unwrap().0, [a], "after 15 minutes");
+    assert!(setup.live.refresh(a).await.is_err());
+    setup.clock.advance(Duration::from_secs(15 * 60));
+    assert!(setup.live.due().await.unwrap().0.is_empty(), "then after 30");
+    setup.clock.advance(Duration::from_secs(15 * 60));
+    assert_eq!(setup.live.due().await.unwrap().0, [a]);
+
+    // Once it's read again, its schedule is its own.
+    setup.serve("a", &[("Dave", Some("dave"), "Entertainment")]);
+    setup.live.refresh(a).await.unwrap();
+    setup.clock.advance(Duration::from_secs(3600));
+    assert_eq!(setup.live.due().await.unwrap().0, [a]);
+}
+
+#[tokio::test]
+async fn a_provider_sorted_a_to_z_sorts_its_groups_by_their_letters() {
+    let setup = setup().await;
+    setup.serve(
+        "a",
+        &[("Z1", None, "Zapping"), ("E1", None, "Émissions"), ("E2", None, "Enfants"), ("A1", None, "Ångström")],
+    );
+    let a = setup.add("a").await;
+    setup.live.refresh(a).await.unwrap();
+    let sorted = live::ProviderChange { sort_groups: Some(true), ..Default::default() };
+    setup.live.change_provider(a, sorted).await.unwrap();
+    assert_eq!(
+        setup.group_names().await,
+        ["Ångström", "Émissions", "Enfants", "Zapping"],
+        "accents beside their letters"
+    );
 }

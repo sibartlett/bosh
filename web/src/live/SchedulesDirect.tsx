@@ -15,6 +15,7 @@ import { serverSettingsQuery } from "../settings/ServerArea";
 import { connectionsQuery } from "../settings/tmdb";
 import { Button, buttonClass, controlClass, cx, Field, Icon, Notice, Problem, Skeleton } from "../ui";
 import {
+  everyPage,
   guidesQuery,
   lineupQuery,
   liveKey,
@@ -31,9 +32,8 @@ import {
 import { ChannelLogo, Pill, Steps } from "./parts";
 
 const STEPS = ["", "lineups", "match"] as const;
-/** Channels a tuner's lineup is read in, for matching, and how many pages at most. */
+/** Channels a tuner's lineup is read in, for matching: every page of it. */
 const MATCH_PAGE = 200;
-const MATCH_PAGES = 25;
 
 function isSd(connection: Connection) {
   return connection.integration === SD;
@@ -364,7 +364,7 @@ function Match({ sd }: { sd: Connection }) {
   const navigate = useNavigate();
   const providers = useQuery(providersQuery);
   const stations = useQuery(sdStationsQuery(sd.id));
-  const tuners = (providers.data?.items ?? []).filter((p) => p.integration === "hdhomerun");
+  const tuners = (providers.data?.items ?? []).filter((p) => p.tuner);
   // Every tuner's channels, every page: each tuner has its own numbers to
   // match. A channel merged across tuners is listed once.
   const tunerIds = tuners.map((p) => p.id);
@@ -374,11 +374,8 @@ function Match({ sd }: { sd: Connection }) {
     queryFn: async () => {
       const seen = new Map<string, EditorChannel>();
       for (const provider of tunerIds) {
-        for (let page = 1; page <= MATCH_PAGES; page++) {
-          const answer = await lineupQuery({ ...noFilter, provider }, page, MATCH_PAGE).queryFn();
-          for (const channel of answer.items) seen.set(channel.id, channel);
-          if (answer.items.length < MATCH_PAGE || page * MATCH_PAGE >= answer.total) break;
-        }
+        const channels = await everyPage((page) => lineupQuery({ ...noFilter, provider }, page, MATCH_PAGE).queryFn(), MATCH_PAGE);
+        for (const channel of channels) seen.set(channel.id, channel);
       }
       return { items: [...seen.values()] };
     },

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_providers SET refreshed = ?2, refresh_error = ?7, large = ?3, choosing = ?4,\n                 subscription = ?5, expires = ?6, tuner = ?8, failures = 0, failed = NULL\n             WHERE connection_id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": []
+  },
+  "hash": "d743ad42ec6d2c52f5ce29dfeff3f8f6f894e497163db3b20627a55da3a1409c"
+}

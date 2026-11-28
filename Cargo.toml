@@ -77,6 +77,10 @@ flate2 = "1.1.11"
 crc32fast = "1.5.0"
 # Comparing names as one form, as a Mac gives "é" as two characters (scan).
 unicode-normalization = "0.1.26"
+# Sorting names by the rules of a language (live's groups A to Z); its
+# kin are already in the tree through url's idna.
+icu_collator = "2.4.0"
+icu_locale_core = "2.4.0"
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 serde_json = "1.0.154"
 utoipa = { version = "6.0.0", features = ["uuid"] }

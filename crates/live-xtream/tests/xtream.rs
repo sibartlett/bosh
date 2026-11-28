@@ -197,6 +197,7 @@ async fn the_provider_passes_the_suite() {
     let id = setup.open().await;
     let provider = provider_of(setup.connections.get(id).unwrap().as_ref()).unwrap();
     assert!(provider.capabilities().limit_known);
+    assert!(!provider.capabilities().tuner, "not a tuner");
     live_api::conformance::run(&XtreamFixture { fake: setup.fake.clone(), provider }).await;
 }
 

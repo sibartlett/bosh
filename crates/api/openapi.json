@@ -23894,6 +23894,7 @@
           "id",
           "name",
           "integration",
+          "tuner",
           "position",
           "reserve",
           "sort_groups",
@@ -24008,6 +24009,10 @@
               "null"
             ],
             "description": "`active`, `trial`, `expired` or `disabled`, where it says."
+          },
+          "tuner": {
+            "type": "boolean",
+            "description": "Its feeds come from a tuner, as it says: its channels are matched to\na guide's stations by number and call sign."
           }
         }
       },

@@ -2,7 +2,8 @@
 //! takes up new provider and guide connections and queues the refreshes
 //! that are due: a provider's lineup on its schedule (`live.refresh`), and
 //! each guide twice a day (`live.guide`), a provider's own right after its
-//! lineup.
+//! lineup. One that failed is tried again later each time: after 15
+//! minutes, then 30, an hour, and so on, up to [`AGAIN_AT_MOST`].
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -18,6 +19,23 @@ pub const GUIDE: &str = "live.guide";
 const DUE_EVERY: Duration = Duration::from_secs(15 * 60);
 /// How often a guide is read again.
 const GUIDE_EVERY: i64 = 12 * 3_600_000;
+/// How long after a failed refresh the next is tried, the first time.
+const AGAIN: i64 = 15 * 60_000;
+/// The longest a failed refresh waits for the next.
+pub(crate) const AGAIN_AT_MOST: i64 = 12 * 3_600_000;
+
+/// How long to wait after `failures` failures in a row: `first`, doubled
+/// for each failure after the first, and never more than `most`.
+pub(crate) fn backoff(failures: i64, first: i64, most: i64) -> i64 {
+    let doublings = u32::try_from(failures.saturating_sub(1).clamp(0, 32)).unwrap_or(32);
+    first.saturating_mul(1_i64.checked_shl(doublings).unwrap_or(i64::MAX)).min(most)
+}
+
+/// Whether a refresh that failed `failures` times in a row, the last at
+/// `failed`, may be tried again `now`.
+fn again(failures: i64, failed: Option<i64>, now: i64) -> bool {
+    failed.is_none_or(|failed| failed + backoff(failures, AGAIN, AGAIN_AT_MOST) <= now)
+}
 
 impl Live {
     /// The handlers of Live TV's jobs.
@@ -34,21 +52,29 @@ impl Live {
     pub async fn due(&self) -> Result<(Vec<Uuid>, Vec<Uuid>), LiveError> {
         self.adopt().await?;
         let now = self.now();
-        let providers = sqlx::query_scalar!(
-            r#"SELECT connection_id AS "id: Uuid" FROM live_providers
+        let providers = sqlx::query!(
+            r#"SELECT connection_id AS "id: Uuid", failures, failed FROM live_providers
                WHERE refreshed IS NULL OR refreshed + refresh_hours * 3600000 <= ?1 ORDER BY position"#,
             now
         )
         .fetch_all(self.0.db.read())
-        .await?;
+        .await?
+        .into_iter()
+        .filter(|p| again(p.failures, p.failed, now))
+        .map(|p| p.id)
+        .collect();
         let since = now - GUIDE_EVERY;
-        let guides = sqlx::query_scalar!(
-            r#"SELECT connection_id AS "id: Uuid" FROM live_guides
+        let guides = sqlx::query!(
+            r#"SELECT connection_id AS "id: Uuid", failures, failed FROM live_guides
                WHERE refreshed IS NULL OR refreshed <= ?1 ORDER BY position"#,
             since
         )
         .fetch_all(self.0.db.read())
-        .await?;
+        .await?
+        .into_iter()
+        .filter(|g| again(g.failures, g.failed, now))
+        .map(|g| g.id)
+        .collect();
         Ok((providers, guides))
     }
 
@@ -151,5 +177,21 @@ impl Handler for Guide {
                 Err(err) => Err(JobError::retry(err.to_string())),
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_refresh_waits_longer_each_time() {
+        let waits: Vec<i64> = (1..=8).map(|n| backoff(n, AGAIN, AGAIN_AT_MOST) / 60_000).collect();
+        assert_eq!(waits, [15, 30, 60, 120, 240, 480, 720, 720]);
+        assert_eq!(backoff(0, AGAIN, AGAIN_AT_MOST), AGAIN, "none yet waits the first");
+        assert_eq!(backoff(i64::MAX, AGAIN, AGAIN_AT_MOST), AGAIN_AT_MOST, "never overflows");
+        assert!(again(0, None, 0), "never failed");
+        assert!(!again(3, Some(1_000), 1_000 + 59 * 60_000));
+        assert!(again(3, Some(1_000), 1_000 + 60 * 60_000));
     }
 }

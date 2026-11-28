@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT (g.hidden = 1 OR EXISTS (SELECT 1 FROM live_group_sources s\n                                   WHERE s.provider = ?1 AND s.group_id = g.id AND s.left_out = 0)) AS \"d!: bool\"\n                               FROM live_groups g WHERE g.id = ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "d!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e2106eb22255f4a8fbee516dd0fac825a2a38a1411e7294be23e96f5f4d8c6eb"
+}

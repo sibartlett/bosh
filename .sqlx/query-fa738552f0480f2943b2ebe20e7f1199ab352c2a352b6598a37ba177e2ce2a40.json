@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT f.provider AS \"provider: Uuid\", f.feed_id, f.name, f.quality, f.offline_since,\n                      f.unplayable_since, p.subscription, p.position, p.connection_limit, p.reserve, p.choosing\n               FROM live_feeds f JOIN live_providers p ON p.connection_id = f.provider\n               WHERE f.channel_id = ?1 AND f.divider = 0 AND f.missing_since IS NULL\n               ORDER BY p.position, f.position",
+  "query": "SELECT f.provider AS \"provider: Uuid\", f.feed_id, f.name, f.quality, f.offline_since,\n                      f.unplayable_since, p.subscription, p.position, p.connection_limit, p.reserve, p.choosing,\n                      (COALESCE(s.left_out, 0) = 1 AND c.set_group IS NULL) AS \"left_out!: bool\"\n               FROM live_feeds f JOIN live_providers p ON p.connection_id = f.provider\n               JOIN live_channels c ON c.id = f.channel_id\n               LEFT JOIN live_group_sources s ON s.provider = f.provider AND s.source_name = f.source_group\n               WHERE f.channel_id = ?1 AND f.divider = 0 AND f.missing_since IS NULL\n               ORDER BY p.position, f.position",
   "describe": {
     "columns": [
       {
@@ -123,6 +123,12 @@
             "name": "choosing"
           }
         }
+      },
+      {
+        "name": "left_out!: bool",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -139,8 +145,9 @@
       false,
       true,
       false,
+      false,
       false
     ]
   },
-  "hash": "8e540b26c1d36f4dcee18e3d939459d1e794f330a53ab4c4c591af9d4c27283b"
+  "hash": "fa738552f0480f2943b2ebe20e7f1199ab352c2a352b6598a37ba177e2ce2a40"
 }

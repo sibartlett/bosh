@@ -1,0 +1,105 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT refreshed, large, choosing, header_guide_offered, header_guide_failures, header_guide_tried,\n                      header_guide_tried_address,\n                      (SELECT COUNT(*) FROM live_feeds f WHERE f.provider = ?1 AND f.missing_since IS NULL)\n                          AS \"had!: i64\"\n               FROM live_providers WHERE connection_id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "refreshed",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_providers",
+            "name": "refreshed"
+          }
+        }
+      },
+      {
+        "name": "large",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_providers",
+            "name": "large"
+          }
+        }
+      },
+      {
+        "name": "choosing",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_providers",
+            "name": "choosing"
+          }
+        }
+      },
+      {
+        "name": "header_guide_offered",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_providers",
+            "name": "header_guide_offered"
+          }
+        }
+      },
+      {
+        "name": "header_guide_failures",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_providers",
+            "name": "header_guide_failures"
+          }
+        }
+      },
+      {
+        "name": "header_guide_tried",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_providers",
+            "name": "header_guide_tried"
+          }
+        }
+      },
+      {
+        "name": "header_guide_tried_address",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_providers",
+            "name": "header_guide_tried_address"
+          }
+        }
+      },
+      {
+        "name": "had!: i64",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "c08d0ac648899cd95df13cd0a77b863b1bef15e093bf1e12bca1bb2b85cc918b"
+}

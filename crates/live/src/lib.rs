@@ -31,7 +31,7 @@ use std::sync::Arc;
 use context::Context;
 use db::Db;
 use integrations::{Connections, Role};
-use live_api::Discover;
+use live_api::{Discover, provider_of};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -202,6 +202,18 @@ impl Live {
                 .await?;
                 if done.rows_affected() > 0 {
                     adopted.push(id);
+                    // A tuner as soon as it's taken up, as its capabilities
+                    // say, not only from its first lineup read.
+                    let tuner = self
+                        .0
+                        .connections
+                        .get(id)
+                        .and_then(|c| provider_of(c.as_ref()).map(|p| p.capabilities().tuner))
+                        .unwrap_or(false);
+                    let tuner = i64::from(tuner);
+                    sqlx::query!("UPDATE live_providers SET tuner = ?2 WHERE connection_id = ?1", id, tuner)
+                        .execute(&mut *tx)
+                        .await?;
                 }
             }
             if info.roles.contains(&Role::GuideSource) {
@@ -316,6 +328,7 @@ impl Live {
         let rows = sqlx::query!(
             r#"SELECT p.connection_id AS "id: Uuid", p.position, p.connection_limit, p.reserve, p.sort_groups,
                       p.refresh_hours, p.large, p.choosing, p.subscription, p.expires, p.refreshed, p.refresh_error,
+                      p.tuner,
                       (SELECT COUNT(*) FROM live_feeds f WHERE f.provider = p.connection_id
                            AND f.missing_since IS NULL AND f.divider = 0) AS "feeds!: i64",
                       (SELECT COUNT(*) FROM live_group_sources s WHERE s.provider = p.connection_id
@@ -333,6 +346,7 @@ impl Live {
                 id: row.id,
                 name: info.name,
                 integration: info.integration,
+                tuner: row.tuner != 0,
                 position: row.position,
                 connection_limit: row.connection_limit,
                 reserve: row.reserve,
@@ -430,18 +444,27 @@ impl Live {
         .fetch_optional(self.0.db.read())
         .await?
         .flatten();
-        if !self.0.connections.store().delete(id).await? {
+        if !self.discard_connection(id).await? {
             return Err(LiveError::NotFound("provider"));
+        }
+        if let Some(header) = header
+            && let Err(err) = self.discard_connection(header).await
+        {
+            tracing::warn!(provider = %id, "a removed provider's playlist guide can't be removed: {err}");
+        }
+        self.rebuild().await
+    }
+
+    /// Removes connection `id` (a provider's or a guide's, with its Live TV
+    /// rows): gone from the store first, so no open that starts after can
+    /// find it, then closed and its cache taken away. Whether it was there.
+    pub async fn discard_connection(&self, id: Uuid) -> Result<bool, LiveError> {
+        if !self.0.connections.store().delete(id).await? {
+            return Ok(false);
         }
         self.0.connections.close(id).await;
         self.0.connections.remove_cache(id).await;
-        if let Some(header) = header
-            && matches!(self.0.connections.store().delete(header).await, Ok(true))
-        {
-            self.0.connections.close(header).await;
-            self.0.connections.remove_cache(header).await;
-        }
-        self.rebuild().await
+        Ok(true)
     }
 }
 
@@ -504,6 +527,9 @@ pub struct ProviderView {
     pub name: String,
     /// `m3u`, `xtream`, `hdhomerun`.
     pub integration: String,
+    /// Its feeds come from a tuner, as it says: its channels are matched to
+    /// a guide's stations by number and call sign.
+    pub tuner: bool,
     pub position: i64,
     /// The connections set by hand; null for the provider's own.
     pub connection_limit: Option<i64>,

@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT connection_id AS \"id: Uuid\", failures, failed FROM live_guides\n               WHERE refreshed IS NULL OR refreshed <= ?1 ORDER BY position",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_guides",
+            "name": "connection_id"
+          }
+        }
+      },
+      {
+        "name": "failures",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_guides",
+            "name": "failures"
+          }
+        }
+      },
+      {
+        "name": "failed",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_guides",
+            "name": "failed"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "7ff4ca05c90afe1a66c85f0bb95678850926bcbd14b70a8d75871f8251a09ef1"
+}

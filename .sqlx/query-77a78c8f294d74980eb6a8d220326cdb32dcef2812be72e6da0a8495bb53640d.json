@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT connection_id AS \"id: Uuid\" FROM live_guides\n               WHERE refreshed IS NULL OR refreshed <= ?1 ORDER BY position",
+  "query": "SELECT connection_id AS \"id: Uuid\" FROM live_providers WHERE tuner = 1",
   "describe": {
     "columns": [
       {
@@ -9,18 +9,18 @@
         "type_info": "Blob",
         "origin": {
           "Table": {
-            "table": "live_guides",
+            "table": "live_providers",
             "name": "connection_id"
           }
         }
       }
     ],
     "parameters": {
-      "Right": 1
+      "Right": 0
     },
     "nullable": [
       false
     ]
   },
-  "hash": "fdc8a94bee60c72d4976fbe92f3398c0bcd0524e132eca76bff5cdcbae81553f"
+  "hash": "77a78c8f294d74980eb6a8d220326cdb32dcef2812be72e6da0a8495bb53640d"
 }

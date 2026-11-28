@@ -51,18 +51,23 @@ pub struct Channel {
 }
 
 impl Channel {
-    /// As guides give channels: its first name the one shown, its names
-    /// that are numbers its numbers.
+    /// As guides give channels: its first name the one shown, its other
+    /// names kept to match by, and its names that are numbers its numbers.
     pub fn into_guide_channel(self) -> GuideChannel {
         let is_number = |n: &str| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | '-'));
         let name = self.names.iter().find(|n| !is_number(n)).cloned().unwrap_or_else(|| self.id.0.clone());
         let mut numbers: Vec<String> = self.number.into_iter().collect();
-        for n in self.names.into_iter().filter(|n| is_number(n)) {
-            if !numbers.contains(&n) && numbers.len() < LIST_AT_MOST {
-                numbers.push(n);
+        let mut other_names: Vec<String> = Vec::new();
+        for n in self.names {
+            if is_number(&n) {
+                if !numbers.contains(&n) && numbers.len() < LIST_AT_MOST {
+                    numbers.push(n);
+                }
+            } else if n != name && !other_names.contains(&n) {
+                other_names.push(n);
             }
         }
-        GuideChannel { id: self.id, name, call_sign: None, numbers, affiliate: None, logo: self.logo }
+        GuideChannel { id: self.id, name, other_names, call_sign: None, numbers, affiliate: None, logo: self.logo }
     }
 }
 
@@ -455,6 +460,20 @@ mod tests {
   <programme start="20261029200000 +0000" stop="20261029210000 +0000" channel="itv.uk"><title>Not wanted</title></programme>
   <programme start="20200101000000 +0000" stop="20200101010000 +0000" channel="bbc1.uk"><title>Long gone</title></programme>
 </tv>"#;
+
+    #[test]
+    fn a_channel_keeps_its_other_names_to_match_by() {
+        let channel = Channel {
+            id: GuideChannelId("bbc1.uk".into()),
+            names: ["101", "BBC One", "BBC1", "BBC One", "BBC One London"].map(str::to_owned).to_vec(),
+            number: None,
+            logo: None,
+        };
+        let channel = channel.into_guide_channel();
+        assert_eq!(channel.name, "BBC One", "the first that isn't a number");
+        assert_eq!(channel.other_names, ["BBC1", "BBC One London"], "the rest, once each");
+        assert_eq!(channel.numbers, ["101"]);
+    }
 
     #[test]
     fn reads_the_programmes_of_the_channels_wanted() {

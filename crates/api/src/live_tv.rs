@@ -212,17 +212,25 @@ pub(crate) async fn add_provider(
             return ApiError::new(ErrorCode::Internal, "connections.notAdded").into_response();
         }
     };
-    if let Err(err) = live.adopt().await {
-        return failed(err);
-    }
-    // Checked above, so only the database can refuse it. It's added all the
-    // same (an error would have it added twice on a retry); the answer's
-    // provider shows the limit it has.
-    if let Some(limit) = request.connection_limit {
-        let change = ProviderChange { connection_limit: Some(limit), ..ProviderChange::default() };
-        if let Err(err) = live.change_provider(info.id, change).await {
-            tracing::error!("a new provider's connection limit can't be set: {err}");
+    // Taken up with its limit, or not at all: one only half set up is
+    // removed again, so the error is true and a retry adds it once. The
+    // limit was checked above, so only the database can refuse it.
+    let set_up = async {
+        live.adopt().await?;
+        if let Some(limit) = request.connection_limit {
+            let change = ProviderChange { connection_limit: Some(limit), ..ProviderChange::default() };
+            live.change_provider(info.id, change).await?;
         }
+        Ok::<_, LiveError>(())
+    };
+    if let Err(err) = set_up.await {
+        tracing::error!(provider = %info.id, "a new provider can't be set up, and is removed: {err}");
+        // Its connection goes before anything else can fail, as one that
+        // doesn't open does: it has no lineup or playlist guide yet.
+        if let Err(removed) = live.discard_connection(info.id).await {
+            tracing::error!(provider = %info.id, "a provider that wasn't set up can't be removed: {removed}");
+        }
+        return failed(err);
     }
     if let Err(err) = state.jobs.queue(live::REFRESH, &info.id.to_string(), jobs::Class::Waiting, true).await {
         tracing::error!("a provider's refresh can't be queued: {err}");

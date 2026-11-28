@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_providers SET tuner = ?2 WHERE connection_id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "c16f9060f91d131d37fcfbe7f36d0170e4b3cbcb487f42ebbaa2c5ac0e184137"
+}
