@@ -20,7 +20,7 @@ import { channelLabel, LIVE_ENDED_EVENT, report, stop, watch, watchingSession, t
 import { BusyCard, EndedCard, FailedCard, OfflineCard } from "./cards";
 import { GuideBand } from "./GuideBand";
 import { LiveHelp } from "./LiveHelp";
-import { PlayerRecord, RecordingPill } from "../recordings/PlayerRecord";
+import { PlayerRecord, RecordingPill, useRecorder } from "../recordings/PlayerRecord";
 import { behindWords, channelQuery, neighborsQuery, nowAndNext, programLine, spokenBehind, timeOfDay, timeSpan } from "./data";
 import { playHls, playTs, type Stream } from "./stream";
 import "../../player/player.css";
@@ -417,6 +417,8 @@ export default function LivePlayer(props: {
   const [panel, setPanel] = useState<"guide" | null>(null);
   // Record's panel, over the controls.
   const [recording, setRecording] = useState(false);
+  // A rule dialog or a question opened from it: the controls stay while it's up.
+  const [asking, setAsking] = useState(false);
   const [help, setHelp] = useState(false);
   const guideButton = useRef<HTMLButtonElement>(null);
   const playButton = useRef<HTMLButtonElement>(null);
@@ -428,7 +430,7 @@ export default function LivePlayer(props: {
   // ---- The controls hide while it plays ----
   const [idle, setIdle] = useState(false);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const canHide = !mini && !paused && !panel && !help && !blocked && !recording;
+  const canHide = !mini && !paused && !panel && !help && !blocked && !recording && !asking;
   const poke = () => {
     setIdle(false);
     clearTimeout(hideTimer.current);
@@ -467,7 +469,7 @@ export default function LivePlayer(props: {
       arrowright: () => isBehind && goBehind(behindNow() - STEP_MS),
       e: toLive,
       g: () => (panel ? closeGuide() : setPanel("guide")),
-      r: () => setRecording((open) => !open),
+      r: () => canRecord && !panel && setRecording((open) => !open),
       m: toggleMute,
       f: toggleFullScreen,
       arrowup: () => changeVolume(5),
@@ -515,6 +517,12 @@ export default function LivePlayer(props: {
 
   // ---- The system's media controls ----
   const now = nowAndNext(info.data?.programs ?? [], Date.now());
+  // Record is there for a profile that records, while a program's on.
+  const recorder = useRecorder();
+  const canRecord = recorder.records && !!view && !!now.now;
+  useEffect(() => {
+    if (!canRecord) setRecording(false);
+  }, [canRecord]);
   const name = view?.name ?? state?.channel.name ?? props.opened?.name ?? "";
   const number = view?.number ?? state?.channel.number ?? props.opened?.number ?? null;
   const label = channelLabel({ name, number });
@@ -795,7 +803,7 @@ export default function LivePlayer(props: {
                 </div>
               </div>
               <div className="p-group">
-                <PlayerRecord channel={view} program={now.now} open={recording && !blocked} onOpen={setRecording} />
+                <PlayerRecord channel={view} program={now.now} open={recording && !blocked} onOpen={setRecording} onAsking={setAsking} />
                 <button
                   ref={guideButton}
                   type="button"

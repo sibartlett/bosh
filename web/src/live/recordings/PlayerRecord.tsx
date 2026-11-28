@@ -10,7 +10,7 @@ import { useTranslation } from "react-i18next";
 import { PIcon } from "../../player/icons";
 import { meQuery } from "../../signin/session";
 import { Problem } from "../../ui";
-import { asError } from "../../settings/common";
+import { AskFirst, asError } from "../../settings/common";
 import type { ChannelView, ProgramView } from "../watch";
 import { markWords, useNames, useRecords } from "./data";
 import { RecordMark } from "./Mark";
@@ -19,7 +19,7 @@ import { useRecording } from "./useRecording";
 import "./recordings.css";
 
 /** Who's signed in, and whether they record: the player has no `me` of its own. */
-function useRecorder() {
+export function useRecorder() {
   const me = useQuery(meQuery);
   const records = useRecords(!!me.data);
   return { profile: me.data?.profile.id ?? "", admin: !!me.data && me.data.profile.role !== "member", records: records === true && !!me.data };
@@ -44,30 +44,59 @@ function Pill(props: { channel: ChannelView; program: ProgramView; profile: stri
 }
 
 /** Record among the player's controls, and its panel. */
-export function PlayerRecord(props: { channel: ChannelView | undefined; program: ProgramView | null; open: boolean; onOpen: (open: boolean) => void }) {
+export function PlayerRecord(props: {
+  channel: ChannelView | undefined;
+  program: ProgramView | null;
+  open: boolean;
+  onOpen: (open: boolean) => void;
+  /** A rule dialog or a question is open over the player. */
+  onAsking: (asking: boolean) => void;
+}) {
   const who = useRecorder();
   if (!props.channel || !props.program || !who.records) return null;
   return <Record {...props} channel={props.channel} program={props.program} who={who} />;
 }
 
-function Record(props: { channel: ChannelView; program: ProgramView; open: boolean; onOpen: (open: boolean) => void; who: { profile: string; admin: boolean } }) {
+function Record(props: {
+  channel: ChannelView;
+  program: ProgramView;
+  open: boolean;
+  onOpen: (open: boolean) => void;
+  onAsking: (asking: boolean) => void;
+  who: { profile: string; admin: boolean };
+}) {
   const { t } = useTranslation(["live", "player"]);
   const { channel, program } = props;
   const recording = useRecording(channel, program, true, props.who.profile);
   const names = useNames(props.who.admin);
   const [rule, setRule] = useState<RuleOpening | null>(null);
   const [said, setSaid] = useState("");
+  const [stopping, setStopping] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const { onAsking } = props;
+  const asking = !!rule || stopping;
+  useEffect(() => {
+    onAsking(asking);
+  }, [asking, onAsking]);
+  useEffect(() => () => onAsking(false), [onAsking]);
   const { mark } = recording;
   const busy = recording.record.isPending || recording.unrecord.isPending;
   const label = mark ? markWords(mark) : t("program.record");
   useEffect(() => {
     if (props.open) panel.current?.querySelector<HTMLElement>("button")?.focus();
   }, [props.open, !!mark]);
+  // Closed with Escape or R, focus goes back to Record, not the page.
+  const wasOpen = useRef(props.open);
+  useEffect(() => {
+    if (wasOpen.current && !props.open && !asking && panel.current === null && document.activeElement === document.body) button.current?.focus({ preventScroll: true });
+    wasOpen.current = props.open;
+  }, [props.open, asking]);
   const close = () => props.onOpen(false);
   return (
     <span className="lv-recwrap">
       <button
+        ref={button}
         type="button"
         className={mark ? "p-button lv-recbtn is-on" : "p-button lv-recbtn"}
         aria-label={label}
@@ -103,10 +132,16 @@ function Record(props: { channel: ChannelView; program: ProgramView; open: boole
                 type="button"
                 className="lv-recrow"
                 disabled={busy}
-                onClick={() => recording.unrecord.mutate(undefined, { onSuccess: () => setSaid(t("rec.unrecorded", { title: program.title })) })}
+                onClick={() => {
+                  if (mark.state !== "recording") recording.unrecord.mutate(undefined, { onSuccess: () => setSaid(t("rec.unrecorded", { title: program.title })) });
+                  else {
+                    close();
+                    setStopping(true);
+                  }
+                }}
               >
                 <PIcon name="close" />
-                <span>{recording.series ? t("program.skip") : t("program.dontRecord")}</span>
+                <span>{mark.state === "recording" ? t("rec.stop") : recording.series ? t("program.skip") : t("program.dontRecord")}</span>
               </button>
             </>
           ) : recording.librariesKnown && !recording.library ? (
@@ -163,6 +198,25 @@ function Record(props: { channel: ChannelView; program: ProgramView; open: boole
       <span className="p-sr" role="status">
         {said}
       </span>
+      {stopping && (
+        <AskFirst
+          title={t("rec.stopTitle", { title: program.title })}
+          confirm={t("rec.stopYes")}
+          busy={recording.unrecord.isPending && t("rec.stopping")}
+          error={recording.unrecord.error}
+          onConfirm={() =>
+            recording.unrecord.mutate(undefined, {
+              onSuccess: () => {
+                setStopping(false);
+                setSaid(t("rec.stopped", { title: program.title }));
+              },
+            })
+          }
+          onCancel={() => setStopping(false)}
+        >
+          <p>{t("rec.stopLine")}</p>
+        </AskFirst>
+      )}
       {rule && (
         <RuleDialog
           opening={rule}

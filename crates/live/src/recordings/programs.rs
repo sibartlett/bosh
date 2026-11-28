@@ -33,15 +33,21 @@ pub(crate) fn title_key(title: &str) -> String {
     title.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
 
+/// Whether a program is a movie: the guide says so in its categories, or by
+/// a Schedules Direct movie's id.
+pub(crate) fn is_movie(episode_id: Option<&str>, categories: &[String]) -> bool {
+    episode_id.is_some_and(|id| id.starts_with("MV"))
+        || categories.iter().any(|c| {
+            let c = c.to_lowercase();
+            c == "movie" || c == "movies" || c == "film" || c == "feature film"
+        })
+}
+
 impl AiringRow {
     /// Whether it's a movie: the guide says so in its categories, or by a
     /// Schedules Direct movie's id.
     pub fn is_movie(&self) -> bool {
-        self.episode_id.as_deref().is_some_and(|id| id.starts_with("MV"))
-            || self.categories.iter().any(|c| {
-                let c = c.to_lowercase();
-                c == "movie" || c == "movies" || c == "film" || c == "feature film"
-            })
+        is_movie(self.episode_id.as_deref(), &self.categories)
     }
 
     /// Its own episode id, unless it's a whole show's (Schedules Direct's

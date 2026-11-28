@@ -30,6 +30,7 @@ import {
   recordingsKey,
   rulesQuery,
   scheduleQuery,
+  unrecord,
   useNames,
   whenWords,
   type Recording,
@@ -48,6 +49,12 @@ export function RecordingsPage(props: { tab: RecordingsTab; profile: string; adm
   const names = useNames(props.admin);
   const [said, setSaid] = useState("");
   const [done, setDone] = useState<string | null>(null);
+  // What was just done shows on the tab it was done on, until another tab's opened.
+  const [doneOn, setDoneOn] = useState(props.tab);
+  if (doneOn !== props.tab) {
+    setDoneOn(props.tab);
+    setDone(null);
+  }
   const [rule, setRule] = useState<RuleOpening | null>(null);
   const rulesById = new Map((rules.data?.items ?? []).map((r) => [r.id, r]));
   // Channels' names by id, from what's listed: rules keep only the id.
@@ -203,11 +210,7 @@ function ScheduledRow({ recording: r, context }: { recording: Recording; context
   const rule = r.rule ? context.rulesById.get(r.rule) : undefined;
   const oneOff = rule && (rule.kind === "program" || rule.kind === "movie");
   const drop = useMutation({
-    mutationFn: async () => {
-      // A one-off's rule goes with it; a series' rule skips this airing.
-      if (oneOff) await call(api.DELETE("/api/v1/live/rules/{id}", { params: { path: { id: rule.id } } }));
-      else await call(api.DELETE("/api/v1/live/recordings/{id}", { params: { path: { id: r.id } } }));
-    },
+    mutationFn: () => unrecord(r, rule),
     onSuccess: async () => {
       setAsking(false);
       context.onSaid(r.state === "recording" ? t("rec.stopped", { title: r.title }) : t("rec.unrecorded", { title: r.title }));
@@ -348,7 +351,7 @@ function ClashCard(props: { missed: Recording; schedule: readonly Recording[]; c
           )}
           <button type="button" className="lv-fix" onClick={() => context.onRule(rule)}>
             <strong>{t("rec.changeRule")}</strong>
-            <small>{rule.channel && rule.kind !== "program" && rule.kind !== "movie" ? t("rec.changeRuleLineOne") : t("rec.changeRuleLine")}</small>
+            <small>{rule.kind === "program" || rule.kind === "movie" ? t("rec.changeRuleLineOnce") : rule.channel ? t("rec.changeRuleLineOne") : t("rec.changeRuleLine")}</small>
           </button>
           {context.admin ? (
             <Link className="lv-fix" to="/settings/live-tv">

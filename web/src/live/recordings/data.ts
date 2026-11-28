@@ -4,7 +4,7 @@
 // player. A member sees only its own profile's; administrators see
 // everyone's, with whose each is (Settings → Users' accounts).
 import { useQuery } from "@tanstack/react-query";
-import { api, call } from "../../api";
+import { api, call, Failure } from "../../api";
 import { locale, t } from "../../i18n";
 import type { components } from "../../schema";
 import { accountsQuery } from "../../users/data";
@@ -58,8 +58,9 @@ export function useRecords(enabled = true): boolean | undefined {
   const rules = useQuery({ ...rulesQuery, enabled });
   if (!enabled) return false;
   if (rules.data) return true;
-  // Refused (`403`), or the rules unreadable: no Recordings tab and no Record.
-  if (rules.error) return false;
+  // Refused (`403`): no Recordings tab and no Record. Any other failure
+  // isn't an answer: it's asked again when the rules are next read.
+  if (rules.error instanceof Failure && rules.error.status === 403) return false;
   return undefined;
 }
 
@@ -92,8 +93,19 @@ export function marksOf(schedule: readonly Recording[] | undefined, profile: str
 }
 
 /** A movie, as the server judges one from the guide: its categories. */
-export function isMovie(program: Pick<ProgramView, "categories">): boolean {
-  return program.categories.some((c) => ["movie", "movies", "film", "feature film"].includes(c.toLowerCase()));
+export function isMovie(program: Pick<ProgramView, "movie">): boolean {
+  return program.movie;
+}
+
+/**
+ * Don't record one airing. A one-off's rule goes with it; a series' rule
+ * skips the airing. One under way is stopped by its recording either way:
+ * dropping its rule leaves what's recording now alone.
+ */
+export async function unrecord(recording: Recording, rule: Rule | undefined): Promise<void> {
+  const oneOff = !!rule && (rule.kind === "program" || rule.kind === "movie");
+  if (recording.state === "recording" || !oneOff) await call(api.DELETE("/api/v1/live/recordings/{id}", { params: { path: { id: recording.id } } }));
+  if (oneOff) await call(api.DELETE("/api/v1/live/rules/{id}", { params: { path: { id: rule.id } } }));
 }
 
 /** A day as the schedule names it: "Today", "Tomorrow", "Thursday" or "Thursday, December 4". */
@@ -119,6 +131,8 @@ export function whenWords(ms: number, now = Date.now()): string {
   const days = Math.round((startOfDay(ms) - startOfDay(now)) / 86_400_000);
   const time = timeOfDay(ms);
   if (days === 0) return new Date(ms).getHours() >= 17 ? t("live:rec.tonightAt", { time }) : t("live:rec.todayAt", { time });
+  if (days === 1) return t("live:rec.tomorrowAt", { time });
+  if (days === -1) return t("live:rec.yesterdayAt", { time });
   return t("live:rec.dayAt", { day: dayName(ms, now), time });
 }
 

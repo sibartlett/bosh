@@ -44,6 +44,7 @@ const program = (title: string, from: number, minutes: number) => ({
   start: from,
   stop: from + minutes * 60_000,
   categories: [],
+  movie: false,
   live: false,
   new: false,
 });

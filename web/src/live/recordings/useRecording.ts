@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, call, Failure, workQuery } from "../../api";
 import { librariesQuery } from "../../shell";
 import type { ChannelView, ProgramView } from "../watch";
-import { airingKey, isMovie, marksOf, recordingsKey, rulesQuery, scheduleQuery, type Recording, type Rule, type RuleKind } from "./data";
+import { airingKey, isMovie, marksOf, recordingsKey, rulesQuery, scheduleQuery, unrecord as unrecordOne, type Recording, type Rule, type RuleKind } from "./data";
 
 /** What the library has of a program, for the note under its actions. */
 export type LibraryNote = "has" | "hasEpisode" | "missingEpisode" | "missingMovie" | "unmatched" | null;
@@ -33,10 +33,7 @@ export function useRecording(channel: ChannelView, program: ProgramView, records
   });
   const unrecord = useMutation({
     mutationFn: async () => {
-      if (!mark) return;
-      // A one-off's rule goes; a series keeps its rule, and skips this airing.
-      if (rule && (rule.kind === "program" || rule.kind === "movie")) await call(api.DELETE("/api/v1/live/rules/{id}", { params: { path: { id: rule.id } } }));
-      else await call(api.DELETE("/api/v1/live/recordings/{id}", { params: { path: { id: mark.id } } }));
+      if (mark) await unrecordOne(mark, rule);
     },
     onSuccess: () => client.invalidateQueries({ queryKey: recordingsKey }),
   });

@@ -17,6 +17,8 @@ import { ChannelLogo } from "../logo";
 import { programLine } from "../player/data";
 import { channelLabel, type ChannelView, type ProgramView } from "../watch";
 import { isMovie, kindWords, recordingsKey, whenWords, type Keep, type Priority, type Rule, type RuleKind } from "./data";
+// Its look is the guide's dialog: the player opens it without the guide loaded.
+import "../guide/guide.css";
 
 /** Padding offered, in minutes. */
 const PADS = [0, 1, 2, 5, 10, 15, 30, 60];
@@ -46,7 +48,9 @@ export function RuleDialog(props: {
   const isNew = opening.kind === "new";
   const program = isNew ? opening.program : null;
   const rule = isNew ? null : opening.rule;
-  const movie = isNew ? isMovie(opening.program) : rule!.kind === "movie" || undefined;
+  // Which libraries it can go into: a movie's into movies, a series' into
+  // shows; a one-off program's into either.
+  const movie = isNew ? isMovie(opening.program) : rule!.kind === "movie" ? true : rule!.kind === "program" ? undefined : false;
   const libraries = useQuery(librariesQuery);
   const [kind, setKind] = useState<RuleKind>(isNew ? opening.record : rule!.kind);
   const [onlyHere, setOnlyHere] = useState(isNew ? false : rule!.channel != null);

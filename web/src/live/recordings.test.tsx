@@ -31,9 +31,9 @@ const tonight = (() => {
   return d.getTime();
 })();
 const tonightTime = new Date(tonight).toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" });
-const silo = { title: "Silo", subtitle: "The Book", season: 2, episode: 7, start: tonight, stop: tonight + HOUR, categories: ["Drama"], live: false, new: true, work: "w-silo-2-7" };
-const film = { title: "Heart of the Beast", start: tonight, stop: tonight + 2 * HOUR, categories: ["Movie"], live: false, new: false, year: 2023 };
-const nowOn = { title: "News", start: Date.now() - 10 * 60_000, stop: Date.now() + 50 * 60_000, categories: [], live: true, new: false };
+const silo = { title: "Silo", subtitle: "The Book", season: 2, episode: 7, start: tonight, stop: tonight + HOUR, categories: ["Drama"], movie: false, live: false, new: true, work: "w-silo-2-7" };
+const film = { title: "Heart of the Beast", start: tonight, stop: tonight + 2 * HOUR, categories: ["Movie"], movie: true, live: false, new: false, year: 2023 };
+const nowOn = { title: "News", start: Date.now() - 10 * 60_000, stop: Date.now() + 50 * 60_000, categories: [], movie: false, live: true, new: false };
 
 function guideRows() {
   return {
@@ -366,4 +366,24 @@ test("the schedule is asked again when the event stream says it changed", async 
   state = "recording";
   stream.send("recording_changed", { recording: "rec1", state: "recording" });
   expect(await screen.findByText("Recording now")).toBeTruthy();
+});
+
+test("stopping a one-off under way asks first, then stops the recording itself and drops its rule", async () => {
+  const sent = signedIn({
+    "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [rule()] } }),
+    "GET /api/v1/live/schedule": () => ({
+      status: 200,
+      body: { items: [recording({ state: "recording", start: Date.now() - 10 * 60_000, stop: Date.now() + 50 * 60_000 })] },
+    }),
+    "DELETE /api/v1/live/recordings/rec1": () => ({ status: 204 }),
+    "DELETE /api/v1/live/rules/r1": () => ({ status: 204 }),
+  });
+  start("/live/recordings");
+  await userEvent.click(await screen.findByRole("button", { name: "Stop: Silo" }));
+  const ask = await screen.findByRole("dialog", { name: "Stop recording Silo?" });
+  expect(sent.some((s) => s.route.startsWith("DELETE"))).toBe(false);
+  await userEvent.click(within(ask).getByRole("button", { name: "Stop recording" }));
+  await waitFor(() => expect(sent.some((s) => s.route === "DELETE /api/v1/live/rules/r1")).toBe(true));
+  const deletes = sent.filter((s) => s.route.startsWith("DELETE")).map((s) => s.route);
+  expect(deletes).toEqual(["DELETE /api/v1/live/recordings/rec1", "DELETE /api/v1/live/rules/r1"]);
 });

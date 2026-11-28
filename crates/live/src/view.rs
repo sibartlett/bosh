@@ -130,6 +130,9 @@ pub struct ProgramView {
     pub new: bool,
     pub live: bool,
     pub rating: Option<String>,
+    /// Whether it's a movie, as recording rules count one: by its
+    /// categories, or a Schedules Direct movie's id.
+    pub movie: bool,
     /// The catalog's work it's of (an episode or a movie), where matching
     /// found one: its artwork and summary are the work's.
     pub work: Option<Uuid>,
@@ -324,7 +327,7 @@ impl Live {
     async fn programs_of(&self, channel: Uuid, from: i64, to: i64) -> Result<Vec<ProgramView>, LiveError> {
         let rows = sqlx::query!(
             r#"SELECT p.start, p.stop, p.title, p.subtitle, p.description, p.categories, p.season, p.episode,
-                      p.year, p.new, p.live, p.rating, p.work_id AS "work: Uuid"
+                      p.year, p.new, p.live, p.rating, p.episode_id, p.work_id AS "work: Uuid"
                FROM live_channels c JOIN live_programs p ON p.guide = c.guide AND p.channel = c.guide_channel
                WHERE c.id = ?1 AND p.stop > ?2 AND p.start < ?3
                ORDER BY p.start LIMIT 500"#,
@@ -336,20 +339,24 @@ impl Live {
         .await?;
         Ok(rows
             .into_iter()
-            .map(|p| ProgramView {
-                start: p.start,
-                stop: p.stop,
-                title: p.title,
-                subtitle: p.subtitle,
-                description: p.description,
-                categories: serde_json::from_str(&p.categories).unwrap_or_default(),
-                season: p.season,
-                episode: p.episode,
-                year: p.year,
-                new: p.new != 0,
-                live: p.live != 0,
-                rating: p.rating,
-                work: p.work,
+            .map(|p| {
+                let categories: Vec<String> = serde_json::from_str(&p.categories).unwrap_or_default();
+                ProgramView {
+                    movie: crate::recordings::programs::is_movie(p.episode_id.as_deref(), &categories),
+                    start: p.start,
+                    stop: p.stop,
+                    title: p.title,
+                    subtitle: p.subtitle,
+                    description: p.description,
+                    categories,
+                    season: p.season,
+                    episode: p.episode,
+                    year: p.year,
+                    new: p.new != 0,
+                    live: p.live != 0,
+                    rating: p.rating,
+                    work: p.work,
+                }
             })
             .collect())
     }

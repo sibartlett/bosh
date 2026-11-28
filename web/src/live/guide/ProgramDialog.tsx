@@ -10,7 +10,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { duration } from "../../format";
 import { locale } from "../../i18n";
-import { asError } from "../../settings/common";
+import { AskFirst, asError } from "../../settings/common";
 import { Icon, Problem, Spinner } from "../../ui";
 import { ChannelLogo } from "../logo";
 import { programLine, timeSpan } from "../player/data";
@@ -56,6 +56,7 @@ export function ProgramDialog(props: {
   const share = on ? (now - p.start) / (p.stop - p.start) : 0;
   const recording = useRecording(props.channel, p, props.records && !past, props.profile);
   const [said, setSaid] = useState("");
+  const [stopping, setStopping] = useState(false);
   const { mark, rule } = recording;
   const busy = recording.record.isPending || recording.unrecord.isPending;
   const canRecord = props.records && !past && recording.librariesKnown && !!recording.library;
@@ -176,15 +177,21 @@ export function ProgramDialog(props: {
                   {recording.series ? t("program.changeRule") : t("program.options")}
                 </button>
               )}
-              <button
-                type="button"
-                className="lv-btn quiet"
-                disabled={busy}
-                onClick={() => recording.unrecord.mutate(undefined, { onSuccess: () => setSaid(t("rec.unrecorded", { title: p.title })) })}
-              >
-                {recording.unrecord.isPending && <Spinner />}
-                {recording.series ? t("program.skip") : t("program.dontRecord")}
-              </button>
+              {mark.state === "recording" ? (
+                <button type="button" className="lv-btn quiet" disabled={busy} onClick={() => setStopping(true)}>
+                  {t("rec.stop")}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="lv-btn quiet"
+                  disabled={busy}
+                  onClick={() => recording.unrecord.mutate(undefined, { onSuccess: () => setSaid(t("rec.unrecorded", { title: p.title })) })}
+                >
+                  {recording.unrecord.isPending && <Spinner />}
+                  {recording.series ? t("program.skip") : t("program.dontRecord")}
+                </button>
+              )}
             </>
           )}
           {work?.available && (
@@ -196,7 +203,26 @@ export function ProgramDialog(props: {
           )}
         </div>
         {recording.record.error != null && <Problem error={asError(recording.record.error)} />}
-        {recording.unrecord.error != null && <Problem error={asError(recording.unrecord.error)} />}
+        {recording.unrecord.error != null && !stopping && <Problem error={asError(recording.unrecord.error)} />}
+        {stopping && (
+          <AskFirst
+            title={t("rec.stopTitle", { title: p.title })}
+            confirm={t("rec.stopYes")}
+            busy={recording.unrecord.isPending && t("rec.stopping")}
+            error={recording.unrecord.error}
+            onConfirm={() =>
+              recording.unrecord.mutate(undefined, {
+                onSuccess: () => {
+                  setStopping(false);
+                  setSaid(t("rec.stopped", { title: p.title }));
+                },
+              })
+            }
+            onCancel={() => setStopping(false)}
+          >
+            <p>{t("rec.stopLine")}</p>
+          </AskFirst>
+        )}
         {props.records && !past && recording.librariesKnown && !recording.library && (
           <p className="lv-dlg-note">
             <Icon name="info" className="lv-icon" />
