@@ -125,6 +125,8 @@ export function SeekBar(props: {
   };
   const up = (event: PointerEvent<HTMLDivElement>) => {
     holding.current = false;
+    // A press that didn't focus the bar leaves the next focus its own.
+    pointed.current = false;
     if (drag === null) return;
     const at = under(event.clientX);
     props.onSeek(at ? at.at : drag);
@@ -135,6 +137,7 @@ export function SeekBar(props: {
   // Cancelled (a system gesture, a rotation): the drag ends where it began.
   const cancel = () => {
     holding.current = false;
+    pointed.current = false;
     if (drag === null) return;
     setDrag(null);
     setHover(null);
@@ -171,7 +174,8 @@ export function SeekBar(props: {
     if (!el || !outer || left === undefined) return;
     const half = el.offsetWidth / 2;
     el.style.left = `${Math.max(half, Math.min(outer.clientWidth - half, left))}px`;
-  }, [left, pictured]);
+    // A preview newly drawn (the length just known) is placed too.
+  }, [left, pictured, length]);
   return (
     <div className="p-seek" ref={box}>
       <span className="p-time">{clock(shown)}</span>

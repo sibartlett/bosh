@@ -188,7 +188,31 @@ test("failed files fold inside the row, with the reason, the transcoder's words 
   expect(screen.getByText("The file looks damaged: its video couldn't be read.")).toBeTruthy();
   expect(screen.getByText(`The transcoder said: ${file.said}`)).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: `Try again: ${file.path}` }));
-  expect(await screen.findByText("Made. It shows in the seek bar from its next play.", {}, { timeout: 8000 })).toBeTruthy();
+  expect(await screen.findByText(/^Tried again\. It's made as soon as nothing plays/)).toBeTruthy();
+  // Its failure forgotten, there's nothing to try again.
+  expect(screen.queryByRole("button", { name: `Try again: ${file.path}` })).toBeNull();
+});
+
+test("a try that fails again shows its new reason in the row", async () => {
+  let tries = 0;
+  const file = { file: "f1", library: movies, root: "/m", path: "/m/Shrek.avi", reason: "refused", said: "No stream", failed: "2026-11-27T03:00:00Z" };
+  signedIn({
+    "GET /api/v1/libraries/background": () => ({ status: 200, body: { quiet_hours: hours, kinds: [kind({ state: "done", to_go: 0, done: 6377, failed: 1, waiting: undefined, can_make_now: false })] } }),
+    "GET /api/v1/libraries/background/previews/failed": () => ({
+      status: 200,
+      body: { items: [tries ? { ...file, reason: "unreadable", said: "Invalid data", failed: "2026-11-28T03:00:00Z" } : file], total: 1 },
+    }),
+    "POST /api/v1/libraries/background/previews/failed/f1/retry": () => {
+      tries += 1;
+      return { status: 202 };
+    },
+  });
+  start("/settings/libraries");
+  await userEvent.click(await screen.findByText("1 file couldn't be made: see which"));
+  await userEvent.click(await screen.findByRole("button", { name: `Try again: ${file.path}` }));
+  expect(await screen.findByText("The transcoder said: Invalid data", {}, { timeout: 8000 })).toBeTruthy();
+  expect(screen.getByText("The file looks damaged: its video couldn't be read.")).toBeTruthy();
+  expect(screen.getByRole("button", { name: `Try again: ${file.path}` })).toBeTruthy();
 }, 12_000);
 
 test("quiet hours: Change opens the choice, and These hours saves from and to on the server's clock", async () => {
@@ -266,7 +290,7 @@ test("a library that can't have seek previews has no Background work on its Edit
   expect(screen.queryByRole("region", { name: "Background work" })).toBeNull();
 });
 
-test("a file tried again isn't said to be made until it is: gone from the list alone, it's still being tried", async () => {
+test("a file tried again isn't said to be made: gone from the list, it's still tried, and listed", async () => {
   let failing = true;
   const file = { file: "f1", library: movies, root: "/m", path: "/m/Shrek.avi", reason: "refused", said: "No stream", failed: "2026-11-27T03:00:00Z" };
   signedIn({
@@ -287,8 +311,7 @@ test("a file tried again isn't said to be made until it is: gone from the list a
   // Its count falls to none, and the list stays, the row saying it's being tried.
   await new Promise((r) => setTimeout(r, 6000));
   expect(screen.getByText(file.path)).toBeTruthy();
-  expect(screen.getByText(/^Trying again: it's made as soon as nothing plays/)).toBeTruthy();
-  expect(screen.queryByText(/^Made\./)).toBeNull();
+  expect(screen.getByText(/^Tried again\. It's made as soon as nothing plays/)).toBeTruthy();
 }, 12_000);
 
 test("Back to quiet hours while something plays leaves focus on the row's heading, with no button to take it", async () => {

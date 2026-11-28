@@ -82,7 +82,7 @@ export function BackgroundSummary() {
         ? t("background.summary.making", { name, left })
         : busy.state === "paused"
           ? t("background.summary.paused", { name, left })
-          : background.data.quiet_hours.now
+          : background.data.quiet_hours.now && (!busy.waiting || busy.waiting === "queued" || busy.waiting === "quiet_hours")
             ? t("background.summary.toGoNow", { name, left })
             : t("background.summary.toGo", { name, left, from });
   }
@@ -144,8 +144,10 @@ function QuietHours({ hours }: { hours: Hours }) {
   const to = hourOf(hours.to);
   const set = useMutation({
     mutationFn: (body: components["schemas"]["QuietHoursRequest"]) => call(api.PUT("/api/v1/libraries/background/hours", { body })),
-    onMutate: (body) => {
+    onMutate: async (body) => {
       setSaved(false);
+      // A read on its way would draw the hours from before over these.
+      await client.cancelQueries({ queryKey: backgroundQuery.queryKey, exact: true });
       // Shown as chosen at once, so a second choice builds on the first.
       client.setQueryData<Answer>(backgroundQuery.queryKey, (was) =>
         was && !body.learned ? { ...was, quiet_hours: { ...was.quiet_hours, learned: false, from: body.from ?? was.quiet_hours.from, to: body.to ?? was.quiet_hours.to } } : was,
@@ -327,17 +329,18 @@ function KindRow({ kind, hours }: { kind: Kind; hours: Hours }) {
   const quietButton = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    // Not until the row shows what was asked: it may draw once more from before.
-    if (!focusTo || kind.asked_now !== (focusTo === "quiet")) return;
-    const button = focusTo === "now" ? nowButton.current : quietButton.current;
-    (button ?? heading.current)?.focus();
-    setFocusTo(null);
-  }, [focusTo, kind.asked_now]);
-  // The files it couldn't make stay listed once shown, while a try goes on, though the count falls.
-  const [failedShown, setFailedShown] = useState(kind.failed > 0);
-  useEffect(() => {
-    if (kind.failed > 0) setFailedShown(true);
-  }, [kind.failed]);
+    if (!focusTo) return;
+    // A frame on, once the row has drawn the server's answer: once, whatever it said.
+    const frame = requestAnimationFrame(() => {
+      const button = focusTo === "now" ? nowButton.current : quietButton.current;
+      (button ?? heading.current)?.focus();
+      setFocusTo(null);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focusTo]);
+  // Files tried again, kept here so their list stays while the count of
+  // failures falls (the server forgets one as it takes the try).
+  const [trying, setTrying] = useState<ReadonlyMap<string, Tried>>(new Map());
   const patch = (changes: Partial<Kind>) =>
     client.setQueryData<Answer>(backgroundQuery.queryKey, (was) =>
       was ? { ...was, kinds: was.kinds.map((k) => (k.kind === kind.kind ? { ...k, ...changes } : k)) } : was,
@@ -375,7 +378,7 @@ function KindRow({ kind, hours }: { kind: Kind; hours: Hours }) {
       className="grid grid-cols-1 items-start gap-x-8 gap-y-2 border-t border-line py-4 wide:grid-cols-[minmax(180px,240px)_minmax(0,1fr)_minmax(156px,auto)] wide:py-5"
     >
       <div>
-        <h3 id={headingId} ref={heading} tabIndex={-1} className={cx("text-base font-semibold focus:outline-none", off && "text-muted")}>
+        <h3 id={headingId} ref={heading} tabIndex={-1} className={cx("text-base font-semibold focus:outline-none focus-visible:outline-2", off && "text-muted")}>
           {name}
         </h3>
         <p className="mt-0.5 text-sm text-muted wide:max-w-[32ch]">{t(`background.kinds.${kind.kind}.what`)}</p>
@@ -412,7 +415,7 @@ function KindRow({ kind, hours }: { kind: Kind; hours: Hours }) {
         {!off && kind.off_for.length > 0 && (
           <p className="mt-1.5 text-sm text-ink-soft">{t("background.offFor", { names: andList(kind.off_for.map((l) => l.name)) })}</p>
         )}
-        {failedShown && !off && <FailedFiles kind={kind} />}
+        {(kind.failed > 0 || trying.size > 0) && !off && <FailedFiles kind={kind} trying={trying} setTrying={setTrying} />}
         {makeNow.error && <Problem error={asError(makeNow.error)} />}
         {backToQuiet.error && <Problem error={asError(backToQuiet.error)} />}
       </div>
@@ -445,70 +448,67 @@ function reasonWords(reason: string) {
   }
 }
 
+/** A file tried again: as it was listed, and when. */
+interface Tried {
+  was: Failed;
+  at: number;
+}
+
+/** How long a try's outcome is looked for: it waits while anything plays, and the server says nothing of it but a new failure. */
+const TRY_LOOKED_FOR_MS = 120_000;
+
 /**
  * The files a kind couldn't make, folded: they play, so it's no problem
  * notice. Open, a row per file with its reason, the transcoder's own words
- * and Try again, which says what came of it in the row.
+ * and Try again. A try that fails again shows its new reason in the row;
+ * the server forgets a failure as it takes the try and says nothing of a
+ * file made, so a try's row says it's being tried, never that it's made.
  */
-function FailedFiles({ kind }: { kind: Kind }) {
+function FailedFiles({ kind, trying, setTrying }: { kind: Kind; trying: ReadonlyMap<string, Tried>; setTrying: (change: (was: ReadonlyMap<string, Tried>) => ReadonlyMap<string, Tried>) => void }) {
   const { t } = useTranslation("settings");
   const say = useSay();
   const [open, setOpen] = useState(false);
-  // Files tried again and not yet answered: as each was, the kind's count
-  // done then, and whether it's been seen being made since. The server
-  // forgets a failure as it takes the try, so a file gone from the list
-  // isn't made until it's been made, or the count done has risen.
-  const [trying, setTrying] = useState<ReadonlyMap<string, { was: Failed; done: number; seen: boolean }>>(new Map());
-  // Files tried again that were made since: kept in the list, saying so.
-  const [made, setMade] = useState<readonly Failed[]>([]);
+  // Looked for while a try is recent, open or not.
+  const [now, setNow] = useState(() => Date.now());
+  const looking = [...trying.values()].some((f) => now - f.at < TRY_LOOKED_FOR_MS);
+  useEffect(() => {
+    if (!looking) return;
+    const tick = setInterval(() => setNow(Date.now()), MAKING_EVERY);
+    return () => clearInterval(tick);
+  }, [looking]);
   const failed = useQuery({
     ...failedQuery(kind.kind),
-    enabled: open,
-    refetchInterval: trying.size > 0 ? MAKING_EVERY : false,
+    enabled: open || trying.size > 0,
+    refetchInterval: looking ? MAKING_EVERY : false,
   });
-  // The kind's numbers, asked for as often while a try goes on.
-  useQuery({ ...backgroundQuery, refetchInterval: trying.size > 0 ? MAKING_EVERY : false });
   const retry = useMutation({
     mutationFn: (file: Failed) =>
       call(api.POST("/api/v1/libraries/background/{kind}/failed/{file}/retry", { params: { path: { kind: kind.kind, file: file.file } } })),
     onSuccess: (_none, file) => {
-      setTrying((was) => new Map(was).set(file.file, { was: file, done: kind.done, seen: false }));
+      const at = Date.now();
+      setNow(at);
+      setTrying((was) => new Map(was).set(file.file, { was: file, at }));
       say(t("background.failed.tryingSaid"));
     },
   });
-  // What came of each try, once the list and the numbers say: failed again
-  // since, its new reason; made, said so in its row.
+  // A try listed again with a newer failure: its new reason shows in its row.
   const answer = failed.data;
   useEffect(() => {
-    if (!answer || trying.size === 0) return;
-    const still = new Map(trying);
-    const nowMade: Failed[] = [];
-    let changed = false;
-    for (const [file, tried] of trying) {
+    if (!answer) return;
+    const again = [...trying.keys()].filter((file) => {
       const found = answer.items.find((i) => i.file === file);
-      const making = kind.making.some((m) => m.file === file);
-      if (found && found.failed !== tried.was.failed) {
-        still.delete(file);
-        changed = true;
-        say(t("background.failed.againSaid"));
-      } else if (making && !tried.seen) {
-        still.set(file, { ...tried, seen: true });
-        changed = true;
-      } else if (!found && !making && (tried.seen || kind.done > tried.done)) {
-        still.delete(file);
-        nowMade.push(tried.was);
-        changed = true;
-      }
-    }
-    if (!changed) return;
-    setTrying(still);
-    if (nowMade.length > 0) {
-      setMade((was) => [...was, ...nowMade]);
-      say(t("background.failed.madeSaid"));
-    }
-  }, [answer, kind, trying, say, t]);
+      return found && found.failed !== trying.get(file)?.was.failed;
+    });
+    if (again.length === 0) return;
+    setTrying((was) => {
+      const still = new Map(was);
+      for (const file of again) still.delete(file);
+      return still;
+    });
+    say(t("background.failed.againSaid"));
+  }, [answer, trying, setTrying, say, t]);
   const items = answer?.items ?? [];
-  const rows = [...items, ...[...trying.values()].map((f) => f.was), ...made].filter((f, n, all) => all.findIndex((g) => g.file === f.file) === n);
+  const rows = [...items, ...[...trying.values()].map((f) => f.was)].filter((f, n, all) => all.findIndex((g) => g.file === f.file) === n);
   const left = Math.max(kind.failed, items.length);
   return (
     <details className="group mt-3 max-w-[640px]" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
@@ -523,19 +523,14 @@ function FailedFiles({ kind }: { kind: Kind }) {
       {rows.length > 0 && (
         <ul className="flex flex-col wide:ml-7.5">
           {rows.map((file) => {
-            const isMade = made.some((m) => m.file === file.file) && !items.some((i) => i.file === file.file);
-            const isTrying = trying.has(file.file) || (retry.isPending && retry.variables?.file === file.file);
+            const isTrying = trying.has(file.file);
+            const sending = retry.isPending && retry.variables?.file === file.file;
             return (
               <li key={file.file} className="grid grid-cols-1 items-center gap-x-3 gap-y-0.5 border-t border-line py-2.5 wide:grid-cols-[minmax(0,1fr)_auto]">
                 <p className="font-mono text-sm [overflow-wrap:anywhere]">{file.path}</p>
                 <div className="text-sm text-muted wide:col-start-1">
-                  {isMade ? (
-                    <p className="flex items-center gap-1.5 text-ink">
-                      <Icon name="check" className="size-4 text-primary" />
-                      {t("background.failed.made")}
-                    </p>
-                  ) : isTrying ? (
-                    <p>{t("background.failed.trying")}</p>
+                  {isTrying ? (
+                    <p className="text-ink-soft">{t("background.failed.trying")}</p>
                   ) : (
                     <>
                       <p>{t(reasonWords(file.reason))}</p>
@@ -543,12 +538,13 @@ function FailedFiles({ kind }: { kind: Kind }) {
                     </>
                   )}
                 </div>
-                {!isMade && (
+                {/* Tried, the server has forgotten its failure: there's nothing to try again until it fails again. */}
+                {!isTrying && (
                   <div className="-ml-2 wide:col-start-2 wide:row-span-2 wide:row-start-1 wide:ml-0">
                     <Button
                       kind="quiet"
                       aria-label={t("background.failed.tryAgainNamed", { path: file.path })}
-                      busy={isTrying && t("background.failed.tryingShort")}
+                      busy={sending && t("background.failed.tryingShort")}
                       onClick={() => retry.mutate(file)}
                     >
                       {t("background.failed.tryAgain")}

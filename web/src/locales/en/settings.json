@@ -545,10 +545,8 @@
       "tryAgain": "Try again",
       "tryAgainNamed": "Try again: {{path}}",
       "tryingShort": "Trying again…",
-      "trying": "Trying again: it's made as soon as nothing plays. What comes of it shows here.",
-      "tryingSaid": "Trying that file again.",
-      "made": "Made. It shows in the seek bar from its next play.",
-      "madeSaid": "Seek previews made for that file.",
+      "trying": "Tried again. It's made as soon as nothing plays; if it fails again, it's listed here with why.",
+      "tryingSaid": "Trying that file again. If it fails again, it's listed with why.",
       "againSaid": "That file still couldn't be made.",
       "more": "The latest {{shown}} of {{total}}.",
       "summaryTried": "Files tried again: see which"
