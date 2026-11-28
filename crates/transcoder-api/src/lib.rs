@@ -1702,10 +1702,24 @@ pub struct SubtitleRequest {
     /// blocks around `from_ms`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub rest: bool,
+    /// For an embedded track, with `partial`: only the WebVTT past this
+    /// many bytes of it, the bytes an earlier answer gave, which end a cue;
+    /// [`SUBTITLES_AFTER_HEADER`] says it was applied. A track read on
+    /// asks for what's new alone, not the whole of it each time.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub after: u64,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 /// Header of a `partial` subtitles answer: `1` when the track is complete.
 pub const SUBTITLES_COMPLETE_HEADER: &str = "x-bosh-complete";
+/// Header of a `partial` subtitles answer to a request with `after`: the
+/// bytes left out, as asked. A transcoder older than `after` leaves it out,
+/// and sends the whole text.
+pub const SUBTITLES_AFTER_HEADER: &str = "x-bosh-after";
 
 /// `POST /v1/keyframes` → `202` (index is built in the background so later
 /// copy-mode jobs can be segmented exactly on keyframes).

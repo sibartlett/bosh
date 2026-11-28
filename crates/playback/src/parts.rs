@@ -150,22 +150,31 @@ pub fn keep_renditions(master: &str, kept: u32) -> String {
 pub fn join_webvtt(parts: &[(i64, String)]) -> String {
     let mut out = String::from("WEBVTT\n\n");
     for (start, text) in parts {
-        let text = text.replace("\r\n", "\n");
-        for block in text.split("\n\n") {
-            let block = block.trim_matches('\n');
-            // The header, notes, styles and regions: none moves.
-            if !block.contains("-->") || block.starts_with("NOTE") {
-                continue;
-            }
-            for line in block.lines() {
-                match moved_timing(line, *start) {
-                    Some(moved) => out.push_str(&moved),
-                    None => out.push_str(line),
-                }
-                out.push('\n');
+        out.push_str(&moved_cues(text, *start));
+    }
+    out
+}
+
+/// WebVTT's cues (a whole file's, or cues alone) moved by `by` ms, each
+/// ending with a blank line; the header, notes, styles and regions left
+/// out.
+pub fn moved_cues(text: &str, by: i64) -> String {
+    let mut out = String::new();
+    let text = text.replace("\r\n", "\n");
+    for block in text.split("\n\n") {
+        let block = block.trim_matches('\n');
+        // The header, notes, styles and regions: none moves.
+        if !block.contains("-->") || block.starts_with("NOTE") {
+            continue;
+        }
+        for line in block.lines() {
+            match moved_timing(line, by) {
+                Some(moved) => out.push_str(&moved),
+                None => out.push_str(line),
             }
             out.push('\n');
         }
+        out.push('\n');
     }
     out
 }

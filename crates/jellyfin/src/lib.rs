@@ -19,6 +19,7 @@
 
 mod browse;
 mod client;
+mod cues;
 pub mod discovery;
 mod ids;
 mod items;

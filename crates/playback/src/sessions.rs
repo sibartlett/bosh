@@ -39,8 +39,8 @@ use integrations::Connections;
 use sources_api::{Locator, Reader, Source, SourceError, SourcePath};
 use tokio::sync::watch;
 use transcoder_api::{
-    AudioCodec, AudioMode, AudioRequest, JobRequest, MediaInfo, MediaStream, OutputRange, SUBTITLES_COMPLETE_HEADER,
-    SegmentFormat, SubtitleRequest, VideoMode,
+    AudioCodec, AudioMode, AudioRequest, JobRequest, MediaInfo, MediaStream, OutputRange, SUBTITLES_AFTER_HEADER,
+    SUBTITLES_COMPLETE_HEADER, SegmentFormat, SubtitleRequest, VideoMode,
 };
 use uuid::Uuid;
 
@@ -781,6 +781,26 @@ pub enum StreamAnswer {
     /// those read so far (`complete` false), which the player asks for
     /// again.
     Subtitles { length: Option<u64>, complete: bool, body: BoxStream<'static, Result<Bytes, io::Error>> },
+}
+
+/// How far a session's subtitles beside its stream have been read
+/// ([`Playback::subtitles_on`]): the part, and the bytes of its track's
+/// WebVTT read. The default is the start.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SubtitlesAt {
+    pub part: usize,
+    pub bytes: u64,
+}
+
+/// Subtitles read on ([`Playback::subtitles_on`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SubtitlesRead {
+    /// WebVTT: from the start, with its header; else cues alone.
+    pub text: String,
+    /// Where to read on from.
+    pub next: SubtitlesAt,
+    /// Whether every part's are read: there are no more.
+    pub complete: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -2477,9 +2497,99 @@ impl Playback {
         }
     }
 
+    /// A session's subtitles beside its stream read on from `from`, by its
+    /// stream's key: what's been read past it, as WebVTT, and where that
+    /// ends. Read from the start, the text has the header; read on, it's
+    /// the cues that follow those given. A copy of several parts has its
+    /// parts' read one after the other, each moved to where it starts, so
+    /// what's given never needs taking back: a part is read once the one
+    /// before it is whole. `complete` once every part's is; a part without
+    /// subtitles (none like the first's), or whose the transcoder can't
+    /// read, has none. The transcoder sends only what's past the bytes
+    /// already read, so reading a long track on costs what's new alone.
+    pub async fn subtitles_on(&self, key: &str, from: SubtitlesAt) -> Result<SubtitlesRead, StreamError> {
+        let parts = {
+            let state = self.state();
+            let session = state.keys.get(key).and_then(|id| state.sessions.get(id)).ok_or(StreamError::NotFound)?;
+            if session.ended.is_some() {
+                return Err(StreamError::Gone);
+            }
+            if !session.subtitles.is_some_and(|s| s.delivery == Delivery::Beside) {
+                return Err(StreamError::NotFound);
+            }
+            crate::traffic::name(session.profile, || {
+                session.shown.ready.then(|| crate::traffic::Device::from(&session.shown.client))
+            });
+            session.parts.clone()
+        };
+        let one = parts.len() == 1;
+        let mut text = String::new();
+        let mut at = from;
+        while let Some(part) = parts.get(at.part) {
+            let readable = part.subtitle_track.is_some_and(|track| {
+                if track >= sidecars::FIRST_INDEX { part.subtitle_file.is_some() } else { part.input.is_some() }
+            });
+            let read = if one || readable { Some(self.read_part_subtitles(part, at.bytes).await) } else { None };
+            let (new, complete) = match read {
+                Some(Ok(read)) => read,
+                // A part's own, as for one part: the answer.
+                Some(Err(err)) if one => return Err(err),
+                // Another part's: none, or read again next time.
+                Some(Err(StreamError::NotFound)) | None => (String::new(), true),
+                Some(Err(err)) => {
+                    tracing::debug!("a part's subtitles can't be read now: {err:?}");
+                    if at == from && text.is_empty() {
+                        return Err(err);
+                    }
+                    return Ok(SubtitlesRead { text, next: at, complete: false });
+                }
+            };
+            let bytes = u64::try_from(new.len()).unwrap_or(u64::MAX);
+            if at.part == 0 && part.start == 0 {
+                // The first part's as they are, header and all.
+                text.push_str(&new);
+            } else {
+                if at == SubtitlesAt::default() && text.is_empty() {
+                    text.push_str("WEBVTT\n\n");
+                }
+                text.push_str(&parts::moved_cues(&new, part.start));
+            }
+            if !complete {
+                at.bytes = at.bytes.saturating_add(bytes);
+                return Ok(SubtitlesRead { text, next: at, complete: false });
+            }
+            at = SubtitlesAt { part: at.part + 1, bytes: 0 };
+        }
+        if from == SubtitlesAt::default() && text.is_empty() {
+            text.push_str("WEBVTT\n\n");
+        }
+        Ok(SubtitlesRead { text, next: at, complete: true })
+    }
+
+    /// A part's subtitles past their first `after` bytes, and whether
+    /// they're whole. A transcoder that doesn't say it left those out sent
+    /// them all: they're left out here.
+    async fn read_part_subtitles(&self, part: &SessionPart, after: u64) -> Result<(String, bool), StreamError> {
+        let response = self.subtitles_of(part, after).await?;
+        let headers = response.headers();
+        let complete = headers.get(SUBTITLES_COMPLETE_HEADER).is_none_or(|v| v.as_bytes() != b"0");
+        let left_out =
+            headers.get(SUBTITLES_AFTER_HEADER).is_some_and(|v| v.as_bytes() == after.to_string().as_bytes());
+        let bytes = response.bytes().await.map_err(|err| StreamError::Unavailable(err.without_url().to_string()))?;
+        let mut text = String::from_utf8_lossy(&bytes).into_owned();
+        if !left_out && after > 0 {
+            let at = usize::try_from(after).unwrap_or(usize::MAX);
+            if at > text.len() || !text.is_char_boundary(at) || !text[..at].ends_with("\n\n") {
+                return Err(StreamError::Unavailable("the subtitles were read differently".into()));
+            }
+            text = text.split_off(at);
+        }
+        Ok((text, complete))
+    }
+
     /// The subtitles beside the stream of a copy of one part.
     async fn part_subtitles(&self, part: &SessionPart) -> Result<StreamAnswer, StreamError> {
-        let response = self.subtitles_of(part).await?;
+        let response = self.subtitles_of(part, 0).await?;
         // Without the header, the whole track: an answer not `partial`.
         let complete = response.headers().get(SUBTITLES_COMPLETE_HEADER).is_none_or(|v| v.as_bytes() != b"0");
         let length = response.content_length();
@@ -2502,7 +2612,7 @@ impl Playback {
             if !readable {
                 continue;
             }
-            let response = match self.subtitles_of(part).await {
+            let response = match self.subtitles_of(part, 0).await {
                 Ok(response) => response,
                 Err(StreamError::NotFound) => continue,
                 // The others' show meanwhile; this part's are asked for
@@ -2538,7 +2648,7 @@ impl Playback {
     /// A part's text subtitles as WebVTT from the transcoder: its subtitle
     /// file beside it, whole (a file is small, and read at once), or its
     /// own track, those read so far when it can't read them all at once.
-    async fn subtitles_of(&self, part: &SessionPart) -> Result<reqwest::Response, StreamError> {
+    async fn subtitles_of(&self, part: &SessionPart, after: u64) -> Result<reqwest::Response, StreamError> {
         let Some(transcoder) = self.inner.transcoders.current() else {
             return Err(StreamError::Unavailable("the transcoder isn't running".into()));
         };
@@ -2552,7 +2662,7 @@ impl Playback {
             let Some(path) = part.input.clone() else {
                 return Err(StreamError::Unavailable("the transcoder can't read the file".into()));
             };
-            SubtitleRequest { path, stream_index: Some(track), partial: true, ..SubtitleRequest::default() }
+            SubtitleRequest { path, stream_index: Some(track), partial: true, after, ..SubtitleRequest::default() }
         };
         match transcoder.subtitles(&request).await {
             Ok(response) => Ok(response),

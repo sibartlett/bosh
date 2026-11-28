@@ -16,8 +16,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use transcoder_api::{
     API_VERSION, Capabilities, DynamicRange, EncoderInfo, ErrorBody, HwAccel, JobCreated, JobRequest, Limits,
-    MediaInfo, MediaStream, ProbeRequest, SUBTITLES_COMPLETE_HEADER, StreamKind, SubtitleRequest, TranscoderInfo,
-    VideoCodec, VideoMode, VideoPlan,
+    MediaInfo, MediaStream, ProbeRequest, SUBTITLES_AFTER_HEADER, SUBTITLES_COMPLETE_HEADER, StreamKind,
+    SubtitleRequest, TranscoderInfo, VideoCodec, VideoMode, VideoPlan,
 };
 
 /// Where the fake looks for the token it takes: given, or read from a file
@@ -70,6 +70,12 @@ pub struct Fake {
     pub subtitles: Arc<Mutex<Vec<SubtitleRequest>>>,
     /// It converts sound at the rate asked for: older transcoders don't.
     pub sample_rate: bool,
+    /// Text tracks read out so far, by the end of their file's path: the
+    /// WebVTT and whether it's whole.
+    pub tracks: Arc<Mutex<Vec<(String, String, bool)>>>,
+    /// It sends a track's whole text whatever `after` says, as transcoders
+    /// before it did.
+    pub ignores_after: bool,
 }
 
 impl Fake {
@@ -93,6 +99,8 @@ impl Fake {
             max_jobs: 8,
             subtitles: Arc::default(),
             sample_rate: true,
+            tracks: Arc::default(),
+            ignores_after: false,
         }
     }
 
@@ -349,6 +357,24 @@ async fn subtitles(State(fake): State<Fake>, headers: HeaderMap, Json(request): 
     let a_file = request.stream_index.is_none() && request.path.ends_with(".srt");
     if request.stream_index != Some(2) && !a_file {
         return error(StatusCode::BAD_REQUEST, "bad_request");
+    }
+    let track = fake.tracks.lock().unwrap().iter().find(|(end, ..)| request.path.ends_with(end.as_str())).cloned();
+    if let (Some((_, text, whole)), true) = (track, request.partial) {
+        let complete = if whole { "1" } else { "0" };
+        if fake.ignores_after {
+            return ([("content-type", "text/vtt"), (SUBTITLES_COMPLETE_HEADER, complete)], text).into_response();
+        }
+        let after = usize::try_from(request.after).unwrap();
+        let after_said = request.after.to_string();
+        return (
+            [
+                ("content-type", "text/vtt"),
+                (SUBTITLES_COMPLETE_HEADER, complete),
+                (SUBTITLES_AFTER_HEADER, &after_said),
+            ],
+            text[after..].to_owned(),
+        )
+            .into_response();
     }
     let complete = if request.partial { "0" } else { "1" };
     (
