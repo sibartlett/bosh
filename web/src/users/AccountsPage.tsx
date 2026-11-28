@@ -202,7 +202,8 @@ function More(props: { value: Filter | null; choices: { value: Filter; label: st
  * An account's two lines: the name with a role pill and Two-step
  * (Disabled replaces both); under it, the sign-in name, how many
  * profiles, Home network, and when it was last seen, or Watching now
- * while one of its profiles plays (how many, never what). Its + Profile button
+ * while any of its profiles plays (the server counts them, never says
+ * what). Its + Profile button
  * ends it.
  */
 /** `seen`: whether the viewer sees when it was last seen; not, nothing is said. */

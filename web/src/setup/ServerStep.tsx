@@ -110,6 +110,8 @@ function ServerForm(
       const answer = await call(api.PATCH("/api/v1/server/settings", { body: { name: trimmed, language, country, time_zone: zoneFromHost ? null : zone } }));
       client.setQueryData(serverSettingsQuery.queryKey, answer.settings);
       void client.invalidateQueries({ queryKey: serverQuery.queryKey });
+      // Who's signed in carries the server's country, where ratings start.
+      void client.invalidateQueries({ queryKey: ["me"], exact: true });
     } catch (error) {
       setFailure(error);
       setSaving(false);

@@ -153,8 +153,9 @@ export function Events({ profile, children }: { profile: string; children: React
         case "works_changed":
           // Their titles, pictures and credits, wherever they show, and
           // what's left waiting for a match: of every library when it
-          // names none (pictures fetched).
+          // names none (pictures fetched); and each library's count of works.
           void client.invalidateQueries({ queryKey: ["home"] });
+          void client.invalidateQueries({ queryKey: ["libraries"], exact: true });
           if (typeof library === "string") {
             void client.invalidateQueries({ queryKey: ["works", library], exact: true });
             void client.invalidateQueries({ queryKey: ["works", library, "filtered"] });
@@ -221,6 +222,8 @@ export function Events({ profile, children }: { profile: string; children: React
         case "activity_session":
           // A session started, changed or ended: Activity's Now playing asks again.
           void client.invalidateQueries({ queryKey: ["activity", "sessions"] });
+          // And Users' Watching now, which counts each account's playing profiles.
+          void client.invalidateQueries({ queryKey: ["accounts"], exact: true });
           return;
         case "playback_stopped":
           // An administrator stopped one of this profile's: the player, if it's this browser's, says so.

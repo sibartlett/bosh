@@ -2,7 +2,7 @@ import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
-import { serve, start, type Handler } from "../testing";
+import { events, serve, start, type Handler } from "../testing";
 import { ageOf, birthdayAge, nextBirthday, ratingFor } from "./data";
 import { forgetLabelsOpened, labelsLine } from "./Labels";
 import { limitsServer, ratings } from "./testing";
@@ -332,4 +332,16 @@ test("without the server's country, a rating starts in the browser's", async () 
   await waitFor(() => expect(puts(sent).at(-1)?.age).toEqual({ how: "rating", country: "US", rating: "PG" }));
   // No meaning given: the age it's for.
   expect(within(screen.getByLabelText("Up to")).getAllByRole("option")[0]?.textContent).toBe("G: all ages");
+});
+
+test("a library's count follows its works as they change", async () => {
+  const stream = events();
+  let works = 214;
+  const server = limitsServer(KIDS);
+  signedIn({ ...server.routes, "GET /api/v1/libraries": () => ({ status: 200, body: { items: [{ ...movies, works }, kidsMovies] } }) });
+  start(kidsPage);
+  expect(await screen.findByText("214 movies")).toBeTruthy();
+  works = 244;
+  stream.send("works_changed", { library: "l1" });
+  expect(await screen.findByText("244 movies")).toBeTruthy();
 });

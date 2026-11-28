@@ -313,6 +313,7 @@
     "onlyThese": "Only these",
     "oneLibrary": "Choose at least one library.",
     "age": "Age limit",
+    "yearMoved": "The year moved to {{year}}, since {{month}} hasn't come yet this year.",
     "birthdayMeans": "The limit grows up with them: it goes up a year on the first of the month they were born in, so up to a few weeks early, and stops at 21. Only the month and year are kept, never the day.",
     "homeHint": "Can cast to the TVs and speakers on the home network.",
     "expires": "Works until",

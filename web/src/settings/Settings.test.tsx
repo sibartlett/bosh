@@ -121,6 +121,21 @@ test("changing the language says what's looked up again, and only that", async (
   expect(sentTo(sent, "PATCH /api/v1/server/settings")[0]?.body).toEqual({ language: "fr" });
 });
 
+test("changing the country asks who's signed in again, which carries where ratings start", async () => {
+  const sent = signedIn({
+    "GET /api/v1/server/settings": () => ({ status: 200, body: { name: "Home", language: "en", country: "US", time_zone: "Europe/London", time_zone_set: false, host_time_zone: "Europe/London" } }),
+    "PATCH /api/v1/server/settings": () => ({
+      status: 200,
+      body: { settings: { name: "Home", language: "en", country: "GB", time_zone: "Europe/London", time_zone_set: false, host_time_zone: "Europe/London" }, refetch: [] },
+    }),
+  });
+  start("/settings/server");
+  const country = await screen.findByLabelText("Country");
+  const asked = sentTo(sent, "GET /api/v1/me").length;
+  await userEvent.selectOptions(country, "GB");
+  await waitFor(() => expect(sentTo(sent, "GET /api/v1/me").length).toBeGreaterThan(asked));
+});
+
 test("the time zone saves when it's chosen, and can follow the computer's again", async () => {
   let zone = { time_zone: "Europe/London", time_zone_set: false, host_time_zone: "Europe/London" };
   const sent = signedIn({

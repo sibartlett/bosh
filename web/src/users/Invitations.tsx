@@ -195,6 +195,7 @@ function Withdraw({ invitation, onClose }: { invitation: Invitation; onClose: ()
       confirm={t("invitations.askConfirm")}
       busy={withdraw.isPending && t("invitations.withdrawing")}
       error={withdraw.error}
+      over={withdraw.error instanceof Failure && withdraw.error.reason === "invitation_gone"}
       onConfirm={() => withdraw.mutate()}
       onCancel={() => {
         withdraw.reset();
@@ -478,6 +479,7 @@ function InviteLibraries(props: { draft: Draft; libraries: Library[]; error?: st
 
 function InviteAge(props: { draft: Draft; systems: RatingSystem[]; error?: string; onChange: (change: Partial<Draft>) => void }) {
   const { t } = useTranslation(["users", "common", "limits"]);
+  const say = useSay();
   const { draft, systems } = props;
   const system = systems.find((s) => s.country === draft.country);
   return (
@@ -521,7 +523,12 @@ function InviteAge(props: { draft: Draft; systems: RatingSystem[]; error?: strin
           means={t("new.birthdayMeans")}
           above={() => false}
           main={null}
-          onChange={(value) => value.how === "birthday" && props.onChange({ month: value.month, year: value.year })}
+          onChange={(value, words) => {
+            if (value.how !== "birthday") return;
+            props.onChange({ month: value.month, year: value.year });
+            // A month still to come this year moves the year back: said, as nothing's saved yet.
+            if (words) say(t("new.yearMoved", { year: value.year, month: date(Date.UTC(2000, value.month - 1, 1), { month: "long", timeZone: "UTC" }) }));
+          }}
         />
       )}
       {props.error && (

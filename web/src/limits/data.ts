@@ -4,7 +4,7 @@
 // past the main profile's. Only administrators and an account's main
 // profile ever reach these: a child's profile never reads labels, limits
 // or a birthday.
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { api, call, type Me } from "../api";
 import { locale, t } from "../i18n";
 import type { components } from "../schema";
@@ -216,9 +216,9 @@ export function clampTo(own: Limits, top: Limits, systems: readonly RatingSystem
   return out;
 }
 
-/** The server's country (Settings → Server), where a rating's country starts: from who's signed in, already asked. */
+/** The server's country (Settings → Server), where a rating's country starts: from who's signed in, which the app has asked already, followed as it's asked again. */
 export function useServerCountry(): string | null {
-  return useQueryClient().getQueryData<Me>(["me"])?.server?.country ?? null;
+  return useQuery<Me>({ queryKey: ["me"], enabled: false }).data?.server?.country ?? null;
 }
 
 /** A rating as a choice: "12A: Suitable for 12 and over", in the server's words; "12A: 12 and over" where it gives none. */

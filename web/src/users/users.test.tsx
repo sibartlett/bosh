@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { limitsServer } from "../limits/testing";
 import { forgetShellShown } from "../shell/Shell";
-import { at, serve, start, type Handler } from "../testing";
+import { at, events, serve, start, type Handler } from "../testing";
 import { forgetLabelsOpened } from "../limits/Labels";
 import { i18n } from "../i18n";
 
@@ -444,6 +444,11 @@ test("an invitation's age limit can be a birthday, and the list says the month a
     const age = await screen.findByRole("group", { name: "Age limit" });
     await userEvent.click(within(age).getByLabelText("A birthday"));
     expect(screen.getByText(/The limit grows up with them/)).toBeTruthy();
+    // A month still to come this year moves the year back, and says so.
+    await userEvent.selectOptions(screen.getByLabelText("Year"), "2026");
+    await userEvent.selectOptions(screen.getByLabelText("Month"), "12");
+    expect((screen.getByLabelText("Year") as HTMLSelectElement).value).toBe("2025");
+    expect(await screen.findByText("The year moved to 2025, since December hasn't come yet this year.")).toBeTruthy();
     await userEvent.selectOptions(screen.getByLabelText("Month"), "3");
     await userEvent.selectOptions(screen.getByLabelText("Year"), "2017");
     await userEvent.click(screen.getByRole("button", { name: "Make the invitation" }));
@@ -487,6 +492,8 @@ test("withdrawing an invitation used meanwhile says so for the administrator, an
   await userEvent.click(within(dialog).getByRole("button", { name: "Withdraw it" }));
   expect(await within(dialog).findByText(/used before it could be withdrawn/)).toBeTruthy();
   expect(await screen.findByText("No invitation is waiting.")).toBeTruthy();
+  // Nothing's left to withdraw: only the way out.
+  expect(within(dialog).queryByRole("button", { name: "Withdraw it" })).toBeNull();
 });
 
 test("the copy line is worded as it's drawn, so a new language words it again (#206)", async () => {
@@ -516,4 +523,19 @@ test("the copy line is worded as it's drawn, so a new language words it again (#
   } finally {
     i18n.addResource("en", "users", "made.copied", before);
   }
+});
+
+test("Watching now follows playing as it starts and stops", async () => {
+  const stream = events();
+  let watching = 0;
+  signedIn({ "GET /api/v1/accounts": () => ({ status: 200, body: [simonA, { ...priyaA, watching }] }) }, ownerMe, [simonA, priyaA]);
+  start("/settings/users");
+  await screen.findByRole("list", { name: "Accounts" });
+  expect(screen.queryByText("Watching now")).toBeNull();
+  watching = 1;
+  stream.send("activity_session", {});
+  expect(await screen.findByText("Watching now")).toBeTruthy();
+  watching = 0;
+  stream.send("activity_session", {});
+  await waitFor(() => expect(screen.queryByText("Watching now")).toBeNull());
 });
