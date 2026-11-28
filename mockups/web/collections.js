@@ -14,6 +14,7 @@ const esc = escapeText;
 const isTV = () => document.documentElement.classList.contains('tv');
 const phone = () => matchMedia('(max-width:680px)').matches;
 const me = mock.profile;
+const limited = ['kids', 'theo'].includes(me.id); // as kids.js decides
 const P = {
   collection: 'M4 7V4h13 M7 10V7h13 M10 10h12v11H10z',
   playlist: 'M3 5h16 M3 10h12 M3 15h7 M14 13l6 4-6 4z',
@@ -153,12 +154,22 @@ const runtime = mins => { const h = Math.floor(mins / 60), m = mins % 60; return
 const kindsOf = specs => { const k = new Set(specs.map(s => entryInfo(s).kind)); return k.size === 1 ? { film: 'film', episode: 'episode', show: 'show' }[[...k][0]] : 'title'; };
 
 /* ---------- Covers ---------- */
+// Chosen artwork comes first (the mockup has none). A box set has TMDB's
+// poster, and one made by hand shows its first work's. A smart collection's
+// first poster changes, and is the first card under it anyway, so it gets a
+// drawn cover: its mark on one of the theme's dark fields, a person for one
+// that's different for each person.
+const tones = ['forest', 'deep', 'night', 'primary'];
+const toneOf = id => tones[[...id].reduce((t, ch) => t + ch.charCodeAt(0), 0) % tones.length];
 function coverArt(c, cls = '') {
-  const ids = allOf(c);
-  return `<span class="cover collection-cover ${cls}"><img src="${ids[0] || ''}.jpg" alt=""><span class="lettering" aria-hidden="true">${esc(c.name)}</span></span>`;
+  if (c.kind === 'smart') return `<span class="cover collection-cover drawn tone-${toneOf(c.id)} ${cls}">${ic(viewerRule(c) ? 'person' : 'rule', 'cl-cover-mark')}<span class="lettering" aria-hidden="true">${esc(c.name)}</span></span>`;
+  // Empty for this profile: the first it would hold.
+  const first = allOf(c)[0] || (c.pickAll?.() || []).filter(seen)[0];
+  return `<span class="cover collection-cover ${cls}">${first ? `<img src="${first}.jpg" alt="">` : ''}<span class="lettering" aria-hidden="true">${esc(c.name)}</span></span>`;
 }
 function mosaic(specs, cls = '') {
-  const arts = specs.slice(0, 4).map(s => entryInfo(s)).map(i => i.kind === 'episode' ? shows.find(x => x.id === i.id.split('/')[0]).poster : i.art);
+  // Each picture once: two episodes of one show give its poster once.
+  const arts = [...new Set(specs.map(s => entryInfo(s)).map(i => i.kind === 'episode' ? shows.find(x => x.id === i.id.split('/')[0]).poster : i.art))].slice(0, 4);
   if (!arts.length) return `<span class="pl-cover empty ${cls}" aria-hidden="true">${ic('playlist')}</span>`;
   if (arts.length < 4) return `<span class="pl-cover ${cls}" aria-hidden="true"><img src="${arts[0]}" alt=""></span>`;
   return `<span class="pl-cover four ${cls}" aria-hidden="true">${arts.map(a => `<img src="${a}" alt="">`).join('')}</span>`;
@@ -303,10 +314,14 @@ function groupWords(g, top) {
 }
 const SORTS = [['added', 'Date added, newest first'], ['released', 'Release date, newest first'], ['title', 'Title, A to Z'], ['audience', 'Audience rating, highest first'], ['custom', 'Their own order (box sets: release date)']];
 const LISTS = { movies: ['Movies', 'movie'], shows: ['Shows', 'show'], seasons: ['Seasons', 'season'], episodes: ['Episodes', 'episode'] };
-function ruleWords(rule) {
-  const w = groupWords(rule.where, true);
-  const sort = (SORTS.find(s => s[0] === rule.sort) || SORTS[0])[1].toLowerCase();
-  return `${rule.limit ? `The ${rule.limit} ` : ''}${LISTS[rule.list][0].toLowerCase()}${w ? ` where ${w}` : ''}, by ${sort}.`.replace(/^./, s => s.toUpperCase());
+// The rule as a lead and a short list, one line for each condition at the top:
+// "The first 20 movies, newest added first, where: · genre is … · …".
+const sortShort = { added: 'newest added first', released: 'newest released first', title: 'A to Z', audience: 'highest rated first' };
+function ruleHtml(rule) {
+  const top = rule.where, lines = top.items.map(n => n.items ? (n.items.length ? groupWords(n) : '') : condWords(n)).filter(Boolean);
+  const lead = `${rule.limit ? `The first ${rule.limit}` : 'All the'} ${LISTS[rule.list][0].toLowerCase()}, ${sortShort[rule.sort] || sortShort.added}`;
+  if (!lines.length) return `<span class="cl-rule-lead">${lead}.</span>`;
+  return `<span class="cl-rule-lead">${lead}, where${top.match === 'any' && lines.length > 1 ? ' any of these is true' : ''}:</span><ul class="cl-rule-list">${lines.map(l => `<li>${l}</li>`).join('')}</ul>`;
 }
 
 /* ---------- A collection's page ---------- */
@@ -318,7 +333,7 @@ function collectionHeader(c, ids) {
   const lib = libOf(c);
   // What only administrators read: where it comes from and what keeps it.
   const adminLine = !mock.admin ? '' : c.kind === 'smart'
-    ? `<div class="cl-source">${ic('rule')}<p><span class="cl-source-name">Updates itself</span> ${esc(ruleWords(c.rule))}${viewerRule(c) ? ' <span class="cl-viewer">' + ic('person', 'cl-icon tiny') + 'Different for each person</span>' : ''}</p></div>`
+    ? `<div class="cl-source">${ic('rule')}<div class="cl-source-body"><span class="cl-source-name">Updates itself${viewerRule(c) ? ' <span class="cl-viewer">' + ic('person', 'cl-icon tiny') + 'Different for each person</span>' : ''}</span>${ruleHtml(c.rule)}</div></div>`
     : c.kind === 'tmdb'
       ? `<div class="cl-source">${ic('box')}<p><span class="cl-source-name">A box set from TMDB</span> Bosh adds each film of the set as it arrives in ${esc(lib.name)}. To leave box sets to Kometa, turn off <a href="#settings/libraries/${lib.id}">Make collections from TMDB</a>.</p></div>`
       : c.from === 'kometa'
@@ -328,19 +343,20 @@ function collectionHeader(c, ids) {
           : '';
   // What a watcher reads when the collection is different for each person.
   const viewerLine = !mock.admin && viewerRule(c) ? `<p class="cl-for-you">${ic('person', 'cl-icon tiny')}Made for whoever is looking: it leaves out what you’ve watched.</p>` : '';
-  const actions = ids.length ? `<div class="cl-actions"><a class="action cl-play" href="#play/${ids[0]}/start" data-cl-play="${c.id}">${ic('play')}Play</a><a class="sheet-secondary cl-shuffle" href="#play/${ids[Math.floor(ids.length / 2)]}/start">${ic('shuffle')}Shuffle</a>${mock.admin ? collectionMore(c) : ''}</div>` : (mock.admin ? `<div class="cl-actions">${collectionMore(c)}</div>` : '');
+  const actions = ids.length ? `<div class="cl-actions"><a class="action cl-play" href="#play/${ids[0]}/start" data-cl-play="${c.id}">${ic('play')}Play</a><a class="sheet-secondary cl-shuffle" href="#play/${ids[Math.floor(ids.length / 2)]}/start">${ic('shuffle')}Shuffle</a>${mock.admin && !isTV() ? collectionMore(c) : ''}</div>` : (mock.admin && !isTV() ? `<div class="cl-actions">${collectionMore(c)}</div>` : '');
+
   return `<a class="back" href="#${lib.id}/collections">← ${poss(lib.name)} collections</a>
   <div class="cl-head">${coverArt(c, 'cl-head-art')}<div class="cl-head-text">
     <h1>${esc(c.name)}</h1>
-    <p class="cl-facts">${plural(ids.length, 'film')}${span ? ` <span aria-hidden="true">·</span> <span class="media-meta">${span}</span>` : ''}${mins ? ` <span aria-hidden="true">·</span> <span class="media-meta">${runtime(mins)}</span>` : ''}</p>
+    ${ids.length ? `<p class="cl-facts">${plural(ids.length, 'film')}${span ? ` <span aria-hidden="true">·</span> <span class="media-meta">${span}</span>` : ''}${mins ? ` <span aria-hidden="true">·</span> <span class="media-meta">${runtime(mins)}</span>` : ''}</p>` : ''}
     ${c.summary ? `<p class="cl-summary">${esc(c.summary)}</p>` : ''}${viewerLine}${adminLine}${actions}<p class="cl-note" role="status">${note ? note : ''}</p></div></div>`;
 }
 function collectionMore(c) {
   const lib = libOf(c), onHome = rows.home.includes(c.id), onLib = (rows[c.library] || []).includes(c.id);
   return `<button class="sheet-secondary sheet-more" popovertarget="cl-more">${ic('more')}More</button>
   <div class="flyout more-menu" id="cl-more" popover aria-label="More for ${esc(c.name)}"><div class="menu-top"><h2 class="menu-head">${esc(c.name)}</h2><button type="button" class="menu-done" popovertarget="cl-more" popovertargetaction="hide">Done</button></div>
-  <a href="#collection/${c.id}/edit">${ic('edit')}<span>Edit${c.kind === 'smart' ? ' the rule' : ''}<small>${c.kind === 'smart' ? 'Its name, category and rule' : c.kind === 'tmdb' ? 'Its name and category; TMDB keeps the films' : 'Its name, category and summary'}</small></span></a>
-  ${c.kind === 'manual' && c.sort === 'custom' ? `<button type="button" data-cl-order>${ic('grip')}<span>Change the order<small>Drag, or move one at a time</small></span></button>` : ''}
+  <a href="#collection/${c.id}/edit">${ic('edit')}<span>Edit${c.kind === 'smart' ? ' the rule' : ''}<small>${c.from === 'kometa' ? 'Kometa puts it back at its next run' : c.kind === 'smart' ? 'Its name, category and rule' : c.kind === 'tmdb' ? 'Its name and category; TMDB keeps the films' : 'Its name, category and summary'}</small></span></a>
+  ${c.kind === 'manual' && c.sort === 'custom' ? `<button type="button" data-cl-order>${ic('grip')}<span>Change the order<small>${c.from === 'kometa' ? 'Kometa puts it back at its next run' : 'Drag, or move one at a time'}</small></span></button>` : ''}
   <hr><p class="menu-head">Show as a row on</p>
   <button type="button" role="menuitemcheckbox" aria-checked="${onHome}" data-cl-pin="home">${ic(onHome ? 'check' : 'home')}<span>Home<small>${onHome ? `Row ${rows.home.indexOf(c.id) + 1} of ${rows.home.length}, for everyone` : 'For everyone, after My List'}</small></span></button>
   <button type="button" role="menuitemcheckbox" aria-checked="${onLib}" data-cl-pin="${c.library}">${ic(onLib ? 'check' : 'library')}<span>${poss(lib.name)} home<small>${onLib ? `Row ${rows[c.library].indexOf(c.id) + 1} of ${rows[c.library].length}` : 'In Recommended'}</small></span></button>
@@ -358,12 +374,12 @@ function collectionView(c) {
   let body;
   if (!ids.length) {
     body = viewerRule(c) && (c.pickAll?.() || []).filter(seen).length
-      ? emptyState('check', `You’ve watched everything in ${c.name}`, 'It fills again as new films arrive, or as you forget the old ones.', `<a href="#${c.library}">Browse ${esc(libOf(c).name)}</a>`)
+      ? emptyState('check', `You’ve watched everything in ${c.name}`, limited ? 'It fills again as new films arrive.' : 'It fills again as new films arrive, or as you forget the old ones.', `<a href="#${c.library}">Browse ${esc(libOf(c).name)}</a>`)
       : emptyState('rule', 'Nothing matches this rule yet', 'It fills by itself as films that match arrive. Or loosen the rule.', `<a href="#collection/${c.id}/edit">Edit the rule</a>`);
   } else if (editingOrder) {
     body = `<div class="adm cl-order-head"><p>Drag a film, or use its arrows. Changes save as you go, and everyone sees the new order.</p><button type="button" class="btn primary" data-cl-order-done>Done</button></div>${orderList(c.items.filter(seen).map(id => entryInfo(id)), { removable: true })}`;
   } else {
-    body = `<div class="tools cl-tools"><label>Sort <select data-cl-sort>${sortChoices.map(([k, l]) => `<option value="${k}"${k === sortKey ? ' selected' : ''}>${l}</option>`).join('')}</select></label><small>${plural(ids.length, 'film')}</small></div><div class="grid">${sorted.map(id => entry(film(id))).join('')}</div>`;
+    body = `<div class="tools cl-tools"><label>Sort <select data-cl-sort>${sortChoices.map(([k, l]) => `<option value="${k}"${k === sortKey ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div><div class="grid">${sorted.map(id => entry(film(id))).join('')}</div>`;
   }
   return collectionHeader(c, ids) + body;
 }
@@ -394,11 +410,11 @@ extraPages.collection = {
 };
 
 /* ---------- Reordering a list (a playlist, a collection by hand) ---------- */
-function orderList(items, { removable = true, playlist = null } = {}) {
+function orderList(items, { removable = true } = {}) {
   const touch = matchMedia('(pointer:coarse)').matches;
   return `<ol class="ord" data-ord>${items.map((it, i) => `<li class="ord-row${it.unavailable ? ' off' : ''}" data-entry="${esc(it.id)}" draggable="${!isTV() && !touch}">
     <span class="ord-grip" aria-hidden="true">${ic('grip')}</span><span class="ord-n" aria-hidden="true">${i + 1}</span>
-    <a class="ord-main" href="${it.play}${playlist ? '' : ''}" aria-label="Play ${esc(it.kind === 'episode' ? it.line + ', ' + it.title : it.title)}"><span class="ord-art${it.still ? ' still' : ''}"><img src="${it.art}" alt=""></span>
+    <a class="ord-main" href="${it.play}" aria-label="Play ${esc(it.kind === 'episode' ? it.line + ', ' + it.title : it.title)}"><span class="ord-art${it.still ? ' still' : ''}"><img src="${it.art}" alt=""></span>
       <span class="ord-text"><strong>${esc(it.title)}</strong><small>${esc(it.line)}${it.minutes ? ` · ${runtime(it.minutes)}` : ''}</small></span></a>
     <span class="ord-ctl"><button type="button" class="ord-btn" data-ord-move="-1" aria-label="Move ${esc(it.title)} up"${i === 0 ? ' aria-disabled="true"' : ''}>${ic('up')}</button><button type="button" class="ord-btn" data-ord-move="1" aria-label="Move ${esc(it.title)} down"${i === items.length - 1 ? ' aria-disabled="true"' : ''}>${ic('down')}</button>${removable ? `<button type="button" class="ord-btn" data-ord-remove aria-label="Remove ${esc(it.title)}">${ic('close')}</button>` : ''}</span>
     <button type="button" class="ord-btn ord-menu" data-ord-menu aria-expanded="false" aria-label="More for ${esc(it.title)}">${ic('more')}</button></li>`).join('')}</ol>`;
@@ -512,9 +528,9 @@ function drawPlaylist(p) {
   const more = isTV() ? '' : `<button class="sheet-secondary sheet-more" popovertarget="pl-more">${ic('more')}More</button>
     <div class="flyout more-menu" id="pl-more" popover aria-label="More for ${esc(p.name)}"><div class="menu-top"><h2 class="menu-head">${esc(p.name)}</h2><button type="button" class="menu-done" popovertarget="pl-more" popovertargetaction="hide">Done</button></div>
     <a href="#playlists/${p.id}/edit">${ic('edit')}<span>${p.kind === 'smart' ? 'Edit the rule<small>Its name and rule</small>' : 'Rename<small>Its name</small>'}</span></a>
-    ${p.kind === 'manual' ? `<button type="button" data-pl-tosmart>${ic('rule')}<span>Make it update itself<small>A rule picks what’s in it</small></span></button>` : ''}
+    ${p.kind === 'manual' ? `<button type="button" data-pl-tosmart>${ic('rule')}<span>Make it update itself<small>A rule picks what’s in it, in place of the titles you chose</small></span></button>` : ''}
     <hr><button type="button" data-pl-delete class="cl-danger">${ic('trash')}<span>Delete the playlist<small>Not what’s in it</small></span></button></div>`;
-  const rule = p.kind === 'smart' ? `<div class="cl-source">${ic('rule')}<p><span class="cl-source-name">Updates itself</span> ${esc(ruleWords(p.rule))}</p></div>` : '';
+  const rule = p.kind === 'smart' ? `<div class="cl-source">${ic('rule')}<div class="cl-source-body"><span class="cl-source-name">Updates itself</span>${ruleHtml(p.rule)}</div></div>` : '';
   const actions = items.length ? `<div class="cl-actions"><a class="action cl-play" href="${infos[0].play}">${ic('play')}Play</a>${items.length > 1 ? `<a class="sheet-secondary cl-shuffle" href="${infos[Math.min(2, infos.length - 1)].play}">${ic('shuffle')}Shuffle</a>` : ''}${more}</div>` : `<div class="cl-actions">${more}</div>`;
   const body = !items.length
     ? (p.kind === 'smart'
@@ -580,6 +596,18 @@ function evaluate(rule, as) {
   if (rule.limit) out = out.slice(0, rule.limit);
   return out;
 }
+// Conditions with nothing chosen yet: left out of the preview, named on their row when saving.
+function incomplete(where) {
+  const out = [];
+  const walk = (g, path) => g.items.forEach((n, i) => {
+    const at = [...path, i].join('.'); if (n.items) return walk(n, [...path, i]);
+    const [, label, type] = fieldDef(n.field);
+    if ((type === 'tag' || type === 'person') && !n.value?.length) out.push({ at, label, msg: `Choose ${type === 'person' ? 'a person' : `a ${label.toLowerCase()}`}, or remove this condition.` });
+    else if (['text', 'number', 'score'].includes(type) && (n.value === '' || n.value == null)) out.push({ at, label, msg: `Fill in ${label.toLowerCase()}, or remove this condition.` });
+  });
+  walk(where, []);
+  return out;
+}
 function editor({ what, item, library, parts }) {
   const isNew = !item;
   const wantRule = parts.includes('rule');
@@ -590,10 +618,12 @@ function editor({ what, item, library, parts }) {
       smart: wantRule || item?.kind === 'smart' || false,
       rule: JSON.parse(JSON.stringify(item?.rule || blankRule(lib?.id === 'shows' ? 'shows' : 'movies'))),
       home: item ? rows.home.includes(item.id) : false, libHome: item ? (rows[item.library] || []).includes(item.id) : false,
-      as: me.id, errors: {}, saveError: '',
+      as: me.id, errors: {}, saveError: '', newCatName: '',
     };
     if (flagged(parts, 'check')) { // the server's check, failed: a name it can't find
-      draft.rule.where.items.push(C('director', 'is', ['Chris Nolan'])); draft.errors.server = true;
+      draft.rule.where.items.push(C('director', 'is', ['Chris Nolan']));
+      draft.errors.server = String(draft.rule.where.items.length - 1);
+      draft.errors[draft.errors.server] = `No director named “Chris Nolan” is in ${lib?.name || 'your libraries'}.`;
     }
   }
   drawEditor({ what, item, lib, isNew });
@@ -612,20 +642,24 @@ function drawEditor({ what, item, lib, isNew }) {
       <label><input type="checkbox" data-d="home"${d.home ? ' checked' : ''}><span>Home<small>For everyone, after My List, in the order set from Home’s foot</small></span></label>
       <label><input type="checkbox" data-d="libHome"${d.libHome ? ' checked' : ''}><span>${poss(lib.name)} home<small>In Recommended, in the order set there</small></span></label></fieldset>` : '';
   const fields = `<div class="field"><label for="cl-name">Name</label><input id="cl-name" data-d="name" value="${esc(d.name)}" maxlength="100" autocomplete="off"${d.errors.name ? ' aria-invalid="true" aria-describedby="cl-name-err"' : ''}>${d.errors.name ? `<p class="field-error" id="cl-name-err">${A.svg('alert')}Give the ${label} a name.</p>` : ''}</div>
-    ${what === 'collection' ? `<div class="row"><div class="field grow"><label for="cl-cat">Category</label><select id="cl-cat" data-d="category">${[...new Set([...cats, d.category])].map(c => `<option${c === d.category ? ' selected' : ''}>${esc(c)}</option>`).join('')}<option value="__new">A new category…</option></select><p class="hint">Collections are grouped by it in Collections. Kometa’s label names it, unless you choose.</p></div></div>
+    ${what === 'collection' ? `<div class="row"><div class="field grow"><label for="cl-cat">Category</label><select id="cl-cat" data-d="category">${[...new Set([...cats, d.category])].filter(c => c !== '__new').map(c => `<option${c === d.category ? ' selected' : ''}>${esc(c)}</option>`).join('')}<option value="__new"${d.category === '__new' ? ' selected' : ''}>A new category…</option></select><p class="hint">Collections are grouped by it in Collections.${item?.from === 'kometa' ? ' Kometa’s label names it, unless you choose.' : ''}</p></div></div>
+    ${d.category === '__new' ? `<div class="field cl-newcat"><label for="cl-newcat">The new category’s name</label><input id="cl-newcat" data-d="newCatName" value="${esc(d.newCatName)}" maxlength="50" autocomplete="off"${d.errors.newCat ? ' aria-invalid="true" aria-describedby="cl-newcat-err"' : ''}>${d.errors.newCat ? `<p class="field-error" id="cl-newcat-err">${A.svg('alert')}Name the new category, or choose one above.</p>` : ''}</div>` : ''}
     <div class="field"><label for="cl-sum">Summary <span class="optional">(optional)</span></label><textarea id="cl-sum" data-d="summary" rows="2" maxlength="500">${esc(d.summary)}</textarea></div>` : ''}`;
   const count = d.smart ? evaluate(d.rule, d.as) : [];
   const listWord = LISTS[d.rule.list][1];
+  const waiting = d.smart ? incomplete(d.rule.where) : [];
+  const waitNote = waiting.length ? `<p class="cl-prev-wait">So far: ${[...new Set(waiting.map(x => x.label))].join(' and ')} ${waiting.length === 1 ? 'is' : 'are'} left out until chosen.</p>` : '';
   const preview = d.smart ? `<aside class="cl-preview" aria-labelledby="cl-prev-h">
       <h2 id="cl-prev-h">Preview</h2>
       <p class="cl-count" aria-live="polite"><b>${count.length}</b> ${count.length === 1 ? listWord : listWord + 's'}${usesViewer(d.rule.where) ? ` for ${esc(sampleProfiles[d.as]?.name || me.name)}` : ''}</p>
       ${usesViewer(d.rule.where) ? `<p class="cl-viewer-note">${ic('person', 'cl-icon tiny')}Part of the rule is about the person looking, so each person sees their own.</p>${what === 'collection' && mock.admin ? `<div class="field cl-as"><label for="cl-as">See it as</label><select id="cl-as" data-d="as">${Object.values(sampleProfiles).map(p => `<option value="${p.id}"${p.id === d.as ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>` : ''}` : ''}
-      <p class="cl-words">${esc(ruleWords(d.rule))}</p>
+      ${waitNote}<div class="cl-words">${ruleHtml(d.rule)}</div>
       <div class="cl-prev-art" aria-hidden="true">${count.slice(0, 8).map(id => `<img src="${id}.jpg" alt="">`).join('')}</div>
       ${count.length > 8 ? `<p class="cl-prev-more">and ${count.length - 8} more</p>` : ''}</aside>` : '';
   const builder = d.smart ? `<section class="cl-rule" aria-labelledby="cl-rule-h"><h2 id="cl-rule-h">The rule</h2>
+      <details class="cl-rule-sum"><summary><b>${count.length}</b> ${count.length === 1 ? listWord : listWord + 's'}${waiting.length ? ' so far' : ''} <span>· the rule in words</span></summary><div class="cl-words">${ruleHtml(d.rule)}</div>${waitNote}</details>
       <div class="row cl-rule-top"><div class="field"><label for="cl-list">It lists</label><select id="cl-list" data-d="list">${Object.entries(LISTS).filter(([k]) => what === 'playlist' || (lib?.id === 'shows' ? k !== 'movies' : k === 'movies')).map(([k, [l]]) => `<option value="${k}"${k === d.rule.list ? ' selected' : ''}>${l}</option>`).join('')}</select></div></div>
-      ${d.errors.server ? `<div class="notice problem" role="alert">${A.svg('alert')}<div><p><strong>Bosh couldn’t save the rule.</strong> No director named “Chris Nolan” is in ${esc(lib?.name || 'your libraries')}.</p><button type="button" class="btn secondary" data-cl-fix>Use Christopher Nolan</button></div></div>` : ''}
+      ${d.errors.server ? `<div class="notice problem" role="alert">${A.svg('alert')}<div><p><strong>Bosh couldn’t save the rule.</strong> No director named “Chris Nolan” is in ${esc(lib?.name || 'your libraries')}: <a href="#c-${d.errors.server}-f" data-cl-goto="c-${d.errors.server}-f">Director, condition ${Number(d.errors.server) + 1}</a>.</p><button type="button" class="btn secondary" data-cl-fix>Use Christopher Nolan</button></div></div>` : ''}
       ${group(d.rule.where, [], 0)}
       <div class="row cl-rule-foot"><div class="field grow"><label for="cl-sort">In order of</label><select id="cl-sort" data-d="sort">${SORTS.filter(s => s[0] !== 'custom').map(([k, l]) => `<option value="${k}"${k === d.rule.sort ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
         <div class="cl-limit"><label class="switch"><input type="checkbox" data-d="limitOn"${d.rule.limit ? ' checked' : ''}><span class="track"></span>Only the first</label>${d.rule.limit ? `<div class="field cl-limit-n"><label class="adm-sr" for="cl-limit">How many</label><input id="cl-limit" type="number" inputmode="numeric" min="1" max="1000" data-d="limit" value="${d.rule.limit}"><span>${listWord}s</span></div>` : ''}</div></div>
@@ -710,7 +744,9 @@ document.addEventListener('click', e => {
   if (rmc) { const at = rmc.dataset.cRemove ?? rmc.dataset.gRemove; const [p, i] = parentOf(at); p.items.splice(i, 1); delete draft.errors[at]; redrawEditor('.cl-rule h2'); say('Removed.'); return; }
   const tr = t.closest('[data-tag-remove]');
   if (tr) { const c = nodeAt(tr.dataset.at); c.value = c.value.filter(v => v !== tr.dataset.tagRemove); redrawEditor(`[data-c="tag"][data-at="${tr.dataset.at}"]`); return; }
-  if (t.closest('[data-cl-fix]')) { draft.errors.server = false; const c = draft.rule.where.items.find(n => n.field === 'director'); c.value = ['Christopher Nolan']; redrawEditor('.cl-rule h2'); say('Christopher Nolan it is.'); }
+  const go = t.closest('[data-cl-goto]');
+  if (go) { e.preventDefault(); const el = document.getElementById(go.dataset.clGoto); el?.scrollIntoView({ block: 'center' }); el?.focus(); return; }
+  if (t.closest('[data-cl-fix]')) { delete draft.errors[draft.errors.server]; draft.errors.server = false; const c = draft.rule.where.items.find(n => n.field === 'director'); c.value = ['Christopher Nolan']; redrawEditor('.cl-rule h2'); say('Christopher Nolan it is.'); }
 });
 document.addEventListener('change', e => {
   const t = e.target; if (!t.closest?.('.cl-editor')) return;
@@ -725,10 +761,9 @@ document.addEventListener('change', e => {
     else if (k === 'limitOn') d.rule.limit = t.checked ? 20 : 0;
     else if (k === 'limit') d.rule.limit = Math.max(1, Math.min(1000, Number(t.value) || 1));
     else if (k === 'as') d.as = t.value;
-    else if (k === 'category' && t.value === '__new') { const n = prompt('The new category’s name'); if (n && n.trim()) d.category = n.trim().slice(0, 50); }
     else d[k] = t.value;
-    if (['name', 'summary'].includes(k)) return;
-    redrawEditor(`[data-d="${k}"]`); return;
+    if (['name', 'summary', 'newCatName'].includes(k)) return;
+    redrawEditor(k === 'category' && t.value === '__new' ? '#cl-newcat' : `[data-d="${k}"]`); return;
   }
   const at = t.dataset.at; if (at === undefined) return;
   const c = nodeAt(at);
@@ -743,15 +778,15 @@ document.addEventListener('change', e => {
   delete d.errors[at];
   redrawEditor(t.dataset.c === 'tag' ? `[data-c="tag"][data-at="${at}"]` : `[data-c="${t.dataset.c}"][data-at="${at}"]`);
 });
-document.addEventListener('input', e => { const t = e.target; if (t.closest?.('.cl-editor') && ['name', 'summary'].includes(t.dataset.d)) draft[t.dataset.d] = t.value; });
+document.addEventListener('input', e => { const t = e.target; if (t.closest?.('.cl-editor') && ['name', 'summary', 'newCatName'].includes(t.dataset.d)) draft[t.dataset.d] = t.value; });
 document.addEventListener('submit', e => {
   const form = e.target.closest('.cl-editor'); if (!form) return;
   e.preventDefault();
   const d = draft; d.errors = {};
   if (!d.name.trim()) d.errors.name = true;
   // Conditions with nothing chosen are named on their row.
-  const walk = (g, path) => g.items.forEach((n, i) => { const at = [...path, i].join('.'); if (n.items) return walk(n, [...path, i]); const [, label, type] = fieldDef(n.field); if ((type === 'tag' || type === 'person') && !n.value?.length) d.errors[at] = `Choose ${type === 'person' ? 'a person' : `a ${label.toLowerCase()}`}, or remove this condition.`; else if (['text', 'number', 'score'].includes(type) && (n.value === '' || n.value == null)) d.errors[at] = `Fill in ${label.toLowerCase()}, or remove this condition.`; });
-  if (d.smart) walk(d.rule.where, []);
+  if (d.smart) incomplete(d.rule.where).forEach(x => { d.errors[x.at] = x.msg; });
+  if (d.category === '__new') { if (d.newCatName.trim()) d.category = d.newCatName.trim().slice(0, 50); else d.errors.newCat = true; }
   if (Object.keys(d.errors).length) {
     redrawEditor();
     const first = view.querySelector('[aria-invalid=true]'); first?.focus();
@@ -794,8 +829,8 @@ extraPages.rows = {
     const others = visible().filter(c => !rows[where].includes(c.id) && (where === 'home' || c.library === where));
     view.innerHTML = `<a class="back" href="${where === 'home' ? '#home' : `#${where}/recommended`}">← ${where === 'home' ? 'Home' : esc(lib.name)}</a>
     <div class="adm rows-page"><h1>${where === 'home' ? 'Home’s rows' : `Rows on ${poss(lib.name)} home`}</h1>
-    <p class="lede">The same for everyone, in this order. A row shows its first 30 titles that the person looking may watch, and a row left empty for someone isn’t shown to them.</p>
-    <ol class="rows-list">${fixed.map(([n, why]) => `<li class="rows-row fixed"><span class="rows-lock">${ic('lock', 'adm-icon')}</span><span class="rows-text"><strong>${n}</strong><small>${why} · always first</small></span></li>`).join('')}
+    <p class="lede">The same for everyone, in this order, after each person’s own rows. A row shows its first 30 titles that the person looking may watch, and a row left empty for someone isn’t shown to them.</p>
+    <ol class="rows-list">${fixed.map(([n, why]) => `<li class="rows-row fixed"><span class="rows-lock">${ic('lock', 'adm-icon')}</span><span class="rows-text"><strong>${n}</strong><small>${why}</small></span></li>`).join('')}
     ${list.map((c, i) => `<li class="rows-row" data-row="${c.id}">${coverArt(c, 'rows-art')}<span class="rows-text"><strong>${esc(where === 'home' ? rowName(c) : c.name)}</strong><small>${merged(c)}</small></span>
       <span class="rows-ctl"><button type="button" class="icon-btn" data-row-move="-1" aria-label="Move ${esc(c.name)} up"${i === 0 ? ' aria-disabled="true"' : ''}>${ic('up', 'adm-icon')}</button><button type="button" class="icon-btn" data-row-move="1" aria-label="Move ${esc(c.name)} down"${i === list.length - 1 ? ' aria-disabled="true"' : ''}>${ic('down', 'adm-icon')}</button><button type="button" class="btn quiet" data-row-remove aria-label="Take ${esc(c.name)} off ${where === 'home' ? 'Home' : 'this home'}">Take off</button></span></li>`).join('')}</ol>
     ${list.length ? '' : `<p class="hint">No rows of collections yet: ${where === 'home' ? 'Home shows only each person’s own rows.' : 'Recommended shows only Continue Watching.'}</p>`}
@@ -822,7 +857,7 @@ window.playlistMenuItems = (spec, what) => {
   if (!spec) return '';
   const ins = manual().filter(p => p.items.includes(spec));
   const cl = mock.admin && what === 'film' ? collections.filter(c => c.kind === 'manual' && libOf(c) && c.library === (accessibleLibraries.find(l => l.items?.some(f => f[0] === spec))?.id || 'library')) : [];
-  return `<button type="button" data-pl-pick="${esc(spec)}">${ic('playlist')}<span>Add to a playlist<small>${ins.length ? `In ${esc(ins[0].name)}${ins.length > 1 ? ` and ${ins.length - 1} more` : ''}` : 'Yours alone, in the order you choose'}</small></span></button>${cl.length ? `<button type="button" data-pl-pick="${esc(spec)}" data-pick-what="collection">${ic('collection')}<span>Add to a collection<small>For everyone · administrators</small></span></button>` : ''}`;
+  return `<button type="button" data-pl-pick="${esc(spec)}">${ic('playlist')}<span>Add to a playlist<small>${ins.length ? `In ${esc(ins[0].name)}${ins.length > 1 ? ` and ${ins.length - 1} more` : ''}` : 'Yours alone, in the order you choose'}</small></span></button>${cl.length ? `<button type="button" data-pl-pick="${esc(spec)}" data-pick-what="collection">${ic('collection')}<span>Add to a collection<small>Everyone sees it</small></span></button>` : ''}`;
 };
 function pickMenu() {
   let m = document.getElementById('pl-pick');
@@ -884,14 +919,17 @@ document.addEventListener('submit', e => {
 });
 
 /* ---------- A card's menu ---------- */
-// Every poster in a shelf or grid gets ⋯ at its corner, on hover and focus
-// (always, on a touch screen), opening what its page's More holds for it.
-// A TV has no card menus: OK opens the page, where More is.
+// Every poster in a shelf or grid gets ⋯ on its caption line, beside the
+// title, off the art and its badge corners: on hover and focus, and always on
+// a touch screen. It opens what its page's More holds for it. It isn't a tab
+// stop of its own (a grid would have twice as many); the context-menu key or
+// Shift+F10 on the card opens it, as a long-press does. A limited profile's
+// menu has no Mark as watched. A TV has none: OK opens the page, where More is.
 const baseEntry = entry;
 entry = function (f) {
   const html = baseEntry(f);
   if (!f || isTV() || !films.some(x => x[0] === f[0])) return html;
-  return `<div class="card">${html}<button type="button" class="card-more" data-card-more="${f[0]}" aria-label="More for ${esc(bareTitle(f[1], f[2]))}" title="More">${ic('more')}</button></div>`;
+  return `<div class="card">${html}<button type="button" class="card-more" data-card-more="${f[0]}" aria-label="More for ${esc(bareTitle(f[1], f[2]))}" title="More" tabindex="-1">${ic('more')}</button></div>`;
 };
 function cardMenu() {
   let m = document.getElementById('card-menu');
@@ -909,7 +947,7 @@ document.addEventListener('click', e => {
     <a href="#play/${id}/${watchState(id) === 'In progress' ? 'resume' : 'start'}">${ic('play')}<span>${watchState(id) === 'In progress' ? 'Resume' : 'Play'}</span></a>
     <button type="button" data-card-list="${id}" aria-pressed="${myList.has(id)}">${ic(myList.has(id) ? 'check' : 'plus')}<span>${myList.has(id) ? 'In My List<small>Choose to take it off</small>' : 'Add to My List'}</span></button>
     ${window.playlistMenuItems(id, 'film')}
-    <button type="button" data-card-watched="${id}">${ic(watched ? 'close' : 'check')}<span>${watched ? 'Mark as unwatched' : 'Mark as watched'}</span></button>`;
+    ${limited ? '' : `<button type="button" data-card-watched="${id}">${ic(watched ? 'close' : 'check')}<span>${watched ? 'Mark as unwatched' : 'Mark as watched'}</span></button>`}`;
   pickTrigger = b;
   m.showPopover();
   if (!phone()) { const r = b.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight; m.style.inset = 'auto'; m.style.left = Math.max(12, Math.min(r.right - w, innerWidth - w - 12)) + 'px'; m.style.top = (r.bottom + 6 + h < innerHeight ? r.bottom + 6 : Math.max(12, r.top - 6 - h)) + 'px'; } else m.style.cssText = '';

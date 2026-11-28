@@ -592,6 +592,24 @@ Kept per profile, on works, never on copies or files:
 - **Playlists**: ordered lists of works a person makes, mostly music; may
   hold works of several kinds; can be smart.
 - Both refer to works, so they keep working when copies change.
+- **Who makes them**: administrators make, edit, order, delete and put
+  on rows a library's collections (`manage`, as a Plex or Jellyfin tool
+  does); every profile makes, orders and deletes its own playlists,
+  smart ones included (`lists`). Nobody else edits a collection, and
+  nobody sees another profile's playlists.
+- **What a profile sees of one**: a collection is its library's, so a
+  profile sees it only where it sees that library, holding only the
+  works its limits let through. One left with nothing for the profile
+  isn't listed for it (in the Collections tab, search, a work's page, a
+  row), and its address answers as one that doesn't exist, as a hidden
+  work's does. A smart collection whose viewer conditions leave a
+  profile nothing (Top Unwatched, all watched) is listed and says so: it
+  isn't hidden by a limit.
+- **How one is made** (its rule, its source: TMDB, Kometa, a move from
+  Plex) is shown to administrators only; others read a collection's
+  name, summary and works, and, for a rule about the person looking,
+  that it's made for whoever is looking.
+
 
 ### Smart rules
 
@@ -616,6 +634,20 @@ listed, so its works follow the library:
 - Rules are kept as data (JSON, versioned), checked when saved, and
   evaluated by the same query code as listings, with the profile's limits
   applied as always.
+- **Labels** in a rule are for those who see labels: administrators and
+  an account's main profile ([accounts.md](accounts.md#limits)). Saving
+  a playlist rule with a label condition from any other profile answers
+  `400` naming the field, and the builder doesn't offer it.
+- **Checking** names what's wrong, so the editor can draw it on the
+  condition: a field or operator the kind doesn't have, a value missing,
+  a person or tag not found (with the nearest names this server has: "No
+  director named “Chris Nolan”; Christopher Nolan?"), more than eight
+  levels of groups.
+- **The count** for the editor's preview is the same evaluation, for the
+  profile asking, or for another profile an administrator names (as
+  What … sees does, [accounts.md](accounts.md#limits)), with the first
+  works.
+
 
 ## Home and rows
 
