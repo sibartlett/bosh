@@ -236,7 +236,7 @@ A cast is a playback session like any other
   ([live.md](live.md#tuning)): it joins a tuner or takes a free connection,
   and never takes one over. With none free it answers `conflict` with the
   connections in use; the person can take one over from the web client's
-  player and cast again.
+  player and cast again, which the player's Take over does in one step.
 - The device plays the live stream from its live edge, as H.264 and AAC,
   which every device takes. No pause or seek on the device; the pause
   buffer is the web client's.

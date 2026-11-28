@@ -62,7 +62,8 @@ const BQ = window.boshQueue = {
   // player, else the device Play goes to while it plays something.
   target() {
     if (window.boshPlayingHere?.()) return 'here';
-    if (typeof selectedDevice === 'number' && casts.has(selectedDevice)) return selectedDevice;
+    // A Live TV channel has no queue (live.js), playing or stopped.
+    if (typeof selectedDevice === 'number' && casts.has(selectedDevice) && !casts.get(selectedDevice).live) return selectedDevice;
     return null;
   },
   where(t) { return t === 'here' ? 'here' : `on ${devices[t][0]}`; },
@@ -267,7 +268,7 @@ document.addEventListener('click', e => {
   if (e.target.closest('[data-ep-done]')) { document.getElementById('ep-queue-menu')?.hidePopover(); return; }
   const trig = e.target.closest('[data-ep-queue]');
   // Playing stopped since the page was drawn: draw it again, without them.
-  if ((trig || e.target.closest('[data-queue-add]')) && BQ.target() === null) { e.target.closest('[popover]')?.hidePopover(); rerenderWork('Nothing’s playing now, so there’s no queue to add to.'); return; }
+  if ((trig || e.target.closest('[data-queue-add]')) && BQ.target() === null) { e.target.closest('[popover]')?.hidePopover(); rerenderWork(typeof selectedDevice === 'number' && casts.get(selectedDevice)?.live && !casts.get(selectedDevice).stopped ? `${devices[selectedDevice][0]} is playing Live TV, which has no queue.` : 'Nothing’s playing now, so there’s no queue to add to.'); return; }
   if (trig) {
     const m = epMenu(); epTrigger = trig;
     m.setAttribute('aria-label', trig.getAttribute('aria-label'));

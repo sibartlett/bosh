@@ -755,6 +755,16 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
   taken back sees why. Focus starts on Choose another channel, never on
   Take over. A small player's connection is listed like any other, with
   "in a small player" after its device, and can be taken over.
+- **Casting a channel** ([casting.md](casting.md#live-tv)): Watch goes
+  where Play goes, with a ▾ for just this time, and the live player has a
+  cast button that moves the channel to a device. While it plays there,
+  the player is that device's remote: channel up and down, Stop, volume
+  where the device has it, the guide and Record, and one line saying the
+  device has no pause or rewind, with Watch here. The cast menu lists the
+  channel under Now playing with channel up and down and Stop. A cast
+  refused for no free connection shows the player's card for that
+  device, whose Take over takes the connection and casts again; a cast
+  that stops says why. A TV's browser doesn't cast.
 - **Recording**: from a program, record this or the series, with padding
   and how many to keep; the recordings list; rules, their conflicts by
   priority, and what's coming; recorded programs play from their work's
