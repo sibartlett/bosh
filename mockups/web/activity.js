@@ -326,7 +326,7 @@
     const watching = live.filter(s => sees(s.profile)).map(s => `${esc(H.profiles[s.profile].name)} on ${esc(s.live.channel)}`);
     const recording = recs.filter(x => H.profiles[x.by] && sees(x.by)).map(({ c, p }) => `${esc(p.title)} on ${esc(c.num)} ${esc(c.name)}`);
     const anyInUse = live.length || recs.length;
-    const who = [watching.length ? `${listOf.format(watching)}.` : '', recording.length ? `Recording ${listOf.format(recording)}.` : '', anyInUse ? '' : 'No one is watching or recording.'].filter(Boolean).join(' ');
+    const who = [watching.length ? `${listOf.format(watching)}.` : '', recording.length ? `Recording ${listOf.format(recording)}.` : '', anyInUse ? (watching.length || recording.length ? '' : 'In use by accounts you don’t manage.') : 'No one is watching or recording.'].filter(Boolean).join(' ');
     return `<div class="srv-part">
         <p class="srv-label">Live TV connections <a href="#settings/live-tv">Providers</a></p>
         <ul class="meters">${L.PROVIDERS.map(p => { const n = inUse[p.id] || 0; return `<li><span class="m-name">${esc(p.name)}</span><span class="m-fig">${n} of ${p.limit}</span><span class="m-bar" role="meter" aria-label="${esc(p.name)}: connections in use" aria-valuemin="0" aria-valuemax="${p.limit}" aria-valuenow="${n}" aria-valuetext="${n} of ${p.limit}${p.reserve ? `, ${p.reserve} kept for this home` : ''}"><span style="width:${n / p.limit * 100}%"></span></span></li>`; }).join('')}</ul>

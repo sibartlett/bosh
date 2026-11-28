@@ -335,8 +335,11 @@
     const out = [];
     for (let d = 0; d < 7; d++) for (const c of CH) for (const p of programs(c, d)) {
       if (d === 0 && p.at + p.len < NOW) continue;
-      const r = ruleFor(p); if (!r || S.skipped[p.id] || movedOff(p)) continue;
-      out.push({ p, r, c, d, now: d === 0 && p.at <= NOW && NOW < p.at + p.len });
+      if (S.skipped[p.id] || movedOff(p)) continue;
+      // The program's own rule stays (a conflict is worked out from it); the viewer's made rule joins it where they can't see that one.
+      const own = p.rule ? ruleById(p.rule) : null, made = madeRuleOf(p), now = d === 0 && p.at <= NOW && NOW < p.at + p.len;
+      if (own) out.push({ p, r: own, c, d, now });
+      if (made && (!own || !seesRule(own))) out.push({ p, r: made, c, d, now });
     }
     // What Record was chosen on, as a rule of one: the profile's own. (Record series makes a rule.)
     for (const id of Object.keys(S.recording)) {
@@ -368,7 +371,7 @@
     recent: ['field1', 'world'],
     skipped: {}, fixed: null, flash: '',
     noProviders: false, guideOut: false,
-    recording: {}, // program id → 'program' | 'series', from the player and the detail
+    recording: {}, // program id → 'program', a one-off from the player and the detail (Record series makes a rule)
     focusProgram: null,
     // A large lineup (the mockup's control): 'off', 'chosen' or 'all'; the groups this profile pinned.
     big: 'off', pinned: [],
@@ -436,12 +439,14 @@
   // Record series (or a movie at any airing) on a program: a rule of the profile's own.
   function makeRule(p, kind, o = {}) {
     const w = p.work;
-    const had = ruleById(`r-made-${p.id}`); if (had) { delete S.recording[p.id]; return had; }
-    const r = { id: `r-made-${p.id}`, made: true, kind, title: w?.kind === 'episode' ? showOf(w.show)?.title || p.title : p.title,
+    // One made rule per profile and program: making it again takes the newer choices.
+    const id = `r-made-${mock.profile.id}-${p.id}`, had = ruleById(id);
+    const r = { id, made: true, kind, title: w?.kind === 'episode' ? showOf(w.show)?.title || p.title : p.title,
       work: w?.kind === 'episode' ? w.show : w?.kind === 'film' ? w.id : undefined, episodes: 'all', channel: 'any', before: 0, after: 2,
       keep: 'all', keepN: 5, priority: 'normal', by: mock.profile.id, library: w?.kind === 'film' ? 'Movies' : 'TV Shows', ...o };
-    RULES.push(r); delete S.recording[p.id];
-    return r;
+    if (had) Object.assign(had, r); else RULES.push(r);
+    delete S.recording[p.id];
+    return had || r;
   }
   const ruleOf = p => movedOff(p) ? null : S.fixed === 'airing' && p.id === 'pilot-3-late' ? ruleById('r-lasso') : ruleFor(p);
   const isRecorded = p => !!(S.recording[p.id] || (ruleOf(p) && seesRule(ruleOf(p))));
@@ -1641,7 +1646,7 @@
     if (sub === 'channels') { lastLive = '#live/channels'; view.innerHTML = channelsPage(); return; }
     if (sub === 'recordings') { if (!limits().record) { location.replace('#live'); return; } lastLive = location.hash; view.innerHTML = recordingsPage(a); S.flash = ''; return; }
     if (sub === 'rule') {
-      if (!view.querySelector('.lv-head')) view.innerHTML = recordingsPage('rules');
+      if (!view.querySelector('.lv-head')) { view.innerHTML = recordingsPage('rules'); S.flash = ''; }
       const [kind, pid] = a.startsWith('new-') ? ['program', a.slice(4)] : a.startsWith('series-') ? ['series', a.slice(7)] : [null, null];
       if (kind) {
         const p = progById(pid); if (!p) return;

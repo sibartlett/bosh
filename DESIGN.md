@@ -93,10 +93,11 @@ Rules:
 
 - Text meets 4.5:1 and controls 3:1 against what they sit on, in both
   modes and every theme. Every pair in the mockup was measured; measure a
-  new one. `muted` and `media-meta` pass on every surface, `tint`
-  included, even where the mockup doesn't draw them together yet: on
-  `tint`, Bosh's `muted` is 4.52:1 in light and 4.54:1 in dark (#9bac9f),
-  and `media-meta` 4.54:1 in light (#5c615c).
+  new one. Every text token is measured on every surface it can meet,
+  not only where the mockup draws them together. The closest on `tint`
+  in Bosh's palette: `muted` 4.52:1 in light and 4.54:1 in dark (#9bac9f),
+  `media-meta` 4.54:1 in light (#5c615c). `accent` on `tint` (4.12:1 in
+  light) doesn't pass yet and isn't drawn there.
 - `faint` is never text. `muted` is the faintest text.
 - `record` is a mark, never text alone and never a problem: a red dot
   always has words beside it ("Recording", "Records tonight at 9:00 PM").
