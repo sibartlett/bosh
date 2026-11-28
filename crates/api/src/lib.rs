@@ -349,6 +349,10 @@ impl Api {
         playback.set_autoplay(Arc::new(queue::Autoplay(self.state.accounts.clone())));
         let targets = self.state.targets.clone();
         playback.set_queue_listener(Arc::new(move |session| targets.session_changed(session)));
+        if let Some(tuning) = self.state.tuning.get() {
+            playback.set_other_streams(Arc::new(tuning.clone()));
+            tuning.set_plays(Arc::new(playback.clone()));
+        }
         // Set once, as the API is made.
         let _ = self.state.playback.set(playback);
         self
@@ -383,6 +387,14 @@ impl Api {
     /// Watching channels through `tuning`: without it, watching answers
     /// `unavailable`.
     pub fn with_tuning(self, tuning: live::tuning::Tuning) -> Self {
+        // A profile whose Live TV or groups are taken away stops watching,
+        // whether or not its player reports (accounts.md#limits).
+        tuning.set_allowed(Arc::new(live_tv::LiveAllowed(self.state.seer.clone())));
+        // Its channels count with its plays against its streams.
+        if let Some(playback) = self.state.playback.get() {
+            playback.set_other_streams(Arc::new(tuning.clone()));
+            tuning.set_plays(Arc::new(playback.clone()));
+        }
         // Set once, as the API is made.
         let _ = self.state.tuning.set(tuning);
         self

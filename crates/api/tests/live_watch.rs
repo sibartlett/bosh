@@ -1,7 +1,9 @@
 //! Watching Live TV through the API: a session started, its raw stream
 //! read, reported and stopped; a profile limited to its groups refused a
 //! channel outside them; No connection free, saying what holds each, and
-//! taking one over; Recently watched; and a provider's address never sent.
+//! taking one over; Recently watched; a profile's streams limit; a session
+//! ended once its profile's groups no longer have its channel; and a
+//! provider's address never sent.
 
 #![allow(clippy::unwrap_used)]
 
@@ -60,6 +62,7 @@ struct Server {
     api: Api,
     db: db::Db,
     base: String,
+    tuning: live::tuning::Tuning,
 }
 
 async fn server() -> Server {
@@ -115,7 +118,7 @@ async fn server() -> Server {
         live::tuning::Tuning::new(live.clone(), dir.path().join("cache/live"), None, live::tuning::Timings::default());
     let api = Api::new(context, db.clone(), accounts, catalog, connections, jobs, Arc::new(As))
         .with_live(live.clone())
-        .with_tuning(tuning);
+        .with_tuning(tuning.clone());
 
     // A provider of one connection.
     let connections = live.connections();
@@ -128,7 +131,7 @@ async fn server() -> Server {
     live.refresh(info.id).await.unwrap();
     let change = live::ProviderChange { connection_limit: Some(1), ..Default::default() };
     live.change_provider(info.id, change).await.unwrap();
-    Server { _dir: dir, api, db, base }
+    Server { _dir: dir, api, db, base, tuning }
 }
 
 impl Server {
@@ -306,4 +309,46 @@ async fn no_connection_free_says_what_holds_it_and_an_administrator_takes_it_ove
     assert_eq!(held["can_take_over"], false);
     let (status, refused) = s.watch("sam", &news, 1, Some(&held["connection"])).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+}
+
+#[tokio::test]
+async fn a_channel_counts_against_the_profiles_streams() {
+    let s = server().await;
+    let (cbeebies, news) = (s.channel("CBeebies").await, s.channel("News 24").await);
+    let limits = limits::ProfileLimits::new(Context::system(), s.db.clone());
+    limits.set(SAM.profile, limits::Limits { streams: 1, ..limits::Limits::default() }).await.unwrap();
+    let (status, watching) = s.watch("sam", &news, 1, None).await;
+    assert_eq!(status, StatusCode::CREATED, "{watching}");
+
+    // A second channel elsewhere is a second stream: refused, as a play is.
+    let (status, refused) = s.watch("sam", &cbeebies, 2, None).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{refused}");
+    assert_eq!(refused["code"], "limit_reached");
+    assert_eq!(refused["details"]["limit"], "streams");
+    assert_eq!(refused["details"]["sessions"], json!([watching["session"]]));
+    // On the same device it takes the first one's place.
+    let (status, changed) = s.watch("sam", &cbeebies, 1, None).await;
+    assert_eq!(status, StatusCode::CREATED, "{changed}");
+}
+
+#[tokio::test]
+async fn a_channel_no_longer_in_the_profiles_groups_ends_though_its_player_never_reports() {
+    let s = server().await;
+    let cbeebies = s.channel("CBeebies").await;
+    let (status, watching) = s.watch("kid", &cbeebies, 2, None).await;
+    assert_eq!(status, StatusCode::CREATED, "{watching}");
+    assert_eq!(s.tuning.end_revoked().await, 0, "it may watch it");
+
+    let (_, groups) = s.json("owner", Method::GET, "/api/v1/live/groups", None).await;
+    let news = groups["items"].as_array().unwrap().iter().find(|g| g["name"] == "News").unwrap()["id"].clone();
+    let limits = limits::ProfileLimits::new(Context::system(), s.db.clone());
+    let only_news = limits::Limits {
+        live_groups: Some(vec![news.as_str().unwrap().parse().unwrap()]),
+        ..limits::Limits::default()
+    };
+    limits.set(KID.profile, only_news).await.unwrap();
+    assert_eq!(s.tuning.end_revoked().await, 1);
+    let (status, ended) = s.report("kid", &watching["session"]).await;
+    assert_eq!(status, StatusCode::GONE);
+    assert_eq!(ended["details"]["reason"], "not_allowed");
 }

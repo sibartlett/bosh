@@ -19,7 +19,9 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use context::{Context, ManualClock, SystemRandom};
 use integrations::{Connections, Registry, Role, SecretKey};
-use live::tuning::{Delivery, EndReason, Gone, Plays, Report, Timings, TuneError, Tuning, Viewer, Watch, Watching};
+use live::tuning::{
+    Allowed, Delivery, EndReason, Gone, Plays, Report, Timings, TuneError, Tuning, Viewer, Watch, Watching,
+};
 use live::{Filter, Live, ProviderChange, Seeing};
 use live_api::ts::{self, fake};
 use playback::{Client, PlayState};
@@ -33,6 +35,8 @@ enum Mode {
     Fail,
     /// Sends a second's worth, then nothing.
     Stall,
+    /// Answers, then sends nothing.
+    Hang,
 }
 
 #[derive(Default)]
@@ -77,7 +81,7 @@ async fn stream(State(feeds): State<Shared>, Path(name): Path<String>) -> Respon
     let mode = feeds.modes.lock().unwrap().get(&key).copied().unwrap_or(Mode::Play);
     match mode {
         Mode::Fail => return StatusCode::NOT_FOUND.into_response(),
-        Mode::Play | Mode::Stall => {}
+        Mode::Play | Mode::Stall | Mode::Hang => {}
     }
     let open = feeds.open.lock().unwrap().entry(key).or_default().clone();
     open.fetch_add(1, Ordering::SeqCst);
@@ -90,7 +94,7 @@ async fn stream(State(feeds): State<Shared>, Path(name): Path<String>) -> Respon
             if failed {
                 return None;
             }
-            if mode == Mode::Stall && n >= 10 {
+            if (mode == Mode::Stall && n >= 10) || mode == Mode::Hang {
                 std::future::pending::<()>().await;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
@@ -222,6 +226,7 @@ fn watch(who: &Viewer, channel: Uuid, device: u128) -> Watch {
         plays: Plays { ts: true, video: vec!["h264".into()], audio: vec!["aac".into()], max_height: Some(1080) },
         take_over: None,
         replaces: None,
+        streams: None,
     }
 }
 
@@ -698,4 +703,163 @@ fn id3(pts: u64) -> Vec<u8> {
     tag.extend_from_slice(&[0, 0, 0, u8::try_from(frame.len()).unwrap(), 0, 0]);
     tag.extend_from_slice(&frame);
     tag
+}
+
+#[tokio::test]
+async fn a_session_counts_against_its_profiles_streams_with_its_plays() {
+    let s = setup().await;
+    let p = s.provider("a", &[("News", "news.uk"), ("Films", "films.uk")]).await;
+    s.limit(p, 3, 0).await;
+    let (news, films) = (s.channel("News").await, s.channel("Films").await);
+    let sam = viewer(1, false, "Sam");
+    let limited =
+        |device: u128, channel: Uuid, most: usize| Watch { streams: Some(most), ..watch(&sam, channel, device) };
+    // A film plays on device 9, read as each session starts.
+    let film = Uuid::from_u128(900);
+    s.tuning.set_plays(Arc::new(Films(vec![(sam.profile, Uuid::from_u128(9), film)])));
+    let first = s.tuning.watch(limited(1, news, 3)).await.unwrap();
+
+    // A channel and a film are two: a third is refused, naming them.
+    let Err(TuneError::StreamsLimit(holding)) = s.tuning.watch(limited(2, films, 2)).await else {
+        panic!("over the limit")
+    };
+    assert_eq!(holding, vec![first.session, film]);
+    assert!(s.tuning.stream(&first.key, None).is_ok(), "what plays goes on");
+    assert_eq!(s.tuning.tuners(), 1, "no tuner started for it");
+    // Asked before anything ends for it, the same.
+    assert!(
+        matches!(s.tuning.fits(sam.profile, Uuid::from_u128(2), 2), Err(TuneError::StreamsLimit(h)) if h.len() == 2)
+    );
+    assert!(s.tuning.fits(sam.profile, Uuid::from_u128(9), 2).is_ok(), "the film on the device ends");
+    // The film on the device it starts on doesn't count: it ends.
+    s.tuning.watch(limited(9, films, 2)).await.unwrap();
+
+    // The channel on the device it starts on doesn't count: it ends.
+    let changed = s.tuning.watch(limited(1, films, 3)).await.unwrap();
+    // Nor does the session it replaces, nor that one while it goes on.
+    let moved = s.tuning.watch(Watch { replaces: Some(changed.session), ..limited(2, news, 3) }).await.unwrap();
+    assert_eq!(s.tuning.sessions_of(sam.profile).len(), 3, "the one replaced goes on");
+
+    // What playback counts: the sessions but the one on the device and the
+    // one giving way.
+    assert_eq!(
+        s.tuning.streams_of(sam.profile, Uuid::from_u128(2)),
+        vec![
+            s.tuning
+                .sessions_of(sam.profile)
+                .into_iter()
+                .find(|id| *id != moved.session && *id != changed.session)
+                .unwrap()
+        ]
+    );
+    assert_eq!(s.tuning.streams_of(sam.profile, Uuid::from_u128(3)).len(), 2);
+    assert!(s.tuning.streams_of(Uuid::from_u128(5), Uuid::from_u128(3)).is_empty());
+}
+
+/// Plays, as the test sets them: each with its device.
+struct Films(Vec<(Uuid, Uuid, Uuid)>);
+
+impl playback::OtherStreams for Films {
+    fn streams_of(&self, profile: Uuid, device: Uuid) -> Vec<Uuid> {
+        self.0.iter().filter(|(p, d, _)| *p == profile && *d != device).map(|(.., s)| *s).collect()
+    }
+}
+
+/// What each profile sees of Live TV, as the test sets it.
+#[derive(Default)]
+struct Access(Mutex<HashMap<Uuid, Result<Option<Seeing>, String>>>);
+
+impl Allowed for Access {
+    fn seeing<'a>(
+        &'a self,
+        profile: Uuid,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Option<Seeing>, String>> + Send + 'a>> {
+        let now = self.0.lock().unwrap().get(&profile).cloned().unwrap_or(Ok(Some(Seeing { profile, groups: None })));
+        Box::pin(std::future::ready(now))
+    }
+}
+
+#[tokio::test]
+async fn a_session_its_profile_may_no_longer_watch_ends_though_its_player_never_reports() {
+    let s = setup().await;
+    let p = s.provider("a", &[("News", "news.uk")]).await;
+    s.limit(p, 2, 0).await;
+    let news = s.channel("News").await;
+    let (sam, kid) = (viewer(1, false, "Sam"), viewer(2, false, "Kid"));
+    assert_eq!(s.tuning.end_revoked().await, 0, "none without the profiles' access");
+    let access = Arc::new(Access::default());
+    s.tuning.set_allowed(access.clone());
+    let sams = s.watch(&sam, news, 1).await.unwrap();
+    let kids = s.watch(&kid, news, 2).await.unwrap();
+    // Read, never reported.
+    let _reading = s.tuning.stream(&sams.key, None).unwrap();
+    assert_eq!(s.tuning.end_revoked().await, 0, "both allowed");
+
+    // Unreadable, it goes on: a limit that can't be read isn't revoked.
+    access.0.lock().unwrap().insert(sam.profile, Err("the database is busy".into()));
+    assert_eq!(s.tuning.end_revoked().await, 0);
+    // Live TV turned off for Sam: Sam's ends, the kid's goes on.
+    access.0.lock().unwrap().insert(sam.profile, Ok(None));
+    assert_eq!(s.tuning.end_revoked().await, 1);
+    assert!(matches!(s.tuning.stream(&sams.key, None), Err(Gone::Ended(EndReason::NotAllowed))));
+    assert!(s.tuning.state_of(kid.profile, kids.session).is_ok());
+    // The channel's group no longer the kid's.
+    access.0.lock().unwrap().insert(kid.profile, Ok(Some(Seeing { profile: kid.profile, groups: Some(Vec::new()) })));
+    assert_eq!(s.tuning.end_revoked().await, 1);
+    assert!(matches!(s.tuning.state_of(kid.profile, kids.session), Err(Gone::Ended(EndReason::NotAllowed))));
+}
+
+#[tokio::test]
+async fn a_tuner_failing_over_never_takes_the_connection_a_background_retry_holds() {
+    let s = setup().await;
+    let a = s.provider("a", &[("News", "news.uk")]).await;
+    let b = s.provider("b", &[("News Two", "news.uk")]).await;
+    s.limit(a, 1, 0).await;
+    s.limit(b, 1, 0).await;
+    let news = s.channel("News").await;
+    let sam = viewer(1, false, "Sam");
+    // Both offline, then the first plays again.
+    s.mode("News", Mode::Fail);
+    s.mode("NewsTwo", Mode::Fail);
+    assert!(matches!(s.watch(&sam, news, 1).await, Err(TuneError::Offline)));
+    s.mode("News", Mode::Play);
+    let watching = s.watch(&sam, news, 1).await.unwrap();
+    assert_eq!(s.open("News"), 1);
+
+    // The second's feed is tried again in the background, holding its
+    // provider's one connection while it waits for bytes.
+    s.mode("NewsTwo", Mode::Hang);
+    let asked = s.asked("NewsTwo");
+    let retrying = tokio::spawn({
+        let tuning = s.tuning.clone();
+        async move { tuning.retry_offline().await }
+    });
+    until("the retry holds it", || s.open("NewsTwo") == 1).await;
+    // The first fails meanwhile: there's no connection to move to.
+    s.mode("News", Mode::Fail);
+    until("offline", || {
+        matches!(s.tuning.state_of(sam.profile, watching.session), Err(Gone::Ended(EndReason::Offline)))
+    })
+    .await;
+    assert_eq!(s.asked("NewsTwo"), asked + 1, "only the retry asked it");
+    retrying.await.unwrap();
+    until("let go after", || s.open("NewsTwo") == 0).await;
+}
+
+#[tokio::test]
+async fn buffers_left_behind_are_taken_away_without_holding_the_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("live");
+    for n in 0..3 {
+        let left = cache.join(format!("left-{n}"));
+        std::fs::create_dir_all(&left).unwrap();
+        std::fs::write(left.join("0.ts"), vec![0u8; 4096]).unwrap();
+    }
+    std::fs::write(cache.join("stray"), b"x").unwrap();
+    let s = setup().await;
+    let _tuning = Tuning::new(s.live.clone(), cache.clone(), None, timings());
+    until("taken away", || std::fs::read_dir(&cache).unwrap().next().is_none()).await;
+    assert!(cache.is_dir(), "the folder itself stays");
+    // Nothing there, nothing to do.
+    let _again = Tuning::new(s.live.clone(), dir.path().join("none"), None, timings());
 }

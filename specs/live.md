@@ -16,8 +16,7 @@ their rules and the schedule ([web.md](web.md#live-tv)). To come: for phase 3,
 casting channels, recordings on the calendar and their notifications,
 Plex's recording rules moved in, and sharing with paired servers; Live
 TV through sources; and the gaps the sections below list as not yet,
-such as a live session counting toward the streams limit and recordings
-in Activity.
+such as recordings in Activity.
 Meets LIVE-1 to LIVE-6 in the [overview](overview.md#live-tv-live). Starts
 from Pley's Live TV (its `livetv` module and the Live TV part of its API
 doc), and changes how providers combine.
@@ -590,8 +589,19 @@ Wave 2 settled these:
   (`work.kind` is `live`, its title the program on now, `channel` beside
   it) and counts them in its totals; Stop with a message ends one with
   `reason: stopped`, `stopped_by` and `message`.
-- **Not yet:** a live session doesn't count toward the profile's streams
-  limit.
+- **Streams.** A live session counts toward its profile's streams limit
+  with its plays (accounts.md#limits): watching over it answers `429
+  limit_reached` (`details.limit`: `streams`, `sessions` those holding
+  it), as a play does, and a Jellyfin app is told on its socket. A play
+  counts the profile's live sessions the same way. What a new one ends
+  doesn't count: the channel or film on its device, and the session it
+  replaces.
+- **Access taken away.** Every 10 s each session is checked against its
+  profile's Live TV access and groups as they are now: one it may no
+  longer watch ends (`not_allowed`), whether or not its player reports.
+  Limits that can't be read leave sessions playing.
+- **Starting.** Buffers a stop left behind in `cache/live/` are taken away
+  in the background, so the server doesn't wait on them to start.
 
 ## Recordings
 

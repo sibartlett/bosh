@@ -366,7 +366,9 @@ impl Casting {
             )
         };
         let counted = |s: &Uuid| Some(*s) != replaces && !on_device.contains(s);
-        let streams = tuning.sessions_of(caster.profile).iter().filter(|s| counted(s)).count()
+        // A session giving way to another of the profile's is one stream.
+        let live = tuning.streams_of(caster.profile, Uuid::nil());
+        let streams = live.iter().filter(|s| counted(s)).count()
             + self
                 .inner
                 .playback
@@ -374,13 +376,16 @@ impl Casting {
                 .iter()
                 .filter(|p| p.profile == caster.profile && !on_device.contains(&p.id))
                 .count();
-        let moving =
-            tuning.sessions_of(caster.profile).iter().filter(|s| counted(s) && same_channel.contains(s)).count();
+        let moving = live.iter().filter(|s| counted(s) && same_channel.contains(s)).count();
         let moved_from = if streams < limit.streams {
             HashSet::new()
         } else if streams - moving < limit.streams {
             // As many as it takes to be within the limit, no more.
-            same_channel.into_iter().filter(|s| counted(s)).take(streams + 1 - limit.streams).collect()
+            same_channel
+                .into_iter()
+                .filter(|s| counted(s) && live.contains(s))
+                .take(streams + 1 - limit.streams)
+                .collect()
         } else {
             return Err(CastError::Failed("casting.failed.streamsInUse").into());
         };
@@ -412,6 +417,8 @@ impl Casting {
             plays: Plays { ts: false, video: vec!["h264".into()], audio: vec!["aac".into()], max_height: None },
             take_over: cast.take_over,
             replaces,
+            // Counted above, with what moves here.
+            streams: None,
         };
         // The device's own channel cast changing channel waits, should its
         // media or viewer end meanwhile, to see whether this one plays.
@@ -560,10 +567,19 @@ impl Casting {
             tuning.replaced(caster.profile, old);
         }
         if !moved_from.is_empty() {
-            let state = self.state();
+            // Its caster is told it moved, as a connection taken over by
+            // them on this device is told.
+            let moved = StopReason::TakenOver {
+                by: who.name.clone(),
+                you: true,
+                channel: channel.name.clone(),
+                on: Some(device.name.clone()),
+            };
+            let mut state = self.state();
             for session in &moved_from {
                 if let Some(live) = state.sessions.get(session) {
                     live.stop.cancel();
+                    state.moved.insert(*session, moved.clone());
                 }
             }
         }
@@ -925,9 +941,11 @@ impl ChannelFollowing {
                 let _ = tuning.leave(caster.profile, session, true);
                 None
             }
+            // Stopped as its channel moved to another device, its caster
+            // is told so; by its caster, or casting turned off, not.
             Over::Stopped => {
                 let _ = tuning.leave(caster.profile, session, true);
-                None
+                casting.state().moved.remove(&session)
             }
             Over::Left(reason, ended) => {
                 player.leave();
@@ -948,6 +966,7 @@ impl ChannelFollowing {
             let mut state = casting.state();
             state.sessions.remove(&session);
             state.changing.remove(&session);
+            state.moved.remove(&session);
             let key = device.key();
             if state.playing.get(&key).is_some_and(|(id, _)| *id == cast_id) {
                 state.playing.remove(&key);

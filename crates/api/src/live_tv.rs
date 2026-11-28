@@ -73,6 +73,24 @@ pub(crate) async fn seeing(state: &AppState, headers: &HeaderMap) -> Result<(Liv
     Ok((live, Seeing { profile: viewer.profile, groups: effective.live.groups }))
 }
 
+/// What a profile sees of Live TV now, as tuning checks its sessions
+/// against it: Live TV taken away, or a channel's group no longer its,
+/// ends them.
+pub(crate) struct LiveAllowed(pub(crate) limits::Seer);
+
+impl live::tuning::Allowed for LiveAllowed {
+    fn seeing<'a>(
+        &'a self,
+        profile: Uuid,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Option<Seeing>, String>> + Send + 'a>> {
+        Box::pin(async move {
+            // The household says whether it's an administrator now.
+            let effective = self.0.effective(profile, false).await.map_err(|err| err.to_string())?;
+            Ok(effective.live.watch.then_some(Seeing { profile, groups: effective.live.groups }))
+        })
+    }
+}
+
 macro_rules! take {
     ($e:expr) => {
         match $e {

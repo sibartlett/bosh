@@ -16,8 +16,10 @@ mod feeds;
 mod tuner;
 
 use std::collections::{HashMap, VecDeque};
+use std::future::Future;
 use std::net::IpAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -36,7 +38,7 @@ use feeds::FeedRow;
 pub use feeds::{ChannelRow, Now};
 use tuner::{Tuner, TunerState};
 
-use crate::Live;
+use crate::{Live, Seeing};
 
 /// How long tuning waits, and how often it tries.
 #[derive(Debug, Clone, Copy)]
@@ -61,6 +63,9 @@ pub struct Timings {
     pub retry_every: Duration,
     /// How long a provider's connection limit is kept.
     pub limit_for: Duration,
+    /// How often sessions are checked against their profiles' Live TV
+    /// access and groups ([`Tuning::set_allowed`]).
+    pub allowed_every: Duration,
 }
 
 impl Default for Timings {
@@ -75,6 +80,7 @@ impl Default for Timings {
             sweep_every: Duration::from_secs(1),
             retry_every: Duration::from_secs(600),
             limit_for: Duration::from_secs(60),
+            allowed_every: Duration::from_secs(10),
         }
     }
 }
@@ -129,6 +135,21 @@ pub struct Watch {
     /// its connection had to be let go for this one, it ends as this one
     /// starts: it can't go on.
     pub replaces: Option<Uuid>,
+    /// The profile's streams at once (accounts.md#limits), which this
+    /// session counts against with its other live sessions and its plays
+    /// ([`Tuning::set_plays`]); `None` where the caller counted them
+    /// itself, as a cast does.
+    pub streams: Option<usize>,
+}
+
+/// What a profile sees of Live TV now, for ending sessions it may no
+/// longer watch: the profiles' limits, but in tests.
+pub trait Allowed: Send + Sync + 'static {
+    /// `profile`'s groups now, as the household has its role now;
+    /// `Ok(None)` when it may no longer watch Live TV. An error leaves its
+    /// sessions playing: a limit that can't be read isn't one revoked.
+    fn seeing<'a>(&'a self, profile: Uuid)
+    -> Pin<Box<dyn Future<Output = Result<Option<Seeing>, String>> + Send + 'a>>;
 }
 
 /// How a session's channel is sent.
@@ -259,6 +280,10 @@ pub enum TuneError {
     Offline,
     #[error("no connection is free")]
     NoConnectionFree(Vec<Busy>),
+    /// The profile plays as many streams as its limit lets it: these, its
+    /// live sessions and plays.
+    #[error("the profile's streams are in use")]
+    StreamsLimit(Vec<Uuid>),
     /// The connection asked for can't be taken over by them.
     #[error("that connection can't be taken over")]
     NotYours,
@@ -322,6 +347,9 @@ struct Session {
     reported_behind: u64,
     /// The most lines its screen shows, for HLS made for it.
     max_height: Option<u32>,
+    /// The session of the profile's it takes the place of, while that
+    /// goes on ([`Watch::replaces`]).
+    replaces: Option<Uuid>,
 }
 
 struct State {
@@ -362,6 +390,11 @@ pub(crate) struct Inner {
     woken: Notify,
     /// Feeds that didn't play are being tried again.
     retrying: std::sync::atomic::AtomicBool,
+    /// Profiles' Live TV access now, checked every
+    /// [`Timings::allowed_every`].
+    allowed: std::sync::OnceLock<Arc<dyn Allowed>>,
+    /// Profiles' plays, counted with their sessions against their streams.
+    plays: std::sync::OnceLock<Arc<dyn playback::OtherStreams>>,
 }
 
 impl Tuning {
@@ -370,8 +403,8 @@ impl Tuning {
     pub fn new(live: Live, cache: PathBuf, transcoders: Option<Transcoders>, timings: Timings) -> Self {
         let context = live.0.context.clone();
         // Buffers a stop that didn't finish left behind, before any tuner
-        // starts: made as the server starts, before it listens.
-        let _ = std::fs::remove_dir_all(&cache);
+        // starts, which makes a folder of a new id beside them.
+        clear_left_behind(&cache);
         Self(Arc::new(Inner {
             live,
             context,
@@ -388,6 +421,8 @@ impl Tuning {
                 retrying: None,
             }),
             retrying: std::sync::atomic::AtomicBool::new(false),
+            allowed: std::sync::OnceLock::new(),
+            plays: std::sync::OnceLock::new(),
             starting: tokio::sync::Mutex::new(()),
             changes: broadcast::channel(256).0,
             endings: broadcast::channel(256).0,
@@ -399,6 +434,24 @@ impl Tuning {
         &self.0.live
     }
 
+    /// Checks sessions against their profiles' Live TV access and groups
+    /// through `allowed` every [`Timings::allowed_every`] from now on, so a
+    /// revoked one ends though its player never reports. Set once.
+    pub fn set_allowed(&self, allowed: Arc<dyn Allowed>) {
+        if self.0.allowed.set(allowed).is_err() {
+            tracing::warn!("tuning's Live TV access was set twice: the first stays");
+        }
+    }
+
+    /// Counts each profile's `plays` (films and episodes) with its sessions
+    /// against its streams, from now on: read as each session starts, in
+    /// one look with holding it. Set once; without it, sessions alone count.
+    pub fn set_plays(&self, plays: Arc<dyn playback::OtherStreams>) {
+        if self.0.plays.set(plays).is_err() {
+            tracing::warn!("tuning's plays were set twice: the first stay");
+        }
+    }
+
     /// A channel, as a session names it.
     pub async fn channel(&self, id: Uuid) -> Result<Option<ChannelRow>, TuneError> {
         Ok(self.0.live.channel_row(id).await?)
@@ -408,6 +461,10 @@ impl Tuning {
     pub async fn watch(&self, watch: Watch) -> Result<Watching, TuneError> {
         let inner = &self.0;
         let channel = inner.live.channel_row(watch.channel).await?.ok_or(TuneError::NotFound)?;
+        // Within the profile's streams, before anything ends for it.
+        if let Some(most) = watch.streams {
+            inner.check_streams(&inner.state(), &watch, most)?;
+        }
         // One thing at a time on a device: the channel it watched ends.
         inner.end_where(|s| s.viewer.profile == watch.viewer.profile && s.device == watch.device, &EndReason::Replaced);
         let (tuner, _joining) = inner.tuner_for(&watch, &channel).await?;
@@ -465,7 +522,7 @@ impl Tuning {
             key: key.clone(),
             viewer: watch.viewer.clone(),
             device: watch.device,
-            client: watch.client.bounded(),
+            client: watch.client.clone().bounded(),
             address: watch.address,
             small: watch.small,
             tuner: tuner.clone(),
@@ -478,8 +535,21 @@ impl Tuning {
             state: PlayState::Buffering,
             reported_behind: 0,
             max_height: watch.plays.max_height,
+            replaces: watch.replaces,
         };
-        inner.state().sessions.insert(id, session);
+        {
+            // Checked again in one look with holding it: two starting at
+            // once may both have passed.
+            let mut state = inner.state();
+            if let Some(most) = watch.streams
+                && let Err(err) = inner.check_streams(&state, &watch, most)
+            {
+                drop(state);
+                inner.linger_if_unwatched(&tuner);
+                return Err(err);
+            }
+            state.sessions.insert(id, session);
+        }
         if let Err(err) = inner.live.watched(watch.viewer.profile, channel.id).await {
             tracing::warn!("what was watched can't be kept: {err}");
         }
@@ -617,6 +687,57 @@ impl Tuning {
     /// `profile`'s sessions now.
     pub fn sessions_of(&self, profile: Uuid) -> Vec<Uuid> {
         self.0.state().sessions.values().filter(|s| s.viewer.profile == profile).map(|s| s.id).collect()
+    }
+
+    /// `profile`'s sessions as its streams count them, but the one on
+    /// `device`, which a film starting there ends, and one another of its
+    /// sessions takes the place of while that starts: what playback counts
+    /// with its plays, and a cast with its own.
+    pub fn streams_of(&self, profile: Uuid, device: Uuid) -> Vec<Uuid> {
+        self.0.streams_of(&self.0.state(), profile, device, None)
+    }
+
+    /// Whether one more session of `profile`'s on `device` fits its `most`
+    /// streams, its plays counted: for a caller that ends what plays on
+    /// the device before watching, so it ends nothing over the limit.
+    /// Watching checks again.
+    pub fn fits(&self, profile: Uuid, device: Uuid, most: usize) -> Result<(), TuneError> {
+        self.0.fits(&self.0.state(), profile, device, None, most)
+    }
+
+    /// Ends the sessions of channels their profiles may no longer watch:
+    /// Live TV turned off for them, or the channel's group no longer
+    /// theirs. Without [`Tuning::set_allowed`], none. How many ended.
+    pub async fn end_revoked(&self) -> usize {
+        let inner = &self.0;
+        let Some(allowed) = inner.allowed.get() else { return 0 };
+        let sessions: Vec<(Uuid, Uuid, Uuid)> =
+            inner.state().sessions.values().map(|s| (s.id, s.viewer.profile, s.tuner.channel.id)).collect();
+        // Each profile's, read once a pass; `Err` where it can't be.
+        let mut seeing: HashMap<Uuid, Result<Option<Seeing>, ()>> = HashMap::new();
+        let mut ended = 0;
+        for (id, profile, channel) in sessions {
+            if let std::collections::hash_map::Entry::Vacant(entry) = seeing.entry(profile) {
+                entry.insert(allowed.seeing(profile).await.map_err(|err| {
+                    tracing::warn!(%profile, "a profile's Live TV access can't be read: its sessions go on: {err}");
+                }));
+            }
+            let sees = match seeing.get(&profile) {
+                Some(Ok(Some(seeing))) => match inner.live.sees_channel(seeing, channel).await {
+                    Ok(sees) => sees,
+                    Err(err) => {
+                        tracing::warn!(%channel, "whether a channel is seen can't be read: its sessions go on: {err}");
+                        true
+                    }
+                },
+                Some(Ok(None)) => false,
+                Some(Err(())) | None => true,
+            };
+            if !sees && inner.end(id, EndReason::NotAllowed) {
+                ended += 1;
+            }
+        }
+        ended
     }
 
     /// A player's report: the session is seen.
@@ -841,14 +962,14 @@ impl Tuning {
             // As a tuner starting does, so no viewer's tuner meets the
             // connection this holds; a few seconds at most.
             let _starting = inner.starting.lock().await;
-            let busy = inner.state().tuners.values().any(|t| t.provider() == Some(provider_id));
-            if busy {
-                continue;
-            }
             let Some(provider) = inner.provider(provider_id) else { continue };
             // Counted as a connection held, so a tuner failing over doesn't
-            // take the provider for free meanwhile.
-            inner.state().retrying = Some(provider_id);
+            // take the provider for free meanwhile: claimed in one look with
+            // seeing no tuner on it, as failing over moves a tuner in one
+            // look with seeing no claim.
+            if !inner.claim_retry(provider_id) {
+                continue;
+            }
             // Let go however the try ends, a panic or a cancel among them.
             struct Held<'a>(&'a Inner);
             impl Drop for Held<'_> {
@@ -879,14 +1000,25 @@ impl Tuning {
     /// stops every tuner.
     pub async fn run(self, mut stopping: watch::Receiver<bool>) {
         let mut retrying: Option<tokio::task::JoinHandle<()>> = None;
+        let mut checking: Option<tokio::task::JoinHandle<()>> = None;
         let mut sweep = tokio::time::interval(self.0.timings.sweep_every);
         sweep.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut retry = tokio::time::interval(self.0.timings.retry_every);
         retry.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         retry.tick().await;
+        let mut allowed = tokio::time::interval(self.0.timings.allowed_every);
+        allowed.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        allowed.tick().await;
         loop {
             tokio::select! {
                 _ = sweep.tick() => self.sweep(),
+                // Apart, one at a time, so a slow read never holds the sweep.
+                _ = allowed.tick(), if checking.as_ref().is_none_or(tokio::task::JoinHandle::is_finished) => {
+                    let tuning = self.clone();
+                    checking = Some(tokio::spawn(async move {
+                        let _ = tuning.end_revoked().await;
+                    }));
+                }
                 // One at a time: a retry still under way is the one held.
                 _ = retry.tick(), if retrying.as_ref().is_none_or(tokio::task::JoinHandle::is_finished) => {
                     let tuning = self.clone();
@@ -901,6 +1033,10 @@ impl Tuning {
             retrying.abort();
             let _ = retrying.await;
         }
+        if let Some(checking) = checking {
+            checking.abort();
+            let _ = checking.await;
+        }
         self.stop_all().await;
     }
 
@@ -913,6 +1049,13 @@ impl Tuning {
         }
         let tuners: Vec<Arc<Tuner>> = inner.state().tuners.values().cloned().collect();
         futures_util::future::join_all(tuners.iter().map(|t| inner.halt(t))).await;
+    }
+}
+
+/// Live sessions count with plays against a profile's streams.
+impl playback::OtherStreams for Tuning {
+    fn streams_of(&self, profile: Uuid, device: Uuid) -> Vec<Uuid> {
+        Tuning::streams_of(self, profile, device)
     }
 }
 
@@ -1025,6 +1168,28 @@ impl Drop for Joining {
 /// The provider a limit is asked of.
 struct FeedProvider {
     provider: Uuid,
+}
+
+/// Takes away what a stop that didn't finish left in `cache`: the folders
+/// there now, in the background, so the server starts without waiting on a
+/// large buffer's files. A tuner started meanwhile has a folder of a new
+/// id, which isn't among them.
+fn clear_left_behind(cache: &Path) -> Option<std::thread::JoinHandle<()>> {
+    let left: Vec<PathBuf> = std::fs::read_dir(cache).ok()?.filter_map(|e| e.ok().map(|e| e.path())).collect();
+    if left.is_empty() {
+        return None;
+    }
+    let spawned = std::thread::Builder::new().name("live-cache".into()).spawn(move || {
+        for path in left {
+            let removed = if path.is_dir() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
+            if let Err(err) = removed
+                && err.kind() != std::io::ErrorKind::NotFound
+            {
+                tracing::warn!(path = %path.display(), "a pause buffer left behind can't be taken away: {err}");
+            }
+        }
+    });
+    spawned.inspect_err(|err| tracing::warn!("pause buffers left behind can't be taken away: {err}")).ok()
 }
 
 /// 256 random bits, as hex.
@@ -1180,39 +1345,100 @@ impl Inner {
         limit
     }
 
-    /// The tuners holding a provider's connections, and who holds each.
-    fn in_use(&self, provider: Uuid, except: Option<Uuid>) -> Holding {
-        self.in_use_but(provider, except, None)
-    }
-
-    /// As [`Inner::in_use`], with the session `replaced` not counted as
-    /// watching: a viewer changing channel lets its own connection go.
-    fn in_use_but(&self, provider: Uuid, except: Option<Uuid>, replaced: Option<Uuid>) -> Holding {
-        let state = self.state();
-        state
-            .tuners
-            .values()
-            .filter(|t| Some(t.id) != except && t.provider() == Some(provider))
-            .map(|t| {
-                let recording = state.recordings.contains_key(&t.id);
-                let watched = state.sessions.values().any(|s| s.tuner.id == t.id && Some(s.id) != replaced)
-                    || state.joining.contains_key(&t.id);
-                let holder = if recording { Holder::LocalRecording } else { Holder::LocalViewers };
-                (t.clone(), InUse { holder, idle: !recording && !watched })
-            })
-            .collect()
+    /// The tuners holding a provider's connections, and who holds each,
+    /// with the session `replaced` not counted as watching: a viewer
+    /// changing channel lets its own connection go.
+    fn in_use_but(&self, provider: Uuid, replaced: Option<Uuid>) -> Holding {
+        holding(&self.state(), provider, None, replaced)
     }
 
     /// What the rules see of a provider's connections: its tuners', and the
     /// one a background retry holds, last, which nothing takes.
     fn uses(&self, holding: &Holding, provider: Uuid) -> Vec<InUse> {
-        let mut uses: Vec<InUse> = holding.iter().map(|(_, u)| *u).collect();
-        if self.state().retrying == Some(provider) {
-            uses.push(InUse { holder: Holder::LocalRecording, idle: false });
-        }
-        uses
+        uses(&self.state(), holding, provider)
     }
 
+    /// Claims `provider`'s connection for a background retry, unless a
+    /// tuner holds one of its: in one look, so a tuner failing over to it
+    /// meanwhile is seen, or sees the claim.
+    fn claim_retry(&self, provider: Uuid) -> bool {
+        let mut state = self.state();
+        if state.tuners.values().any(|t| t.provider() == Some(provider)) {
+            return false;
+        }
+        state.retrying = Some(provider);
+        true
+    }
+
+    /// `profile`'s live sessions as its streams count them: but the one on
+    /// `device`, which what starts there ends, the one `replaces`, and one
+    /// another session of the profile's takes the place of, while that
+    /// starts (a cast changing channel: one stream).
+    fn streams_of(&self, state: &State, profile: Uuid, device: Uuid, replaces: Option<Uuid>) -> Vec<Uuid> {
+        let mine = || state.sessions.values().filter(|s| s.viewer.profile == profile);
+        let giving_way: Vec<Uuid> = mine().filter_map(|s| s.replaces).collect();
+        mine()
+            .filter(|s| s.device != device && Some(s.id) != replaces && !giving_way.contains(&s.id))
+            .map(|s| s.id)
+            .collect()
+    }
+
+    /// Whether one more session of `watch`'s fits its profile's `most`
+    /// streams, its plays read now.
+    fn check_streams(&self, state: &State, watch: &Watch, most: usize) -> Result<(), TuneError> {
+        self.fits(state, watch.viewer.profile, watch.device, watch.replaces, most)
+    }
+
+    /// Whether one more session of `profile`'s on `device`, taking the
+    /// place of `replaces`, fits its `most` streams, its plays read now.
+    fn fits(
+        &self,
+        state: &State,
+        profile: Uuid,
+        device: Uuid,
+        replaces: Option<Uuid>,
+        most: usize,
+    ) -> Result<(), TuneError> {
+        let mut holding = self.streams_of(state, profile, device, replaces);
+        if let Some(plays) = self.plays.get() {
+            holding.extend(plays.streams_of(profile, device));
+        }
+        if holding.len() >= most {
+            return Err(TuneError::StreamsLimit(holding));
+        }
+        Ok(())
+    }
+}
+
+/// The tuners holding a provider's connections, and who holds each: but
+/// the tuner `except`, and with the session `replaced` not counted as
+/// watching.
+fn holding(state: &State, provider: Uuid, except: Option<Uuid>, replaced: Option<Uuid>) -> Holding {
+    state
+        .tuners
+        .values()
+        .filter(|t| Some(t.id) != except && t.provider() == Some(provider))
+        .map(|t| {
+            let recording = state.recordings.contains_key(&t.id);
+            let watched = state.sessions.values().any(|s| s.tuner.id == t.id && Some(s.id) != replaced)
+                || state.joining.contains_key(&t.id);
+            let holder = if recording { Holder::LocalRecording } else { Holder::LocalViewers };
+            (t.clone(), InUse { holder, idle: !recording && !watched })
+        })
+        .collect()
+}
+
+/// What the rules see of a provider's connections: its tuners', and the one
+/// a background retry holds, last, which nothing takes.
+fn uses(state: &State, holding: &Holding, provider: Uuid) -> Vec<InUse> {
+    let mut uses: Vec<InUse> = holding.iter().map(|(_, u)| *u).collect();
+    if state.retrying == Some(provider) {
+        uses.push(InUse { holder: Holder::LocalRecording, idle: false });
+    }
+    uses
+}
+
+impl Inner {
     /// The connection taking it over would free, and who watches it.
     fn busy(&self, tuner: &Tuner, asking: &Viewer) -> Busy {
         let state = self.state();
@@ -1298,7 +1524,7 @@ impl Inner {
                 let state = self.state();
                 state.sessions.get(&old).is_some_and(|s| s.viewer.profile == w.viewer.profile).then_some(old)
             });
-            let in_use = self.in_use_but(feed.provider, None, replaced);
+            let in_use = self.in_use_but(feed.provider, replaced);
             let uses = self.uses(&in_use, feed.provider);
             let reserve = u32::try_from(feed.reserve.max(0)).unwrap_or(0);
             decisions.insert(feed.provider, (decide(claimant, limit, reserve, &uses), in_use));
@@ -1548,8 +1774,11 @@ impl Inner {
             let Some(provider) = self.provider(feed.provider) else { continue };
             let limit = self.limit_of(feed).await;
             let name = self.live.provider_name(feed.provider).await;
-            let in_use = self.uses(&self.in_use(feed.provider, Some(tuner.id)), feed.provider);
             let reserve = u32::try_from(feed.reserve.max(0)).unwrap_or(0);
+            // Decided and moved in one look, so a background retry's claim
+            // is seen, or sees the tuner on it.
+            let held = self.state();
+            let in_use = uses(&held, &holding(&held, feed.provider, Some(tuner.id), None), feed.provider);
             if decide(Holder::LocalViewers, limit, reserve, &in_use) == Decision::Free {
                 let mut state = tuner.state();
                 state.feed = index;

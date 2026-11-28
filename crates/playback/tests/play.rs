@@ -427,6 +427,38 @@ async fn a_profile_plays_three_streams_at_once() {
     assert!(s.playback.play(sam_on(PHONE), request).await.is_ok());
 }
 
+/// Live TV sessions, as the test sets them: each with its device.
+struct Channels(Vec<(Uuid, Uuid, Uuid)>);
+
+impl playback::OtherStreams for Channels {
+    fn streams_of(&self, profile: Uuid, device: Uuid) -> Vec<Uuid> {
+        self.0.iter().filter(|(p, d, _)| *p == profile && *d != device).map(|(.., s)| *s).collect()
+    }
+}
+
+#[tokio::test]
+async fn a_profiles_channels_count_with_its_plays() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let (news, films) = (Uuid::from_u128(800), Uuid::from_u128(801));
+    s.playback.set_other_streams(Arc::new(Channels(vec![
+        (SAM, Uuid::from_u128(101), news),
+        (SAM, Uuid::from_u128(102), films),
+        (ALEX, Uuid::from_u128(103), Uuid::from_u128(802)),
+    ])));
+    let played = s.play(sam_on(Uuid::from_u128(104)), plays_it_all()).await.unwrap();
+    // Two channels and a play are three: a fourth is refused, naming them.
+    let Err(PlayError::LimitReached { limit, sessions: holding }) = s.play(sam_on(PHONE), plays_it_all()).await else {
+        panic!("a fourth plays")
+    };
+    assert_eq!(limit, Limit::Streams);
+    assert_eq!(holding, vec![played.session, news, films]);
+    // The channel on the device it starts on doesn't count: it ends.
+    assert!(s.play(sam_on(Uuid::from_u128(101)), plays_it_all()).await.is_ok());
+    // What Live TV counts: the plays but the one on the device.
+    assert_eq!(s.playback.streams_of(SAM, Uuid::from_u128(101)).len(), 1);
+    assert_eq!(s.playback.streams_of(SAM, PHONE).len(), 2);
+}
+
 #[tokio::test]
 async fn the_server_converts_as_many_streams_as_the_transcoder_takes() {
     let s = setup(Some(Fake { max_jobs: 1, ..Fake::new(TOKEN) })).await;
