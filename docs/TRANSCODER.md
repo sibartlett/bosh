@@ -206,7 +206,7 @@ before using what it names:
 | Field | Meaning |
 |---|---|
 | `ffmpeg_available`, `ffprobe_available`, `ffmpeg_path`, `ffprobe_path`, `ffmpeg_version` | the binaries found |
-| `encoders` | video encoders that passed a test encode, best first; `main10` on HEVC ones that passed in 10 bits too |
+| `encoders` | video encoders that passed a test encode, best first; `main10` on HEVC ones that passed in 10 bits too; `max_size` (`[width, height]`, either way round) on those that stop short of 4K ([Rockchip](#rockchip)) |
 | `hwaccels` | decoding hwaccels `ffmpeg -hwaccels` reports |
 | `tonemappers` | working tone mappers, best first: `libplacebo`, `opencl`, `zscale` |
 | `dolby_vision` | Dolby Vision profile 5 renders with correct colors (needs libplacebo) |
@@ -444,7 +444,7 @@ variants, segment_format}`. See [How HLS jobs work](#how-hls-jobs-work).
 | `subtitle?` | `{stream_index?, external_path?}`: an embedded track or a subtitle file (`.srt`, `.ass`, `.sup`, …) to burn in |
 | `segment_seconds?` | segment length, 1 to 10 s (default 4) |
 | `start_ms?` | start transcoding here right away (playback start or resume) |
-| `deferred` | made without starting: the first process starts at the first segment asked for (a later part of a copy of several parts); off by default. An fMP4 job makes every rendition's init ahead, 2 s after it's made, one after the other, each by a process that stops once it's made unless the init or a segment is asked meanwhile, so a player that asks the init first starts FFmpeg only at the segment it then asks. A converted rendition's init holds the encoder, hardware session and preset of the time it's made, which every later process keeps: one made ahead is committed to only at the player's first request of the rendition, and only if a process starting then would make its video the same way; else it's forgotten, with what its process made, and made again then. Until then, checked every 15 s, one that a process starting then wouldn't make (the load moved the automatic preset, a hardware session was taken or freed) two checks in a row is made ahead again, at most 4 times a rendition, the stale one forgotten only once a slot is taken for it, and put back when the new one isn't made (its process failed or gave its slot up; one that can't start at all isn't tried again): a seek then still starts FFmpeg once. A process making an init ahead, the first time or again, may take the last slot or hardware session: a stream or live channel starting (or a stream's process restarting) stops it and takes the slot rather than be refused, when that lets it start. Its failing doesn't fail the job, count against the segment, give the hardware encoder up or turn OpenCL or Quick Sync's decoder off; the player's own process does. A first one that couldn't be made, or was stopped, isn't tried again |
+| `deferred` | made without starting: the first process starts at the first segment asked for (a later part of a copy of several parts); off by default. An fMP4 job makes every rendition's init ahead, 2 s after it's made, one after the other, each by a process that stops once it's made unless the init or a segment is asked meanwhile, so a player that asks the init first starts FFmpeg only at the segment it then asks. A converted rendition's init holds the encoder, hardware session and preset of the time it's made, which every later process keeps: one made ahead is committed to only at the player's first request of the rendition, and only if a process starting then would make its video the same way; else it's forgotten, with what its process made, and made again then. Until then, checked every 15 s, one that a process starting then wouldn't make (the load moved the automatic preset, a hardware session was taken or freed) two checks in a row is made ahead again, at most 4 times a rendition, the stale one forgotten only once a slot is taken for it, and put back when the new one isn't made (its process failed or gave its slot up; one that can't start at all isn't tried again): a seek then still starts FFmpeg once. A process making an init ahead, the first time or again, may take the last slot or hardware session: a stream or live channel starting (or a stream's process restarting for its player: a seek, a new bitrate) stops it and takes the slot rather than be refused, when that lets it start. The transcoder's own restarts (a new preset, the GPU's load, memory running short) take a slot free then, or leave the process to the stream's next request. Its failing doesn't fail the job, count against the segment, give the hardware encoder up or turn OpenCL or Quick Sync's decoder off; the player's own process does. A first one that couldn't be made, or was stopped, isn't tried again |
 | `options` | `TranscodeOptions` |
 | `variants` | lower renditions, highest first: `[{max_width?, max_height?, max_bitrate_kbps?}]` ([Renditions](#renditions)) |
 | `segment_format` | `ts` (default) or `fmp4` ([fMP4 segments](#fmp4-segments)); `JobCreated.segment_format` says what the job makes |
@@ -596,7 +596,9 @@ One input at a time; a second is `400`.
   (often 2 s) when copied. Segments older than `window_seconds` are deleted.
   The first playlist is answered once 2 s of media is made.
 - A transcode takes a transcode slot (`503 busy` when none is free); a copy
-  doesn't.
+  doesn't. One planned on a hardware encoder with every hardware session
+  in use (`max_hw_jobs`) is encoded with x264 instead (`503 busy` when
+  there's none).
 - The input ending, saying nothing for 20 s, or `DELETE` ends the channel. A
   channel nobody read anything of for 90 s is stopped.
 - `LiveStatus` gives `state` (`waiting`, `running`, `ended`, `failed`), the
@@ -919,7 +921,10 @@ the start-up test.
 
 - **Encoding.** `h264_rkmpp` and `hevc_rkmpp`, 8-bit only (kept HDR goes to
   x265), with `-flags:v +low_delay` so forced keyframes land on segment
-  boundaries. Tested at start-up into MPEG-TS and fMP4.
+  boundaries. Tested at start-up into MPEG-TS and fMP4, then at 3840×2160
+  and 1920×1080: the largest that passes, when 4K doesn't, is the
+  encoder's `max_size` (RK3568's stop at 1080p). Larger output, a job's
+  or a live channel's, goes to the software encoder.
 - **Zero-copy.** SDR without burned-in subtitles stays on the chip:
   `-init_hw_device rkmpp=rk -hwaccel rkmpp -hwaccel_device rk
   -hwaccel_output_format drm_prime`, then
@@ -936,14 +941,20 @@ the start-up test.
 - **Pixel shape.** MPP writes no sample aspect ratio, so `h264_metadata` or
   `hevc_metadata` writes the source's (`MediaStream.sample_aspect_ratio`).
   Video under 1920 pixels wide whose media info says none (probed before
-  probes read it) is probed again, where a metadata filter passed its
-  start-up test; `probe_version` stays 1, so the server's stored probes
-  aren't all read again for it.
-- **Failures.** An MPP decoder failing before the first segment hands
-  decoding to the CPU, not counted against the segment. A conversion
-  failing before its first frame retries once on the CPU.
+  probes read it) is probed again, for a job MPP encodes where the
+  output codec's metadata filter passed its start-up test (not one copied
+  or encoded in software); `probe_version` stays 1, so the server's stored
+  probes aren't all read again for it.
+- **Failures.** An MPP decoder failing before the first segment, FFmpeg
+  saying it was decoding that failed (a decoding error, the decoder or
+  `-hwaccel` not setting up, MPP's `errinfo` frame), hands decoding to the
+  CPU, not counted against the segment. Another failure (a read error, a
+  share slow to answer) leaves MPP decoding. A conversion failing before
+  its first frame retries once on the CPU.
 - A transcoder with Rockchip MPP needs a server that knows it: update the
-  server first.
+  server first. Servers from this one on read an `accel` they don't know
+  (`EncoderInfo.accel`, `hwaccel`) as `unknown` rather than refuse it; a
+  job asking for one encodes in software.
 
 #### AMF on Windows
 

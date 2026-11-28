@@ -455,6 +455,12 @@ pub enum HwAccel {
     /// Rockchip's video engines (RK3588, RK3568 and the like): MPP's
     /// decoders and encoders (`h264_rkmpp`), RGA's scaler (`scale_rkrga`).
     Rkmpp,
+    /// One this side doesn't know, from a newer server or transcoder: read
+    /// rather than refused, so that a transcoder updated before its server
+    /// still works with it (#306). Asked for, it's one this transcoder
+    /// hasn't: software encodes. Never sent.
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
@@ -570,6 +576,21 @@ pub struct EncoderInfo {
     /// mapping and runs faster at the same picture quality.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub low_power: bool,
+    /// The largest frame it encodes, width by height (either way round),
+    /// where its start-up test found it stops short of what jobs make:
+    /// Rockchip's encoders on RK3568 stop at 1080p. `None`: as large as
+    /// jobs make (#306).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_size: Option<(u32, u32)>,
+}
+
+impl EncoderInfo {
+    /// Whether it encodes `width`×`height` frames ([`EncoderInfo::max_size`]).
+    pub fn fits(&self, width: i64, height: i64) -> bool {
+        let Some((max_w, max_h)) = self.max_size else { return true };
+        let (long, short) = (width.max(height), width.min(height));
+        long <= i64::from(max_w.max(max_h)) && short <= i64::from(max_w.min(max_h))
+    }
 }
 
 /// A hardware pipeline that keeps frames in GPU memory from decode to encode.
@@ -1888,6 +1909,36 @@ pub struct ErrorBody {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An acceleration added after this side was built is read, not
+    /// refused: a transcoder newer than its server still says what it has
+    /// (#306).
+    #[test]
+    fn accelerations_unknown_here_are_read() {
+        assert_eq!(serde_json::from_str::<HwAccel>(r#""tpu""#).unwrap(), HwAccel::Unknown);
+        let encoder: EncoderInfo =
+            serde_json::from_str(r#"{"name":"h264_tpu","codec":"h264","hardware":true,"accel":"tpu"}"#).unwrap();
+        assert_eq!((encoder.accel, encoder.hardware), (HwAccel::Unknown, true));
+        let live: LiveRequest = serde_json::from_str(r#"{"hwaccel":"tpu"}"#).unwrap();
+        assert_eq!(live.hwaccel, HwAccel::Unknown);
+        // The ones known stay as they are.
+        assert_eq!(serde_json::from_str::<HwAccel>(r#""auto""#).unwrap(), HwAccel::Auto);
+        assert_eq!(serde_json::from_str::<HwAccel>(r#""none""#).unwrap(), HwAccel::None);
+    }
+
+    /// An encoder's largest size, either way round; none said, any size.
+    #[test]
+    fn encoders_fit_frames_up_to_their_largest_size() {
+        let json = r#"{"name":"h264_rkmpp","codec":"h264","hardware":true,"accel":"rkmpp","max_size":[1920,1080]}"#;
+        let rk3568: EncoderInfo = serde_json::from_str(json).unwrap();
+        assert_eq!(rk3568.max_size, Some((1920, 1080)));
+        assert_eq!(serde_json::to_string(&rk3568).unwrap(), json);
+        assert!(rk3568.fits(1920, 1080) && rk3568.fits(1080, 1920) && rk3568.fits(1280, 720));
+        assert!(!rk3568.fits(3840, 2160) && !rk3568.fits(2048, 1080) && !rk3568.fits(1920, 1200));
+        let rk3588 = EncoderInfo { max_size: None, ..rk3568 };
+        assert!(rk3588.fits(7680, 4320));
+        assert!(!serde_json::to_string(&rk3588).unwrap().contains("max_size"), "older servers read it as before");
+    }
 
     #[test]
     fn rockchip_is_rkmpp_on_the_wire() {

@@ -462,6 +462,31 @@ impl EncoderChoice {
     }
 }
 
+/// Whether FFmpeg's last lines say its decoder failed: a decoding error,
+/// the decoder that wouldn't open, the hardware decoder (`-hwaccel`) that
+/// wouldn't set up, or MPP's frame saying it couldn't decode one
+/// (`errinfo`). FFmpeg 7.1 and later name the decoder's own messages
+/// `[dec:…]`. A read error, a timeout or a crash says none of these.
+fn decoder_failed(lines: &[String]) -> bool {
+    const SAID: [&str; 4] = ["decod", "[dec:", "hwaccel", "errinfo"];
+    lines.iter().any(|line| {
+        let line = line.to_ascii_lowercase();
+        SAID.iter().any(|said| line.contains(said))
+    })
+}
+
+/// Whether `plan` encodes its video on Rockchip's encoder, which leaves
+/// the pixels' shape out of its stream, where FFmpeg has the bitstream
+/// filter that writes it in (`h264_metadata`, `hevc_metadata`).
+fn encodes_on_rkmpp(plan: &Plan, caps: &transcoder_api::Capabilities) -> bool {
+    let filter = |codec: VideoCodec| match codec {
+        VideoCodec::H264 => caps.h264_metadata,
+        VideoCodec::Hevc => caps.hevc_metadata,
+    };
+    plan.video.as_ref().is_some_and(|v| !v.copy && filter(v.codec))
+        && plan.encoder().is_some_and(|e| e.accel == transcoder_api::HwAccel::Rkmpp)
+}
+
 /// What the next process of a job encodes with, and at which automatic
 /// preset (`preset` asked for, `None` to choose one): `planned_hw` when the
 /// planned encoder is a hardware one, `stand_in` when a software encoder
@@ -945,20 +970,12 @@ impl JobManager {
         // Quick Sync's tone mapping does nothing without it (see
         // `Plan::quick_sync_could_tonemap`), so the first frames say now.
         let unknown = |v: &MediaStream| v.has_hdr10_base() && v.hdr10_metadata.is_none();
-        let media = if self.ff.caps.qsv_tonemap && !wants_copy && media.video().is_some_and(unknown) {
+        let mut media = if self.ff.caps.qsv_tonemap && !wants_copy && media.video().is_some_and(unknown) {
             Arc::new(self.with_hdr10_metadata(&input, &media).await)
         } else {
             media
         };
-        // Media info from before probes read the pixels' shape, which
-        // Rockchip's encoder leaves out of its stream and Bosh writes in.
-        // A remux asked for too: it is transcoded where it can't be made
-        // (no keyframe index yet, a turned picture, subtitles burned in).
-        let rockchip = req.video.is_some()
-            && (self.ff.caps.h264_metadata || self.ff.caps.hevc_metadata)
-            && self.ff.caps.encoders.iter().any(|e| e.hardware && e.accel == transcoder_api::HwAccel::Rkmpp);
-        let media = if rockchip { Arc::new(self.prober.with_sample_aspect(&input, &media, true).await) } else { media };
-        let probed = probing.elapsed();
+        let mut probed = probing.elapsed();
         let indexing = Instant::now();
         let keyframes = if wants_copy {
             let index = self.keyframes.get_or_read(&input).await;
@@ -970,8 +987,23 @@ impl JobManager {
             None
         };
         let indexed = indexing.elapsed();
-        let mut plan = Plan::build(&req, &media, &self.ff, keyframes.as_deref().map(Vec::as_slice))
-            .map_err(ApiError::BadRequest)?;
+        let build = |media: &MediaInfo| {
+            Plan::build(&req, media, &self.ff, keyframes.as_deref().map(Vec::as_slice)).map_err(ApiError::BadRequest)
+        };
+        let mut plan = build(&media)?;
+        // Media info from before probes read the pixels' shape, which
+        // Rockchip's encoder leaves out of its stream and Bosh writes in:
+        // read for a job that encodes there (its lower renditions encode as
+        // it does), not one copied or encoded in software (#306).
+        if encodes_on_rkmpp(&plan, &self.ff.caps) {
+            let probing = Instant::now();
+            let said = self.prober.with_sample_aspect(&input, &media, true).await;
+            probed += probing.elapsed();
+            if said != *media {
+                media = Arc::new(said);
+                plan = build(&media)?;
+            }
+        }
         // libplacebo shares the GPU with the jobs tone mapping on it now.
         plan.share_tonemapping(&self.ff.caps, &media, self.tonemapping_load());
 
@@ -1650,6 +1682,22 @@ impl JobManager {
         self.spawn(job, start, preset, slot)
     }
 
+    /// [`JobManager::spawn`] for a restart no player waits for (a new
+    /// preset, the GPU's load, memory running short): in a slot free now,
+    /// or not at all. It holds the job's process lock, which its player's
+    /// requests wait for, so it doesn't wait for an init made ahead to give
+    /// a slot up ([`Slots::take_yielding`], #212). The process it stopped
+    /// gave its own back; when another took that meanwhile, the job's next
+    /// request starts it.
+    fn restart(self: &Arc<Self>, job: &Arc<Job>, start: u32, preset: Option<usize>) -> ApiResult<Proc> {
+        let (want_hw, _) = self.wants_hw(job)?;
+        let slot = self
+            .slots
+            .take(want_hw)
+            .ok_or_else(|| ApiError::Busy(format!("all {} transcode slots are in use", self.limits.max_jobs)))?;
+        self.spawn(job, start, preset, slot)
+    }
+
     /// Whether `job`'s process starting now would want a hardware session
     /// (see [`JobManager::spawn`]), and whether it can't start without one;
     /// an error when it can't start at all.
@@ -1736,7 +1784,7 @@ impl JobManager {
             if let Some(old) = guard.take() {
                 old.stop().await;
             }
-            match self.start(&job, next, Some(to)).await {
+            match self.restart(&job, next, Some(to)) {
                 Ok(process) => *guard = Some(process),
                 Err(err) => tracing::warn!(job = %job.id, "could not restart at a new preset: {err:?}"),
             }
@@ -2027,7 +2075,7 @@ impl JobManager {
             if let Some(old) = guard.take() {
                 old.stop().await;
             }
-            match self.start(&job, next, preset).await {
+            match self.restart(&job, next, preset) {
                 Ok(process) => *guard = Some(process),
                 Err(err) => tracing::warn!(job = %job.id, "could not restart for the GPU's load: {err:?}"),
             }
@@ -2364,7 +2412,7 @@ impl JobManager {
                     self.spawn(&job, next, preset, slot)
                 })
             } else {
-                self.start(&job, next, preset).await
+                self.restart(&job, next, preset)
             };
             match started {
                 Ok(process) => *guard = Some(process),
@@ -2931,10 +2979,14 @@ impl Job {
                 // is the encoder's (below).
                 tracing::warn!(job = %self.id, "Quick Sync's decoder failed: FFmpeg's decoder takes the video");
                 rt.qsv_decode_failed = true;
-            } else if made_nothing && !rt.rkmpp_decode_failed && self.plan.decodes_on_rkmpp() {
-                // So is Rockchip's decoder, which has none either: the CPU
-                // decodes for the next process, which the job says as it
-                // says another GPU's decoder failing. A second failure is
+            } else if made_nothing && !rt.rkmpp_decode_failed && self.plan.decodes_on_rkmpp() && decoder_failed(&lines)
+            {
+                // So is Rockchip's decoder, which has none either, when
+                // FFmpeg says it was decoding that failed: the CPU decodes
+                // for the next process, which the job says as it says
+                // another GPU's decoder failing. Not for any other failure,
+                // a slow share's, which would leave the CPU decoding 4K
+                // HEVC for the rest of the job (#306). A second failure is
                 // the encoder's.
                 tracing::warn!(job = %self.id, "Rockchip's decoder failed: decoding on the CPU");
                 rt.rkmpp_decode_failed = true;
@@ -4221,6 +4273,7 @@ mod tests {
                     accel: transcoder_api::HwAccel::None,
                     main10: false,
                     low_power: false,
+                    max_size: None,
                 }],
                 ..Default::default()
             },
@@ -4277,6 +4330,7 @@ mod tests {
                     accel: transcoder_api::HwAccel::None,
                     main10: false,
                     low_power: false,
+                    max_size: None,
                 }],
                 ..Default::default()
             },
@@ -4556,6 +4610,36 @@ mod tests {
         jobs.remove(&job.id).await;
     }
 
+    /// A restart no player waits for takes a slot free now, or none: it
+    /// holds the job's process lock, and doesn't wait for an init made
+    /// ahead to give its slot up (#212). Needs FFmpeg on the PATH (skipped
+    /// otherwise).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn background_restarts_take_a_free_slot_or_none() {
+        if !crate::testing::has_encoder("libx264") {
+            return;
+        }
+        let dir = crate::testing::tempdir();
+        let (jobs, job) = deferred_conversion(dir.path()).await;
+        made_ahead(&job).await;
+        let (stream, ahead) = (job.rendition(0).unwrap(), job.rendition(1).unwrap());
+        ahead.forget_init();
+        let held = jobs.slots.take(false).unwrap();
+        *ahead.process.lock().await = Some(making_ahead_in(jobs.slots.take_ahead(false, &ahead).unwrap()));
+        let started = Instant::now();
+        assert!(matches!(jobs.restart(&stream, 50, None), Err(ApiError::Busy(_))));
+        assert!(started.elapsed() < YIELD_WAIT / 3, "at once");
+        assert!(jobs.slots.ahead.lock().iter().all(|a| !a.stop.is_cancelled()), "the init made ahead goes on");
+        assert!(ahead.process.lock().await.as_ref().is_some_and(Proc::running));
+        // A slot free: taken.
+        ahead.process.lock().await.take().unwrap().stop().await;
+        let restarted = jobs.restart(&stream, 50, None).unwrap();
+        assert!(restarted.running());
+        restarted.stop().await;
+        drop(held);
+        jobs.remove(&job.id).await;
+    }
+
     /// [`stale_init_made_ahead_again`] on the job's own rendition (#50).
     /// Needs FFmpeg on the PATH (skipped otherwise).
     #[tokio::test(flavor = "multi_thread")]
@@ -4765,6 +4849,7 @@ mod tests {
             accel,
             main10: false,
             low_power: false,
+            max_size: None,
         };
         let ff = Ffmpeg {
             ffmpeg: "ffmpeg".into(),
@@ -4857,6 +4942,7 @@ mod tests {
             accel: HwAccel::None,
             main10: false,
             low_power: false,
+            max_size: None,
         };
         let caps = transcoder_api::Capabilities {
             ffmpeg_available: true,
@@ -5282,6 +5368,7 @@ mod tests {
             accel: HwAccel::Nvenc,
             main10: false,
             low_power: false,
+            max_size: None,
         };
         let ff = Ffmpeg {
             ffmpeg: "ffmpeg".into(),
@@ -5330,6 +5417,7 @@ mod tests {
             accel: HwAccel::Qsv,
             main10: false,
             low_power: false,
+            max_size: None,
         };
         Ffmpeg {
             ffmpeg: dir.join("no-ffmpeg"),
@@ -5559,9 +5647,10 @@ mod tests {
     }
 
     /// Rockchip's decoder has no software fallback either: a process whose
-    /// frames came from it that fails before its first segment leaves the
-    /// video to the CPU, without counting against the segment, and the job
-    /// says the GPU's decoding failed. A second failure is the encoder's.
+    /// frames came from it that fails before its first segment, FFmpeg
+    /// saying it was decoding that failed, leaves the video to the CPU,
+    /// without counting against the segment, and the job says the GPU's
+    /// decoding failed. A second failure is the encoder's.
     #[tokio::test]
     async fn rockchip_decoder_failing_gives_way_to_the_cpu() {
         use transcoder_api::{Capabilities, GpuPipeline, HwAccel, StreamKind, VideoRequest};
@@ -5573,6 +5662,7 @@ mod tests {
             accel: HwAccel::Rkmpp,
             main10: false,
             low_power: false,
+            max_size: None,
         };
         let ff = Ffmpeg {
             ffmpeg: dir.path().join("no-ffmpeg"),
@@ -5611,9 +5701,27 @@ mod tests {
         assert_eq!(job.status().video.unwrap().decoder.as_deref(), Some("rkmpp"));
 
         let (tail, metrics) = (Mutex::new(VecDeque::new()), Metrics::default());
+        let said = |lines: &[&str]| *tail.lock() = lines.iter().map(|l| l.to_string()).collect();
         let started = |job: &Job| {
             job.runtime.lock().process = Some(ProcessStatus { start_segment: 1, hardware: true, ..Default::default() });
         };
+        // A failure that isn't the decoder's (a share slow to answer, a
+        // crash that says nothing) leaves it decoding (#306).
+        for lines in [&["[in#0 @ 0x5590] Error during demuxing: Input/output error"][..], &[]] {
+            said(lines);
+            started(&job);
+            job.on_exit(0, 2, 1, Ok(exit(1)), false, None, &tail, &metrics);
+            {
+                let rt = job.runtime.lock();
+                assert!(!rt.rkmpp_decode_failed && !rt.decoded_in_software, "{lines:?}");
+                assert_eq!(rt.failures.get(&1), Some(&1), "counted against the segment, as on other GPUs");
+            }
+            assert!(job.status().warnings.is_empty());
+            *job.runtime.lock() = Runtime::default();
+        }
+
+        // The decoder's.
+        said(&["[vist#0:0/hevc @ 0x5590] [dec:hevc_rkmpp @ 0x55a0] Decoding error: Invalid data found"]);
         started(&job);
         job.on_exit(0, 2, 1, Ok(exit(1)), false, None, &tail, &metrics);
         {
@@ -5636,6 +5744,85 @@ mod tests {
             assert_eq!(rt.failures.get(&1), Some(&1));
         }
         assert!(job.status().warnings.is_empty());
+    }
+
+    /// The pixels' shape is read again only for a job Rockchip's encoder
+    /// encodes, where FFmpeg writes it in: not one copied, encoded in
+    /// software, or in a codec without the filter (#306).
+    #[test]
+    fn only_jobs_rockchip_encodes_need_the_pixels_shape() {
+        use transcoder_api::{Capabilities, HwAccel, StreamKind, VideoMode, VideoRequest};
+        let encoder = |name: &str, codec: VideoCodec, accel: HwAccel| EncoderInfo {
+            name: name.into(),
+            codec,
+            hardware: accel != HwAccel::None,
+            accel,
+            main10: false,
+            low_power: false,
+            max_size: None,
+        };
+        let caps = Capabilities {
+            ffmpeg_available: true,
+            encoders: vec![
+                encoder("h264_rkmpp", VideoCodec::H264, HwAccel::Rkmpp),
+                encoder("libx264", VideoCodec::H264, HwAccel::None),
+                encoder("libx265", VideoCodec::Hevc, HwAccel::None),
+            ],
+            h264_metadata: true,
+            hevc_metadata: true,
+            ..Default::default()
+        };
+        let ff = Ffmpeg { ffmpeg: "ffmpeg".into(), ffprobe: "ffprobe".into(), caps, segment_times_relative: true };
+        let video = MediaStream {
+            kind: StreamKind::Video,
+            codec: "mpeg2video".into(),
+            width: Some(720),
+            height: Some(576),
+            frame_rate: Some(25.0),
+            ..Default::default()
+        };
+        let media = MediaInfo { duration_ms: Some(8_000), streams: vec![video], ..Default::default() };
+        let planned = |video: VideoRequest, hwaccel: HwAccel| {
+            let mut req = JobRequest { input: "/media/dvd.mkv".into(), video: Some(video), ..Default::default() };
+            req.options.hwaccel = hwaccel;
+            Plan::build(&req, &media, &ff, None).unwrap()
+        };
+        let h264 = VideoRequest { codec: VideoCodec::H264, ..Default::default() };
+        assert!(encodes_on_rkmpp(&planned(h264.clone(), HwAccel::Auto), &ff.caps));
+        assert!(!encodes_on_rkmpp(&planned(h264.clone(), HwAccel::None), &ff.caps), "x264");
+        let hevc = VideoRequest { codec: VideoCodec::Hevc, ..Default::default() };
+        assert!(!encodes_on_rkmpp(&planned(hevc, HwAccel::Auto), &ff.caps), "x265: no HEVC encoder on it");
+        let mut without = ff.caps.clone();
+        without.h264_metadata = false;
+        assert!(!encodes_on_rkmpp(&planned(h264.clone(), HwAccel::Auto), &without), "nothing would write it");
+        // H.264 copied as it is.
+        let mut avc = media.clone();
+        avc.streams[0].codec = "h264".into();
+        let req = JobRequest {
+            input: "/media/dvd.mkv".into(),
+            video: Some(VideoRequest { mode: VideoMode::Copy, ..h264 }),
+            ..Default::default()
+        };
+        let copied = Plan::build(&req, &avc, &ff, Some(&[0, 4_000])).unwrap();
+        assert!(copied.video.as_ref().is_some_and(|v| v.copy));
+        assert!(!encodes_on_rkmpp(&copied, &ff.caps), "copied");
+    }
+
+    /// What FFmpeg says when its decoder fails, and when something else
+    /// does.
+    #[test]
+    fn decoder_failures_are_told_from_others() {
+        let said = |line: &str| decoder_failed(&[line.to_owned()]);
+        assert!(said("[vist#0:0/hevc @ 0x1] [dec:hevc_rkmpp @ 0x2] Decoding error: Invalid data found"));
+        assert!(said("Error while decoding stream #0:0: Invalid data found when processing input"));
+        assert!(said("[hevc_rkmpp @ 0x2] Received a 'errinfo' frame"));
+        assert!(said("Failed setup for format drm_prime: hwaccel initialisation returned error."));
+        assert!(said("[vist#0:0/hevc @ 0x1] Error while opening decoder for input stream #0:0"));
+        assert!(!said("[in#0 @ 0x1] Error during demuxing: Input/output error"));
+        assert!(!said("file:/media/movie.mkv: Connection timed out"));
+        assert!(!said("[h264_rkmpp @ 0x3] Failed to init MPP context: -1"));
+        assert!(!said("[vost#0:0/h264_rkmpp @ 0x4] Error while opening encoder"));
+        assert!(!decoder_failed(&[]));
     }
 
     /// Quick Sync's own decoder has no software fallback: a process whose
@@ -6428,6 +6615,7 @@ mod tests {
             accel: HwAccel::None,
             main10: false,
             low_power: false,
+            max_size: None,
         };
         let caps = transcoder_api::Capabilities {
             ffmpeg_available: true,

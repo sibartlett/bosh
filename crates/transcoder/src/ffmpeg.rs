@@ -25,7 +25,7 @@ use crate::devices;
 use crate::util::{self, resolve_executable};
 
 /// Bump when detection logic changes so stale caches are ignored.
-const DETECTION_REVISION: u32 = 29;
+const DETECTION_REVISION: u32 = 30;
 
 pub struct Ffmpeg {
     pub ffmpeg: PathBuf,
@@ -196,7 +196,11 @@ impl Ffmpeg {
 fn encoder_names(caps: &Capabilities) -> String {
     caps.encoders
         .iter()
-        .map(|e| if e.main10 { format!("{} (main10)", e.name) } else { e.name.clone() })
+        .map(|e| match (e.main10, e.max_size) {
+            (_, Some((w, h))) => format!("{} (up to {w}×{h})", e.name),
+            (true, None) => format!("{} (main10)", e.name),
+            (false, None) => e.name.clone(),
+        })
         .collect::<Vec<_>>()
         .join(", ")
 }
@@ -291,6 +295,37 @@ fn leak(s: String) -> &'static str {
 /// transcodes that keep HDR encode it ([`crate::plan`]'s encoder arguments);
 /// `low_power`: Quick Sync's low-power mode, which older Intel GPUs lack.
 async fn test_encoder(ffmpeg: &Path, name: &str, accel: HwAccel, main10: bool, low_power: bool) -> bool {
+    test_encoder_at(ffmpeg, name, accel, main10, low_power, (320, 240)).await
+}
+
+/// The sizes Rockchip's encoders are tried at, largest first, after their
+/// small test passed ([`rkmpp_max_size`]).
+const RKMPP_SIZES: [(u32, u32); 2] = [(3840, 2160), (1920, 1080)];
+
+/// The largest frame Rockchip's encoder `name` encodes, which its SoC
+/// sets (RK3568's stop at 1080p, RK3588's go past 4K), when it's short of
+/// 4K: from [`RKMPP_SIZES`], else the small test's (#306). A job's output
+/// larger than that is encoded in software, rather than fail on the GPU
+/// twice first.
+async fn rkmpp_max_size(ffmpeg: &Path, name: &str) -> Option<(u32, u32)> {
+    for (i, size) in RKMPP_SIZES.into_iter().enumerate() {
+        if test_encoder_at(ffmpeg, name, HwAccel::Rkmpp, false, false, size).await {
+            return (i > 0).then_some(size);
+        }
+    }
+    Some((320, 240))
+}
+
+/// [`test_encoder`] at `size`, width by height.
+async fn test_encoder_at(
+    ffmpeg: &Path,
+    name: &str,
+    accel: HwAccel,
+    main10: bool,
+    low_power: bool,
+    size: (u32, u32),
+) -> bool {
+    let source = format!("color=black:s={}x{}:r=25:d=0.2", size.0, size.1);
     let mut args: Vec<&str> = vec!["-hide_banner", "-nostdin", "-loglevel", "error"];
     if accel == HwAccel::Vaapi {
         args.extend(["-vaapi_device", devices::vaapi_device()]);
@@ -300,7 +335,7 @@ async fn test_encoder(ffmpeg: &Path, name: &str, accel: HwAccel, main10: bool, l
     if accel == HwAccel::Qsv && crate::plan::QSV_ON_VAAPI {
         args.extend(qsv.iter().map(String::as_str));
     }
-    args.extend(["-f", "lavfi", "-i", "color=black:s=320x240:r=25:d=0.2", "-frames:v", "3"]);
+    args.extend(["-f", "lavfi", "-i", &source, "-frames:v", "3"]);
     match (accel, main10) {
         (HwAccel::Vaapi, false) => args.extend(["-vf", "format=nv12,hwupload"]),
         (HwAccel::Vaapi, true) => args.extend(["-vf", "format=p010,hwupload"]),
@@ -731,6 +766,7 @@ async fn detect_capabilities(ffmpeg: &Path, ffprobe: &Path) -> (Capabilities, bo
                 && *accel == HwAccel::Qsv
                 && test_encoder(ffmpeg, name, *accel, false, true).await
                 && (!main10 || test_encoder(ffmpeg, name, *accel, true, true).await);
+            let max_size = if ok && *accel == HwAccel::Rkmpp { rkmpp_max_size(ffmpeg, name).await } else { None };
             (
                 EncoderInfo {
                     name: (*name).to_owned(),
@@ -739,6 +775,7 @@ async fn detect_capabilities(ffmpeg: &Path, ffprobe: &Path) -> (Capabilities, bo
                     accel: *accel,
                     main10,
                     low_power,
+                    max_size,
                 },
                 ok,
             )
@@ -1401,6 +1438,31 @@ fn lists_option(help: &str, name: &str) -> bool {
 mod tests {
     use super::*;
 
+    /// A stand-in FFmpeg in `dir` that fails what `fails` (a shell
+    /// pattern) matches in its arguments.
+    #[cfg(unix)]
+    fn ffmpeg_failing(dir: &Path, fails: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.join(format!("ffmpeg-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::write(&path, format!("#!/bin/sh\ncase \"$*\" in\n  {fails}) exit 1 ;;\nesac\nexit 0\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    /// Rockchip's encoders are tried at 4K, then 1080p: the largest that
+    /// passes is theirs, none where 4K does (#306).
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn rockchip_encoders_say_the_largest_size_they_encode() {
+        let dir = crate::testing::tempdir();
+        let rk3588 = ffmpeg_failing(dir.path(), "*s=7680x4320*");
+        assert_eq!(rkmpp_max_size(&rk3588, "h264_rkmpp").await, None);
+        let rk3568 = ffmpeg_failing(dir.path(), "*s=3840x2160*");
+        assert_eq!(rkmpp_max_size(&rk3568, "h264_rkmpp").await, Some((1920, 1080)));
+        let small = ffmpeg_failing(dir.path(), "*s=3840x2160*|*s=1920x1080*");
+        assert_eq!(rkmpp_max_size(&small, "h264_rkmpp").await, Some((320, 240)));
+    }
+
     #[test]
     fn auto_picks_rockchip_and_main10_goes_to_the_cpu() {
         let encoder = |name: &str, codec: VideoCodec, accel: HwAccel, main10: bool| EncoderInfo {
@@ -1410,6 +1472,7 @@ mod tests {
             accel,
             main10,
             low_power: false,
+            max_size: None,
         };
         // As detection lists them: hardware first, Rockchip's HEVC 8-bit only.
         let ff = Ffmpeg {
@@ -1553,6 +1616,7 @@ mod tests {
             accel,
             main10: false,
             low_power: false,
+            max_size: None,
         }
     }
 
