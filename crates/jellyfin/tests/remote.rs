@@ -48,6 +48,8 @@ struct Server {
     alex: String,
     work: Uuid,
     library: Uuid,
+    db: db::Db,
+    limits: limits::ProfileLimits,
 }
 
 /// A server with two accounts and one movie, whose app sockets check their
@@ -127,7 +129,7 @@ async fn server() -> Server {
     let profile_limits = limits::ProfileLimits::new(context.clone(), db.clone());
     let api = Api::new(
         context.clone(),
-        db,
+        db.clone(),
         accounts.clone(),
         catalog.clone(),
         connections,
@@ -142,7 +144,7 @@ async fn server() -> Server {
         catalog,
         playback,
         None,
-        limits::Seer::new(profile_limits, Arc::new(accounts.clone())),
+        limits::Seer::new(profile_limits.clone(), Arc::new(accounts.clone())),
         &[5; 32],
         api.server_language(),
     )
@@ -169,6 +171,8 @@ async fn server() -> Server {
         alex: String::new(),
         work,
         library: library.library.id,
+        db: db.clone(),
+        limits: profile_limits,
     };
     server.alex = server.join("alex").await;
     server
@@ -886,6 +890,52 @@ async fn play_next_and_add_to_queue_reach_the_servers_queue_and_an_apps_own() {
     assert_eq!(answer.status(), StatusCode::NO_CONTENT);
     let queue = json(s.send(Method::GET, &format!("/api/v1/playback/{session}/queue"), None, &headers).await).await;
     assert!(queue["next"].as_array().unwrap().is_empty(), "{queue}");
+}
+
+#[tokio::test]
+async fn a_queued_title_the_profile_no_longer_sees_isnt_listed_in_its_session() {
+    let s = server().await;
+    let (token, _moonfin, _) = moonfin(&s).await;
+    let mut player = web_socket(&s, &s.sam).await;
+    let device = Uuid::from_u128(9);
+    let can = ["play", "pause", "seek", "tracks", "stop", "volume"];
+    say(&mut player, json!({ "type": "hello", "device": device, "tab": Uuid::from_u128(10), "can": can, "browser": "firefox", "system": "mac" }))
+        .await;
+    let announced = until(&mut player, |m| m["type"] == "announced").await;
+    let web = announced["id"].as_str().unwrap().replace('-', "");
+    let headers = [("cookie", s.sam.as_str()), ("x-requested-with", "web")];
+    let profile = json!({
+        "containers": ["mp4"], "video": [{ "codec": "h264" }], "audio_decode": ["aac"],
+        "hls": { "segments": ["ts", "fmp4"], "variants": true }, "seamless_switch": false,
+    });
+    let body = json!({ "work": s.work, "device": device, "profile": profile });
+    let played = s.send(Method::POST, "/api/v1/play", Some(body), &headers).await;
+    assert_eq!(played.status(), StatusCode::OK);
+    let uri = format!("/Sessions/{web}/Playing?playCommand=PlayLast&itemIds={}", s.id());
+    assert_eq!(s.app(MOONFIN, &token, Method::POST, &uri, None).await.status(), StatusCode::NO_CONTENT);
+    let listed = |sessions: &Value| {
+        let browser = sessions.as_array().unwrap().iter().find(|session| session["Id"] == web.as_str()).cloned();
+        browser.map(|b| b["NowPlayingQueue"].as_array().unwrap().len())
+    };
+    let sessions = json(s.app(MOONFIN, &token, Method::GET, "/Sessions", None).await).await;
+    assert_eq!(listed(&sessions), Some(2), "{sessions}");
+
+    // Sam's made a member, under an age limit the movie, unrated, is past.
+    let me = json(s.app(MOONFIN, &token, Method::GET, "/Users/Me", None).await).await;
+    let profile = Uuid::parse_str(me["Id"].as_str().unwrap()).unwrap();
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE profiles SET role = 3 WHERE id = ?1").bind(profile).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let kids = limits::Limits { age: Some(limits::AgeLimit::Age { age: 12 }), ..limits::Limits::default() };
+    s.limits.set(profile, kids).await.unwrap();
+
+    let sessions = json(s.app(MOONFIN, &token, Method::GET, "/Sessions", None).await).await;
+    assert!(!sessions.to_string().contains(&s.id()), "{sessions}");
+    // Still listed, playing no item, its queue empty.
+    let browser = sessions.as_array().unwrap().iter().find(|session| session["Id"] == web.as_str()).unwrap();
+    assert!(browser.get("NowPlayingItem").is_none(), "{browser}");
+    assert!(browser["PlayState"].get("PlaylistItemId").is_none(), "{browser}");
+    assert_eq!(browser["NowPlayingQueue"], json!([]), "{browser}");
 }
 
 #[tokio::test]

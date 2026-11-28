@@ -1,0 +1,109 @@
+//! Apps' searches of Live TV by name: capitals beyond ASCII match, as the
+//! search is written in lower case.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::sync::Arc;
+
+use axum::Router;
+use axum::extract::State;
+use axum::routing::get;
+use context::Context;
+use integrations::{Connections, Registry, Role, SecretKey};
+use live::{AppChannelQuery, Live, ProgramQuery, Seeing};
+use uuid::Uuid;
+
+/// The guide: a programme on each channel, from an hour on, as a refresh
+/// keeps only what's near.
+fn guide_text() -> String {
+    let at = |hours: i64| {
+        let now = jiff::Timestamp::try_from(Context::system().clock().now()).unwrap();
+        let time = now + jiff::SignedDuration::from_hours(hours);
+        time.strftime("%Y%m%d%H%M%S +0000").to_string()
+    };
+    let (one, two, three) = (at(1), at(2), at(3));
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<tv>
+<channel id="ecole.fr"><display-name>ÉCOLE TV</display-name></channel>
+<channel id="other.fr"><display-name>Other</display-name></channel>
+<programme start="{one}" stop="{two}" channel="ecole.fr"><title>ÉTÉ À PARIS</title></programme>
+<programme start="{two}" stop="{three}" channel="other.fr"><title>Winter</title></programme>
+</tv>"#
+    )
+}
+
+#[derive(Clone)]
+struct Served {
+    base: String,
+    guide: String,
+}
+
+async fn playlist(State(served): State<Served>) -> String {
+    let base = served.base;
+    format!(
+        "#EXTM3U url-tvg=\"{base}/guide.xml\"\n\
+         #EXTINF:-1 tvg-id=\"ecole.fr\" group-title=\"France\",ÉCOLE TV\n{base}/s/ecole.ts\n\
+         #EXTINF:-1 tvg-id=\"other.fr\" group-title=\"France\",Other\n{base}/s/other.ts\n"
+    )
+}
+
+async fn guide(State(served): State<Served>) -> ([(&'static str, &'static str); 1], String) {
+    ([("content-type", "application/xml")], served.guide)
+}
+
+#[tokio::test]
+async fn names_with_capitals_beyond_ascii_are_found_in_lower_case() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let app = Router::new()
+        .route("/list.m3u", get(playlist))
+        .route("/guide.xml", get(guide))
+        .with_state(Served { base: base.clone(), guide: guide_text() });
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let mut registry = Registry::new();
+    registry.register(Arc::new(live_m3u::M3u)).unwrap();
+    registry.register(Arc::new(live_xmltv::Xmltv)).unwrap();
+    let connections = Connections::new(
+        Context::system(),
+        db.clone(),
+        registry,
+        SecretKey::derive(&[3; 32]),
+        dir.path().join("cache"),
+    );
+    let live = Live::new(Context::system(), db, connections.clone());
+    let m3u = connections.registry().get("m3u").unwrap().clone();
+    let settings = serde_json::json!({ "address": format!("{base}/list.m3u") });
+    let info = connections.store().create(m3u.as_ref(), "IPTV", &[Role::LiveProvider], settings).await.unwrap();
+    connections.open(info.id).await.unwrap();
+    live.adopt().await.unwrap();
+    live.refresh(info.id).await.unwrap();
+    for guide in live.guides().await.unwrap() {
+        live.refresh_guide(guide.id).await.unwrap();
+    }
+    let seeing = Seeing { profile: Uuid::from_u128(1), groups: None };
+
+    let channels = |search: &str| AppChannelQuery { limit: 50, search: Some(search.to_owned()), ..Default::default() };
+    let found = live.app_channels(&seeing, &channels("école")).await.unwrap();
+    let names: Vec<&str> = found.items.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["ÉCOLE TV"]);
+    assert_eq!(found.total, 1);
+
+    let all = live.app_channels(&seeing, &AppChannelQuery { limit: 50, ..Default::default() }).await.unwrap();
+    let ids: Vec<Uuid> = all.items.iter().map(|c| c.id).collect();
+    assert_eq!(ids.len(), 2);
+    let programs = |search: &str| ProgramQuery {
+        channels: ids.clone(),
+        limit: 50,
+        search: Some(search.to_owned()),
+        ..ProgramQuery::default()
+    };
+    let found = live.app_programs(&seeing, &programs("été à")).await.unwrap();
+    let titles: Vec<&str> = found.items.iter().map(|p| p.title.as_str()).collect();
+    assert_eq!(titles, ["ÉTÉ À PARIS"]);
+    assert_eq!(found.total, 1);
+    assert!(live.app_programs(&seeing, &programs("hiver")).await.unwrap().items.is_empty());
+}

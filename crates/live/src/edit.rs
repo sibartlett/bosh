@@ -535,9 +535,16 @@ impl Live {
         .fetch_optional(&mut *tx)
         .await?
         .ok_or(LiveError::NotFound("feed"))?;
-        sqlx::query!("INSERT INTO live_channels (id, name, created) VALUES (?1, ?2, ?3)", id, name, now)
-            .execute(&mut *tx)
-            .await?;
+        let search_name = name.to_lowercase();
+        sqlx::query!(
+            "INSERT INTO live_channels (id, name, search_name, created) VALUES (?1, ?2, ?3, ?4)",
+            id,
+            name,
+            search_name,
+            now
+        )
+        .execute(&mut *tx)
+        .await?;
         sqlx::query!(
             "UPDATE live_feeds SET channel_id = ?3, pinned = ?4 WHERE provider = ?1 AND feed_id = ?2",
             provider,

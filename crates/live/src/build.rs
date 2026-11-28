@@ -444,6 +444,7 @@ impl Live {
             let (guide, guide_channel) = m.guide.clone().unzip();
             let shown = i64::from(m.shown);
             let offline = i64::from(m.offline);
+            let search_name = m.name.to_lowercase();
             if !existing.contains_key(&m.id) {
                 sqlx::query!("INSERT INTO live_channels (id, name, created) VALUES (?1, ?2, ?3)", m.id, m.name, now)
                     .execute(&mut *tx)
@@ -453,7 +454,8 @@ impl Live {
             sqlx::query!(
                 "UPDATE live_channels SET name = ?2, number = ?3, number_key = ?4, group_id = ?5,
                      logo_provider = ?6, logo_url = ?7, logo_hash = CASE WHEN ?8 THEN NULL ELSE logo_hash END,
-                     quality = ?9, guide = ?10, guide_channel = ?11, shown = ?12, offline = ?13, rank = ?14
+                     quality = ?9, guide = ?10, guide_channel = ?11, shown = ?12, offline = ?13, rank = ?14,
+                     search_name = ?15
                  WHERE id = ?1",
                 m.id,
                 m.name,
@@ -468,7 +470,8 @@ impl Live {
                 guide_channel,
                 shown,
                 offline,
-                rank
+                rank,
+                search_name
             )
             .execute(&mut *tx)
             .await?;

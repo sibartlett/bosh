@@ -222,12 +222,14 @@ impl Live {
             let (season, episode, year) = (p.season.map(i64::from), p.episode.map(i64::from), p.year.map(i64::from));
             let air_date = p.original_air_date.map(|d| d.to_string());
             let rating = p.ratings.first().map(|r| r.code.as_str());
+            let search_title = p.title.to_lowercase();
             written += sqlx::query!(
                 "INSERT INTO live_programs (guide, channel, start, stop, title, subtitle, description, categories,
-                     image, season, episode, year, series_id, episode_id, original_air_date, new, live, rating, seen)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
+                     image, season, episode, year, series_id, episode_id, original_air_date, new, live, rating, seen,
+                     search_title)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)
                  ON CONFLICT (guide, channel, start) DO UPDATE SET
-                     stop = excluded.stop, title = excluded.title, subtitle = excluded.subtitle,
+                     stop = excluded.stop, title = excluded.title, search_title = excluded.search_title, subtitle = excluded.subtitle,
                      description = excluded.description, categories = excluded.categories, image = excluded.image,
                      season = excluded.season, episode = excluded.episode, year = excluded.year,
                      series_id = excluded.series_id, episode_id = excluded.episode_id,
@@ -259,7 +261,8 @@ impl Live {
                 new,
                 live,
                 rating,
-                seen
+                seen,
+                search_title
             )
             .execute(&mut *tx)
             .await?

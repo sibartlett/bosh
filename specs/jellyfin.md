@@ -907,8 +907,11 @@ so people get it without installing anything:
   as it does with Jellyfin. An episode is `Type` `Episode`, with
   `SeriesName`, `ParentIndexNumber` and `IndexNumber` for its media
   player's series, season and episode, its still as its poster, and its
-  show's backdrop (`ParentBackdropItemId`), which Home Assistant shows. A work the profile doesn't see is shown by
-  title alone, as are all while the pictures can't be read. The picture
+  show's backdrop (`ParentBackdropItemId`), which Home Assistant shows. A session playing a work the profile doesn't see
+  is listed playing with no `NowPlayingItem`, and its queue leaves the
+  work out, so its id isn't listed (pictures load by that id with no
+  token). While what plays can't be read, every session is listed with
+  no `NowPlayingItem`. The picture
   is served as it was fetched, whatever `format` and `MaxWidth` ask
   (resizing comes later).
 - **One server and account in Home Assistant**: Jellyfin answers
@@ -927,7 +930,7 @@ so people get it without installing anything:
   show's backdrop, browsing a movie library to a
   movie whose file type Python can guess, its stream's address,
   another account's sessions out of reach, and a title the profile
-  doesn't see listed playing by name alone, with no picture. Its run in
+  doesn't see listed playing with no item, neither its id nor its title. Its run in
   Home Assistant itself is in [Apps tested](#apps-tested).
 - **Waiting**: music (phase
   5a), for its music libraries and audio streams; and app passwords

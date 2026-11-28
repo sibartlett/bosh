@@ -936,7 +936,11 @@ async fn gathered(
         }
         WorksSort::LastPlayed => works.sort_by_key(|w| data.get(&w.id).and_then(|d| d.last_watched)),
         WorksSort::TimesWatched => works.sort_by_key(|w| data.get(&w.id).map_or(0, |d| d.times_watched)),
-        WorksSort::Watched => works.sort_by_key(|w| data.get(&w.id).is_some_and(|d| d.watched)),
+        WorksSort::Watched => {
+            // As the Played badge has it: a show or a season by its episodes.
+            let counts = show_counts_of(jellyfin, caller, &works).await?;
+            works.sort_by_key(|w| is_played(w, &data, &counts));
+        }
         WorksSort::Added => {
             let arrivals = catalog.arrivals(access, &all_ids, None).await?;
             works.sort_by_key(|w| arrivals.get(&w.id).copied());
@@ -1054,16 +1058,21 @@ impl Traits {
             works.retain(|w| data.get(&w.id).is_some_and(|d| d.resume.is_some() && !d.hidden));
         }
         if let Some(played) = self.played {
-            let shown: Vec<Uuid> = works.iter().filter(|w| w.kind == "show").map(|w| w.id).collect();
-            let counts = if shown.is_empty() {
-                HashMap::new()
-            } else {
-                catalog.show_counts(&caller.limits.access, caller.token.profile, &shown).await?
-            };
+            let counts = show_counts_of(jellyfin, caller, works).await?;
             works.retain(|w| is_played(w, &data, &counts) == played);
         }
         Ok(())
     }
+}
+
+/// The counts of the shows among `works`, as the caller's profile sees
+/// their episodes, for [`is_played`].
+async fn show_counts_of(jellyfin: &Jellyfin, caller: &Caller, works: &[Listed]) -> JfResult<HashMap<Uuid, ShowCounts>> {
+    let shows: Vec<Uuid> = works.iter().filter(|w| w.kind == "show").map(|w| w.id).collect();
+    if shows.is_empty() {
+        return Ok(HashMap::new());
+    }
+    Ok(jellyfin.inner.catalog.show_counts(&caller.limits.access, caller.token.profile, &shows).await?)
 }
 
 /// Whether the profile has watched a work: a show or a season, every
